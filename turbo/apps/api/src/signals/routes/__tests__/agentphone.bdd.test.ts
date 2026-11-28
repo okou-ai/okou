@@ -3423,10 +3423,10 @@ describe("AgentPhone run reactions and group addressing", () => {
       for (const member of [phone.actor, peer]) {
         const history = await phone.integrations.requestAgentPhoneGroupHistory(
           member,
-          { groupId },
+          { groupId, limit: 100 },
           [200],
         );
-        expect(history.body.messages).toContainEqual(
+        expect(expectProp(history.body, "messages").messages).toContainEqual(
           expect.objectContaining({
             id: sent.body.messageId,
             direction: "outbound",
