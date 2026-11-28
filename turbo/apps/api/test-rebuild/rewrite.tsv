@@ -656,30 +656,30 @@ chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-su
 chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-033	revisit		pass2-hard: cancelled running run compute retention assertion mismatched on first pass		R47-pass1	a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-001	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-003	planned					a-run
-chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-004	planned					a-run
-chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-005	planned					a-run
+chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-004	revisit		pass2-hard: separate recommendation normalization scenario exceeded the 400 ms single-Run deadline in the idle gate (422.9 ms observed). Existing follow-up tests cover talk and single-winner use, leaving workflow/email normalization for revisit.		R49-pass1	a-run
+chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-005	skipped		duplicate: chat-events-history-002 (2/2) exercises identical follow-up replays, conflicting submissions, and the single persisted revocation through the same send route.		R49-pass1	a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-006	planned					a-run
-chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-011	planned					a-run
+chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-011	revisit		pass2-hard: Vertex now supplies follow-ups. The HTTP 401 branch preserved the main answer and hid the provider detail in passing runs, but the single-Run gate timed out at 400 ms (421.8 ms observed).		R49-pass1	a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-015	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-017	planned					a-run
-chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-022	planned					a-run
+chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-022	revisit		pass2-hard: a 503 generation response and failed Web Push were observable with output intact, but the combined single-Run flow timed out at 400 ms (440 ms observed in shuffle).		R49-pass1	a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-023	skipped		"slow-setup: lower bound - the Given requires a paid member with a dispatched Run (""mentioned the bot in a channel, which dispatched a Slack chat run""); the shared Run dispatch fixture (createRunExecutionCredentials: Pro entitlement, Runner group, dispatched chat Run with Okou and sandbox tokens, plus its teardown) has a row-duration floor of 213.5 ms over 12 idle runs (in-test floor 163.5 ms), so Given plus the first When/Then exceeds 200 ms; README round 14"			a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-024	planned					a-run
-chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-026	planned					a-run
-chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-027	planned					a-run
+chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-026	revisit		pass2-hard: split terminal branches and a two-Run shared actor both passed warm, but the full mute, archive, indicator and unmute lifecycle hit the 600 ms cold deadline (639 ms observed).		R49-pass1	a-run
+chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-027	revisit		pass2-hard: all four terminal variants passed warm, but the independent cancellation/failure pair hit the 600 ms deadline (670 ms observed).		R49-pass1	a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-032	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-034	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-035	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-036	planned					a-run
-chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-037	planned					a-run
+chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-037	revisit		pass2-hard: redelivery projected one output in warm runs, but the isolated single-Run case exceeded its 400 ms deadline when shuffled first (426 ms observed).		R49-pass1	a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-038	planned					a-run
-chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-041	planned					a-run
+chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-041	revisit		pass2-hard: the silent first Run and result-only continuation passed warm (391.4 ms non-first median in the first shuffle), but the two-Run flow repeatedly hit the 600 ms deadline (650.9 ms on the final idle gate).		R49-pass1	a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-044	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-045	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-046	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-049	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-053	planned					a-run
-chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-055	planned					a-run
+chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-055	revisit		pass2-hard: independently checked first-failure precedence and push after an execution timeout, then tried timeout plus usage-limit in one actor. The single-Run 400 ms and double-Run 600 ms forms both hit their cold deadlines.		R49-pass1	a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-059	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-060	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-061	planned					a-run
@@ -689,7 +689,7 @@ chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-068	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-069	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-070	planned					a-run
-chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-071	planned					a-run
+chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-071	revisit		pass2-hard: member deletion cancelled the dispatched Run and hid its thread in passing runs, but the single-Run scenario was not stable at its 400 ms deadline (447.1 ms and 501.8 ms observed when first).		R49-pass1	a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-073	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-075	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-076	revisit		revisit: reclassify to a-run: requires an unread completed chat (Run terminal marker) and completing a second Run 1s later			d-other
