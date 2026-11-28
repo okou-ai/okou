@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import contextlib
-import json
 import threading
 import uuid
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 import usage
-from tests.threaded_http_test_server import ThreadedHttpTestServer
+from tests.threaded_http_test_server import CapturedHttpRequest, ThreadedHttpTestServer
 from usage.executor import WebhookExecutor
 
 _DeliveryOutcomeCallback = Callable[[usage.webhook.WebhookDeliveryOutcome], None]
@@ -110,26 +108,10 @@ def fresh_usage_executor_context() -> Iterator[WebhookExecutor]:
             usage.webhook.usage_executor = original
 
 
-@dataclass(frozen=True)
-class CapturedWebhookRequest:
-    method: str
-    path: str
-    headers: dict[str, str]
-    body: bytes
-
-    def header(self, name: str) -> str | None:
-        return self.headers.get(name.lower())
-
-    def json_body(self) -> dict[str, Any]:
-        body = json.loads(self.body)
-        assert isinstance(body, dict)
-        return body
-
-
 class UsageWebhookServer:
     def __init__(self) -> None:
         self._http = ThreadedHttpTestServer(
-            request_factory=CapturedWebhookRequest,
+            request_factory=CapturedHttpRequest,
             default_status=204,
             thread_name="usage-webhook-test-server",
         )
@@ -139,7 +121,7 @@ class UsageWebhookServer:
         return self._http.api_url
 
     @property
-    def requests(self) -> tuple[CapturedWebhookRequest, ...]:
+    def requests(self) -> tuple[CapturedHttpRequest, ...]:
         return self._http.requests
 
     @property
