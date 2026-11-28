@@ -1827,43 +1827,43 @@ messaging	src/signals/routes/__tests__/integrations-discord.test.ts	integrations
 messaging	src/signals/routes/__tests__/integrations-discord.test.ts	integrations-discord-034	rewritten	147.1	accepted by the non-first median rule	src/signals/routes/__tests__/integrations-discord.test.ts	B12	b-install
 messaging	src/signals/routes/__tests__/integrations-discord.test.ts	integrations-discord-035	rewritten	167.8	split n=3: 1/3=169.4; 2/3=156.3; 3/3=151.5; accepted by the non-first median rule	src/signals/routes/__tests__/integrations-discord.test.ts	B12	d-other
 messaging	src/signals/routes/__tests__/integrations-discord.test.ts	integrations-discord-038	rewritten	180.6	accepted by the non-first median rule	src/signals/routes/__tests__/integrations-discord.test.ts	B12	b-install
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-001	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-002	planned					a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-001	revisit		pass2-hard: model failure Web conversation recovery prompt assertion mismatch		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-002	revisit		pass2-hard: email-native signup consent + workspace initialization resume flow		R48-pass1	a-run
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-003	rewritten	40.7		src/signals/routes/__tests__/integrations-email.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-005	rewritten	39.4		src/signals/routes/__tests__/integrations-email.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-006	rewritten	44.6		src/signals/routes/__tests__/integrations-email.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-008	rewritten	79.8		src/signals/routes/__tests__/integrations-email.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-009	rewritten	63.7		src/signals/routes/__tests__/integrations-email.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-013	rewritten	92.8		src/signals/routes/__tests__/integrations-email.test.ts		d-other
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-015	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-016	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-017	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-021	planned					a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-015	revisit		pass2-hard: gmail unavailable account chat policy 404 setup + active input enrichment		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-016	revisit		pass2-hard: outlook-mail unavailable account chat policy 404 setup + active input enrichment		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-017	revisit		pass2-hard: chronological gmail history deduplication of quoted bodies		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-021	revisit		pass2-hard: denied gmail thread history active input + clean run completion exceeded 400ms cap (475.9ms)		R48-pass1	a-run
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-033	skipped		"slow-setup: lower bound - the Given requires a paid member with a dispatched Run (""a Runner claimed the resulting run with its run token""); the shared Run dispatch fixture (createRunExecutionCredentials: Pro entitlement, Runner group, dispatched chat Run with Okou and sandbox tokens, plus its teardown) has a row-duration floor of 213.5 ms over 12 idle runs (in-test floor 163.5 ms), so Given plus the first When/Then exceeds 200 ms; README round 14"			a-run
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-034	planned					a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-034	revisit		pass2-hard: multi-run file resume workspace initialization ordering		R48-pass1	a-run
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-035	skipped		"slow-setup: lower bound - the Given requires a paid member with a dispatched Run (""Email run has a run token""); the shared Run dispatch fixture (createRunExecutionCredentials: Pro entitlement, Runner group, dispatched chat Run with Okou and sandbox tokens, plus its teardown) has a row-duration floor of 213.5 ms over 12 idle runs (in-test floor 163.5 ms), so Given plus the first When/Then exceeds 200 ms; README round 14"			a-run
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-037	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-038	planned					a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-037	rewritten	187.2		src/signals/routes/__tests__/integrations-email.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-038	rewritten	188.5		src/signals/routes/__tests__/integrations-email.test.ts	R48-pass1	a-run
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-040	rewritten	173.8	split n=2: 1/2=162.0; 2/2=173.8	src/signals/routes/__tests__/integrations-email.test.ts		d-other
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-045	planned					a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-045	rewritten	208.5		src/signals/routes/__tests__/integrations-email.test.ts	R48-pass1	a-run
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-046	skipped		slow-setup: idle 5-run non-first medians exceed 200ms even on split (1/2) 224.2ms [223.4, 264.1, 203.4, 224.2, 269.5] and (2/2) 220.1ms [220.1, 239.2, 266.1, 177.1, 209.9] despite parallelizing both provisionProAdmin and deliverInboundEmail; draft held in /home/user/pilot-env/wip/r22/hold/integrations-email.test.ts			d-other
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-047	rewritten	175.4	split n=2: 1/2=67.9; 2/2=175.4	src/signals/routes/__tests__/integrations-email.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-048	rewritten	47.4		src/signals/routes/__tests__/integrations-email.test.ts		d-other
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-050	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-051	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-052	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-053	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-054	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-055	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-057	planned					a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-050	revisit		pass2-hard: auto-connect notification email count + triple-run deduplication assertion		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-051	revisit		pass2-hard: existing account workspace-selection link resume flow		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-052	rewritten	181.4		src/signals/routes/__tests__/integrations-email.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-053	revisit		pass2-hard: workspace switch confirmation + fresh conversation dispatch flow		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-054	rewritten	165.3		src/signals/routes/__tests__/integrations-email.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-055	rewritten	360.1		src/signals/routes/__tests__/integrations-email.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-057	rewritten	268.7		src/signals/routes/__tests__/integrations-email.test.ts	R48-pass1	a-run
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-060	rewritten	76.1		src/signals/routes/__tests__/integrations-email.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-062	rewritten	198.8	split n=4: 1/4=51.3; 2/4=91.9; 3/4=153.4; 4/4=198.8	src/signals/routes/__tests__/integrations-email.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-063	rewritten	83.0		src/signals/routes/__tests__/integrations-email.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-064	rewritten	130.3		src/signals/routes/__tests__/integrations-email.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-065	rewritten	45.1		src/signals/routes/__tests__/integrations-email.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-066	rewritten	26.4		src/signals/routes/__tests__/integrations-email.test.ts		d-other
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-068	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-069	planned					a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-068	rewritten	202.9		src/signals/routes/__tests__/integrations-email.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-069	rewritten	205.1		src/signals/routes/__tests__/integrations-email.test.ts	R48-pass1	a-run
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-071	rewritten	120.2		src/signals/routes/__tests__/integrations-email.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-072	rewritten	100.8		src/signals/routes/__tests__/integrations-email.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-074	rewritten	180.0	split n=2: 1/2=170.1; 2/2=180.0	src/signals/routes/__tests__/integrations-email.test.ts		d-other
