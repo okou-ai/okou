@@ -1,13 +1,32 @@
 import { randomUUID } from "node:crypto";
+import { mockOptionalEnv } from "../../../lib/env";
+import { publicRunOwner } from "./helpers/public-run-owner";
+import AdmZip from "adm-zip";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import { connectorAccountRoutes } from "../connector-accounts";
+import { uploadsPrepareRoutes } from "../uploads-prepare";
+import { uploadsCompleteRoutes } from "../uploads-complete";
+import {
+  mockGoogleDriveArtifactUpload,
+  mockGoogleDriveConnectorOAuth,
+  mockGoogleWorkspaceReadback,
+} from "./helpers/api-bdd-connectors";
+import {
+  hostedTextFile,
+  installHostedUploadTransport,
+  uploadHostedTextFiles,
+} from "./helpers/api-bdd-host-files";
 import {
   chatThreadByIdContract,
+  chatThreadConnectorSelectionContract,
   chatThreadComputerUseHostContract,
   chatThreadMetadataContract,
   chatThreadModelSelectionContract,
   chatThreadRenameContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -774,4 +793,584 @@ describe("CHAT-01 run state and thread read cursors", () => {
       }),
     ).resolves.toStrictEqual(rows.slice(3));
   });
+});
+
+const uploads = setupApp({
+  context,
+  routes: [...uploadsPrepareRoutes, ...uploadsCompleteRoutes],
+})(uploadsContract);
+const wordMime =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const sheetMime =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const docsMime = "application/vnd.google-apps.document";
+const sheetsMime = "application/vnd.google-apps.spreadsheet";
+
+async function connectDrive(actor: ApiTestUser, label: string) {
+  mockGoogleDriveConnectorOAuth({
+    userInfo: { id: randomUUID(), email: `${label}@example.test`, name: label },
+  });
+  const started = await fixture.connectors.startOauth(
+    actor,
+    "google-drive",
+    "oauth",
+  );
+  const state = new URL(started.authorizationUrl).searchParams.get("state");
+  if (!state) {
+    throw new Error("Expected Drive OAuth state");
+  }
+  const { body } = await fixture.connectors.completeOauthCallbackResult(
+    "google-drive",
+    { code: label, state },
+  );
+  expect(body.status).toBe("success");
+  return started.oauthAttemptId;
+}
+
+const connectorAccounts = setupApp({ context, routes: connectorAccountRoutes })(
+  connectorAccountsContract,
+);
+
+async function driveConnectionForAttempt(
+  actor: ApiTestUser,
+  attemptId: string,
+) {
+  app(actor);
+  const receipt = await accept(
+    connectorAccounts.oauthCompletion({
+      headers,
+      params: { attemptId },
+      query: { kind: "builtin", connectorSlug: "google-drive" },
+    }),
+    [200],
+  );
+  return receipt.body.connectionId;
+}
+
+async function grantArtifactPlan(actor: ApiTestUser) {
+  const orgId = actor.orgId;
+  if (!orgId) {
+    throw new Error("Expected an artifact workspace");
+  }
+  await postSubscriptionInvoicePaid(context.signal, {
+    orgId,
+    userId: actor.userId,
+    tier: "pro",
+    customerId: generatedStripeCustomerId(),
+    subscriptionId: generatedStripeSubscriptionId(),
+    currentPeriodEnd: new Date(now() + 30 * 86_400_000),
+  });
+}
+
+async function startArtifactRun(driveLabel?: string) {
+  const actor = fixture.bdd.user();
+  fixture.api.acceptStorageDownloads();
+  fixture.api.acceptTelemetryIngest();
+  fixture.chatCallbacks.disableVapid();
+  mockOptionalEnv("OPENROUTER_API_KEY", "bdd-artifact-dispatch-key");
+  const storage = fixture.chatCallbacks.acceptChatObjectStorage();
+  installHostedUploadTransport(context, storage);
+  const [runnerGroup] = await Promise.all([
+    runs.configureRunnerGroup(),
+    grantArtifactPlan(actor),
+    driveLabel ? connectDrive(actor, driveLabel) : undefined,
+  ]);
+  await fixture.bdd.completeOnboarding(actor);
+  const owner = publicRunOwner(context, actor);
+  return owner.run(async () => {
+    const sent = await accept(
+      fixture.chat.requestSendEvent(
+        actor,
+        {
+          prompt: "Produce a report for Drive",
+          model: null,
+          clientEventId: randomUUID(),
+        },
+        [201],
+      ),
+      [201],
+    );
+    const execution = await runs.nextReceivedExecution(runnerGroup);
+    owner.rememberExecution(execution.runId, execution.sandboxToken);
+    const token = execution.platformEnvironment.OKOU_TOKEN;
+    if (!token) {
+      throw new Error("Expected the dispatched Run token");
+    }
+    return { actor, run: { threadId: sent.body.threadId }, storage, token };
+  });
+}
+
+type DriveRun = Awaited<ReturnType<typeof startArtifactRun>>;
+
+async function publishedFiles(
+  session: DriveRun,
+  kind: "hosted-site" | "presentation-html",
+  visibility: "public" | "private",
+  files: Readonly<Record<string, string>>,
+) {
+  const authorization = `Bearer ${session.token}`;
+  const prepared = await fixture.chat.prepareHostedSiteWithBearer(
+    authorization,
+    {
+      site: `report-${randomUUID().slice(0, 8)}`,
+      title: "Drive export report",
+      artifactKind: kind,
+      visibility,
+      spaFallback: false,
+      files: Object.entries(files).map(([path, value]) => {
+        return path.endsWith(".css")
+          ? hostedTextFile(path, value, "text/css")
+          : hostedTextFile(path, value, "text/html");
+      }),
+    },
+  );
+  await uploadHostedTextFiles(prepared, files);
+  await fixture.chat.completeHostedSiteWithBearer(
+    authorization,
+    prepared.deploymentId,
+  );
+  const catalog = await fixture.chat.listArtifactCatalog(session.actor, {
+    chatThreadId: session.run.threadId,
+  });
+  expect(catalog.artifacts).toHaveLength(1);
+  const artifact = catalog.artifacts[0];
+  if (!artifact) {
+    throw new Error(
+      "Expected the published site in the owner's artifact catalog",
+    );
+  }
+  return artifact.id;
+}
+
+async function uploadDriveSource(
+  session: DriveRun,
+  filename: string,
+  contentType: string,
+  bytes: Buffer,
+) {
+  context.mocks.clerk.authenticateRequest.mockResolvedValue({
+    isAuthenticated: false,
+  });
+  const tokenHeaders = { authorization: `Bearer ${session.token}` };
+  const { body } = await accept(
+    uploads.prepare({
+      headers: tokenHeaders,
+      body: {
+        filename,
+        contentType,
+        size: bytes.byteLength,
+        purpose: "artifact",
+      },
+    }),
+    [200],
+  );
+  if (!("uploadUrl" in body)) {
+    throw new Error("Expected a direct artifact upload");
+  }
+  const transfer = await fetch(body.uploadUrl, {
+    method: "PUT",
+    headers: body.uploadHeaders,
+    body: new Uint8Array(bytes),
+  });
+  expect(transfer.status).toBe(200);
+  await accept(
+    uploads.complete({
+      headers: tokenHeaders,
+      body: { id: body.id, contentType },
+    }),
+    [200],
+  );
+  return body.id;
+}
+
+function driveUpload(
+  session: DriveRun,
+  artifactId: string,
+  mode: "original" | "google",
+) {
+  return accept(
+    fixture.chat.requestUploadArtifactToGoogleDrive(
+      session.actor,
+      artifactId,
+      { chatThreadId: session.run.threadId, mode },
+      [200],
+    ),
+    [200],
+  );
+}
+
+async function checkBundleExport(
+  kind: "hosted-site" | "presentation-html",
+  visibility: "public" | "private",
+) {
+  const session = await startArtifactRun("bundle-owner");
+  const files = {
+    "/index.html":
+      '<link rel="stylesheet" href="assets/style-5e0c7a94.css"><h1>Report</h1>',
+    "/assets/style-5e0c7a94.css": "h1 { color: navy; }",
+  };
+  const artifactId = await publishedFiles(session, kind, visibility, files);
+  const file = {
+    id: "bundle-drive-file",
+    name: "report.zip",
+    mimeType: "application/zip",
+  };
+  const upload = mockGoogleDriveArtifactUpload(file);
+  const result = await driveUpload(session, artifactId, "original");
+  expect(result.body).toMatchObject(file);
+  expect(context.mocks.ably.publish).toHaveBeenCalledWith("artifact:changed", {
+    artifactId,
+  });
+  expect(upload.contentTypeHeaders).toStrictEqual(["application/zip"]);
+  const [body] = upload.bodies;
+  if (!body) {
+    throw new Error("Expected one resumable upload body");
+  }
+  expect(upload.bodies).toHaveLength(1);
+  const archive = new AdmZip(Buffer.from(body));
+  expect(
+    Object.fromEntries(
+      archive.getEntries().map((entry) => {
+        return [`/${entry.entryName}`, entry.getData().toString("utf8")];
+      }),
+    ),
+  ).toStrictEqual(files);
+  expect(
+    session.storage.puts.filter((put) => {
+      return put.key.startsWith("artifacts/");
+    }),
+  ).toStrictEqual([]);
+}
+
+function officeZip(entries: Readonly<Record<string, string>>): Buffer {
+  const archive = new AdmZip();
+  for (const [name, value] of Object.entries(entries)) {
+    archive.addFile(name, Buffer.from(value));
+  }
+  return archive.toBuffer();
+}
+
+function simpleWordDocument() {
+  return officeZip({
+    "[Content_Types].xml":
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    "_rels/.rels":
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    "word/document.xml":
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Original report</w:t></w:r></w:p></w:body></w:document>',
+  });
+}
+
+function simpleWorkbook() {
+  return officeZip({
+    "[Content_Types].xml":
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+    "_rels/.rels":
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    "xl/workbook.xml":
+      '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Report" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels":
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    "xl/worksheets/sheet1.xml":
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>42</v></c></row></sheetData></worksheet>',
+  });
+}
+
+async function checkNativeConversion(
+  filename: string,
+  sourceMime: string,
+  targetMime: string,
+  bytes: Buffer,
+) {
+  const session = await startArtifactRun("conversion-owner");
+  const artifact = await uploadDriveSource(
+    session,
+    filename,
+    sourceMime,
+    bytes,
+  );
+  const file = {
+    id: "native-drive-result",
+    name: "Converted report",
+    mimeType: targetMime,
+  };
+  const upload = mockGoogleDriveArtifactUpload(file);
+  const readback = mockGoogleWorkspaceReadback(file);
+  const result = await driveUpload(session, artifact, "google");
+  expect(result.body).toMatchObject(file);
+  expect(
+    upload.metadata.map((entry) => {
+      return JSON.parse(entry);
+    }),
+  ).toStrictEqual([expect.objectContaining({ mimeType: targetMime })]);
+  expect(upload.contentTypeHeaders).toStrictEqual([sourceMime]);
+  expect(
+    upload.bodies.map((body) => {
+      return Buffer.from(body);
+    }),
+  ).toStrictEqual([bytes]);
+  expect(readback.readFileIds).toStrictEqual([file.id]);
+  expect(readback.trashedFileIds).toStrictEqual([]);
+}
+
+beforeAll(async () => {
+  // Initialize the public enrollment and admission paths without dispatching
+  // a Run. The scenarios below build their own workspaces and credentials.
+  const warmupActor = fixture.bdd.user();
+  await grantArtifactPlan(warmupActor);
+  await fixture.bdd.completeOnboarding(warmupActor);
+  const unfunded = fixture.bdd.user();
+  fixture.chatCallbacks.acceptChatObjectStorage();
+  const rejected = await accept(
+    fixture.chat.requestSendEvent(
+      unfunded,
+      {
+        model: null,
+        prompt: "Initialize unfunded admission",
+        clientEventId: randomUUID(),
+      },
+      [201],
+    ),
+    [201],
+  );
+  await flushWaitUntilForTest();
+  const { events: history } = await fixture.chat.listThreadEvents(
+    unfunded,
+    rejected.body.threadId,
+  );
+  if (
+    !history.some((event) => {
+      return (
+        event.eventType === "input.rejected" &&
+        event.error === "insufficient_credits"
+      );
+    })
+  ) {
+    throw new Error(
+      "Expected unfunded initialization to reject without dispatch",
+    );
+  }
+  const id = randomUUID();
+  await Promise.all([
+    fixture.chat.requestPrepareUpload(
+      null,
+      { filename: "report.txt", contentType: "text/plain", size: 1 },
+      [401],
+    ),
+    fixture.chat.requestUploadArtifactToGoogleDrive(
+      null,
+      id,
+      { chatThreadId: id, mode: "original" },
+      [401],
+    ),
+    fixture.chat.requestPrepareHostedSite(
+      null,
+      {
+        site: "schema-warmup",
+        title: "Schema warmup",
+        artifactKind: "hosted-site",
+        visibility: "private",
+        spaFallback: false,
+        files: [hostedTextFile("/index.html", "Warmup")],
+      },
+      [401],
+    ),
+    fixture.connectors.requestOauthStart(null, "google-drive", "oauth", {
+      statuses: [401],
+    }),
+  ]);
+});
+
+describe("Chat artifact exports to Drive", () => {
+  it(
+    "chat-threads.bdd-033 sends the original Word bytes and verifies the native Docs result",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        checkNativeConversion(
+          "report.docx",
+          wordMime,
+          docsMime,
+          simpleWordDocument(),
+        ),
+      ).resolves.toBeUndefined();
+    },
+  );
+  it(
+    "chat-threads.bdd-024 exports a website and its stylesheet as one Drive bundle",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        checkBundleExport("hosted-site", "public"),
+      ).resolves.toBeUndefined();
+    },
+  );
+  it(
+    "chat-threads.bdd-026 exports a public presentation discovered through its conversation catalog",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        checkBundleExport("presentation-html", "public"),
+      ).resolves.toBeUndefined();
+    },
+  );
+  it(
+    "chat-threads.bdd-027 exports a self-contained presentation as its original HTML",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun("page-owner");
+      const page = "<h1>Self-contained report</h1>";
+      const artifact = await publishedFiles(
+        session,
+        "presentation-html",
+        "public",
+        { "/index.html": page },
+      );
+      const upload = mockGoogleDriveArtifactUpload({
+        id: "page-result",
+        name: "report.html",
+        mimeType: "text/html",
+      });
+      await expect(
+        driveUpload(session, artifact, "original"),
+      ).resolves.toMatchObject({ body: { id: "page-result" } });
+      expect(upload.contentTypeHeaders).toStrictEqual(["text/html"]);
+      expect(
+        upload.bodies.map((body) => {
+          return Buffer.from(body).toString("utf8");
+        }),
+      ).toStrictEqual([page]);
+    },
+  );
+  it(
+    "chat-threads.bdd-028 recovers an original file export after connecting Drive",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun();
+      const bytes = Buffer.from("item,count\nreport,2\n");
+      const artifact = await uploadDriveSource(
+        session,
+        "data.csv",
+        "text/csv",
+        bytes,
+      );
+      const body = {
+        chatThreadId: session.run.threadId,
+        mode: "original" as const,
+      };
+      const unavailable = await accept(
+        fixture.chat.requestUploadArtifactToGoogleDrive(
+          session.actor,
+          artifact,
+          body,
+          [400],
+        ),
+        [400],
+      );
+      expect(unavailable.body.error.message).toMatch(
+        /Google Drive account is unavailable|Connect Google Drive/,
+      );
+      await connectDrive(session.actor, "csv-owner");
+      const file = {
+        id: "csv-result",
+        name: "data.csv",
+        mimeType: "text/csv",
+        webViewLink: "https://drive.google.com/file/d/csv-result/view",
+      };
+      const upload = mockGoogleDriveArtifactUpload(file);
+      await expect(
+        driveUpload(session, artifact, "original"),
+      ).resolves.toMatchObject({ body: file });
+      expect(upload.contentTypeHeaders).toStrictEqual(["text/csv"]);
+      expect(
+        upload.bodies.map((data) => {
+          return Buffer.from(data);
+        }),
+      ).toStrictEqual([bytes]);
+      expect(upload.authorizationHeaders).toStrictEqual([
+        "Bearer drive-access-csv-owner",
+      ]);
+    },
+  );
+  it(
+    "chat-threads.bdd-034 sends the original Markdown and verifies the native Docs result",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        checkNativeConversion(
+          "report.md",
+          "text/markdown",
+          docsMime,
+          Buffer.from("# Original\n\n- Report\n"),
+        ),
+      ).resolves.toBeUndefined();
+    },
+  );
+  it(
+    "chat-threads.bdd-037 sends the original workbook and verifies the native Sheets result",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        checkNativeConversion(
+          "table.xlsx",
+          sheetMime,
+          sheetsMime,
+          simpleWorkbook(),
+        ),
+      ).resolves.toBeUndefined();
+    },
+  );
+  it(
+    "chat-threads.bdd-110 sends export requests through the selected Drive account",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun("default-owner");
+      const artifact = await uploadDriveSource(
+        session,
+        "account.txt",
+        "text/plain",
+        Buffer.from("Selected Drive"),
+      );
+      const selectedAttempt = await connectDrive(
+        session.actor,
+        "selected-owner",
+      );
+      const selected = await driveConnectionForAttempt(
+        session.actor,
+        selectedAttempt,
+      );
+      const accounts = await fixture.connectors.listBuiltinConnectorAccounts(
+        session.actor,
+        "google-drive",
+      );
+      const defaultAccount = accounts.find((account) => {
+        return account.isDefault;
+      });
+      expect(defaultAccount?.id).toBeDefined();
+      expect(defaultAccount?.id).not.toBe(selected);
+      const selection = {
+        target: {
+          kind: "builtin" as const,
+          connectorSlug: "google-drive" as const,
+        },
+        connectionId: selected,
+      };
+      const client = app(session.actor)(chatThreadConnectorSelectionContract);
+      const params = { id: session.run.threadId };
+      await accept(client.update({ headers, params, body: selection }), [200]);
+      const upload = mockGoogleDriveArtifactUpload({
+        id: "selected-drive-file",
+        name: "account.txt",
+      });
+      await expect(
+        driveUpload(session, artifact, "original"),
+      ).resolves.toMatchObject({ body: { id: "selected-drive-file" } });
+      expect(new Set(upload.folderAuthorizationHeaders)).toStrictEqual(
+        new Set(["Bearer drive-access-selected-owner"]),
+      );
+      expect(upload.authorizationHeaders).toStrictEqual([
+        "Bearer drive-access-selected-owner",
+      ]);
+    },
+  );
 });

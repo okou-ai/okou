@@ -946,14 +946,14 @@ chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-020	
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-021	rewritten	114.1	The non-Run scenario verifies the full two-rejection event stream and exact raw-row tail from a public cursor.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R49-pass1	a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-022	revisit		pass2-hard: verified a zero-credit settled connector entry and quiet/foreign omission in warm runs. Sequential and parallel construction both exceeded the 600 ms deadline when shuffled first (633.5 ms and 629 ms observed).		R49-pass1	a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-023	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-024	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-025	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-026	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-027	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-028	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-033	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-034	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-037	planned					a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-024	rewritten	235.8	Real Run publishes a website and stylesheet. The owner exports a single resumable ZIP with both original bytes, an artifact notification, and no additional public artifact writes.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R50-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-025	revisit		The independent private-presentation export used the owner-private deployment source and checked the original ZIP entries. One real Run plus publication and Drive export hit the 400 ms tier cold (seed 54949, 479 ms including teardown). Preserve the private source Given for later.		R50-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-026	rewritten	262.8	Exercises the public presentation deployment source and discovers the artifact through the current conversation-filtered catalog. The retired legacy thread listing is outside this test.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R50-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-027	rewritten	256.1	Checks the distinct self-contained page path: the provider receives the original HTML as HTML.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R50-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-028	rewritten	212.3	Independent slice covers origin-file export recovery after OAuth plus exact original bytes, caller-visible Drive receipt, and the connected account bearer. Retired legacy listing, account-disabled, mobile and refresh matrix branches remain unported.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R50-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-033	rewritten	238.7	Uploads a plain valid Word document, checks original bytes and the Google Docs target at Drive, and verifies readback and no trash.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R50-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-034	rewritten	221.2	Checks original Markdown bytes, native Docs target and readback at the Drive boundary.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R50-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-037	rewritten	217.4	Checks original Excel bytes, native Sheets target and readback at the Drive boundary.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R50-pass1	a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-038	planned					a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-040	planned					a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-043	planned					a-run
@@ -975,11 +975,11 @@ chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-075	
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-076	planned					a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-087	planned					a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-094	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-101	planned					a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-101	revisit		One real Run, two public conversion requests and one observed Drive content upload preserve the retry Given, but the cold randomized run (seed 54949) hit the 400 ms tier and reported 483 ms including teardown. Keep the full retry scenario for later.		R50-pass1	a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-102	planned					a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-105	planned		reclassified to a-run in round 18: the PPTX deck must be a Run-produced artifact before it can be uploaded to Google Drive; kept planned until the a-run decision		B14	a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-107	planned		reclassified to a-run in round 18: the PPTX deck must be a Run-produced artifact before it can be uploaded to Google Drive; kept planned until the a-run decision		B14	a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-110	planned					a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-110	rewritten	296.9	Independent slice connects two accounts then observes the selected account on the Drive folder lookup and original upload. Legacy listing, scope recovery and refresh failure branches remain unported.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R50-pass1	a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-111	planned		reclassified to a-run in round 18: the Given needs two dispatched Runs in one thread that record HTML uploads and publish a hosted site; kept planned until the a-run decision		B14	a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-112	skipped		obsolete endpoint behavior: #51517 retains an authenticated compatibility stub that returns an empty legacy inventory. Real file and hosted-site publication succeeded in the probe; new objects use the artifact catalog and no longer produce an ordered group on this endpoint.		R49-pass1	a-run
 account-org	src/signals/routes/__tests__/cli-auth.bdd.test.ts	cli-auth.bdd-001	rewritten	21.9		src/signals/routes/__tests__/cli-auth.bdd.test.ts	B04	
