@@ -259,7 +259,6 @@ async fn run_codex_app_server(
         workload_containment.cloned(),
     ))
     .map_err(|error| app_server_error(masker, error))?;
-    let mut heartbeat_done = false;
     let active_input_controller = active_input.controller();
     let mut sink = EventIngestSink {
         ingestor: &mut ingestor,
@@ -271,17 +270,10 @@ async fn run_codex_app_server(
     };
 
     let run = async {
-        race_with_heartbeat(
-            client.initialize(),
-            heartbeat_monitor,
-            &mut heartbeat_done,
-            masker,
-        )
-        .await?;
+        race_with_heartbeat(client.initialize(), heartbeat_monitor, masker).await?;
         let (thread_response, native_resumed) = race_with_heartbeat(
             start_or_resume_thread(&mut client, resume_thread_id.as_deref(), runtime),
             heartbeat_monitor,
-            &mut heartbeat_done,
             masker,
         )
         .await?;
@@ -322,7 +314,6 @@ async fn run_codex_app_server(
                 turn_start_params(&thread_identity.wire_id, runtime),
             ),
             heartbeat_monitor,
-            &mut heartbeat_done,
             masker,
         )
         .await?;
@@ -356,7 +347,6 @@ async fn run_codex_app_server(
                 active_input_open,
                 turn_started_observed,
                 heartbeat_monitor,
-                &mut heartbeat_done,
                 masker,
             )
             .await?;
@@ -393,7 +383,6 @@ async fn run_codex_app_server(
                         frame,
                         &steer_scope,
                         heartbeat_monitor,
-                        &mut heartbeat_done,
                         masker,
                     )
                     .await?;
@@ -413,7 +402,6 @@ async fn run_codex_app_server(
                                 &notification_scope,
                                 &mut notification_state,
                                 heartbeat_monitor,
-                                &mut heartbeat_done,
                             ),
                         )
                         .await
@@ -828,7 +816,6 @@ async fn next_codex_run_event(
     active_input_open: bool,
     active_input_ready: bool,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    heartbeat_done: &mut bool,
     masker: &SecretMasker,
 ) -> Result<CodexRunEvent, CodexRunError> {
     let active_input_can_be_read = can_read_active_input(active_input_open, active_input_ready);
@@ -851,8 +838,7 @@ async fn next_codex_run_event(
                 .map(CodexRunEvent::Notification)
                 .map_err(|error| CodexRunError::Execution(app_server_error(masker, error)))
         }
-        heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if !*heartbeat_done => {
-            *heartbeat_done = true;
+        heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
             Err(heartbeat_error(heartbeat_result))
         }
     }
@@ -868,7 +854,6 @@ async fn steer_active_input(
     frame: ActiveInputFrame,
     target: &CodexTurnScope<'_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    heartbeat_done: &mut bool,
     masker: &SecretMasker,
 ) -> Result<CodexSteerOutcome, CodexRunError> {
     let thread_id = target.thread_id;
@@ -889,7 +874,7 @@ async fn steer_active_input(
             Err(error) => Err(error),
         }
     };
-    let result = race_with_heartbeat(request, heartbeat_monitor, heartbeat_done, masker).await;
+    let result = race_with_heartbeat(request, heartbeat_monitor, masker).await;
     match result {
         Ok(CodexSteerOutcome::Accepted) => {
             active_input.mark_backend_accepted_without_replay(&frame)?;
@@ -959,13 +944,11 @@ async fn wait_for_rejected_steer_completion(
     scope: &CodexTurnScope<'_>,
     notification_state: &mut CodexNotificationState,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    heartbeat_done: &mut bool,
 ) -> Result<i32, CodexRunError> {
     loop {
         let notification = race_with_heartbeat(
             client.next_notification(TURN_NOTIFICATION_LABEL),
             heartbeat_monitor,
-            heartbeat_done,
             sink.masker,
         )
         .await?;
@@ -1000,7 +983,6 @@ fn turn_steer_params(thread_id: &str, turn_id: &str, frame: &ActiveInputFrame) -
 async fn race_with_heartbeat<T>(
     app_server_wait: impl Future<Output = Result<T, CodexAppServerError>>,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    heartbeat_done: &mut bool,
     masker: &SecretMasker,
 ) -> Result<T, CodexRunError> {
     // If heartbeat wins, the caller exits the run and shuts the app-server
@@ -1010,8 +992,7 @@ async fn race_with_heartbeat<T>(
         biased;
         result = app_server_wait => result
             .map_err(|error| CodexRunError::Execution(app_server_error(masker, error))),
-        heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if !*heartbeat_done => {
-            *heartbeat_done = true;
+        heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
             Err(heartbeat_error(heartbeat_result))
         }
     }

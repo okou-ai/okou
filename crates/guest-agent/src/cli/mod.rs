@@ -1338,7 +1338,6 @@ async fn execute_cli_inner(
         )?)
     };
 
-    let mut heartbeat_done = false;
     let mut heartbeat_failure = None;
     let mut user_cancellation_handled = false;
     let mut pi_user_cancelled = false;
@@ -1943,8 +1942,7 @@ async fn execute_cli_inner(
                     );
                 }
             }
-            heartbeat_result = wait_for_heartbeat(&mut heartbeat_monitor), if !heartbeat_done && child_exit.is_none() => {
-                heartbeat_done = true;
+            heartbeat_result = wait_for_heartbeat(&mut heartbeat_monitor), if heartbeat_monitor.is_some() && child_exit.is_none() => {
                 match try_observe_cli_exit(
                     &mut child,
                     &mut child_exit,

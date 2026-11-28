@@ -182,7 +182,6 @@ async fn run_antigravity_acp(
     let mut projector = EventProjector::new(&launch.model.slug, session_output, masker);
     let mut client =
         AntigravityAcpClient::spawn(acp_config).map_err(|error| acp_error(masker, error))?;
-    let mut heartbeat_done = false;
     let active_input_controller = active_input.controller();
     let mut sink = EventSink {
         ingestor: &mut ingestor,
@@ -210,26 +209,20 @@ async fn run_antigravity_acp(
                 }),
             ),
             heartbeat_monitor,
-            &mut heartbeat_done,
         )
         .await?;
         if let Err(error) = init_res {
             return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink).await;
         }
 
-        let (session_response, resumed) = match start_or_resume_session(
-            &mut client,
-            runtime,
-            heartbeat_monitor,
-            &mut heartbeat_done,
-        )
-        .await?
-        {
-            Ok(outcome) => outcome,
-            Err(error) => {
-                return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink).await;
-            }
-        };
+        let (session_response, resumed) =
+            match start_or_resume_session(&mut client, runtime, heartbeat_monitor).await? {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink)
+                        .await;
+                }
+            };
 
         let session_id = session_id_from_response(
             &session_response,
@@ -261,12 +254,8 @@ async fn run_antigravity_acp(
                 }),
             ),
         ] {
-            let res = race_with_heartbeat(
-                client.request_value(method, params),
-                heartbeat_monitor,
-                &mut heartbeat_done,
-            )
-            .await?;
+            let res = race_with_heartbeat(client.request_value(method, params), heartbeat_monitor)
+                .await?;
             if let Err(error) = res {
                 return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink).await;
             }
@@ -284,7 +273,6 @@ async fn run_antigravity_acp(
                 prompt_params(&session_id, runtime.prompt.as_ref()),
             ),
             heartbeat_monitor,
-            &mut heartbeat_done,
         )
         .await?;
         let initial_id = match initial_send {
@@ -304,7 +292,6 @@ async fn run_antigravity_acp(
                 &mut active_input,
                 active_input_open,
                 heartbeat_monitor,
-                &mut heartbeat_done,
             )
             .await?;
             match event {
@@ -318,7 +305,6 @@ async fn run_antigravity_acp(
                         &mut projector,
                         &mut sink,
                         heartbeat_monitor,
-                        &mut heartbeat_done,
                     )
                     .await?
                     {
@@ -356,7 +342,6 @@ async fn run_antigravity_acp(
                                         &mut projector,
                                         &mut sink,
                                         heartbeat_monitor,
-                                        &mut heartbeat_done,
                                     )
                                     .await?
                                     {
@@ -580,7 +565,6 @@ async fn send_steered_prompt(
     projector: &mut EventProjector<'_>,
     sink: &mut EventSink<'_, '_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    heartbeat_done: &mut bool,
 ) -> Result<Option<CliExecutionResult>, AcpRunError> {
     log_info!(
         LOG_TAG,
@@ -592,7 +576,6 @@ async fn send_steered_prompt(
     let send_res = race_with_heartbeat(
         client.send_request("session/prompt", prompt_params(session_id, &frame.text)),
         heartbeat_monitor,
-        heartbeat_done,
     )
     .await;
     match send_res {
@@ -708,7 +691,6 @@ async fn next_acp_run_event(
     active_input: &mut ActiveInputWriter,
     active_input_open: bool,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    heartbeat_done: &mut bool,
 ) -> Result<AcpRunEvent, AcpRunError> {
     if active_input_open && let Some(frame) = active_input.try_next_frame() {
         return Ok(AcpRunEvent::ActiveInput(Some(frame)));
@@ -727,8 +709,7 @@ async fn next_acp_run_event(
         incoming = client.next_incoming(ACP_EVENT_LABEL) => {
             Ok(AcpRunEvent::Incoming(incoming))
         }
-        heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if !*heartbeat_done => {
-            *heartbeat_done = true;
+        heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
             Err(heartbeat_error(heartbeat_result))
         }
     }
@@ -763,14 +744,12 @@ async fn start_or_resume_session(
     client: &mut AntigravityAcpClient,
     runtime: &CliRuntimeConfig<'_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    heartbeat_done: &mut bool,
 ) -> Result<Result<(Value, bool), AntigravityAcpError>, AcpRunError> {
     let resume_session_id = runtime.resume_session_id.as_ref();
     if resume_session_id.is_empty() {
         return Ok(race_with_heartbeat(
             client.request_value("session/new", build_session_new_params(runtime)),
             heartbeat_monitor,
-            heartbeat_done,
         )
         .await?
         .map(|value| (value, false)));
@@ -781,7 +760,6 @@ async fn start_or_resume_session(
             build_session_resume_params(runtime, resume_session_id),
         ),
         heartbeat_monitor,
-        heartbeat_done,
     )
     .await?;
     match resumed {
@@ -800,7 +778,6 @@ async fn start_or_resume_session(
             Ok(race_with_heartbeat(
                 client.request_value("session/new", build_session_new_params(&fresh)),
                 heartbeat_monitor,
-                heartbeat_done,
             )
             .await?
             .map(|value| (value, false)))
@@ -926,13 +903,11 @@ fn acp_execution_result(
 async fn race_with_heartbeat<T>(
     fut: impl Future<Output = Result<T, AntigravityAcpError>>,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    heartbeat_done: &mut bool,
 ) -> Result<Result<T, AntigravityAcpError>, AcpRunError> {
     tokio::select! {
         biased;
         result = fut => Ok(result),
-        heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if !*heartbeat_done => {
-            *heartbeat_done = true;
+        heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
             Err(heartbeat_error(heartbeat_result))
         }
     }
