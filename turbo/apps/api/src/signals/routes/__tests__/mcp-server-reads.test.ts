@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import {
   createPrivateKey,
   generateKeyPairSync,
@@ -1069,6 +1070,9 @@ describe("thin MCP Web adapters", () => {
         runId: launched.runId,
         status: "cancelled",
       });
+      // The cancel response returns before its background callback records
+      // the run.cancelled history row; wait for that tracked work.
+      await flushWaitUntilForTest();
 
       const history = object({
         snapshot: zUnknown().nullable(),
