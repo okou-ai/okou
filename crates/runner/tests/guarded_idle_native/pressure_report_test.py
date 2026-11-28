@@ -16,7 +16,7 @@ from report_test import (
     prepare_snapshot_record,
     pressure_policy_fixture,
     witness_receipt,
-    write_report_fixture,
+    write_paired_report_fixture,
 )
 
 
@@ -106,8 +106,7 @@ class PressureReportTests(unittest.TestCase):
             clock += 20
 
     def write(self):
-        write_report_fixture(self.root, self.collector, self.samples,
-            [(report.PREFIX, self.events), (pressure_report.PREFIX, self.witnesses)])
+        write_paired_report_fixture(self, pressure_report.PREFIX)
 
     def validate(self):
         self.write()

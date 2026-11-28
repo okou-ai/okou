@@ -12,7 +12,6 @@ import uuid
 
 import batch_aba_report as aba
 import cleanup_report as cleanup
-import report
 import report_test
 import held_status_report_fixture as fixture
 from progress_report_fixture import foreground_heartbeat, joined_observer, memory_read_receipt
@@ -98,8 +97,7 @@ class BatchAbaReportTests(unittest.TestCase):
         return report_test.witness_for_phase(self.witnesses, phase)
 
     def write(self):
-        report_test.write_report_fixture(self.root, self.collector, self.samples,
-            [(report.PREFIX, self.events), (aba.PREFIX, self.witnesses)])
+        report_test.write_paired_report_fixture(self, aba.PREFIX)
 
     def validate(self):
         self.write()

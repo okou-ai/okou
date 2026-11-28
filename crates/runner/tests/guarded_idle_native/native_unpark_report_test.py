@@ -10,7 +10,6 @@ import unittest
 import uuid
 
 import native_unpark_report as native
-import report
 import report_test
 import held_status_report_fixture as fixture
 
@@ -23,8 +22,7 @@ class NativeUnparkReportTests(unittest.TestCase):
         return report_test.witness_for_phase(self.witnesses, phase)
 
     def validate(self):
-        report_test.write_report_fixture(self.root, self.collector, self.samples,
-            [(report.PREFIX, self.events), (native.PREFIX, self.witnesses)])
+        report_test.write_paired_report_fixture(self, native.PREFIX)
         return native.validate(self.root)
 
     def refused(self, changes):
