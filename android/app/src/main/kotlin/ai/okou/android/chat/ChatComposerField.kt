@@ -431,7 +431,6 @@ internal fun ChatComposerField(
                                 it.key,
                             )
                         },
-                        expanded = shortWindow,
                         openUploaded = openUploadedAttachment,
                         remoteImages = attachmentImages,
                         threadId = target.threadId.orEmpty(),

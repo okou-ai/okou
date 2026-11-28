@@ -1472,37 +1472,47 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h560dp")
-    fun returningToInboxRestoresItsScrollPosition() {
-        val app = compose.activity.application as ChatListApplication
-        val rows =
-            (1..24).joinToString(",") { index ->
-                val suffix = index.toString().padStart(12, '0')
-                chatEventWire(
-                    id = "61000000-0000-4000-8000-$suffix",
-                    seq = index.toLong(),
-                    thread = "62000000-0000-4000-8000-$suffix",
-                    title = "Inbox chat $index",
-                )
+    fun returningToInboxRestoresItsScrollPositionAndFocus() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            val app = compose.activity.application as ChatListApplication
+            val rows =
+                (1..24).joinToString(",") { index ->
+                    val suffix = index.toString().padStart(12, '0')
+                    chatEventWire(
+                        id = "61000000-0000-4000-8000-$suffix",
+                        seq = index.toLong(),
+                        thread = "62000000-0000-4000-8000-$suffix",
+                        title = "Inbox chat $index",
+                    )
+                }
+            app.fixture.events = { request ->
+                val events =
+                    if (request.requestUrl?.queryParameter("sinceSeqId") == null) rows else ""
+                jsonResponse("""{"events":[$events],"hasMore":false}""")
             }
-        app.fixture.events = { request ->
-            val events = if (request.requestUrl?.queryParameter("sinceSeqId") == null) rows else ""
-            jsonResponse("""{"events":[$events],"hasMore":false}""")
+            app.responseGate.countDown()
+            awaitListAndNames()
+            val list = compose.onNodeWithTag("chat_list")
+            val chat = "Inbox chat 12"
+            list.performScrollToNode(hasText(chat))
+            val row = compose.onNodeWithText(chat).assertIsDisplayed()
+            val top = row.fetchSemanticsNode().boundsInRoot.top
+            compose.onNodeWithContentDescription("Filter").performClick()
+            compose.onNodeWithText("Archived").performClick()
+            compose.onNodeWithTag("chat_filter_heading").assert(hasText("Archived"))
+            compose.onNodeWithText("No archived chats").assertIsDisplayed()
+            val backToInbox = compose.onNodeWithText("Back to Inbox")
+            backToInbox.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            backToInbox.performKeyInput { pressKey(Key.Enter) }
+            list.assertIsFocused()
+            row.assertIsDisplayed()
+            assertEquals(top, row.fetchSemanticsNode().boundsInRoot.top)
+        } finally {
+            instrumentation.resetInTouchMode()
         }
-        app.responseGate.countDown()
-        awaitListAndNames()
-        val list = compose.onNodeWithTag("chat_list")
-        val chat = "Inbox chat 12"
-        list.performScrollToNode(hasText(chat))
-        val row = compose.onNodeWithText(chat).assertIsDisplayed()
-        val top = row.fetchSemanticsNode().boundsInRoot.top
-        val filter = compose.onNodeWithContentDescription("Filter")
-        filter.performClick()
-        compose.onNodeWithText("Archived").performClick()
-        compose.onNodeWithTag("chat_filter_heading").assert(hasText("Archived"))
-        compose.onNodeWithText("No archived chats").assertIsDisplayed()
-        compose.onNodeWithText("Back to Inbox").performClick()
-        row.assertIsDisplayed()
-        assertEquals(top, row.fetchSemanticsNode().boundsInRoot.top)
     }
 
     @Test
@@ -3189,6 +3199,8 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         }
         assertEquals("true", activeUnreadQuery.get())
         compose.onNodeWithText("Unread").performClick()
+        val backToInbox = compose.onNodeWithText("Back to Inbox").assertIsDisplayed()
+        val backBounds = backToInbox.getUnclippedBoundsInRoot()
         setResearchExpanded(true)
         list.performScrollToNode(hasText("Project chat"))
         compose
@@ -3223,6 +3235,8 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
                 compose.waitUntil(10_000) { marked.size == 2 }
                 compose.onNodeWithText("Personal chat").assertDoesNotExist()
                 compose.onNodeWithText("Research").assertDoesNotExist()
+                compose.onNodeWithText("No unread chats").assertIsDisplayed()
+                assertEquals(backBounds, backToInbox.assertIsDisplayed().getUnclippedBoundsInRoot())
             } finally {
                 releaseWrites.countDown()
             }
@@ -4394,10 +4408,15 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             compose.onNodeWithText("Archived").performClick()
             compose.onNodeWithTag("chat_filter_heading").assert(hasText("Archived"))
             archiveEmpty.assertDoesNotExist()
+            compose.onNodeWithText("Back to Inbox").assertIsDisplayed().performClick()
+            project.assertIsDisplayed()
         } finally {
             releaseChats.countDown()
         }
 
+        compose.waitUntilExactlyOneExists(hasText("New chat in this Project"), 10_000)
+        compose.onNodeWithContentDescription("Filter").performClick()
+        compose.onNodeWithText("Archived").performClick()
         compose.waitUntilExactlyOneExists(hasText("No archived chats"), 10_000)
         compose.onNodeWithText("Back to Inbox").performClick()
         compose.waitUntilExactlyOneExists(hasText("New chat in this Project"), 10_000)

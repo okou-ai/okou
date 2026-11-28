@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListRowShape
 import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.icon
 import ai.okou.android.chat.label
 import ai.okou.android.chat.markAllReadTargets
 import ai.okou.android.updates.UpdateToolbarAction
@@ -388,11 +389,6 @@ internal fun WorkspaceToolbarActions(
         }
     val colors = MaterialTheme.colorScheme
     val currentFilter = stringResource(list.filter.label())
-    val filterApplied = showFilter && list.filter != ChatListFilter.Inbox
-    val filterTreatment =
-        if (filterApplied) Modifier.background(colors.secondaryContainer, RoundedCornerShape(12.dp))
-        else Modifier
-    val filterTint = if (filterApplied) colors.onSecondaryContainer else colors.onSurface
 
     fun closeMenu() {
         restoreMenuFocus =
@@ -461,13 +457,7 @@ internal fun WorkspaceToolbarActions(
                             add(
                                 WorkspaceMenuItem(
                                     stringResource(choice.label()),
-                                    icon =
-                                        when (choice) {
-                                            ChatListFilter.Inbox -> R.drawable.ic_inbox
-                                            ChatListFilter.Unread -> R.drawable.ic_mail
-                                            ChatListFilter.Archived -> R.drawable.ic_archive
-                                            ChatListFilter.Muted -> R.drawable.ic_notifications_off
-                                        },
+                                    icon = choice.icon(),
                                     selected = list.filter == choice,
                                 ) {
                                     selectFilter?.invoke(choice)
@@ -493,16 +483,16 @@ internal fun WorkspaceToolbarActions(
     if (update == null) {
         if (showFilter) {
             Box {
-                WithButtonFocusOutline(filterTint) {
+                WithButtonFocusOutline(colors.onSurface) {
                     IconButton(
                         onClick = { menu = WorkspaceMenuPage.Filter },
                         enabled = selectFilter != null,
-                        colors = IconButtonDefaults.iconButtonColors(contentColor = filterTint),
+                        colors =
+                            IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
                         modifier =
-                            Modifier.size(48.dp)
-                                .focusRequester(filterFocus)
-                                .then(filterTreatment)
-                                .semantics { stateDescription = currentFilter },
+                            Modifier.size(48.dp).focusRequester(filterFocus).semantics {
+                                stateDescription = currentFilter
+                            },
                     ) {
                         Icon(
                             painterResource(R.drawable.ic_filter_list),
@@ -518,15 +508,13 @@ internal fun WorkspaceToolbarActions(
     }
     if (showFilter || hasUpdate) {
         Box {
-            val overflowTint = if (hasUpdate) filterTint else colors.onSurface
-            WithButtonFocusOutline(overflowTint) {
+            WithButtonFocusOutline(colors.onSurface) {
                 IconButton(
                     modifier =
-                        settingsAnchor
-                            .then(if (hasUpdate) filterTreatment else Modifier)
-                            .semantics {
-                                if (hasUpdate && showFilter) stateDescription = currentFilter
-                            },
+                        settingsAnchor.semantics {
+                            if (hasUpdate && showFilter) stateDescription = currentFilter
+                        },
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
                     enabled = hasUpdate || openSettings != null || openProjectCreation != null,
                     onClick = {
                         restoreSettingsAnchor = anchorFocused
@@ -536,7 +524,6 @@ internal fun WorkspaceToolbarActions(
                     Icon(
                         painterResource(R.drawable.ic_more_horiz),
                         stringResource(R.string.chat_more_actions),
-                        tint = overflowTint,
                     )
                 }
             }

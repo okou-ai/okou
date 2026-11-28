@@ -60,8 +60,7 @@ class NativePauseReportTests(unittest.TestCase):
                 self.witnesses.append(ready)
 
     def validate(self):
-        report_test.write_report_fixture(self.root, self.collector, self.samples,
-            [(report.PREFIX, self.events), (native.PREFIX, self.witnesses)])
+        report_test.write_paired_report_fixture(self, native.PREFIX)
         return native.validate(self.root)
 
     def test_complete_actual_pause_keeps_other_boundaries_unclaimed(self):

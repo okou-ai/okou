@@ -81,6 +81,16 @@ def write_report_fixture(root, collector, samples, log_groups, *, stdout_suffix=
     (root / "stdout.log").write_text("\n".join(lines) + stdout_suffix)
 
 
+def write_paired_report_fixture(test, witness_prefix):
+    """Write collector events followed by the scenario's witnesses."""
+    write_report_fixture(
+        test.root,
+        test.collector,
+        test.samples,
+        [(report.PREFIX, test.events), (witness_prefix, test.witnesses)],
+    )
+
+
 def assert_scalar_refusals(test, witnesses, validate):
     """Corrupt one witness leaf per subtest and restore it after validation."""
 
