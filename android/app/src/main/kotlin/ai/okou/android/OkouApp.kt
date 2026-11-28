@@ -1594,7 +1594,7 @@ internal fun OkouApp(
                 destination,
                 fromConversation = !from.fromList,
             ) == true &&
-                from.fromList &&
+                showChatList &&
                 destination != null &&
                 inputMode.inputMode == InputMode.Keyboard
         ) {
