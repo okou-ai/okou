@@ -1766,7 +1766,11 @@ describe("CHAT-02: native push envelope", () => {
 
 async function completedOutputs(
   owner: ChatOwner,
-  events: readonly Record<string, unknown>[],
+  events: readonly {
+    readonly type: string;
+    readonly sequenceNumber: number;
+    readonly [field: string]: unknown;
+  }[],
   lastEventSequence: number,
 ) {
   const run = await launch(owner, "Explain the deployment logs");
@@ -2189,6 +2193,9 @@ async function archivedTerminal(
     fixture.chat.listThreadEvents(owner.actor, run.threadId),
     fixture.chat.requestReadThreadMetadata(owner.actor, run.threadId, [200]),
   ]);
+  if (!("archived" in sidebar.body)) {
+    throw new Error("Expected the archived thread's metadata");
+  }
   return { owner, run, events, archived: sidebar.body.archived };
 }
 
@@ -2292,6 +2299,9 @@ async function expectMutedArchivedTerminal(terminal: "complete" | "fail") {
       run.threadId,
       [200],
     );
+    if (!("archived" in body)) {
+      throw new Error("Expected the muted thread's metadata");
+    }
     return { archived: body.archived, muted: body.muted };
   };
   await expect(indicators()).resolves.toMatchObject({ state: "active" });
@@ -2352,7 +2362,7 @@ describe("CHAT-02: workflow and email follow-ups", () => {
     "chat-callbacks.bdd-004 recommends one workflow and one email follow-up for an ordinary member",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const suggestions = [
+      const suggestions: readonly Readonly<Record<string, string>>[] = [
         {
           prompt: "Save invoice reconciliation as a workflow",
           kind: "workflow",
