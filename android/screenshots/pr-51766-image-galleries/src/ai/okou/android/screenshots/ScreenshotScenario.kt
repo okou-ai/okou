@@ -11,6 +11,8 @@ import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.api.generated.UserPreferencesTheme
+import ai.okou.android.chatEventWire
+import ai.okou.android.jsonResponse
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
 import android.graphics.Rect
@@ -35,6 +37,7 @@ class ScreenshotScenario {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext.applicationContext as TestOkouApplication
     private val device = UiDevice.getInstance(instrumentation)
+    private val matchingChat = "Launch planning conversation"
 
     @Test
     fun mixedReplyOpensFromEveryOccurrenceAndReturnsToTheOriginalCard() = withFixture(
@@ -131,14 +134,32 @@ class ScreenshotScenario {
     }
 
     @Test
-    fun workspaceSearchKeepsTheQueryAndLoadedImageResults() = withFixture { catalog ->
+    fun workspaceSearchKeepsTheQueryAndLoadedImageResults() = withFixture(
+        install = { api, catalog ->
+            val previous = api.events
+            val original = chatEventWire(title = catalog.sourceTitle)
+            val matching = chatEventWire(
+                id = "10000000-1000-4000-8000-000000000011",
+                seq = 18,
+                thread = "10000000-1000-4000-8000-000000000012",
+                title = matchingChat,
+            )
+            api.events = { request ->
+                if (request.requestUrl?.queryParameter("sinceSeqId") == null)
+                    jsonResponse("""{"events":[$original,$matching],"hasMore":false}""")
+                else previous(request)
+            }
+        },
+    ) { catalog ->
         tap(By.desc("Search workspace"))
-        tap(By.text("Artifacts"))
         val input = By.clazz("android.widget.EditText")
         tap(input)
         // The space commits the active IME word. Search trims the committed text.
         device.executeShellCommand("input text Launch%s")
         node(By.copy(input).textStartsWith("Launch"))
+        val unfiltered = By.textContains(matchingChat).pkg(app.packageName)
+        node(unfiltered)
+        tap(By.text("Artifacts").clickable(true))
         val origin = By.textContains(catalog.galleryImages.first().title)
         tap(origin)
         image(1, 2, catalog.galleryImages.first().title)
@@ -147,8 +168,9 @@ class ScreenshotScenario {
         ScreenshotCapture.capture("search-result-group.png")
         close(By.desc("Close artifact preview"))
         assertEquals("Launch", node(input).text.trim())
-        node(origin)
-        node(By.text("Artifacts").selected(true))
+        assertFocus(origin)
+        assertTrue(!device.hasObject(unfiltered))
+        ScreenshotCapture.capture("search-restored.png")
     }
 
     @Test
