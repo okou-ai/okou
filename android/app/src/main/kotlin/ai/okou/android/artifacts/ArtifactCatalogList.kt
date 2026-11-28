@@ -122,7 +122,7 @@ internal fun ArtifactCatalogList(
     position: LazyListState,
     selectedId: String?,
     returnFocus: DirectoryReturnFocus,
-    onSelect: (ArtifactItem) -> Unit,
+    onSelect: (ArtifactItem, ImageGalleryVisit?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -294,7 +294,11 @@ internal fun ArtifactCatalogList(
                             thumbnail = model::thumbnail,
                             modifier = focusModifier,
                         ) {
-                            onSelect(item)
+                            val visit =
+                                if (item.kind == ArtifactKind.Image)
+                                    groups.values.flatten().imageVisit(item)
+                                else null
+                            onSelect(item, visit)
                         }
                     }
                 }

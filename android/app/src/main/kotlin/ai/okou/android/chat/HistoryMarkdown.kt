@@ -4,6 +4,8 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ExternalImagePreviewPrefix
+import ai.okou.android.artifacts.ImageGalleryPage
+import ai.okou.android.artifacts.ImageGalleryVisit
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.artifactHttpsUrl
 import ai.okou.android.artifacts.icon
@@ -102,7 +104,7 @@ internal data class ChatArtifactActions(
     val images: InlineArtifactImages? = null,
     val threadId: String = "",
     val restoreReply: () -> Unit = restored,
-    val openImages: ((ChatImageVisit, String) -> Unit)? = null,
+    val openImages: ((ImageGalleryVisit, String) -> Unit)? = null,
     val openInlineImage: ((String, String) -> Unit)? = null,
 )
 
@@ -118,18 +120,29 @@ private fun imageFocusKey(messageBlock: String, path: String, source: String?) =
 
 internal fun HistoryMessage.replyImagePages(
     interactiveLinks: Boolean,
-): List<Pair<String, ChatImagePage>> = blocks.flatMapIndexed { index, block ->
+    showCode: Boolean,
+): List<Pair<String, ImageGalleryPage>> = blocks.flatMapIndexed { index, block ->
     block
-        .artifactMarkdownBlocks()
-        .indexedImages()
-        .mapNotNull { (path, image) ->
-            val source = image.source ?: return@mapNotNull null
-            if (
-                (interactiveLinks && image.outerLink?.let(::conversationLink) != null) ||
-                    image.outerLink?.let(::messageArtifactLink)?.startsWith("/artifacts/") == true
-            )
-                return@mapNotNull null
-            imageFocusKey("$id/$index", path, source) to ChatImagePage(source, image.description)
+        .artifactMarkdownBlocks(interactiveLinks, showCode)
+        .galleryInserts()
+        .mapNotNull { (path, insert) ->
+            when (insert) {
+                is MarkdownCard ->
+                    insert.viewerFocusKey("$id/$index", path) to
+                        ImageGalleryPage(insert.link, insert.title)
+                is MarkdownImage -> {
+                    val source = insert.source ?: return@mapNotNull null
+                    if (
+                        (interactiveLinks && insert.outerLink?.let(::conversationLink) != null) ||
+                            insert.outerLink
+                                ?.let(::messageArtifactLink)
+                                ?.startsWith("/artifacts/") == true
+                    )
+                        return@mapNotNull null
+                    insert.viewerFocusKey("$id/$index", path) to
+                        ImageGalleryPage(source, insert.description)
+                }
+            }
         }
         .toList()
 }
@@ -173,8 +186,8 @@ internal fun HistoryMarkdown(
         if (restore != null) {
             LaunchedEffect(restore, blocks) {
                 if (
-                    blocks.indexedImages().none { (path, image) ->
-                        imageFocusKey(messageId, path, image.source) == restore
+                    blocks.galleryInserts().none { (path, insert) ->
+                        insert.viewerFocusKey(messageId, path) == restore
                     }
                 )
                     artifacts?.restoreReply?.invoke()
@@ -299,6 +312,7 @@ private fun HistoryMarkdownBlocks(
                         "$focusPrefix/$index",
                         links,
                         artifacts,
+                        artifactTurnKey,
                         blockPath,
                         hit,
                         findImage,
@@ -447,10 +461,14 @@ private fun HistoryMarkdownContent(
             when (insert) {
                 is MarkdownCard ->
                     MessageArtifactCard(
-                        text.text.substring(insert.start, insert.end),
+                        insert.title,
                         insert.link,
                         checkNotNull(artifactTurnKey),
                         checkNotNull(artifacts),
+                        imageKey =
+                            insert.viewerFocusKey(imageScope.messageBlock, imageScope.path).takeIf {
+                                messageArtifactKind(insert.link) == ArtifactKind.Image
+                            },
                     )
                 is MarkdownImage -> {
                     val imagePath = "${imageScope.path}/${insert.ordinal}"
@@ -484,18 +502,12 @@ internal fun MessageArtifactCard(
     link: String,
     turnKey: String,
     actions: ChatArtifactActions,
+    imageKey: String? = null,
 ) {
-    val focusKey = "$turnKey/artifact/$link"
+    val gallery = actions.openInlineImage.takeIf { imageKey != null }
+    val focusKey = if (gallery == null) "$turnKey/artifact/$link" else checkNotNull(imageKey)
     val restoreFocus = actions.restored.takeIf { actions.restoreKey == focusKey }
-    val kind =
-        when {
-            link.startsWith("https://") -> ArtifactKind.Website
-            link.endsWith(".pptx") -> ArtifactKind.Presentation
-            link.substringAfterLast('.') in setOf("png", "jpg", "jpeg", "webp", "gif") ->
-                ArtifactKind.Image
-            link.substringAfterLast('.') in setOf("mp4", "webm", "mov") -> ArtifactKind.Video
-            else -> ArtifactKind.File
-        }
+    val kind = messageArtifactKind(link)
     val shape = RoundedCornerShape(16.dp)
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
@@ -513,7 +525,7 @@ internal fun MessageArtifactCard(
                 .heightIn(min = 60.dp)
                 .clip(shape)
                 .workspaceSearchFocusOutline(shape)
-                .clickable(role = Role.Button) { actions.open(link, focusKey) }
+                .clickable(role = Role.Button) { (gallery ?: actions.open)(link, focusKey) }
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -597,8 +609,12 @@ private sealed interface MarkdownInsert {
     val end: Int
 }
 
-private data class MarkdownCard(override val start: Int, override val end: Int, val link: String) :
-    MarkdownInsert
+private data class MarkdownCard(
+    override val start: Int,
+    override val end: Int,
+    val link: String,
+    val title: String,
+) : MarkdownInsert
 
 private data class MarkdownImage(
     override val start: Int,
@@ -615,7 +631,7 @@ private data class HistoryMarkdownContent(
 ) {
     val cards =
         text.getStringAnnotations("artifact", 0, text.length).map {
-            MarkdownCard(it.start, it.end, it.item)
+            MarkdownCard(it.start, it.end, it.item, text.text.substring(it.start, it.end))
         }
 
     fun startsWithImage() = images.firstOrNull()?.start?.let { text.take(it).isBlank() } == true
@@ -658,6 +674,34 @@ private fun HistoryMarkdownBlock.endsWithImage(): Boolean =
 
 private fun List<HistoryMarkdownBlock>.indexedImages(prefix: String = "") =
     asSequence().flatMapIndexed { index, block -> block.indexedImages("$prefix$index") }
+
+private fun MarkdownInsert.viewerFocusKey(messageBlock: String, path: String): String =
+    when (this) {
+        is MarkdownCard -> imageFocusKey(messageBlock, "$path/card/$start", link)
+        is MarkdownImage -> imageFocusKey(messageBlock, "$path/$ordinal", source)
+    }
+
+private fun List<HistoryMarkdownBlock>.galleryInserts(): Sequence<Pair<String, MarkdownInsert>> =
+    asSequence().flatMapIndexed { index, block ->
+        block.indexedContents(index.toString()).flatMap { (path, content) ->
+            (content.images +
+                    content.cards.filter { messageArtifactKind(it.link) == ArtifactKind.Image })
+                .sortedBy { it.start }
+                .asSequence()
+                .map { path to it }
+        }
+    }
+
+private fun messageArtifactKind(link: String): ArtifactKind =
+    when {
+        link.startsWith("https://") -> ArtifactKind.Website
+        link.endsWith(".pptx") -> ArtifactKind.Presentation
+        link.substringAfterLast('.') in
+            setOf("png", "jpg", "jpeg", "webp", "gif", "avif", "bmp", "heic", "heif") ->
+            ArtifactKind.Image
+        link.substringAfterLast('.') in setOf("mp4", "webm", "mov") -> ArtifactKind.Video
+        else -> ArtifactKind.File
+    }
 
 private fun List<HistoryMarkdownBlock>.availableBlockPath(path: String): String? {
     val root = path.substringBefore('/')
@@ -959,7 +1003,14 @@ private fun Node.historyMarkdownBlock(
     }
     return when (this) {
         is TableBlock ->
-            HistoryMarkdownBlock.Table(historyMarkdownRows(this, interactiveLinks, inlineImages))
+            HistoryMarkdownBlock.Table(
+                historyMarkdownRows(
+                    this,
+                    interactiveLinks,
+                    inlineImages,
+                    seenArtifacts = seenArtifacts,
+                ),
+            )
         is ListBlock -> {
             val startNumber = (this as? OrderedList)?.markerStartNumber
             HistoryMarkdownBlock.ListItems(
@@ -1048,6 +1099,7 @@ internal fun List<ReplyArtifact>.afterLatestReply(
 
 private fun HistoryBlock.artifactMarkdownBlocks(
     interactiveLinks: Boolean = false,
+    showCode: Boolean = false,
 ): List<HistoryMarkdownBlock> =
     if (kind == HistoryBlockKind.Text && ('[' in text || '<' in text))
         historyMarkdownBlocks(
@@ -1055,6 +1107,7 @@ private fun HistoryBlock.artifactMarkdownBlocks(
             artifactCards = true,
             interactiveLinks = interactiveLinks,
             inlineImages = true,
+            showCode = showCode,
         )
     else emptyList()
 
@@ -1078,6 +1131,7 @@ private fun historyMarkdownRows(
     interactiveLinks: Boolean,
     inlineImages: Boolean = false,
     replyCopy: ReplyCopy? = null,
+    seenArtifacts: MutableSet<String>? = null,
 ): List<List<HistoryMarkdownCell>> =
     table
         .markdownRows()
@@ -1089,6 +1143,8 @@ private fun historyMarkdownRows(
                         HistoryMarkdownContent(
                             renderHistoryMarkdownNode(
                                 cell,
+                                seenArtifacts = seenArtifacts,
+                                imageArtifactCardsOnly = true,
                                 interactiveLinks = interactiveLinks,
                                 images = images,
                                 replyCopy = replyCopy,
@@ -1119,6 +1175,7 @@ private fun HistoryMarkdownTable(
     focusPrefix: String,
     links: ConversationLinkActions?,
     artifacts: ChatArtifactActions?,
+    artifactTurnKey: String?,
     path: String,
     hit: String?,
     findImage: String?,
@@ -1172,6 +1229,7 @@ private fun HistoryMarkdownTable(
                                     .conversationFindHighlight(selected, MarkdownTableCellPadding)
                                     .padding(MarkdownTableCellPadding),
                                 artifacts,
+                                artifactTurnKey,
                                 alignment = cell.alignment,
                                 imageScope =
                                     ImageFocusScope(
@@ -1251,6 +1309,7 @@ private fun renderHistoryMarkdownNode(
     interactiveLinks: Boolean = false,
     images: MutableList<MarkdownImage>? = null,
     replyCopy: ReplyCopy? = null,
+    imageArtifactCardsOnly: Boolean = false,
     paragraphBreak: (Paragraph) -> String = { if (it.parent is ListItem) "\n" else "\n\n" },
 ): AnnotatedString = buildAnnotatedString {
     val builder = this
@@ -1366,7 +1425,11 @@ private fun renderHistoryMarkdownNode(
                     return
                 }
                 val artifact =
-                    if (seenArtifacts != null) messageArtifactLink(node.destination) else null
+                    if (seenArtifacts != null)
+                        messageArtifactLink(node.destination)?.takeIf {
+                            !imageArtifactCardsOnly || messageArtifactKind(it) == ArtifactKind.Image
+                        }
+                    else null
                 if (artifact != null) {
                     if (length == start) append(node.destination)
                     if (seenArtifacts?.add(artifact) == true)
