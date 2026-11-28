@@ -20,6 +20,7 @@ import stream_capture
 from body_limits import REQUEST_BODY_BILLING_INSPECTION_LIMIT
 from logging_utils import log_proxy_entry
 from runtime_url_parsing import runtime_url_path
+from utc_timestamp import utc_millisecond_timestamp
 
 from ...buffer import UsageEvent, buffer_source_usage_events
 from ...idempotency import USAGE_EVENT_NAMESPACE_CONNECTOR, derive_usage_idempotency_key
@@ -37,7 +38,7 @@ from .x_billing import (
     include_billing_category,
     refine_bucket_with_body,
 )
-from .x_resources import observed_at, resource_event
+from .x_resources import resource_event
 from .x_response_inspection import (
     as_non_negative_response_count,
     is_stream_path,
@@ -830,7 +831,7 @@ def _report_usage(
         )
         return
     events: list[UsageEvent] = []
-    observation_time = resp_meta.get("observed_at") or observed_at()
+    observation_time = resp_meta.get("observed_at") or utc_millisecond_timestamp()
     for category, qty in billable_counts.items():
         # UUIDv5 from stable source inputs. The usage buffer uses this key to
         # dedupe duplicate response/error observations before delivery.
