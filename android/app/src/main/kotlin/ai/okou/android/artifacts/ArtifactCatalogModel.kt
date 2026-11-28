@@ -6,7 +6,6 @@ import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ChatImageVisit
 import ai.okou.android.contentReadStaleDelayMillis
 import android.graphics.Bitmap
 import android.util.Log
@@ -127,10 +126,10 @@ internal constructor(
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ArtifactCatalogState())
     internal val state = mutable.asStateFlow()
-    internal var chatImageVisit by mutableStateOf<ChatImageVisit?>(null)
+    internal var imageVisit by mutableStateOf<ImageGalleryVisit?>(null)
         private set
 
-    private val unavailableChatImages = mutableStateMapOf<String, ArtifactProblem>()
+    private val unavailableGalleryImages = mutableStateMapOf<String, ArtifactProblem>()
     private val catalogs = LinkedHashMap<ArtifactQuery, ConfirmedArtifactCatalog>(8, 0.75f, true)
     private val previews = LinkedHashMap<String, ArtifactPreviewState>(3, 0.75f, true)
     private val thumbnails = LruCache<String, Bitmap>(40)
@@ -274,7 +273,7 @@ internal constructor(
                 showImageViewer &&
                 (isGeneratedArtifactPreview(id) ||
                     isChatAttachmentImage(id) ||
-                    id.startsWith(ExternalImagePreviewPrefix) && chatImageVisit != null)
+                    id.startsWith(ExternalImagePreviewPrefix) && imageVisit != null)
         if (mutable.value.preview?.id == id && this.useImageViewer == useImageViewer) return
         previewJob?.cancel()
         this.useImageViewer = useImageViewer
@@ -294,12 +293,12 @@ internal constructor(
         if (id != null) readPreview(id)
     }
 
-    internal fun showChatImages(visit: ChatImageVisit?) {
-        unavailableChatImages.clear()
-        chatImageVisit = visit
+    internal fun showImageVisit(visit: ImageGalleryVisit?) {
+        unavailableGalleryImages.clear()
+        imageVisit = visit
     }
 
-    internal fun chatImageProblem(id: String): ArtifactProblem? = unavailableChatImages[id]
+    internal fun imageVisitProblem(id: String): ArtifactProblem? = unavailableGalleryImages[id]
 
     internal fun retainDecodedImage(
         id: String,
@@ -313,7 +312,7 @@ internal constructor(
     }
 
     internal fun retainedExternalImageId(): String? =
-        (chatImageVisit?.initialLink ?: mutable.value.preview?.id)?.takeIf {
+        (imageVisit?.initialLink ?: mutable.value.preview?.id)?.takeIf {
             it.startsWith(ExternalImagePreviewPrefix)
         }
 
@@ -429,7 +428,8 @@ internal constructor(
     private fun revokeChatImage(id: String, problem: ArtifactProblem) {
         previews.remove(id)
         inlineImages.revoke(id)
-        if (chatImageVisit != null) unavailableChatImages[id] = problem
+        if (imageVisit?.images?.any { it.source == id } == true)
+            unavailableGalleryImages[id] = problem
     }
 
     private fun refreshRelatedChats() {
@@ -891,7 +891,7 @@ internal constructor(
                                 val access = info.resolvedAccess ?: service.fileAccess(resource)
                                 fileAccessAuthorized = !externalImage
                                 updatePreview(id) {
-                                    unavailableChatImages.remove(id)
+                                    unavailableGalleryImages.remove(id)
                                     copy(access = access)
                                 }
                                 service.fileContent(
@@ -973,9 +973,9 @@ internal constructor(
                     if (
                         revoked &&
                             !isChatAttachmentImage(id) &&
-                            chatImageVisit?.images?.any { it.source == id } == true
+                            imageVisit?.images?.any { it.source == id } == true
                     )
-                        unavailableChatImages[id] = errorType
+                        unavailableGalleryImages[id] = errorType
                     if (revoked && isChatAttachmentImage(id)) {
                         revokeChatImage(id, errorType)
                     } else {

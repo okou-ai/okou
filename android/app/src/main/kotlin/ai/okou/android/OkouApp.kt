@@ -1,11 +1,15 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactsRoute
 import ai.okou.android.artifacts.ChatArtifactLinkPreview
 import ai.okou.android.artifacts.ChatArtifactResources
+import ai.okou.android.artifacts.ChatImageViewer
+import ai.okou.android.artifacts.ImageGalleryVisit
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.chatAttachment
+import ai.okou.android.artifacts.imageVisit
 import ai.okou.android.chat.AssistantFailureCard
 import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.AssistantRecoveryPanel
@@ -14,8 +18,6 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerTopInset
-import ai.okou.android.chat.ChatImageViewer
-import ai.okou.android.chat.ChatImageVisit
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListReadFailure
@@ -396,7 +398,7 @@ internal fun OkouApp(
         when (val link = navigation.chatArtifactLink) {
             RetainedExternalImagePreview -> chatArtifacts?.retainedExternalImageId()
             MermaidChatImageSource ->
-                chatArtifacts?.chatImageVisit?.initialLink?.takeIf { it == link }
+                chatArtifacts?.imageVisit?.initialLink?.takeIf { it == link }
             else -> link
         }.takeIf {
             val composerPreview =
@@ -499,10 +501,10 @@ internal fun OkouApp(
     val missingMessage = stringResource(R.string.chat_search_message_unavailable)
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    fun openChatArtifact(link: String, focusKey: String?, visit: ChatImageVisit? = null) {
+    fun openChatArtifact(link: String, focusKey: String?, visit: ImageGalleryVisit? = null) {
         focus.clearFocus()
         keyboard?.hide()
-        chatArtifacts?.showChatImages(visit)
+        chatArtifacts?.showImageVisit(visit)
         navigation = navigation.copy(chatArtifactLink = link, chatArtifactFocusKey = focusKey)
     }
     fun conversationArtifactActions(threadId: String): ChatArtifactActions? =
@@ -580,6 +582,7 @@ internal fun OkouApp(
         restoreArtifactEntryFocus = restoreFocus
         navigation = navigation.copy(artifacts = null)
         artifacts?.select(null)
+        artifacts?.showImageVisit(null)
         artifactPageState.removeState("artifacts")
     }
 
@@ -596,7 +599,7 @@ internal fun OkouApp(
                     chatArtifactFocusKey = navigation.chatArtifactFocusKey.takeIf { returnToCard },
                 )
             chatArtifacts?.select(null)
-            chatArtifacts?.showChatImages(null)
+            chatArtifacts?.showImageVisit(null)
             inlineArtifactPageState.removeState("chat-artifact-link")
         }
         if (!returnToCard && navigation.chatArtifactFocusKey != null) {
@@ -606,7 +609,10 @@ internal fun OkouApp(
         if (!returnToActions) restoreConversationActionsFocus = false
         navigation = navigation.copy(chatResourcesId = null)
         chatArtifacts?.select(null)
-        if (!preservePage) resourcesPageState.removeState("chat-resources:$resourcesThread")
+        if (!preservePage) {
+            chatArtifacts?.showImageVisit(null)
+            resourcesPageState.removeState("chat-resources:$resourcesThread")
+        }
     }
 
     fun releaseSearchFocus() {
@@ -694,11 +700,12 @@ internal fun OkouApp(
         )
     }
 
-    fun openArtifacts(searchResultId: String? = null) {
+    fun openArtifacts(searchResultId: String? = null, visit: ImageGalleryVisit? = null) {
         if (searchResultId == null) leaveWorkflowChat()
         closeResources()
         focus.clearFocus()
         keyboard?.hide()
+        artifacts?.showImageVisit(visit)
         navigation =
             navigation.copy(artifacts = ArtifactsDestination(searchResultId = searchResultId))
     }
@@ -1140,7 +1147,7 @@ internal fun OkouApp(
                     openChat(
                         provisionalChat,
                         keepAttachmentVisit =
-                            chatArtifacts?.chatImageVisit?.threadId == provisionalId ||
+                            chatArtifacts?.imageVisit?.threadId == provisionalId ||
                                 (navigation.chatArtifactLink == null &&
                                     attachmentFocusMessage(navigation.chatArtifactFocusKey) !=
                                         null),
@@ -2015,7 +2022,32 @@ internal fun OkouApp(
                                             },
                                     onOpenArtifact =
                                         if (!searchArtifactsAvailable) null
-                                        else { hit -> openArtifacts(hit.id) },
+                                        else
+                                            { hit ->
+                                                val loaded =
+                                                    (remote
+                                                            ?.takeIf {
+                                                                it.keyword == searchState.keyword
+                                                            }
+                                                            ?.artifacts as? SearchRead.Ready)
+                                                        ?.rows
+                                                        .orEmpty()
+                                                val selected =
+                                                    ArtifactItem(hit.id, hit.title, hit.kind, null)
+                                                openArtifacts(
+                                                    hit.id,
+                                                    loaded
+                                                        .map {
+                                                            ArtifactItem(
+                                                                it.id,
+                                                                it.title,
+                                                                it.kind,
+                                                                null,
+                                                            )
+                                                        }
+                                                        .imageVisit(selected),
+                                                )
+                                            },
                                 )
                                 if (searchWorkflowsAvailable && intro != null) {
                                     SearchWorkflowIntro(
@@ -2136,7 +2168,7 @@ internal fun OkouApp(
                                     "chat-artifact-link",
                                 ) {
                                     val visit =
-                                        chatArtifacts.chatImageVisit?.takeIf {
+                                        chatArtifacts.imageVisit?.takeIf {
                                             it.initialLink == inlineArtifactLink &&
                                                 it.threadId == (thread?.id ?: provisionalId)
                                         }

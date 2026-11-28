@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.artifacts.ImageGalleryVisit
 import ai.okou.android.state.rememberEarlierRepliesExpanded
 import android.content.ClipData
 import android.os.Build
@@ -550,12 +551,17 @@ private fun MessageBody(
     if (imageRequest != null && openImages != null && images != null) {
         val threadId = returnActions.threadId
         val interactiveLinks = links != null
-        LaunchedEffect(message, imageRequest, images, threadId, interactiveLinks) {
+        val showCode = code != null
+        LaunchedEffect(message, imageRequest, images, threadId, interactiveLinks, showCode) {
             val (source, key) = imageRequest
             val candidates =
-                withContext(Dispatchers.Default) { message.replyImagePages(interactiveLinks) }
+                withContext(Dispatchers.Default) {
+                    message.replyImagePages(interactiveLinks, showCode)
+                }
             val unavailable = images.unavailableSources(threadId)
-            val pages = candidates.filter { (_, page) -> page.source !in unavailable }
+            val pages = candidates.filter { (focus, page) ->
+                focus == key || page.source !in unavailable
+            }
             val start = pages.indexOfFirst { (focus, page) ->
                 focus == key && page.source == source
             }
@@ -567,7 +573,7 @@ private fun MessageBody(
                         description = page.description.ifBlank { names[page.source].orEmpty() },
                     )
                 }
-                openImages(ChatImageVisit(threadId, gallery, start), key)
+                openImages(ImageGalleryVisit(threadId, gallery, start), key)
             }
         }
     }

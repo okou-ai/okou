@@ -196,7 +196,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
                 """
                 ![First chart]($ready)
 
-                - ![List chart]($second)
+                - [List chart]($second)
                 - [![Linked chart]($ready)](https://example.com/rollout)
 
                 | Chart |
@@ -225,6 +225,33 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         page(3, "Table chart")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntilExactlyOneExists(first and isFocused(), 8_000)
+
+        val card = hasText("List chart") and hasClickAction()
+        compose.onNode(card).performScrollTo().performClick()
+        page(2, "List chart")
+        val previousAction =
+            compose
+                .onNode(
+                    SemanticsMatcher("previous image action") { node ->
+                        node.config.contains(SemanticsActions.CustomActions) &&
+                            node.config[SemanticsActions.CustomActions].any {
+                                it.label == "Previous image"
+                            }
+                    },
+                )
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+                .single { it.label == "Previous image" }
+        compose.runOnIdle { assertTrue(previousAction.action()) }
+        page(1, "First chart")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilExactlyOneExists(card and isFocused(), 8_000)
+
+        val last = hasContentDescription("Table chart") and hasClickAction()
+        compose.onNode(last).performScrollTo().performClick()
+        page(3, "Table chart")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilExactlyOneExists(last and isFocused(), 8_000)
     }
 
     @Test

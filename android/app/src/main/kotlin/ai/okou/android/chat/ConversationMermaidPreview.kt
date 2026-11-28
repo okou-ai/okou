@@ -1,6 +1,13 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.artifacts.ArtifactContent
+import ai.okou.android.artifacts.ArtifactPreviewState
+import ai.okou.android.artifacts.ImageGalleryPage
+import ai.okou.android.artifacts.ImageGalleryVisit
+import ai.okou.android.artifacts.ImageViewerGroup
+import ai.okou.android.artifacts.ImageViewerPage
+import ai.okou.android.artifacts.ImageViewerToolbar
 import ai.okou.android.updates.updateFocusOutline
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
@@ -10,6 +17,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -61,8 +69,8 @@ internal fun ConversationMermaidPreview(
                 .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
                 .clickable(onClickLabel = openLabel, role = Role.Button) {
                     val page =
-                        ChatImagePage(MermaidChatImageSource, description, localBitmap = bitmap)
-                    openImages(ChatImageVisit(artifacts.threadId, listOf(page), 0), focusKey)
+                        ImageGalleryPage(MermaidChatImageSource, description, localBitmap = bitmap)
+                    openImages(ImageGalleryVisit(artifacts.threadId, listOf(page), 0), focusKey)
                 }
         else Modifier
     BoxWithConstraints(
@@ -81,5 +89,39 @@ internal fun ConversationMermaidPreview(
         ) {
             Image(image, null, Modifier.size(width, height))
         }
+    }
+}
+
+@Composable
+internal fun ChatDiagramViewer(bitmap: Bitmap, description: String, wide: Boolean, onBack: () -> Unit) {
+    val preview = remember(bitmap) {
+        ArtifactPreviewState(
+            MermaidChatImageSource,
+            item = null,
+            content = ArtifactContent.Image(bitmap),
+        )
+    }
+    ImageViewerGroup(
+        rememberPagerState { 1 },
+        wide,
+        onBack,
+        activeUnavailable = false,
+        toolbar = { _, expanded, toggle ->
+            ImageViewerToolbar(
+                R.string.back,
+                onBack,
+                wide,
+                expanded,
+                toggle,
+                saveEnabled = false,
+                onSave = null,
+                onShare = null,
+                sharing = false,
+                onSource = null,
+                links = null,
+            )
+        },
+    ) { _, zoom, viewer, modifier ->
+        ImageViewerPage(preview, null, description, zoom, viewer, modifier)
     }
 }
