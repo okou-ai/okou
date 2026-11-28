@@ -760,7 +760,8 @@ internal fun WorkspaceFeedbackTimeout(
                         feedbackDurationMillis,
                         containsText = true,
                         containsControls =
-                            showDismissAction || current.visuals.actionLabel != null ||
+                            showDismissAction ||
+                                current.visuals.actionLabel != null ||
                                 current.visuals.withDismissAction,
                     )
                     ?: feedbackDurationMillis
