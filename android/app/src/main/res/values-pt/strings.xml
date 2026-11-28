@@ -134,6 +134,7 @@
     <string name="composer_skip_attachments_edit">Voltar à edição</string>
     <string name="composer_skip_attachments_send">Continuar o envio</string>
     <plurals name="composer_skip_attachments_message">
+        <item quantity="many">%1$d de anexos serão removidos do rascunho antes do envio:</item>
         <item quantity="one">%1$d anexo será removido do rascunho antes do envio:</item>
         <item quantity="other">%1$d anexos serão removidos do rascunho antes do envio:</item>
     </plurals>
