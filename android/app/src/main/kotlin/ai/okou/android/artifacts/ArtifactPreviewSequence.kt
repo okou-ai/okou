@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.R
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.state.ArtifactPageState
+import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
 import android.content.Intent
@@ -26,7 +27,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -182,7 +182,7 @@ internal fun ArtifactPreviewSequence(
     onSource: ((ConfirmedChat) -> Unit)? = null,
 ) {
     val pager = rememberPagerState(visit.selectedIndex) { visit.entries.size }
-    val savedPages = rememberSaveableStateHolder()
+    val savedPages = rememberArtifactPageHolder()
     val expanded = rememberImageViewerExpanded()
     val selectedEntry = visit.entries[pager.settledPage]
     val selected = selectedEntry.source
@@ -284,7 +284,9 @@ internal fun ArtifactPreviewSequence(
         val problem = model.previewVisitProblem(entry.source)
         val preview =
             if (problem == null || read?.problem != null) read
-            else ArtifactPreviewState(entry.source, entry.item, problem = problem)
+            else
+                read?.copy(content = null, access = null, problem = problem)
+                    ?: ArtifactPreviewState(entry.source, entry.item, problem = problem)
         val entryIsImage = preview?.item?.kind?.let { it == ArtifactKind.Image } ?: entry.isImage
         savedPages.SaveableStateProvider(index) {
             Box(modifier) {

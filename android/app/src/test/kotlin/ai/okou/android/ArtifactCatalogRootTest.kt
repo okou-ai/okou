@@ -48,7 +48,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -149,7 +148,10 @@ internal abstract class ArtifactCatalogRootTestFixture {
 
     protected fun scrollWebsitePreview() {
         compose
-            .onNode(hasScrollAction() and hasAnyDescendant(hasTestTag("artifact_preview_surface")))
+            .onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+                    hasAnyDescendant(hasTestTag("artifact_preview_surface")),
+            )
             .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 180f) }
     }
 
@@ -2261,7 +2263,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 
             releaseOriginal.countDown()
             compose.waitUntilDoesNotExist(hasContentDescription("Image actions"), 10_000)
-            compose.waitUntilDoesNotExist(hasContentDescription(fixture.image.title), 10_000)
+            compose.waitUntilDoesNotExist(hasTestTag("artifact_image_transform"), 10_000)
             releaseAuthority.countDown()
             awaitText("Original image unavailable")
             assertEquals(0L, authorityRead.count)
