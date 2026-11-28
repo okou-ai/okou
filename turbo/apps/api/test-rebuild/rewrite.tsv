@@ -3181,49 +3181,49 @@ artifacts	src/signals/routes/__tests__/voice-io-transcribe.test.ts	voice-io-tran
 artifacts	src/signals/routes/__tests__/voice-io-transcribe.test.ts	voice-io-transcribe-033	skipped		timer: waits on a production timer on the case's path (transcribeVoice (external/voice-completion.ts:81, no singleAttempt) -> requestVoiceProvider; first 429 is retryable -> delay(1000ms) at external/voice-provider-request.ts:102, second identical request succeeds)			c-timer
 artifacts	src/signals/routes/__tests__/voice-io-transcribe.test.ts	voice-io-transcribe-035	skipped		timer: waits on a production timer on the case's path (requestVoiceProvider: 429 x3 with MAX_ATTEMPTS=3 -> two backoff waits delay(1000), delay(2000) at external/voice-provider-request.ts:102 before VoiceProviderUnavailableError -> 503 PROVIDER_UNAVAILABLE after 3 calls)			c-timer
 account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-001	skipped		"slow-setup: lower bound - the Given requires a paid member with a dispatched Run (""has an interactive chat Run dispatched to a Runner""); the shared Run dispatch fixture (createRunExecutionCredentials: Pro entitlement, Runner group, dispatched chat Run with Okou and sandbox tokens, plus its teardown) has a row-duration floor of 213.5 ms over 12 idle runs (in-test floor 163.5 ms), so Given plus the first When/Then exceeds 200 ms; README round 14"			a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-002	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-003	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-004	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-005	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-006	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-007	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-009	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-010	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-011	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-012	planned					a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-002	rewritten	296.6		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-003	rewritten	285.8		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-004	rewritten	278.1		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-005	rewritten	316.9		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-006	rewritten	365.6		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-007	rewritten	246.4		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-009	rewritten	239.2		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-010	rewritten	262.5		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-011	rewritten	258.0		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-012	rewritten	252.6		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
 account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-014	rewritten	79.7		src/signals/routes/__tests__/wallet.test.ts		d-other
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-015	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-017	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-018	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-019	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-021	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-025	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-027	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-028	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-030	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-033	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-034	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-040	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-051	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-053	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-065	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-066	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-067	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-068	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-069	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-070	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-072	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-073	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-074	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-075	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-076	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-077	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-078	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-079	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-080	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-083	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-084	planned					a-run
-account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-086	planned					a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-015	rewritten	221.8		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-017	revisit		pass2-hard: multi-run + multi-actor purchase history pagination, cursor isolation, and post-disconnect retention		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-018	revisit		pass2-hard: Team-tier unattended event-triggered automation run setup		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-019	rewritten	271.1		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-021	rewritten	206.8		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-025	rewritten	206.4		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-027	rewritten	219.5		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-028	rewritten	195.8		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-030	rewritten	211.6		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-033	rewritten	323.2		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-034	rewritten	206.1		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-040	rewritten	207.2		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-051	rewritten	202.7		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-053	rewritten	198.6		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-065	revisit		pass2-hard: multi-org/multi-peer member session wallet lifecycle (giant-file cap)		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-066	rewritten	463.3		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-067	revisit		pass2-hard: financial-only consent, transactions projection, raw invalid queries, and peer isolation		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-068	revisit		pass2-hard: scope-mismatch detection, pending consent upgrade, and declined upgrade preservation		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-069	revisit		pass2-hard: payment-methods & user-info projection, unknown card 404, and peer/outsider isolation		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-070	revisit		pass2-hard: multi-run recorded spend history pagination, filters, payment history, and post-reauth refreshability		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-072	revisit		pass2-hard: financial-only 1s token refresh retaining transactions capability		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-073	revisit		pass2-hard: financial-only 1s token refresh removing ungranted financial actions without contacting Link		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-074	revisit		pass2-hard: recorded created spend read without premature approval request plus retry recovery		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-075	rewritten	203.1		src/signals/routes/__tests__/wallet.test.ts	R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-076	revisit		pass2-hard: Link Approval Workflow HMAC polling, run completion, concurrent continuation, and thread event replay		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-077	revisit		pass2-hard: Link Approval Workflow manual approved-status takeover and control.revoke receipt verification		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-078	revisit		pass2-hard: Link Approval Workflow pending inspection vs cancellation interaction		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-079	revisit		pass2-hard: multi-thread watched purchase cross-thread cancel rejection and workflow polling		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-080	revisit		pass2-hard: Link Approval Workflow deadline expiry and 120,001 ms final-check grace window polling		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-083	revisit		pass2-hard: cron process-background-jobs recovery of failed approval Worker start and single continuation		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-084	revisit		pass2-hard: Link Approval Workflow polling distinction between auto_resume and create_new_spend_request		R48-pass1	a-run
+account-org	src/signals/routes/__tests__/wallet.test.ts	wallet-086	revisit		pass2-hard: Link Approval Workflow termination after wallet disconnect and run completion		R48-pass1	a-run
 artifacts	src/signals/routes/__tests__/web-file-url.test.ts	web-file-url-002	skipped		private-state: no public API or Run flow issues an agent token carrying only agent:read without file:read (buildOkouTokenClaims in src/signals/auth/tokens.ts:468-484 unconditionally grants file:read on every generated Okou token; only test-only signSandboxJwtForTests at :577 could forge one)		B04	
 artifacts	src/signals/routes/__tests__/web-file-url.test.ts	web-file-url-004	rewritten	457.7	timeout=400 (SINGLE_RUN); R44-pass1	src/signals/routes/__tests__/web-file-url.test.ts	R44-pass1	
 artifacts	src/signals/routes/__tests__/web-file-url.test.ts	web-file-url-005	rewritten	244.0	timeout=400 (SINGLE_RUN); R44-pass1	src/signals/routes/__tests__/web-file-url.test.ts	R44-pass1	
