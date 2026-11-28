@@ -7,6 +7,9 @@ import ai.okou.android.api.retryAfter
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.rememberContentReadFeedbackAfter
+import ai.okou.android.state.rememberArtifactBrowserFocusReturn
+import ai.okou.android.state.rememberArtifactMediaOpened
+import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactWebScroll
 import ai.okou.android.workspaceSearchFocusOutline
 import android.annotation.SuppressLint
@@ -60,7 +63,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,7 +119,7 @@ internal fun ArtifactPreview(
     val browser = LocalUriHandler.current
     val sourceFocus = remember { FocusRequester() }
     val browserFocus = remember { FocusRequester() }
-    var restoreBrowserFocus by rememberSaveable { mutableStateOf(false) }
+    var restoreBrowserFocus by rememberArtifactBrowserFocusReturn()
     var browserUnavailable by remember { mutableStateOf(false) }
     LaunchedEffect(source?.id, restoreSourceFocus) {
         if (source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
@@ -734,9 +736,9 @@ private fun isolatedPreview(
 
 @Composable
 private fun MediaArtifactPreview(content: ArtifactContent.Media, active: Boolean) {
-    var playRequested by rememberSaveable { mutableStateOf(false) }
+    var playRequested by rememberArtifactMediaOpened()
     var startRequested by remember { mutableStateOf(false) }
-    var position by rememberSaveable { mutableIntStateOf(0) }
+    var position by rememberArtifactMediaPosition()
     var failed by remember { mutableStateOf(false) }
     if (failed) {
         PreviewStatus(R.string.artifact_preview_unavailable, ratio = content.video)

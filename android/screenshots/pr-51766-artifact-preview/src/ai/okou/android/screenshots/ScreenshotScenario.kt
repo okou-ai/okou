@@ -124,19 +124,19 @@ class ScreenshotScenario {
         node(By.text(catalog.site.title))
         node(By.text("Open in browser"))
         node(By.desc("Website cover"))
-        val source = By.desc("View source conversation · ${catalog.sourceTitle}").enabled(true).clickable(true)
-        val initialSource = Rect(node(source).visibleBounds)
+        val source = By.desc("View source conversation · ${catalog.sourceTitle}")
+        val initialSource = Rect(sourceControl(source).visibleBounds)
         ScreenshotCapture.capture("website-cover-phone.png")
         val center = device.displayWidth / 2
         assertTrue(device.swipe(center, 557, center, 501, 22))
         device.waitForIdle(2_000)
-        val positioned = Rect(node(source).visibleBounds)
+        val positioned = Rect(sourceControl(source).visibleBounds)
         assertTrue("The cover must leave a vertical reading range", positioned.top < initialSource.top)
-        tap(source)
+        sourceControl(source).click()
         node(By.desc("Back to artifact preview"))
         close(By.desc("Back to artifact preview"))
         node(By.desc("Item 3 of 8"))
-        assertEquals(positioned, node(source).visibleBounds)
+        assertEquals(positioned, sourceControl(source).visibleBounds)
         assertTrue(device.swipe(device.displayWidth - 52, 440, 52, 440, 24))
         node(By.desc("Item 4 of 8"))
         node(By.text(catalog.coverlessSite.title))
@@ -435,6 +435,16 @@ class ScreenshotScenario {
     private fun tap(selector: BySelector) {
         val bounds = node(selector).visibleBounds
         assertTrue(device.click(bounds.centerX(), bounds.centerY()))
+    }
+
+    private fun sourceControl(label: BySelector): UiObject2 {
+        var control = node(label)
+        val ancestry = mutableListOf<String>()
+        while (!control.isClickable || !control.isEnabled) {
+            ancestry.add("${control.className}:${control.visibleBounds}")
+            control = checkNotNull(control.parent) { "Source action for $label has no clickable ancestor: $ancestry" }
+        }
+        return control
     }
 
     private fun node(selector: BySelector): UiObject2 =

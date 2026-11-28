@@ -745,6 +745,21 @@ internal fun rememberArtifactPageState(): ArtifactPageState =
 internal fun rememberArtifactPageHolder(): SaveableStateHolder = rememberSaveableStateHolder()
 
 @Composable
+internal fun rememberArtifactBrowserFocusReturn(): MutableState<Boolean> = rememberSaveable {
+    mutableStateOf(false)
+}
+
+@Composable
+internal fun rememberArtifactMediaOpened(): MutableState<Boolean> = rememberSaveable {
+    mutableStateOf(false)
+}
+
+@Composable
+internal fun rememberArtifactMediaPosition(): MutableIntState = rememberSaveable {
+    mutableIntStateOf(0)
+}
+
+@Composable
 internal fun rememberImageViewerExpanded(): MutableState<Boolean> = rememberSaveable {
     mutableStateOf(false)
 }
