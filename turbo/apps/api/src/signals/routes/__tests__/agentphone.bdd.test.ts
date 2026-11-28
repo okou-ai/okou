@@ -4,9 +4,13 @@ import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-thread
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { chatThreadRoutes } from "../chat-threads";
-import { integrationsPhoneMessageContract } from "@okouai/api-contracts/contracts/integrations";
+import {
+  integrationsPhoneDownloadFileContract,
+  integrationsPhoneMessageContract,
+} from "@okouai/api-contracts/contracts/integrations";
 import { integrationsAgentPhoneContract } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import { integrationsPhoneMessageRoutes } from "../integrations-phone-message";
+import { integrationsPhoneDownloadFileRoutes } from "../integrations-phone-download-file";
 import { integrationsAgentPhoneGroupRoutes } from "../integrations-agentphone-groups";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { webFileUrlRoutes } from "../web-file-url";
@@ -3593,6 +3597,155 @@ describe("AgentPhone iMessage group threads", () => {
       expect(answerReply.resumed).toBeNull();
       expect([root.session, branch.session]).not.toContain(answerReply.session);
       await expect(phoneThreads(phone.actor)).resolves.toHaveLength(3);
+    },
+  );
+});
+
+async function linkChangeSkipsCompletions(
+  change: (phone: LinkedPhone) => Promise<void>,
+) {
+  const phone = await setupLinkedPhoneRun();
+  const [direct, group] = [
+    await phone.sendPrompt("Finish the direct task"),
+    await (async () => {
+      await groupMessage(phone, "@Okou finish the group task");
+      return { execution: await phone.nextRun() };
+    })(),
+  ];
+  await change(phone);
+  const sent = phone.sends.messages.length;
+  await phone.complete(direct.execution);
+  await phone.complete(group.execution);
+  return phone.sends.messages.slice(sent);
+}
+
+const runPhoneDownloads = setupApp({
+  context,
+  routes: integrationsPhoneDownloadFileRoutes,
+})(integrationsPhoneDownloadFileContract);
+
+describe("AgentPhone recovery and changed links", () => {
+  it(
+    "agentphone.bdd-102 lets the Run download media-only MMS once the provider serves it",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun({ channel: "sms" });
+      const mediaUrl = "https://media.agentphone.test/media-only.png";
+      let available = false;
+      server.use(
+        http.get(mediaUrl, () => {
+          return available
+            ? new HttpResponse("incoming bytes", {
+                headers: { "Content-Type": "image/png" },
+              })
+            : new HttpResponse(null, { status: 503 });
+        }),
+      );
+      const messageId = await phone.deliver("", undefined, phone.handle, {
+        channel: "mms",
+        mediaUrl,
+      });
+      const execution = await phone.nextRun();
+      expect(execution.prompt).toContain("[Phone file]");
+      available = true;
+      const download = await accept(
+        runPhoneDownloads.download({
+          headers: runCliHeaders(execution),
+          query: { file_id: messageId },
+        }),
+        [200],
+      );
+      if (!(download.body instanceof Blob)) {
+        throw new Error("Expected the downloaded phone file bytes");
+      }
+      await expect(download.body.text()).resolves.toBe("incoming bytes");
+    },
+  );
+
+  it(
+    "agentphone.bdd-082 gives a group billing recovery without naming the workspace",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      phone.mockWorkspaceName(phone.actor, "Finance * Operations");
+      const messageId = await groupMessage(phone, "@Okou finish my report");
+      const execution = await phone.nextRun();
+      const threadId = requiredPiSession(execution);
+      await phone.complete(execution, {
+        error: "Credits exhausted",
+        failureReason: "insufficient_credits",
+      });
+      const [reply] = phone.replies();
+      expect(reply).toMatchObject({
+        toNumber: bddGroupId(phone.conversationId),
+        replyToMessageId: messageId,
+      });
+      expect(reply?.body).not.toContain("Finance * Operations");
+      expect(reply?.body).toContain("Add credits to continue.");
+      expect(reply?.body).toContain("/?settings=billing");
+      expect(reply?.body).not.toContain("billingView=plans");
+      const { events } = await phoneChat.listThreadEvents(
+        phone.actor,
+        threadId,
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          eventType: "run.failed",
+          runId: execution.runId,
+          failureReason: "insufficient_credits",
+        }),
+      );
+    },
+  );
+
+  it(
+    "agentphone.bdd-139 skips completion delivery after the member unlinks the phone",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        linkChangeSkipsCompletions(async (phone) => {
+          await phone.integrations.requestUnlinkAgentPhone(phone.actor, [204]);
+        }),
+      ).resolves.toStrictEqual([]);
+    },
+  );
+
+  it(
+    "agentphone.bdd-140 skips completion delivery after the phone asks to switch workspaces",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        linkChangeSkipsCompletions(async (phone) => {
+          const before = phone.sends.messages.length;
+          await phone.deliver("/switch");
+          expect(
+            phone.sends.messages.slice(before).some((message) => {
+              return message.body?.includes("/settings/agentphone?") ?? false;
+            }),
+          ).toBeTruthy();
+        }),
+      ).resolves.toStrictEqual([]);
+    },
+  );
+
+  it(
+    "agentphone.bdd-141 skips completion delivery after the member connects a replacement phone",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        linkChangeSkipsCompletions(async (phone) => {
+          const payload = await phone.agentPhone.requestConnectLink(
+            uniquePhoneHandle(),
+            phone.sends,
+            "imessage",
+          );
+          await phone.integrations.requestConnectAgentPhone(
+            phone.actor,
+            { ...payload, replacePhoneHandle: phone.handle },
+            [200],
+          );
+        }),
+      ).resolves.toStrictEqual([]);
     },
   );
 });
