@@ -2880,20 +2880,20 @@ billing	src/signals/routes/__tests__/subscription-controls.test.ts	subscription-
 billing	src/signals/routes/__tests__/subscription-credit-balances.test.ts	subscription-credit-balances-001	rewritten	107.0		src/signals/routes/__tests__/subscription-credit-balances.test.ts	B02	
 billing	src/signals/routes/__tests__/subscription-credit-balances.test.ts	subscription-credit-balances-003	rewritten	192.3		src/signals/routes/__tests__/subscription-credit-balances.test.ts	B02	
 billing	src/signals/routes/__tests__/subscription-deletion.test.ts	subscription-deletion-001	skipped		slow-setup: cold path unique to this case (the only row reaching it, so every shuffled order pays it); shuffled 3-run subscription-deletion-001 median 229.9 ms (runs 265/230/195); draft /home/user/pilot-env/wip/r13/subscription-deletion.test.ts		B05	
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-001	planned					a-run
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-002	planned					a-run
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-003	planned					a-run
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-004	planned					a-run
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-005	planned					a-run
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-006	planned					a-run
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-012	planned					a-run
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-013	planned					a-run
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-014	planned					a-run
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-015	planned					a-run
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-016	planned					a-run
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-019	planned					a-run
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-023	planned					a-run
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-028	planned					a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-001	revisit		pass2-hard: multi-card read receipt pagination exceeded 400ms timeout (463ms) on first pass		R47-pass1	a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-002	rewritten	331.0		src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-003	rewritten	278.3		src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-004	revisit		pass2-hard: paged management overflow card scenario exceeded 400ms timeout on first pass		R47-pass1	a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-005	rewritten	291.3		src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-006	rewritten	281.0		src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-012	rewritten	445.0		src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-013	rewritten	379.8		src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-014	rewritten	272.9		src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-015	rewritten	249.9		src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-016	rewritten	255.1		src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-019	revisit		pass2-hard: cross-owner suggestion thread isolation failed on first pass		R47-pass1	a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-023	revisit		pass2-hard: incomplete follow-up suggestion returned 400 BAD_REQUEST instead of expected 409 on first pass		R47-pass1	a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-028	rewritten	283.0		src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
 remote-access	src/signals/routes/__tests__/tailscale-creation.test.ts	tailscale-creation-001	rewritten	101.1		src/signals/routes/__tests__/tailscale-creation.test.ts	B03	
 remote-access	src/signals/routes/__tests__/tailscale-metadata-concurrency.test.ts	tailscale-metadata-concurrency-001	rewritten	81.0	affected by #50892 (live remote device access behind remoteDevices; members can opt in): rewrite against the current behaviour, including device policy at inventory, Runner operation and native command admission; accepted by the non-first median rule	src/signals/routes/__tests__/tailscale-metadata-concurrency.test.ts	B10	d-other
 remote-access	src/signals/routes/__tests__/tailscale-metadata-concurrency.test.ts	tailscale-metadata-concurrency-002	rewritten	64.9	affected by #50892 (live remote device access behind remoteDevices; members can opt in): rewrite against the current behaviour, including device policy at inventory, Runner operation and native command admission; accepted by the non-first median rule	src/signals/routes/__tests__/tailscale-metadata-concurrency.test.ts	B10	d-other
