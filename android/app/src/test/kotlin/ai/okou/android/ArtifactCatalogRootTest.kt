@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -2147,7 +2148,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Artifacts").performClick()
         awaitText(fixture.image.title)
         compose.onNodeWithText(fixture.image.title).performClick()
-        compose.waitUntilExactlyOneExists(hasContentDescription(fixture.image.title), 10_000)
+        val image = awaitZoomableImage(fixture.image.title)
 
         val viewport = compose.onNodeWithTag("artifact_preview_surface")
         val paneWidth = viewport.getUnclippedBoundsInRoot().width
@@ -2159,7 +2160,6 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         val menuTouch = menu.fetchSemanticsNode().touchBoundsInRoot
         val touchGap = with(compose.density) { (menuTouch.left - expandTouch.right).toDp() }
         assertEquals(4.dp, touchGap)
-        val image = compose.onNodeWithContentDescription(fixture.image.title)
         fun actions() = image.fetchSemanticsNode().config[SemanticsActions.CustomActions]
         val zoom = actions().single { it.label == "Zoom in" }
         compose.runOnIdle { assertTrue(zoom.action()) }
@@ -2201,8 +2201,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithContentDescription("Artifacts").performClick()
             awaitText(fixture.image.title)
             compose.onNodeWithText(fixture.image.title).performClick()
-            compose.waitUntilExactlyOneExists(hasContentDescription(fixture.image.title), 10_000)
-            val image = compose.onNodeWithTag("artifact_image_transform")
+            val image = awaitZoomableImage(fixture.image.title)
             val fitInset = with(compose.density) { 16.dp.roundToPx() }
             fun actions() = image.fetchSemanticsNode().config[SemanticsActions.CustomActions]
             fun blueAt(x: (Int) -> Int): Boolean {
@@ -2226,6 +2225,17 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         } finally {
             releaseOriginal.countDown()
         }
+    }
+
+    private fun awaitZoomableImage(title: String): SemanticsNodeInteraction {
+        val zoomIn =
+            SemanticsMatcher("zoom is ready") { node ->
+                node.config.contains(SemanticsActions.CustomActions) &&
+                    node.config[SemanticsActions.CustomActions].any { it.label == "Zoom in" }
+            }
+        val image = hasTestTag("artifact_image_transform") and hasContentDescription(title)
+        compose.waitUntilExactlyOneExists(image and zoomIn, 10_000)
+        return compose.onNode(image)
     }
 
     @Test

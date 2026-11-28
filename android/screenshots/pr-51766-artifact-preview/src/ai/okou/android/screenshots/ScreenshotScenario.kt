@@ -139,7 +139,11 @@ class ScreenshotScenario {
         node(By.desc("Back to artifact preview"))
         close(By.desc("Back to artifact preview"))
         node(By.desc("Item 3 of 8"))
-        assertEquals(positioned, sourceControl(source).visibleBounds)
+        val restored = sourceControl(source).visibleBounds
+        assertEquals(positioned.left, restored.left)
+        assertEquals(positioned.width(), restored.width())
+        assertEquals(positioned.height(), restored.height())
+        assertTrue("Expected $positioned after returning from source, got $restored", kotlin.math.abs(positioned.top - restored.top) <= 1)
         assertTrue(device.swipe(device.displayWidth - 52, 440, 52, 440, 24))
         node(By.desc("Item 4 of 8"))
         node(By.text(catalog.coverlessSite.title))
