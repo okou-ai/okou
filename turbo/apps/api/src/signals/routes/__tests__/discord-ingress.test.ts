@@ -1,15 +1,27 @@
 import { randomUUID } from "node:crypto";
+import { integrationsDiscordContract } from "@okouai/api-contracts/contracts/integrations-discord";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
-import { testContext } from "../../../__tests__/test-context";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
+import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { settleIncludingAbort } from "../../utils";
+import { integrationsDiscordRoutes } from "../integrations-discord";
+import { createBddApi } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
-import { threadEventCursor } from "./helpers/api-bdd-chat-files";
+import {
+  threadEventCursor,
+} from "./helpers/api-bdd-chat-files";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { createRouteMocks } from "./helpers/route-test";
 import {
@@ -25,6 +37,8 @@ import {
   discordMessageForTest,
   mockDiscordProvider,
   postDiscordMessage,
+  setupConnectedDiscordActor,
+  type ConnectedDiscordActor,
 } from "./helpers/discord-fixture";
 
 const context = testContext();
@@ -495,4 +509,193 @@ describe("canonical Discord ingress", () => {
     expect(provider.channels.size).toBe(2);
     await expect(threadEventText(actor)).resolves.not.toContain("please help");
   });
+});
+
+describe("canonical Discord ingress runs", () => {
+  const SESSION = Object.freeze({ authorization: "Bearer clerk-session" });
+  const runsApi = createRunsApi(context);
+
+  beforeAll(async () => {
+    await settleIncludingAbort(async () => {
+      const warmupUser = createBddApi(context).user();
+      await runsApi.grantProEntitlement(warmupUser);
+      await runsApi.configureRunnerGroup();
+    });
+  });
+
+  function discordApi() {
+    return setupApp({ context, routes: integrationsDiscordRoutes })(
+      integrationsDiscordContract,
+    );
+  }
+
+  function signInMember(actor: Pick<ConnectedDiscordActor, "userId" | "orgId">) {
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      "org:admin",
+    );
+    return SESSION;
+  }
+
+  async function setupTwoOrgDiscordUser() {
+    const first = await setupConnectedDiscordActor(context);
+    const secondOrgId = `org_discord_${randomUUID()}`;
+    const authOrg = createAuthOrgBddApi(context);
+    const secondActor = authOrg.user({
+      userId: first.userId,
+      orgId: secondOrgId,
+      orgRole: "org:admin",
+    });
+    await runsApi.grantProEntitlement(secondActor);
+    await authOrg.provisionWorkspace(secondActor);
+    await runsApi.ensurePersonalSubscriptionModel(secondActor, {
+      model: "claude-fable-5-1",
+    });
+    const memberships = [
+      { userId: first.userId, orgId: first.orgId, orgRole: "org:admin" as const },
+      { userId: first.userId, orgId: secondOrgId, orgRole: "org:admin" as const },
+    ];
+    mockDiscordMemberships(context, memberships);
+    const secondFixture = await createPublicDiscordBinding(context, {
+      flow: "install",
+      userId: first.userId,
+      orgId: secondOrgId,
+      orgRole: "org:admin",
+      discordUserId: first.discordUserId,
+      botUserId: DISCORD_TEST_APPLICATION_ID,
+      guildName: "Second Discord guild",
+    });
+    mockDiscordMemberships(context, memberships);
+    const second: ConnectedDiscordActor = {
+      ...first,
+      actor: secondActor,
+      fixture: secondFixture,
+      orgId: secondOrgId,
+      guildId: secondFixture.guildId,
+      connectionId: secondFixture.connectionId,
+      sinceSetupSeqId: await threadEventCursor(context, secondActor),
+    };
+    return { first, second };
+  }
+
+  it(
+    "discord-ingress-006 admits one chat for a linked sender before workspace bootstrap, including replay",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      configureUnboundGateway();
+      const authOrg = createAuthOrgBddApi(context);
+      const workspace = {
+        userId: `user_discord_${randomUUID()}`,
+        orgId: `org_discord_${randomUUID()}`,
+        orgRole: "org:admin",
+      } as const;
+      const user = authOrg.user(workspace);
+      await runsApi.configureRunnerGroup();
+      authOrg.acceptStorageWrites();
+      runsApi.acceptStorageDownloads();
+      await runsApi.grantProEntitlement(user);
+      mockDiscordMemberships(context, [workspace]);
+      const binding = await createPublicDiscordBinding(context, {
+        ...workspace,
+        flow: "install",
+        botUserId: DISCORD_TEST_APPLICATION_ID,
+      });
+      const sinceSetupSeqId = await threadEventCursor(context, user);
+      const actor = { ...binding, sinceSetupSeqId };
+      const provider = mockDiscordProvider(actor);
+
+      const mention = discordMessageForTest(actor, {
+        channelId: provider.guildChannelId,
+        content: `<@${actor.botUserId}> before bootstrap`,
+      });
+      const first = await postDiscordMessage(context, mention);
+      await flushWaitUntilForTest();
+      const sentAfterFirst = provider.sentMessages.length;
+      const threadsAfterFirst = await discordChatThreads(context, actor);
+
+      const replay = await postDiscordMessage(
+        context,
+        mention,
+        `MESSAGE_CREATE:${mention.id}:replay`,
+      );
+      await flushWaitUntilForTest();
+
+      expect(first.body).toMatchObject({ ok: true, outcome: "accepted" });
+      expect(replay.body).toMatchObject({ ok: true, outcome: "duplicate" });
+      expect(threadsAfterFirst).toHaveLength(1);
+      await expect(discordChatThreads(context, actor)).resolves.toHaveLength(1);
+      expect(provider.sentMessages).toHaveLength(sentAfterFirst);
+    },
+  );
+
+  it(
+    "discord-ingress-051 requires explicit DM org choice and keeps a replay bound to its original org",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { first, second } = await setupTwoOrgDiscordUser();
+      const provider = mockDiscordProvider(first);
+
+      const firstDm = discordMessageForTest(first, {
+        channelId: provider.dmChannelId,
+        content: "message for org one",
+        guild: false,
+      });
+      const beforeSelect = await postDiscordMessage(context, firstDm);
+      await flushWaitUntilForTest();
+      expect(beforeSelect.body).toMatchObject({ ok: true, outcome: "ignored" });
+
+      await accept(
+        discordApi().setDmSelection({
+          headers: signInMember(first),
+          body: { connectionId: first.connectionId },
+        }),
+        [200],
+      );
+      const retried = await postDiscordMessage(
+        context,
+        firstDm,
+        `MESSAGE_CREATE:${firstDm.id}:selected-org1`,
+      );
+      await runsApi.nextReceivedExecution(first.runnerGroup);
+      expect(retried.body).toMatchObject({ ok: true, outcome: "accepted" });
+      await expect(discordChatThreads(context, first)).resolves.toHaveLength(1);
+
+      await accept(
+        discordApi().setDmSelection({
+          headers: signInMember(second),
+          body: { connectionId: second.connectionId },
+        }),
+        [200],
+      );
+      const replayOnSecond = await postDiscordMessage(
+        context,
+        firstDm,
+        `MESSAGE_CREATE:${firstDm.id}:replay-org2`,
+      );
+      await flushWaitUntilForTest();
+      expect(replayOnSecond.body).toMatchObject({
+        ok: true,
+        outcome: "duplicate",
+      });
+      await expect(discordChatThreads(context, second)).resolves.toHaveLength(
+        0,
+      );
+
+      const secondDm = discordMessageForTest(second, {
+        channelId: provider.dmChannelId,
+        content: "message for org two",
+        guild: false,
+      });
+      const freshOnSecond = await postDiscordMessage(context, secondDm);
+      await runsApi.nextReceivedExecution(first.runnerGroup);
+      expect(freshOnSecond.body).toMatchObject({
+        ok: true,
+        outcome: "accepted",
+      });
+      await expect(discordChatThreads(context, second)).resolves.toHaveLength(
+        1,
+      );
+    },
+  );
 });
