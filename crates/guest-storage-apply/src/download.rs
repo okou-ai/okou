@@ -161,6 +161,9 @@ impl<'input> DownloadTask<'input> {
                 .is_some_and(|p| p.as_os_str() == parent.as_os_str())
             && let Some(name) = mount.file_name()
             && let Some(effective_parent) = previous.effective_mount_path.parent()
+            // Resolving a short alias can still produce a path that exceeds
+            // the filesystem limit. Let canonicalize handle that boundary.
+            && effective_parent.as_os_str().len() + 1 + name.len() < libc::PATH_MAX as usize
         {
             Ok(effective_parent.join(name))
         } else {

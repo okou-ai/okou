@@ -641,6 +641,41 @@ fn prepare_targets_resolves_fresh_siblings_and_existing_aliases() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn prepare_targets_preserves_canonicalization_at_the_path_limit() {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut parent = root.clone();
+    while parent.as_os_str().len() < libc::PATH_MAX as usize - 200 {
+        parent.push("d".repeat(150));
+        fs::create_dir(&parent).unwrap();
+    }
+    let alias = root.join("alias");
+    symlink(&parent, &alias).unwrap();
+    let short = alias.join("short");
+    let long = alias.join("l".repeat(250));
+    let tasks = [&short, &long]
+        .into_iter()
+        .map(|mount| {
+            DownloadTask::artifact(
+                "path length check".to_owned(),
+                "file:///unused.tar.gz".to_owned(),
+                mount.to_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+
+    let prepared = prepare_download_tasks(tasks);
+    assert!(short.is_dir() && long.is_dir());
+    match long.canonicalize() {
+        Ok(expected) => assert_eq!(prepared.unwrap()[1].effective_mount_path(), expected),
+        Err(_) => assert!(prepared.is_err()),
+    }
+}
+
+#[test]
 fn task_panic_releases_reservation_and_pending_tasks_finish() {
     guest_telemetry::log::clear_system_log_file();
     let directory = tempfile::tempdir().unwrap();
