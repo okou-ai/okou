@@ -39,7 +39,6 @@
     <string name="artifact_preview_unavailable">Impossible de charger l’aperçu pour le moment</string>
     <string name="artifact_preview_source_unavailable">Source indisponible</string>
     <string name="artifact_preview_only">Aperçu uniquement</string>
-    <string name="artifact_source_name">Conversation d’origine · %1$s</string>
     <string name="artifact_view_source">Voir la conversation d’origine</string>
     <string name="artifact_save">Enregistrer le fichier</string>
     <string name="artifact_saving">Enregistrement du fichier…</string>

@@ -39,7 +39,6 @@
     <string name="artifact_preview_unavailable">अभी पूर्वावलोकन लोड नहीं हो पा रहा है</string>
     <string name="artifact_preview_source_unavailable">स्रोत उपलब्ध नहीं है</string>
     <string name="artifact_preview_only">केवल पूर्वावलोकन</string>
-    <string name="artifact_source_name">मूल बातचीत · %1$s</string>
     <string name="artifact_view_source">मूल बातचीत देखें</string>
     <string name="artifact_save">फ़ाइल सेव करें</string>
     <string name="artifact_saving">फ़ाइल सेव हो रही है…</string>

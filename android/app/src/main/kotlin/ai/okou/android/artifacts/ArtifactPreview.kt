@@ -407,7 +407,6 @@ private fun ImagePreviewStatus(
     content: ArtifactContent?,
     problem: ArtifactProblem?,
     showLoading: Boolean,
-    active: Boolean,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         Box(
@@ -435,6 +434,7 @@ private fun HostedPreviewContent(
     content: ArtifactContent?,
     problem: ArtifactProblem?,
     showLoading: Boolean,
+    active: Boolean,
     onDocumentVisible: () -> Unit,
 ) {
     var siteScroll by rememberArtifactWebScroll()

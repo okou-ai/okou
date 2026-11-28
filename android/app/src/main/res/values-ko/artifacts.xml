@@ -39,7 +39,6 @@
     <string name="artifact_preview_unavailable">현재 미리 보기를 불러올 수 없습니다</string>
     <string name="artifact_preview_source_unavailable">출처를 사용할 수 없습니다</string>
     <string name="artifact_preview_only">미리보기 전용</string>
-    <string name="artifact_source_name">원본 대화 · %1$s</string>
     <string name="artifact_view_source">원본 대화 보기</string>
     <string name="artifact_save">파일 저장</string>
     <string name="artifact_saving">파일 저장 중…</string>

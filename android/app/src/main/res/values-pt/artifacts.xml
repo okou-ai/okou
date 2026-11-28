@@ -39,7 +39,6 @@
     <string name="artifact_preview_unavailable">Não foi possível carregar a prévia no momento</string>
     <string name="artifact_preview_source_unavailable">Fonte indisponível</string>
     <string name="artifact_preview_only">Apenas prévia</string>
-    <string name="artifact_source_name">Conversa de origem · %1$s</string>
     <string name="artifact_view_source">Ver conversa de origem</string>
     <string name="artifact_save">Salvar arquivo</string>
     <string name="artifact_saving">Salvando o arquivo…</string>

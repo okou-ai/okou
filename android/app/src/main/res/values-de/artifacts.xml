@@ -39,7 +39,6 @@
     <string name="artifact_preview_unavailable">Vorschau kann vorübergehend nicht geladen werden</string>
     <string name="artifact_preview_source_unavailable">Quelle nicht verfügbar</string>
     <string name="artifact_preview_only">Nur Vorschau</string>
-    <string name="artifact_source_name">Ursprüngliche Unterhaltung · %1$s</string>
     <string name="artifact_view_source">Ursprüngliche Unterhaltung ansehen</string>
     <string name="artifact_save">Datei speichern</string>
     <string name="artifact_saving">Datei wird gespeichert…</string>

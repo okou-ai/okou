@@ -39,7 +39,6 @@
     <string name="artifact_preview_unavailable">Impossibile caricare l’anteprima al momento</string>
     <string name="artifact_preview_source_unavailable">Origine non disponibile</string>
     <string name="artifact_preview_only">Solo anteprima</string>
-    <string name="artifact_source_name">Conversazione di origine · %1$s</string>
     <string name="artifact_view_source">Vedi la conversazione di origine</string>
     <string name="artifact_save">Salva file</string>
     <string name="artifact_saving">Salvataggio del file…</string>

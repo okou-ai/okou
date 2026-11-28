@@ -1026,7 +1026,10 @@ internal constructor(
                                         service.sitePreviewUrl(resource),
                                         remainingRetries,
                                     )
-                            is ArtifactResource.ResolvedHtml -> ArtifactContent.WebsiteCover(null)
+                            is ArtifactResource.ResolvedHtml ->
+                                ArtifactContent.WebsiteCover(
+                                    optionalPreviewThumbnail(info.thumbnailUrl),
+                                )
                             ArtifactResource.Unsupported -> ArtifactContent.Unsupported
                         }
                     updatePreview(id) {

@@ -39,7 +39,6 @@
     <string name="artifact_preview_unavailable">Temporarily unable to load preview</string>
     <string name="artifact_preview_source_unavailable">Source unavailable</string>
     <string name="artifact_preview_only">Preview only</string>
-    <string name="artifact_source_name">Source conversation · %1$s</string>
     <string name="artifact_view_source">View source conversation</string>
     <string name="artifact_save">Save file</string>
     <string name="artifact_saving">Saving file…</string>

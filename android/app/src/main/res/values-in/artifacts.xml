@@ -39,7 +39,6 @@
     <string name="artifact_preview_unavailable">Pratinjau untuk sementara tidak dapat dimuat</string>
     <string name="artifact_preview_source_unavailable">Sumber tidak tersedia</string>
     <string name="artifact_preview_only">Hanya pratinjau</string>
-    <string name="artifact_source_name">Percakapan asal · %1$s</string>
     <string name="artifact_view_source">Lihat percakapan asal</string>
     <string name="artifact_save">Simpan file</string>
     <string name="artifact_saving">Menyimpan file…</string>

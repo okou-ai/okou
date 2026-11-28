@@ -39,7 +39,6 @@
     <string name="artifact_preview_unavailable">現在プレビューを読み込めません</string>
     <string name="artifact_preview_source_unavailable">ソースを利用できません</string>
     <string name="artifact_preview_only">プレビューのみ</string>
-    <string name="artifact_source_name">元の会話 · %1$s</string>
     <string name="artifact_view_source">元の会話を表示</string>
     <string name="artifact_save">ファイルを保存</string>
     <string name="artifact_saving">ファイルを保存中…</string>

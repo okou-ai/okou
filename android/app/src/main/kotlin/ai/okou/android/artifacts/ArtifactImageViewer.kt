@@ -376,11 +376,12 @@ internal fun ImageViewerToolbar(
         }
         Box(
             Modifier.weight(1f),
-            contentAlignment = when {
-                pageNumber != null -> Alignment.Center
-                !imageActions && !sharing -> Alignment.CenterStart
-                else -> Alignment.CenterEnd
-            },
+            contentAlignment =
+                when {
+                    pageNumber != null -> Alignment.Center
+                    !imageActions && !sharing -> Alignment.CenterStart
+                    else -> Alignment.CenterEnd
+                },
         ) {
             if (pageNumber != null) {
                 val count = pageNumber.count
@@ -424,7 +425,11 @@ internal fun ImageViewerToolbar(
                 Text(
                     stringResource(R.string.chat_search_artifact_preview),
                     Modifier.padding(horizontal = 4.dp),
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 28.sp),
+                    style =
+                        MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 20.sp,
+                            lineHeight = 28.sp,
+                        ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

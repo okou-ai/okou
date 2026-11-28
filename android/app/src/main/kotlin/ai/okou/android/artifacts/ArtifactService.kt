@@ -269,7 +269,13 @@ internal constructor(
                     val url =
                         artifactHttpsUrl(resolved.url) ?: throw ApiFailure.IncompatibleResponse()
                     return ArtifactInfo(
-                        ArtifactItem(id, resolved.filename, ArtifactKind.Website, null),
+                        ArtifactItem(
+                            id,
+                            resolved.filename,
+                            ArtifactKind.Website,
+                            null,
+                            resolved.previewImageUrl,
+                        ),
                         null,
                         ArtifactResource.ResolvedHtml(url),
                         browserUrl = url,

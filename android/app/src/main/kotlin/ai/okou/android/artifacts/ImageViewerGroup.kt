@@ -119,13 +119,18 @@ internal fun ImageViewerGroup(
                 beyondViewportPageCount = if (keepNeighbors) 1 else 0,
                 userScrollEnabled = activeUnavailable || !zoom.zoomable.isZoomed,
                 modifier =
-                    modifier.fillMaxSize().testTag("image_viewer_pager").then(
-                        if (items) Modifier.onKeyEvent(::pageKey)
-                        else Modifier.onPreviewKeyEvent(::pageKey),
-                    ),
+                    modifier
+                        .fillMaxSize()
+                        .testTag("image_viewer_pager")
+                        .then(
+                            if (items) Modifier.onKeyEvent(::pageKey)
+                            else Modifier.onPreviewKeyEvent(::pageKey),
+                        ),
             ) { index ->
                 val active = index == selected
-                val semantics = if (active) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                val semantics =
+                    if (active) Modifier
+                    else Modifier.clearAndSetSemantics { hideFromAccessibility() }
                 Box(Modifier.fillMaxSize().then(semantics)) {
                     content(
                         index,
