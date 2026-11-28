@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -99,6 +100,7 @@ import androidx.compose.ui.window.PopupProperties
 private val searchFieldEdge = 12.dp
 private val searchIconSize = 20.dp
 private val searchIconGap = 8.dp
+private val menuIconSlot = 24.dp
 
 @Composable internal fun workspaceSearchTextStyle() = MaterialTheme.typography.bodyLarge
 
@@ -424,6 +426,7 @@ internal fun WorkspaceToolbarActions(
                                     stringResource(R.string.chat_project_create),
                                     R.drawable.ic_create_new_folder,
                                     enabled = openProjectCreation != null,
+                                    iconSize = 18.dp,
                                 ) {
                                     menu = null
                                     openProjectCreation?.invoke(restoreSettingsAnchor)
@@ -552,6 +555,7 @@ internal data class WorkspaceMenuItem(
     val selected: Boolean? = null,
     val enabled: Boolean = true,
     val destructive: Boolean = false,
+    val iconSize: Dp = menuIconSlot,
     val onClick: () -> Unit,
 )
 
@@ -700,7 +704,7 @@ private fun WorkspacePopupBackHandler(back: () -> Unit) {
 
 @Composable
 private fun WorkspaceMenuRow(item: WorkspaceMenuItem, modifier: Modifier, focused: Boolean) {
-    val (label, icon, selected, enabled, destructive, onClick) = item
+    val (label, icon, selected, enabled, destructive, iconSize, onClick) = item
     val gesture =
         if (selected == null) Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
         else Modifier.selectable(selected, enabled, role = Role.RadioButton, onClick = onClick)
@@ -722,7 +726,10 @@ private fun WorkspaceMenuRow(item: WorkspaceMenuItem, modifier: Modifier, focuse
             Icon(
                 painterResource(icon),
                 null,
-                Modifier.size(24.dp),
+                Modifier.size(menuIconSlot)
+                    .wrapContentSize()
+                    .size(iconSize)
+                    .testTag("workspace_menu_leading_icon"),
                 tint = if (enabled) foreground else disabledColors.disabledLeadingIconColor,
             )
         }

@@ -4415,10 +4415,27 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         }
 
         compose.waitUntilExactlyOneExists(hasText("New chat in this Project"), 10_000)
+        val actionBounds = action.assertIsEnabled().getUnclippedBoundsInRoot()
+        assertTrue(actionBounds.right - actionBounds.left >= 48.dp)
+        assertTrue(actionBounds.bottom - actionBounds.top >= 48.dp)
+        val actionLayouts = mutableListOf<TextLayoutResult>()
+        compose
+            .onNodeWithText("New chat in this Project", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(actionLayouts) }
+        val actionStyle = actionLayouts.single().layoutInput.style
+        assertEquals(14.sp, actionStyle.fontSize)
+        assertEquals(20.sp, actionStyle.lineHeight)
+        assertEquals(FontWeight.Medium, actionStyle.fontWeight)
+        val rowTitle = compose.onNodeWithText("Personal chat", useUnmergedTree = true)
+        val rowStart = rowTitle.getUnclippedBoundsInRoot().left
         compose.onNodeWithContentDescription("Filter").performClick()
         compose.onNodeWithText("Archived").performClick()
         compose.waitUntilExactlyOneExists(hasText("No archived chats"), 10_000)
-        compose.onNodeWithText("Back to Inbox").performClick()
+        val emptyBounds = archiveEmpty.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val backToInbox = compose.onNodeWithText("Back to Inbox")
+        assertEquals(rowStart, emptyBounds.left)
+        assertEquals(backToInbox.getUnclippedBoundsInRoot().bottom + 24.dp, emptyBounds.top)
+        backToInbox.performClick()
         compose.waitUntilExactlyOneExists(hasText("New chat in this Project"), 10_000)
         action.performClick()
         compose.onNodeWithText("Research").assertExists()
