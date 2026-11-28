@@ -150,22 +150,21 @@ impl<'input> DownloadTask<'input> {
                 e,
             )
         })?;
-        // A newly created leaf cannot be a symlink. Consecutive creations
-        // under the same parent can use its already resolved directory.
+        // A directly created leaf cannot be a symlink. Reuse the parent's
+        // identity only when the prior path resolved to itself. An alias can
+        // hit a path limit while resolving even if its final path is short.
         let resolved = if created
-            && !self.mount_path.ends_with('/')
             && let Some(previous) = previous_created
-            && let Some(parent) = mount.parent()
-            && Path::new(&previous.task.mount_path)
-                .parent()
-                .is_some_and(|p| p.as_os_str() == parent.as_os_str())
-            && let Some(name) = mount.file_name()
-            && let Some(effective_parent) = previous.effective_mount_path.parent()
-            // Resolving a short alias can still produce a path that exceeds
-            // the filesystem limit. Let canonicalize handle that boundary.
-            && effective_parent.as_os_str().len() + 1 + name.len() < libc::PATH_MAX as usize
+            && previous.effective_mount_path.as_os_str() == previous.task.mount_path.as_str()
+            && let Some((parent, name)) = self.mount_path.rsplit_once('/')
+            && !name.is_empty()
+            && previous
+                .task
+                .mount_path
+                .rsplit_once('/')
+                .is_some_and(|(previous_parent, _)| previous_parent == parent)
         {
-            Ok(effective_parent.join(name))
+            Ok(mount.to_path_buf())
         } else {
             mount.canonicalize()
         };

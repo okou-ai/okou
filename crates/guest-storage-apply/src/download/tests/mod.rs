@@ -604,21 +604,17 @@ fn prepare_targets_resolves_fresh_siblings_and_existing_aliases() {
     symlink(&actual, &parent).unwrap();
     symlink(&elsewhere, actual.join("existing")).unwrap();
     let tasks = [
-        "first",
-        "second",
-        "existing",
-        "third",
-        "fourth",
-        "deep/leaf",
+        actual.join("direct-first"),
+        actual.join("direct-second"),
+        parent.join("first"),
+        parent.join("second"),
+        parent.join("existing"),
+        parent.join("third"),
+        parent.join("fourth"),
+        parent.join("deep/leaf"),
     ]
     .into_iter()
-    .map(|name| {
-        DownloadTask::artifact(
-            name.to_owned(),
-            "file:///unused.tar.gz".to_owned(),
-            parent.join(name).to_str().unwrap().to_owned(),
-        )
-    })
+    .map(|mount| task_at(mount.to_str().unwrap()))
     .collect();
 
     let prepared = prepare_download_tasks(tasks).unwrap();
@@ -629,6 +625,8 @@ fn prepare_targets_resolves_fresh_siblings_and_existing_aliases() {
     assert_eq!(
         effective_paths,
         [
+            actual.join("direct-first"),
+            actual.join("direct-second"),
             actual.join("first"),
             actual.join("second"),
             elsewhere,
@@ -673,6 +671,40 @@ fn prepare_targets_preserves_canonicalization_at_the_path_limit() {
         Ok(expected) => assert_eq!(prepared.unwrap()[1].effective_mount_path(), expected),
         Err(_) => assert!(prepared.is_err()),
     }
+}
+
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+#[test]
+fn prepare_targets_preserves_errors_during_symlink_expansion() {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let actual = root.join("actual");
+    fs::create_dir(&actual).unwrap();
+    // Keep the resolved directory short while filling almost all of the
+    // temporary path buffer with components that realpath will discard.
+    let mut expanded = actual.as_os_str().to_os_string();
+    let padding = (libc::PATH_MAX as usize - 100 - expanded.len()) / 2;
+    expanded.push("/.".repeat(padding));
+    let alias = root.join("alias");
+    symlink(&expanded, &alias).unwrap();
+
+    let short = alias.join("short");
+    let long = alias.join("l".repeat(250));
+    let tasks = [&short, &long]
+        .into_iter()
+        .map(|mount| task_at(mount.to_str().unwrap()))
+        .collect();
+
+    let prepared = prepare_download_tasks(tasks);
+    assert!(short.is_dir() && long.is_dir());
+    assert_eq!(short.canonicalize().unwrap(), actual.join("short"));
+    assert_eq!(
+        long.canonicalize().unwrap_err().raw_os_error(),
+        Some(libc::ENAMETOOLONG)
+    );
+    assert!(prepared.is_err());
 }
 
 #[test]
