@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import androidx.annotation.StringRes
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -52,7 +51,7 @@ internal fun paneReadError(
     if (announcements.contains(order)) return null
     val text = stringResource(message)
     return PaneFeedbackError(order) {
-        PaneFeedbackMessage(snackbar, order, text) { announcements.dismiss(order) }
+        PaneFeedbackFailure(snackbar, order, text) { announcements.dismiss(order) }
     }
 }
 
@@ -72,15 +71,46 @@ internal fun PaneFeedback(
 }
 
 @Composable
-internal fun PaneFeedbackMessage(
+internal fun PaneFeedbackResult(
     snackbar: SnackbarHostState,
     receipt: Any,
     message: String,
     onDismissed: () -> Unit,
+) =
+    PaneFeedbackMessage(
+        snackbar,
+        receipt,
+        message,
+        SnackbarHostState::showFeedbackResult,
+        onDismissed,
+    )
+
+@Composable
+internal fun PaneFeedbackFailure(
+    snackbar: SnackbarHostState,
+    receipt: Any,
+    message: String,
+    onDismissed: () -> Unit,
+) =
+    PaneFeedbackMessage(
+        snackbar,
+        receipt,
+        message,
+        SnackbarHostState::showFeedbackFailure,
+        onDismissed,
+    )
+
+@Composable
+private fun PaneFeedbackMessage(
+    snackbar: SnackbarHostState,
+    receipt: Any,
+    message: String,
+    present: suspend SnackbarHostState.(String) -> Unit,
+    onDismissed: () -> Unit,
 ) {
     val acknowledge = rememberUpdatedState(onDismissed)
-    LaunchedEffect(snackbar, receipt, message) {
-        snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+    LaunchedEffect(snackbar, receipt, message, present) {
+        snackbar.present(message)
         acknowledge.value()
     }
 }

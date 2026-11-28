@@ -13,6 +13,7 @@ import {
   or,
 } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
+import { performance } from "node:perf_hooks";
 import {
   CHAT_EVENT_TYPES,
   chatEventCompatibilityRole,
@@ -20,7 +21,9 @@ import {
 } from "@okouai/api-contracts/contracts/chat-events";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
+import { now } from "../../../lib/time";
 import { db$ } from "../../external/db";
+import type { ApiDispatchTimingCollector } from "../api-dispatch-timing.service";
 import { canonicalChatEventContent } from "../canonical-chat-event-read.service";
 import { visibleChatEventCondition } from "../chat-event-visibility.service";
 import {
@@ -179,14 +182,22 @@ function recentRoundAnchors(event: IncompletePromptEvent) {
 /** Thread-owned continuation material, shared by early acquisition and Prompt. */
 export function createIncompletePrompt(
   pickedEvent$: Computed<Promise<IncompletePromptEvent | null>>,
+  dispatchTiming$: Computed<ApiDispatchTimingCollector>,
 ): Computed<Promise<string>> {
   return computed(async (get) => {
     const event = await get(pickedEvent$);
-    if (
-      !event?.contextType ||
-      !isWebChatContextType(event.contextType) ||
-      event.preparation.hasCompletedPredecessorHistory
-    ) {
+    if (!event?.contextType || !isWebChatContextType(event.contextType)) {
+      return "";
+    }
+    const timing = get(dispatchTiming$);
+    if (event.preparation.hasCompletedPredecessorHistory) {
+      timing.recordDuration(
+        "api_dispatch_prepare_prompt_history_query",
+        "nested",
+        0,
+        now(),
+        { prompt_history_query: "completed_predecessor" },
+      );
       return "";
     }
     const db = get(db$);
@@ -198,6 +209,7 @@ export function createIncompletePrompt(
       .orderBy(desc(anchors.firstSeq))
       .limit(1)
       .as("incomplete_completed_boundary");
+    const startedAt = performance.now();
     const rows = await db
       .with(anchors)
       .select({
@@ -229,6 +241,13 @@ export function createIncompletePrompt(
         ),
       )
       .orderBy(asc(anchors.firstSeq), asc(chatEvents.seqId));
+    timing.recordDuration(
+      "api_dispatch_prepare_prompt_history_query",
+      "nested",
+      performance.now() - startedAt,
+      now(),
+      { prompt_history_query: rows.length === 0 ? "empty" : "recovered" },
+    );
     const rounds = new Map<string, IncompleteRound>();
     for (const row of rows) {
       if (!isIncompleteRunStatus(row.status)) {

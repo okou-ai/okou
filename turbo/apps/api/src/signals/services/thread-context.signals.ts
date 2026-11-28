@@ -119,6 +119,7 @@ export function createThreadContext(
     pickedEvent$,
     templateOrgId$,
     sourceSettings.disabledPaidTools$,
+    dispatchTiming$,
     bootstrap,
   );
   const runIds$ = createRunIds();
@@ -149,6 +150,7 @@ export function createThreadContext(
     pickedEvent$,
     integrations,
     inputSources,
+    dispatchTiming$,
   );
   return {
     proactiveInput$: model.proactiveInput$,
@@ -236,9 +238,13 @@ function createThreadInputResources(
     | "emailMailboxConnections$"
     | "executionPackageSources$"
   > & { readonly discordResources$: Computed<Promise<void>> },
+  dispatchTiming$: ThreadContext["dispatchTiming$"],
 ) {
   const projectContext$ = createThreadProjectContext(pickedEvent$);
-  const incompleteContext$ = createIncompletePrompt(pickedEvent$);
+  const incompleteContext$ = createIncompletePrompt(
+    pickedEvent$,
+    dispatchTiming$,
+  );
   const emailResources$ = computed(async (get) => {
     await Promise.allSettled([
       get(integrations.emailContext$),

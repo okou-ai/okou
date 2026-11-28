@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.historyEventWire
+import ai.okou.android.showFeedbackFailure
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.activity.ComponentActivity
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -360,9 +360,7 @@ class ConversationTurnFeedbackTest {
         var surfaceBounds: Rect? = null
         compose.setContent {
             val host = remember { SnackbarHostState() }
-            LaunchedEffect(host) {
-                host.showSnackbar(message, duration = SnackbarDuration.Indefinite)
-            }
+            LaunchedEffect(host) { host.showFeedbackFailure(message) }
             OkouTheme {
                 WorkspaceFeedbackHost(
                     host,

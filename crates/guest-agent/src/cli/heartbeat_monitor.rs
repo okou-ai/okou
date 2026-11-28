@@ -9,10 +9,13 @@ use crate::error::AgentError;
 pub(super) async fn wait_for_heartbeat(
     monitor: &mut HeartbeatMonitor,
 ) -> Result<HeartbeatStatus, oneshot::error::RecvError> {
-    match monitor.as_mut() {
+    // Keep the receiver in the slot if a competing select branch wins.
+    let result = match monitor.as_mut() {
         Some(receiver) => receiver.await,
-        None => std::future::pending().await,
-    }
+        None => return std::future::pending().await,
+    };
+    *monitor = None;
+    result
 }
 
 pub(super) enum NativeHeartbeatOutcome {

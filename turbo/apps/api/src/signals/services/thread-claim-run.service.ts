@@ -1194,6 +1194,8 @@ export function createThreadClaimRunObjects(
   const runTemplates$ = threadContext.templates$;
   const assembledPrompt$ = computed(
     async (get): Promise<ChatQueueRunAssembly> => {
+      const timing = get(threadContext.dispatchTiming$);
+      const startedAt = performance.now();
       const [args, material, model, session, head, features, templates] =
         await Promise.all([
           get(promptArgs$),
@@ -1204,6 +1206,12 @@ export function createThreadClaimRunObjects(
           get(bootstrap.featureSwitches$),
           get(runTemplates$),
         ]);
+      timing.recordDuration(
+        "api_dispatch_prepare_prompt_assembly_join",
+        "nested",
+        performance.now() - startedAt,
+        now(),
+      );
       const reject = (
         error: ChatQueueHeadRejection["error"],
       ): ChatQueueRunAssembly => {
@@ -1673,7 +1681,15 @@ export function createThreadClaimRunObjects(
   );
   const preparedRunPrompt$ = computed(
     async (get): Promise<PreparedRunPrompt | CreateRunErrorResult> => {
+      const timing = get(threadContext.dispatchTiming$);
+      const startedAt = performance.now();
       const route = await get(threadContext.modelRoute$);
+      timing.recordDuration(
+        "api_dispatch_prepare_prompt_model_route",
+        "nested",
+        performance.now() - startedAt,
+        now(),
+      );
       if (isRouteError(route)) {
         return route;
       }
@@ -2787,11 +2803,17 @@ export function createThreadClaimRunObjects(
 
   const hasFirstPickableChatEvent$ = computed((get) => {
     get(pickStartedAt$);
+    let dimensions: Readonly<Record<string, string | number>> | undefined;
     return get(threadContext.dispatchTiming$).measure(
       "api_dispatch_prepare_launch_pick_snapshot",
       "nested",
       async () => {
-        return (await get(pickedEvent$)) !== null;
+        const snapshot = await get(preparation$);
+        dimensions = snapshot.timing;
+        return snapshot.pickedEvent !== null;
+      },
+      () => {
+        return dimensions;
       },
     );
   });

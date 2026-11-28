@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.69](https://github.com/okou-ai/okou/compare/sandbox-v0.28.68...sandbox-v0.28.69) (2026-11-28)
+
+
+### Performance Improvements
+
+* **runner:** fold home instructions check into guest restore ([#51724](https://github.com/okou-ai/okou/issues/51724)) ([78de785](https://github.com/okou-ai/okou/commit/78de785bbbbf9acb8768a1d5d275a5f1bfd304f2))
+
 ## [0.28.68](https://github.com/okou-ai/okou/compare/sandbox-v0.28.67...sandbox-v0.28.68) (2026-11-28)
 
 ## [0.28.67](https://github.com/okou-ai/okou/compare/sandbox-v0.28.66...sandbox-v0.28.67) (2026-11-28)

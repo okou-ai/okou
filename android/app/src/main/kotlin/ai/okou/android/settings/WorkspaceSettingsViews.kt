@@ -6,17 +6,17 @@ import ai.okou.android.ContentReadFailureLayout
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
-import ai.okou.android.PaneFeedbackMessage
+import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItemCategory
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.state.SettingsDestination
 import android.icu.util.Calendar
 import android.widget.Toast
@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
@@ -166,7 +165,7 @@ internal fun WorkspaceSettingsFeedback(
                 refreshError,
                 state.actionFailures.firstOrNull()?.let { receipt ->
                     PaneFeedbackError(receipt.order) {
-                        PaneFeedbackMessage(
+                        PaneFeedbackFailure(
                             snackbar,
                             receipt,
                             stringResource(receipt.value.message),
@@ -177,7 +176,7 @@ internal fun WorkspaceSettingsFeedback(
                 },
                 defaultModel.saveFeedback?.let { receipt ->
                     PaneFeedbackError(receipt.order) {
-                        PaneFeedbackMessage(
+                        PaneFeedbackFailure(
                             snackbar,
                             receipt,
                             stringResource(R.string.settings_model_save_rolled_back),
@@ -188,7 +187,7 @@ internal fun WorkspaceSettingsFeedback(
                 },
                 proactiveFailure?.let { receipt ->
                     PaneFeedbackError(receipt.order) {
-                        PaneFeedbackMessage(
+                        PaneFeedbackFailure(
                             snackbar,
                             receipt,
                             stringResource(receipt.value.message),
@@ -226,7 +225,7 @@ internal fun settingsRefreshError(
     dismiss: (SettingsRefreshFailure) -> Unit,
 ): PaneFeedbackError? = failure?.let {
     PaneFeedbackError(it.order) {
-        PaneFeedbackMessage(snackbar, it, stringResource(message)) { dismiss(it) }
+        PaneFeedbackFailure(snackbar, it, stringResource(message)) { dismiss(it) }
     }
 }
 
@@ -354,7 +353,7 @@ internal fun SettingsPlaceholder(
 }
 
 @Composable
-private fun ModelAccounts(
+internal fun ModelAccounts(
     workspace: String,
     state: WorkspaceSettingsState,
     activateAccount: (String) -> Unit,
@@ -514,10 +513,6 @@ private fun ModelAccountRow(
         }
     }
 }
-
-@Composable
-private fun settingsDetailsStacked(): Boolean =
-    currentWindowSizeDp().width < 360 || LocalDensity.current.fontScale > 1.3f
 
 @Composable
 private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier) {

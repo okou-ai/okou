@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.57](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.56...guest-state-restore-v0.4.57) (2026-11-28)
+
+
+### Performance Improvements
+
+* **runner:** fold home instructions check into guest restore ([#51724](https://github.com/okou-ai/okou/issues/51724)) ([78de785](https://github.com/okou-ai/okou/commit/78de785bbbbf9acb8768a1d5d275a5f1bfd304f2))
+
 ## [0.4.56](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.55...guest-state-restore-v0.4.56) (2026-11-28)
 
 ## [0.4.55](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.54...guest-state-restore-v0.4.55) (2026-11-28)

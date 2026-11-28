@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.1...guest-contracts-v0.34.2) (2026-11-28)
+
+
+### Performance Improvements
+
+* **runner:** fold home instructions check into guest restore ([#51724](https://github.com/okou-ai/okou/issues/51724)) ([78de785](https://github.com/okou-ai/okou/commit/78de785bbbbf9acb8768a1d5d275a5f1bfd304f2))
+
 ## [0.34.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.0...guest-contracts-v0.34.1) (2026-11-28)
 
 ## [0.34.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.33.13...guest-contracts-v0.34.0) (2026-11-28)

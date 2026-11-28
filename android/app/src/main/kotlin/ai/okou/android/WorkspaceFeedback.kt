@@ -27,6 +27,7 @@ import ai.okou.android.chat.needsProjectsToConfirmEmptyInbox
 import ai.okou.android.chat.recoversInBackground
 import ai.okou.android.chat.rowActions
 import ai.okou.android.updates.updateFocusOutline
+import android.os.SystemClock
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +62,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +90,7 @@ private val feedbackMaxWidth = 480.dp
 private val feedbackStartPadding = 16.dp
 private val feedbackEndPadding = 8.dp
 private val feedbackVerticalPadding = 14.dp
+private const val feedbackDurationMillis = 5_000L
 
 private data class ChatFeedbackContent(
     val message: String,
@@ -96,8 +99,13 @@ private data class ChatFeedbackContent(
     val showDismiss: Boolean,
 )
 
+private class UndoSnackbarTime {
+    var remainingMillis: Long? = null
+}
+
 private class ChatFeedbackSnackbar(
     val content: State<ChatFeedbackContent>,
+    val undoTime: UndoSnackbarTime? = null,
     val onAction: ((keyboardFocused: Boolean) -> Unit)? = null,
 ) : SnackbarVisuals {
     override val duration = SnackbarDuration.Indefinite
@@ -113,17 +121,19 @@ private class ChatFeedbackSnackbar(
 }
 
 @Composable
-private fun ChatUndoFeedback(
+private fun rememberChatUndoFeedback(
     chats: ChatListModel,
-    undo: ChatRowUndo,
-    actionPending: Boolean,
+    undo: ChatRowUndo?,
+    pendingActions: Map<String, ChatRowAction>,
     snackbar: SnackbarHostState,
     onFocusedUndo: (String) -> Unit,
-) {
-    val message =
-        when (undo.phase) {
-            ChatUndoPhase.Applying -> return
-            ChatUndoPhase.Offered ->
+): (@Composable () -> Unit)? {
+    if (undo?.phase != ChatUndoPhase.Offered) return null
+    // The pane retains the time while a higher-priority error presents in its place.
+    val undoTime = retain(chats, undo.sequence) { UndoSnackbarTime() }
+    return {
+        key(chats, undo.sequence) {
+            val message =
                 stringResource(
                     when (undo.action) {
                         ChatRowAction.Archive -> R.string.chat_undo_archived
@@ -131,29 +141,28 @@ private fun ChatUndoFeedback(
                         else -> R.string.chat_undo_marked_read
                     },
                 )
-        }
-    val action = stringResource(R.string.chat_undo)
-    key(chats, undo.sequence) {
-        val currentUndo = rememberUpdatedState(undo)
-        val returnFocus = rememberUpdatedState(onFocusedUndo)
-        val content =
-            rememberUpdatedState(
-                ChatFeedbackContent(
-                    message,
-                    action,
-                    !actionPending,
-                    showDismiss = true,
-                ),
-            )
-        LaunchedEffect(snackbar) {
-            snackbar.showSnackbar(
-                ChatFeedbackSnackbar(content) { keyboardFocused ->
-                    val current = currentUndo.value
-                    if (chats.undoRowAction(current) && keyboardFocused)
-                        returnFocus.value(current.threadId)
-                },
-            )
-            chats.dismissRowUndo(undo)
+            val action = stringResource(R.string.chat_undo)
+            val currentUndo = rememberUpdatedState(undo)
+            val returnFocus = rememberUpdatedState(onFocusedUndo)
+            val content =
+                rememberUpdatedState(
+                    ChatFeedbackContent(
+                        message,
+                        action,
+                        undo.threadId !in pendingActions,
+                        showDismiss = true,
+                    ),
+                )
+            LaunchedEffect(snackbar) {
+                snackbar.showSnackbar(
+                    ChatFeedbackSnackbar(content, undoTime) { keyboardFocused ->
+                        val current = currentUndo.value
+                        if (chats.undoRowAction(current) && keyboardFocused)
+                            returnFocus.value(current.threadId)
+                    },
+                )
+                chats.dismissRowUndo(undo)
+            }
         }
     }
 }
@@ -320,7 +329,7 @@ internal fun WorkspaceChatFeedback(
                 },
                 navigationError?.let { error ->
                     PaneFeedbackError(error.feedbackOrder) {
-                        PaneFeedbackMessage(conversationSnackbar, error, error.message) {
+                        PaneFeedbackFailure(conversationSnackbar, error, error.message) {
                             dismissNavigationError(error)
                         }
                     }
@@ -330,7 +339,7 @@ internal fun WorkspaceChatFeedback(
                         val message = stringResource(messageId)
                         val model = checkNotNull(runControls).model
                         LaunchedEffect(model, conversationSnackbar, receipt, message) {
-                            conversationSnackbar.showSnackbar(
+                            conversationSnackbar.showFeedbackFailure(
                                 ControlFailureSnackbar(message, receipt.value.kind),
                             )
                             model.consumeActionFailure(receipt)
@@ -339,7 +348,7 @@ internal fun WorkspaceChatFeedback(
                 },
                 modelError?.let { (id, receipt) ->
                     PaneFeedbackError(receipt.order) {
-                        PaneFeedbackMessage(
+                        PaneFeedbackFailure(
                             conversationSnackbar,
                             receipt,
                             stringResource(receipt.value),
@@ -350,7 +359,7 @@ internal fun WorkspaceChatFeedback(
                 },
                 codeError?.let { error ->
                     PaneFeedbackError(error.order) {
-                        PaneFeedbackMessage(
+                        PaneFeedbackFailure(
                             conversationSnackbar,
                             error,
                             stringResource(error.value),
@@ -361,23 +370,19 @@ internal fun WorkspaceChatFeedback(
                 },
             ),
         undo =
-            if (conversationUndo != null && conversationUndo.phase != ChatUndoPhase.Applying) {
-                {
-                    ChatUndoFeedback(
-                        chats,
-                        conversationUndo,
-                        conversationUndo.threadId in list.pendingRowActions,
-                        conversationSnackbar,
-                        onFocusedUndo = { onFocusedConversationUndo() },
-                    )
-                }
-            } else null,
+            rememberChatUndoFeedback(
+                chats,
+                conversationUndo,
+                list.pendingRowActions,
+                conversationSnackbar,
+                onFocusedUndo = { onFocusedConversationUndo() },
+            ),
         result = {
             when {
                 conversationNotice != null ->
                     ChatRowFailureFeedback(chats, list, conversationNotice, conversationSnackbar)
                 codeResult != null ->
-                    PaneFeedbackMessage(
+                    PaneFeedbackResult(
                         conversationSnackbar,
                         codeResult,
                         stringResource(codeResult.value),
@@ -427,7 +432,7 @@ internal fun WorkspaceChatFeedback(
                 )
                 .minByOrNull { it.first }
         } else null
-    val listUndo = list.rowUndo?.takeIf { showChatList && it.phase != ChatUndoPhase.Applying }
+    val listUndo = list.rowUndo?.takeIf { showChatList }
     val rowNotice = listFailures.firstOrNull { !it.rejected }
     val batchNotice = batchResults.firstOrNull { !it.hasFailures }?.takeIf { showChatList }
     val moveNotice = list.chatMoveNotice?.takeIf { showChatList }
@@ -436,7 +441,7 @@ internal fun WorkspaceChatFeedback(
             listOf(
                 listNavigationError?.let { error ->
                     PaneFeedbackError(error.order) {
-                        PaneFeedbackMessage(listSnackbar, error, error.value) {
+                        PaneFeedbackFailure(listSnackbar, error, error.value) {
                             dismissListNavigationError(error)
                         }
                     }
@@ -461,10 +466,7 @@ internal fun WorkspaceChatFeedback(
                         val message = stringResource(messageId)
                         LaunchedEffect(chats, listSnackbar, order, message) {
                             try {
-                                listSnackbar.showSnackbar(
-                                    message,
-                                    duration = SnackbarDuration.Indefinite,
-                                )
+                                listSnackbar.showFeedbackFailure(message)
                             } finally {
                                 chats.dismissListRefreshFailure(order)
                             }
@@ -473,17 +475,13 @@ internal fun WorkspaceChatFeedback(
                 },
             ),
         undo =
-            if (listUndo != null) {
-                {
-                    ChatUndoFeedback(
-                        chats,
-                        listUndo,
-                        listUndo.threadId in list.pendingRowActions,
-                        listSnackbar,
-                        onFocusedUndo = onFocusedListUndo,
-                    )
-                }
-            } else null,
+            rememberChatUndoFeedback(
+                chats,
+                listUndo,
+                list.pendingRowActions,
+                listSnackbar,
+                onFocusedUndo = onFocusedListUndo,
+            ),
         result = {
             when {
                 rowNotice != null -> ChatRowFailureFeedback(chats, list, rowNotice, listSnackbar)
@@ -494,7 +492,7 @@ internal fun WorkspaceChatFeedback(
                         moveNotice.projectName?.let {
                             stringResource(R.string.chat_project_moved_named, it)
                         } ?: stringResource(R.string.chat_project_moved_outside)
-                    PaneFeedbackMessage(listSnackbar, moveNotice, message) {
+                    PaneFeedbackResult(listSnackbar, moveNotice, message) {
                         chats.dismissChatMoveNotice(moveNotice)
                     }
                 }
@@ -520,7 +518,7 @@ private fun RenameSavedSnackbar(
                 is WorkspaceRenameTarget.Project -> R.string.chat_project_name_saved
             },
         )
-    PaneFeedbackMessage(snackbar, target, message, onDismissed)
+    PaneFeedbackResult(snackbar, target, message, onDismissed)
 }
 
 @Composable
@@ -539,7 +537,8 @@ private fun ProjectDeleteSnackbar(
         )
     LaunchedEffect(chats, snackbar, feedback, message) {
         try {
-            snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+            if (feedback.rejected) snackbar.showFeedbackFailure(message)
+            else snackbar.showFeedbackResult(message)
         } finally {
             if (feedback.rejected) chats.dismissProjectDeleteFeedback(feedback)
         }
@@ -570,7 +569,8 @@ private fun MarkAllReadSnackbar(
                 )
         }
     LaunchedEffect(chats, snackbar, result.feedbackOrder, message) {
-        snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+        if (result.hasFailures) snackbar.showFeedbackFailure(message)
+        else snackbar.showFeedbackResult(message)
         chats.dismissMarkAllReadResult(result)
     }
 }
@@ -729,7 +729,7 @@ private fun ChatRowFailureFeedback(
         try {
             val check = { chats.checkRowActionFailure(failure) }
             val result =
-                snackbar.showSnackbar(
+                snackbar.showFeedbackFailure(
                     ChatFeedbackSnackbar(
                         content,
                         onAction = if (retainOnRefresh) ({ check() }) else null,
@@ -747,17 +747,30 @@ private fun ChatRowFailureFeedback(
 internal fun WorkspaceFeedbackTimeout(state: SnackbarHostState) {
     val accessibility = LocalAccessibilityManager.current
     val current = state.currentSnackbarData
-    val timed = current?.visuals?.withDismissAction == false
+    val undoTime = (current?.visuals as? ChatFeedbackSnackbar)?.undoTime
+    val timed = undoTime != null || current?.visuals?.withDismissAction == false
     LaunchedEffect(current, timed, accessibility) {
         if (current != null && timed) {
             val duration =
-                accessibility?.calculateRecommendedTimeoutMillis(
-                    5_000L,
-                    containsText = true,
-                    containsControls = current.visuals.actionLabel != null,
-                ) ?: 5_000L
-            delay(duration)
-            current.dismiss()
+                undoTime?.remainingMillis
+                    ?: accessibility?.calculateRecommendedTimeoutMillis(
+                        feedbackDurationMillis,
+                        containsText = true,
+                        containsControls =
+                            current.visuals.actionLabel != null ||
+                                current.visuals.withDismissAction,
+                    )
+                    ?: feedbackDurationMillis
+            val shownAt = if (undoTime == null) 0L else SystemClock.uptimeMillis()
+            try {
+                delay(duration)
+                current.dismiss()
+            } finally {
+                if (undoTime != null) {
+                    val shownFor = SystemClock.uptimeMillis() - shownAt
+                    undoTime.remainingMillis = (duration - shownFor).coerceAtLeast(0L)
+                }
+            }
         }
     }
 }
@@ -946,3 +959,20 @@ private fun FeedbackLayout(
         }
     }
 }
+
+internal suspend fun SnackbarHostState.showFeedbackResult(message: String) {
+    showFeedbackMessage(message)
+}
+
+internal suspend fun SnackbarHostState.showFeedbackFailure(message: String) {
+    showFeedbackMessage(message)
+}
+
+// The workspace timeout owns the deadline once the notice is current.
+private suspend fun SnackbarHostState.showFeedbackMessage(message: String) {
+    showSnackbar(message, duration = SnackbarDuration.Indefinite)
+}
+
+private suspend fun SnackbarHostState.showFeedbackFailure(
+    visuals: SnackbarVisuals,
+): SnackbarResult = showSnackbar(visuals)

@@ -8,6 +8,7 @@ import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.ProjectDeleteStatus
 import android.os.Looper
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
@@ -76,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
+import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -107,6 +109,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
 
 private const val FEEDBACK_TIMEOUT_MILLIS = 5_000L
 
@@ -1753,8 +1756,18 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
         compose.waitUntilExactlyOneExists(unavailable, 10_000)
         compose.onNode(unavailable).assertIsDisplayed()
         compose.onNode(undo).assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(FEEDBACK_TIMEOUT_MILLIS)
-        compose.onNode(undo and isEnabled()).assertIsDisplayed()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            val timeline = compose.onNodeWithTag("conversation")
+            timeline.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            timeline.assertIsFocused()
+            compose.mainClock.advanceTimeBy(FEEDBACK_TIMEOUT_MILLIS)
+            compose.onNode(undo and isEnabled()).assertIsDisplayed()
+            timeline.assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
     }
 
     @Test
@@ -3953,9 +3966,91 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    fun archiveUndoExpiresAfterFiveSecondsAndKeepsTheArchive() {
+        archivePersonalChatForUndo()
+        val undo = compose.onNodeWithText("Undo")
+        compose.mainClock.advanceTimeBy(4_500)
+        undo.assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(800)
+        undo.assertDoesNotExist()
+        compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Filter").performClick()
+        compose.onNodeWithText("Archived").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
+    }
+
+    @Test
+    fun archiveUndoRetainsTheAccessibilityTimeoutAcrossActivityRecreation() {
+        val accessibility =
+            checkNotNull(compose.activity.getSystemService(AccessibilityManager::class.java))
+        shadowOf(accessibility).setInteractiveUiTimeout(8_000)
+        try {
+            archivePersonalChatForUndo()
+            val undo = compose.onNodeWithText("Undo")
+            advanceUndoTimeBy(5_500)
+            undo.assertIsDisplayed()
+            compose.activityRule.scenario.recreate()
+            undo.assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(1_500)
+            undo.assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(1_400)
+            undo.assertDoesNotExist()
+        } finally {
+            shadowOf(accessibility).setInteractiveUiTimeout(0)
+        }
+    }
+
+    @Test
+    fun replacementUndoStartsWithTheFullTimeout() {
+        archivePersonalChatForUndo()
+        advanceUndoTimeBy(2_000)
+        compose.onNodeWithContentDescription("Filter").performClick()
+        compose.onNodeWithText("Archived").performClick()
+        val row = hasTestTag("chat_$CHAT_PERSONAL")
+        compose.waitUntilExactlyOneExists(row, 10_000)
+        compose.onNode(row).performTouchInput { longClick() }
+        compose.onNodeWithText("Unarchive chat").performClick()
+        val notice = hasText("Chat unarchived")
+        compose.waitUntilExactlyOneExists(notice, 10_000)
+        compose.mainClock.advanceTimeBy(3_600)
+        compose.onNode(notice).assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(1_800)
+        compose.onNode(notice).assertDoesNotExist()
+    }
+
+    private fun archivePersonalChatForUndo() {
+        val app = compose.activity.application as ChatListApplication
+        val events = app.fixture.rowEventTail()
+        app.fixture.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/chat-threads/$CHAT_PERSONAL/archive" -> {
+                    events.add(24L to request.rowEvent(24, CHAT_PERSONAL, "archived"))
+                    MockResponse().setResponseCode(204)
+                }
+                "/api/chat-threads/$CHAT_PERSONAL/unarchive" -> {
+                    events.add(25L to request.rowEvent(25, CHAT_PERSONAL, "unarchived"))
+                    MockResponse().setResponseCode(204)
+                }
+                else -> null
+            }
+        }
+        app.responseGate.countDown()
+        awaitListAndNames()
+        compose.onNodeWithTag("chat_$CHAT_PERSONAL").performTouchInput { longClick() }
+        compose.onNodeWithText("Archive chat").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Undo") and isEnabled(), 10_000)
+    }
+
+    private fun advanceUndoTimeBy(millis: Long) {
+        // The Compose test clock advances coroutines, while elapsed Android uptime tracks pauses.
+        compose.runOnIdle { ShadowSystemClock.advanceBy(Duration.ofMillis(millis)) }
+        compose.mainClock.advanceTimeBy(millis)
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun eachPaneKeepsItsUndoWhileListErrorsFinishInOrder() {
+    fun onlyTheInterruptedUndoPausesWhileListErrorsFinishInOrder() {
         val app = compose.activity.application as ChatListApplication
         val events = app.fixture.rowEventTail()
         app.fixture.commandResponse = { request ->
@@ -3990,6 +4085,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         compose.onNodeWithText("Archive chat").performClick()
         compose.waitUntilExactlyOneExists(undo and listHost, 10_000)
         compose.onNode(undo and conversationHost).assertIsDisplayed()
+        advanceUndoTimeBy(2_000)
 
         val filter = compose.onNodeWithContentDescription("Filter")
         filter.performClick()
@@ -3998,7 +4094,6 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         compose.onNodeWithText("Unarchive chat").performClick()
         val firstError = hasText("Could not complete “Unarchive chat”.") and listHost
         compose.waitUntilExactlyOneExists(firstError, 10_000)
-        compose.onNode(undo and conversationHost).assertIsDisplayed()
 
         filter.performClick()
         compose.onNodeWithText("Mark all as read").performClick()
@@ -4008,10 +4103,13 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         compose.onNode(secondError).assertDoesNotExist()
         compose.mainClock.advanceTimeBy(FEEDBACK_TIMEOUT_MILLIS)
         compose.onNode(secondError).assertIsDisplayed()
-        compose.onNode(undo and conversationHost).assertIsDisplayed()
+        compose.onNode(undo and conversationHost).assertDoesNotExist()
         compose.mainClock.advanceTimeBy(FEEDBACK_TIMEOUT_MILLIS)
         compose.onNode(undo and listHost).assertIsDisplayed()
-        compose.onNode(undo and conversationHost).assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(1_250)
+        compose.onNode(undo and listHost).assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(2_750)
+        compose.onNode(undo and listHost).assertDoesNotExist()
     }
 
     @Test
