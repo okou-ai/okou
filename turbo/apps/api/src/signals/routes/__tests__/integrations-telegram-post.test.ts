@@ -1158,7 +1158,10 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       expect(run.status).toBe("running");
       expect(run.startedAt).toBeTruthy();
       expect(execution.prompt).toBe("@official_okou_bot");
-      expect(promptEvent?.userMessage.parts).toContainEqual({
+      if (promptEvent?.eventType !== "input.prompt") {
+        throw new Error("Expected input.prompt event");
+      }
+      expect(promptEvent.userMessage.parts).toContainEqual({
         type: "source",
         kind: "telegram",
         href: "https://t.me/c/99002/101",
@@ -1208,7 +1211,10 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       ].join("\n");
 
       expect(execution.prompt).toBe("run through official bot");
-      expect(promptEvent?.userMessage.parts).toContainEqual({
+      if (promptEvent?.eventType !== "input.prompt") {
+        throw new Error("Expected input.prompt event");
+      }
+      expect(promptEvent.userMessage.parts).toContainEqual({
         type: "source",
         kind: "telegram",
         href: "https://t.me/official_okou_bot",

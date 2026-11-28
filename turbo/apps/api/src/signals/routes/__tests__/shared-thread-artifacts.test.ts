@@ -340,12 +340,24 @@ interface TrackedRun extends DispatchedRunInfo {
 
 function mockClerkMemberships(members: readonly ApiTestUser[]): void {
   context.mocks.clerk.organizations.getOrganizationMembershipList.mockImplementation(
-    (args?: { readonly organizationId?: string; readonly userId?: readonly string[] }) => {
+    (rawArgs?: unknown) => {
+      const args =
+        typeof rawArgs === "object" && rawArgs !== null ? rawArgs : undefined;
+      const organizationId =
+        args &&
+        "organizationId" in args &&
+        typeof args.organizationId === "string"
+          ? args.organizationId
+          : undefined;
+      const userId =
+        args && "userId" in args && Array.isArray(args.userId)
+          ? args.userId.filter((id): id is string => {
+              return typeof id === "string";
+            })
+          : undefined;
       const matched = members.filter((member) => {
-        const orgOk =
-          !args?.organizationId || member.orgId === args.organizationId;
-        const userOk =
-          !args?.userId || args.userId.includes(member.userId);
+        const orgOk = !organizationId || member.orgId === organizationId;
+        const userOk = !userId || userId.includes(member.userId);
         return orgOk && userOk && member.orgId !== null;
       });
       return Promise.resolve({

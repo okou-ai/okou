@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
   ChatEvent,
-  UserMessageInputDocument,
   UserMessageInputPart,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { findDocumentTemplateItem } from "@okouai/core/document-template-items";
