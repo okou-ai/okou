@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, verify } from "node:crypto";
+import { listImageStyles } from "@okouai/core/resource-registry";
 import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { chatThreadModelSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
@@ -24,6 +25,7 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createApnsFixture, registerIosPush } from "./helpers/ios-push";
 import { addRecoverySubscription } from "./helpers/subscription-recovery";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
@@ -781,9 +783,14 @@ async function completedThenRunning(owner: ChatOwner) {
 /** Vertex text boundary: record each generated feature's user content. */
 function captureGeneratedText(replies: {
   readonly title?: string;
+  readonly followups?: readonly Readonly<Record<string, string>>[];
   readonly failAll?: boolean;
 }) {
-  const recorded = { title: [] as string[], other: [] as string[] };
+  const recorded = {
+    title: [] as string[],
+    followups: [] as { readonly system: string; readonly user: string }[],
+    other: [] as string[],
+  };
   mockGoogleText();
   server.use(
     http.post(VERTEX_TEXT_URL, async ({ request }) => {
@@ -805,7 +812,14 @@ function captureGeneratedText(replies: {
         })
         .join("\n");
       const isTitle = system.includes("Generate a short, descriptive title");
-      (isTitle ? recorded.title : recorded.other).push(user);
+      const isFollowup = system.includes("recommended follow-up messages");
+      if (isTitle) {
+        recorded.title.push(user);
+      } else if (isFollowup) {
+        recorded.followups.push({ system, user });
+      } else {
+        recorded.other.push(user);
+      }
       if (replies.failAll) {
         return HttpResponse.json(
           { error: { code: 429, status: "RESOURCE_EXHAUSTED" } },
@@ -813,7 +827,9 @@ function captureGeneratedText(replies: {
         );
       }
       return vertexTextResponse(
-        isTitle ? (replies.title ?? "Untitled") : JSON.stringify([]),
+        isTitle
+          ? (replies.title ?? "Untitled")
+          : JSON.stringify(isFollowup ? (replies.followups ?? []) : []),
       );
     }),
   );
@@ -1111,6 +1127,817 @@ describe("CHAT-02: auto-send after failures", () => {
       expect(runContext).toContain(failedText);
       expect(runContext).toContain(`[Web file] ${filename} (text/plain)`);
       expect(runContext).toContain(fileId);
+    },
+  );
+});
+
+describe("CHAT-02: native badge updates", () => {
+  it(
+    "chat-callbacks.bdd-075 updates the icon badge after reads, unread changes, muting and bulk reads without another alert",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const orgId = owner.actor.orgId;
+      if (!orgId) {
+        throw new Error("Expected the device owner's workspace");
+      }
+      const [apns] = await Promise.all([
+        createApnsFixture(context),
+        registerIosPush(context, { userId: owner.actor.userId, orgId }),
+      ]);
+      const run = await launch(owner, "Prepare the weekly summary");
+      await fixture.completeChatRunOk(run.runId, run.headers);
+      await flushWaitUntilForTest();
+      const { actor } = owner;
+      const changes = [
+        () => {
+          return fixture.chat.requestMarkThreadRead(actor, run.threadId, [200]);
+        },
+        () => {
+          return fixture.chat.requestMarkThreadUnread(
+            actor,
+            run.threadId,
+            [200],
+          );
+        },
+        () => {
+          return fixture.chat.requestSetThreadMuted(
+            actor,
+            run.threadId,
+            true,
+            [204],
+          );
+        },
+        () => {
+          return fixture.chat.requestSetThreadMuted(
+            actor,
+            run.threadId,
+            false,
+            [204],
+          );
+        },
+        () => {
+          return fixture.chat.requestMarkAllThreadsRead(actor, [204]);
+        },
+      ];
+      for (const change of changes) {
+        await change();
+        await flushWaitUntilForTest();
+      }
+      const payloads = apns.requests.map((request) => {
+        return request.payload;
+      });
+      expect(payloads[0]).toMatchObject({
+        aps: { alert: expect.any(Object), badge: 1 },
+      });
+      expect(payloads.slice(1)).toStrictEqual(
+        [0, 1, 0, 1, 0].map((badge) => {
+          return { aps: { badge } };
+        }),
+      );
+    },
+  );
+});
+
+describe("CHAT-02: completed chat callback concurrency", () => {
+  it(
+    "chat-callbacks.bdd-032 keeps an auto-sent follow-up pending until workspace concurrency frees a slot",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockEnv("CONCURRENT_RUN_LIMIT_CAP", 2);
+      const owner = await publicChatActor(context);
+      const first = await launch(owner, "Draft the launch plan");
+      const blocker = await launch(owner, "Keep the second slot busy");
+      const queued = "Then list the risks";
+      await accept(
+        fixture.chat.requestSendEvent(
+          owner.actor,
+          {
+            model: owner.model,
+            prompt: queued,
+            threadId: first.threadId,
+            clientEventId: randomUUID(),
+          },
+          [201],
+        ),
+        [201],
+      );
+      mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
+      await fixture.completeChatRunOk(first.runId, first.headers);
+      await flushWaitUntilForTest();
+      const pending = await fixture.chat.listThreadEventRows(
+        owner.actor,
+        first.threadId,
+      );
+      expect(
+        pending.filter((row) => {
+          return (
+            row.eventType === "input.prompt" &&
+            JSON.stringify(row.payload).includes(queued)
+          );
+        }),
+      ).toMatchObject([{ runId: null }]);
+      await expect(
+        promptRuns(owner, first.threadId, queued),
+      ).resolves.toStrictEqual([]);
+
+      await fixture.cancelChatRun(owner.actor, blocker.runId, blocker.headers);
+      const replacement = await runs.nextReceivedExecution(owner.runnerGroup);
+      owner.rememberExecution(replacement.runId, replacement.sandboxToken);
+      expect(replacement.prompt).toBe(queued);
+      await expect(
+        promptRuns(owner, first.threadId, queued),
+      ).resolves.toMatchObject([{ runId: replacement.runId }]);
+      await expect(
+        runs.readRun(owner.actor, replacement.runId),
+      ).resolves.toMatchObject({ status: "running" });
+    },
+  );
+});
+
+async function denseRunInThread(owner: ChatOwner) {
+  const anchor = await launch(owner, "Anchor the dense conversation");
+  await fixture.completeChatRunOk(anchor.runId, anchor.headers);
+  await flushWaitUntilForTest();
+  const densePrompt = "Stream a long numbered checklist";
+  await accept(
+    fixture.chat.requestSendEvent(
+      owner.actor,
+      {
+        model: owner.model,
+        prompt: densePrompt,
+        threadId: anchor.threadId,
+        clientEventId: randomUUID(),
+      },
+      [201],
+    ),
+    [201],
+  );
+  const dense = await runs.nextReceivedExecution(owner.runnerGroup);
+  owner.rememberExecution(dense.runId, dense.sandboxToken);
+  const headers = { authorization: `Bearer ${dense.sandboxToken}` };
+  const outputs = Array.from({ length: 205 }, (_, index) => {
+    return `Checklist item ${String(index + 1)}`;
+  });
+  await webhooks.requestAgentEvents(
+    {
+      runId: dense.runId,
+      events: outputs.map((text, index) => {
+        return assistantText(index, text);
+      }),
+    },
+    headers,
+    [200],
+  );
+  return { threadId: anchor.threadId, dense, headers, outputs, densePrompt };
+}
+
+async function probeRun(owner: ChatOwner, threadId: string, prompt: string) {
+  await accept(
+    fixture.chat.requestSendEvent(
+      owner.actor,
+      { model: owner.model, prompt, threadId, clientEventId: randomUUID() },
+      [201],
+    ),
+    [201],
+  );
+  const probe = await runs.nextReceivedExecution(owner.runnerGroup);
+  owner.rememberExecution(probe.runId, probe.sandboxToken);
+  return probe;
+}
+
+describe("CHAT-02: dense output across event pages", () => {
+  it(
+    "chat-callbacks.bdd-061 keeps dense completed output and continues its native session",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const { threadId, dense, headers, outputs } =
+        await denseRunInThread(owner);
+      await fixture.completeChatRunOk(dense.runId, headers, {
+        lastEventSequence: 204,
+      });
+      await flushWaitUntilForTest();
+      const { events } = await fixture.chat.listThreadEvents(
+        owner.actor,
+        threadId,
+      );
+      const forDense = events.filter((event) => {
+        return event.runId === dense.runId;
+      });
+      expect(
+        forDense
+          .filter((event) => {
+            return event.eventType === "output.message";
+          })
+          .map((event) => {
+            return event.content;
+          }),
+      ).toStrictEqual(outputs);
+      expect(
+        forDense.filter((event) => {
+          return event.eventType === "run.completed";
+        }),
+      ).toHaveLength(1);
+      const probeText = "Summarize the checklist";
+      const probe = await probeRun(owner, threadId, probeText);
+      expect(probe.prompt).toBe(probeText);
+      expect(probe.nativeContinuation.sessionId).toBe(`bdd-cli-${dense.runId}`);
+      const probeHeaders = { authorization: `Bearer ${probe.sandboxToken}` };
+      await fixture.completeChatRunOk(probe.runId, probeHeaders);
+      await flushWaitUntilForTest();
+      await expect(
+        runs.readRun(owner.actor, probe.runId),
+      ).resolves.toMatchObject({ status: "completed" });
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-062 keeps dense failed output in the next Run's incomplete-round context",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const { threadId, dense, headers, outputs, densePrompt } =
+        await denseRunInThread(owner);
+      await webhooks.requestAgentComplete(
+        {
+          runId: dense.runId,
+          exitCode: 1,
+          error: "Sandbox crashed",
+          lastEventSequence: 204,
+        },
+        headers,
+        [200],
+      );
+      await flushWaitUntilForTest();
+      const { events } = await fixture.chat.listThreadEvents(
+        owner.actor,
+        threadId,
+      );
+      const forDense = events.filter((event) => {
+        return event.runId === dense.runId;
+      });
+      expect(
+        forDense.filter((event) => {
+          return event.eventType === "output.message";
+        }),
+      ).toHaveLength(205);
+      expect(
+        forDense.filter((event) => {
+          return event.eventType === "run.failed";
+        }),
+      ).toHaveLength(1);
+      const probeText = "What did you finish before the failure?";
+      const probe = await probeRun(owner, threadId, probeText);
+      expect(probe.prompt).toBe(probeText);
+      const incomplete = probe.appendSystemPrompt ?? "";
+      expect(incomplete).toContain("# Incomplete Rounds Context");
+      expect(incomplete).toContain(densePrompt);
+      expect(incomplete.match(/RUN_STATUS: failed/gu)).toHaveLength(1);
+      const partials = [
+        ...incomplete.matchAll(/Assistant \(partial\): (.*)/gu),
+      ].map((match) => {
+        return match[1];
+      });
+      // The failed marker's notice follows the streamed outputs in order.
+      expect(partials).toStrictEqual([
+        ...outputs,
+        "Oops, something went wrong. Please try again later.",
+      ]);
+    },
+  );
+});
+
+function fileMessage(
+  file: { readonly id: string; readonly filename: string },
+  text: string,
+) {
+  return {
+    prompt: text,
+    hasTextContent: true,
+    userMessage: {
+      version: 1 as const,
+      parts: [
+        {
+          type: "file" as const,
+          fileId: file.id,
+          filenameSnapshot: file.filename,
+          contentType: "text/plain",
+        },
+        { type: "text" as const, text },
+      ],
+    },
+  };
+}
+
+describe("CHAT-02: queued input after a failed Run", () => {
+  it(
+    "chat-callbacks.bdd-067 auto-sends the queued attachment after a failure with incomplete-round context and fresh native intent",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const s3 = installS3Fixture(context);
+      const first = await launch(owner, "Start the research notes");
+      await fixture.completeChatRunOk(first.runId, first.headers);
+      await flushWaitUntilForTest();
+      fixture.chatCallbacks.enableVapid();
+      const upload = async (filename: string, body: string) => {
+        const id = await uploadTemplateFile(
+          context,
+          owner.actor,
+          s3,
+          { filename, contentType: "text/plain" },
+          Buffer.from(body),
+        );
+        return { id, filename };
+      };
+      const [contextFile, queuedFile] = await Promise.all([
+        upload("context-notes.txt", "Context for the long request"),
+        upload("queued-notes.txt", "Notes for the queued request"),
+      ]);
+      await fixture.chatCallbacks.registerPushSubscription(owner.actor);
+      const send = (body: Record<string, unknown>) => {
+        return accept(
+          fixture.chat.requestSendEvent(
+            owner.actor,
+            {
+              model: owner.model,
+              threadId: first.threadId,
+              clientEventId: randomUUID(),
+              prompt: "",
+              ...body,
+            },
+            [201],
+          ),
+          [201],
+        );
+      };
+      await send(fileMessage(contextFile, `Analyze this. ${"x".repeat(4200)}`));
+      const failing = await runs.nextReceivedExecution(owner.runnerGroup);
+      owner.rememberExecution(failing.runId, failing.sandboxToken);
+      const queuedText = "Use the queued notes";
+      await send(fileMessage(queuedFile, queuedText));
+      const failure = {
+        runId: failing.runId,
+        exitCode: 1,
+        error: "boom",
+      };
+      const failingHeaders = {
+        authorization: `Bearer ${failing.sandboxToken}`,
+      };
+      await webhooks.requestAgentComplete(failure, failingHeaders, [200]);
+      await flushWaitUntilForTest();
+      const resent = await runs.nextReceivedExecution(owner.runnerGroup);
+      owner.rememberExecution(resent.runId, resent.sandboxToken);
+      expect(resent.prompt).toContain(queuedText);
+      expect(resent.prompt).toContain(
+        `[Web file] ${queuedFile.filename} (text/plain)`,
+      );
+      expect(resent.prompt).toContain(queuedFile.id);
+      const incomplete = resent.appendSystemPrompt ?? "";
+      for (const fragment of [
+        "# Incomplete Rounds Context",
+        "RUN_STATUS: failed",
+        "...[truncated]",
+        `[Web file] ${contextFile.filename} (text/plain)`,
+      ]) {
+        expect(incomplete).toContain(fragment);
+      }
+      expect(resent.nativeContinuation.sessionId).toBeNull();
+      expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
+
+      const laterText = "Then compare both notes";
+      await send({ prompt: laterText });
+      await webhooks.requestAgentComplete(failure, failingHeaders, [200]);
+      await flushWaitUntilForTest();
+      expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
+      await expect(
+        promptRuns(owner, first.threadId, laterText),
+      ).resolves.toStrictEqual([]);
+    },
+  );
+});
+
+function structuredMessage(
+  template: { readonly id: string; readonly name: string },
+  text: string,
+  legacyPrompt: string,
+) {
+  return {
+    prompt: legacyPrompt,
+    hasTextContent: true,
+    userMessage: {
+      version: 1 as const,
+      parts: [
+        {
+          type: "template" as const,
+          titleSnapshot: template.name,
+          template: {
+            type: "illustration" as const,
+            selection: { illustrationStyleId: template.id },
+          },
+        },
+        { type: "text" as const, text },
+      ],
+    },
+  };
+}
+
+describe("CHAT-02: generated follow-ups", () => {
+  it(
+    "chat-callbacks.bdd-003 builds titles and recommended follow-ups from structured messages",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const style = listImageStyles()[0];
+      if (!style) {
+        throw new Error("Expected a built-in illustration style");
+      }
+      const generated = captureGeneratedText({
+        title: "Structured Context",
+        followups: [{ prompt: "Try a watercolor version", kind: "talk" }],
+      });
+      const owner = await publicChatActor(context);
+      const first = await accept(
+        fixture.chat.requestSendEvent(
+          owner.actor,
+          {
+            model: owner.model,
+            clientEventId: randomUUID(),
+            ...structuredMessage(
+              style,
+              "first structured request",
+              "stale legacy prompt one",
+            ),
+          },
+          [201],
+        ),
+        [201],
+      );
+      const threadId = first.body.threadId;
+      const firstRun = await runs.nextReceivedExecution(owner.runnerGroup);
+      owner.rememberExecution(firstRun.runId, firstRun.sandboxToken);
+      await fixture.completeChatRunOk(firstRun.runId, {
+        authorization: `Bearer ${firstRun.sandboxToken}`,
+      });
+      await flushWaitUntilForTest();
+      await accept(
+        fixture.chat.requestSendEvent(
+          owner.actor,
+          {
+            model: owner.model,
+            threadId,
+            clientEventId: randomUUID(),
+            ...structuredMessage(
+              style,
+              "second structured request",
+              "stale legacy prompt two",
+            ),
+          },
+          [201],
+        ),
+        [201],
+      );
+      const second = await runs.nextReceivedExecution(owner.runnerGroup);
+      owner.rememberExecution(second.runId, second.sandboxToken);
+      const secondHeaders = { authorization: `Bearer ${second.sandboxToken}` };
+      await webhooks.requestAgentEvents(
+        {
+          runId: second.runId,
+          events: [assistantText(0, "second structured answer")],
+        },
+        secondHeaders,
+        [200],
+      );
+      await fixture.completeChatRunOk(second.runId, secondHeaders, {
+        lastEventSequence: 0,
+      });
+      await flushWaitUntilForTest();
+      const thread = await fixture.chat.requestReadThreadMetadata(
+        owner.actor,
+        threadId,
+        [200],
+      );
+      expect(thread.body).toMatchObject({ title: "Structured Context" });
+      const label = `${style.name} (illustration)`;
+      expect(generated.title).toStrictEqual([
+        expect.stringContaining("first structured request"),
+      ]);
+      expect(generated.title[0]).toContain(label);
+      expect(generated.followups).toHaveLength(1);
+      const [followup] = generated.followups;
+      for (const rule of [
+        "These are quick replies, not task briefs.",
+        "Usefulness is a hard requirement",
+        "Express exactly one intent in one simple clause or question.",
+        "Match the user's language and conversational tone.",
+        "Remove every word that is not necessary.",
+        "Always return exactly 3 suggestions.",
+      ]) {
+        expect(followup?.system).toContain(rule);
+      }
+      for (const text of [
+        "first structured request",
+        "second structured request",
+        "second structured answer",
+        label,
+      ]) {
+        expect(followup?.user).toContain(text);
+      }
+      for (const request of [...generated.title, followup?.user ?? ""]) {
+        expect(request).not.toContain("stale legacy prompt");
+      }
+    },
+  );
+});
+
+function decodeJwtPart(part: string | undefined): unknown {
+  return JSON.parse(Buffer.from(part ?? "", "base64url").toString("utf8"));
+}
+
+describe("CHAT-02: native push envelope", () => {
+  it(
+    "chat-callbacks.bdd-073 delivers native completion without VAPID in a versioned envelope and retires only invalid tokens",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const orgId = owner.actor.orgId;
+      if (!orgId) {
+        throw new Error("Expected the device owner's workspace");
+      }
+      const actor = { userId: owner.actor.userId, orgId };
+      const apns = await createApnsFixture(context);
+      const binding = await registerIosPush(context, actor);
+      await registerIosPush(context, actor, {
+        environment: "sandbox",
+        deviceToken: "cd".repeat(32),
+      });
+      apns.responses.push({ status: 410, reason: "Unregistered", pause: true });
+      const first = await launch(owner, "Prepare the board update");
+      const arrived = apns.nextRequest();
+      await fixture.completeChatRunOk(first.runId, first.headers);
+      await arrived;
+      const newToken = "ef".repeat(32);
+      await registerIosPush(context, actor, {
+        installationId: binding.installationId,
+        revision: 2,
+        deviceToken: newToken,
+      });
+      apns.reply();
+      await flushWaitUntilForTest();
+
+      apns.responses.push({ status: 410, reason: "Unregistered" });
+      const second = await launch(owner, "Retry the board update");
+      await webhooks.requestAgentComplete(
+        { runId: second.runId, exitCode: 1, error: "Board export failed" },
+        second.headers,
+        [200],
+      );
+      await flushWaitUntilForTest();
+      const third = await launch(owner, "Share the board update");
+      await fixture.completeChatRunOk(third.runId, third.headers);
+      await flushWaitUntilForTest();
+
+      expect(apns.requests).toHaveLength(2);
+      const [completed, failed] = apns.requests;
+      expect(completed?.origin).toBe("https://api.push.apple.com");
+      expect(completed?.headers).toMatchObject({
+        ":path": `/3/device/${binding.deviceToken}`,
+        "apns-topic": "ai.okou.ios",
+        "apns-push-type": "alert",
+        "apns-priority": "10",
+        "apns-collapse-id": `${first.runId}:completed`,
+      });
+      const jwt = String(completed?.headers.authorization ?? "").replace(
+        /^bearer /iu,
+        "",
+      );
+      const [header, claims, signature] = jwt.split(".");
+      expect(decodeJwtPart(header)).toMatchObject({
+        alg: "ES256",
+        kid: "TESTKEY001",
+      });
+      expect(decodeJwtPart(claims)).toMatchObject({ iss: "TESTTEAM01" });
+      expect(
+        verify(
+          "sha256",
+          Buffer.from(`${header ?? ""}.${claims ?? ""}`),
+          { key: apns.publicKey, dsaEncoding: "ieee-p1363" },
+          Buffer.from(signature ?? "", "base64url"),
+        ),
+      ).toBeTruthy();
+      expect(completed?.payload).toMatchObject({
+        aps: { "content-available": 1, "mutable-content": 1, badge: 1 },
+        okou: {
+          version: 1,
+          userId: owner.actor.userId,
+          workspaceId: orgId,
+          threadId: first.threadId,
+          runId: first.runId,
+          notificationId: `${first.runId}:completed`,
+        },
+      });
+      expect(failed?.headers[":path"]).toBe(`/3/device/${newToken}`);
+      expect(failed?.payload).toMatchObject({
+        aps: {
+          alert: {
+            body: "Task failed: Oops, something went wrong. Please try again later.",
+          },
+        },
+        okou: { notificationId: `${second.runId}:failed` },
+      });
+      expect(context.mocks.webpush.sendNotification).not.toHaveBeenCalled();
+    },
+  );
+});
+
+async function completedOutputs(
+  owner: ChatOwner,
+  events: readonly Record<string, unknown>[],
+  lastEventSequence: number,
+) {
+  const run = await launch(owner, "Explain the deployment logs");
+  await webhooks.requestAgentEvents(
+    { runId: run.runId, events: [...events] },
+    run.headers,
+    [200],
+  );
+  await fixture.completeChatRunOk(run.runId, run.headers, {
+    lastEventSequence,
+  });
+  await flushWaitUntilForTest();
+  const outputs = await runOutputs(owner, run.threadId, run.runId);
+  return {
+    run,
+    outputs: outputs.map((output) => {
+      return output.content;
+    }),
+  };
+}
+
+describe("CHAT-02: assistant output extraction fallbacks", () => {
+  it(
+    "chat-callbacks.bdd-044 (1/4) falls back to the result within the acknowledged sequence after a heartbeat",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const run = await launch(owner, "Explain the deployment logs");
+      expect(
+        channelsPublishedTo(
+          context.mocks,
+          `chatThreadMessageCreated:${run.threadId}`,
+        ),
+      ).not.toHaveLength(0);
+      await webhooks.requestAgentHeartbeat(
+        { runId: run.runId },
+        run.headers,
+        [200],
+      );
+      const rows = await fixture.chat.listThreadEventRows(
+        owner.actor,
+        run.threadId,
+      );
+      expect(
+        rows
+          .filter((row) => {
+            return row.eventType === "input.prompt";
+          })
+          .map((row) => {
+            return row.runId;
+          }),
+      ).toStrictEqual([null, run.runId]);
+      await webhooks.requestAgentEvents(
+        {
+          runId: run.runId,
+          events: [
+            assistantText(0, "   "),
+            {
+              type: "assistant",
+              sequenceNumber: 1,
+              message: {
+                content: [
+                  {
+                    type: "tool_use",
+                    id: `toolu_${randomUUID()}`,
+                    name: "Bash",
+                    input: { command: "cat deploy.log" },
+                  },
+                ],
+              },
+            },
+            {
+              type: "result",
+              sequenceNumber: 2,
+              result: "final fallback answer",
+            },
+          ],
+        },
+        run.headers,
+        [200],
+      );
+      await fixture.completeChatRunOk(run.runId, run.headers, {
+        lastEventSequence: 2,
+      });
+      await flushWaitUntilForTest();
+      await webhooks.requestAgentEvents(
+        {
+          runId: run.runId,
+          events: [
+            { type: "result", sequenceNumber: 3, result: "late result" },
+          ],
+        },
+        run.headers,
+        [200],
+      );
+      await flushWaitUntilForTest();
+      const outputs = await runOutputs(owner, run.threadId, run.runId);
+      expect(
+        outputs.map((output) => {
+          return output.content;
+        }),
+      ).toStrictEqual(["final fallback answer"]);
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-044 (2/4) extracts a Codex agent_message item",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const { outputs } = await completedOutputs(
+        owner,
+        [
+          {
+            type: "item.completed",
+            sequenceNumber: 0,
+            item: {
+              id: `msg_${randomUUID()}`,
+              type: "agent_message",
+              text: "Codex answer",
+            },
+          },
+        ],
+        0,
+      );
+      expect(outputs).toStrictEqual(["Codex answer"]);
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-044 (3/4) keeps already streamed output instead of the terminal result",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const { outputs } = await completedOutputs(
+        owner,
+        [
+          assistantText(0, "Already streamed."),
+          {
+            type: "result",
+            sequenceNumber: 1,
+            result: "Unknown command: /aaa",
+          },
+        ],
+        1,
+      );
+      expect(outputs).toStrictEqual(["Already streamed."]);
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-044 (4/4) completes a result-only Run while title generation fails",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      captureGeneratedText({ failAll: true });
+      const owner = await publicChatActor(context);
+      const { run } = await completedOutputs(
+        owner,
+        [
+          {
+            type: "result",
+            sequenceNumber: 0,
+            result: "Deployment is healthy",
+          },
+        ],
+        0,
+      );
+      const [detail, thread, { events }] = await Promise.all([
+        runs.readRun(owner.actor, run.runId),
+        fixture.chat.requestReadThreadMetadata(
+          owner.actor,
+          run.threadId,
+          [200],
+        ),
+        fixture.chat.listThreadEvents(owner.actor, run.threadId),
+      ]);
+      expect(detail).toMatchObject({ status: "completed" });
+      expect(
+        events.filter((event) => {
+          return (
+            event.eventType === "run.completed" && event.runId === run.runId
+          );
+        }),
+      ).toHaveLength(1);
+      expect(thread.body).toMatchObject({ title: null });
     },
   );
 });

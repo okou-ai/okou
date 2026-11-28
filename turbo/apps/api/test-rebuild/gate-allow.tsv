@@ -141,3 +141,7 @@ chat-threads.bdd-073	\[WARN\]\[api:google-drive-artifact-sync\] Google Drive fol
 chat-threads.bdd-075	\[WARN\]\[api:google-drive-artifact-sync\] Google Drive folder lookup failed	Given: The Drive folder lookup returns the injected HTTP 403 with non-scope reasons.
 chat-threads.bdd-107	\[WARN\]\[api:google-drive-artifact-sync\] Google Drive artifact upload failed	Given: Drive rejects the Slides upload session with the injected HTTP 400 conversionUnsupportedConversionPath.
 chat-callbacks.bdd-064	\[WARN\]\[webhook:complete\] Run failed	When: The Sandbox deliberately fails the attached request (exitCode 1) through POST /api/webhooks/run/complete so the next direct Run carries it as an incomplete round.
+chat-callbacks.bdd-062	\[WARN\]\[webhook:complete\] Run failed	When: The Sandbox deliberately fails the dense Run so the next Run carries its 205 outputs as an incomplete round.
+chat-callbacks.bdd-067	\[WARN\]\[webhook:complete\] Run failed	When: The Sandbox deliberately fails the attached Run with "boom" and repeats that failure callback.
+chat-callbacks.bdd-073	\[WARN\]\[webhook:complete\] Run failed	When: The second Run is deliberately failed to send the failed-task alert.
+chat-callbacks.bdd-073	\[WARN\]\[api:push\] APNs registration disabled	Given: APNs answers 410 Unregistered for the updated token, so the registration is retired.
