@@ -74,9 +74,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -107,8 +109,8 @@ internal fun ArtifactPreview(
     saveResult: ArtifactSaveResult?,
     sharing: Boolean,
     shareSnackbar: SnackbarHostState?,
-    active: Boolean = true,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val dates = rememberArtifactDates()
@@ -128,11 +130,16 @@ internal fun ArtifactPreview(
             browserFocus.requestFocus()
         }
     }
+    // Keep a saved offset until the page has a reading range again.
+    val readingScroll =
+        if (preview?.content != null || preview?.problem != null || position.value == 0)
+            Modifier.verticalScroll(position)
+        else Modifier
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 768.dp)
                 .fillMaxWidth()
-                .verticalScroll(position)
+                .then(readingScroll)
                 .padding(
                     start = if (wide) 32.dp else 20.dp,
                     end = if (wide) 32.dp else 20.dp,
@@ -240,15 +247,17 @@ private fun ArtifactSourceAction(
     val name = source.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled)
     val label = stringResource(R.string.artifact_view_source)
     val description = stringResource(R.string.artifact_metadata, label, name)
+    val accessibility =
+        if (active) Modifier.semantics { contentDescription = description }
+        else Modifier.clearAndSetSemantics { hideFromAccessibility() }
     ConversationTextAction(
         onClick,
         modifier
             .focusProperties { canFocus = active }
             .testTag("artifact_source_conversation")
-            .semantics {
-                contentDescription = description
-            },
+            .then(accessibility),
         enabled = active,
+        role = Role.Button,
     ) { color ->
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),

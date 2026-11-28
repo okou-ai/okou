@@ -63,7 +63,8 @@ internal data class ArtifactPreviewState(
         get() =
             content is ArtifactContent.Text ||
                 content is ArtifactContent.Image ||
-                content is ArtifactContent.EncodedImage
+                content is ArtifactContent.EncodedImage ||
+                content is ArtifactContent.WebsiteCover
 }
 
 internal enum class ArtifactSaveResult {
@@ -512,8 +513,7 @@ internal constructor(
     private fun revokeChatImage(id: String, problem: ArtifactProblem) {
         previews.remove(id)
         inlineImages.revoke(id)
-        if (previewVisit?.entries?.any { it.source == id } == true)
-            revokedPreviews[id] = problem
+        if (previewVisit?.entries?.any { it.source == id } == true) revokedPreviews[id] = problem
     }
 
     private fun refreshRelatedChats() {
@@ -979,8 +979,7 @@ internal constructor(
                 retryArtifactOperation { remainingRetries ->
                     detailAuthorized = false
                     fileAccessAuthorized = false
-                    val info = service.info(id)
-                    detailAuthorized = !externalImage
+                    val info = service.info(id).also { detailAuthorized = !externalImage }
                     updatePreview(id) {
                         copy(
                             item = info.item,

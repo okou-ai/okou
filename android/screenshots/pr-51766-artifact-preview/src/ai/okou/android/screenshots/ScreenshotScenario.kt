@@ -124,7 +124,7 @@ class ScreenshotScenario {
         node(By.text(catalog.site.title))
         node(By.text("Open in browser"))
         node(By.desc("Website cover"))
-        val source = By.desc("View source conversation · ${catalog.sourceTitle}")
+        val source = By.desc("View source conversation · ${catalog.sourceTitle}").enabled(true).clickable(true)
         val initialSource = Rect(node(source).visibleBounds)
         ScreenshotCapture.capture("website-cover-phone.png")
         val center = device.displayWidth / 2
@@ -132,8 +132,7 @@ class ScreenshotScenario {
         device.waitForIdle(2_000)
         val positioned = Rect(node(source).visibleBounds)
         assertTrue("The cover must leave a vertical reading range", positioned.top < initialSource.top)
-        val sourceAction = imageActions("View source conversation · ${catalog.sourceTitle}", null)
-        assertTrue(sourceAction.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        tap(source)
         node(By.desc("Back to artifact preview"))
         close(By.desc("Back to artifact preview"))
         node(By.desc("Item 3 of 8"))
@@ -396,6 +395,7 @@ class ScreenshotScenario {
                         val active = instrumentation.uiAutomation.rootInActiveWindow
                         val focused = active?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                         System.err.println("Input focus on failure: text=${focused?.text}, description=${focused?.contentDescription}")
+                        reportSourceNodes(active)
                         throw failure
                     }
                 }
@@ -411,6 +411,19 @@ class ScreenshotScenario {
                 cache.restore()
             }
         }
+    }
+
+    private fun reportSourceNodes(node: AccessibilityNodeInfo?) {
+        if (node == null) return
+        if (node.contentDescription?.contains("View source conversation") == true) {
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            System.err.println(
+                "Source node ${node.contentDescription}: bounds=$bounds visible=${node.isVisibleToUser} " +
+                    "clickable=${node.isClickable} enabled=${node.isEnabled} actions=${node.actionList.map { it.id }}",
+            )
+        }
+        for (index in 0 until node.childCount) reportSourceNodes(node.getChild(index))
     }
 
     private fun restoreDisplay(kind: String, output: String) {

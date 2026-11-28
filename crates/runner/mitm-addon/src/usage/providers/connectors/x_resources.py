@@ -3,7 +3,6 @@
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 
 from ...buffer.models import ResourceUsageItem, ResourceUsageRemainder, UsageEvent
 
@@ -15,10 +14,6 @@ _POST_PATH = re.compile(
     r"|users/[0-9]+/(?:tweets|mentions|liked_tweets|bookmarks|timelines/reverse_chronological))"
 )
 _USER_PATH = re.compile(r"/2/users(?:/[0-9]+|/me|/by|/by/username/[^/]+|/search)?")
-
-
-def observed_at() -> str:
-    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 @dataclass

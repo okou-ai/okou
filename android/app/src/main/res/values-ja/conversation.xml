@@ -19,6 +19,7 @@
     <string name="conversation_turn_done">完了</string>
     <string name="conversation_replies_expanded">展開済み</string>
     <string name="conversation_replies_collapsed">折りたたみ</string>
+    <string name="conversation_work_ongoing">作業中</string>
     <string name="conversation_work_elapsed">%1$s作業中</string>
     <string name="conversation_work_total">作業時間 %1$s</string>
     <string name="conversation_work_seconds">%1$d秒</string>

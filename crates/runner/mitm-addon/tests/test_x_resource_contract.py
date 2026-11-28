@@ -10,10 +10,10 @@ from mitmproxy.flow import Error
 
 import mitm_addon
 import usage
+import utc_timestamp
 from tests.flow_helpers import response_stream
 from tests.request_handler_helpers import _single_firewall_sandbox, _write_registry
 from tests.usage_helpers import fresh_usage_executor_context
-from usage.providers.connectors import x_resources
 
 _CONTRACT_PATH = (
     Path(__file__).resolve().parents[4]
@@ -41,7 +41,7 @@ async def test_real_x_hooks_deliver_shared_wire_contract(
         def now(cls, tz=None):
             return cls.value.astimezone(tz)
 
-    monkeypatch.setattr(x_resources, "datetime", Clock)
+    monkeypatch.setattr(utc_timestamp, "datetime", Clock)
     monkeypatch.setattr(usage.webhook, "datetime", Clock)
     request = case["request"]
     request_path = request["path"].split("?", 1)[0]

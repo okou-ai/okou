@@ -588,9 +588,11 @@ internal fun OkouApp(
                     chatArtifactLink = null,
                     chatArtifactFocusKey = navigation.chatArtifactFocusKey.takeIf { returnToCard },
                 )
-            chatArtifacts?.select(null)
-            chatArtifacts?.showArtifactVisit(null)
-            if (!preservePage) inlineArtifactPageState.removeState("chat-artifact-link")
+            if (!preservePage) {
+                chatArtifacts?.select(null)
+                chatArtifacts?.showArtifactVisit(null)
+                inlineArtifactPageState.removeState("chat-artifact-link")
+            }
         }
         if (!returnToCard && navigation.chatArtifactFocusKey != null) {
             navigation = navigation.copy(chatArtifactFocusKey = null)
@@ -598,8 +600,8 @@ internal fun OkouApp(
         val resourcesThread = navigation.chatResourcesId ?: return
         if (!returnToActions) restoreConversationActionsFocus = false
         navigation = navigation.copy(chatResourcesId = null)
-        chatArtifacts?.select(null)
         if (!preservePage) {
+            chatArtifacts?.select(null)
             chatArtifacts?.showArtifactVisit(null)
             resourcesPageState.removeState("chat-resources:$resourcesThread")
         }

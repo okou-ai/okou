@@ -51,6 +51,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
@@ -103,12 +104,26 @@ internal fun ConversationReplySummary(
             it,
         )
     }
-    val stepLabel = pluralStringResource(R.plurals.conversation_reply_steps, steps, steps)
+    val stepLabel =
+        if (steps > 0) pluralStringResource(R.plurals.conversation_reply_steps, steps, steps)
+        else null
     val label =
         when {
-            elapsedLabel == null -> stepLabel
-            steps == 0 -> elapsedLabel
-            else -> stringResource(R.string.conversation_feedback_pair, elapsedLabel, stepLabel)
+            elapsedLabel != null && stepLabel != null ->
+                stringResource(R.string.conversation_feedback_pair, elapsedLabel, stepLabel)
+            elapsedLabel != null -> elapsedLabel
+            stepLabel != null -> stepLabel
+            else ->
+                stringResource(
+                    when (summary.phase) {
+                        ReplyPhase.Unknown,
+                        ReplyPhase.Replying -> R.string.conversation_work_ongoing
+                        ReplyPhase.Continued,
+                        ReplyPhase.Completed,
+                        ReplyPhase.Failed,
+                        ReplyPhase.Stopped -> R.string.conversation_turn_done
+                    },
+                )
         }
     val (icon, phaseLabelId) =
         when (summary.phase) {
@@ -131,24 +146,18 @@ internal fun ConversationReplySummary(
             onClick = onToggle,
             modifier = summaryTag.semantics { stateDescription = "$phaseLabel, $disclosure" },
         ) { foreground ->
-            ReplySummaryLabel(icon, label, summary.phase, expanded, foreground)
+            ReplySummaryLabel(icon, label, expanded, foreground)
         }
     } else {
         Box(
             summaryTag.heightIn(min = 32.dp).padding(vertical = 4.dp).semantics(
                 mergeDescendants = true,
             ) {
-                stateDescription = phaseLabel
+                if (phaseLabel != label) stateDescription = phaseLabel
             },
             contentAlignment = Alignment.CenterStart,
         ) {
-            ReplySummaryLabel(
-                icon,
-                label,
-                summary.phase,
-                null,
-                MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            ReplySummaryLabel(icon, label, null, MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -157,11 +166,9 @@ internal fun ConversationReplySummary(
 private fun ReplySummaryLabel(
     @DrawableRes icon: Int,
     label: String,
-    phase: ReplyPhase,
     expanded: Boolean?,
     foreground: Color,
 ) {
-    val colors = MaterialTheme.colorScheme
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -170,7 +177,7 @@ private fun ReplySummaryLabel(
             painterResource(icon),
             null,
             Modifier.size(16.dp),
-            tint = if (phase == ReplyPhase.Failed) colors.error else foreground,
+            tint = foreground,
         )
         Text(
             label,
@@ -309,6 +316,7 @@ internal fun ConversationTextAction(
     onClick: () -> Unit,
     modifier: Modifier,
     enabled: Boolean = true,
+    role: Role? = null,
     content: @Composable (Color) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -334,6 +342,7 @@ internal fun ConversationTextAction(
             .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true, outlineInset = 3.dp)
             .clickable(
                 enabled = enabled,
+                role = role,
                 interactionSource = interactions,
                 indication = ChatPressRipple,
                 onClick = onClick,
