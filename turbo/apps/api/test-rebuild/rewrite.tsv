@@ -593,46 +593,46 @@ browser	src/signals/routes/__tests__/browser-viewer-connection.test.ts	browser-v
 browser	src/signals/routes/__tests__/browser-viewer-connection.test.ts	browser-viewer-connection-002	rewritten	228.1		src/signals/routes/__tests__/browser-reuse.test.ts	R45-pass1	a-run
 browser	src/signals/routes/__tests__/browser-viewer-connection.test.ts	browser-viewer-connection-005	rewritten	215.6		src/signals/routes/__tests__/browser-reuse.test.ts	R45-pass1	a-run
 browser	src/signals/routes/__tests__/browser-viewer.test.ts	browser-viewer-001	skipped		slow-setup: cold path unique to this case (only row in its file, every order pays it); shuffled 3-run browser-viewer-001 252.4 ms (251/252/260); draft /home/user/pilot-env/wip/r14/browser-viewer.test.ts		B07	d-other
-browser	src/signals/routes/__tests__/browser.test.ts	browser-001	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-002	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-003	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-006	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-007	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-008	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-009	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-010	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-011	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-016	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-017	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-020	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-021	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-034	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-035	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-036	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-037	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-038	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-039	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-040	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-042	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-059	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-060	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-061	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-063	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-064	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-065	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-066	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-067	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-068	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-069	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-070	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-071	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-072	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-075	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-076	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-077	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-078	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-079	planned					a-run
-browser	src/signals/routes/__tests__/browser.test.ts	browser-080	planned					a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-001	revisit		pass2-hard: requires Slack app install + DM trigger + callback event delivery harness		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-002	rewritten	587.5		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-003	rewritten	375.9		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-006	revisit		pass2-hard: multi-step file bounds test (oversized apply body, accept drift, isolated world & S3 cleanup)		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-007	revisit		pass2-hard: multi-step file control availability (unwritable, non-main-document, missing node, failed readback)		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-008	revisit		pass2-hard: multi-step staged S3 transfer bounds (missing/oversized/changed-bytes S3 object, 10 MiB payload, 3-file apply)		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-009	rewritten	373.2		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-010	rewritten	360.8		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-011	rewritten	301.1		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-016	rewritten	310.3		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-017	rewritten	279.0		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-020	rewritten	292.5		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-021	rewritten	291.6		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-034	revisit		pass2-hard: full checkbox CDP control emulation (giant-file cap)		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-035	revisit		pass2-hard: full radio group CDP emulation (giant-file cap)		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-036	revisit		pass2-hard: full select/multi-select CDP emulation (giant-file cap)		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-037	revisit		pass2-hard: full number input CDP emulation (giant-file cap)		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-038	revisit		pass2-hard: full range slider CDP emulation (giant-file cap)		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-039	revisit		pass2-hard: full sRGB color input CDP emulation (giant-file cap)		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-040	revisit		pass2-hard: all 5 date/time subtypes CDP emulation (giant-file cap)		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-042	revisit		pass2-hard: requires JS event-handler execution inside CDP Runtime.callFunctionOn		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-059	revisit		pass2-hard: requires real DOM/event-dispatch simulation in CDP for text scalar input/change order		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-060	revisit		pass2-hard: requires real DOM/event-dispatch simulation in CDP for password scalar input/change order		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-061	revisit		pass2-hard: requires real DOM/event-dispatch simulation in CDP for textarea scalar input/change order		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-063	revisit		pass2-hard: giant 15+ sub-scenario CLI-resolved input mega-case (giant-file cap)		R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-064	rewritten	295.6		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-065	rewritten	264.1		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-066	rewritten	203.2		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-067	rewritten	205.9		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-068	rewritten	201.8		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-069	rewritten	201.6		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-070	rewritten	203.1		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-071	rewritten	367.1		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-072	rewritten	187.5		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-075	rewritten	221.9		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-076	rewritten	259.8		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-077	rewritten	208.2		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-078	rewritten	197.3		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-079	rewritten	192.6		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
+browser	src/signals/routes/__tests__/browser.test.ts	browser-080	rewritten	206.1		src/signals/routes/__tests__/browser.test.ts	R48-pass1	a-run
 account-org	src/signals/routes/__tests__/built-in-generation.test.ts	built-in-generation-001	skipped		slow-setup: cold path unique to this case (the only row reaching it, so every shuffled order pays it); shuffled 3-run built-in-generation-001 median 289.9 ms (runs 425/286/290); draft /home/user/pilot-env/wip/r13/built-in-generation.test.ts		B05	
 connectors	src/signals/routes/__tests__/builtin-mcp-account-surfaces.test.ts	builtin-mcp-account-surfaces-002	rewritten	125.6		src/signals/routes/__tests__/builtin-mcp-account-surfaces.test.ts	B02	
 connectors	src/signals/routes/__tests__/builtin-mcp-account-surfaces.test.ts	builtin-mcp-account-surfaces-003	rewritten	113.8		src/signals/routes/__tests__/builtin-mcp-account-surfaces.test.ts	B02	
