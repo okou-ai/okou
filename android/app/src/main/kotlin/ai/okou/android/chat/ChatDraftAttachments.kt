@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -38,6 +39,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,14 +57,20 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
 import java.io.File
@@ -79,7 +87,6 @@ internal fun ChatDraftAttachments(
     attachments: List<DraftChatAttachment>,
     progress: Map<String, Int>,
     reselect: (DraftChatAttachment) -> Unit,
-    expanded: Boolean,
     openUploaded: ((ChatAttachmentReference) -> Unit)?,
     remoteImages: InlineArtifactImages?,
     threadId: String,
@@ -96,37 +103,40 @@ internal fun ChatDraftAttachments(
                 if (panelFocus.requestFocus()) onImageFocusRestored()
             }
         else Modifier
-    LazyRow(
-        Modifier.fillMaxWidth().then(fallbackFocus).testTag("chat-draft-attachments"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(attachments, key = { it.key }) { attachment ->
-            val local = attachment.takeIf { it.staged }?.let { model.attachmentFile(it.key) }
-            ChatDraftAttachmentCard(
-                attachment,
-                progress[attachment.key],
-                local,
-                expanded,
-                remoteImages,
-                threadId,
-                open = {
-                    if (local != null && attachment.contentType.isAttachmentImage)
-                        openLocalImage(attachment) { previewKey = attachment.key }
-                    else previewKey = attachment.key
-                },
-                restoreFocus = restoreImage == attachment.key,
-                onFocusRestored = onImageFocusRestored,
-                recover = {
-                    when (attachment.failure) {
-                        AttachmentFailure.SourceUnavailable -> reselect(attachment)
-                        AttachmentFailure.UploadFailed ->
-                            if (attachment.staged) model.retryAttachment(attachment.key)
-                            else reselect(attachment)
-                        else -> Unit
-                    }
-                },
-                remove = { model.removeAttachment(attachment.key) },
-            )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val attachmentWidth = maxWidth
+        LazyRow(
+            Modifier.fillMaxWidth().then(fallbackFocus).testTag("chat-draft-attachments"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(attachments, key = { it.key }) { attachment ->
+                val local = attachment.takeIf { it.staged }?.let { model.attachmentFile(it.key) }
+                ChatDraftAttachmentCard(
+                    attachment,
+                    progress[attachment.key],
+                    local,
+                    attachmentWidth,
+                    remoteImages,
+                    threadId,
+                    open = {
+                        if (local != null && attachment.contentType.isAttachmentImage)
+                            openLocalImage(attachment) { previewKey = attachment.key }
+                        else previewKey = attachment.key
+                    },
+                    restoreFocus = restoreImage == attachment.key,
+                    onFocusRestored = onImageFocusRestored,
+                    recover = {
+                        when (attachment.failure) {
+                            AttachmentFailure.SourceUnavailable -> reselect(attachment)
+                            AttachmentFailure.UploadFailed ->
+                                if (attachment.staged) model.retryAttachment(attachment.key)
+                                else reselect(attachment)
+                            else -> Unit
+                        }
+                    },
+                    remove = { model.removeAttachment(attachment.key) },
+                )
+            }
         }
     }
     if (preview != null) {
@@ -197,7 +207,7 @@ private fun ChatDraftAttachmentCard(
     attachment: DraftChatAttachment,
     percent: Int?,
     local: File?,
-    expanded: Boolean,
+    availableWidth: Dp,
     remoteImages: InlineArtifactImages?,
     threadId: String,
     open: () -> Unit,
@@ -208,16 +218,29 @@ private fun ChatDraftAttachmentCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
+    val density = LocalDensity.current
+    val base = with(density) { 16.sp.toDp() }
+    val image = attachment.contentType.isAttachmentImage
+    val width = minOf(base * if (image) 8.25f else 12f, availableWidth)
     val card =
-        Modifier.clip(shape)
-            .background(colors.surface)
+        Modifier.width(width)
+            .clip(shape)
+            .background(colors.surfaceContainerLow)
             .border(1.dp, colors.outlineVariant, shape)
             .testTag("chat-draft-attachment")
+    val failed = stringResource(R.string.chat_attachment_failed)
+    val retry = stringResource(R.string.retry)
+    val retryStatus = "$failed · $retry"
+    val reselect = stringResource(R.string.chat_attachment_reselect)
+    val retryable = attachment.failure == AttachmentFailure.UploadFailed && attachment.staged
+    val recoverable =
+        attachment.failure == AttachmentFailure.UploadFailed ||
+            attachment.failure == AttachmentFailure.SourceUnavailable
     val status =
         when (attachment.failure) {
             AttachmentFailure.TooLarge -> stringResource(R.string.chat_attachment_too_large)
-            AttachmentFailure.SourceUnavailable -> stringResource(R.string.chat_attachment_reselect)
-            AttachmentFailure.UploadFailed -> stringResource(R.string.chat_attachment_failed)
+            AttachmentFailure.SourceUnavailable -> reselect
+            AttachmentFailure.UploadFailed -> if (retryable) retryStatus else reselect
             null ->
                 when {
                     attachment.reference != null ->
@@ -226,28 +249,19 @@ private fun ChatDraftAttachmentCard(
                     else -> stringResource(R.string.chat_attachment_waiting)
                 }
         }
-    val recoverable =
-        attachment.failure == AttachmentFailure.UploadFailed ||
-            attachment.failure == AttachmentFailure.SourceUnavailable
     val summaryColor = if (attachment.failure == null) colors.onSurfaceVariant else colors.error
     val removeLabel = stringResource(R.string.chat_attachment_remove, attachment.filename)
-    val statusModifier =
-        if (recoverable)
-            Modifier.clickable(
+    val primaryAction =
+        Modifier.clickable(
                 role = Role.Button,
-                onClickLabel =
-                    stringResource(
-                        if (
-                            attachment.failure == AttachmentFailure.UploadFailed &&
-                                attachment.staged
-                        )
-                            R.string.retry
-                        else R.string.chat_attachment_reselect,
-                    ),
-                onClick = recover,
+                onClickLabel = if (retryable) retry else reselect.takeIf { recoverable },
+                onClick = if (recoverable) recover else open,
             )
-        else Modifier
-    if (attachment.contentType.isAttachmentImage) {
+            .semantics {
+                contentDescription = attachment.filename
+                stateDescription = if (retryable) failed else status
+            }
+    if (image) {
         val focus = remember { FocusRequester() }
         val imageFocus =
             if (restoreFocus)
@@ -255,15 +269,14 @@ private fun ChatDraftAttachmentCard(
                     if (focus.requestFocus()) onFocusRestored()
                 }
             else Modifier
-        Box(card.width(132.dp).height(if (expanded) 104.dp else 80.dp)) {
+        Box(card.height(maxOf(72.dp, base * 2 + 32.dp) + 8.dp)) {
             Box(
                 Modifier.matchParentSize()
                     .padding(4.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.surfaceVariant)
                     .then(imageFocus)
-                    .clickable(onClick = open)
-                    .semantics { contentDescription = attachment.filename },
+                    .then(primaryAction),
                 contentAlignment = Alignment.Center,
             ) {
                 val reference = attachment.reference
@@ -285,37 +298,52 @@ private fun ChatDraftAttachmentCard(
                     )
                 else
                     Icon(painterResource(R.drawable.ic_image), null, tint = colors.onSurfaceVariant)
+                if (attachment.reference == null)
+                    Text(
+                        text = status,
+                        modifier =
+                            Modifier.align(Alignment.BottomCenter)
+                                .padding(4.dp)
+                                .fillMaxWidth()
+                                .background(colors.surfaceContainerLow, RoundedCornerShape(4.dp))
+                                .padding(2.dp)
+                                .clearAndSetSemantics {},
+                        color = summaryColor,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
             }
             IconButton(
                 onClick = remove,
-                modifier = Modifier.align(Alignment.TopEnd).size(48.dp),
+                modifier =
+                    Modifier.align(Alignment.TopEnd).minimumInteractiveComponentSize().size(24.dp),
             ) {
                 Box(
-                    Modifier.size(24.dp).background(colors.surface, CircleShape),
+                    Modifier.size(24.dp)
+                        .background(colors.surfaceContainerLow, CircleShape)
+                        .border(1.dp, colors.outlineVariant, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(painterResource(R.drawable.ic_close), removeLabel, Modifier.size(16.dp))
                 }
             }
-            if (attachment.reference == null)
-                Text(
-                    text = status,
-                    modifier =
-                        Modifier.align(Alignment.BottomCenter)
-                            .padding(4.dp)
-                            .fillMaxWidth()
-                            .background(colors.surface, RoundedCornerShape(4.dp))
-                            .then(statusModifier)
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                    color = summaryColor,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             AttachmentProgress(percent, Modifier.align(Alignment.BottomCenter))
         }
     } else {
-        Box(card.width(192.dp)) {
+        val labelWidth = width - 4.dp * 2 - 48.dp - 8.dp - 20.dp - 8.dp
+        val statusStyle = MaterialTheme.typography.bodySmall
+        val measurer = rememberTextMeasurer()
+        val recoveryWidth =
+            with(density) {
+                maxOf(
+                        measurer.measure(retryStatus, statusStyle, softWrap = false).size.width,
+                        measurer.measure(reselect, statusStyle, softWrap = false).size.width,
+                    )
+                    .toDp()
+            }
+        val statusLines = if (labelWidth < maxOf(base * 6, recoveryWidth)) 2 else 1
+        Box(card) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -323,7 +351,7 @@ private fun ChatDraftAttachmentCard(
                 Row(
                     Modifier.weight(1f)
                         .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button, onClick = if (recoverable) recover else open)
+                        .then(primaryAction)
                         .padding(start = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -337,15 +365,18 @@ private fun ChatDraftAttachmentCard(
                     Column(Modifier.weight(1f)) {
                         Text(
                             attachment.filename,
+                            Modifier.clearAndSetSemantics {},
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             status,
+                            Modifier.clearAndSetSemantics {},
                             color = summaryColor,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
+                            style = statusStyle,
+                            minLines = statusLines,
+                            maxLines = statusLines,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
