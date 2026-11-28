@@ -10,6 +10,9 @@ import android.content.ClipData
 import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -45,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -54,6 +58,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -65,6 +70,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -95,6 +103,7 @@ internal data class ConversationCodeVisit(
 
 internal class ConversationCodeReading(
     private val saved: MutableState<ConversationCodeVisit?>,
+    val mermaid: ConversationMermaidRenderer? = null,
 ) {
     val visit by saved
     var returning by mutableStateOf<ConversationCodeVisit?>(null)
@@ -158,6 +167,8 @@ internal data class ConversationCodeActions(
     val returning: ConversationCodeVisit?,
     val restored: (ConversationCodeVisit) -> Unit,
     val feedback: (Int) -> Unit,
+    val mermaid: ConversationMermaidRenderer? = null,
+    val beforeDiagramResize: () -> Unit = {},
 )
 
 internal data class ConversationCodeBody(
@@ -173,6 +184,7 @@ internal fun ConversationCodeCard(
     reader: ConversationCodeActions,
     target: ConversationCodeTarget,
     modifier: Modifier = Modifier,
+    artifacts: ChatArtifactActions? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val background = colors.surfaceContainerLow
@@ -184,8 +196,43 @@ internal fun ConversationCodeCard(
     val horizontal = rememberScrollState()
     val returning = reader.returning?.takeIf { it.target == target }
     val long = source.lineCount > ConversationCodePreviewLines
+    val renderer = reader.mermaid.takeIf { source.isMermaid && source.closed }
+    val request = renderer?.let {
+        MermaidRenderRequest(
+            source.text,
+            colors.surface.toArgb(),
+            background.toArgb(),
+            colors.onSurface.toArgb(),
+            colors.onSurfaceVariant.toArgb(),
+            colors.secondaryContainer.toArgb(),
+            colors.onSecondaryContainer.toArgb(),
+            with(LocalDensity.current) { 14.sp.toDp().value },
+        )
+    }
+    var result by
+        remember(renderer, request) { mutableStateOf(request?.let { renderer.cached(it) }) }
+    val diagram = result?.bitmap
+    var sourceExpanded by remember { mutableStateOf(false) }
+    var animateSource by remember(request) { mutableStateOf(false) }
+    val beforeResize by rememberUpdatedState(reader.beforeDiagramResize)
+    val diagramRestore = artifacts?.takeIf {
+        source.isMermaid &&
+            it.restoreKey == mermaidFocusKey("${target.messageId}/${target.bodyIndex}", target.path)
+    }
+    LaunchedEffect(renderer, request) {
+        if (renderer != null && request != null && result == null) {
+            val rendered = renderer.render(request)
+            if (horizontal.value != 0) sourceExpanded = true
+            beforeResize()
+            result = rendered
+        }
+    }
+    if (diagramRestore != null && result != null && diagram == null) {
+        LaunchedEffect(diagramRestore.restoreKey) { diagramRestore.restoreReply() }
+    }
     LaunchedEffect(returning, long) {
         if (returning != null && long) {
+            if (source.isMermaid) sourceExpanded = true
             horizontal.scrollTo(returning.previewOffsetPx)
             if (focus.requestFocus()) reader.restored(returning)
         }
@@ -215,23 +262,89 @@ internal fun ConversationCodeCard(
                     copy,
                 )
             }
-            CodeText(
-                source.preview,
-                source.language,
-                background,
-                Modifier.fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
-                    .horizontalScroll(horizontal),
-            )
-            if (long) {
-                CodePreviewFooter(source.lineCount, focus) { reader.open(target, horizontal.value) }
+            if (diagram != null) {
+                ConversationMermaidPreview(diagram, target, artifacts)
+                val label =
+                    if (sourceExpanded) R.string.conversation_mermaid_hide_source
+                    else R.string.conversation_mermaid_show_source
+                HorizontalDivider(color = colors.outlineVariant)
+                Box(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .padding(start = 12.dp, end = 4.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    TextButton(
+                        onClick = {
+                            beforeResize()
+                            animateSource = true
+                            sourceExpanded = !sourceExpanded
+                        },
+                        modifier =
+                            Modifier.updateFocusOutline(
+                                CircleShape,
+                                colors.onSurface,
+                                keyboardOnly = true,
+                            ),
+                    ) {
+                        Text(stringResource(label))
+                    }
+                }
+            }
+            val retainSource = { if (source.isMermaid && diagram == null) sourceExpanded = true }
+            Column(
+                if (source.isMermaid)
+                    Modifier.animateContentSize(
+                        animationSpec =
+                            if (animateSource) tween(250, easing = ChatListMotionEasing)
+                            else snap(),
+                    )
+                else Modifier,
+            ) {
+                if (result != null && diagram == null) {
+                    Text(
+                        stringResource(R.string.conversation_mermaid_unavailable),
+                        Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp).semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (diagram == null || sourceExpanded || returning != null) {
+                    CodeText(
+                        source.preview,
+                        source.language,
+                        background,
+                        Modifier.fillMaxWidth()
+                            .padding(
+                                start = 12.dp,
+                                top = if (diagram == null) 0.dp else 8.dp,
+                                end = 12.dp,
+                                bottom = 12.dp,
+                            )
+                            .horizontalScroll(horizontal),
+                        onFocus = retainSource,
+                    )
+                    if (long) {
+                        CodePreviewFooter(source.lineCount, focus, retainSource) {
+                            if (source.isMermaid) sourceExpanded = true
+                            reader.open(target, horizontal.value)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun CodePreviewFooter(lineCount: Int, focus: FocusRequester, open: () -> Unit) {
+private fun CodePreviewFooter(
+    lineCount: Int,
+    focus: FocusRequester,
+    onFocus: () -> Unit,
+    open: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val count =
@@ -262,6 +375,7 @@ private fun CodePreviewFooter(lineCount: Int, focus: FocusRequester, open: () ->
             TextButton(
                 open,
                 Modifier.focusRequester(focus)
+                    .onFocusChanged { if (it.isFocused) onFocus() }
                     .updateFocusOutline(CircleShape, colors.onSurface, keyboardOnly = true),
             ) {
                 Text(action)

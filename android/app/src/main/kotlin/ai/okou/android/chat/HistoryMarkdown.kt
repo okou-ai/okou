@@ -172,12 +172,21 @@ internal fun HistoryMarkdown(
             }
         if (restore != null) {
             LaunchedEffect(restore, blocks) {
-                if (
-                    blocks.indexedImages().none { (path, image) ->
-                        imageFocusKey(messageId, path, image.source) == restore
+                val present =
+                    if (restore.endsWith("/mermaid")) {
+                        val path =
+                            restore.removePrefix("image/$messageId/").removeSuffix("/mermaid")
+                        val source = blocks.codeAt(path)?.source
+                        source?.isMermaid == true &&
+                            source.closed &&
+                            code?.reader?.mermaid != null &&
+                            artifacts?.openImages != null
+                    } else {
+                        blocks.indexedImages().any { (path, image) ->
+                            imageFocusKey(messageId, path, image.source) == restore
+                        }
                     }
-                )
-                    artifacts?.restoreReply?.invoke()
+                if (!present) artifacts?.restoreReply?.invoke()
             }
         }
         val returningCode =
@@ -270,6 +279,7 @@ private fun HistoryMarkdownBlocks(
                             code.reader,
                             ConversationCodeTarget(code.messageId, code.index, blockPath),
                             blockModifier,
+                            artifacts,
                         )
                 is HistoryMarkdownBlock.Quote ->
                     Row(blockModifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

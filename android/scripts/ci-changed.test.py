@@ -66,6 +66,7 @@ class ChangeSelectionTest(unittest.TestCase):
                          ".node-version",
                          "ios/Okou/DesignSystem/Foundations/Lucide-LICENSE.txt",
                          "turbo/packages/api-contracts/src/kotlin-bindings/bindings.ts",
+                         "turbo/packages/mermaid-lite/dist/mermaid.esm.min.mjs",
                          "turbo/packages/api-contracts/src/validators/user-preferences.ts",
                          ".github/scripts/artifacts/sign-okou-android-apk.sh",
                          ".github/scripts/release/archive-android-mapping.py",
