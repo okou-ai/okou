@@ -95,9 +95,12 @@ async function render({ source, surface, card, text, muted, accent, accentText, 
   return supported.has(diagramType) ? rasterize(svg, accent, accentText) : null;
 }
 
-window.addEventListener("message", async (event) => {
+async function receiveRenderRequest(event) {
+  // Android's WebView.postWebMessage sends from the native embedder without a web origin or window.
+  if (event.origin !== "") return;
   const port = event.ports[0];
-  if (!port) return;
+  if (event.source !== null || !port) return;
+  window.removeEventListener("message", receiveRenderRequest);
   try {
     port.postMessage(await render(JSON.parse(event.data)) ?? "");
   } catch {
@@ -105,4 +108,6 @@ window.addEventListener("message", async (event) => {
   } finally {
     port.close();
   }
-}, { once: true });
+}
+
+window.addEventListener("message", receiveRenderRequest);
