@@ -836,14 +836,14 @@ async fn decodes_high_entropy_6k_zrle_within_the_framebuffer_memory_budget() {
 }
 
 async fn decode_high_entropy_zrle(width: usize, height: usize, memory_limit: usize) {
-    fn color(index: usize) -> [u8; 3] {
+    fn color(index: usize) -> u32 {
         // Deterministic avalanche mixing produces incompressible fixture pixels
         // without random seeds or reliance on any production pixel conversion.
+        // The low three bytes hold red, green, and blue in wire order.
         let mut value = (index as u32).wrapping_add(0x9e37_79b9);
         value = (value ^ (value >> 16)).wrapping_mul(0x85eb_ca6b);
         value = (value ^ (value >> 13)).wrapping_mul(0xc2b2_ae35);
-        value ^= value >> 16;
-        [value as u8, (value >> 8) as u8, (value >> 16) as u8]
+        value ^ (value >> 16)
     }
 
     let raw_len = width * height * 3 + width.div_ceil(64) * height.div_ceil(64);
@@ -861,7 +861,8 @@ async fn decode_high_entropy_zrle(width: usize, height: usize, memory_limit: usi
             for y in tile_y..band_end {
                 let row_start = y * width + tile_x;
                 for (x, pixel) in row.iter_mut().enumerate() {
-                    *pixel = color(row_start + x);
+                    let [red, green, blue, _] = color(row_start + x).to_le_bytes();
+                    *pixel = [red, green, blue];
                 }
                 tiles.extend_from_slice(row.as_flattened());
             }
@@ -908,8 +909,8 @@ async fn decode_high_entropy_zrle(width: usize, height: usize, memory_limit: usi
     for (y, row) in output.chunks_exact(width * 4).enumerate() {
         let row_start = y * width;
         for (x, pixel) in expected_row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let rgb = color(row_start + x);
-            *pixel = [rgb[0], rgb[1], rgb[2], 255];
+            // Replace the unused high byte with opaque alpha.
+            *pixel = (color(row_start + x) | 0xff00_0000).to_le_bytes();
         }
         assert!(
             row == expected_row.as_slice(),
