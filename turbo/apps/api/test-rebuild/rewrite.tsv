@@ -936,15 +936,15 @@ chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-009	
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-010	rewritten	20.8		src/signals/routes/__tests__/chat-threads.bdd.test.ts	B14	d-other
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-011	rewritten	125.7		src/signals/routes/__tests__/chat-threads.bdd.test.ts	B14	d-other
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-013	rewritten	61.2		src/signals/routes/__tests__/chat-threads.bdd.test.ts	B14	d-other
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-014	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-015	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-016	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-017	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-018	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-019	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-020	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-021	planned					a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-022	planned					a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-014	rewritten	421.0	Covers the denial paths, owner delete, hard Runner cancellation, and both unaffected siblings through public reads. The frozen title mentions schedules but its Given does not create a schedule.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R49-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-015	rewritten	229.9	Independent slice covers active-to-unread, member and organization scoping, and idempotent mark-read including the published cursor. Peer-owned terminal fixtures and the multi-thread one-by-one sequence remain unported.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R49-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-016	rewritten	366.2	Two completed threads verify mute isolation and unmute after the other thread is read.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R49-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-017	rewritten	283.7	Independent slice covers an active thread coexisting with a completed unread thread. Pending admission, foreign active Runs, and the second terminal transition are outside this slice; the terminal transition itself is covered by chat-threads.bdd-015.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R49-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-018	rewritten	407.4	Uses the case clock and real Runs, with terminal callbacks on either side of the seven-day cutoff and a real Run still active from before it.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R49-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-019	revisit		pass2-hard: only terminal Runs produce unread indicators. The top-50 boundary requires 51 completed Runs in one member scope, which cannot be split while preserving the cutoff; three completed Runs alone took 436.4 ms in the idle gate.		R49-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-020	rewritten	444.5	Three real unread threads and two bulk calls verify the resulting empty state and one correctly addressed realtime notification.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R49-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-021	rewritten	114.1	The non-Run scenario verifies the full two-rejection event stream and exact raw-row tail from a public cursor.	src/signals/routes/__tests__/chat-threads.bdd.test.ts	R49-pass1	a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-022	revisit		pass2-hard: verified a zero-credit settled connector entry and quiet/foreign omission in warm runs. Sequential and parallel construction both exceeded the 600 ms deadline when shuffled first (633.5 ms and 629 ms observed).		R49-pass1	a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-023	planned					a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-024	planned					a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-025	planned					a-run
@@ -981,7 +981,7 @@ chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-105	
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-107	planned		reclassified to a-run in round 18: the PPTX deck must be a Run-produced artifact before it can be uploaded to Google Drive; kept planned until the a-run decision		B14	a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-110	planned					a-run
 chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-111	planned		reclassified to a-run in round 18: the Given needs two dispatched Runs in one thread that record HTML uploads and publish a hosted site; kept planned until the a-run decision		B14	a-run
-chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-112	planned					a-run
+chat	src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-112	skipped		obsolete endpoint behavior: #51517 retains an authenticated compatibility stub that returns an empty legacy inventory. Real file and hosted-site publication succeeded in the probe; new objects use the artifact catalog and no longer produce an ordered group on this endpoint.		R49-pass1	a-run
 account-org	src/signals/routes/__tests__/cli-auth.bdd.test.ts	cli-auth.bdd-001	rewritten	21.9		src/signals/routes/__tests__/cli-auth.bdd.test.ts	B04	
 account-org	src/signals/routes/__tests__/cli-auth.bdd.test.ts	cli-auth.bdd-002	rewritten	123.0		src/signals/routes/__tests__/cli-auth.bdd.test.ts	B04	
 account-org	src/signals/routes/__tests__/cli-auth.bdd.test.ts	cli-auth.bdd-004	skipped		"slow-setup: Given+first When/Then 506 ms and 482 ms (split row ""(2/2) sandbox bearer approval""; the Given needs the sandbox token of a dispatched chat Run via createRunExecutionCredentials: Pro entitlement, thread + Run creation, Runner heartbeat dispatch; the PAT row (1/2) alone took 38-45 ms, so the ID cannot be fully split under 200 ms)"		B04	
