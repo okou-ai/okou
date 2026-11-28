@@ -2787,11 +2787,17 @@ export function createThreadClaimRunObjects(
 
   const hasFirstPickableChatEvent$ = computed((get) => {
     get(pickStartedAt$);
+    let dimensions: Readonly<Record<string, string | number>> | undefined;
     return get(threadContext.dispatchTiming$).measure(
       "api_dispatch_prepare_launch_pick_snapshot",
       "nested",
       async () => {
-        return (await get(pickedEvent$)) !== null;
+        const snapshot = await get(preparation$);
+        dimensions = snapshot.timing;
+        return snapshot.pickedEvent !== null;
+      },
+      () => {
+        return dimensions;
       },
     );
   });
