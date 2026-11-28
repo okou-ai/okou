@@ -2,7 +2,10 @@ import { randomUUID, verify } from "node:crypto";
 import { listImageStyles } from "@okouai/core/resource-registry";
 import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import { chatThreadModelSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  chatThreadModelSelectionContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -785,6 +788,8 @@ function captureGeneratedText(replies: {
   readonly title?: string;
   readonly followups?: readonly Readonly<Record<string, string>>[];
   readonly failAll?: boolean;
+  readonly failStatus?: number;
+  readonly failFollowups?: { readonly status: number; readonly body: string };
 }) {
   const recorded = {
     title: [] as string[],
@@ -821,10 +826,16 @@ function captureGeneratedText(replies: {
         recorded.other.push(user);
       }
       if (replies.failAll) {
+        const status = replies.failStatus ?? 429;
         return HttpResponse.json(
-          { error: { code: 429, status: "RESOURCE_EXHAUSTED" } },
-          { status: 429 },
+          { error: { code: status, status: "UNAVAILABLE" } },
+          { status },
         );
+      }
+      if (isFollowup && replies.failFollowups) {
+        return new HttpResponse(replies.failFollowups.body, {
+          status: replies.failFollowups.status,
+        });
       }
       return vertexTextResponse(
         isTitle
@@ -1938,6 +1949,720 @@ describe("CHAT-02: assistant output extraction fallbacks", () => {
         }),
       ).toHaveLength(1);
       expect(thread.body).toMatchObject({ title: null });
+    },
+  );
+});
+
+describe("CHAT-02: terminal callbacks after earlier revisits", () => {
+  it(
+    "chat-callbacks.bdd-037 keeps a repeated assistant event batch idempotent",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const run = await launch(owner, "Store the answer once");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await webhooks.requestAgentEvents(
+          { runId: run.runId, events: [assistantText(0, "Stored once")] },
+          run.headers,
+          [200],
+        );
+      }
+      await fixture.completeChatRunOk(run.runId, run.headers, {
+        lastEventSequence: 0,
+      });
+      await flushWaitUntilForTest();
+      const outputs = await runOutputs(owner, run.threadId, run.runId);
+      expect(
+        outputs.map((output) => {
+          return output.content;
+        }),
+      ).toStrictEqual(["Stored once"]);
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-071 skips terminal processing when the thread is deleted during the Run",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const run = await launch(owner, "Draft the cleanup plan");
+      expect(
+        channelsPublishedTo(
+          context.mocks,
+          `chatThreadMessageCreated:${run.threadId}`,
+        ),
+      ).not.toHaveLength(0);
+      await fixture.chat.requestDeleteThread(owner.actor, run.threadId, [204]);
+      await flushWaitUntilForTest();
+      await expect(runs.readRun(owner.actor, run.runId)).resolves.toMatchObject(
+        { status: "cancelled" },
+      );
+      await fixture.chat.requestReadThread(owner.actor, run.threadId, [404]);
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-011 omits recommended follow-ups after rejected credentials without exposing the provider detail",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const privateDetail = "private-credential-detail-key-abc123";
+      captureGeneratedText({
+        failFollowups: {
+          status: 401,
+          body: JSON.stringify({ error: { message: privateDetail } }),
+        },
+      });
+      const owner = await publicChatActor(context);
+      fixture.chatCallbacks.enableVapid();
+      await fixture.chatCallbacks.registerPushSubscription(owner.actor);
+      const run = await launch(owner, "Explain the release plan");
+      await webhooks.requestAgentEvents(
+        {
+          runId: run.runId,
+          events: [assistantText(0, "The main answer survives")],
+        },
+        run.headers,
+        [200],
+      );
+      await fixture.completeChatRunOk(run.runId, run.headers, {
+        lastEventSequence: 0,
+      });
+      await flushWaitUntilForTest();
+      const { events } = await fixture.chat.listThreadEvents(
+        owner.actor,
+        run.threadId,
+      );
+      expect(
+        events
+          .filter((event) => {
+            return event.eventType === "output.message";
+          })
+          .map((event) => {
+            return event.content;
+          }),
+      ).toStrictEqual(["The main answer survives"]);
+      expect(
+        events.filter((event) => {
+          return event.eventType === "output.followups";
+        }),
+      ).toStrictEqual([]);
+      expect(JSON.stringify(events)).not.toContain(privateDetail);
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-022 keeps the completed output after a push delivery failure",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      captureGeneratedText({ failAll: true, failStatus: 503 });
+      const owner = await publicChatActor(context);
+      fixture.chatCallbacks.enableVapid();
+      await fixture.chatCallbacks.registerPushSubscription(owner.actor);
+      context.mocks.webpush.sendNotification.mockRejectedValue(
+        new Error("Push service unavailable"),
+      );
+      const run = await launch(owner, "Finish the quarterly summary");
+      await webhooks.requestAgentEvents(
+        { runId: run.runId, events: [assistantText(0, "Completed answer")] },
+        run.headers,
+        [200],
+      );
+      await fixture.completeChatRunOk(run.runId, run.headers, {
+        lastEventSequence: 0,
+      });
+      await flushWaitUntilForTest();
+      expect(
+        context.mocks.webpush.sendNotification.mock.calls.map((call) => {
+          return JSON.parse(String(call[1])) as unknown;
+        }),
+      ).toStrictEqual([
+        expect.objectContaining({ body: "Your task is complete" }),
+      ]);
+      const outputs = await runOutputs(owner, run.threadId, run.runId);
+      expect(
+        outputs.map((output) => {
+          return output.content;
+        }),
+      ).toStrictEqual(["Completed answer"]);
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-041 (1/2) completes a Run that posted only a user event without output",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const run = await launch(owner, "Check the build quietly");
+      await webhooks.requestAgentEvents(
+        {
+          runId: run.runId,
+          events: [
+            {
+              type: "user",
+              sequenceNumber: 0,
+              message: { content: [{ type: "text", text: "tool result" }] },
+            },
+          ],
+        },
+        run.headers,
+        [200],
+      );
+      await fixture.completeChatRunOk(run.runId, run.headers, {
+        lastEventSequence: 0,
+      });
+      await flushWaitUntilForTest();
+      const { events } = await fixture.chat.listThreadEvents(
+        owner.actor,
+        run.threadId,
+      );
+      const forRun = events.filter((event) => {
+        return event.runId === run.runId;
+      });
+      expect(
+        forRun.filter((event) => {
+          return event.eventType === "run.completed";
+        }),
+      ).toHaveLength(1);
+      expect(
+        forRun.filter((event) => {
+          return event.eventType === "output.message";
+        }),
+      ).toStrictEqual([]);
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-041 (2/2) keeps the newest result-only output across repeated deliveries",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const newest = {
+        type: "result",
+        sequenceNumber: 2,
+        result: "DB result fallback answer",
+      };
+      const { outputs } = await completedOutputs(
+        owner,
+        [
+          newest,
+          newest,
+          { type: "result", sequenceNumber: 1, result: "Older result" },
+        ],
+        2,
+      );
+      expect(outputs).toStrictEqual(["DB result fallback answer"]);
+    },
+  );
+});
+
+async function archivedTerminal(
+  terminal: "complete" | "fail" | "cancel" | "fail-cancelled",
+) {
+  const owner = await publicChatActor(context);
+  const run = await launch(owner, "Prepare the archive summary");
+  await fixture.chat.requestSetThreadArchived(
+    owner.actor,
+    run.threadId,
+    true,
+    [204],
+  );
+  if (terminal === "complete") {
+    await fixture.completeChatRunOk(run.runId, run.headers);
+  } else if (terminal === "cancel") {
+    await fixture.cancelChatRun(owner.actor, run.runId);
+  } else {
+    await webhooks.requestAgentComplete(
+      {
+        runId: run.runId,
+        exitCode: 1,
+        error: terminal === "fail" ? "Archive export failed" : "Run cancelled",
+      },
+      run.headers,
+      [200],
+    );
+  }
+  await flushWaitUntilForTest();
+  const [{ events }, sidebar] = await Promise.all([
+    fixture.chat.listThreadEvents(owner.actor, run.threadId),
+    fixture.chat.requestReadThreadMetadata(owner.actor, run.threadId, [200]),
+  ]);
+  return { owner, run, events, archived: sidebar.body.archived };
+}
+
+async function unarchivedEvents(owner: ApiTestUser, threadId: string) {
+  createRouteMocks(context).clerk.session(
+    owner.userId,
+    owner.orgId,
+    owner.orgRole,
+  );
+  const { body } = await accept(
+    setupApp({ context, routes: chatThreadRoutes })(chatThreadsContract).events(
+      { headers: { authorization: "Bearer clerk-session" }, query: {} },
+    ),
+    [200],
+  );
+  return body.events.filter((event) => {
+    return event.kind === "unarchived" && event.chatThreadId === threadId;
+  });
+}
+
+async function expectArchivedTerminal(
+  terminal: "complete" | "fail" | "cancel" | "fail-cancelled",
+  marker: "run.completed" | "run.failed" | "run.cancelled",
+  unarchived: boolean,
+) {
+  const { owner, run, events, archived } = await archivedTerminal(terminal);
+  expect(
+    events.filter((event) => {
+      return event.eventType === marker && event.runId === run.runId;
+    }),
+  ).toHaveLength(1);
+  expect(archived).toBe(!unarchived);
+  await expect(
+    unarchivedEvents(owner.actor, run.threadId),
+  ).resolves.toHaveLength(unarchived ? 1 : 0);
+}
+
+describe("CHAT-02: automatic unarchive on terminal callbacks", () => {
+  it(
+    "chat-callbacks.bdd-027 (1/4) unarchives a completed Run's thread once",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectArchivedTerminal("complete", "run.completed", true),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-027 (2/4) unarchives a failed Run's thread once",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectArchivedTerminal("fail", "run.failed", true),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-027 (3/4) keeps a cancelled Run's thread archived",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectArchivedTerminal("cancel", "run.cancelled", false),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-027 (4/4) unarchives a Run failed with cancellation text",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectArchivedTerminal("fail-cancelled", "run.failed", true),
+      ).resolves.toBeUndefined();
+    },
+  );
+});
+
+async function expectMutedArchivedTerminal(terminal: "complete" | "fail") {
+  const owner = await publicChatActor(context);
+  fixture.chatCallbacks.enableVapid();
+  await fixture.chatCallbacks.registerPushSubscription(owner.actor);
+  const run = await launch(owner, "Prepare the muted summary");
+  const { actor } = owner;
+  await fixture.chat.requestSetThreadMuted(actor, run.threadId, true, [204]);
+  await fixture.chat.requestSetThreadArchived(actor, run.threadId, true, [204]);
+  const indicators = async () => {
+    const { body } = await fixture.chat.requestIndicators(actor, [200]);
+    if (!("threads" in body)) {
+      throw new Error("Expected the member's indicators");
+    }
+    return {
+      state: body.threads[run.threadId],
+      unreadAt: body.unreadAt[run.threadId],
+    };
+  };
+  const thread = async () => {
+    const { body } = await fixture.chat.requestReadThreadMetadata(
+      actor,
+      run.threadId,
+      [200],
+    );
+    return { archived: body.archived, muted: body.muted };
+  };
+  await expect(indicators()).resolves.toMatchObject({ state: "active" });
+  if (terminal === "complete") {
+    await fixture.completeChatRunOk(run.runId, run.headers);
+  } else {
+    await webhooks.requestAgentComplete(
+      { runId: run.runId, exitCode: 1, error: "Summary export failed" },
+      run.headers,
+      [200],
+    );
+  }
+  await flushWaitUntilForTest();
+  await expect(indicators()).resolves.toStrictEqual({
+    state: undefined,
+    unreadAt: undefined,
+  });
+  expect(context.mocks.webpush.sendNotification).not.toHaveBeenCalled();
+  await expect(thread()).resolves.toStrictEqual({
+    archived: true,
+    muted: true,
+  });
+  await expect(unarchivedEvents(actor, run.threadId)).resolves.toHaveLength(0);
+  await fixture.chat.requestMarkAllThreadsRead(actor, [204]);
+  await fixture.chat.requestSetThreadMuted(actor, run.threadId, false, [204]);
+  await flushWaitUntilForTest();
+  await expect(indicators()).resolves.toMatchObject({ state: "unread" });
+  await expect(thread()).resolves.toStrictEqual({
+    archived: true,
+    muted: false,
+  });
+}
+
+describe("CHAT-02: muted terminal callbacks", () => {
+  it(
+    "chat-callbacks.bdd-026 (1/2) keeps a completed muted Run silent and archived until unmuted",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectMutedArchivedTerminal("complete"),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-026 (2/2) keeps a failed muted Run silent and archived until unmuted",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectMutedArchivedTerminal("fail"),
+      ).resolves.toBeUndefined();
+    },
+  );
+});
+
+describe("CHAT-02: workflow and email follow-ups", () => {
+  it(
+    "chat-callbacks.bdd-004 recommends one workflow and one email follow-up for an ordinary member",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const suggestions = [
+        {
+          prompt: "Save invoice reconciliation as a workflow",
+          kind: "workflow",
+        },
+        { prompt: "Save the vendor follow-up as a workflow", kind: "workflow" },
+        {
+          prompt: "Draft the reconciliation email",
+          kind: "email",
+          generationType: "website",
+        },
+        { prompt: "Draft a reminder email", kind: "email" },
+        { prompt: "Flag the unmatched invoices", kind: "talk" },
+      ];
+      const generated = captureGeneratedText({ followups: suggestions });
+      const owner = await publicChatActor(context);
+      const run = await launch(
+        owner,
+        "Reconcile this month's invoices and draft an email to the vendor",
+      );
+      await webhooks.requestAgentEvents(
+        {
+          runId: run.runId,
+          events: [assistantText(0, "The invoices are reconciled.")],
+        },
+        run.headers,
+        [200],
+      );
+      await fixture.completeChatRunOk(run.runId, run.headers, {
+        lastEventSequence: 0,
+      });
+      await flushWaitUntilForTest();
+      const { events } = await fixture.chat.listThreadEvents(
+        owner.actor,
+        run.threadId,
+      );
+      const followups = events.filter((event) => {
+        return event.eventType === "output.followups";
+      });
+      expect(generated.followups).toHaveLength(1);
+      expect(generated.followups[0]?.system).toContain('"kind":"workflow"');
+      expect(generated.followups[0]?.system).toContain('"kind":"email"');
+      expect(
+        followups.map((event) => {
+          return JSON.parse(String(event.content)) as unknown;
+        }),
+      ).toStrictEqual([
+        {
+          version: 1,
+          followups: [
+            {
+              prompt: "Save invoice reconciliation as a workflow",
+              kind: "workflow",
+            },
+            { prompt: "Draft the reconciliation email", kind: "email" },
+            { prompt: "Flag the unmatched invoices", kind: "talk" },
+          ],
+        },
+      ]);
+    },
+  );
+});
+
+const genericFailure = "Oops, something went wrong. Please try again later.";
+
+/**
+ * One failed Web Run per reason: the presented marker, the raw row and the
+ * Run read agree, a late conflicting overload does not replace the first
+ * failure, and one Web Push carries the presented text and thread URL.
+ */
+async function expectPresentedRunFailure(
+  failure: { readonly error: string; readonly failureReason?: string },
+  presented: { readonly content: string; readonly failureReason: string },
+  model?: "gpt-6-astra",
+) {
+  const owner = await publicChatActor(context);
+  if (model) {
+    await addRecoverySubscription(context, owner.actor, "codex-oauth-token");
+  }
+  fixture.chatCallbacks.enableVapid();
+  await fixture.chatCallbacks.registerPushSubscription(owner.actor);
+  const sent = await accept(
+    fixture.chat.requestSendEvent(
+      owner.actor,
+      {
+        model: model ?? owner.model,
+        prompt: "Run the nightly report",
+        clientEventId: randomUUID(),
+      },
+      [201],
+    ),
+    [201],
+  );
+  const threadId = sent.body.threadId;
+  const execution = await runs.nextReceivedExecution(owner.runnerGroup);
+  owner.rememberExecution(execution.runId, execution.sandboxToken);
+  const headers = { authorization: `Bearer ${execution.sandboxToken}` };
+  await webhooks.requestAgentComplete(
+    { runId: execution.runId, exitCode: 1, ...failure },
+    headers,
+    [200],
+  );
+  if (failure.failureReason !== undefined) {
+    await webhooks.requestAgentComplete(
+      {
+        runId: execution.runId,
+        exitCode: 1,
+        error: "Late overload",
+        failureReason: "provider_overloaded",
+      },
+      headers,
+      [200],
+    );
+  }
+  await flushWaitUntilForTest();
+  expect(
+    channelsPublishedTo(context.mocks, `chatThreadMessageCreated:${threadId}`),
+  ).not.toHaveLength(0);
+  const [{ events }, rows, detail] = await Promise.all([
+    fixture.chat.listThreadEvents(owner.actor, threadId),
+    fixture.chat.listThreadEventRows(owner.actor, threadId),
+    runs.readRun(owner.actor, execution.runId),
+  ]);
+  expect(
+    events
+      .filter((event) => {
+        return event.eventType === "run.failed";
+      })
+      .map(({ content, failureReason }) => {
+        return { content, failureReason };
+      }),
+  ).toStrictEqual([presented]);
+  expect(
+    rows
+      .filter((row) => {
+        return row.eventType === "run.failed";
+      })
+      .map(({ failureReason, payload }) => {
+        return { failureReason, payload };
+      }),
+  ).toStrictEqual([
+    {
+      failureReason: presented.failureReason,
+      payload: { content: presented.content },
+    },
+  ]);
+  expect(
+    rows
+      .filter((row) => {
+        return row.eventType === "input.prompt";
+      })
+      .map((row) => {
+        return row.runId;
+      }),
+  ).toStrictEqual([null, execution.runId]);
+  expect(detail).toMatchObject({
+    status: "failed",
+    failureReason: presented.failureReason,
+  });
+  expect(
+    context.mocks.webpush.sendNotification.mock.calls.map((call) => {
+      return JSON.parse(String(call[1])) as unknown;
+    }),
+  ).toStrictEqual([
+    expect.objectContaining({
+      body: expect.stringMatching(/^Task failed: .+/u),
+      url: expect.stringContaining(`/chats/${threadId}`),
+    }),
+  ]);
+}
+
+describe("CHAT-02: presented failed-run errors", () => {
+  it(
+    "chat-callbacks.bdd-055 (1/9) presents the generic error for a failure without a reason",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectPresentedRunFailure(
+          { error: "Connection reset" },
+          { content: genericFailure, failureReason: "unknown" },
+        ),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-055 (2/9) maps an unknown future reason to the generic error",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectPresentedRunFailure(
+          { error: "Future failure", failureReason: "future_reason" },
+          { content: genericFailure, failureReason: "unknown" },
+        ),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-055 (3/9) presents the execution time limit",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectPresentedRunFailure(
+          { error: "Run exceeded time", failureReason: "execution_timeout" },
+          {
+            content: "This run reached its execution time limit.",
+            failureReason: "execution_timeout",
+          },
+        ),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-055 (4/9) presents the generic error for a provider rate limit",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectPresentedRunFailure(
+          {
+            error: "429 Too Many Requests",
+            failureReason: "provider_rate_limited",
+          },
+          { content: genericFailure, failureReason: "provider_rate_limited" },
+        ),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-055 (5/9) presents the provider usage allowance",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectPresentedRunFailure(
+          { error: "Usage limit hit", failureReason: "usage_limit" },
+          {
+            content:
+              "Your model provider's usage allowance has been reached. Check your provider's usage limits or choose a different model or account.",
+            failureReason: "usage_limit",
+          },
+        ),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-055 (6/9) presents insufficient credits",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectPresentedRunFailure(
+          {
+            error: "insufficient_credits",
+            failureReason: "insufficient_credits",
+          },
+          {
+            content: "insufficient_credits",
+            failureReason: "insufficient_credits",
+          },
+        ),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-055 (7/9) presents the generic error for a provider overload",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectPresentedRunFailure(
+          { error: "Overloaded", failureReason: "provider_overloaded" },
+          { content: genericFailure, failureReason: "provider_overloaded" },
+        ),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-055 (8/9) presents the content safety refusal",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectPresentedRunFailure(
+          { error: "Refused", failureReason: "safety_policy_refusal" },
+          {
+            content:
+              "The model provider rejected this request under its content safety policy. Retrying the same input will fail again. Try rephrasing the request, starting a new conversation, or switching to a different model.",
+            failureReason: "safety_policy_refusal",
+          },
+        ),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "chat-callbacks.bdd-055 (9/9) presents the unavailable Codex access program on a Codex Run",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        expectPresentedRunFailure(
+          {
+            error: "Codex access program unavailable",
+            failureReason: "codex_access_program_unavailable",
+          },
+          {
+            content:
+              "Codex sent an access-program selector that is unavailable for this account. The same conversation may be retried; no entitlement or account-setting change is required.",
+            failureReason: "codex_access_program_unavailable",
+          },
+          "gpt-6-astra",
+        ),
+      ).resolves.toBeUndefined();
     },
   );
 });
