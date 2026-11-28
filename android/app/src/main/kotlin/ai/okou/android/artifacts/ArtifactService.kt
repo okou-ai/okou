@@ -111,13 +111,17 @@ internal sealed interface ArtifactResource {
 }
 
 internal sealed interface ArtifactContent {
-    data class Text(val rendered: AnnotatedString, val markdown: Boolean) : ArtifactContent
+    data class Text(val rendered: AnnotatedString) : ArtifactContent
 
     data class Image(val bitmap: Bitmap) : ArtifactContent
 
+    data class PreparedImage(val bitmap: Bitmap?) : ArtifactContent
+
     class EncodedImage(val bytes: ByteArray, val fallback: Bitmap? = null) : ArtifactContent
 
-    data class Website(val url: HttpUrl, val remainingRetries: Int) : ArtifactContent
+    data class WebsiteCover(val bitmap: Bitmap?) : ArtifactContent
+
+    data class HostedPresentation(val url: HttpUrl, val remainingRetries: Int) : ArtifactContent
 
     data class Media(val url: HttpUrl, val video: Boolean) : ArtifactContent
 
@@ -265,9 +269,16 @@ internal constructor(
                     val url =
                         artifactHttpsUrl(resolved.url) ?: throw ApiFailure.IncompatibleResponse()
                     return ArtifactInfo(
-                        ArtifactItem(id, resolved.filename, ArtifactKind.Website, null),
+                        ArtifactItem(
+                            id,
+                            resolved.filename,
+                            ArtifactKind.Website,
+                            null,
+                            resolved.previewImageUrl,
+                        ),
                         null,
                         ArtifactResource.ResolvedHtml(url),
+                        browserUrl = url,
                         linkSource =
                             if (resolved.sharedThreadSnapshot == null)
                                 ArtifactLinkSource.LegacyDeployment(resolved.target.id)
@@ -366,7 +377,7 @@ internal constructor(
                             renderHistoryMarkdown(text, compactLists = true)
                         }
                     else AnnotatedString(text)
-                ArtifactContent.Text(rendered, markdown)
+                ArtifactContent.Text(rendered)
             }
             else ->
                 thumbnail(file.cover, 1440)?.let { ArtifactContent.Image(it) }
@@ -684,6 +695,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
         url: String,
         siteId: String,
         version: Double?,
+        thumbnail: String? = null,
     ): ArtifactInfo {
         val browser = artifactHttpsUrl(url)
         return entry(
@@ -697,6 +709,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
             browser?.let {
                 ArtifactLinkSource.Website(it, siteId, version?.toInt(), artifactId = id)
             },
+            thumbnail,
         )
     }
 
@@ -758,6 +771,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                 site.url,
                 site.id,
                 site.deploymentVersion,
+                thumbnail?.url,
             )
         is ArtifactDetailVariant5 ->
             site(

@@ -2,9 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactContent
+import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewState
-import ai.okou.android.artifacts.ImageGalleryPage
-import ai.okou.android.artifacts.ImageGalleryVisit
+import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerToolbar
@@ -54,7 +54,7 @@ internal fun ConversationMermaidPreview(
     val shape = RoundedCornerShape(8.dp)
     val focusKey = mermaidFocusKey("${target.messageId}/${target.bodyIndex}", target.path)
     val focus = remember { FocusRequester() }
-    val openImages = artifacts?.openImages
+    val openPreview = artifacts?.openPreview
     val restoration =
         if (artifacts?.restoreKey == focusKey)
             Modifier.focusRequester(focus).onGloballyPositioned {
@@ -62,15 +62,19 @@ internal fun ConversationMermaidPreview(
             }
         else Modifier
     val interaction =
-        if (openImages != null)
+        if (openPreview != null)
             Modifier.clip(shape)
                 .focusProperties { canFocus = true }
                 .then(restoration)
                 .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
                 .clickable(onClickLabel = openLabel, role = Role.Button) {
                     val page =
-                        ImageGalleryPage(MermaidChatImageSource, description, localBitmap = bitmap)
-                    openImages(ImageGalleryVisit(artifacts.threadId, listOf(page), 0), focusKey)
+                        ArtifactPreviewEntry(
+                            MermaidChatImageSource,
+                            description,
+                            localBitmap = bitmap,
+                        )
+                    openPreview(ArtifactPreviewVisit(artifacts.threadId, listOf(page), 0), focusKey)
                 }
         else Modifier
     BoxWithConstraints(
@@ -121,7 +125,7 @@ internal fun ChatDiagramViewer(bitmap: Bitmap, description: String, wide: Boolea
                 links = null,
             )
         },
-    ) { _, zoom, viewer, modifier ->
+    ) { _, zoom, viewer, _, modifier ->
         ImageViewerPage(preview, null, description, zoom, viewer, modifier)
     }
 }

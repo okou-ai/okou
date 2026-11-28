@@ -67,6 +67,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.sp
@@ -160,9 +161,41 @@ internal abstract class ArtifactCatalogRootTestFixture {
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         compose.onNodeWithContentDescription("Artifacts").performClick()
+        compose.onNodeWithText("Websites").performClick()
         awaitText(fixture.site.title)
         compose.onNodeWithText(fixture.site.title).performClick()
+        awaitText("Open in browser")
+    }
+
+    protected fun openPresentation(fixture: ArtifactApiFixture) {
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        compose.onNodeWithText("Presentations").performClick()
+        awaitText(fixture.slides.title)
+        compose.onNodeWithText(fixture.slides.title).performClick()
         compose.waitUntil(10_000) { loadedWebsiteUrl() != null }
+    }
+
+    protected fun awaitFileAction(label: String) {
+        if (compose.onAllNodesWithText(label).fetchSemanticsNodes().isEmpty()) openArtifactActions()
+        awaitText(label)
+    }
+
+    protected fun openArtifactActions() {
+        val control =
+            hasContentDescription("More actions") and
+                hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
+        compose.waitUntilExactlyOneExists(control, 10_000)
+        compose.onNode(control).performClick()
+    }
+
+    protected fun closeArtifactActions() {
+        compose.onNodeWithTag("workspace_popup").performKeyInput { pressKey(Key.Escape) }
+    }
+
+    protected fun awaitSource() {
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_source_conversation"), 10_000)
     }
 
     protected fun failWebsiteDocument(
@@ -218,11 +251,13 @@ internal abstract class ArtifactCatalogRootTestFixture {
     protected fun cancelSaveAfterLeavingPreview(title: String, backDescription: String) {
         awaitText(title)
         compose.onNodeWithText(title).performClick()
-        awaitText("Save file")
+        awaitFileAction("Save file")
         compose.onNodeWithText("Save file").performClick()
         val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+        awaitFileAction("Save file")
         compose.onNodeWithText("Save file").assertIsNotEnabled()
+        closeArtifactActions()
 
         compose.onNodeWithContentDescription(backDescription).performClick()
         compose.onNodeWithTag("artifact_preview").assertDoesNotExist()
@@ -236,7 +271,7 @@ internal abstract class ArtifactCatalogRootTestFixture {
             )
         }
         compose.onNodeWithText(title).performClick()
-        awaitText("Save file")
+        awaitFileAction("Save file")
         compose.onNodeWithText("Save file").assertIsEnabled()
     }
 }
@@ -1395,29 +1430,16 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(FontWeight.Normal, titleStyle.fontWeight)
         compose.onNodeWithText("Save file").assertDoesNotExist()
         val sourceAction =
-            compose.onNodeWithText("View source conversation").assertHeightIsAtLeast(48.dp)
-        val sourceLabel = compose.onNodeWithText("View source conversation", useUnmergedTree = true)
-        val labelLayouts = mutableListOf<TextLayoutResult>()
-        sourceLabel.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            it(labelLayouts)
-        }
-        val labelStyle = labelLayouts.single().layoutInput.style
-        assertEquals(14.sp, labelStyle.fontSize)
-        assertEquals(20.sp, labelStyle.lineHeight)
-        assertEquals(
-            42.dp,
-            sourceLabel.getUnclippedBoundsInRoot().left -
-                sourceAction.getUnclippedBoundsInRoot().left,
+            compose.onNodeWithTag("artifact_source_conversation").assertHeightIsAtLeast(48.dp)
+        sourceAction.assert(
+            hasContentDescription("View source conversation · ${fixture.sourceTitle}"),
         )
-        assertEquals(
-            24.dp,
-            sourceAction.getUnclippedBoundsInRoot().right -
-                sourceLabel.getUnclippedBoundsInRoot().right,
-        )
+        assertEquals(12.dp, sourceAction.getUnclippedBoundsInRoot().left)
+        assertEquals(48.dp, sourceAction.getUnclippedBoundsInRoot().height)
         sourceAction.performClick()
         compose.onNodeWithTag("conversation").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
-        awaitText("View source conversation")
+        awaitSource()
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
         awaitText(fixture.summary.title)
         compose.onNodeWithText(fixture.checklist.title).assertDoesNotExist()
@@ -1496,13 +1518,13 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Artifacts").performClick()
         awaitText(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
-        awaitText("View source conversation")
-        compose.onNodeWithText("View source conversation").performClick()
+        awaitSource()
+        compose.onNodeWithTag("artifact_source_conversation").performClick()
 
         find.assertDoesNotExist()
         compose.onNodeWithText("Native history reply").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
-        awaitText("View source conversation")
+        awaitSource()
     }
 
     @Test
@@ -1554,11 +1576,14 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         awaitText(fixture.image.title)
         assertTrue(fixture.catalogQueries.size >= 3)
         compose.onNodeWithText(fixture.checklist.title).performClick()
-        awaitText("Save file")
+        awaitFileAction("Save file")
+        closeArtifactActions()
         compose.onNodeWithText("Images").performClick()
         compose.waitUntil(10_000) { fixture.catalogQueries.contains("image" to null) }
         compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
+        awaitFileAction("Save file")
         compose.onNodeWithText("Save file").assertIsDisplayed()
+        closeArtifactActions()
         val model = artifactModel
         fun awaitSaveResult(result: ArtifactSaveResult) {
             val expected = fixture.checklist.id to result
@@ -1596,7 +1621,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Artifacts").performClick()
         awaitText(fixture.checklist.title)
         compose.onNodeWithText(fixture.checklist.title).performClick()
-        awaitText("Save file")
+        awaitFileAction("Save file")
 
         val saved = ByteArrayOutputStream()
         val model = artifactModel
@@ -1605,7 +1630,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             compose.waitUntil(10_000) { fixture.requestedDownloads.isNotEmpty() }
 
             compose.onNodeWithText(fixture.summary.title).performClick()
-            awaitText("Save file")
+            awaitFileAction("Save file")
             compose.onNodeWithText("Save file").assertIsNotEnabled()
         } finally {
             finishDownload.countDown()
@@ -1639,7 +1664,8 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Artifacts").performClick()
         awaitText(fixture.checklist.title)
         compose.onNodeWithText(fixture.checklist.title).performClick()
-        awaitText("Save file")
+        awaitFileAction("Save file")
+        closeArtifactActions()
         val model = artifactModel
         val saved = ByteArrayOutputStream()
         val destinationAttempts = AtomicInteger()
@@ -1661,6 +1687,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             }
         }
         awaitText("Couldn’t save the file")
+        awaitFileAction("Save file")
         compose.onNodeWithText("Save file").assertIsEnabled()
         assertEquals(4, grantAttempts.get())
         assertEquals(2, destinationAttempts.get())
@@ -1745,7 +1772,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             summary.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
 
             awaitText("Preview only", partial = true)
-            compose.onNodeWithText("Artifact preview").assertIsDisplayed()
+            compose.onNodeWithTag("artifact_preview").assertIsDisplayed()
             compose.onNodeWithText("Save file").assertDoesNotExist()
             assertEquals(
                 listOf("/api/artifact-references/artifacts2.md"),
@@ -1981,12 +2008,12 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         query.performTextReplacement("Product launch")
         awaitText(fixture.site.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
-        awaitText("Artifact preview")
-        awaitText("View source conversation")
-        compose.onNodeWithText("View source conversation").performClick()
+        compose.onNodeWithTag("artifact_preview").assertIsDisplayed()
+        awaitSource()
+        compose.onNodeWithTag("artifact_source_conversation").performClick()
         compose.onNodeWithTag("conversation").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
-        awaitText("View source conversation")
+        awaitSource()
         compose.onNodeWithContentDescription("Close artifact preview").performClick()
         query.assertTextContains("Product launch")
         scope.assertIsSelected()
@@ -2474,7 +2501,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Temporarily unable to load preview")
 
         compose.onNodeWithText(body, substring = true).assertIsDisplayed()
-        compose.onNodeWithText("View source conversation").assertIsEnabled()
+        compose.onNodeWithTag("artifact_source_conversation").assertIsEnabled()
         assertEquals(originalBounds, surface.getUnclippedBoundsInRoot())
         assertEquals(3, failures.size)
         assertTrue(failures.zipWithNext().all { (first, next) -> next - first >= 3_000 })
@@ -2488,16 +2515,16 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 MockResponse().setResponseCode(403)
             } else respond(request)
         }
-        compose.onNodeWithText("View source conversation").performClick()
+        compose.onNodeWithTag("artifact_source_conversation").performClick()
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
         awaitText("You don’t have access to this artifact")
         compose.onNodeWithText(body, substring = true).assertDoesNotExist()
-        compose.onNodeWithText("View source conversation").assertIsEnabled()
+        compose.onNodeWithTag("artifact_source_conversation").assertIsEnabled()
         assertEquals(1, rejectedReferences.get())
     }
 
     @Test
-    fun missingWebsiteGrantKeepsTheFrameAndSourceAcrossForegrounding() {
+    fun missingPresentationGrantKeepsTheFrameAndSourceAcrossForegrounding() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
         val respond = app.fixture.commandResponse
@@ -2509,12 +2536,13 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         compose.onNodeWithContentDescription("Artifacts").performClick()
-        awaitText(fixture.site.title)
-        compose.onNodeWithText(fixture.site.title).performClick()
+        compose.onNodeWithText("Presentations").performClick()
+        awaitText(fixture.slides.title)
+        compose.onNodeWithText(fixture.slides.title).performClick()
         awaitText("Source unavailable")
         val frame = compose.onNodeWithTag("artifact_preview_surface")
         val frameBounds = frame.getUnclippedBoundsInRoot()
-        val source = compose.onNodeWithText("View source conversation")
+        val source = compose.onNodeWithTag("artifact_source_conversation")
         source.assertIsEnabled()
 
         resumeArtifactRoute()
@@ -2525,10 +2553,10 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun missingWebsiteDocumentKeepsTheSourceStatusUntilForegroundRefresh() {
+    fun missingPresentationDocumentKeepsTheSourceStatusUntilForegroundRefresh() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
-        openWebsite(fixture)
+        openPresentation(fixture)
         val view = checkNotNull(websiteView())
         val frame = compose.onNodeWithTag("artifact_preview_surface")
         val frameBounds = frame.getUnclippedBoundsInRoot()
@@ -2550,10 +2578,10 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun websiteDocumentDenialKeepsTheFrameAndSourceAction() {
+    fun presentationDocumentDenialKeepsTheFrameAndSourceAction() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
-        openWebsite(fixture)
+        openPresentation(fixture)
         val view = checkNotNull(websiteView())
         val frame = compose.onNodeWithTag("artifact_preview_surface")
         val frameBounds = frame.getUnclippedBoundsInRoot()
@@ -2561,12 +2589,12 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("You don’t have access to this artifact")
         assertNull(websiteView())
 
-        compose.onNodeWithText("View source conversation").assertIsEnabled()
+        compose.onNodeWithTag("artifact_source_conversation").assertIsEnabled()
         assertEquals(frameBounds, frame.getUnclippedBoundsInRoot())
     }
 
     @Test
-    fun websiteGrantAndInitialDocumentShareTheRetryBudget() {
+    fun presentationGrantAndInitialDocumentShareTheRetryBudget() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
         val grantAttempts = AtomicInteger()
@@ -2579,7 +2607,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 MockResponse().setResponseCode(503)
             } else respond(request)
         }
-        openWebsite(fixture)
+        openPresentation(fixture)
         val first = checkNotNull(websiteView())
         val frame = compose.onNodeWithTag("artifact_preview_surface")
         val originalBounds = frame.getUnclippedBoundsInRoot()
@@ -2606,12 +2634,12 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         assertNull(websiteView())
         assertEquals(2, grantAttempts.get())
         assertEquals(originalBounds, frame.getUnclippedBoundsInRoot())
-        compose.onNodeWithText("View source conversation").assertIsEnabled()
+        compose.onNodeWithTag("artifact_source_conversation").assertIsEnabled()
         compose.onNodeWithText("Open in browser").assertIsEnabled()
     }
 
     @Test
-    fun websiteKeepsLoadingAcrossTheGrantAndStopsRetryingAfterTheFirstDocumentIsVisible() {
+    fun presentationKeepsLoadingAcrossTheGrantAndStopsRetryingAfterTheFirstDocumentIsVisible() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
         val releaseGrant = CountDownLatch(1)
@@ -2619,13 +2647,13 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         compose.onNodeWithContentDescription("Artifacts").performClick()
-        awaitText(fixture.site.title)
+        awaitText(fixture.slides.title)
         val placeholder = compose.onNodeWithTag("artifact_preview_loading")
         val frame = compose.onNodeWithTag("artifact_preview_surface")
         val view =
             try {
                 compose.mainClock.autoAdvance = false
-                compose.onNodeWithText(fixture.site.title).performClick()
+                compose.onNodeWithText(fixture.slides.title).performClick()
                 compose.mainClock.advanceTimeBy(160)
                 placeholder.assertDoesNotExist()
                 compose.mainClock.advanceTimeBy(160)
@@ -2633,7 +2661,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 compose.waitUntil(10_000) {
                     compose.mainClock.advanceTimeByFrame()
                     compose
-                        .onAllNodesWithText("View source conversation")
+                        .onAllNodes(hasTestTag("artifact_source_conversation"))
                         .fetchSemanticsNodes()
                         .isNotEmpty()
                 }
@@ -2672,14 +2700,14 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         failWebsiteDocument(view)
         awaitText("Temporarily unable to load preview")
         assertEquals(bounds, frame.getUnclippedBoundsInRoot())
-        compose.onNodeWithText("View source conversation").assertIsEnabled()
+        compose.onNodeWithTag("artifact_source_conversation").assertIsEnabled()
         compose.mainClock.advanceTimeBy(6_000)
         assertNull(websiteView())
         assertEquals(1, fixture.requestedSiteGrants.size)
     }
 
     @Test
-    fun websiteRefreshKeepsItsFrameAndSourceWhileCheckingAccess() {
+    fun presentationRefreshKeepsItsFrameAndSourceWhileCheckingAccess() {
         val releaseGrant = CountDownLatch(1)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
@@ -2690,16 +2718,16 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             app.responseGate.countDown()
             awaitText(fixture.sourceTitle)
             compose.onNodeWithContentDescription("Artifacts").performClick()
-            awaitText(fixture.site.title)
-            compose.onNodeWithText(fixture.site.title).performClick()
-            awaitText("View source conversation")
+            awaitText(fixture.slides.title)
+            compose.onNodeWithText(fixture.slides.title).performClick()
+            awaitSource()
             compose.waitUntil(10_000) {
                 val grant = fixture.requestedSiteGrants.firstOrNull()
                 grant != null && loadedWebsiteUrl() == grant
             }
 
             val title = compose.onNodeWithTag("artifact_preview_title")
-            val source = compose.onNodeWithText("View source conversation")
+            val source = compose.onNodeWithTag("artifact_source_conversation")
             val surface = compose.onNodeWithTag("artifact_preview_surface")
             val titleBounds = title.getUnclippedBoundsInRoot()
             val sourceBounds = source.getUnclippedBoundsInRoot()
@@ -2753,15 +2781,16 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w720dp-h360dp")
-    fun websitePreviewKeepsTheReadingPositionInAShortWindow() {
+    fun presentationPreviewKeepsTheReadingPositionInAShortWindow() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         compose.onNodeWithContentDescription("Artifacts").performClick()
         awaitText(fixture.checklist.title)
-        compose.onNodeWithTag("artifact_list").performScrollToNode(hasText(fixture.site.title))
-        compose.onNodeWithText(fixture.site.title).performClick()
+        compose.onNodeWithText("Presentations").performClick()
+        awaitText(fixture.slides.title)
+        compose.onNodeWithText(fixture.slides.title).performClick()
 
         val browser = compose.onNodeWithText("Open in browser")
         val surface = compose.onNodeWithTag("artifact_preview_surface")
@@ -2780,44 +2809,102 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         compose.waitUntil(10_000) { loadedWebsiteUrl() != null }
         assertEquals(readingBounds, surface.getUnclippedBoundsInRoot())
     }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
+internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
     @Test
-    @Config(qualifiers = "en-rUS-w720dp-h360dp")
-    fun inlineWebsiteKeepsTheReadingPositionWhileItsGrantRefreshes() {
-        val fixture = ArtifactApiFixture(app.fixture)
+    fun chatResourceSourceReturnsToTheSameWebsiteReadingPosition() {
+        val bitmap = Bitmap.createBitmap(240, 680, Bitmap.Config.ARGB_8888)
+        val cover =
+            ByteArrayOutputStream().use {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                bitmap.recycle()
+                it.toByteArray()
+            }
+        val fixture = ArtifactApiFixture(app.fixture, websiteCover = cover)
         fixture.install()
-        app.fixture.historyReply = "[${fixture.site.title}](https://fixture.okou.app/)"
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         compose.onNodeWithText(fixture.sourceTitle).performClick()
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        awaitText("Chat resources")
+        compose.onNodeWithText("Chat resources").performClick()
+        awaitText(fixture.site.title)
+        compose.onNodeWithText(fixture.site.title).performClick()
+        val website = hasTestTag("artifact_website_cover")
+        compose.waitUntilExactlyOneExists(website, 10_000)
+        val scroll =
+            compose.onNode(
+                hasAnyDescendant(website) and
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
+            )
+        val source = compose.onNodeWithTag("artifact_source_conversation")
+        val initial = source.getUnclippedBoundsInRoot()
+        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 56f) }
+        val start = source.getUnclippedBoundsInRoot()
+        assertTrue(start.top < initial.top)
+        source.performClick()
+        compose.onNodeWithTag("conversation").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        compose.waitUntilExactlyOneExists(website, 10_000)
+        assertEquals(start, source.getUnclippedBoundsInRoot())
+        compose.onNodeWithContentDescription("Item 3 of 4").assertIsDisplayed()
+    }
+
+    @Test
+    fun websiteCoverUsesItsOriginalRatioAndOpensTheCanonicalAddressExternally() {
+        val bitmap = Bitmap.createBitmap(240, 320, Bitmap.Config.ARGB_8888)
+        val cover =
+            ByteArrayOutputStream().use {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                bitmap.recycle()
+                it.toByteArray()
+            }
+        val fixture =
+            ArtifactApiFixture(
+                app.fixture,
+                websiteCover = cover,
+                siteTitle =
+                    "A deliberately long website title that keeps its full accessible name in the preview",
+            )
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        compose.onNodeWithText("Websites").performClick()
         awaitText(fixture.site.title)
         compose.onNodeWithText(fixture.site.title).performClick()
 
-        val browser = compose.onNodeWithText("Open in browser")
-        val surface = compose.onNodeWithTag("artifact_preview_surface")
-        compose.waitUntil(10_000) { loadedWebsiteUrl() != null }
-        val firstUrl = loadedWebsiteUrl()
-        val initialBounds = surface.getUnclippedBoundsInRoot()
-        val width = initialBounds.right - initialBounds.left
-        val height = initialBounds.bottom - initialBounds.top
-        assertEquals(width.value * 9f / 16f, height.value, 1f)
-        assertTrue(browser.getUnclippedBoundsInRoot().bottom <= initialBounds.top)
-        scrollWebsitePreview()
-        val readingBounds = surface.getUnclippedBoundsInRoot()
-        assertTrue(readingBounds.top < initialBounds.top)
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_website_cover"), 10_000)
+        val title =
+            compose.onNodeWithTag("artifact_preview_title").assertTextContains(fixture.site.title)
+        val layouts = mutableListOf<TextLayoutResult>()
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        assertEquals(TextOverflow.Ellipsis, layouts.single().layoutInput.overflow)
+        val bounds = compose.onNodeWithTag("artifact_website_cover").getUnclippedBoundsInRoot()
+        assertEquals(bounds.width.value * 4f / 3f, bounds.height.value, 1f)
+        assertNull(websiteView())
+        assertTrue(fixture.requestedSiteGrants.isEmpty())
+        compose.onNodeWithText("Open in browser").performClick()
+        val browser = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW, browser.action)
+        assertEquals("https://fixture.okou.app/", browser.dataString)
+    }
 
-        val releaseGrant = CountDownLatch(1)
-        try {
-            fixture.beforeSitePreview = { releaseGrant.await() }
-            resumeArtifactRoute()
-            compose.waitUntil(10_000) { fixture.requestedSiteGrants.size == 2 }
-            assertEquals(firstUrl, loadedWebsiteUrl())
-            assertEquals(readingBounds, surface.getUnclippedBoundsInRoot())
-        } finally {
-            releaseGrant.countDown()
-        }
-
-        compose.waitUntil(10_000) { loadedWebsiteUrl() == fixture.requestedSiteGrants.last() }
-        assertEquals(readingBounds, surface.getUnclippedBoundsInRoot())
+    @Test
+    fun unavailableWebsiteCoverLeavesMetadataAndBrowserActionInPlace() {
+        val fixture = ArtifactApiFixture(app.fixture, websiteCover = byteArrayOf(1))
+        fixture.install()
+        fixture.siteCoverResponse = { MockResponse().setResponseCode(404) }
+        openWebsite(fixture)
+        awaitSource()
+        compose.waitUntil(10_000) { fixture.requestedSiteCovers.isNotEmpty() }
+        compose.onNodeWithTag("artifact_website_cover").assertDoesNotExist()
+        compose.onNodeWithTag("artifact_preview_surface").assertDoesNotExist()
+        assertNull(websiteView())
+        assertTrue(fixture.requestedSiteGrants.isEmpty())
     }
 }

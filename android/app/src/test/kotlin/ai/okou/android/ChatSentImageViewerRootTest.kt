@@ -100,7 +100,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
             down(center)
             moveBy(Offset(-width * .35f, 0f))
         }
-        compose.onNodeWithContentDescription("Image 1 of 2").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Item 1 of 3").assertIsDisplayed()
         assertTrue(fixture.second !in fixture.originalReads)
         pager.performTouchInput {
             moveBy(Offset(-width * .40f, 0f))
@@ -207,7 +207,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun awaitPage(number: Int) =
-        compose.waitUntilExactlyOneExists(hasContentDescription("Image $number of 2"), 10_000)
+        compose.waitUntilExactlyOneExists(hasContentDescription("Item $number of 3"), 10_000)
 
     private fun awaitImage(filename: String) =
         compose.waitUntilExactlyOneExists(

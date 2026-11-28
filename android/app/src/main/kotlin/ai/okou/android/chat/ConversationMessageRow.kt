@@ -3,7 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.artifacts.ImageGalleryVisit
+import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.state.rememberEarlierRepliesExpanded
 import android.content.ClipData
 import android.os.Build
@@ -541,14 +541,14 @@ private fun MessageBody(
         }
     }
     var requestedImage by remember(message.id) { mutableStateOf<Pair<String, String>?>(null) }
-    val openImages = returnActions?.openImages
+    val openPreview = returnActions?.openPreview
     val images = returnActions?.images
     val replyArtifacts =
-        if (openImages != null && images != null && message.role == HistoryRole.Assistant)
+        if (openPreview != null && images != null && message.role == HistoryRole.Assistant)
             returnActions.copy(openInlineImage = { source, key -> requestedImage = source to key })
         else returnActions
     val imageRequest = requestedImage
-    if (imageRequest != null && openImages != null && images != null) {
+    if (imageRequest != null && openPreview != null && images != null) {
         val threadId = returnActions.threadId
         val interactiveLinks = links != null
         val showCode = code != null
@@ -556,7 +556,7 @@ private fun MessageBody(
             val (source, key) = imageRequest
             val candidates =
                 withContext(Dispatchers.Default) {
-                    message.replyImagePages(interactiveLinks, showCode)
+                    message.replyPreviewPages(interactiveLinks, showCode)
                 }
             val unavailable = images.unavailableSources(threadId)
             val pages = candidates.filter { (focus, page) ->
@@ -573,7 +573,7 @@ private fun MessageBody(
                         description = page.description.ifBlank { names[page.source].orEmpty() },
                     )
                 }
-                openImages(ImageGalleryVisit(threadId, gallery, start), key)
+                openPreview(ArtifactPreviewVisit(threadId, gallery, start), key)
             }
         }
     }

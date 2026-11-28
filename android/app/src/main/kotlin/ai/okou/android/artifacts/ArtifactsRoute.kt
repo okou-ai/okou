@@ -7,6 +7,7 @@ import ai.okou.android.committedSearchText
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageState
+import ai.okou.android.state.rememberImageViewerExpanded
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -78,7 +79,7 @@ internal fun ArtifactsRoute(
     val returnFocus = remember(model, searchArtifactId) { DirectoryReturnFocus() }
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
     val selectedId = searchArtifactId ?: page.selectedId
-    val gallery = model.imageVisit?.takeIf { it.initialLink == selectedId }
+    val gallery = model.previewVisit?.takeIf { it.initialLink == selectedId }
 
     fun catalogQuery(filter: ArtifactFilter, previousKeyword: String) =
         ArtifactQuery(filter, input.committedSearchText()?.trim() ?: previousKeyword)
@@ -128,11 +129,12 @@ internal fun ArtifactsRoute(
             returnFocus.returningFrom(
                 current,
                 inputMode.inputMode,
+                keyboardOnly = false,
                 previousIndex = page.selectedRowIndex,
             )
             page.selectedId = null
             page.selectedRowIndex = null
-            model.showImageVisit(null)
+            model.showArtifactVisit(null)
             model.select(null)
         }
     }
@@ -169,7 +171,7 @@ internal fun ArtifactsRoute(
                             ?.index
                     if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
                     keyboard?.hide()
-                    model.showImageVisit(visit)
+                    model.showArtifactVisit(visit)
                     page.selectedId = item.id
                     model.select(item.id, item)
                 },
@@ -200,15 +202,7 @@ internal fun ArtifactsRoute(
                     backLabel = backLabel,
                     threads = threads,
                     onSource = onSource,
-                ) {
-                    if (!wide)
-                        ArtifactToolbar(
-                            if (searchArtifactId == null) R.string.artifact_title
-                            else R.string.chat_search_artifact_preview,
-                            backLabel,
-                            ::back,
-                        )
-                }
+                )
             }
         } else if (wide) {
             Box(
@@ -262,14 +256,13 @@ internal fun ArtifactSelectionPreview(
     onBack: () -> Unit,
     @androidx.annotation.StringRes backLabel: Int,
     threads: List<ConfirmedChat> = emptyList(),
-    onSource: (ConfirmedChat) -> Unit = {},
+    onSource: ((ConfirmedChat) -> Unit)? = null,
     showArtifactImageViewer: Boolean = true,
-    toolbar: @Composable () -> Unit,
 ) {
-    val gallery = model.imageVisit?.takeIf { it.initialLink == selectedId }
+    val gallery = model.previewVisit?.takeIf { it.initialLink == selectedId }
     if (gallery != null) {
         key(gallery) {
-            ArtifactImageGallery(
+            ArtifactPreviewSequence(
                 model,
                 gallery,
                 wide,
@@ -286,7 +279,7 @@ internal fun ArtifactSelectionPreview(
     key(selectedId) {
         val id = selectedId
         val preview = state.preview?.takeIf { it.id == id }
-        val original = preview?.access?.save
+        val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
         val generated = showArtifactImageViewer && isGeneratedArtifactPreview(id)
         val export =
             rememberArtifactExportControls(
@@ -295,20 +288,24 @@ internal fun ArtifactSelectionPreview(
                 page,
                 id,
                 saveLauncher,
-                original.takeIf { generated || chatAttachment(id) != null },
+                original,
             )
         val source =
-            preview?.info?.sourceChatId?.let { sourceId ->
-                threads.firstOrNull { it.id == sourceId && it.hidden != true }
-            }
+            preview
+                ?.info
+                ?.sourceChatId
+                ?.takeIf { onSource != null && !preview.problem.isImageUnavailable }
+                ?.let { sourceId ->
+                    threads.firstOrNull { it.id == sourceId && it.hidden != true }
+                }
         val openSource: (ConfirmedChat) -> Unit = {
             export.cancelShare()
             page.restoreSource = true
-            onSource(it)
+            onSource?.invoke(it)
         }
         val uploadedImage = showArtifactImageViewer && isChatAttachmentImage(id)
         ArtifactLinkControls(
-            preview?.linkSource,
+            preview?.linkSource.takeUnless { preview?.problem.isImageUnavailable },
             preview?.item?.title.orEmpty(),
             model,
             export.snackbar,
@@ -332,23 +329,44 @@ internal fun ArtifactSelectionPreview(
                     onSourceFocusRestored = { page.restoreSource = false },
                 )
             } else {
-                toolbar()
-                ArtifactPreview(
-                    preview,
-                    rememberScrollState(),
+                var expanded by rememberImageViewerExpanded()
+                val position = rememberScrollState()
+                ImageViewerSurface(
                     wide,
-                    source,
-                    restoreSourceFocus = page.restoreSource,
-                    onSourceFocusRestored = { page.restoreSource = false },
-                    onSource = openSource,
-                    saveEnabled = export.enabled,
-                    onSave = export.save,
-                    saveResult = export.result,
-                    onShare = export.share,
-                    sharing = export.sharing,
-                    shareSnackbar = export.snackbar,
-                    links = links,
-                )
+                    expanded,
+                    { expanded = it },
+                    onBack,
+                    toolbar = { fullWindow, toggle ->
+                        ImageViewerToolbar(
+                            backLabel,
+                            onBack,
+                            wide,
+                            fullWindow,
+                            toggle,
+                            export.enabled,
+                            original?.let { { export.save(it) } },
+                            export.share,
+                            export.sharing,
+                            onSource = null,
+                            links = links,
+                            imageActions = false,
+                        )
+                    },
+                ) { modifier ->
+                    ArtifactPreview(
+                        preview,
+                        position,
+                        wide && !expanded,
+                        source,
+                        restoreSourceFocus = page.restoreSource,
+                        onSourceFocusRestored = { page.restoreSource = false },
+                        onSource = openSource,
+                        saveResult = export.result,
+                        sharing = export.sharing,
+                        shareSnackbar = export.snackbar,
+                        modifier = modifier,
+                    )
+                }
             }
         }
     }
