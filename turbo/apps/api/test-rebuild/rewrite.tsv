@@ -2106,34 +2106,34 @@ messaging	src/signals/routes/__tests__/integrations.bdd.test.ts	integrations.bdd
 messaging	src/signals/routes/__tests__/integrations.bdd.test.ts	integrations.bdd-064	rewritten	29.0		src/signals/routes/__tests__/integrations.bdd.test.ts		b-install
 messaging	src/signals/routes/__tests__/integrations.bdd.test.ts	integrations.bdd-065	rewritten	31.2		src/signals/routes/__tests__/integrations.bdd.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations.bdd.test.ts	integrations.bdd-066	rewritten	121.8	split n=2: 1/2=121.8; 2/2=50.5	src/signals/routes/__tests__/integrations.bdd.test.ts		d-other
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-001	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-002	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-003	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-004	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-005	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-009	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-010	revisit		revisit: reclassify to a-run: Given requires a dispatched Discord DM Run failing with account_verification_required via run completion, and Then asserts a distinct continuation Run with a continue input.			d-other
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-011	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-013	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-014	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-015	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-016	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-017	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-018	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-019	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-021	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-022	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-023	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-024	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-025	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-033	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-034	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-036	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-037	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-038	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-042	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-047	planned					a-run
-messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-048	planned					a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-001	revisit		pass2-hard: channel typing + thread creation exceeded 400ms local cap (406.2ms)		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-002	revisit		pass2-hard: source thread typing + heartbeat + repeat completion exceeded 400ms local cap (407.8ms)		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-003	rewritten	355.3		src/signals/routes/__tests__/discord-ingress.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-004	revisit		pass2-hard: double-Run moved DM delivery exceeded 600ms local cap (611.3ms)		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-005	rewritten	307.5		src/signals/routes/__tests__/discord-ingress.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-009	rewritten	343.8		src/signals/routes/__tests__/discord-ingress.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-010	revisit		pass2-hard: multi-hop account_verification_required Ed25519 component interaction + Auto/Pi continuation Run		R48-pass1	d-other
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-011	rewritten	314.1		src/signals/routes/__tests__/discord-ingress.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-013	rewritten	318.9		src/signals/routes/__tests__/discord-ingress.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-014	rewritten	292.2		src/signals/routes/__tests__/discord-ingress.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-015	rewritten	274.1		src/signals/routes/__tests__/discord-ingress.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-016	revisit		pass2-hard: queued cancellation before Run dispatch requires active-input queue mock		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-017	revisit		pass2-hard: queued admission failure once without launching another run		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-018	revisit		pass2-hard: binding revocation suppression exceeded 400ms local cap (405.1ms)		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-019	rewritten	287.8		src/signals/routes/__tests__/discord-ingress.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-021	rewritten	361.0		src/signals/routes/__tests__/discord-ingress.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-022	revisit		pass2-hard: locked thread suppression lacking MANAGE_THREADS role permission setup		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-023	revisit		pass2-hard: locked thread delivery with moderator MANAGE_THREADS role permission setup		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-024	revisit		pass2-hard: queued follow-up launch after thread auto-archive		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-025	revisit		pass2-hard: revoked pending active input queued until next pick rejects it		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-033	revisit		pass2-hard: org membership recheck on active-input delivery		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-034	revisit		pass2-hard: guild membership recheck on active-input delivery		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-036	revisit		pass2-hard: private thread membership recheck on active-input delivery		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-037	revisit		pass2-hard: history permission revocation dropping previously read history		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-038	revisit		pass2-hard: message-content intent revocation dropping previously read history		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-042	rewritten	313.7		src/signals/routes/__tests__/discord-ingress.test.ts	R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-047	revisit		pass2-hard: queued Discord follow-up admission and launch typing assertions		R48-pass1	a-run
+messaging	src/signals/routes/__tests__/internal-callbacks-discord.test.ts	internal-callbacks-discord-048	revisit		pass2-hard: typing HTTP 403 fallback exceeded 400ms local cap (402.6ms)		R48-pass1	a-run
 messaging	src/signals/routes/__tests__/internal-callbacks-teams.test.ts	internal-callbacks-teams-001	revisit		pass2-hard: Teams personal queued steering needs Graph/Teams thread context MSW stubs and timed out at 400ms		R45-pass1	a-run
 messaging	src/signals/routes/__tests__/internal-callbacks-teams.test.ts	internal-callbacks-teams-006	revisit		pass2-hard: Teams callback scenario deferred for deeper Graph/Teams fixture work		R45-pass1	a-run
 messaging	src/signals/routes/__tests__/internal-callbacks-teams.test.ts	internal-callbacks-teams-008	revisit		pass2-hard: Teams forked thread resumption emitted unmatched Graph API requests and TeamsDispatch/delivery warnings		R45-pass1	a-run
