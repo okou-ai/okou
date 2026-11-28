@@ -13,7 +13,11 @@ import {
   mockSlidesFontRestoration,
   mockSlidesImportFonts,
   slidesImportFixture,
+  slidesPictureCropFixture,
   slidesTextProvenanceFixture,
+  uploadedSlidesNonChart,
+  uploadedSlidesPictures,
+  uploadedSlidesText,
 } from "./helpers/slides-import-fixture";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
@@ -2315,6 +2319,340 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
           error: { message: "Google Slides could not read this presentation" },
         },
       });
+    },
+  );
+});
+
+async function convertedDeck(
+  label: string,
+  source: Buffer,
+  readback:
+    "text-styles" | { readonly pageElementCount: number } = "text-styles",
+) {
+  const session = await startArtifactRun(label);
+  await enableSlidesConversion(session);
+  const artifact = await uploadDriveSource(
+    session,
+    "deck.pptx",
+    powerpointMime,
+    source,
+  );
+  const file = { id: `${label}-slides`, name: "deck", mimeType: slidesMime };
+  const upload = mockGoogleDriveArtifactUpload(file);
+  mockSlidesImportFonts();
+  mockGoogleWorkspaceReadback(file);
+  const deck =
+    readback === "text-styles"
+      ? mockSlidesFontRestoration(upload)
+      : (mockGoogleSlidesReadback([readback]), undefined);
+  const result = await driveUpload(session, artifact, "google");
+  const [bytes] = upload.bodies;
+  if (!bytes || upload.bodies.length !== 1) {
+    throw new Error("Expected one converted deck at the Drive boundary");
+  }
+  return { session, artifact, file, upload, deck, result, bytes };
+}
+
+/** The member's original export still sends the bytes the Run uploaded. */
+async function expectStoredSource(
+  session: DriveRun,
+  artifactId: string,
+  source: Buffer,
+) {
+  const upload = mockGoogleDriveArtifactUpload({
+    id: "stored-source",
+    name: "deck.pptx",
+    mimeType: powerpointMime,
+  });
+  await driveUpload(session, artifactId, "original");
+  expect(upload.bodies).toStrictEqual([new Uint8Array(source)]);
+}
+
+describe("Chat artifact Slides conversion fidelity", () => {
+  it(
+    "chat-threads.bdd-057 prepares editable presentation text for Slides conversion",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { result, bytes, file } = await convertedDeck(
+        "editable-text",
+        slidesImportFixture(),
+      );
+      expect(result.body).toMatchObject(file);
+      const items = uploadedSlidesText(bytes);
+      const byId = (id: string) => {
+        return items.find((item) => {
+          return item.id === id;
+        });
+      };
+      expect(items).toHaveLength(12);
+      expect(byId("2")).toMatchObject({ text: "05", sizes: [192] });
+      expect(byId("2")?.width).toBeGreaterThanOrEqual(259.95);
+      expect(byId("2")?.width).toBeLessThanOrEqual(261.2);
+      expect(byId("3")?.width).toBeCloseTo(300.52, 2);
+      expect(
+        items.find((item) => {
+          return item.text === "White Green";
+        }),
+      ).toMatchObject({ colors: ["FFFFFF", "00FF00"], sizes: [20, 20] });
+      expect(
+        items.filter((item) => {
+          return item.text.startsWith("Column");
+        }),
+      ).toHaveLength(2);
+      expect([byId("8")?.width, byId("10")?.width]).toStrictEqual([251, 235]);
+      expect(
+        items.find((item) => {
+          return item.text === "Unknown font";
+        })?.width,
+      ).toBe(100);
+      for (const id of ["12", "14"]) {
+        expect(byId(id)).toMatchObject({ text: "05", width: 27, sizes: [20] });
+      }
+    },
+  );
+
+  it(
+    "chat-threads.bdd-062 imports a real CLI deck with groups, aliases and numeric weights",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { result, bytes, file, upload, deck } = await convertedDeck(
+        "cli-deck",
+        slidesTextProvenanceFixture(),
+      );
+      expect(result.body).toMatchObject(file);
+      expect(
+        upload.metadata.map((entry) => {
+          return JSON.parse(entry);
+        }),
+      ).toStrictEqual([
+        expect.objectContaining({
+          appProperties: expect.objectContaining({
+            okouTextImport: "pending-v1",
+          }),
+        }),
+      ]);
+      const weights = new Set(
+        deck?.writes.map((write) => {
+          return write.updateTextStyle.style.weightedFontFamily?.weight;
+        }),
+      );
+      expect([...weights].sort()).toStrictEqual([500, 600]);
+      expect(deck?.completions).toContainEqual({
+        appProperties: { okouTextImport: "complete-v1" },
+      });
+      const items = uploadedSlidesText(bytes);
+      expect(
+        items
+          .map((item) => {
+            return item.text;
+          })
+          .join(""),
+      ).toBe("05guardrailsWhite Green guardrails");
+      expect(
+        items.filter((item) => {
+          return item.text === "White Green guardrails";
+        }),
+      ).toHaveLength(1);
+      expect(
+        items.every((item) => {
+          return item.width > 0;
+        }),
+      ).toBeTruthy();
+      const [slide] = uploadedSlidesNonChart(bytes);
+      expect(JSON.stringify(slide?.xml)).toContain('"local":"grpSp"');
+    },
+  );
+
+  it(
+    "chat-threads.bdd-051 clamps cropped picture frames onto the slide for Slides conversion",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const source = slidesPictureCropFixture();
+      const { result, bytes, file, upload, session, artifact } =
+        await convertedDeck("picture-crop", source, { pageElementCount: 5 });
+      expect(result.body).toMatchObject(file);
+      expect(
+        upload.metadata.map((entry) => {
+          return JSON.parse(entry);
+        }),
+      ).toStrictEqual([expect.objectContaining({ mimeType: slidesMime })]);
+      expect(upload.contentTypeHeaders).toStrictEqual([powerpointMime]);
+      expect(upload.contentRangeHeaders).toStrictEqual([
+        `bytes 0-${String(bytes.byteLength - 1)}/${String(bytes.byteLength)}`,
+      ]);
+      const original = new AdmZip(source);
+      const converted = new AdmZip(Buffer.from(bytes));
+      for (const entry of original.getEntries()) {
+        if (entry.entryName !== "ppt/slides/slide1.xml") {
+          expect(converted.readFile(entry.entryName)).toStrictEqual(
+            entry.getData(),
+          );
+        }
+      }
+      const pictures = uploadedSlidesPictures(bytes);
+      expect(
+        pictures.map(({ id, embed, preset, grouped, crop }) => {
+          return { id, embed, preset, grouped, crop };
+        }),
+      ).toStrictEqual([
+        {
+          id: "2",
+          embed: "rIdImage",
+          preset: "rect",
+          grouped: false,
+          crop: { l: 0, t: 0, r: 22_581, b: 20_511 },
+        },
+        {
+          id: "3",
+          embed: "rIdImage",
+          preset: "rect",
+          grouped: false,
+          crop: { l: 10_000, t: 10_000, r: 0, b: 0 },
+        },
+        {
+          id: "4",
+          embed: "rIdImage",
+          preset: "rect",
+          grouped: false,
+          crop: { l: 16_000, t: 27_000, r: 36_000, b: 17_000 },
+        },
+        {
+          id: "5",
+          embed: "rIdImage",
+          preset: "rect",
+          grouped: false,
+          crop: null,
+        },
+        {
+          id: "7",
+          embed: "rIdImage",
+          preset: "rect",
+          grouped: true,
+          crop: null,
+        },
+      ]);
+      for (const { grouped, frame } of pictures) {
+        if (!grouped) {
+          expect(frame.x).toBeGreaterThanOrEqual(0);
+          expect(frame.y).toBeGreaterThanOrEqual(0);
+          expect(frame.x + frame.cx).toBeLessThanOrEqual(12_192_000);
+          expect(frame.y + frame.cy).toBeLessThanOrEqual(6_858_000);
+        }
+      }
+      expect(pictures.at(-1)?.frame).toStrictEqual(
+        uploadedSlidesPictures(source).at(-1)?.frame,
+      );
+      await expectStoredSource(session, artifact, source);
+    },
+  );
+
+  it(
+    "chat-threads.bdd-068 reports a font provider outage before uploading a partly prepared deck",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun("font-outage");
+      await enableSlidesConversion(session);
+      const artifact = await uploadDriveSource(
+        session,
+        "deck.pptx",
+        powerpointMime,
+        slidesImportFixture(),
+      );
+      mockSlidesImportFonts(503);
+      const upload = mockGoogleDriveArtifactUpload({
+        id: "unexpected-deck",
+        name: "deck",
+        mimeType: slidesMime,
+      });
+      const response = await uploadFailure(session, artifact, 400);
+      expect(response.body.error.message).toContain("Could not load the fonts");
+      expect({
+        metadata: upload.metadata,
+        bodies: upload.bodies,
+      }).toStrictEqual({ metadata: [], bodies: [] });
+    },
+  );
+});
+
+describe("CHAT-01 execution token sync and sort touches", () => {
+  it(
+    "chat-threads.bdd-002 lets a Run's execution token sync its owner's snapshot and events",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const run = await launch(owner, "Sync my conversations");
+      const token = runs.dispatchedRun(run.runId).executionContext
+        .platformEnvironment.OKOU_TOKEN;
+      if (!token) {
+        throw new Error("Expected the Run's execution token");
+      }
+      const client = setupApp({ context, routes: chatThreadRoutes })(
+        chatThreadsContract,
+      );
+      const read = async (requestHeaders: {
+        readonly authorization: string;
+      }) => {
+        const [snapshot, history] = await Promise.all([
+          accept(client.snapshot({ headers: requestHeaders }), [200]),
+          accept(client.events({ headers: requestHeaders, query: {} }), [200]),
+        ]);
+        return { snapshot: snapshot.body, history: history.body };
+      };
+      const viaToken = await read({ authorization: `Bearer ${token}` });
+      expect(viaToken.snapshot).toStrictEqual({
+        chatThreads: [],
+        latestEventId: null,
+        latestSeqId: null,
+      });
+      expect(viaToken.history.events).toContainEqual(
+        expect.objectContaining({
+          kind: "created",
+          chatThreadId: run.threadId,
+        }),
+      );
+      app(owner.actor);
+      await expect(read(headers)).resolves.toStrictEqual(viaToken);
+    },
+  );
+
+  it(
+    "chat-threads.bdd-007 touches the thread sort for a direct send and its finished Run",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const thread = await createThread(owner.actor);
+      const sortEventId = randomUUID();
+      await accept(
+        owner.requestSendEvent(
+          owner.actor,
+          {
+            model: owner.model,
+            prompt: "Bring this thread forward",
+            clientEventId: randomUUID(),
+            threadId: thread.id,
+            chatThreadSortEventId: sortEventId,
+          },
+          [201],
+        ),
+        [201],
+      );
+      const sortTouches = async () => {
+        const { events: history } = await events(owner.actor);
+        return history.filter((event) => {
+          return (
+            event.kind === "sort_touched" && event.chatThreadId === thread.id
+          );
+        });
+      };
+      await flushWaitUntilForTest();
+      await expect(sortTouches()).resolves.toMatchObject([{ id: sortEventId }]);
+      const execution = await runs.nextReceivedExecution(owner.runnerGroup);
+      owner.rememberExecution(execution.runId, execution.sandboxToken);
+      await complete({
+        runId: execution.runId,
+        headers: { authorization: `Bearer ${execution.sandboxToken}` },
+      });
+      await expect(sortTouches()).resolves.toHaveLength(2);
     },
   );
 });
