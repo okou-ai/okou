@@ -62,6 +62,8 @@ interface SentText {
 interface Tencent {
   readonly starts: ReceiverStart[];
   readonly sent: SentText[];
+  /** Typing statuses sent while a Run is active (1 on, 2 off). */
+  readonly typing: number[];
   readonly verifyCodes: (string | null)[];
   qrRequests: number;
   qrStatus: (verifyCode: string | null) => QrStatusReply;
@@ -121,6 +123,7 @@ function installWechat(): Tencent {
   const tencent: Tencent = {
     starts: [],
     sent: [],
+    typing: [],
     verifyCodes: [],
     qrRequests: 0,
     qrStatus: () => {
@@ -150,6 +153,17 @@ function installWechat(): Tencent {
     http.post(`${TENCENT}/ilink/bot/sendmessage`, async ({ request }) => {
       tencent.sent.push(readSentText(await request.json()));
       return HttpResponse.json({ ret: 0, message_id: `sent-${randomUUID()}` });
+    }),
+    // Typing during a Run: a per-conversation ticket, then on/off statuses.
+    http.post(`${TENCENT}/ilink/bot/getconfig`, () => {
+      return HttpResponse.json({ ret: 0, typing_ticket: "typing-ticket" });
+    }),
+    http.post(`${TENCENT}/ilink/bot/sendtyping`, async ({ request }) => {
+      const body: unknown = await request.json();
+      if (isRecord(body) && typeof body.status === "number") {
+        tencent.typing.push(body.status);
+      }
+      return HttpResponse.json({ ret: 0 });
     }),
   );
   return tencent;
