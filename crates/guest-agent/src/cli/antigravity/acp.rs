@@ -14,7 +14,7 @@ use std::time::Duration;
 use guest_telemetry::log_warn;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, BufReader, Lines};
-use tokio::process::{Child, ChildStdin, ChildStdout};
+use tokio::process::{ChildStdin, ChildStdout};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
@@ -25,11 +25,11 @@ use crate::cli::{
     },
     exec_boundary,
     line_reader::{UnboundedLineError, read_unbounded_utf8_line},
+    native_child::NativeChild,
     native_json_rpc::{
         IncomingMessage, JsonRpcId, ParseError, ServerRequest, bounded_method_name, parse_message,
     },
     native_stdio_write::{NativeStdioWrite, encode_json_line},
-    process_group::ChildProcessGroup,
 };
 use crate::error::AgentError;
 
@@ -97,8 +97,7 @@ impl From<AntigravityAcpError> for AgentError {
 pub(super) struct AntigravityAcpClient {
     stdin: Option<ChildStdin>,
     stdout_lines: Option<Lines<BufReader<ChildStdout>>>,
-    child: Option<Child>,
-    exit_notifier: Option<ChildExitNotifier>,
+    child: NativeChild,
     stderr_handle: Option<JoinHandle<()>>,
     next_request_id: i64,
     in_flight_requests: HashMap<i64, String>,
@@ -170,8 +169,7 @@ impl AntigravityAcpClient {
         Ok(Self {
             stdin: Some(stdin),
             stdout_lines: Some(BufReader::new(stdout).lines()),
-            child: Some(child),
-            exit_notifier,
+            child: NativeChild::new(child, exit_notifier),
             stderr_handle: Some(stderr_handle),
             next_request_id: 1,
             in_flight_requests: HashMap::new(),
@@ -362,10 +360,10 @@ impl AntigravityAcpClient {
         }
         let had_stdin = self.stdin.is_some();
         self.close_io_handles();
-        if had_stdin && self.child.is_some() {
+        if had_stdin && self.child.is_owned() {
             // Allow `agy acp` to observe stdin EOF, cleanly checkpoint its
             // SQLite conversation database, and exit before forcing teardown.
-            let _ = self.wait_for_child(SHUTDOWN_EOF_GRACE).await?;
+            let _ = self.child.wait_with_timeout(SHUTDOWN_EOF_GRACE).await?;
         }
         self.finish_close().await
     }
@@ -379,12 +377,8 @@ impl AntigravityAcpClient {
     }
 
     async fn finish_close(&mut self) -> Result<(), AntigravityAcpError> {
-        if self.child.is_some() {
-            self.sigterm_process_group();
-            self.sigkill_process_group();
-            if !self.wait_for_child(SHUTDOWN_SIGKILL_GRACE).await? {
-                return Err(AntigravityAcpError::ShutdownTimeout);
-            }
+        if !self.child.terminate(SHUTDOWN_SIGKILL_GRACE).await? {
+            return Err(AntigravityAcpError::ShutdownTimeout);
         }
         if let Some(handle) = self.stderr_handle.take() {
             handle.abort();
@@ -394,45 +388,13 @@ impl AntigravityAcpClient {
         Ok(())
     }
 
-    async fn wait_for_child(&mut self, timeout: Duration) -> Result<bool, AntigravityAcpError> {
-        let Some(child) = self.child.as_mut() else {
-            return Ok(true);
-        };
-        match tokio::time::timeout(timeout, child.wait()).await {
-            Ok(result) => {
-                self.finish_child_wait(result)?;
-                Ok(true)
-            }
-            Err(_) => Ok(false),
-        }
-    }
-
-    fn finish_child_wait(
-        &mut self,
-        result: std::io::Result<ExitStatus>,
-    ) -> Result<ExitStatus, AntigravityAcpError> {
-        match result {
-            Ok(status) => {
-                self.exit_notifier = None;
-                self.child = None;
-                Ok(status)
-            }
-            Err(error) => {
-                self.sigkill_process_group();
-                self.exit_notifier = None;
-                self.child = None;
-                Err(AntigravityAcpError::Io(error))
-            }
-        }
-    }
-
     async fn read_raw_message(
         &mut self,
         pending_label: &str,
     ) -> Result<IncomingMessage, AntigravityAcpError> {
         loop {
-            let has_exit_notifier = self.exit_notifier.is_some();
-            let child_id = self.child.as_ref().and_then(Child::id);
+            let has_exit_notifier = self.child.exit_notifier().is_some();
+            let child_id = self.child.id();
             tokio::select! {
                 biased;
                 line = {
@@ -459,11 +421,11 @@ impl AntigravityAcpClient {
                     return parse_raw_incoming(&line).map_err(|error| self.poison_error(error));
                 }
                 exit = async {
-                    match self.exit_notifier.as_ref() {
+                    match self.child.exit_notifier() {
                         Some(notifier) => Some(notifier.wait_for_exit().await),
                         None => None,
                     }
-                }, if has_exit_notifier && self.child.is_some() => {
+                }, if has_exit_notifier && self.child.is_owned() => {
                     let Some(exit) = exit else {
                         return Err(self.poison_stream("antigravity acp exit notifier disappeared"));
                     };
@@ -472,7 +434,7 @@ impl AntigravityAcpClient {
                             LOG_TAG,
                             "Antigravity ACP pidfd exit notification failed: {error}"
                         );
-                        self.exit_notifier = None;
+                        self.child.disable_exit_notifier();
                         continue;
                     }
                     return Err(self.finish_observed_child_exit(pending_label).await);
@@ -482,7 +444,7 @@ impl AntigravityAcpClient {
                         Some(child_id) => Some(wait_for_child_exit_without_reaping(child_id).await),
                         None => None,
                     }
-                }, if !has_exit_notifier && self.child.is_some() => {
+                }, if !has_exit_notifier && self.child.is_owned() => {
                     let Some(exit) = exit else {
                         return Err(self.poison_stream("antigravity acp child PID disappeared"));
                     };
@@ -500,14 +462,14 @@ impl AntigravityAcpClient {
         // (or after a runtime closes stdout during exit). Wait briefly for the
         // child to enter the exited state so we preserve its real exit status
         // instead of racing ahead with SIGKILL and reporting Disconnected.
-        if let Some(child_id) = self.child.as_ref().and_then(Child::id) {
+        if let Some(child_id) = self.child.id() {
             match child_exited_without_reaping(child_id) {
                 Ok(true) => return self.finish_observed_child_exit(pending_label).await,
                 Ok(false) => {}
                 Err(error) => return self.poison_error(AntigravityAcpError::Io(error)),
             }
 
-            let exited = if let Some(notifier) = self.exit_notifier.as_ref() {
+            let exited = if let Some(notifier) = self.child.exit_notifier() {
                 match tokio::time::timeout(EOF_EXIT_OBSERVATION_GRACE, notifier.wait_for_exit())
                     .await
                 {
@@ -517,7 +479,7 @@ impl AntigravityAcpClient {
                             LOG_TAG,
                             "Antigravity ACP pidfd exit notification failed after stdout EOF: {error}"
                         );
-                        self.exit_notifier = None;
+                        self.child.disable_exit_notifier();
                         match tokio::time::timeout(
                             EOF_EXIT_OBSERVATION_GRACE,
                             wait_for_child_exit_without_reaping(child_id),
@@ -557,14 +519,10 @@ impl AntigravityAcpClient {
     }
 
     async fn finish_observed_child_exit(&mut self, pending_label: &str) -> AntigravityAcpError {
-        self.sigkill_process_group();
-        let Some(child) = self.child.as_mut() else {
-            return self.poison_stream("antigravity acp child disappeared");
-        };
-        let result = child.wait().await;
-        let status = match self.finish_child_wait(result) {
-            Ok(status) => status,
-            Err(error) => return self.poison_error(error),
+        let status = match self.child.reap_observed_exit().await {
+            Ok(Some(status)) => status,
+            Ok(None) => return self.poison_stream("antigravity acp child disappeared"),
+            Err(error) => return self.poison_error(AntigravityAcpError::Io(error)),
         };
         self.poison_error(AntigravityAcpError::ChildExited {
             label: pending_label.to_string(),
@@ -597,7 +555,7 @@ impl AntigravityAcpClient {
 
     fn ensure_outbound_stream_usable(&mut self) -> Result<(), AntigravityAcpError> {
         if let Some(message) = self.stream_unusable_reason.clone() {
-            self.sigkill_process_group();
+            self.child.kill_group();
             return Err(AntigravityAcpError::Protocol(message));
         }
         if self.outbound_write.is_incomplete() {
@@ -615,30 +573,12 @@ impl AntigravityAcpClient {
             self.stream_unusable_reason = Some(message);
         }
         self.close_io_handles();
-        self.sigkill_process_group();
+        self.child.kill_group();
         error
     }
 
     fn poison_stream(&mut self, message: impl Into<String>) -> AntigravityAcpError {
         self.poison_error(AntigravityAcpError::Protocol(message.into()))
-    }
-
-    fn sigterm_process_group(&self) {
-        if let Some(group) = self.child_process_group() {
-            group.sigterm();
-        }
-    }
-
-    fn sigkill_process_group(&self) {
-        if let Some(group) = self.child_process_group() {
-            group.sigkill();
-        }
-    }
-
-    fn child_process_group(&self) -> Option<ChildProcessGroup> {
-        self.child
-            .as_ref()
-            .and_then(ChildProcessGroup::from_group_leader_child)
     }
 
     fn close_io_handles(&mut self) {
@@ -651,7 +591,7 @@ impl Drop for AntigravityAcpClient {
     fn drop(&mut self) {
         if !self.closed {
             self.close_io_handles();
-            self.sigkill_process_group();
+            self.child.kill_group();
         }
         if let Some(handle) = self.stderr_handle.take() {
             handle.abort();
