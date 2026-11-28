@@ -1,0 +1,91 @@
+Mermaid Native
+Copyright 2026 Botiverse
+
+This product is licensed under the Apache License, Version 2.0.
+
+Third-party notices
+
+This project is informed by, and compatibility-tested against:
+
+- Mermaid, copyright Knut Sveidqvist and contributors, MIT License.
+- beautiful-mermaid, copyright its contributors, MIT License.
+- beautiful-mermaid-swift, copyright its contributors, MIT License.
+
+No ELK or elk-swift source is included in the Apache-2.0 modules. Eclipse Layout
+Kernel and elk-swift are EPL-2.0 software; a future optional adapter must remain
+separately licensed and published with the required notices and source offer.
+
+Exact upstream revisions used by the compatibility corpus are recorded
+in `compatibility/upstreams.lock`.
+
+Small Mermaid conformance fixtures and expected semantic descriptions under
+`compatibility/conformance` are copied or adapted from the source test paths
+recorded in their manifest at the pinned Mermaid commit. They remain available
+under Mermaid's MIT License. No Mermaid JavaScript harness or runtime is
+included in published artifacts.
+
+Rendering-test diagram sources under `compatibility/render-parity` are
+extracted from Mermaid's Cypress rendering specs at the commit recorded in their
+manifest. Copyright Knut Sveidqvist and contributors, under the MIT License
+reproduced in compatibility/render-parity/LICENSE-mermaid.txt. They are used
+only by the CI parity suite and are not included in published artifacts.
+
+Diagram sources under `compatibility/upstream-corpus` are extracted from
+Mermaid's Cypress rendering specs and unit/parser test files at the commit
+recorded in their manifest (provenance per occurrence in provenance.tsv).
+Copyright Knut Sveidqvist and contributors, under the MIT License reproduced in
+compatibility/upstream-corpus/LICENSE-mermaid.txt. They are used only by tests
+and are not included in published artifacts.
+
+Unicode grapheme and East Asian Width property tables, emoji sequence data, and
+conformance cases are derived from Unicode Character Database 17.0.0 and Emoji 17.0, copyright Unicode, Inc., under Unicode License
+v3. The license, exact source URLs and hashes, and reproducible generator are
+in compatibility/unicode-17. Grapheme segmentation follows UAX #29 revision 47:
+https://www.unicode.org/reports/tr29/tr29-47.html
+
+OrthogonalGeometry adapts Mermaid direction geometry predicates at the pinned
+revision in compatibility/upstream-orthogonal-geometry/sources.json, copyright
+Knut Sveidqvist and contributors, under the MIT License reproduced in that
+directory. Production flowchart obstacle routing consumes these predicates.
+
+DAG Sankey positioning in SankeyFlowLayout.kt is adapted from d3-sankey 0.12.3,
+Copyright 2015 Mike Bostock, licensed under BSD-3-Clause.
+The license is reproduced in compatibility/d3-sankey/LICENSE.
+
+CynefinBoundaries adapts Mermaid's seeded random and Cynefin boundary algorithms
+at the revision recorded in compatibility/upstream-cynefin-boundaries/sources.json.
+Copyright Knut Sveidqvist and contributors, under the MIT License reproduced in
+mermaid-layout-api/src/commonMain/resources/META-INF/LICENSE-mermaid.txt.
+
+UsecaseLexer adapts Mermaid's Usecase token vocabulary and lexical modes at the
+revision recorded in compatibility/upstream-usecase-tokenizer/sources.json.
+Copyright Knut Sveidqvist and contributors, under the MIT License reproduced in
+mermaid-core/src/commonMain/resources/META-INF/LICENSE-mermaid.txt.
+
+MaterializedGeometry and its internal operation helpers adapt Mermaid's
+direction/materializedGeometry.ts at the revision recorded in
+compatibility/upstream-materialized-geometry/sources.json. Copyright Knut
+Sveidqvist and contributors, under the MIT License reproduced in
+mermaid-layout-simple/src/commonMain/resources/META-INF/LICENSE-mermaid.txt.
+
+BlockArrowGeometry adapts Mermaid blockArrow.ts at the pinned revision in
+compatibility/upstream-block-arrow/sources.json, copyright Knut Sveidqvist and
+contributors, under the MIT License packaged in mermaid-layout-simple.
+
+BlockGridLayout adapts Mermaid diagrams/block/layout.ts at revision
+04ee3364045d6573f84034d3c9368cc50233a92f (MIT). It provides measured-tree
+sizing, row placement and bounds; Native optionally reserves composite headings.
+Original source hashes and unmodified-test replay are recorded in
+compatibility/upstream-block-grid/sources.json.
+
+SwimlaneDirectionGeometry adapts Mermaid swimlanes/direction/lrTransform.ts at
+revision 04ee3364045d6573f84034d3c9368cc50233a92f. Copyright Knut Sveidqvist and
+contributors, under the MIT License packaged in mermaid-layout-simple.
+Source hashes are recorded in compatibility/upstream-swimlane-direction/sources.json.
+Native measured title reservation and sibling clearance are additional policies.
+
+SwimlaneObstacleRoutes uses Mermaid orthogonalRouter/router.ts's cardinal-side
+preference (vertical bias 3) at revision 04ee3364045d6573f84034d3c9368cc50233a92f.
+Copyright Knut Sveidqvist and contributors, MIT license packaged in
+mermaid-layout-simple. Its visibility-grid path search is an independent Native
+implementation; it does not reproduce the upstream pipe/track algorithm.

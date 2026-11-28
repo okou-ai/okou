@@ -184,34 +184,6 @@ abstract class PrepareBrandFiles : DefaultTask() {
     }
 }
 
-abstract class PrepareMermaidAssets : DefaultTask() {
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.NAME_ONLY)
-    abstract val sourceFiles: ConfigurableFileCollection
-
-    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
-    @get:Inject abstract val fileSystem: FileSystemOperations
-
-    @TaskAction
-    fun prepare() {
-        fileSystem.sync {
-            from(sourceFiles)
-            into(outputDirectory.dir("mermaid"))
-        }
-    }
-}
-
-val prepareMermaidAssets =
-    tasks.register<PrepareMermaidAssets>("prepareMermaidAssets") {
-        val shared = rootProject.file("../turbo/packages/mermaid-lite")
-        sourceFiles.from(
-            shared.resolve("dist/mermaid.esm.min.mjs"),
-            shared.resolve("LICENSE"),
-            shared.resolve("NOTICE.md"),
-        )
-        outputDirectory.set(layout.buildDirectory.dir("generated/mermaid/assets"))
-    }
-
 val generateBrandFonts =
     tasks.register<PrepareBrandFiles>("generateBrandFonts") {
         sourceFiles.from("../../ios/Okou/Resources/Fonts/Geist.ttf")
@@ -234,9 +206,6 @@ androidComponents.onVariants { variant ->
     }
     variant.sources.res?.addGeneratedSourceDirectory(generateBrandFonts) { it.outputDirectory }
     variant.sources.assets?.addGeneratedSourceDirectory(generateLicenseAssets) {
-        it.outputDirectory
-    }
-    variant.sources.assets?.addGeneratedSourceDirectory(prepareMermaidAssets) {
         it.outputDirectory
     }
     val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
@@ -280,6 +249,8 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.commonmark)
     implementation(libs.commonmarkTables)
+    implementation(libs.mermaid.compose)
+    implementation(libs.mermaid.layout)
     implementation(libs.ably.device) {
         // This client owns foreground realtime only; FCM adds an unused public receiver/provider.
         exclude(group = "com.google.firebase", module = "firebase-messaging")

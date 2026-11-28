@@ -1,42 +1,54 @@
 package ai.okou.android.chat
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.util.Base64
 import android.util.LruCache
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebMessage
-import android.webkit.WebMessagePort
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.core.net.toUri
-import java.io.IOException
-import kotlin.coroutines.resume
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import build.raft.mermaid.compose.drawMermaidScene
+import build.raft.mermaid.compose.mermaidTextMeasurer
+import build.raft.mermaid.core.FlowNodeShape
+import build.raft.mermaid.core.FlowchartDiagram
+import build.raft.mermaid.core.MermaidDiagramType
+import build.raft.mermaid.core.MermaidParseResult
+import build.raft.mermaid.core.MermaidParser
+import build.raft.mermaid.core.SequenceDiagram
+import build.raft.mermaid.layout.DiagramPalette
+import build.raft.mermaid.layout.DrawEllipse
+import build.raft.mermaid.layout.DrawLine
+import build.raft.mermaid.layout.DrawPath
+import build.raft.mermaid.layout.DrawPolygon
+import build.raft.mermaid.layout.DrawPolyline
+import build.raft.mermaid.layout.DrawRect
+import build.raft.mermaid.layout.DrawText
+import build.raft.mermaid.layout.LayoutConfig
+import build.raft.mermaid.layout.LayoutScene
+import build.raft.mermaid.layout.SceneColor
+import build.raft.mermaid.layout.simple.SimpleMermaidLayout
+import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
-private const val MermaidOrigin = "https://okou-mermaid.invalid"
-private const val MermaidPage = "$MermaidOrigin/index.html"
-private const val RenderTimeoutMillis = 6_000L
 private const val CacheBytes = 16 * 1024 * 1024
-private val mermaidAssets =
-    mapOf(
-        "/index.html" to "text/html",
-        "/render.mjs" to "text/javascript",
-        "/mermaid.esm.min.mjs" to "text/javascript",
-    )
+private const val MaxDiagramItems = 200
+private const val MaxBitmapSide = 2560.0
+private const val MaxBitmapPixels = 2_000_000.0
+private val diagramDensity = Density(1f)
+private val diagramLayout = LayoutConfig(padding = 8.0, nodeGap = 24.0)
 
 internal data class MermaidRenderRequest(
     val source: String,
@@ -46,29 +58,21 @@ internal data class MermaidRenderRequest(
     val muted: Int,
     val accent: Int,
     val accentText: Int,
-    val fontSize: Float,
-) {
-    private fun Int.cssColor() = "#${toUInt().toString(16).takeLast(6)}"
-
-    fun message() = buildJsonObject {
-        put("source", source)
-        put("surface", surface.cssColor())
-        put("card", card.cssColor())
-        put("text", text.cssColor())
-        put("muted", muted.cssColor())
-        put("accent", accent.cssColor())
-        put("accentText", accentText.cssColor())
-        put("fontSize", fontSize)
-    }
-        .toString()
-}
+)
 
 internal data class MermaidRenderResult(val bitmap: Bitmap?)
 
-// The conversation displays only the raster result. The temporary, detached page
-// has no network, storage, native bridge or access to application origins.
-internal class ConversationMermaidRenderer(private val context: Context) {
+internal class ConversationMermaidRenderer(context: Context) {
     private val rendering = Mutex()
+    private val textMeasurer by lazy {
+        TextMeasurer(
+            createFontFamilyResolver(context),
+            LocaleList(context.resources.configuration.locales.toLanguageTags()),
+            diagramDensity,
+            LayoutDirection.Ltr,
+            cacheSize = 0,
+        )
+    }
     private val cache =
         object : LruCache<MermaidRenderRequest, MermaidRenderResult>(CacheBytes) {
             override fun sizeOf(key: MermaidRenderRequest, value: MermaidRenderResult): Int =
@@ -81,120 +85,147 @@ internal class ConversationMermaidRenderer(private val context: Context) {
         cached(request)?.let {
             return@withLock it
         }
-        if (request.source.length > 50_000 || request.source.lineSequence().take(501).count() > 500)
-            return@withLock MermaidRenderResult(null)
-        val png =
-            try {
-                withTimeoutOrNull(RenderTimeoutMillis) { renderPage(request) }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: RuntimeException) {
-                null
-            }
-        // A crashed or unavailable WebView is transient. Syntax and type failures are stable.
-        if (png == null) return@withLock MermaidRenderResult(null)
         val bitmap =
-            if (png.isEmpty()) null
-            else
-                withContext(Dispatchers.Default) {
-                    val bytes = Base64.decode(png, Base64.DEFAULT)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            withContext(Dispatchers.Default) {
+                try {
+                    draw(request)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: RuntimeException) {
+                    // Malformed diagram input always leaves its source available.
+                    null
                 }
+            }
         MermaidRenderResult(bitmap).also { cache.put(request, it) }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private suspend fun renderPage(request: MermaidRenderRequest): String? {
-        val web = WebView(context)
-        var receiver: WebMessagePort? = null
-        try {
-            web.settings.apply {
-                allowFileAccess = false
-                allowContentAccess = false
-                blockNetworkLoads = true
-                javaScriptEnabled = true
+    private suspend fun draw(request: MermaidRenderRequest): Bitmap? {
+        val source = request.source
+        if (source.length > 50_000 || source.lineSequence().take(501).count() > 500) return null
+
+        when (MermaidParser.detectType(source)) {
+            MermaidDiagramType.FLOWCHART -> {
+                // Bound grouped-edge expansion before the parser creates the Cartesian product.
+                if (source.count { it == '&' } > MaxDiagramItems) return null
             }
-            return suspendCancellableCoroutine { continuation ->
-                fun finish(result: String?) {
-                    if (continuation.isActive) continuation.resume(result)
-                }
-                web.webViewClient =
-                    object : WebViewClient() {
-                        override fun shouldInterceptRequest(
-                            view: WebView,
-                            request: WebResourceRequest,
-                        ): WebResourceResponse {
-                            val url = request.url
-                            val path = url.encodedPath
-                            val type = mermaidAssets[path]
-                            if (type != null && url.toString() == MermaidOrigin + path) {
-                                try {
-                                    return WebResourceResponse(
-                                        type,
-                                        "UTF-8",
-                                        context.assets.open("mermaid$path"),
-                                    )
-                                } catch (_: IOException) {
-                                    // A missing packaged asset fails the local document.
-                                }
-                            }
-                            return WebResourceResponse("text/plain", "UTF-8", null)
-                        }
-
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView,
-                            request: WebResourceRequest,
-                        ): Boolean = true
-
-                        override fun onPageFinished(view: WebView, url: String) {
-                            if (url != MermaidPage || receiver != null || !continuation.isActive)
-                                return
-                            try {
-                                val (native, page) = view.createWebMessageChannel()
-                                receiver = native
-                                native.setWebMessageCallback(
-                                    object : WebMessagePort.WebMessageCallback() {
-                                        override fun onMessage(
-                                            port: WebMessagePort,
-                                            message: WebMessage,
-                                        ) {
-                                            finish(message.data)
-                                        }
-                                    },
-                                )
-                                view.postWebMessage(
-                                    WebMessage(request.message(), arrayOf(page)),
-                                    MermaidOrigin.toUri(),
-                                )
-                            } catch (_: RuntimeException) {
-                                finish(null)
-                            }
-                        }
-
-                        override fun onReceivedError(
-                            view: WebView,
-                            request: WebResourceRequest,
-                            error: WebResourceError,
-                        ) {
-                            if (request.isForMainFrame) finish(null)
-                        }
-
-                        override fun onRenderProcessGone(
-                            view: WebView,
-                            detail: RenderProcessGoneDetail,
-                        ): Boolean {
-                            finish(null)
-                            return true
-                        }
-                    }
-                web.loadUrl(MermaidPage)
-            }
-        } finally {
-            try {
-                receiver?.close()
-            } finally {
-                web.destroy()
-            }
+            MermaidDiagramType.SEQUENCE -> Unit
+            else -> return null
         }
+
+        val parsed = MermaidParser.parse(source) as? MermaidParseResult.Success ?: return null
+        val diagram =
+            when (val model = parsed.diagram) {
+                is FlowchartDiagram -> {
+                    if (
+                        model.nodes.isEmpty() ||
+                            model.nodes.size + model.subgraphs.size > MaxDiagramItems ||
+                            model.edges.size > MaxDiagramItems
+                    )
+                        return null
+                    model.withDecisionColors(request)
+                }
+                is SequenceDiagram -> {
+                    if (
+                        model.actors.isEmpty() ||
+                            model.actors.size > MaxDiagramItems ||
+                            model.events.size > MaxDiagramItems
+                    )
+                        return null
+                    model
+                }
+                else -> return null
+            }
+        currentCoroutineContext().ensureActive()
+        val scene =
+            SimpleMermaidLayout.layout(diagram, mermaidTextMeasurer(textMeasurer), diagramLayout)
+        currentCoroutineContext().ensureActive()
+        val (width, height) = scene
+        val pixels = width * height
+        if (width <= 0 || height <= 0 || !pixels.isFinite() || scene.commands.isEmpty()) return null
+        val scale = minOf(3.0, MaxBitmapSide / maxOf(width, height), sqrt(MaxBitmapPixels / pixels))
+        val image =
+            ImageBitmap(
+                (width * scale).toInt().coerceAtLeast(1),
+                (height * scale).toInt().coerceAtLeast(1),
+            )
+        CanvasDrawScope().draw(
+            diagramDensity,
+            LayoutDirection.Ltr,
+            Canvas(image),
+            Size(image.width.toFloat(), image.height.toFloat()),
+        ) {
+            drawRect(Color(request.card))
+            drawMermaidScene(scene.withColors(request), textMeasurer, scale.toFloat())
+        }
+        return image.asAndroidBitmap()
     }
 }
+
+private fun FlowchartDiagram.withDecisionColors(request: MermaidRenderRequest): FlowchartDiagram {
+    val decisionStyle =
+        listOf(
+            "fill:${request.accent.sceneColor().value}",
+            "color:${request.accentText.sceneColor().value}",
+        )
+    return copy(
+        nodes =
+            nodes.map { node ->
+                if (node.shape == FlowNodeShape.DIAMOND)
+                    node.copy(styles = decisionStyle + node.styles)
+                else node
+            },
+    )
+}
+
+private fun LayoutScene.withColors(request: MermaidRenderRequest): LayoutScene {
+    val surface = request.surface.sceneColor()
+    val card = request.card.sceneColor()
+    val text = request.text.sceneColor()
+    val muted = request.muted.sceneColor()
+    fun SceneColor.shapeColor() =
+        when (value) {
+            DiagramPalette.SURFACE,
+            DiagramPalette.SURFACE_STRONG -> surface
+            DiagramPalette.CANVAS -> card
+            DiagramPalette.INK,
+            DiagramPalette.OUTLINE,
+            DiagramPalette.FAINT,
+            DiagramPalette.MUTED -> muted
+            else -> this
+        }
+    fun SceneColor.textColor() =
+        when (value) {
+            DiagramPalette.INK -> text
+            DiagramPalette.CANVAS -> surface
+            else -> this
+        }
+
+    return copy(
+        commands =
+            commands.map { command ->
+                when (command) {
+                    is DrawRect ->
+                        command.copy(
+                            fill = command.fill.shapeColor(),
+                            stroke = command.stroke.shapeColor(),
+                        )
+                    is DrawEllipse ->
+                        command.copy(
+                            fill = command.fill.shapeColor(),
+                            stroke = command.stroke.shapeColor(),
+                        )
+                    is DrawLine -> command.copy(stroke = command.stroke.shapeColor())
+                    is DrawPath -> command.copy(stroke = command.stroke.shapeColor())
+                    is DrawPolygon -> command.copy(fill = command.fill.shapeColor())
+                    is DrawPolyline -> command.copy(stroke = command.stroke.shapeColor())
+                    is DrawText ->
+                        command.copy(
+                            style = command.style.copy(color = command.style.color.textColor()),
+                        )
+                }
+            },
+    )
+}
+
+private fun Int.sceneColor(): SceneColor =
+    SceneColor("#${(this and 0xFFFFFF).toString(16).padStart(6, '0')}")

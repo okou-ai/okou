@@ -11,6 +11,10 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        exclusiveContent {
+            forRepository { maven("https://maven.artifacts.botiverse.dev") }
+            filter { includeGroup("build.raft.mermaid") }
+        }
     }
 }
 

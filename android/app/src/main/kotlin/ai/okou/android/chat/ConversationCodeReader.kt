@@ -206,7 +206,6 @@ internal fun ConversationCodeCard(
             colors.onSurfaceVariant.toArgb(),
             colors.secondaryContainer.toArgb(),
             colors.onSecondaryContainer.toArgb(),
-            with(LocalDensity.current) { 14.sp.toDp().value },
         )
     }
     var result by
