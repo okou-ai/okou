@@ -1,0 +1,1417 @@
+import { randomUUID } from "node:crypto";
+import { gunzipSync } from "node:zlib";
+
+import {
+  CopyObjectCommand,
+  DeleteObjectsCommand,
+  GetObjectCommand,
+} from "@aws-sdk/client-s3";
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
+import { artifactOgContract } from "@okouai/api-contracts/contracts/artifact-og";
+import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
+import {
+  chatThreadByIdContract,
+  chatThreadEventsContract,
+  type UserMessageInputDocument,
+} from "@okouai/api-contracts/contracts/chat-threads";
+import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
+import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
+import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
+import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import {
+  webhookCompleteContract,
+  webhookStripeContract,
+} from "@okouai/api-contracts/contracts/webhooks";
+import { ARTIFACT_OG_BRAND } from "@okouai/core/artifact-og";
+import { createStore } from "ccstate";
+import { http, HttpResponse } from "msw";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
+import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
+import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { now } from "../../../lib/time";
+import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { mockStripeClient } from "../../external/stripe-client";
+import { settleIncludingAbort } from "../../utils";
+import { artifactAccessRoutes } from "../artifact-access";
+import { artifactCatalogRoutes } from "../artifact-catalog";
+import { artifactDownloadRoutes } from "../artifact-downloads";
+import { artifactOgRoutes } from "../artifact-og";
+import { artifactReferenceRoutes } from "../artifact-references";
+import { chatEventsRoutes } from "../chat-events";
+import { chatThreadRoutes } from "../chat-threads";
+import { chatThreadDeleteRoutes } from "../chat-threads-delete";
+import { runnersRoutes } from "../runners";
+import { sharedThreadRoutes } from "../shared-threads";
+import { uploadsCompleteRoutes } from "../uploads-complete";
+import { uploadsPrepareRoutes } from "../uploads-prepare";
+import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
+import { webhooksStripeRoutes } from "../webhooks-stripe";
+import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { projectChatEventRows } from "./helpers/chat-event-test-reader";
+import { mockClerkUsers } from "./helpers/clerk-users";
+import { seedOrgMembership$ } from "./helpers/org-membership";
+import { createRouteMocks } from "./helpers/route-test";
+import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
+
+const ARTIFACT_LINK_PATTERN =
+  /https:\/\/app\.okou\.ai\/artifacts\/[a-z0-9]{10}\.[a-z0-9]+/gu;
+
+const context = testContext();
+const bdd = createBddApi(context);
+const runsApi = createRunsApi(context);
+const chatCallbacks = createChatCallbacksApi(context);
+const webhooks = createWebhookCallbackApi(context);
+
+const authHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
+const app = setupApp({
+  context,
+  routes: [
+    ...sharedThreadRoutes,
+    ...artifactAccessRoutes,
+    ...artifactCatalogRoutes,
+    ...artifactReferenceRoutes,
+    ...artifactDownloadRoutes,
+    ...artifactOgRoutes,
+    ...uploadsPrepareRoutes,
+    ...uploadsCompleteRoutes,
+    ...chatEventsRoutes,
+    ...chatThreadDeleteRoutes,
+    ...chatThreadRoutes,
+    ...webhooksAgentCompleteRoutes,
+    ...webhooksStripeRoutes,
+    ...runnersRoutes,
+  ],
+});
+
+const shares = app(sharedThreadsContract);
+const catalog = app(artifactCatalogContract);
+const artifactRefs = app(artifactReferencesContract);
+const artifactDownloads = app(artifactDownloadsContract);
+const artifactOg = app(artifactOgContract);
+const uploads = app(uploadsContract);
+const chatEvents = app(chatEventsContract);
+const chatThreadById = app(chatThreadByIdContract);
+const threadEvents = app(chatThreadEventsContract);
+const agentComplete = app(webhookCompleteContract);
+const stripeWebhook = app(webhookStripeContract);
+const runnersHeartbeat = app(runnersHeartbeatContract);
+
+function signIn(user: ApiTestUser | null) {
+  if (!user) {
+    context.mocks.clerk.authenticateRequest.mockResolvedValue({
+      isAuthenticated: false,
+    });
+    return {};
+  }
+  createRouteMocks(context).clerk.session(
+    user.userId,
+    user.orgId,
+    user.orgRole ?? (user.orgId ? "org:admin" : undefined),
+  );
+  return authHeaders;
+}
+
+function requireOrgId(user: ApiTestUser): string {
+  if (!user.orgId) {
+    throw new Error("Expected member to belong to an organization");
+  }
+  return user.orgId;
+}
+
+function configureArtifactUrls(): void {
+  mockEnv("APP_URL", "https://app.okou.ai");
+  mockOptionalEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
+  mockEnv("R2_HOSTED_SITES_BUCKET_NAME", "test-hosted-sites");
+  mockEnv("R2_PRIVATE_ARTIFACTS_BUCKET_NAME", "test-private-artifacts");
+  mockEnv("PUBLIC_ARTIFACT_SHARES_BASE_URL", "https://a.okou.io");
+}
+
+function buildProStripeFixture(actor: ApiTestUser, priceId: string) {
+  const orgId = requireOrgId(actor);
+  const suffix = randomUUID();
+  const customerId = `cus_sta_${suffix}`;
+  const subscriptionId = `sub_sta_${suffix}`;
+  const invoiceId = `in_sta_${suffix}`;
+  const periodEndUnix = Math.floor(now() / 1000) + 30 * 86_400;
+  const customer = { id: customerId, object: "customer", metadata: { orgId } };
+  const subscription = {
+    id: subscriptionId,
+    object: "subscription",
+    status: "active",
+    customer: customerId,
+    cancel_at_period_end: false,
+    cancel_at: null,
+    schedule: null,
+    trial_end: null,
+    metadata: {},
+    items: {
+      object: "list",
+      has_more: false,
+      url: `/v1/subscription_items?subscription=${subscriptionId}`,
+      data: [
+        {
+          id: `si_sta_${suffix}`,
+          object: "subscription_item",
+          price: { id: priceId, object: "price" },
+          current_period_start: periodEndUnix - 30 * 86_400,
+          current_period_end: periodEndUnix,
+        },
+      ],
+    },
+  };
+  const invoicePaidEvent = {
+    id: `evt_sta_${suffix}`,
+    object: "event",
+    created: Math.floor(now() / 1000),
+    type: "invoice.paid",
+    data: {
+      object: {
+        id: invoiceId,
+        object: "invoice",
+        customer: customerId,
+        metadata: {},
+        parent: { subscription_details: { subscription: subscriptionId } },
+        lines: {
+          has_more: false,
+          data: [
+            {
+              price: { id: priceId },
+              parent: { type: "subscription_item_details" },
+              period: {
+                start: periodEndUnix - 30 * 86_400,
+                end: periodEndUnix,
+              },
+            },
+          ],
+        },
+      },
+    },
+  };
+  return {
+    customer,
+    subscription,
+    invoicePaidEvent,
+    signature: `t=1,v1=${suffix}`,
+  };
+}
+
+async function grantProMembers(actors: readonly ApiTestUser[]): Promise<void> {
+  mockOptionalEnv("STRIPE_WEBHOOK_SECRET", "whsec_bdd_stripe");
+  const priceId = env("OKOU_PRICE_PRO")?.[0];
+  if (!priceId) {
+    throw new Error("Expected a configured pro subscription price");
+  }
+  const fixtures = actors.map((actor) => {
+    return buildProStripeFixture(actor, priceId);
+  });
+  const customersById = new Map(
+    fixtures.map((item) => {
+      return [item.customer.id, item.customer] as const;
+    }),
+  );
+  const subscriptionsById = new Map(
+    fixtures.map((item) => {
+      return [item.subscription.id, item.subscription] as const;
+    }),
+  );
+  const eventsBySignature = new Map(
+    fixtures.map((item) => {
+      return [item.signature, item.invoicePaidEvent] as const;
+    }),
+  );
+  mockStripeClient(context.mocks.stripe);
+  context.mocks.stripe.customers.retrieve.mockImplementation((id: unknown) => {
+    return Promise.resolve(
+      typeof id === "string" ? customersById.get(id) : undefined,
+    );
+  });
+  context.mocks.stripe.subscriptions.retrieve.mockImplementation(
+    (id: unknown) => {
+      return Promise.resolve(
+        typeof id === "string" ? subscriptionsById.get(id) : undefined,
+      );
+    },
+  );
+  context.mocks.stripe.webhooks.constructEventAsync.mockImplementation(
+    (_payload: unknown, signature: unknown) => {
+      return Promise.resolve(
+        typeof signature === "string"
+          ? eventsBySignature.get(signature)
+          : undefined,
+      );
+    },
+  );
+  await Promise.all(
+    fixtures.map((item) => {
+      return accept(
+        stripeWebhook.post({
+          body: JSON.stringify(item.invoicePaidEvent),
+          extraHeaders: { "stripe-signature": item.signature },
+        }),
+        [200],
+      );
+    }),
+  );
+}
+
+interface DispatchedRunInfo {
+  readonly sandboxToken: string;
+  readonly cliAgentType: string;
+}
+
+async function registerDirectRunnerForTest() {
+  const group = `vm0/bdd-${randomUUID().slice(0, 8)}`;
+  const runnerId = randomUUID();
+  const hostname = `runner-${runnerId}.okou.app`;
+  const authorization = `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`;
+  const dispatchedRuns = new Map<string, DispatchedRunInfo>();
+  mockOptionalEnv("RUNNER_DEFAULT_GROUP", group);
+  server.use(
+    http.post(
+      `https://${hostname}/runners/${runnerId}/control/runs/:runId/dispatch`,
+      async ({ request }) => {
+        if (request.headers.get("authorization") !== authorization) {
+          return new HttpResponse(null, { status: 401 });
+        }
+        const encoding = request.headers.get("content-encoding");
+        const bytes =
+          encoding === "gzip"
+            ? gunzipSync(Buffer.from(await request.arrayBuffer())).toString(
+                "utf8",
+              )
+            : await request.text();
+        const envelope = runnerDispatchEnvelopeSchema.parse(JSON.parse(bytes));
+        dispatchedRuns.set(envelope.executionContext.runId, {
+          sandboxToken: envelope.executionContext.sandboxToken,
+          cliAgentType: envelope.executionContext.cliAgentType,
+        });
+        return HttpResponse.json({
+          runnerId,
+          heartbeatGeneration: 1,
+          runId: envelope.executionContext.runId,
+          disposition: "accepted",
+        });
+      },
+    ),
+  );
+  await accept(
+    runnersHeartbeat.heartbeat({
+      headers: { authorization },
+      body: {
+        runnerId,
+        runnerHostname: hostname,
+        group,
+        snapshotGeneration: 1,
+        snapshotSequence: 1,
+        totalVcpu: 8,
+        totalMemoryMb: 16_384,
+        maxConcurrent: 2,
+        allocatedVcpu: 0,
+        allocatedMemoryMb: 0,
+        runningCount: 0,
+        admittableProfiles: ["vm0/default"],
+        heldSandboxStates: [],
+        heldHomeStates: [],
+        activeReuseProducers: [],
+        mode: "running",
+        ingressServiceActive: true,
+      },
+    }),
+    [200],
+  );
+  return { dispatchedRuns };
+}
+
+interface TrackedRun extends DispatchedRunInfo {
+  readonly threadId: string;
+}
+
+function mockClerkMemberships(members: readonly ApiTestUser[]): void {
+  context.mocks.clerk.organizations.getOrganizationMembershipList.mockImplementation(
+    (args?: { readonly organizationId?: string; readonly userId?: readonly string[] }) => {
+      const matched = members.filter((member) => {
+        const orgOk =
+          !args?.organizationId || member.orgId === args.organizationId;
+        const userOk =
+          !args?.userId || args.userId.includes(member.userId);
+        return orgOk && userOk && member.orgId !== null;
+      });
+      return Promise.resolve({
+        data: matched.map((member) => {
+          return {
+            role: member.orgRole ?? "org:admin",
+            organization: { id: member.orgId },
+            publicUserData: { userId: member.userId },
+          };
+        }),
+      });
+    },
+  );
+  context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
+    id: members[0]?.orgId ?? "org_default",
+    name: "Origin Workspace",
+  });
+}
+
+async function setupProMember(options?: {
+  readonly extraMembers?: readonly ApiTestUser[];
+}) {
+  configureArtifactUrls();
+  const member = bdd.user();
+  const orgId = requireOrgId(member);
+  chatCallbacks.acceptChatObjectStorage();
+  const storage = installSharedThreadStorage(context);
+  context.mocks.axiom.ingest.mockResolvedValue(true);
+  context.mocks.axiom.query.mockResolvedValue([]);
+  chatCallbacks.disableVapid();
+
+  const members: readonly ApiTestUser[] = [
+    member,
+    ...(options?.extraMembers ?? []),
+  ];
+  mockClerkUsers(
+    context,
+    members.map((actor) => {
+      return {
+        id: actor.userId,
+        emailAddresses: [
+          { id: `email_${actor.userId}`, emailAddress: actor.email },
+        ],
+        primaryEmailAddressId: `email_${actor.userId}`,
+        firstName: "BDD",
+        lastName: "User",
+      };
+    }),
+  );
+  mockClerkMemberships(members);
+
+  const seedMemberships = async () => {
+    const store = createStore();
+    for (const actor of members) {
+      if (actor.orgId) {
+        await store.set(
+          seedOrgMembership$,
+          {
+            orgId: actor.orgId,
+            userId: actor.userId,
+            role: actor.orgRole === "org:member" ? "member" : "admin",
+            name: "Origin Workspace",
+          },
+          context.signal,
+        );
+      }
+    }
+  };
+
+  const proOrgs = new Map<string, ApiTestUser>();
+  for (const actor of members) {
+    if (actor.orgId && !proOrgs.has(actor.orgId)) {
+      proOrgs.set(actor.orgId, actor);
+    }
+  }
+
+  const [runner] = await Promise.all([
+    registerDirectRunnerForTest(),
+    seedMemberships(),
+    grantProMembers([...proOrgs.values()]),
+  ]);
+
+  const activeRuns = new Map<string, TrackedRun>();
+  onTestFinished(async () => {
+    context.mocks.ably.publish.mockResolvedValue(undefined);
+    const runs = [...activeRuns.entries()];
+    if (runs.length > 0) {
+      await Promise.all(
+        runs.map(([runId, run]) => {
+          return accept(
+            agentComplete.complete({
+              headers: { authorization: `Bearer ${run.sandboxToken}` },
+              body: {
+                runId,
+                exitCode: 0,
+                completion: {
+                  cliAgentType: run.cliAgentType,
+                  cliAgentSessionId: run.threadId,
+                  cliAgentSessionHistoryDisposition: "native_only",
+                },
+              },
+            }),
+            [200, 404],
+          );
+        }),
+      );
+    }
+    await flushWaitUntilForTest();
+  });
+
+  async function sendVisibleMessage(
+    actor: ApiTestUser,
+    text: string,
+    threadId?: string,
+  ) {
+    const clientEventId = randomUUID();
+    const userMessage: UserMessageInputDocument = {
+      version: 1,
+      parts: [{ type: "text", text }],
+    };
+    const sent = await accept(
+      chatEvents.send({
+        headers: signIn(actor),
+        body: {
+          prompt: text,
+          hasTextContent: true,
+          clientEventId,
+          model: null,
+          userMessage,
+          ...(threadId === undefined ? {} : { threadId }),
+        },
+      }),
+      [201],
+    );
+    await flushWaitUntilForTest();
+    const listed = await accept(
+      threadEvents.rows({
+        headers: signIn(actor),
+        params: { threadId: sent.body.threadId },
+        query: { sinceSeqId: 0, limit: 50 },
+      }),
+      [200],
+    );
+    const events = projectChatEventRows(listed.body.rows);
+    const claimed = events.find((event) => {
+      return (
+        event.eventType === "input.prompt" &&
+        event.revokesEventId === clientEventId &&
+        event.runId !== undefined
+      );
+    });
+    if (claimed?.runId) {
+      const dispatched = runner.dispatchedRuns.get(claimed.runId);
+      if (dispatched) {
+        activeRuns.set(claimed.runId, {
+          ...dispatched,
+          threadId: sent.body.threadId,
+        });
+      }
+      return {
+        threadId: sent.body.threadId,
+        runId: claimed.runId,
+        eventId: claimed.id,
+      };
+    }
+    const queued = events.find((event) => {
+      return event.eventType === "input.prompt" && event.id === clientEventId;
+    });
+    if (!queued) {
+      throw new Error("Expected a visible thread message");
+    }
+    return { threadId: sent.body.threadId, runId: null, eventId: queued.id };
+  }
+
+  async function completeActiveRun(runId: string) {
+    const run = activeRuns.get(runId);
+    if (!run) {
+      return;
+    }
+    activeRuns.delete(runId);
+    await accept(
+      agentComplete.complete({
+        headers: { authorization: `Bearer ${run.sandboxToken}` },
+        body: {
+          runId,
+          exitCode: 0,
+          completion: {
+            cliAgentType: run.cliAgentType,
+            cliAgentSessionId: run.threadId,
+            cliAgentSessionHistoryDisposition: "native_only",
+          },
+        },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+  }
+
+  return {
+    member,
+    orgId,
+    storage,
+    sendVisibleMessage,
+    completeActiveRun,
+    deleteThread(threadId: string) {
+      return accept(
+        chatThreadById.delete({
+          headers: signIn(member),
+          params: { id: threadId },
+        }),
+        [204],
+      );
+    },
+  };
+}
+
+async function uploadPrivateFile(
+  actor: ApiTestUser,
+  file: {
+    readonly filename: string;
+    readonly contentType: string;
+    readonly bytes: Buffer;
+  },
+) {
+  const prepared = await accept(
+    uploads.prepare({
+      headers: signIn(actor),
+      body: {
+        filename: file.filename,
+        contentType: file.contentType,
+        size: file.bytes.byteLength,
+      },
+    }),
+    [200],
+  );
+  if (!("uploadUrl" in prepared.body)) {
+    throw new Error("Expected a single-PUT upload URL");
+  }
+  const uploadUrl = prepared.body.uploadUrl;
+  const putRes = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: {
+      "Content-Type": file.contentType,
+      ...prepared.body.uploadHeaders,
+    },
+    body: new Uint8Array(file.bytes),
+  });
+  expect(putRes.status).toBe(200);
+  const completed = await accept(
+    uploads.complete({
+      headers: signIn(actor),
+      body: { id: prepared.body.id },
+    }),
+    [200],
+  );
+  return { ...completed.body, uploadUrl };
+}
+
+function referenceFromUrl(url: string): string {
+  const parsed = new URL(url);
+  expect(parsed.pathname.startsWith("/artifacts/")).toBeTruthy();
+  return parsed.pathname.slice("/artifacts/".length);
+}
+
+function copyCommandsFromS3(): readonly CopyObjectCommand[] {
+  return context.mocks.s3.send.mock.calls
+    .map(([command]) => {
+      return command;
+    })
+    .filter((command): command is CopyObjectCommand => {
+      return command instanceof CopyObjectCommand;
+    });
+}
+
+function deletedKeysFromS3(): readonly string[] {
+  return context.mocks.s3.send.mock.calls
+    .map(([command]) => {
+      return command;
+    })
+    .filter((command): command is DeleteObjectsCommand => {
+      return command instanceof DeleteObjectsCommand;
+    })
+    .flatMap((command) => {
+      return (command.input.Delete?.Objects ?? []).flatMap((entry) => {
+        return entry.Key ? [entry.Key] : [];
+      });
+    });
+}
+
+async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
+  const listed = await accept(
+    catalog.list({
+      headers: signIn(member),
+      query: { kind: "shared-thread", chatThreadId: threadId },
+    }),
+    [200],
+  );
+  return listed.body.artifacts;
+}
+
+describe("shared-thread-artifacts", () => {
+  beforeAll(async () => {
+    await settleIncludingAbort(async () => {
+      const warmupUser = createBddApi(context).user();
+      await runsApi.grantProEntitlement(warmupUser);
+      await runsApi.configureRunnerGroup();
+    });
+  });
+
+  it(
+    "shared-thread-artifacts-004 preserves existing snapshot links and qualifies hostless ones when sharing them again",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { member, sendVisibleMessage, completeActiveRun } =
+        await setupProMember();
+      const uploaded = await uploadPrivateFile(member, {
+        filename: "brief.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("snapshot brief bytes"),
+      });
+
+      const firstMsg = await sendVisibleMessage(
+        member,
+        `See ${uploaded.url}`,
+      );
+      if (firstMsg.runId) {
+        await completeActiveRun(firstMsg.runId);
+      }
+
+      const firstShare = await accept(
+        shares.create({
+          headers: signIn(member),
+          params: { threadId: firstMsg.threadId },
+          body: { eventIds: [firstMsg.eventId] },
+        }),
+        [201],
+      );
+      const firstRead = await accept(
+        shares.get({ headers: signIn(null), params: { id: firstShare.body.id } }),
+        [200],
+      );
+      const [snapshotLink] =
+        firstRead.body.messages[0]?.content.match(ARTIFACT_LINK_PATTERN) ?? [];
+      if (!snapshotLink) {
+        throw new Error("Expected snapshot link in first share");
+      }
+      const hostlessPath = new URL(snapshotLink).pathname;
+      const originalSecondText = `${snapshotLink} ${hostlessPath}`;
+
+      const secondMsg = await sendVisibleMessage(
+        member,
+        originalSecondText,
+        firstMsg.threadId,
+      );
+      const secondShare = await accept(
+        shares.create({
+          headers: signIn(member),
+          params: { threadId: firstMsg.threadId },
+          body: { eventIds: [secondMsg.eventId] },
+        }),
+        [201],
+      );
+      const secondRead = await accept(
+        shares.get({
+          headers: signIn(null),
+          params: { id: secondShare.body.id },
+        }),
+        [200],
+      );
+      expect(secondRead.body.messages[0]?.content).toBe(
+        `${snapshotLink} ${snapshotLink}`,
+      );
+      expect(copyCommandsFromS3()).toHaveLength(1);
+
+      const sourceRows = await accept(
+        threadEvents.rows({
+          headers: signIn(member),
+          params: { threadId: firstMsg.threadId },
+          query: { sinceSeqId: 0, limit: 50 },
+        }),
+        [200],
+      );
+      const projected = projectChatEventRows(sourceRows.body.rows);
+      expect(JSON.stringify(projected)).toContain(originalSecondText);
+
+      await accept(
+        shares.delete({
+          headers: signIn(member),
+          params: { id: firstShare.body.id },
+        }),
+        [204],
+      );
+      await accept(
+        shares.get({
+          headers: signIn(null),
+          params: { id: secondShare.body.id },
+        }),
+        [200],
+      );
+      await accept(
+        artifactRefs.resolve({
+          headers: signIn(null),
+          params: { reference: referenceFromUrl(snapshotLink) },
+          query: {},
+        }),
+        [404],
+      );
+    },
+  );
+
+  it(
+    "shared-thread-artifacts-005 resolves a public snapshot to copied bytes without exposing its private source or management APIs",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const outsider = bdd.user({ orgId: null });
+      const { member, storage, sendVisibleMessage } = await setupProMember();
+      const uploaded = await uploadPrivateFile(member, {
+        filename: "report.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("Report snapshot bytes"),
+      });
+      const msg = await sendVisibleMessage(member, uploaded.url);
+      const created = await accept(
+        shares.create({
+          headers: signIn(member),
+          params: { threadId: msg.threadId },
+          body: { eventIds: [msg.eventId] },
+        }),
+        [201],
+      );
+      const shareId = created.body.id;
+      const read = await accept(
+        shares.get({ headers: signIn(null), params: { id: shareId } }),
+        [200],
+      );
+      const snapshotRef = referenceFromUrl(read.body.messages[0]!.content);
+      const originalRef = referenceFromUrl(uploaded.url);
+
+      const anonResolve = await accept(
+        artifactRefs.resolve({
+          headers: signIn(null),
+          params: { reference: snapshotRef },
+          query: {},
+        }),
+        [200],
+      );
+      expect(anonResolve.body.filename).toBe("report.pdf");
+      expect(anonResolve.body.contentType).toBe("application/pdf");
+      expect(anonResolve.body.url).toContain(`/thread-shares/${shareId}/`);
+      expect(anonResolve.body.previewImageUrl).toBeUndefined();
+      expect(anonResolve.headers.get("cache-control")).toBe(
+        "private, no-store",
+      );
+
+      const outsiderDownload = await accept(
+        artifactDownloads.download({
+          headers: signIn(outsider),
+          params: { reference: snapshotRef },
+        }),
+        [200],
+      );
+      expect(outsiderDownload.body).toMatchObject({
+        kind: "file",
+        url: anonResolve.body.downloadUrl,
+      });
+
+      const outsiderFiles = await accept(
+        artifactDownloads.files({
+          headers: signIn(outsider),
+          params: { reference: snapshotRef },
+        }),
+        [404],
+      );
+      expect(outsiderFiles.status).toBe(404);
+
+      const publicView = await accept(
+        artifactRefs.publicUrl({ params: { reference: snapshotRef } }),
+        [200],
+      );
+      expect(publicView.body.url).toBe(anonResolve.body.url);
+      expect(publicView.body.preview).toStrictEqual({
+        filename: "report.pdf",
+        contentType: "application/pdf",
+      });
+
+      await accept(
+        artifactRefs.resolve({
+          headers: signIn(null),
+          params: { reference: originalRef },
+          query: {},
+        }),
+        [401],
+      );
+      await accept(
+        artifactRefs.publicUrl({ params: { reference: originalRef } }),
+        [404],
+      );
+
+      for (const kind of ["file", "html", "artifact"] as const) {
+        await accept(
+          artifactRefs.resolve({
+            headers: signIn(member),
+            params: { reference: snapshotRef },
+            query: { kind },
+          }),
+          [404],
+        );
+      }
+
+      storage.removeUpload(uploaded.uploadUrl);
+      const afterSourceDeleteBytes = await fetch(anonResolve.body.url);
+      expect(afterSourceDeleteBytes.status).toBe(200);
+      await expect(afterSourceDeleteBytes.text()).resolves.toBe(
+        "Report snapshot bytes",
+      );
+      const afterSourceDeleteDownload = await accept(
+        artifactDownloads.download({
+          headers: signIn(outsider),
+          params: { reference: snapshotRef },
+        }),
+        [200],
+      );
+      expect(afterSourceDeleteDownload.body).toStrictEqual(
+        outsiderDownload.body,
+      );
+
+      await accept(
+        shares.delete({ headers: signIn(member), params: { id: shareId } }),
+        [204],
+      );
+      await accept(
+        artifactDownloads.download({
+          headers: signIn(outsider),
+          params: { reference: snapshotRef },
+        }),
+        [404],
+      );
+    },
+  );
+
+  it(
+    "shared-thread-artifacts-012 independent thread snapshots use different short references and revoke separately",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { member, sendVisibleMessage } = await setupProMember();
+      const uploaded = await uploadPrivateFile(member, {
+        filename: "dual.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("Dual snapshot PDF"),
+      });
+      const msg = await sendVisibleMessage(member, uploaded.url);
+
+      const firstShare = await accept(
+        shares.create({
+          headers: signIn(member),
+          params: { threadId: msg.threadId },
+          body: { eventIds: [msg.eventId] },
+        }),
+        [201],
+      );
+      const secondShare = await accept(
+        shares.create({
+          headers: signIn(member),
+          params: { threadId: msg.threadId },
+          body: { eventIds: [msg.eventId] },
+        }),
+        [201],
+      );
+
+      const firstRead = await accept(
+        shares.get({ headers: signIn(null), params: { id: firstShare.body.id } }),
+        [200],
+      );
+      const secondRead = await accept(
+        shares.get({
+          headers: signIn(null),
+          params: { id: secondShare.body.id },
+        }),
+        [200],
+      );
+      const firstLink = firstRead.body.messages[0]!.content;
+      const secondLink = secondRead.body.messages[0]!.content;
+      expect(firstLink).toMatch(
+        /^https:\/\/app\.okou\.ai\/artifacts\/[a-z0-9]{10}\.pdf$/u,
+      );
+      expect(secondLink).toMatch(
+        /^https:\/\/app\.okou\.ai\/artifacts\/[a-z0-9]{10}\.pdf$/u,
+      );
+      expect(firstLink).not.toBe(secondLink);
+
+      await accept(
+        shares.delete({
+          headers: signIn(member),
+          params: { id: firstShare.body.id },
+        }),
+        [204],
+      );
+
+      await accept(
+        shares.get({ headers: signIn(null), params: { id: firstShare.body.id } }),
+        [404],
+      );
+      await accept(
+        artifactRefs.resolve({
+          headers: signIn(null),
+          params: { reference: referenceFromUrl(firstLink) },
+          query: {},
+        }),
+        [404],
+      );
+      await accept(
+        artifactRefs.publicUrl({
+          params: { reference: referenceFromUrl(firstLink) },
+        }),
+        [404],
+      );
+
+      const secondAfter = await accept(
+        shares.get({
+          headers: signIn(null),
+          params: { id: secondShare.body.id },
+        }),
+        [200],
+      );
+      expect(secondAfter.body.messages[0]?.content).toBe(secondLink);
+      const secondResolved = await accept(
+        artifactRefs.resolve({
+          headers: signIn(null),
+          params: { reference: referenceFromUrl(secondLink) },
+          query: {},
+        }),
+        [200],
+      );
+      expect(secondResolved.body.url).toContain(
+        `/thread-shares/${secondShare.body.id}/`,
+      );
+    },
+  );
+
+  it(
+    "shared-thread-artifacts-013 share owner deletion revokes a snapshot and preserves the private original",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { member, orgId, sendVisibleMessage } = await setupProMember();
+      const teammate = bdd.user({ orgId, orgRole: "org:member" });
+      const uploaded = await uploadPrivateFile(member, {
+        filename: "revoke-share.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("Owner delete PDF"),
+      });
+      const msg = await sendVisibleMessage(member, uploaded.url);
+      const created = await accept(
+        shares.create({
+          headers: signIn(member),
+          params: { threadId: msg.threadId },
+          body: { eventIds: [msg.eventId] },
+        }),
+        [201],
+      );
+      const shareId = created.body.id;
+      const before = await accept(
+        shares.get({ headers: signIn(null), params: { id: shareId } }),
+        [200],
+      );
+      const snapshotRef = referenceFromUrl(before.body.messages[0]!.content);
+
+      await accept(
+        shares.delete({ headers: signIn(teammate), params: { id: shareId } }),
+        [404],
+      );
+      await accept(
+        shares.get({ headers: signIn(null), params: { id: shareId } }),
+        [200],
+      );
+
+      await accept(
+        shares.delete({ headers: signIn(member), params: { id: shareId } }),
+        [204],
+      );
+
+      await accept(
+        shares.get({ headers: signIn(null), params: { id: shareId } }),
+        [404],
+      );
+      await accept(shares.meta({ params: { id: shareId } }), [404]);
+      await accept(
+        artifactRefs.resolve({
+          headers: signIn(null),
+          params: { reference: snapshotRef },
+          query: {},
+        }),
+        [404],
+      );
+      await accept(
+        artifactRefs.publicUrl({ params: { reference: snapshotRef } }),
+        [404],
+      );
+
+      expect(
+        deletedKeysFromS3().some((key) => {
+          return key.includes(`/thread-shares/${shareId}/`);
+        }),
+      ).toBeTruthy();
+
+      const originalResolve = await accept(
+        artifactRefs.resolve({
+          headers: signIn(member),
+          params: { reference: referenceFromUrl(uploaded.url) },
+          query: {},
+        }),
+        [200],
+      );
+      const originalBytes = await fetch(originalResolve.body.url);
+      expect(originalBytes.status).toBe(200);
+      await expect(originalBytes.text()).resolves.toBe("Owner delete PDF");
+    },
+  );
+
+  it(
+    "shared-thread-artifacts-014 catalog owner deletion revokes a snapshot and preserves the private original",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { member, orgId, sendVisibleMessage } = await setupProMember();
+      const teammate = bdd.user({ orgId, orgRole: "org:member" });
+      const uploaded = await uploadPrivateFile(member, {
+        filename: "revoke-catalog.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("Catalog delete PDF"),
+      });
+      const msg = await sendVisibleMessage(member, uploaded.url);
+      const created = await accept(
+        shares.create({
+          headers: signIn(member),
+          params: { threadId: msg.threadId },
+          body: { eventIds: [msg.eventId] },
+        }),
+        [201],
+      );
+      const shareId = created.body.id;
+      const before = await accept(
+        shares.get({ headers: signIn(null), params: { id: shareId } }),
+        [200],
+      );
+      const snapshotRef = referenceFromUrl(before.body.messages[0]!.content);
+
+      await accept(
+        shares.delete({ headers: signIn(teammate), params: { id: shareId } }),
+        [404],
+      );
+      await accept(
+        shares.get({ headers: signIn(null), params: { id: shareId } }),
+        [200],
+      );
+
+      const entries = await sharedCatalogEntries(member, msg.threadId);
+      const catalogEntry = entries.find((entry) => {
+        return entry.kind === "shared-thread" && entry.sharedThreadId === shareId;
+      });
+      if (!catalogEntry) {
+        throw new Error("Expected shared-thread catalog entry");
+      }
+
+      await accept(
+        catalog.delete({
+          headers: signIn(member),
+          params: { artifactId: catalogEntry.id },
+        }),
+        [200],
+      );
+
+      await accept(
+        shares.get({ headers: signIn(null), params: { id: shareId } }),
+        [404],
+      );
+      await accept(shares.meta({ params: { id: shareId } }), [404]);
+      await accept(
+        artifactRefs.resolve({
+          headers: signIn(null),
+          params: { reference: snapshotRef },
+          query: {},
+        }),
+        [404],
+      );
+      await accept(
+        artifactRefs.publicUrl({ params: { reference: snapshotRef } }),
+        [404],
+      );
+
+      expect(
+        deletedKeysFromS3().some((key) => {
+          return key.includes(`/thread-shares/${shareId}/`);
+        }),
+      ).toBeTruthy();
+
+      const originalResolve = await accept(
+        artifactRefs.resolve({
+          headers: signIn(member),
+          params: { reference: referenceFromUrl(uploaded.url) },
+          query: {},
+        }),
+        [200],
+      );
+      const originalBytes = await fetch(originalResolve.body.url);
+      expect(originalBytes.status).toBe(200);
+      await expect(originalBytes.text()).resolves.toBe("Catalog delete PDF");
+    },
+  );
+
+  it(
+    "shared-thread-artifacts-015 clerk organization deletion preserves published snapshot access and bytes",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { member, orgId, sendVisibleMessage } = await setupProMember();
+      const uploaded = await uploadPrivateFile(member, {
+        filename: "org-delete.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("Survives org deletion"),
+      });
+      const msg = await sendVisibleMessage(member, uploaded.url);
+      const created = await accept(
+        shares.create({
+          headers: signIn(member),
+          params: { threadId: msg.threadId },
+          body: { eventIds: [msg.eventId] },
+        }),
+        [201],
+      );
+      const shareBefore = await accept(
+        shares.get({ headers: signIn(null), params: { id: created.body.id } }),
+        [200],
+      );
+
+      context.mocks.stripe.subscriptions.list.mockResolvedValue({
+        data: [],
+        has_more: false,
+      });
+      webhooks.configureClerkWebhookSecret();
+      webhooks.verifyNextClerkWebhook({
+        type: "organization.deleted",
+        data: { id: orgId },
+      });
+      await webhooks.requestClerkWebhook("{}", {}, [200]);
+      await flushWaitUntilForTest();
+
+      const shareAfter = await accept(
+        shares.get({ headers: signIn(null), params: { id: created.body.id } }),
+        [200],
+      );
+      expect(shareAfter.body).toStrictEqual(shareBefore.body);
+      expect(deletedKeysFromS3()).toStrictEqual([]);
+    },
+  );
+
+  it(
+    "shared-thread-artifacts-017 publication rechecks current ownership after allocating its durable snapshot",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { member, sendVisibleMessage } = await setupProMember();
+      const uploaded = await uploadPrivateFile(member, {
+        filename: "recheck.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("Recheck membership PDF"),
+      });
+      const msg = await sendVisibleMessage(member, uploaded.url);
+
+      context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
+        { data: [] },
+      );
+
+      await accept(
+        shares.create({
+          headers: signIn(member),
+          params: { threadId: msg.threadId },
+          body: { eventIds: [msg.eventId] },
+        }),
+        [400],
+      );
+
+      expect(copyCommandsFromS3()).toStrictEqual([]);
+      await expect(
+        sharedCatalogEntries(member, msg.threadId),
+      ).resolves.toStrictEqual([]);
+    },
+  );
+
+  it(
+    "shared-thread-artifacts-024 shares distinct files and reuses a reference for repeated links",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { member, sendVisibleMessage } = await setupProMember();
+      const fileA = await uploadPrivateFile(member, {
+        filename: "a.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("Original generated PDF"),
+      });
+      const fileB = await uploadPrivateFile(member, {
+        filename: "b.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("Another dependency"),
+      });
+
+      const msg = await sendVisibleMessage(
+        member,
+        `First ${fileA.url}, second ${fileB.url}, third ${fileA.url}`,
+      );
+      const created = await accept(
+        shares.create({
+          headers: signIn(member),
+          params: { threadId: msg.threadId },
+          body: { eventIds: [msg.eventId] },
+        }),
+        [201],
+      );
+      const read = await accept(
+        shares.get({ headers: signIn(null), params: { id: created.body.id } }),
+        [200],
+      );
+      const links =
+        read.body.messages[0]?.content.match(ARTIFACT_LINK_PATTERN) ?? [];
+      expect(links).toHaveLength(3);
+      expect(links[0]).toBe(links[2]);
+      expect(links[0]).not.toBe(links[1]);
+
+      const resolvedA = await accept(
+        artifactRefs.resolve({
+          headers: signIn(null),
+          params: { reference: referenceFromUrl(links[0]!) },
+          query: {},
+        }),
+        [200],
+      );
+      const resolvedB = await accept(
+        artifactRefs.resolve({
+          headers: signIn(null),
+          params: { reference: referenceFromUrl(links[1]!) },
+          query: {},
+        }),
+        [200],
+      );
+      const bytesA = await fetch(resolvedA.body.url);
+      const bytesB = await fetch(resolvedB.body.url);
+      expect(bytesA.status).toBe(200);
+      expect(bytesB.status).toBe(200);
+      await expect(bytesA.text()).resolves.toBe("Original generated PDF");
+      await expect(bytesB.text()).resolves.toBe("Another dependency");
+    },
+  );
+
+  it(
+    "shared-thread-artifacts-025 oG uses the published thread snapshot and revokes its old image URL with the parent share",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { member, storage, sendVisibleMessage } = await setupProMember();
+      const uploaded = await uploadPrivateFile(member, {
+        filename: "published.png",
+        contentType: "image/png",
+        bytes: Buffer.from("png-snapshot-bytes"),
+      });
+      const msg = await sendVisibleMessage(member, uploaded.url);
+      const created = await accept(
+        shares.create({
+          headers: signIn(member),
+          params: { threadId: msg.threadId },
+          body: { eventIds: [msg.eventId] },
+        }),
+        [201],
+      );
+      const shareId = created.body.id;
+      const read = await accept(
+        shares.get({ headers: signIn(null), params: { id: shareId } }),
+        [200],
+      );
+      const snapshotRef = referenceFromUrl(read.body.messages[0]!.content);
+      const originalRef = referenceFromUrl(uploaded.url);
+
+      storage.removeUpload(uploaded.uploadUrl);
+
+      const metadata = await accept(
+        artifactOg.metadata({
+          query: { kind: "reference", id: snapshotRef },
+        }),
+        [200],
+      );
+      expect(metadata.body.available).toBeTruthy();
+      if (!metadata.body.available) {
+        throw new Error("Expected OG metadata to be available");
+      }
+      expect(metadata.body.title).toBe("published.png");
+      expect(metadata.body.imageUrl).toContain("/api/artifact-og/image");
+      expect(metadata.body.imageUrl).toContain(snapshotRef);
+
+      const versionMatch = /version=([a-f0-9]+)/u.exec(metadata.body.imageUrl);
+      const version = versionMatch?.[1];
+      if (!version) {
+        throw new Error("Expected version parameter in OG image URL");
+      }
+
+      const defaultImage = await accept(
+        artifactOg.image({
+          query: { kind: "reference", id: snapshotRef, version },
+        }),
+        [302],
+      );
+      const defaultLocation = defaultImage.headers.get("location") ?? "";
+      expect(defaultLocation).toContain(`/thread-shares/${shareId}/`);
+      expect(defaultLocation).toContain("published.png");
+
+      const signedGetCall = [...context.mocks.s3.getSignedUrl.mock.calls]
+        .reverse()
+        .find(([, command]) => {
+          return (
+            command instanceof GetObjectCommand &&
+            command.input.Key?.includes(`/thread-shares/${shareId}/`) &&
+            command.input.ResponseCacheControl ===
+              "private, no-store, must-revalidate"
+          );
+        });
+      expect(signedGetCall).toBeDefined();
+      expect(signedGetCall?.[2]).toMatchObject({ expiresIn: 60 });
+
+      const slackImage = await accept(
+        artifactOg.image({
+          query: {
+            kind: "reference",
+            id: snapshotRef,
+            version,
+            variant: "slack",
+          },
+        }),
+        [302],
+      );
+      expect(slackImage.headers.get("location")).toBe(defaultLocation);
+
+      const originalMeta = await accept(
+        artifactOg.metadata({
+          query: { kind: "reference", id: originalRef },
+        }),
+        [200],
+      );
+      expect(originalMeta.body).toStrictEqual({ available: false });
+
+      await accept(
+        shares.delete({ headers: signIn(member), params: { id: shareId } }),
+        [204],
+      );
+
+      const afterDeleteMeta = await accept(
+        artifactOg.metadata({
+          query: { kind: "reference", id: snapshotRef },
+        }),
+        [200],
+      );
+      expect(afterDeleteMeta.body).toStrictEqual({ available: false });
+
+      const afterDeleteImage = await accept(
+        artifactOg.image({
+          query: { kind: "reference", id: snapshotRef, version },
+        }),
+        [302],
+      );
+      expect(afterDeleteImage.headers.get("location")).toBe(
+        ARTIFACT_OG_BRAND.imageUrl,
+      );
+      expect(afterDeleteImage.headers.get("cache-control")).toBe(
+        "private, no-store",
+      );
+    },
+  );
+});
