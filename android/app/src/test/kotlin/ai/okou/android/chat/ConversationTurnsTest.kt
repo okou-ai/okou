@@ -194,6 +194,23 @@ class ConversationTurnsTest {
     }
 
     @Test
+    fun aCompletedEventWithABodyIsTheLatestReplyOfItsTurn() {
+        val input = row(1, "input.prompt", time = "10:00:00")
+        val earlier = row(2)
+        val completed =
+            row(3, "run.completed", payload = """{"content":"Final answer"}""", time = "10:00:46")
+
+        val turns = content(input, earlier, completed)
+        val reply = turns.messages.last()
+        assertEquals(listOf(input.id, completed.id), turns.messages.map { it.message.id })
+        assertEquals("Final answer", reply.message.blocks.single().text)
+        assertEquals(listOf(earlier.id), reply.earlier.map { it.id })
+        assertEquals(ReplyPhase.Completed, reply.summary?.phase)
+        assertEquals(46_000L, reply.summary?.elapsedMillis(0))
+        assertEquals(earlier.id, turns.completion?.anchorKey)
+    }
+
+    @Test
     fun aReplyWithoutARunHasNoWorkSummary() {
         val input = row(1, "input.prompt")
         val reply = row(2)

@@ -20,6 +20,7 @@
     <string name="conversation_turn_done">Completed</string>
     <string name="conversation_replies_expanded">Expanded</string>
     <string name="conversation_replies_collapsed">Collapsed</string>
+    <string name="conversation_work_ongoing">Working</string>
     <string name="conversation_work_elapsed">Working for %1$s</string>
     <string name="conversation_work_total">Worked for %1$s</string>
     <!-- The compact English unit abbreviations use the same form for all quantities. -->
