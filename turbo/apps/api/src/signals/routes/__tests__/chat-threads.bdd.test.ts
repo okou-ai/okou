@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { HttpResponse, http } from "msw";
+import { server } from "../../../mocks/server";
 import { mockOptionalEnv } from "../../../lib/env";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import AdmZip from "adm-zip";
@@ -22,6 +24,7 @@ import {
   mockGoogleDriveArtifactUpload,
   mockGoogleDriveConnectorOAuth,
   mockGoogleDriveFilesList,
+  mockGoogleSlidesReadback,
   mockGoogleWorkspaceReadback,
 } from "./helpers/api-bdd-connectors";
 import {
@@ -36,6 +39,7 @@ import {
   chatThreadMetadataContract,
   chatThreadModelSelectionContract,
   chatThreadRenameContract,
+  chatSearchContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -1543,12 +1547,13 @@ async function uploadFailure(
   session: DriveRun,
   artifactId: string,
   status: 400 | 403,
+  mode: "original" | "google" = "google",
 ) {
   return await accept(
     fixture.chat.requestUploadArtifactToGoogleDrive(
       session.actor,
       artifactId,
-      { chatThreadId: session.run.threadId, mode: "google" },
+      { chatThreadId: session.run.threadId, mode },
       [status],
     ),
     [status],
@@ -1918,6 +1923,396 @@ describe("Chat artifact fidelity and Drive recovery", () => {
             webViewLink:
               "https://docs.google.com/document/d/editable-report/edit",
           },
+        },
+      });
+    },
+  );
+});
+
+describe("CHAT-01 chat search access", () => {
+  it(
+    "chat-threads.bdd-023 rejects search without an org session or the chat-event:read capability",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const search = setupApp({ context, routes: chatThreadRoutes })(
+        chatSearchContract,
+      );
+      const query = { keyword: "hello" };
+      context.mocks.clerk.authenticateRequest.mockResolvedValue({
+        isAuthenticated: false,
+      });
+      const anonymous = await accept(search.search({ headers, query }), [401]);
+      expect(anonymous.body.error.code).toBe("UNAUTHORIZED");
+
+      const withoutOrg = fixture.bdd.user();
+      createRouteMocks(context).clerk.session(withoutOrg.userId, null);
+      const orgless = await accept(search.search({ headers, query }), [401]);
+      expect(orgless.body.error.code).toBe("UNAUTHORIZED");
+
+      const owner = await publicChatActor(context);
+      const run = await launch(owner, "Search earlier conversations");
+      const sandbox = await accept(
+        search.search({ headers: run.headers, query }),
+        [403],
+      );
+      expect(sandbox.body.error).toMatchObject({
+        code: "FORBIDDEN",
+        message: expect.stringContaining("chat-event:read"),
+      });
+    },
+  );
+});
+
+const googleDriveFilesUrl = "https://www.googleapis.com/drive/v3/files";
+
+async function rejectedConversion(
+  label: string,
+  filename: string,
+  contentType: string,
+  bytes: Buffer,
+) {
+  const session = await startArtifactRun(label);
+  const artifact = await uploadDriveSource(
+    session,
+    filename,
+    contentType,
+    bytes,
+  );
+  const upload = mockGoogleDriveArtifactUpload({
+    id: `unexpected-${label}`,
+    name: filename,
+  });
+  const response = await uploadFailure(session, artifact, 400);
+  return {
+    message: response.body.error.message,
+    metadata: upload.metadata,
+    bodies: upload.bodies,
+  };
+}
+
+function isFolderLookup(request: Request) {
+  const query = new URL(request.url).searchParams.get("q") ?? "";
+  return query.includes("mimeType = 'application/vnd.google-apps.folder'");
+}
+
+async function folderLookupFailure(
+  label: string,
+  status: 400 | 403,
+  reasons: Readonly<Record<"errors" | "details", readonly string[]>>,
+) {
+  const session = await startArtifactRun(label);
+  const artifact = await uploadDriveSource(
+    session,
+    "report.docx",
+    wordMime,
+    simpleWordDocument(),
+  );
+  const upload = mockGoogleDriveArtifactUpload({
+    id: `unexpected-${label}`,
+    name: "report.docx",
+  });
+  server.use(
+    http.get(googleDriveFilesUrl, ({ request }) => {
+      if (!isFolderLookup(request)) {
+        return undefined;
+      }
+      return HttpResponse.json(
+        {
+          error: {
+            errors: reasons.errors.map((reason) => {
+              return { reason };
+            }),
+            details: reasons.details.map((reason) => {
+              return { reason };
+            }),
+          },
+        },
+        { status: 403 },
+      );
+    }),
+  );
+  const response = await uploadFailure(session, artifact, status, "original");
+  const [account, ...others] =
+    await fixture.connectors.listBuiltinConnectorAccounts(
+      session.actor,
+      "google-drive",
+    );
+  if (!account || others.length > 0) {
+    throw new Error("Expected exactly one connected Drive account");
+  }
+  return { response, account, upload };
+}
+
+async function enableSlidesConversion(session: DriveRun) {
+  const { orgId, userId, orgRole } = session.actor;
+  if (!orgId) {
+    throw new Error("Expected the deck owner's workspace");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { orgId, userId, orgRole },
+    { [FeatureSwitchKey.GoogleSlidesConversion]: true },
+  );
+}
+
+describe("Chat artifact validation and Drive lookup recovery", () => {
+  it(
+    "chat-threads.bdd-045 rejects a Word file whose bytes are a workbook before creating a Drive file",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        rejectedConversion(
+          "renamed-workbook",
+          "renamed.docx",
+          wordMime,
+          simpleWorkbook(),
+        ),
+      ).resolves.toStrictEqual({
+        message: expect.stringContaining("does not match"),
+        metadata: [],
+        bodies: [],
+      });
+    },
+  );
+
+  it(
+    "chat-threads.bdd-046 rejects a script that has no Google editor format before creating a Drive file",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        rejectedConversion(
+          "python-script",
+          "script.py",
+          "text/x-python",
+          Buffer.from('print("report")\n'),
+        ),
+      ).resolves.toStrictEqual({
+        message: expect.stringContaining("cannot be converted"),
+        metadata: [],
+        bodies: [],
+      });
+    },
+  );
+
+  it(
+    "chat-threads.bdd-047 rejects a table with an unfinished quoted field before creating a Drive file",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        rejectedConversion(
+          "unclosed-quote",
+          "table.csv",
+          "text/csv",
+          Buffer.from('item,note\nreport,"unfinished note\n'),
+        ),
+      ).resolves.toStrictEqual({
+        message: expect.stringContaining("unclosed quoted field"),
+        metadata: [],
+        bodies: [],
+      });
+    },
+  );
+
+  it(
+    "chat-threads.bdd-049 rejects a table cell beyond the Sheets limit before creating a Drive file",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        rejectedConversion(
+          "oversized-cell",
+          "table.csv",
+          "text/csv",
+          Buffer.from(`${"x".repeat(50_001)}\n`),
+        ),
+      ).resolves.toStrictEqual({
+        message: expect.stringContaining("50,000"),
+        metadata: [],
+        bodies: [],
+      });
+    },
+  );
+
+  it(
+    "chat-threads.bdd-073 asks the user to reconnect when the folder lookup lacks Drive consent",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { response, account, upload } = await folderLookupFailure(
+        "folder-scope",
+        403,
+        { errors: ["insufficientPermissions"], details: [] },
+      );
+      expect(response.body).toStrictEqual({
+        error: {
+          code: "GOOGLE_DRIVE_SCOPE_REQUIRED",
+          message:
+            "Reconnect Google Drive and allow Drive access before uploading artifacts. No file was uploaded.",
+        },
+        recovery: { action: "reconnect", connectionId: account.id },
+      });
+      expect(account.connectionStatus).toBe("connected");
+      expect({
+        metadata: upload.metadata,
+        bodies: upload.bodies,
+      }).toStrictEqual({ metadata: [], bodies: [] });
+    },
+  );
+
+  it(
+    "chat-threads.bdd-075 reports other folder lookup refusals without asking for a reconnect",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { response, account, upload } = await folderLookupFailure(
+        "folder-policy",
+        400,
+        {
+          errors: [
+            "insufficientFilePermissions",
+            "domainPolicy",
+            "rateLimitExceeded",
+          ],
+          details: [],
+        },
+      );
+      expect(response.body).toStrictEqual({
+        error: {
+          code: "BAD_REQUEST",
+          message: "Google Drive folder lookup failed with HTTP 403",
+        },
+      });
+      expect(account.connectionStatus).toBe("connected");
+      expect({
+        metadata: upload.metadata,
+        bodies: upload.bodies,
+      }).toStrictEqual({ metadata: [], bodies: [] });
+    },
+  );
+
+  it(
+    "chat-threads.bdd-076 refreshes an expired Drive token during the folder lookup and finishes the upload",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun("folder-refresh");
+      const source = simpleWordDocument();
+      const artifact = await uploadDriveSource(
+        session,
+        "report.docx",
+        wordMime,
+        source,
+      );
+      mockGoogleDriveConnectorOAuth({
+        refreshOutcome: { type: "ok", accessToken: "drive-refreshed-folder" },
+      });
+      const file = {
+        id: "refreshed-report",
+        name: "report.docx",
+        mimeType: wordMime,
+      };
+      const upload = mockGoogleDriveArtifactUpload(file);
+      server.use(
+        http.get(googleDriveFilesUrl, ({ request }) => {
+          return request.headers.get("authorization") ===
+            "Bearer drive-access-folder-refresh" && isFolderLookup(request)
+            ? new HttpResponse(null, { status: 401 })
+            : undefined;
+        }),
+      );
+      await expect(
+        driveUpload(session, artifact, "original"),
+      ).resolves.toMatchObject({ body: { ...file, webViewLink: null } });
+      expect(upload.authorizationHeaders).toStrictEqual([
+        "Bearer drive-refreshed-folder",
+      ]);
+      expect(upload.bodies).toStrictEqual([new Uint8Array(source)]);
+      const accounts = await fixture.connectors.listBuiltinConnectorAccounts(
+        session.actor,
+        "google-drive",
+      );
+      expect(
+        accounts.map((account) => {
+          return account.connectionStatus;
+        }),
+      ).toStrictEqual(["connected"]);
+    },
+  );
+
+  it(
+    "chat-threads.bdd-105 discards a Slides conversion that produced an empty deck",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun("empty-deck");
+      await enableSlidesConversion(session);
+      const artifact = await uploadDriveSource(
+        session,
+        "deck.pptx",
+        powerpointMime,
+        slidesImportFixture(),
+      );
+      const file = { id: "empty-deck", name: "deck", mimeType: slidesMime };
+      const upload = mockGoogleDriveArtifactUpload(file);
+      mockSlidesImportFonts();
+      mockGoogleWorkspaceReadback(file);
+      const deck = mockGoogleSlidesReadback([{ pageElementCount: 0 }]);
+      await expect(
+        uploadFailure(session, artifact, 400),
+      ).resolves.toMatchObject({
+        body: {
+          error: {
+            message:
+              "Google Slides converted this presentation to an empty deck",
+          },
+        },
+      });
+      expect(
+        upload.metadata.map((entry) => {
+          return JSON.parse(entry);
+        }),
+      ).toStrictEqual([expect.objectContaining({ mimeType: slidesMime })]);
+      expect(upload.contentTypeHeaders).toStrictEqual([powerpointMime]);
+      expect(deck.trashedFileIds).toStrictEqual([file.id]);
+    },
+  );
+
+  it(
+    "chat-threads.bdd-107 explains a standard Slides conversion rejection",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun("unreadable-deck");
+      await enableSlidesConversion(session);
+      const artifact = await uploadDriveSource(
+        session,
+        "deck.pptx",
+        powerpointMime,
+        slidesImportFixture(),
+      );
+      mockSlidesImportFonts();
+      mockGoogleDriveArtifactUpload(
+        { id: "unexpected-deck", name: "deck", mimeType: slidesMime },
+        {
+          sessionResponse: () => {
+            return HttpResponse.json(
+              {
+                error: {
+                  code: 400,
+                  message: "Unsupported conversion path.",
+                  errors: [
+                    {
+                      domain: "global",
+                      reason: "conversionUnsupportedConversionPath",
+                      message: "Unsupported conversion path.",
+                    },
+                  ],
+                },
+              },
+              { status: 400 },
+            );
+          },
+        },
+      );
+      await expect(
+        uploadFailure(session, artifact, 400),
+      ).resolves.toMatchObject({
+        body: {
+          error: { message: "Google Slides could not read this presentation" },
         },
       });
     },
