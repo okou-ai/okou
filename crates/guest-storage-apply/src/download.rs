@@ -128,8 +128,20 @@ impl<'input> DownloadTask<'input> {
         }
     }
 
-    fn prepare(self) -> Result<PreparedDownloadTask<'input>, DownloadError> {
-        fs::create_dir_all(&self.mount_path).map_err(|e| {
+    fn prepare(
+        self,
+        previous_created: Option<&PreparedDownloadTask<'_>>,
+    ) -> Result<(PreparedDownloadTask<'input>, bool), DownloadError> {
+        let mount = Path::new(&self.mount_path);
+        let created = match fs::create_dir(mount) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir_all(mount).map(|()| false)
+            }
+            Err(_) if mount.is_dir() => Ok(false),
+            Err(error) => Err(error),
+        }
+        .map_err(|e| {
             DownloadError::writing_target(
                 format!(
                     "{} target preparation failed: failed to create directory {}",
@@ -138,7 +150,23 @@ impl<'input> DownloadTask<'input> {
                 e,
             )
         })?;
-        let effective_mount_path = Path::new(&self.mount_path).canonicalize().map_err(|e| {
+        // A newly created leaf cannot be a symlink. Consecutive creations
+        // under the same parent can use its already resolved directory.
+        let resolved = if created
+            && !self.mount_path.ends_with('/')
+            && let Some(previous) = previous_created
+            && let Some(parent) = mount.parent()
+            && Path::new(&previous.task.mount_path)
+                .parent()
+                .is_some_and(|p| p.as_os_str() == parent.as_os_str())
+            && let Some(name) = mount.file_name()
+            && let Some(effective_parent) = previous.effective_mount_path.parent()
+        {
+            Ok(effective_parent.join(name))
+        } else {
+            mount.canonicalize()
+        };
+        let effective_mount_path = resolved.map_err(|e| {
             DownloadError::writing_target(
                 format!(
                     "{} target preparation failed: failed to resolve directory {}",
@@ -148,11 +176,14 @@ impl<'input> DownloadTask<'input> {
             )
         })?;
 
-        Ok(PreparedDownloadTask {
-            task: self,
-            effective_mount_path,
-            source_ready: None,
-        })
+        Ok((
+            PreparedDownloadTask {
+                task: self,
+                effective_mount_path,
+                source_ready: None,
+            },
+            created,
+        ))
     }
 }
 
@@ -509,7 +540,19 @@ fn paired_inflater(pending: &VecDeque<PendingDownload<'_>>) -> Option<usize> {
 pub(crate) fn prepare_download_tasks(
     tasks: Vec<DownloadTask<'_>>,
 ) -> Result<Vec<PreparedDownloadTask<'_>>, DownloadError> {
-    tasks.into_iter().map(DownloadTask::prepare).collect()
+    let mut prepared = Vec::with_capacity(tasks.len());
+    let mut previous_created = false;
+    for task in tasks {
+        let previous = if previous_created {
+            prepared.last()
+        } else {
+            None
+        };
+        let (task, created) = task.prepare(previous)?;
+        prepared.push(task);
+        previous_created = created;
+    }
+    Ok(prepared)
 }
 
 /// Download all prepared tasks in parallel using std::thread.

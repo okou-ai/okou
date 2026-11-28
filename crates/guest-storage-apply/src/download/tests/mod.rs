@@ -591,6 +591,56 @@ fn mount_path_conflicts_use_lexical_normalization() {
 }
 
 #[test]
+fn prepare_targets_resolves_fresh_siblings_and_existing_aliases() {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let actual = root.join("actual");
+    let parent = root.join("parent");
+    let elsewhere = root.join("elsewhere");
+    fs::create_dir(&actual).unwrap();
+    fs::create_dir(&elsewhere).unwrap();
+    symlink(&actual, &parent).unwrap();
+    symlink(&elsewhere, actual.join("existing")).unwrap();
+    let tasks = [
+        "first",
+        "second",
+        "existing",
+        "third",
+        "fourth",
+        "deep/leaf",
+    ]
+    .into_iter()
+    .map(|name| {
+        DownloadTask::artifact(
+            name.to_owned(),
+            "file:///unused.tar.gz".to_owned(),
+            parent.join(name).to_str().unwrap().to_owned(),
+        )
+    })
+    .collect();
+
+    let prepared = prepare_download_tasks(tasks).unwrap();
+    let effective_paths = prepared
+        .iter()
+        .map(PreparedDownloadTask::effective_mount_path)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        effective_paths,
+        [
+            actual.join("first"),
+            actual.join("second"),
+            elsewhere,
+            actual.join("third"),
+            actual.join("fourth"),
+            actual.join("deep/leaf"),
+        ]
+    );
+    assert!(effective_paths.iter().all(|path| path.is_dir()));
+}
+
+#[test]
 fn task_panic_releases_reservation_and_pending_tasks_finish() {
     guest_telemetry::log::clear_system_log_file();
     let directory = tempfile::tempdir().unwrap();
