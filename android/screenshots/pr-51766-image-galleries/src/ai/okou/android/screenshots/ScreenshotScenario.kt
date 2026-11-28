@@ -235,6 +235,7 @@ class ScreenshotScenario {
         val auth = app.authentication as TestAuthentication
         val oldAuth = auth.state.value
         val oldService = app.chatService
+        val oldSearchService = app.searchService
         val oldPreferences = app.initialPreferences
         val oldApiPreferences = app.snapshotApiPreferences()
         val oldSize = device.executeShellCommand("wm size")
@@ -247,6 +248,7 @@ class ScreenshotScenario {
                 install(api, catalog)
                 auth.state.value = testAuthenticationState(user = "image-gallery-${UUID.randomUUID()}")
                 app.chatService = api.service
+                app.searchService = api.service
                 app.initialPreferences =
                     testPreferences().copy(locale = UserPreferencesLocale.EN_US, theme = UserPreferencesTheme.LIGHT)
                 device.executeShellCommand("wm density 160")
@@ -269,6 +271,7 @@ class ScreenshotScenario {
                 restoreDisplay("density", oldDensity)
                 auth.state.value = oldAuth
                 app.chatService = oldService
+                app.searchService = oldSearchService
                 app.initialPreferences = oldPreferences
                 app.restoreApiPreferences(oldApiPreferences)
                 cache.restore()
