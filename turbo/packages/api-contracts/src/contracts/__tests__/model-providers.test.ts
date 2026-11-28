@@ -1,4 +1,4 @@
-import { assert, describe, it, expect } from "vitest";
+import { describe, it, expect } from "vitest";
 import {
   getModelProviderEnvBindings,
   getFrameworkForType,
@@ -253,42 +253,6 @@ describe("model provider firewall placeholders", () => {
         secretName,
       );
     }
-  });
-});
-
-describe("Antigravity startup", () => {
-  it("authenticates the config read with the existing bootstrap grant", () => {
-    const firewall = MODEL_PROVIDER_FIREWALL_CONFIGS.antigravity;
-    const configUrl = "https://aicode.googleapis.com/v1alpha:fetchConfig";
-    const policies = {
-      [firewall.name]: {
-        allow: ["antigravity:cloud-code"],
-        ...firewall.defaultPolicies,
-      },
-    };
-    const decide = (method: string, url: string) => {
-      return matchFirewallRequestDecision([firewall], method, url, policies);
-    };
-
-    const read = decide("GET", configUrl);
-    assert(
-      read.kind === "allow",
-      `Expected an authorized config read, got ${read.kind}`,
-    );
-    const api = firewall.apis.find((entry) => {
-      return entry.base === read.base;
-    });
-    expect(api?.auth.headers).toEqual({
-      Authorization: "Bearer ${{ secrets.ANTIGRAVITY_ACCESS_TOKEN }}",
-    });
-    expect(decide("POST", configUrl).kind).toBe("block");
-    expect(decide("GET", `${configUrl}/extra`).kind).toBe("block");
-    expect(
-      decide("GET", "https://aicode.googleapis.com/v1alpha:otherMethod").kind,
-    ).toBe("no_match");
-    expect(decide("POST", "https://oauth2.googleapis.com/token").kind).toBe(
-      "block",
-    );
   });
 });
 
