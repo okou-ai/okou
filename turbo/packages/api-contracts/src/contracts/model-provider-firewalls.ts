@@ -48,6 +48,10 @@ const antigravityAuth = {
     Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
   },
 };
+const antigravityCloudCodePermission = {
+  name: "antigravity:cloud-code",
+  description: "Use the Antigravity bootstrap and model API.",
+} as const;
 
 export const MODEL_PROVIDER_ENV_PLACEHOLDERS = {
   // Claude's setup-token format uses 93 characters followed by AA.
@@ -148,8 +152,7 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
         auth: antigravityAuth,
         permissions: [
           {
-            name: "antigravity:cloud-code",
-            description: "Use the Antigravity bootstrap and model API.",
+            ...antigravityCloudCodePermission,
             rules: [
               "POST /v1internal:loadCodeAssist",
               "POST /v1internal:fetchAvailableModels",
@@ -179,6 +182,11 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
         base: "https://oauth2.googleapis.com/token",
         auth: { headers: {} },
         permissions: [],
+      },
+      {
+        base: "https://aicode.googleapis.com/v1alpha:fetchConfig",
+        auth: antigravityAuth,
+        permissions: [{ ...antigravityCloudCodePermission, rules: ["GET /"] }],
       },
     ],
     defaultPolicies: { unknownPolicy: "deny" },
