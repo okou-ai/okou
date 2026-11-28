@@ -2358,6 +2358,7 @@ async function setupLinkedPhoneRun(
     dispatches: () => {
       return runs.receivedDispatches(group);
     },
+    runnerGroup: group,
   };
 }
 
@@ -3625,6 +3626,136 @@ const runPhoneDownloads = setupApp({
 })(integrationsPhoneDownloadFileContract);
 
 describe("AgentPhone recovery and changed links", () => {
+  it(
+    "agentphone.bdd-108 gives a later recipient the group photo and bot reply received before they connected",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const recipientPhone = uniquePhoneHandle();
+      const groupId = bddGroupId(phone.conversationId);
+      const participants = [
+        phone.handle,
+        recipientPhone,
+        AGENTPHONE_BDD_PHONE_NUMBER,
+      ].map((identifier) => {
+        return { identifier };
+      });
+      const photoUrl = "https://media.agentphone.test/pre-link-photo.jpg";
+      server.use(
+        http.get(photoUrl, () => {
+          return new HttpResponse("photo bytes", {
+            headers: { "Content-Type": "image/jpeg" },
+          });
+        }),
+      );
+      const photoId = await phone.deliver("", undefined, phone.handle, {
+        isGroup: true,
+        participants,
+        mediaUrl: photoUrl,
+      });
+      const helpId = await groupMessage(phone, "/help @Okou", { participants });
+      const [help] = phone.replies();
+      expect(help).toMatchObject({
+        toNumber: groupId,
+        replyToMessageId: helpId,
+      });
+
+      mockNow(now() + 1000);
+      const recipient = phone.bdd.user();
+      await Promise.all([
+        phone.provisionProMember(recipient),
+        phone.linkWithCode(recipient, recipientPhone),
+      ]);
+      const history = await phone.integrations.requestAgentPhoneGroupHistory(
+        recipient,
+        { groupId, limit: 100 },
+        [200],
+      );
+      const messages = expectProp(history.body, "messages").messages;
+      expect(messages).toContainEqual(
+        expect.objectContaining({ id: photoId, mediaUrl: photoUrl }),
+      );
+      expect(messages).toContainEqual(
+        expect.objectContaining({
+          id: help?.messageId,
+          direction: "outbound",
+          body: help?.body,
+        }),
+      );
+
+      const recipientRuns = publicRunOwner(context, recipient, {
+        restoreEnvironment: () => {
+          phone.integrations.configureAgentPhoneProvider();
+          phone.integrations.configureAgentPhoneWebhook();
+          phone.agentPhone.captureAgentPhoneSends();
+        },
+      });
+      const runsApi = createRunsApi(context);
+      await phone.deliver(
+        "@Okou what is in the photo above?",
+        undefined,
+        recipientPhone,
+        { isGroup: true, participants },
+      );
+      const execution = await recipientRuns.run(async () => {
+        const next = await runsApi.nextReceivedExecution(phone.runnerGroup);
+        recipientRuns.rememberExecution(next.runId, next.sandboxToken);
+        return next;
+      });
+      expect(execution.appendSystemPrompt).toContain(
+        "[Phone file] pre-link-photo.jpg (image/jpeg)",
+      );
+      expect(execution.appendSystemPrompt).toContain(photoId);
+      await accept(
+        runPhoneDownloads.download({
+          headers: runCliHeaders(execution),
+          query: { file_id: photoId },
+        }),
+        [200],
+      );
+    },
+  );
+
+  it(
+    "agentphone.bdd-137 tells the group about the workspace run limit and starts the prompt once a slot frees",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
+      const phone = await setupLinkedPhoneRun();
+      const notice =
+        "The workspace has reached its concurrent run limit; this will start automatically when a slot frees up.";
+      await phone.deliver("Occupy the only run slot", undefined, phone.handle, {
+        channel: "sms",
+        conversationId: null,
+      });
+      const active = await phone.nextRun();
+      const noticesSent = () => {
+        return phone.replies().filter((message) => {
+          return message.body === notice;
+        });
+      };
+      expect(noticesSent()).toStrictEqual([]);
+      const dispatched = phone.dispatches().length;
+      const messageId = await groupMessage(
+        phone,
+        "Okou wait for an org run slot",
+      );
+      expect(noticesSent()).toMatchObject([
+        {
+          toNumber: bddGroupId(phone.conversationId),
+          replyToMessageId: messageId,
+        },
+      ]);
+      expect(phone.dispatches()).toHaveLength(dispatched);
+      await expect(phoneThreads(phone.actor)).resolves.toHaveLength(2);
+
+      await phone.complete(active);
+      const started = await phone.nextRun();
+      expect(started.prompt).toBe("Okou wait for an org run slot");
+      expect(noticesSent()).toHaveLength(1);
+    },
+  );
+
   it(
     "agentphone.bdd-102 lets the Run download media-only MMS once the provider serves it",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
