@@ -233,7 +233,7 @@ class ChatPendingImageApplication : ChatListApplication() {
     override fun onCreate() {
         super.onCreate()
         composerService = fixture.service
-        // Application.onCreate runs before Robolectric's native graphics environment is ready.
+        // The pending draft needs encoded image bytes before the activity starts.
         gallery =
             ChatImageGalleryFixture(
                 fixture,
@@ -299,7 +299,6 @@ class ChatPendingImageApplication : ChatListApplication() {
     qualifiers = "en-rUS-w400dp-h800dp",
     application = ChatPendingImageApplication::class,
 )
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ChatPendingImageViewerRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun opensThePendingLocalImageAndKeepsItsPageWhenHistoryConfirmsTheSend() {
