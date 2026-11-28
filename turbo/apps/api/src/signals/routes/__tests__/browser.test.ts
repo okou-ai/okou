@@ -77,6 +77,16 @@ function userPreferencesClient() {
   );
 }
 
+async function listThreadEvents(actor: ApiTestUser) {
+  const response = await chatApi.requestThreadEvents(actor, {}, [200]);
+  if (response.status !== 200) {
+    throw new Error(
+      `Expected 200 thread events response, got ${String(response.status)}`,
+    );
+  }
+  return response.body.events;
+}
+
 function signIn(actor: ApiTestUser) {
   createRouteMocks(context).clerk.session(
     actor.userId,
@@ -773,8 +783,8 @@ async function assertForeignAuthorizationIsolation(
   );
   expect(metadata.cloudBrowserEnabled).toBeFalsy();
 
-  const events = await chatApi.requestThreadEvents(owned.actor, {}, [200]);
-  return events.body.events.filter((event) => {
+  const events = await listThreadEvents(owned.actor);
+  return events.filter((event) => {
     return (
       event.kind === "computer_use_host_updated" &&
       event.chatThreadId === launched.threadId
@@ -1811,8 +1821,8 @@ describe("Browser user-action, preference, isolation, and authorization routes",
         cloudBrowserEnabled: true,
       });
 
-      const events = await chatApi.requestThreadEvents(owned.actor, {}, [200]);
-      expect(events.body.events).toContainEqual(
+      const events = await listThreadEvents(owned.actor);
+      expect(events).toContainEqual(
         expect.objectContaining({
           kind: "computer_use_host_updated",
           chatThreadId: launched.threadId,
@@ -1895,8 +1905,8 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       );
       expect(metadata.cloudBrowserEnabled).toBeFalsy();
 
-      const events = await chatApi.requestThreadEvents(owned.actor, {}, [200]);
-      const updates = events.body.events.filter((event) => {
+      const events = await listThreadEvents(owned.actor);
+      const updates = events.filter((event) => {
         return (
           event.kind === "computer_use_host_updated" &&
           event.chatThreadId === launched.threadId
@@ -1967,19 +1977,13 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       expect(metadata.computerUseHostId).toBeNull();
       expect(metadata.cloudBrowserEnabled).toBeTruthy();
 
-      const beforeExpiryEvents = await chatApi.requestThreadEvents(
-        owned.actor,
-        {},
-        [200],
-      );
-      const updatesBeforeExpiry = beforeExpiryEvents.body.events.filter(
-        (event) => {
-          return (
-            event.kind === "computer_use_host_updated" &&
-            event.chatThreadId === launched.threadId
-          );
-        },
-      );
+      const beforeExpiryEvents = await listThreadEvents(owned.actor);
+      const updatesBeforeExpiry = beforeExpiryEvents.filter((event) => {
+        return (
+          event.kind === "computer_use_host_updated" &&
+          event.chatThreadId === launched.threadId
+        );
+      });
       expect(updatesBeforeExpiry).toHaveLength(2);
       expect(updatesBeforeExpiry[0]?.seqId).toBeLessThan(
         updatesBeforeExpiry[1]?.seqId ?? -1,
@@ -2016,19 +2020,13 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       expect(expiredRead.body.error.code).toBe("GONE");
       expect(expiredApply.body.error.code).toBe("GONE");
 
-      const afterExpiryEvents = await chatApi.requestThreadEvents(
-        owned.actor,
-        {},
-        [200],
-      );
-      const updatesAfterExpiry = afterExpiryEvents.body.events.filter(
-        (event) => {
-          return (
-            event.kind === "computer_use_host_updated" &&
-            event.chatThreadId === launched.threadId
-          );
-        },
-      );
+      const afterExpiryEvents = await listThreadEvents(owned.actor);
+      const updatesAfterExpiry = afterExpiryEvents.filter((event) => {
+        return (
+          event.kind === "computer_use_host_updated" &&
+          event.chatThreadId === launched.threadId
+        );
+      });
       expect(updatesAfterExpiry).toStrictEqual(updatesBeforeExpiry);
     },
   );

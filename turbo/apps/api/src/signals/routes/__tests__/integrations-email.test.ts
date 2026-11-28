@@ -1638,6 +1638,43 @@ function threadIdFromExecution(execution: RunnerExecutionInput): string {
   return execution.reuseKey.slice(prefix.length);
 }
 
+function encodeBase64Url(text: string): string {
+  return Buffer.from(text, "utf8").toString("base64url");
+}
+
+function buildGmailMessageFixture(args: {
+  readonly id: string;
+  readonly threadId: string;
+  readonly internalDate: string;
+  readonly messageId: string;
+  readonly subject: string;
+  readonly from: string;
+  readonly to?: string;
+  readonly date?: string;
+  readonly body: string;
+  readonly labelIds?: readonly string[];
+}) {
+  return {
+    id: args.id,
+    threadId: args.threadId,
+    internalDate: args.internalDate,
+    labelIds: args.labelIds ? [...args.labelIds] : ["INBOX"],
+    payload: {
+      mimeType: "text/plain",
+      filename: "",
+      headers: [
+        { name: "Message-ID", value: args.messageId },
+        { name: "Subject", value: args.subject },
+        { name: "From", value: args.from },
+        { name: "To", value: args.to ?? EMAIL_CHANNEL_ADDRESS },
+        { name: "Date", value: args.date ?? "Thu, 15 Oct 2026 12:00:00 +0000" },
+      ],
+      body: { data: encodeBase64Url(args.body) },
+      parts: [],
+    },
+  };
+}
+
 function readStringArrayProp(
   query: unknown,
   key: string,
