@@ -38,9 +38,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -113,6 +111,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 
 private const val ProjectMotionMillis = 250
+private val ChatListContentInset = 16.dp
 private val ChatListLeadingIconSize = 18.dp
 private val ChatListLeadingIconGap = 8.dp
 private val ChatListRowFocusInset = 3.dp
@@ -597,13 +596,18 @@ internal fun ChatListScreen(
                                         ChatNotice(R.string.chat_project_empty)
                                     }
                                     WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-                                        ChatListTextAction(
-                                            R.string.composer_new_project,
-                                            icon = R.drawable.ic_add,
+                                        TextButton(
+                                            onClick = { newChat(project.id) },
+                                            modifier = Modifier.heightIn(min = 48.dp),
                                             enabled = newChatEnabled,
-                                            colors = ButtonDefaults.textButtonColors(),
                                         ) {
-                                            newChat(project.id)
+                                            Icon(
+                                                painterResource(R.drawable.ic_add),
+                                                null,
+                                                Modifier.size(ButtonDefaults.IconSize),
+                                            )
+                                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                            Text(stringResource(R.string.composer_new_project))
                                         }
                                     }
                                 }
@@ -719,7 +723,9 @@ internal fun ChatListScreen(
 private fun ChatListFilterHeading(filter: ChatListFilter, showInbox: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     // List items inset their content by 16 dp. TextButton already contributes 12 dp at the end.
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 16.dp, top = 4.dp, end = 4.dp)) {
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(start = ChatListContentInset, top = 4.dp, end = 4.dp),
+    ) {
         val actionMaxWidth = maxOf(48.dp, maxWidth * 0.55f)
         Row(
             Modifier.fillMaxWidth(),
@@ -764,7 +770,7 @@ private fun ChatListEmptyState(filter: ChatListFilter) {
         }
     Text(
         stringResource(title),
-        Modifier.padding(horizontal = 12.dp, vertical = 24.dp).semantics {
+        Modifier.padding(horizontal = ChatListContentInset, vertical = 24.dp).semantics {
             heading()
             liveRegion = LiveRegionMode.Polite
         },
@@ -1364,41 +1370,6 @@ private fun ChatAction(label: Int, action: () -> Unit, enabled: Boolean = true) 
             ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
     ) {
         Text(stringResource(label))
-    }
-}
-
-@Composable
-internal fun ChatListTextAction(
-    @StringRes label: Int,
-    modifier: Modifier = Modifier,
-    @DrawableRes icon: Int? = null,
-    enabled: Boolean = true,
-    colors: ButtonColors =
-        ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-    onClick: () -> Unit,
-) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.heightIn(min = 48.dp),
-        shape = RoundedCornerShape(12.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        colors = colors,
-    ) {
-        if (icon != null) {
-            Icon(painterResource(icon), null, Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(
-            stringResource(label),
-            style =
-                MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    letterSpacing = 0.sp,
-                    fontWeight = FontWeight(550),
-                ),
-        )
     }
 }
 

@@ -66,6 +66,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -464,7 +465,9 @@ class OkouAppTest {
             assertEquals(labelStart, option.getUnclippedBoundsInRoot().left)
         }
         compose.onNodeWithText("Archived").performClick()
-        compose.openChatListSettings()
+        compose.onNodeWithContentDescription("More actions").performClick()
+        assertNewProjectMenuAlignment(iconIndex = 0)
+        compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Display mode").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         compose
@@ -497,6 +500,7 @@ class OkouAppTest {
         val project = compose.onNodeWithText("New project").getUnclippedBoundsInRoot()
         val settings = compose.onNodeWithText("Settings").getUnclippedBoundsInRoot()
         assertTrue(filter.top < project.top && project.top < settings.top)
+        assertNewProjectMenuAlignment(iconIndex = 1)
         compose.onNodeWithText("Filter").performClick()
         compose.onNodeWithText("Inbox").assertIsSelected()
         compose.onNodeWithText("Mark all as read").assertIsNotEnabled()
@@ -510,6 +514,18 @@ class OkouAppTest {
         compose.onNode(hasText("Muted").and(isSelected())).assertIsDisplayed()
         compose.onNodeWithText("Inbox").performClick()
         compose.onNodeWithTag("chat_filter_heading").assertDoesNotExist()
+    }
+
+    private fun assertNewProjectMenuAlignment(iconIndex: Int) {
+        val leadingIcons =
+            compose.onAllNodesWithTag("workspace_menu_leading_icon", useUnmergedTree = true)
+        val projectIcon =
+            leadingIcons[iconIndex].assertWidthIsEqualTo(18.dp).assertHeightIsEqualTo(18.dp)
+        val projectText = compose.onNodeWithText("New project", useUnmergedTree = true)
+        val settingsText = compose.onNodeWithText("Settings", useUnmergedTree = true)
+        val labelStart = projectText.getUnclippedBoundsInRoot().left
+        assertEquals(settingsText.getUnclippedBoundsInRoot().left, labelStart)
+        assertEquals(15.dp, labelStart - projectIcon.getUnclippedBoundsInRoot().right)
     }
 
     @Test
