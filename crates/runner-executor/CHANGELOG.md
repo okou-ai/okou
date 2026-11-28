@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.2...runner-executor-v0.27.3) (2026-11-28)
+
+
+### Performance Improvements
+
+* **runner:** fold home instructions check into guest restore ([#51724](https://github.com/okou-ai/okou/issues/51724)) ([78de785](https://github.com/okou-ai/okou/commit/78de785bbbbf9acb8768a1d5d275a5f1bfd304f2))
+
 ## [0.27.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.1...runner-executor-v0.27.2) (2026-11-28)
 
 ## [0.27.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.0...runner-executor-v0.27.1) (2026-11-28)

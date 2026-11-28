@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.117](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.22.116...guest-control-proto-v0.22.117) (2026-11-28)
+
+
+### Performance Improvements
+
+* **runner:** fold home instructions check into guest restore ([#51724](https://github.com/okou-ai/okou/issues/51724)) ([78de785](https://github.com/okou-ai/okou/commit/78de785bbbbf9acb8768a1d5d275a5f1bfd304f2))
+
 ## [0.22.116](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.22.115...guest-control-proto-v0.22.116) (2026-11-28)
 
 ## [0.22.115](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.22.114...guest-control-proto-v0.22.115) (2026-11-28)
