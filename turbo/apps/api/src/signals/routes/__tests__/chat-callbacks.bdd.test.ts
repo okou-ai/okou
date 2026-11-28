@@ -787,6 +787,7 @@ async function completedThenRunning(owner: ChatOwner) {
 function captureGeneratedText(replies: {
   readonly title?: string;
   readonly followups?: readonly Readonly<Record<string, string>>[];
+  readonly other?: string;
   readonly failAll?: boolean;
   readonly failStatus?: number;
   readonly failFollowups?: { readonly status: number; readonly body: string };
@@ -840,7 +841,9 @@ function captureGeneratedText(replies: {
       return vertexTextResponse(
         isTitle
           ? (replies.title ?? "Untitled")
-          : JSON.stringify(isFollowup ? (replies.followups ?? []) : []),
+          : isFollowup
+            ? JSON.stringify(replies.followups ?? [])
+            : (replies.other ?? JSON.stringify([])),
       );
     }),
   );
@@ -2663,6 +2666,196 @@ describe("CHAT-02: presented failed-run errors", () => {
           "gpt-6-astra",
         ),
       ).resolves.toBeUndefined();
+    },
+  );
+});
+
+describe("CHAT-02: completed chat callback chain", () => {
+  it(
+    "chat-callbacks.bdd-001 persists output, titles, recommends follow-ups, notifies and auto-sends the queued template message",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const generated = captureGeneratedText({
+        title: "Debugging Node Apps",
+        followups: [
+          {
+            prompt:
+              "Walk me through attaching the Node inspector to a running process and setting conditional breakpoints",
+            kind: "talk",
+          },
+          {
+            prompt: "Build a Node debugging checklist site",
+            kind: "generate",
+            generationType: "website",
+          },
+        ],
+        other: "Generated summary",
+      });
+      const owner = await publicChatActor(context);
+      fixture.chatCallbacks.enableVapid();
+      await fixture.chatCallbacks.registerPushSubscription(owner.actor);
+      const prompt = "How do I debug my Node app?";
+      const first = await launch(owner, prompt);
+      await accept(
+        fixture.chat.requestSendEvent(
+          owner.actor,
+          {
+            model: owner.model,
+            threadId: first.threadId,
+            clientEventId: randomUUID(),
+            prompt: "queued next turn",
+            hasTextContent: true,
+            userMessage: {
+              version: 1,
+              parts: [
+                {
+                  type: "template",
+                  titleSnapshot: "Playful Launch",
+                  template: {
+                    type: "presentation",
+                    selection: {
+                      templateId: "template:html-ppt-playful-launch",
+                    },
+                  },
+                },
+                { type: "text", text: "queued next turn" },
+              ],
+            },
+          },
+          [201],
+        ),
+        [201],
+      );
+      const sentinel = await launch(owner, "Sentinel thread");
+      await fixture.cancelChatRun(
+        owner.actor,
+        sentinel.runId,
+        sentinel.headers,
+      );
+      await webhooks.requestAgentEvents(
+        { runId: first.runId, events: [assistantText(0, "final answer")] },
+        first.headers,
+        [200],
+      );
+      await fixture.completeChatRunOk(first.runId, first.headers, {
+        lastEventSequence: 0,
+      });
+      await flushWaitUntilForTest();
+      const resent = await runs.nextReceivedExecution(owner.runnerGroup);
+      owner.rememberExecution(resent.runId, resent.sandboxToken);
+      const [{ events }, rows, thread] = await Promise.all([
+        fixture.chat.listThreadEvents(owner.actor, first.threadId),
+        fixture.chat.listThreadEventRows(owner.actor, first.threadId),
+        fixture.chat.requestReadThreadMetadata(
+          owner.actor,
+          first.threadId,
+          [200],
+        ),
+      ]);
+      createRouteMocks(context).clerk.session(
+        owner.actor.userId,
+        owner.actor.orgId,
+        owner.actor.orgRole,
+      );
+      const sidebar = await accept(
+        setupApp({ context, routes: chatThreadRoutes })(
+          chatThreadsContract,
+        ).events({
+          headers: { authorization: "Bearer clerk-session" },
+          query: {},
+        }),
+        [200],
+      );
+      const forRun = events.filter((event) => {
+        return event.runId === first.runId;
+      });
+      expect(
+        forRun
+          .filter((event) => {
+            return event.eventType !== "input.prompt";
+          })
+          .map((event) => {
+            return [event.eventType, event.content];
+          }),
+      ).toStrictEqual([
+        ["output.message", "final answer"],
+        ["run.completed", null],
+        [
+          "output.followups",
+          JSON.stringify({
+            version: 1,
+            followups: [
+              {
+                prompt:
+                  "Walk me through attaching the Node inspector to a running process and setting conditional breakpoints",
+                kind: "talk",
+              },
+              {
+                prompt: "Build a Node debugging checklist site",
+                kind: "generate",
+                generationType: "website",
+              },
+            ],
+          }),
+        ],
+      ]);
+      expect(generated.followups).toHaveLength(1);
+      expect(generated.followups[0]?.user).toContain("final answer");
+      expect(generated.followups[0]?.user).not.toContain("queued next turn");
+      expect(generated.followups[0]?.system).toContain("website");
+      expect(
+        channelsPublishedTo(context.mocks, "desktopShellAuthorizationChanged"),
+      ).not.toHaveLength(0);
+      expect(
+        generated.title.filter((request) => {
+          return request.includes(prompt);
+        }),
+      ).toHaveLength(1);
+      expect(thread.body).toMatchObject({ title: "Debugging Node Apps" });
+      expect(sidebar.body.events.at(-1)).toMatchObject({
+        kind: "sort_touched",
+        chatThreadId: first.threadId,
+      });
+      expect(
+        context.mocks.webpush.sendNotification.mock.calls
+          .map((call) => {
+            return JSON.parse(String(call[1])) as { readonly url?: string };
+          })
+          .filter((push) => {
+            return push.url?.endsWith(`/chats/${first.threadId}`);
+          }),
+      ).toStrictEqual([
+        {
+          title: prompt,
+          body: "Generated summary",
+          url: expect.stringContaining(`/chats/${first.threadId}`),
+        },
+      ]);
+      expect(resent.prompt).toBe(
+        "[Template #1: Playful Launch Presentation (presentation)]queued next turn",
+      );
+      expect(resent.appendSystemPrompt).toContain("presentation-html");
+      expect(resent.appendSystemPrompt).toContain(
+        "okou resource pull template:html-ppt-playful-launch",
+      );
+      expect(resent.environment?.["CLAUDE_CODE_OAUTH_TOKEN"]).toBeDefined();
+      const queuedRows = rows.filter((row) => {
+        return (
+          row.eventType === "input.prompt" &&
+          JSON.stringify(row.payload).includes("queued next turn")
+        );
+      });
+      expect(
+        queuedRows.map((row) => {
+          return row.runId;
+        }),
+      ).toStrictEqual([null, resent.runId]);
+      expect(
+        channelsPublishedTo(
+          context.mocks,
+          `chatThreadMessageCreated:${first.threadId}`,
+        ),
+      ).not.toHaveLength(0);
     },
   );
 });
