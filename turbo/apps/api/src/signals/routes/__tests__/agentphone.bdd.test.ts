@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
 
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
+import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
+import { chatThreadRoutes } from "../chat-threads";
+import { webFileUrlRoutes } from "../web-file-url";
+import { addRecoverySubscription } from "./helpers/subscription-recovery";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
+import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { HttpResponse, http } from "msw";
@@ -16,6 +24,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -2141,6 +2150,7 @@ async function setupLinkedPhoneRun(
     readonly handle?: string;
     readonly link?: "prompt" | "code";
     readonly personalModel?: boolean;
+    readonly personalCodex?: boolean;
     readonly debug?: boolean;
     readonly push?: boolean;
     readonly media?: boolean;
@@ -2183,6 +2193,10 @@ async function setupLinkedPhoneRun(
   if (options.personalModel) {
     await runs.ensurePersonalSubscriptionModel(actor);
   }
+  if (options.personalCodex) {
+    await addRecoverySubscription(context, actor, "codex-oauth-token");
+    await suite.integrations.updateUserModelPreference(actor, "gpt-6-astra");
+  }
   if (options.debug) {
     await suite.integrations.enableOkouDebug(actor);
   }
@@ -2211,11 +2225,25 @@ async function setupLinkedPhoneRun(
   const replies = () => {
     return suite.sends.messages.slice(welcomeMessages.length);
   };
-  function deliver(body: string, messageId?: string, from = handle) {
+  function deliver(
+    body: string,
+    messageId?: string,
+    from = handle,
+    delivery: Pick<
+      Partial<
+        Parameters<typeof suite.agentPhone.postAgentPhoneInboundMessage>[0]
+      >,
+      "channel" | "mediaUrl" | "recentHistory"
+    > & { readonly conversationId?: string | null } = {},
+  ) {
     return suite.agentPhone.postAgentPhoneInboundMessage({
-      channel,
+      ...delivery,
+      channel: delivery.channel ?? channel,
       from,
-      conversationId,
+      conversationId:
+        delivery.conversationId === null
+          ? undefined
+          : (delivery.conversationId ?? conversationId),
       body,
       messageId,
     });
@@ -2235,7 +2263,7 @@ async function setupLinkedPhoneRun(
     execution: Awaited<ReturnType<typeof nextRun>>,
     options: {
       readonly error?: string;
-      readonly failureReason?: "account_verification_required";
+      readonly failureReason?: RunFailureReasonToken;
       readonly answer?: string;
     } = {},
   ) {
@@ -2296,10 +2324,12 @@ async function setupLinkedPhoneRun(
     ...suite,
     actor,
     handle,
+    conversationId,
     welcomeMessages,
     replies,
     deliver,
     sendPrompt,
+    nextRun,
     complete,
     dispatches: () => {
       return runs.receivedDispatches(group);
@@ -2334,7 +2364,13 @@ beforeAll(async () => {
       suite.provisionProMember(actor),
     ]);
     await runs.ensurePersonalSubscriptionModel(actor);
+    await addRecoverySubscription(context, actor, "codex-oauth-token");
     await suite.linkWithCode(actor, `warmup-${randomUUID()}@example.test`);
+    await createWebhookCallbackApi(context).requestAgentComplete(
+      { runId: randomUUID(), exitCode: 0 },
+      { authorization: "Bearer invalid-sandbox-token" },
+      [401],
+    );
   })().finally(() => {
     clearMockedEnv();
     setSecretKmsClientForTests(undefined);
@@ -2604,6 +2640,425 @@ describe("AgentPhone linked Run outcomes", () => {
           toNumber: phone.handle,
         },
       ]);
+    },
+  );
+});
+
+const phoneChat = createChatFilesBddApi(context);
+const phoneThreadLifecycle = setupApp({ context, routes: chatThreadRoutes })(
+  chatThreadsContract,
+);
+const phoneFiles = setupApp({ context, routes: webFileUrlRoutes })(
+  webFilesContract,
+);
+
+function authenticatePhoneMember(actor: ApiTestUser) {
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
+  return AUTH_HEADERS;
+}
+
+async function phoneThreads(actor: ApiTestUser) {
+  const result = await accept(
+    phoneThreadLifecycle.events({
+      headers: authenticatePhoneMember(actor),
+      query: {},
+    }),
+    [200],
+  );
+  return result.body.events.filter((event) => {
+    return event.kind === "created";
+  });
+}
+
+function requiredPiSession(execution: { readonly piSessionId?: string }) {
+  if (!execution.piSessionId) {
+    throw new Error("Expected the built-in Runner session");
+  }
+  return execution.piSessionId;
+}
+
+function requirePhoneFile(prompt: string) {
+  const match = prompt.match(
+    /\[Web file\] canonical-photo\.png \(image\/png\)\n\s*\[ID\] ([a-f0-9-]+)/u,
+  );
+  if (!match?.[1]) {
+    throw new Error("Expected a canonical PNG attachment in the Runner prompt");
+  }
+  return match[1];
+}
+
+describe("AgentPhone thread continuity, recovery, and attachments", () => {
+  it(
+    "agentphone.bdd-075 keeps one DM session across changing provider conversations and SMS",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const first = await phone.sendPrompt("First iMessage thread");
+      const threadId = requiredPiSession(first.execution);
+      expect(first.execution.prompt).toBe("First iMessage thread");
+      expect(first.execution.appendSystemPrompt).toContain(
+        `Conversation ID: ${phone.conversationId}`,
+      );
+      await phone.complete(first.execution);
+
+      const changed = uniqueConversationId();
+      await phone.deliver("Second iMessage thread", undefined, phone.handle, {
+        conversationId: changed,
+      });
+      const second = await phone.nextRun();
+      expect(second.prompt).toBe("Second iMessage thread");
+      expect(second.appendSystemPrompt).toContain(
+        `Conversation ID: ${changed}`,
+      );
+      expect(second.nativeContinuation.sessionId).toBe(threadId);
+      await phone.complete(second);
+
+      await phone.deliver("Same sender by SMS", undefined, phone.handle, {
+        channel: "sms",
+        conversationId: null,
+      });
+      const third = await phone.nextRun();
+      expect(third.prompt).toBe("Same sender by SMS");
+      expect(third.appendSystemPrompt).toContain("Channel: sms");
+      expect(third.appendSystemPrompt).not.toContain("Conversation ID:");
+      expect(third.nativeContinuation.sessionId).toBe(threadId);
+      await phone.complete(third);
+
+      await expect(phoneThreads(phone.actor)).resolves.toMatchObject([
+        { chatThreadId: threadId },
+      ]);
+    },
+  );
+
+  it(
+    "agentphone.bdd-077 dispatches an unrecognized slash command as the full phone prompt",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const { execution } = await phone.sendPrompt("/unrecognized_command");
+      expect(execution.prompt).toBe("/unrecognized_command");
+      await phone.complete(execution);
+    },
+  );
+
+  it(
+    "agentphone.bdd-078 explains the ChatGPT subscription limit and continues after a switch",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun({ personalCodex: true });
+      const [{ execution, messageId }, alternateAccountId] = await Promise.all([
+        phone.sendPrompt("Finish my report"),
+        addRecoverySubscription(context, phone.actor, "codex-oauth-token"),
+      ]);
+      const providerMessage = "Native usage limit details from the sandbox";
+      await phone.complete(execution, {
+        error: providerMessage,
+        failureReason: "usage_limit",
+      });
+      const [reply] = phone.replies();
+      expect(reply).toMatchObject({
+        toNumber: phone.handle,
+        replyToMessageId: messageId,
+      });
+      expect(reply?.body).toContain("Your ChatGPT (Codex) subscription");
+      expect(reply?.body).toContain(
+        "Wait for your subscription allowance to reset",
+      );
+      expect(reply?.body).toContain("?settings=model");
+      expect(reply?.body).toContain('reply "continue"');
+      expect(reply?.body).not.toContain(providerMessage);
+
+      const priorTyping = phone.sends.typing.length;
+      mockNow(now() + 2 * 1000);
+      await createAuthDeviceSupportApi(
+        context,
+      ).activatePersonalModelProviderAccount(phone.actor, alternateAccountId);
+      const resumed = await phone.nextRun();
+      expect(resumed.prompt).toBe("continue");
+      expect(phone.sends.typing.slice(priorTyping)).toContain(
+        phone.conversationId,
+      );
+    },
+  );
+
+  it(
+    "agentphone.bdd-081 gives the linked workspace's billing recovery after a Run exhausts credits",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      phone.mockWorkspaceName(phone.actor, "Finance * Operations");
+      const { execution, messageId } = await phone.sendPrompt(
+        "@Okou finish my report",
+      );
+      const threadId = requiredPiSession(execution);
+      await phone.complete(execution, {
+        error: "Credits exhausted",
+        failureReason: "insufficient_credits",
+      });
+      const [reply] = phone.replies();
+      expect(reply).toMatchObject({
+        toNumber: phone.handle,
+        replyToMessageId: messageId,
+      });
+      expect(reply?.body).toContain("Finance * Operations");
+      expect(reply?.body).toContain("send /switch");
+      expect(reply?.body).toContain("Add credits to continue.");
+      expect(reply?.body).toContain("/?settings=billing");
+      expect(reply?.body).not.toContain("billingView=plans");
+      const { events } = await phoneChat.listThreadEvents(
+        phone.actor,
+        threadId,
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          eventType: "run.failed",
+          runId: execution.runId,
+          failureReason: "insufficient_credits",
+        }),
+      );
+    },
+  );
+
+  it(
+    "agentphone.bdd-089 suppresses late phone replies once the running thread is deleted",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const { execution } = await phone.sendPrompt(
+        "delete this phone conversation",
+      );
+      const threadId = requiredPiSession(execution);
+      await phoneChat.requestDeleteThread(phone.actor, threadId, [204]);
+      await phone.complete(execution, {
+        error: "Run stopped after the thread was deleted",
+        failureReason: "account_verification_required",
+      });
+      await phoneChat.requestListThreadEvents(
+        phone.actor,
+        threadId,
+        { sinceSeqId: 0 },
+        [404],
+      );
+      expect(phone.replies()).toStrictEqual([]);
+    },
+  );
+
+  it(
+    "agentphone.bdd-092 continues one session from SMS to Web and back to SMS",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun({ channel: "sms" });
+      const first = await phone.sendPrompt("start on my phone");
+      const threadId = requiredPiSession(first.execution);
+      expect(first.execution.appendSystemPrompt).toContain(
+        "# Current Integration\nYou are currently running inside: Phone text messaging (iMessage/SMS)",
+      );
+      expect(first.execution.appendSystemPrompt).toContain("Channel: sms");
+      await phone.complete(first.execution);
+      expect(phone.replies()).toMatchObject([{ body: completionReply }]);
+
+      await phoneChat.requestSendEvent(
+        phone.actor,
+        {
+          threadId,
+          prompt: "continue from the web",
+          clientEventId: randomUUID(),
+        },
+        [201],
+      );
+      const web = await phone.nextRun();
+      expect(web.prompt).toBe("continue from the web");
+      expect(web.nativeContinuation.sessionId).toBe(threadId);
+      await phone.complete(web);
+      expect(phone.replies()).toMatchObject([{ body: completionReply }]);
+
+      await phone.deliver("finish back on my phone", undefined, phone.handle, {
+        recentHistory: [
+          {
+            messageId: first.messageId,
+            from: phone.handle,
+            message: "start on my phone",
+          },
+        ],
+      });
+      const last = await phone.nextRun();
+      expect(last.prompt).toBe("finish back on my phone");
+      expect(last.nativeContinuation.sessionId).toBe(threadId);
+      await phone.complete(last);
+      const rows = await phoneChat.listThreadEventRows(phone.actor, threadId);
+      expect(rows).toContainEqual(
+        expect.objectContaining({
+          eventType: "input.prompt",
+          runId: first.execution.runId,
+          contextType: "agentphone",
+          payload: {
+            userMessage: {
+              version: 1,
+              parts: expect.arrayContaining([
+                {
+                  type: "source",
+                  kind: "agentphone",
+                  href: `sms:${AGENTPHONE_BDD_PHONE_NUMBER}`,
+                },
+              ]),
+            },
+          },
+        }),
+      );
+      expect(phone.replies()).toMatchObject([
+        { body: completionReply },
+        { body: completionReply },
+      ]);
+      await expect(phoneThreads(phone.actor)).resolves.toMatchObject([
+        { chatThreadId: threadId },
+      ]);
+    },
+  );
+
+  it(
+    "agentphone.bdd-093 preserves FIFO order for two phone messages waiting on an active Run",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun({ channel: "sms" });
+      const first = await phone.sendPrompt("first queued prompt");
+      const threadId = requiredPiSession(first.execution);
+      await phone.deliver("second queued prompt");
+      await phone.deliver("third queued prompt");
+      const { events } = await phoneChat.listThreadEvents(
+        phone.actor,
+        threadId,
+      );
+      const pendingInput = events.find((event) => {
+        return (
+          event.eventType === "input.prompt" &&
+          event.userMessage.parts.some((part) => {
+            return part.type === "text" && part.text === "second queued prompt";
+          })
+        );
+      });
+      const initialDispatches = phone.dispatches().map((dispatch) => {
+        return dispatch.executionContext.prompt;
+      });
+      await phone.complete(first.execution);
+
+      const second = await phone.nextRun();
+      await phone.complete(second);
+
+      const third = await phone.nextRun();
+      await phone.complete(third);
+
+      expect(pendingInput).toBeDefined();
+      expect(pendingInput?.runId).toBeUndefined();
+      expect(initialDispatches).toStrictEqual(["first queued prompt"]);
+      expect(second.nativeContinuation.sessionId).toBe(threadId);
+      expect(third.nativeContinuation.sessionId).toBe(threadId);
+      expect(
+        phone.dispatches().map((dispatch) => {
+          return dispatch.executionContext.prompt;
+        }),
+      ).toStrictEqual([
+        "first queued prompt",
+        "second queued prompt",
+        "third queued prompt",
+      ]);
+    },
+  );
+
+  it(
+    "agentphone.bdd-101 keeps the imported MMS attachment and message text across two Runs",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun({ channel: "sms" });
+      const png = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5YQAAAAASUVORK5CYII=",
+        "base64",
+      );
+      const mediaUrl = "https://phone-media.example.test/canonical-photo.png";
+      const objects = new Map<string, Buffer>();
+      installWorkflowVolumeS3Fixture(context, objects);
+      server.use(
+        http.get(mediaUrl, () => {
+          return new HttpResponse(new Uint8Array(png), {
+            headers: { "Content-Type": "image/png" },
+          });
+        }),
+        http.get(
+          "https://r2.example.com/storage/archive.tar.gz",
+          ({ request }) => {
+            const object =
+              new URL(request.url).searchParams.get("object") ?? "";
+            const bytes = objects.get(object.slice(object.indexOf("/") + 1));
+            return bytes
+              ? new HttpResponse(new Uint8Array(bytes), {
+                  headers: { "Content-Type": "image/png" },
+                })
+              : new HttpResponse(null, { status: 404 });
+          },
+        ),
+      );
+      const firstId = await phone.deliver(
+        "inspect imported photo",
+        undefined,
+        phone.handle,
+        { channel: "mms", mediaUrl },
+      );
+      const first = await phone.nextRun();
+      const threadId = requiredPiSession(first);
+      const fileId = requirePhoneFile(first.prompt);
+      expect(first.prompt).toMatch(/^inspect imported photo\s+\[Web file\]/u);
+      expect(first.prompt).not.toContain(mediaUrl);
+      expect(fileId).not.toBe(firstId);
+      const file = await accept(
+        phoneFiles.fileUrl({
+          headers: {
+            authorization: `Bearer ${first.platformEnvironment.OKOU_TOKEN ?? ""}`,
+          },
+          query: { file_id: fileId },
+        }),
+        [200],
+      );
+      const download = await fetch(file.body.url);
+      expect(download.status).toBe(200);
+      expect(Buffer.from(await download.arrayBuffer())).toStrictEqual(png);
+      await phone.complete(first);
+
+      server.use(
+        http.get(mediaUrl, () => {
+          return new HttpResponse(null, { status: 404 });
+        }),
+      );
+      await phone.deliver(
+        "inspect the same photo again",
+        undefined,
+        phone.handle,
+        { channel: "mms", mediaUrl },
+      );
+      const second = await phone.nextRun();
+      expect(second.prompt).toMatch(
+        /^inspect the same photo again\s+\[Web file\]/u,
+      );
+      expect(requirePhoneFile(second.prompt)).toBe(fileId);
+      const { events } = await phoneChat.listThreadEvents(
+        phone.actor,
+        threadId,
+      );
+      for (const runId of [first.runId, second.runId]) {
+        const event = events.find((entry) => {
+          return entry.eventType === "input.prompt" && entry.runId === runId;
+        });
+        expect(event).toMatchObject({
+          userMessage: {
+            parts: expect.arrayContaining([
+              expect.objectContaining({ type: "file", fileId }),
+            ]),
+          },
+        });
+      }
+      await phone.complete(second);
     },
   );
 });
