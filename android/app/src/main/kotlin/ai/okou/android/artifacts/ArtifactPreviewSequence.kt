@@ -240,16 +240,13 @@ internal fun ArtifactPreviewSequence(
         preview?.info?.sourceChatId?.let { id ->
             threads.firstOrNull { it.id == id && it.hidden != true }
         }
+    fun openSource(source: ConfirmedChat) {
+        if (onSource == null) return
+        export.cancelShare()
+        page.restoreSource = true
+        onSource(source)
+    }
     val source = sourceChat(current).takeIf { !image || revoked == null }
-    val openSource: (() -> Unit)? =
-        if (source == null || onSource == null) null
-        else {
-            {
-                export.cancelShare()
-                page.restoreSource = true
-                onSource(source)
-            }
-        }
     ImageViewerGroup(
         pager,
         wide,
@@ -276,7 +273,8 @@ internal fun ArtifactPreviewSequence(
                     original?.let { { export.save(it) } },
                     export.share,
                     export.sharing,
-                    onSource = openSource.takeIf { image },
+                    onSource =
+                        source?.takeIf { image && onSource != null }?.let { { openSource(it) } },
                     links = links,
                     restoreSourceFocus = page.restoreSource && image,
                     onSourceFocusRestored = { page.restoreSource = false },
@@ -355,7 +353,7 @@ internal fun ArtifactPreviewSequence(
                         sourceChat(preview).takeIf { onSource != null },
                         restoreSourceFocus = active && page.restoreSource,
                         onSourceFocusRestored = { page.restoreSource = false },
-                        onSource = { if (active) openSource?.invoke() },
+                        onSource = { if (index == pager.settledPage) openSource(it) },
                         saveResult = export.result.takeIf { active },
                         sharing = active && export.sharing,
                         shareSnackbar = export.snackbar.takeIf { active },
