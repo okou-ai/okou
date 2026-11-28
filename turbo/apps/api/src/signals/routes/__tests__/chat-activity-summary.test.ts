@@ -1,0 +1,728 @@
+import { randomUUID } from "node:crypto";
+
+import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
+import { http, HttpResponse } from "msw";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+
+import { setupAppWithRoutes } from "../../../__tests__/test-app";
+import { accept, testContext } from "../../../__tests__/test-context";
+import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
+import { createAppWithRoutes } from "../../../app-factory-core";
+import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
+import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
+import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import {
+  mockGoogleText,
+  VERTEX_TEXT_URL,
+  vertexTextRequest,
+  vertexTextResponse,
+} from "./helpers/google-text";
+
+describe("thread activity summary", () => {
+  const context = testContext();
+  const runsApi = createRunsApi(context);
+  const webhooks = createWebhookCallbackApi(context);
+  const fixture = createChatEventsFixture(context);
+  const summaryClient = setupAppWithRoutes({
+    context,
+    routes: chatThreadActivitySummaryRoutes,
+  })(chatThreadActivitySummaryContract);
+
+  beforeAll(async () => {
+    await settleIncludingAbort(async () => {
+      const warmupUser = createBddApi(context).user();
+      await runsApi.grantProEntitlement(warmupUser);
+      await runsApi.configureRunnerGroup();
+    });
+  });
+
+  function mockSummaryModel(
+    handler: (
+      request: ReturnType<typeof vertexTextRequest>,
+    ) => Response | Promise<Response>,
+  ) {
+    mockGoogleText();
+    const requests: ReturnType<typeof vertexTextRequest>[] = [];
+    server.use(
+      http.post(VERTEX_TEXT_URL, async ({ request }) => {
+        const parsed = vertexTextRequest(await request.json(), request.url);
+        const userText =
+          parsed.messages.find((entry) => {
+            return entry.role === "user";
+          })?.content ?? "";
+        if (!userText.trimStart().startsWith("{")) {
+          return vertexTextResponse("Launch checklist");
+        }
+        requests.push(parsed);
+        return await handler(parsed);
+      }),
+    );
+    return requests;
+  }
+
+  async function startTrackedRun(prompt = "Prepare the launch checklist") {
+    const { actor } = await fixture.entitledNativeChatActor();
+    const launched = await fixture.sendChatRun(actor, { prompt });
+    const { execution, sandboxHeaders } = await fixture.runExecution(
+      launched.runId,
+    );
+    let settled = false;
+    onTestFinished(async () => {
+      if (!settled) {
+        await fixture.completeChatRunOk(launched.runId, sandboxHeaders);
+        await flushWaitUntilForTest();
+      }
+    });
+    return {
+      actor,
+      threadId: launched.threadId,
+      runId: launched.runId,
+      execution,
+      sandboxHeaders,
+      markSettled() {
+        settled = true;
+      },
+    };
+  }
+
+  async function requestSummary(
+    actor: ApiTestUser | null,
+    threadId: string,
+    runId: string,
+    statuses: readonly (200 | 400 | 401 | 403 | 404 | 500)[] = [200],
+  ) {
+    const headers = actor
+      ? fixture.sessionHeaders(actor)
+      : (() => {
+          context.mocks.clerk.authenticateRequest.mockResolvedValue({
+            isAuthenticated: false,
+          });
+          return {};
+        })();
+    return await accept(
+      summaryClient.summarize({
+        headers,
+        params: { id: threadId },
+        body: { runId },
+      }),
+      statuses,
+    );
+  }
+
+  it(
+    "chat-activity-summary-004 rejects a superseded run identity before cached or model output",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const requests = mockSummaryModel(() => {
+        return vertexTextResponse("Preparing the launch checklist");
+      });
+      const first = await startTrackedRun("Start launch checklist");
+
+      const firstSummary = await requestSummary(
+        first.actor,
+        first.threadId,
+        first.runId,
+        [200],
+      );
+      expect(firstSummary.status).toBe(200);
+      if (firstSummary.status !== 200) {
+        throw new Error("Expected first summary");
+      }
+      expect(firstSummary.body.status).toBe("available");
+
+      await fixture.cancelChatRun(
+        first.actor,
+        first.runId,
+        first.sandboxHeaders,
+      );
+      first.markSettled();
+
+      const second = await fixture.sendChatRun(first.actor, {
+        threadId: first.threadId,
+        prompt: "Continue the launch checklist",
+      });
+      const secondExec = await fixture.runExecution(second.runId);
+      onTestFinished(async () => {
+        await fixture.completeChatRunOk(
+          second.runId,
+          secondExec.sandboxHeaders,
+        );
+        await flushWaitUntilForTest();
+      });
+
+      const oldSummary = await requestSummary(
+        first.actor,
+        first.threadId,
+        first.runId,
+        [200],
+      );
+      expect(oldSummary.status).toBe(200);
+      if (oldSummary.status !== 200) {
+        throw new Error("Expected ineligible response for superseded run");
+      }
+      expect(oldSummary.body).toStrictEqual({
+        runId: first.runId,
+        status: "ineligible",
+        messages: [],
+      });
+
+      const newSummary = await requestSummary(
+        first.actor,
+        first.threadId,
+        second.runId,
+        [200],
+      );
+      expect(newSummary.status).toBe(200);
+      if (newSummary.status !== 200) {
+        throw new Error("Expected available response for new run");
+      }
+      expect(newSummary.body.runId).toBe(second.runId);
+      expect(newSummary.body.status).toBe("available");
+      expect(requests).toHaveLength(2);
+    },
+  );
+
+  it(
+    "chat-activity-summary-001 enforces run ownership before cache or model exposure",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const requests = mockSummaryModel(() => {
+        return vertexTextResponse("Preparing the launch checklist");
+      });
+      const run = await startTrackedRun();
+      const teammate = fixture.bdd.user({
+        orgId: run.actor.orgId,
+        orgRole: "org:member",
+      });
+      const ownerInOtherOrg: ApiTestUser = {
+        ...run.actor,
+        orgId: `org_${randomUUID()}`,
+      };
+
+      await requestSummary(teammate, run.threadId, run.runId, [404]);
+      await requestSummary(ownerInOtherOrg, run.threadId, run.runId, [404]);
+      await requestSummary(run.actor, run.threadId, randomUUID(), [404]);
+      expect(requests).toHaveLength(0);
+
+      const ownerSummary = await requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
+      expect(ownerSummary.status).toBe(200);
+      if (ownerSummary.status !== 200) {
+        throw new Error("Expected owner summary");
+      }
+      expect(ownerSummary.body.status).toBe("available");
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it(
+    "chat-activity-summary-002 returns and caches the complete message batch",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const lines = [
+        "Preparing the launch checklist",
+        "Reviewing the release evidence",
+        "Checking the remaining tasks",
+      ];
+      const requests = mockSummaryModel(() => {
+        return vertexTextResponse(lines.join("\n"));
+      });
+      const run = await startTrackedRun();
+
+      const first = await requestSummary(run.actor, run.threadId, run.runId, [
+        200,
+      ]);
+      const second = await requestSummary(run.actor, run.threadId, run.runId, [
+        200,
+      ]);
+
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      if (first.status !== 200 || second.status !== 200) {
+        throw new Error("Expected cached summaries");
+      }
+      expect(first.body).toStrictEqual({
+        runId: run.runId,
+        status: "available",
+        messages: lines.map((text) => {
+          return { id: text, text };
+        }),
+      });
+      expect(second.body).toStrictEqual(first.body);
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it(
+    "chat-activity-summary-003 retains activity for tool output PostgreSQL cannot store verbatim",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const requests = mockSummaryModel(() => {
+        return vertexTextResponse("Preparing the launch checklist");
+      });
+      const run = await startTrackedRun();
+
+      await webhooks.requestAgentEvents(
+        {
+          runId: run.runId,
+          events: [
+            {
+              type: "assistant",
+              sequenceNumber: 1,
+              message: {
+                content: [
+                  {
+                    type: "tool_use",
+                    id: "call-emoji-🚀",
+                    name: `${"a".repeat(99)}🚀`,
+                    input: {
+                      command: "echo \u0000 \uD800 release-check",
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        run.sandboxHeaders,
+        [200],
+      );
+
+      const summary = await requestSummary(run.actor, run.threadId, run.runId, [
+        200,
+      ]);
+      expect(summary.status).toBe(200);
+      if (summary.status !== 200) {
+        throw new Error("Expected available summary");
+      }
+      expect(summary.body).toStrictEqual({
+        runId: run.runId,
+        status: "available",
+        messages: [
+          {
+            id: "Preparing the launch checklist",
+            text: "Preparing the launch checklist",
+          },
+        ],
+      });
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it(
+    "chat-activity-summary-005 captures public tools before results after commentary, without demand generation or history writes",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const requests = mockSummaryModel(() => {
+        return vertexTextResponse("Preparing the launch checklist");
+      });
+      const run = await startTrackedRun();
+
+      await webhooks.requestAgentEvents(
+        {
+          runId: run.runId,
+          events: [
+            {
+              type: "assistant",
+              sequenceNumber: 1,
+              message: {
+                content: [
+                  { type: "text", text: "Checking release artifacts now." },
+                  {
+                    type: "thinking",
+                    thinking: "private-internal-thinking-token",
+                  },
+                  {
+                    type: "tool_use",
+                    id: "call-search-1",
+                    name: "search",
+                    input: {
+                      query: "launch checklist",
+                      api_key: "secret-api-key-value",
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        run.sandboxHeaders,
+        [200],
+      );
+
+      const beforeEvents = await fixture.chat.listThreadEvents(
+        run.actor,
+        run.threadId,
+      );
+      expect(requests).toHaveLength(0);
+
+      const first = await requestSummary(run.actor, run.threadId, run.runId, [
+        200,
+      ]);
+      const second = await requestSummary(run.actor, run.threadId, run.runId, [
+        200,
+      ]);
+      const afterEvents = await fixture.chat.listThreadEvents(
+        run.actor,
+        run.threadId,
+      );
+
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      if (first.status !== 200 || second.status !== 200) {
+        throw new Error("Expected available summaries");
+      }
+      expect(first.body.status).toBe("available");
+      expect(first.body.messages).toStrictEqual([
+        {
+          id: "Preparing the launch checklist",
+          text: "Preparing the launch checklist",
+        },
+      ]);
+      expect(second.body).toStrictEqual(first.body);
+      expect(requests).toHaveLength(1);
+
+      const serializedInput = JSON.stringify(requests[0]?.messages);
+      expect(serializedInput).toContain("launch checklist");
+      expect(serializedInput).toContain("search");
+      expect(serializedInput).not.toContain("private-internal-thinking-token");
+      expect(serializedInput).not.toContain("secret-api-key-value");
+      expect(afterEvents.events).toStrictEqual(beforeEvents.events);
+    },
+  );
+
+  it(
+    "chat-activity-summary-008 shares one claim across concurrent callers",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const modelEntered = createDeferredPromise<void>(context.signal);
+      const releaseModel = createDeferredPromise<void>(context.signal);
+      onTestFinished(() => {
+        if (!releaseModel.settled()) {
+          releaseModel.resolve();
+        }
+      });
+      const requests = mockSummaryModel(async () => {
+        modelEntered.resolve();
+        await releaseModel.promise;
+        return vertexTextResponse("Preparing the requested checklist");
+      });
+      const run = await startTrackedRun();
+
+      const firstPromise = requestSummary(run.actor, run.threadId, run.runId, [
+        200,
+      ]);
+      await modelEntered.promise;
+
+      const [second, third] = await Promise.all([
+        requestSummary(run.actor, run.threadId, run.runId, [200]),
+        requestSummary(run.actor, run.threadId, run.runId, [200]),
+      ]);
+      await webhooks.requestAgentEvents(
+        {
+          runId: run.runId,
+          events: [
+            {
+              type: "assistant",
+              sequenceNumber: 1,
+              message: {
+                content: [
+                  {
+                    type: "tool_use",
+                    id: "call-midflight",
+                    name: "search",
+                    input: { query: "checklist items" },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        run.sandboxHeaders,
+        [200],
+      );
+
+      releaseModel.resolve();
+      const first = await firstPromise;
+
+      expect(second.status).toBe(200);
+      expect(third.status).toBe(200);
+      expect(first.status).toBe(200);
+      if (first.status !== 200 || second.status !== 200 || third.status !== 200) {
+        throw new Error("Expected summary responses");
+      }
+      expect(second.body.messages).toStrictEqual([]);
+      expect(third.body.messages).toStrictEqual([]);
+      expect(first.body.messages[0]?.text).toBe(
+        "Preparing the requested checklist",
+      );
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it(
+    "chat-activity-summary-009 discards a completion after cancel and never exposes terminal cache",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const modelEntered = createDeferredPromise<void>(context.signal);
+      const releaseModel = createDeferredPromise<void>(context.signal);
+      onTestFinished(() => {
+        if (!releaseModel.settled()) {
+          releaseModel.resolve();
+        }
+      });
+      const requests = mockSummaryModel(async () => {
+        modelEntered.resolve();
+        await releaseModel.promise;
+        return vertexTextResponse("This phrase must not revive the run");
+      });
+      const run = await startTrackedRun();
+
+      const inflightPromise = requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
+      await modelEntered.promise;
+
+      await fixture.api.requestCancelRun(run.actor, run.runId, [200]);
+      await fixture.waitForRunStatus(run.actor, run.runId, "cancelled");
+      releaseModel.resolve();
+
+      const inflight = await inflightPromise;
+      const followup = await requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
+
+      expect(inflight.status).toBe(200);
+      expect(followup.status).toBe(200);
+      if (inflight.status !== 200 || followup.status !== 200) {
+        throw new Error("Expected ineligible responses");
+      }
+      expect(inflight.body).toStrictEqual({
+        runId: run.runId,
+        status: "ineligible",
+        messages: [],
+      });
+      expect(followup.body).toStrictEqual({
+        runId: run.runId,
+        status: "ineligible",
+        messages: [],
+      });
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it(
+    "chat-activity-summary-010 discards a completion after complete and never exposes terminal cache",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const modelEntered = createDeferredPromise<void>(context.signal);
+      const releaseModel = createDeferredPromise<void>(context.signal);
+      onTestFinished(() => {
+        if (!releaseModel.settled()) {
+          releaseModel.resolve();
+        }
+      });
+      const requests = mockSummaryModel(async () => {
+        modelEntered.resolve();
+        await releaseModel.promise;
+        return vertexTextResponse("This phrase must not revive the run");
+      });
+      const run = await startTrackedRun();
+
+      const inflightPromise = requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
+      await modelEntered.promise;
+
+      await fixture.completeChatRunOk(run.runId, run.sandboxHeaders);
+      run.markSettled();
+      releaseModel.resolve();
+
+      const inflight = await inflightPromise;
+      const followup = await requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
+
+      expect(inflight.status).toBe(200);
+      expect(followup.status).toBe(200);
+      if (inflight.status !== 200 || followup.status !== 200) {
+        throw new Error("Expected ineligible responses");
+      }
+      expect(inflight.body).toStrictEqual({
+        runId: run.runId,
+        status: "ineligible",
+        messages: [],
+      });
+      expect(followup.body).toStrictEqual({
+        runId: run.runId,
+        status: "ineligible",
+        messages: [],
+      });
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it(
+    "chat-activity-summary-011 discards a completion after delete and never exposes terminal cache",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const modelEntered = createDeferredPromise<void>(context.signal);
+      const releaseModel = createDeferredPromise<void>(context.signal);
+      onTestFinished(() => {
+        if (!releaseModel.settled()) {
+          releaseModel.resolve();
+        }
+      });
+      const requests = mockSummaryModel(async () => {
+        modelEntered.resolve();
+        await releaseModel.promise;
+        return vertexTextResponse("This phrase must not revive the run");
+      });
+      const run = await startTrackedRun();
+
+      const inflightPromise = requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
+      await modelEntered.promise;
+
+      await fixture.chat.requestDeleteThread(run.actor, run.threadId, [204]);
+      run.markSettled();
+      releaseModel.resolve();
+
+      const inflight = await inflightPromise;
+      expect(inflight.status).toBe(200);
+      if (inflight.status !== 200) {
+        throw new Error("Expected ineligible response");
+      }
+      expect(inflight.body).toStrictEqual({
+        runId: run.runId,
+        status: "ineligible",
+        messages: [],
+      });
+
+      await requestSummary(run.actor, run.threadId, run.runId, [404]);
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it(
+    String.raw`chat-activity-summary-013 cools down malformed output "one\ntwo\nthree\nfour\nfive" without retrying`,
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const requests = mockSummaryModel(() => {
+        return vertexTextResponse("one\ntwo\nthree\nfour\nfive");
+      });
+      const run = await startTrackedRun();
+
+      const first = await requestSummary(run.actor, run.threadId, run.runId, [
+        200,
+      ]);
+      const second = await requestSummary(run.actor, run.threadId, run.runId, [
+        200,
+      ]);
+
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      if (first.status !== 200) {
+        throw new Error("Expected first summary");
+      }
+      expect(first.body).toStrictEqual({
+        runId: run.runId,
+        status: "available",
+        messages: [],
+      });
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it(
+    "chat-activity-summary-024 rejects unauthenticated requests and client-supplied evidence",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const requests = mockSummaryModel(() => {
+        return vertexTextResponse("Should not run");
+      });
+      await requestSummary(null, randomUUID(), randomUUID(), [401]);
+
+      const run = await startTrackedRun();
+      const app = createAppWithRoutes({
+        signal: context.signal,
+        routes: chatThreadActivitySummaryRoutes,
+      });
+      const rawResponse = await app.request(
+        `/api/chat-threads/${run.threadId}/activity-summary`,
+        {
+          method: "POST",
+          headers: {
+            ...fixture.sessionHeaders(run.actor),
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            runId: run.runId,
+            prompt: "Client supplied evidence",
+          }),
+        },
+      );
+      expect(rawResponse.status).toBe(400);
+      expect(requests).toHaveLength(0);
+    },
+  );
+
+  it(
+    "chat-activity-summary-028 absorbs a rate limit before any summary exists",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const requests = mockSummaryModel(() => {
+        return new HttpResponse("private-rate-limit-detail", { status: 429 });
+      });
+      const run = await startTrackedRun();
+
+      const first = await requestSummary(run.actor, run.threadId, run.runId, [
+        200,
+      ]);
+      const second = await requestSummary(run.actor, run.threadId, run.runId, [
+        200,
+      ]);
+
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      if (first.status !== 200) {
+        throw new Error("Expected available empty response");
+      }
+      expect(first.body).toStrictEqual({
+        runId: run.runId,
+        status: "available",
+        messages: [],
+      });
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+});

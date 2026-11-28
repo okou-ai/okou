@@ -638,22 +638,22 @@ connectors	src/signals/routes/__tests__/builtin-mcp-account-surfaces.test.ts	bui
 connectors	src/signals/routes/__tests__/builtin-mcp-account-surfaces.test.ts	builtin-mcp-account-surfaces-003	rewritten	113.8		src/signals/routes/__tests__/builtin-mcp-account-surfaces.test.ts	B02	
 connectors	src/signals/routes/__tests__/builtin-mcp-discovery.test.ts	builtin-mcp-discovery-001	rewritten	397.1	timeout=600 (DOUBLE_RUN); consolidated into mcp-connectors.test.ts	src/signals/routes/__tests__/mcp-connectors.test.ts	R39	a-run
 connectors	src/signals/routes/__tests__/builtin-mcp-run.test.ts	builtin-mcp-run-001	rewritten	662.7	timeout=1000 (single-row 5-run idle median 662.7ms); #51189/#51339 startupInputs.contentBundles.skills	src/signals/routes/__tests__/builtin-mcp-run.test.ts	R26	a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-001	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-002	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-003	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-004	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-005	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-007	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-008	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-009	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-010	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-011	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-013	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-023	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-024	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-028	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-032	planned					a-run
-chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-033	planned					a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-001	rewritten	310.6		src/signals/routes/__tests__/chat-activity-summary.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-002	rewritten	267.5		src/signals/routes/__tests__/chat-activity-summary.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-003	rewritten	263.2		src/signals/routes/__tests__/chat-activity-summary.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-004	rewritten	638.7		src/signals/routes/__tests__/chat-activity-summary.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-005	rewritten	266.4		src/signals/routes/__tests__/chat-activity-summary.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-007	revisit		pass2-hard: activity window/payload bounding assertion failed on first pass (expected 59)		R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-008	rewritten	232.9		src/signals/routes/__tests__/chat-activity-summary.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-009	rewritten	229.3		src/signals/routes/__tests__/chat-activity-summary.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-010	rewritten	238.7		src/signals/routes/__tests__/chat-activity-summary.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-011	rewritten	229.3		src/signals/routes/__tests__/chat-activity-summary.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-013	rewritten	271.3		src/signals/routes/__tests__/chat-activity-summary.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-023	revisit		pass2-hard: Codex command/tool grapheme bounding timed out at 400ms on first pass		R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-024	rewritten	237.4		src/signals/routes/__tests__/chat-activity-summary.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-028	rewritten	232.2		src/signals/routes/__tests__/chat-activity-summary.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-032	revisit		pass2-hard: cancelled run heartbeat assertion mismatched on first pass		R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-activity-summary.test.ts	chat-activity-summary-033	revisit		pass2-hard: cancelled running run compute retention assertion mismatched on first pass		R47-pass1	a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-001	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-003	planned					a-run
 chat	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	chat-callbacks.bdd-004	planned					a-run
