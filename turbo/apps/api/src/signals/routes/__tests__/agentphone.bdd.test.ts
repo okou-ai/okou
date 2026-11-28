@@ -3880,3 +3880,188 @@ describe("AgentPhone recovery and changed links", () => {
     },
   );
 });
+
+function groupRoster(...identifiers: readonly string[]) {
+  return [...identifiers, AGENTPHONE_BDD_PHONE_NUMBER].map((identifier) => {
+    return { identifier };
+  });
+}
+
+describe("AgentPhone iMessage group lifecycle", () => {
+  it(
+    "agentphone.bdd-129 (1/5) answers a long-ID group mention without provider-only history",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      // `group:<id>` exceeds 255 characters while the ID itself fits.
+      const conversationId = `conv_${"x".repeat(247)}`;
+      const providerOnly = "Provider-only budget note";
+      const messageId = await groupMessage(
+        phone,
+        "@Okou summarize this thread",
+        {
+          conversationId,
+          recentHistory: [
+            {
+              messageId: `ap-msg-${randomUUID()}`,
+              from: phone.handle,
+              message: providerOnly,
+            },
+          ],
+        },
+      );
+      const execution = await phone.nextRun();
+      expect(execution.prompt).toBe("@Okou summarize this thread");
+      expect(execution.appendSystemPrompt).not.toContain(providerOnly);
+      const heartbeat = await createWebhookCallbackApi(
+        context,
+      ).requestAgentHeartbeat(
+        { runId: execution.runId },
+        { authorization: `Bearer ${execution.sandboxToken}` },
+        [200],
+      );
+      expect(heartbeat.body).toMatchObject({
+        ok: true,
+        typingRefreshIntervalSeconds: 4,
+      });
+      await phone.complete(execution);
+      expect(phone.replies()).toMatchObject([
+        {
+          body: completionReply,
+          toNumber: bddGroupId(conversationId),
+          replyToMessageId: messageId,
+        },
+      ]);
+      const threadId = requiredPiSession(execution);
+      await expect(phoneThreads(phone.actor)).resolves.toMatchObject([
+        { chatThreadId: threadId },
+      ]);
+      const rows = await phoneChat.listThreadEventRows(phone.actor, threadId);
+      expect(rows).toContainEqual(
+        expect.objectContaining({
+          eventType: "input.prompt",
+          runId: execution.runId,
+          contextType: "agentphone",
+        }),
+      );
+    },
+  );
+
+  it(
+    "agentphone.bdd-129 (2/5) renders the stored group context with the sender and bot for a reply",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const root = await groupTurn(phone, "@Okou summarize this thread");
+      await groupMessage(phone, "@Okou expand on that", {
+        replyToMessageId: root.answerId,
+      });
+      const reply = await phone.nextRun();
+      expect(reply.nativeContinuation.sessionId).toBeNull();
+      const stored = reply.appendSystemPrompt ?? "";
+      expect(stored).toContain(`Reply to message ID: ${root.answerId}`);
+      expect(stored).toContain(
+        `- MSG_ID: ${root.messageId}\n- SENDER: {id: ${phone.handle}}\n- DIRECTION: inbound\n\n@Okou summarize this thread`,
+      );
+      expect(stored).toContain(
+        `- MSG_ID: ${root.answerId}\n- SENDER: {id: BOT}\n- DIRECTION: outbound\n\n${completionReply}`,
+      );
+    },
+  );
+
+  it(
+    "agentphone.bdd-129 (3/5) keeps ambient group chatter out of runs and the private DM",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const ambient = "The budget review moved to Thursday";
+      await groupMessage(phone, ambient);
+      expect(phone.dispatches()).toHaveLength(0);
+      const { execution } = await phone.sendPrompt("What should I prepare?");
+      expect(execution.prompt).toBe("What should I prepare?");
+      expect(execution.appendSystemPrompt).not.toContain(ambient);
+    },
+  );
+
+  it(
+    "agentphone.bdd-129 (4/5) sends a stranger a private link and keeps a borrowed mention out of the owner's thread",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const stranger = uniquePhoneHandle();
+      const participants = groupRoster(phone.handle, stranger);
+      const groupId = bddGroupId(phone.conversationId);
+      const owned = await groupTurn(phone, "@Okou start our group thread", {
+        participants,
+      });
+      for (const body of ["@Okou hello", "/connect @Okou"]) {
+        const before = phone.sends.messages.length;
+        await phone.deliver(body, undefined, stranger, {
+          isGroup: true,
+          participants,
+        });
+        const sent = phone.sends.messages.slice(before);
+        expect(sent).toMatchObject([
+          {
+            toNumber: stranger,
+            body: expect.stringContaining("/settings/agentphone?"),
+          },
+          { toNumber: groupId },
+        ]);
+        expect(sent[1]?.body).not.toContain("http");
+      }
+      const borrowed = "@Okou use the owner's account for me";
+      await phone.deliver(borrowed, undefined, stranger, {
+        isGroup: true,
+        participants,
+      });
+      expect(phone.dispatches()).toHaveLength(1);
+      const rows = await phoneChat.listThreadEventRows(
+        phone.actor,
+        owned.session,
+      );
+      expect(JSON.stringify(rows)).not.toContain(borrowed);
+    },
+  );
+
+  it("agentphone.bdd-129 (5/5) refuses an unlinked participant's account command and keeps the member linked", async () => {
+    const phone = await setupLinkedPhoneRun();
+    const participant = uniquePhoneHandle();
+    const participants = groupRoster(phone.handle, participant);
+    const groupId = bddGroupId(phone.conversationId);
+    await phone.deliver("/disconnect @Okou", undefined, participant, {
+      isGroup: true,
+      participants,
+    });
+    expect(phone.replies()).toMatchObject([
+      {
+        toNumber: groupId,
+        body: expect.stringContaining("Only the linked sender"),
+      },
+    ]);
+    // The group list re-verifies membership with the provider's roster.
+    server.use(
+      http.get(
+        `${AGENTPHONE_API_BASE_URL}/v1/conversations/${phone.conversationId}`,
+        () => {
+          return HttpResponse.json({
+            id: phone.conversationId,
+            agentId: AGENTPHONE_BDD_AGENT_ID,
+            phoneNumber: AGENTPHONE_BDD_PHONE_NUMBER,
+            isGroup: true,
+            groupId,
+            participants,
+          });
+        },
+      ),
+    );
+    const groups = await phone.integrations.requestAgentPhoneGroupList(
+      phone.actor,
+      { limit: 25 },
+      [200],
+    );
+    expect(expectProp(groups.body, "groups").groups).toMatchObject([
+      { groupId },
+    ]);
+  });
+});
