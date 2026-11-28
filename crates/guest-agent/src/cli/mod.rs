@@ -44,6 +44,7 @@ mod heartbeat_monitor;
 mod jsonl_result;
 mod line_reader;
 mod message_event_delivery;
+mod native_child;
 mod native_execution;
 mod native_json_rpc;
 mod native_stdio_write;
