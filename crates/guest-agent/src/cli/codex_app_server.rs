@@ -27,7 +27,7 @@ use guest_telemetry::log_warn;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::io::{AsyncBufReadExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
@@ -41,6 +41,7 @@ use super::{
     },
     diagnostics, exec_boundary,
     line_reader::{UnboundedLineError, read_unbounded_utf8_line},
+    native_stdio_write::{NativeStdioWrite, encode_json_line},
     process_group::ChildProcessGroup,
 };
 
@@ -351,7 +352,7 @@ pub struct CodexAppServerClient {
     stderr_tail: Vec<String>,
     next_request_id: i64,
     in_flight_request_id: Option<JsonRpcId>,
-    outbound_write_in_progress: bool,
+    outbound_write: NativeStdioWrite,
     stream_unusable_reason: Option<String>,
     notifications: VecDeque<ServerNotification>,
     opt_out_notification_methods: Vec<String>,
@@ -453,7 +454,7 @@ impl CodexAppServerClient {
             stderr_tail: Vec::new(),
             next_request_id: 1,
             in_flight_request_id: None,
-            outbound_write_in_progress: false,
+            outbound_write: NativeStdioWrite::default(),
             stream_unusable_reason: None,
             notifications: VecDeque::new(),
             opt_out_notification_methods: config.opt_out_notification_methods,
@@ -925,25 +926,16 @@ impl CodexAppServerClient {
 
     async fn write_message(&mut self, message: &Value) -> Result<(), CodexAppServerError> {
         self.ensure_outbound_stream_usable()?;
-        if self.stdin.is_none() {
+        let Some(stdin) = self.stdin.as_mut() else {
             return Err(CodexAppServerError::Protocol(
                 "app-server stdin is closed".to_string(),
             ));
-        }
-        let mut bytes = serde_json::to_vec(message)?;
-        bytes.push(b'\n');
-        self.outbound_write_in_progress = true;
-        let result = async {
-            let stdin = self.stdin.as_mut().ok_or_else(|| {
-                CodexAppServerError::Protocol("app-server stdin is closed".to_string())
-            })?;
-            stdin.write_all(&bytes).await?;
-            stdin.flush().await?;
-            Ok(())
-        }
-        .await;
-        self.outbound_write_in_progress = false;
-        result.map_err(|error| self.poison_error(error))
+        };
+        let bytes = encode_json_line(message)?;
+        self.outbound_write
+            .write(stdin, &bytes)
+            .await
+            .map_err(|error| self.poison_error(CodexAppServerError::Io(error)))
     }
 
     fn ensure_stream_usable(&mut self) -> Result<(), CodexAppServerError> {
@@ -965,7 +957,7 @@ impl CodexAppServerClient {
             self.kill_unusable_stream_process_if_needed();
             return Err(CodexAppServerError::Protocol(message));
         }
-        if self.outbound_write_in_progress {
+        if self.outbound_write.is_incomplete() {
             return Err(self.poison_stream("previous app-server write did not complete"));
         }
         Ok(())
