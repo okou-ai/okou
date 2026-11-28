@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
+import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "@okouai/api-contracts/contracts/model-provider-firewalls";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
@@ -37,6 +38,10 @@ import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
+import {
+  createFirewallApi,
+  secretTemplate,
+} from "./helpers/api-bdd-firewall";
 import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import {
   createChatEventsFixture,
@@ -58,6 +63,7 @@ import {
 
 const context = testContext();
 const fixture = createChatEventsFixture(context);
+const firewall = createFirewallApi(context);
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 
 const antigravityDeviceAuthApi = setupApp({
@@ -341,12 +347,10 @@ describe("Antigravity execution", () => {
           OKOU_REASONING_EFFORT: "high",
         });
         const token = {
-          access_token: "test-google-run-access",
-          refresh_token: "test-google-refresh",
+          access_token: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
+          refresh_token: "okou-antigravity-local-refresh-placeholder",
           token_type: "Bearer",
         };
-        // agy reads the nested token and personal-account auth method; the
-        // guest validates the top-level token fields.
         expect(
           JSON.parse(environment.OKOU_ANTIGRAVITY_OAUTH_TOKEN ?? "null"),
         ).toMatchObject({
@@ -354,8 +358,25 @@ describe("Antigravity execution", () => {
           token,
           auth_method: "consumer",
         });
-        // The credential never resolves through firewall secret references.
+        expect(refreshes).toHaveLength(0);
+        expect(JSON.stringify(execution)).not.toContain("test-google-refresh");
         expect(execution.secretConnectorMetadataMap ?? {}).toStrictEqual({});
+        expect(execution.firewalls).toContainEqual({
+          kind: "builtin",
+          name: "model-provider:antigravity",
+        });
+        const firewallAuth = await firewall.requestFirewallAuth(
+          { authorization: `Bearer ${execution.firewallToken}` },
+          {
+            authHeaders: {
+              Authorization: `Bearer ${secretTemplate("ANTIGRAVITY_ACCESS_TOKEN")}`,
+            },
+          },
+          [200],
+        );
+        expect(firewallAuth.body).toMatchObject({
+          headers: { Authorization: "Bearer test-google-run-access" },
+        });
         expect(Object.fromEntries(refreshes[0] ?? [])).toMatchObject({
           grant_type: "refresh_token",
           refresh_token: "test-google-refresh",
