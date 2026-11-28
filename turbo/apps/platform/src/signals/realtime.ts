@@ -794,6 +794,8 @@ const connectRealtimeClient$ = command(
         return createClient(platformRealtimeTokenContract);
       }, signal),
       autoConnect: true,
+      // beforeunload can be canceled. The document owner closes on pagehide.
+      closeOnUnload: false,
     });
 
     let closed = false;
@@ -941,12 +943,13 @@ export const setForegroundPresence$ = command(
     const channel = session.ably.channels.get(
       foregroundChannelName(identity.userId, identity.orgId),
     );
-    if (visible) {
-      await channel.presence.enter();
-    } else {
-      await channel.presence.leave();
-    }
-    signal.throwIfAborted();
+    const update = visible
+      ? channel.presence.enter()
+      : channel.presence.leave();
+    await update.finally(() => {
+      // Closing the owner also rejects any presence operation still pending.
+      signal.throwIfAborted();
+    });
   },
 );
 

@@ -16,7 +16,7 @@ import { subscribePermissionUpdate$ } from "./permission-allow/permission-allow-
 import { hydrateProjectCache$ } from "./projects/projects.ts";
 import { setupRealtime$ } from "./realtime.ts";
 import { subscribeVncObservations$ } from "./vnc.ts";
-import { detach, Reason } from "./utils.ts";
+import { detach, Reason, resetSignal } from "./utils.ts";
 
 const runAppRealtimeDaemons$ = command(
   async (
@@ -63,9 +63,22 @@ const initializeAuthenticatedRealtime$ = command(
   },
 );
 
-/** Run user-scoped application realtime services for the root lifecycle. */
+const resetAuthenticatedRealtimeSignal$ = resetSignal();
+
+/** Run user-scoped application realtime services for the document lifecycle. */
 export const setupAuthenticatedRealtime$ = command(
-  ({ set }, signal: AbortSignal): void => {
+  ({ set }, rootSignal: AbortSignal): void => {
+    const signal = set(resetAuthenticatedRealtimeSignal$, rootSignal);
+    window.addEventListener(
+      "pagehide",
+      (event) => {
+        // A cached document can resume with its existing subscriptions.
+        if (!event.persisted) {
+          set(resetAuthenticatedRealtimeSignal$, rootSignal);
+        }
+      },
+      { signal },
+    );
     const initialization = set(initializeAuthenticatedRealtime$, signal);
     // Claim readiness before authentication or realtime setup settles, so
     // startup failures remain visible to consumers.

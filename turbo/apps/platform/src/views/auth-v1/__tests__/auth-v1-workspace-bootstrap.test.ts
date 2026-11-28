@@ -112,6 +112,50 @@ test("authentication-startup-003 Workflows leaves foreground presence while the 
   }
 });
 
+test("a canceled unload keeps realtime until the document is discarded", async () => {
+  context.mocks.browser.visibilityState("visible");
+  const realtime = context.mocks.ably;
+  const presence = "user-org-foreground:test-user-123:org_default";
+  const user = "user:test-user-123";
+  const topic = "connectorPermissionUpdated";
+  await setupPage(workflows);
+  await waitFor(() => {
+    expect(realtime.getPresenceCount(presence)).toBe(1);
+    expect(realtime.hasSubscriptionOnChannel(user, topic)).toBeTruthy();
+  });
+
+  window.addEventListener(
+    "beforeunload",
+    (event) => {
+      event.preventDefault();
+    },
+    { once: true, signal: context.signal },
+  );
+  expect(
+    window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+  ).toBeFalsy();
+  expect(realtime.getPresenceCount(presence)).toBe(1);
+  expect(realtime.hasSubscriptionOnChannel(user, topic)).toBeTruthy();
+
+  window.dispatchEvent(
+    Object.assign(new Event("pagehide"), { persisted: true }),
+  );
+  await waitFor(() => {
+    expect(realtime.getPresenceCount(presence)).toBe(0);
+  });
+  expect(realtime.hasSubscriptionOnChannel(user, topic)).toBeTruthy();
+  window.dispatchEvent(new Event("pageshow"));
+  await waitFor(() => {
+    expect(realtime.getPresenceCount(presence)).toBe(1);
+  });
+
+  window.dispatchEvent(
+    Object.assign(new Event("pagehide"), { persisted: false }),
+  );
+  expect(realtime.getPresenceCount(presence)).toBe(0);
+  expect(realtime.hasSubscriptionOnChannel(user, topic)).toBeFalsy();
+});
+
 test("authentication-startup-018 Changing the workspace leaves Workflows for home", async () => {
   const sdk = context.mocks.clerk();
   await setupPage(workflows);
