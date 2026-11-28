@@ -29,8 +29,11 @@ import android.os.Build
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.takeScreenshot
+import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
@@ -154,7 +157,7 @@ class ScreenshotScenario {
         fun text(id: Int) = By.pkg(app.packageName).text(app.getString(id))
         fun button(id: Int) = By.pkg(app.packageName).desc(app.getString(id)).enabled(true)
         fun row(id: Int) = By.pkg(app.packageName).clickable(true).hasDescendant(text(id))
-        fun option(id: Int) = row(id).checkable(true)
+        fun option(id: Int) = By.pkg(app.packageName).checkable(true).hasDescendant(text(id))
         fun await(selector: BySelector) =
             checkNotNull(device.wait(Until.findObject(selector), 10_000)) { "Missing $selector" }
         fun openFilter() {
@@ -175,7 +178,7 @@ class ScreenshotScenario {
                     device.awaitChatList(app)
                     openFilter()
                     if (selected != R.string.chat_inbox) {
-                        await(option(selected)).click()
+                        await(option(selected).checked(false).clickable(true)).click()
                         await(text(selected).hasAncestor(chatListRegion(app)))
                         check(device.wait(Until.gone(option(R.string.chat_inbox)), 10_000))
                         openFilter()
@@ -191,6 +194,16 @@ class ScreenshotScenario {
                     }
                     device.waitForIdle()
                     ScreenshotCapture.capture(filename)
+                } catch (error: Throwable) {
+                    try {
+                        takeScreenshot().writeToTestStorage("chat-filter-menu-failure")
+                        TestStorage().openOutputFile("chat-filter-menu-failure.xml").use {
+                            device.dumpWindowHierarchy(it)
+                        }
+                    } catch (diagnostic: Throwable) {
+                        error.addSuppressed(diagnostic)
+                    }
+                    throw error
                 } finally {
                     scenario.onActivity { activity ->
                         val state =
