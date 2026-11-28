@@ -679,10 +679,7 @@ describe("shared-thread-artifacts", () => {
         bytes: Buffer.from("snapshot brief bytes"),
       });
 
-      const firstMsg = await sendVisibleMessage(
-        member,
-        `See ${uploaded.url}`,
-      );
+      const firstMsg = await sendVisibleMessage(member, `See ${uploaded.url}`);
       if (firstMsg.runId) {
         await completeActiveRun(firstMsg.runId);
       }
@@ -696,7 +693,10 @@ describe("shared-thread-artifacts", () => {
         [201],
       );
       const firstRead = await accept(
-        shares.get({ headers: signIn(null), params: { id: firstShare.body.id } }),
+        shares.get({
+          headers: signIn(null),
+          params: { id: firstShare.body.id },
+        }),
         [200],
       );
       const [snapshotLink] =
@@ -928,7 +928,10 @@ describe("shared-thread-artifacts", () => {
       );
 
       const firstRead = await accept(
-        shares.get({ headers: signIn(null), params: { id: firstShare.body.id } }),
+        shares.get({
+          headers: signIn(null),
+          params: { id: firstShare.body.id },
+        }),
         [200],
       );
       const secondRead = await accept(
@@ -957,7 +960,10 @@ describe("shared-thread-artifacts", () => {
       );
 
       await accept(
-        shares.get({ headers: signIn(null), params: { id: firstShare.body.id } }),
+        shares.get({
+          headers: signIn(null),
+          params: { id: firstShare.body.id },
+        }),
         [404],
       );
       await accept(
@@ -1114,7 +1120,9 @@ describe("shared-thread-artifacts", () => {
 
       const entries = await sharedCatalogEntries(member, msg.threadId);
       const catalogEntry = entries.find((entry) => {
-        return entry.kind === "shared-thread" && entry.sharedThreadId === shareId;
+        return (
+          entry.kind === "shared-thread" && entry.sharedThreadId === shareId
+        );
       });
       if (!catalogEntry) {
         throw new Error("Expected shared-thread catalog entry");

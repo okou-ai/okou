@@ -147,7 +147,11 @@ describe("CHAT-02: run-level model overrides", () => {
       await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders);
       await flushWaitUntilForTest();
 
-      await fixture.chat.updateThreadModelSelection(actor, first.threadId, null);
+      await fixture.chat.updateThreadModelSelection(
+        actor,
+        first.threadId,
+        null,
+      );
       await fixture.chat.updateThreadModelSelection(
         actor,
         first.threadId,
@@ -313,7 +317,11 @@ describe("CHAT-02: run-level model overrides", () => {
       });
       await flushWaitUntilForTest();
 
-      await fixture.chat.updateThreadModelSelection(actor, first.threadId, null);
+      await fixture.chat.updateThreadModelSelection(
+        actor,
+        first.threadId,
+        null,
+      );
       const second = await fixture.sendChatRun(actor, {
         threadId: first.threadId,
         prompt: "Continue Pi on Auto",
@@ -831,7 +839,12 @@ describe("CHAT-02: run-level model overrides", () => {
       await fixture.completeChatRunOk(fourth.runId, fourthExec.sandboxHeaders);
       await flushWaitUntilForTest();
 
-      for (const runId of [first.runId, second.runId, third.runId, fourth.runId]) {
+      for (const runId of [
+        first.runId,
+        second.runId,
+        third.runId,
+        fourth.runId,
+      ]) {
         const detail = await fixture.api.readRun(actor, runId);
         expect(detail.result?.frameworkSessionId).toBe(`bdd-cli-${runId}`);
       }

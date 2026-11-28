@@ -18,9 +18,7 @@ import { settleIncludingAbort } from "../../utils";
 import { integrationsDiscordRoutes } from "../integrations-discord";
 import { createBddApi } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
-import {
-  threadEventCursor,
-} from "./helpers/api-bdd-chat-files";
+import { threadEventCursor } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { createRouteMocks } from "./helpers/route-test";
@@ -529,7 +527,9 @@ describe("canonical Discord ingress runs", () => {
     );
   }
 
-  function signInMember(actor: Pick<ConnectedDiscordActor, "userId" | "orgId">) {
+  function signInMember(
+    actor: Pick<ConnectedDiscordActor, "userId" | "orgId">,
+  ) {
     createRouteMocks(context).clerk.session(
       actor.userId,
       actor.orgId,
@@ -553,8 +553,16 @@ describe("canonical Discord ingress runs", () => {
       model: "claude-fable-5-1",
     });
     const memberships = [
-      { userId: first.userId, orgId: first.orgId, orgRole: "org:admin" as const },
-      { userId: first.userId, orgId: secondOrgId, orgRole: "org:admin" as const },
+      {
+        userId: first.userId,
+        orgId: first.orgId,
+        orgRole: "org:admin" as const,
+      },
+      {
+        userId: first.userId,
+        orgId: secondOrgId,
+        orgRole: "org:admin" as const,
+      },
     ];
     mockDiscordMemberships(context, memberships);
     const secondFixture = await createPublicDiscordBinding(context, {

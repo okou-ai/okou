@@ -1084,7 +1084,10 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       );
       const latestReplyExecution = await envActor.nextExecution();
       expect(threadIdFromExecution(latestReplyExecution)).toBe(firstThreadId);
-      await envActor.completeRun(latestReplyExecution, "Third group bot answer");
+      await envActor.completeRun(
+        latestReplyExecution,
+        "Third group bot answer",
+      );
 
       await postOfficialTelegramWebhook(
         groupTelegramMessage({
@@ -1142,7 +1145,9 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       const run = await runsApi.readRun(envActor.actor, execution.runId);
       const events = await chatApi.listThreadEvents(envActor.actor, threadId);
       const promptEvent = events.events.find((event) => {
-        return event.eventType === "input.prompt" && event.runId === execution.runId;
+        return (
+          event.eventType === "input.prompt" && event.runId === execution.runId
+        );
       });
       const systemPrompt = execution.appendSystemPrompt ?? "";
       const integrationBlock = [
@@ -1196,7 +1201,9 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       const threadId = threadIdFromExecution(execution);
       const events = await chatApi.listThreadEvents(envActor.actor, threadId);
       const promptEvent = events.events.find((event) => {
-        return event.eventType === "input.prompt" && event.runId === execution.runId;
+        return (
+          event.eventType === "input.prompt" && event.runId === execution.runId
+        );
       });
       const systemPrompt = execution.appendSystemPrompt ?? "";
       const integrationBlock = [

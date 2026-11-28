@@ -38,10 +38,7 @@ import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
-import {
-  createFirewallApi,
-  secretTemplate,
-} from "./helpers/api-bdd-firewall";
+import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import {
   createChatEventsFixture,

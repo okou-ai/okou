@@ -241,12 +241,18 @@ describe("thread activity summary", () => {
       });
       const run = await startTrackedRun();
 
-      const first = await requestSummary(run.actor, run.threadId, run.runId, [
-        200,
-      ]);
-      const second = await requestSummary(run.actor, run.threadId, run.runId, [
-        200,
-      ]);
+      const first = await requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
+      const second = await requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
 
       expect(first.status).toBe(200);
       expect(second.status).toBe(200);
@@ -300,9 +306,12 @@ describe("thread activity summary", () => {
         [200],
       );
 
-      const summary = await requestSummary(run.actor, run.threadId, run.runId, [
-        200,
-      ]);
+      const summary = await requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
       expect(summary.status).toBe(200);
       if (summary.status !== 200) {
         throw new Error("Expected available summary");
@@ -368,12 +377,18 @@ describe("thread activity summary", () => {
       );
       expect(requests).toHaveLength(0);
 
-      const first = await requestSummary(run.actor, run.threadId, run.runId, [
-        200,
-      ]);
-      const second = await requestSummary(run.actor, run.threadId, run.runId, [
-        200,
-      ]);
+      const first = await requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
+      const second = await requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
       const afterEvents = await fixture.chat.listThreadEvents(
         run.actor,
         run.threadId,
@@ -421,9 +436,12 @@ describe("thread activity summary", () => {
       });
       const run = await startTrackedRun();
 
-      const firstPromise = requestSummary(run.actor, run.threadId, run.runId, [
-        200,
-      ]);
+      const firstPromise = requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
       await modelEntered.promise;
 
       const [second, third] = await Promise.all([
@@ -460,7 +478,11 @@ describe("thread activity summary", () => {
       expect(second.status).toBe(200);
       expect(third.status).toBe(200);
       expect(first.status).toBe(200);
-      if (first.status !== 200 || second.status !== 200 || third.status !== 200) {
+      if (
+        first.status !== 200 ||
+        second.status !== 200 ||
+        third.status !== 200
+      ) {
         throw new Error("Expected summary responses");
       }
       expect(second.body.messages).toStrictEqual([]);
@@ -641,12 +663,18 @@ describe("thread activity summary", () => {
       });
       const run = await startTrackedRun();
 
-      const first = await requestSummary(run.actor, run.threadId, run.runId, [
-        200,
-      ]);
-      const second = await requestSummary(run.actor, run.threadId, run.runId, [
-        200,
-      ]);
+      const first = await requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
+      const second = await requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
 
       expect(first.status).toBe(200);
       expect(second.status).toBe(200);
@@ -704,12 +732,18 @@ describe("thread activity summary", () => {
       });
       const run = await startTrackedRun();
 
-      const first = await requestSummary(run.actor, run.threadId, run.runId, [
-        200,
-      ]);
-      const second = await requestSummary(run.actor, run.threadId, run.runId, [
-        200,
-      ]);
+      const first = await requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
+      const second = await requestSummary(
+        run.actor,
+        run.threadId,
+        run.runId,
+        [200],
+      );
 
       expect(first.status).toBe(200);
       expect(second.status).toBe(200);
@@ -724,5 +758,4 @@ describe("thread activity summary", () => {
       expect(requests).toHaveLength(1);
     },
   );
-
 });

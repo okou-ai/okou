@@ -222,7 +222,9 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(siteSystem).toContain("okou host screenshot");
       expect(siteSystem).toContain("--preview");
       expect(siteSystem).toContain("# Inline Templates");
-      expect(siteSystem).toContain(`Template: ${website.title} (${website.id})`);
+      expect(siteSystem).toContain(
+        `Template: ${website.title} (${website.id})`,
+      );
       expect(siteSystem).toContain(
         "okou resource pull template:black-slabs --dir ./generated/resources",
       );
@@ -951,7 +953,9 @@ describe("CHAT-02: generation templates and attachments", () => {
         "okou resource pull template:html-ppt-schoolhouse-runbook",
       );
       expect(systemPrompt).toContain("Output format: HTML");
-      expect(systemPrompt).toContain("./generated/resources/schoolhouse/SKILL.md");
+      expect(systemPrompt).toContain(
+        "./generated/resources/schoolhouse/SKILL.md",
+      );
       expect(systemPrompt).toContain(
         "The message wins over the selected format preference.",
       );
@@ -1291,7 +1295,9 @@ describe("CHAT-02: generation templates and attachments", () => {
         if (!item) {
           throw new Error("Expected indexed document template item");
         }
-        expect(systemPrompt).toContain(`Selected document template: ${item.title}`);
+        expect(systemPrompt).toContain(
+          `Selected document template: ${item.title}`,
+        );
         expect(systemPrompt).toContain(
           documentRawUrl(item.source.repo, item.source.ref, item.source.path),
         );
@@ -1429,7 +1435,9 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(exec.execution.prompt).toContain(
         `[Image annotations]\n${JSON.stringify(annotatedFilePart)}`,
       );
-      expect(exec.execution.prompt).not.toContain("[Web file] billing-page.png");
+      expect(exec.execution.prompt).not.toContain(
+        "[Web file] billing-page.png",
+      );
 
       const { events } = await fixture.chat.listThreadEvents(
         actor,
