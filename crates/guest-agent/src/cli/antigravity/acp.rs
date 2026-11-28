@@ -25,17 +25,20 @@ use crate::cli::{
     },
     exec_boundary,
     line_reader::{UnboundedLineError, read_unbounded_utf8_line},
+    native_json_rpc::{
+        IncomingMessage, JsonRpcId, ParseError, ServerRequest, bounded_method_name, parse_message,
+    },
     native_stdio_write::{NativeStdioWrite, encode_json_line},
     process_group::ChildProcessGroup,
 };
 use crate::error::AgentError;
 
+pub(super) use crate::cli::native_json_rpc::{JsonRpcError, ServerNotification as AcpNotification};
+
 const METHOD_NOT_FOUND: i64 = -32601;
 const SHUTDOWN_EOF_GRACE: Duration = Duration::from_secs(2);
 const SHUTDOWN_SIGKILL_GRACE: Duration = Duration::from_secs(2);
 const EOF_EXIT_OBSERVATION_GRACE: Duration = Duration::from_secs(1);
-const MAX_METHOD_CHARS: usize = 120;
-const MAX_ERROR_MESSAGE_CHARS: usize = 240;
 
 #[derive(Debug, Clone)]
 pub(super) struct AntigravityAcpConfig {
@@ -44,53 +47,6 @@ pub(super) struct AntigravityAcpConfig {
     pub(super) child_env_values: Vec<(String, String)>,
     pub(super) current_dir: PathBuf,
     pub(super) workload_containment: Option<crate::workload_containment::WorkloadContainment>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum JsonRpcId {
-    Number(i64),
-    String(String),
-    Null,
-}
-
-impl JsonRpcId {
-    fn to_json(&self) -> Value {
-        match self {
-            Self::Number(n) => json!(n),
-            Self::String(s) => json!(s),
-            Self::Null => Value::Null,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct JsonRpcError {
-    pub(super) code: i64,
-    pub(super) message: String,
-    pub(super) data: Option<Value>,
-}
-
-impl std::fmt::Display for JsonRpcError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "code={} message={}",
-            self.code,
-            bounded_text(&self.message, MAX_ERROR_MESSAGE_CHARS)
-        )
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct AcpNotification {
-    pub(super) method: String,
-    pub(super) params: Option<Value>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct AcpServerRequest {
-    id: JsonRpcId,
-    method: String,
 }
 
 #[derive(Debug)]
@@ -136,13 +92,6 @@ impl From<AntigravityAcpError> for AgentError {
             _ => AgentError::Execution(message),
         }
     }
-}
-
-enum RawIncoming {
-    Success { id: JsonRpcId, result: Value },
-    Error { id: JsonRpcId, error: JsonRpcError },
-    Notification(AcpNotification),
-    Request(AcpServerRequest),
 }
 
 pub(super) struct AntigravityAcpClient {
@@ -335,13 +284,14 @@ impl AntigravityAcpClient {
     ) -> Result<AcpIncoming, AntigravityAcpError> {
         loop {
             match self.read_raw_message(pending_label).await? {
-                RawIncoming::Notification(notification) => {
+                IncomingMessage::Notification(notification) => {
                     return Ok(AcpIncoming::Notification(notification));
                 }
-                RawIncoming::Request(request) => {
-                    self.handle_server_request(&request).await?;
+                IncomingMessage::Request(ServerRequest { id, method, params }) => {
+                    drop(params);
+                    self.handle_server_request(id, &method).await?;
                 }
-                RawIncoming::Success { id, result } => {
+                IncomingMessage::Success { id, result } => {
                     let (numeric_id, method) = self.take_in_flight_request(&id, pending_label)?;
                     return Ok(AcpIncoming::Response {
                         id: numeric_id,
@@ -349,7 +299,7 @@ impl AntigravityAcpClient {
                         outcome: Ok(result),
                     });
                 }
-                RawIncoming::Error { id, error } => {
+                IncomingMessage::Error { id, error } => {
                     let (numeric_id, method) = self.take_in_flight_request(&id, pending_label)?;
                     return Ok(AcpIncoming::Response {
                         id: numeric_id,
@@ -378,13 +328,14 @@ impl AntigravityAcpClient {
 
     async fn handle_server_request(
         &mut self,
-        request: &AcpServerRequest,
+        id: JsonRpcId,
+        method: &str,
     ) -> Result<(), AntigravityAcpError> {
-        let reply = if request.method == "session/request_permission" {
+        let reply = if method == "session/request_permission" {
             // Headless runs cannot prompt a user; reply with ACP's cancelled outcome.
             json!({
                 "jsonrpc": "2.0",
-                "id": request.id.to_json(),
+                "id": id,
                 "result": {
                     "outcome": {
                         "outcome": "cancelled"
@@ -392,10 +343,10 @@ impl AntigravityAcpClient {
                 }
             })
         } else {
-            let method = bounded_text(&request.method, MAX_METHOD_CHARS);
+            let method = bounded_method_name(method);
             json!({
                 "jsonrpc": "2.0",
-                "id": request.id.to_json(),
+                "id": id,
                 "error": {
                     "code": METHOD_NOT_FOUND,
                     "message": format!("unsupported server request method {method}")
@@ -478,7 +429,7 @@ impl AntigravityAcpClient {
     async fn read_raw_message(
         &mut self,
         pending_label: &str,
-    ) -> Result<RawIncoming, AntigravityAcpError> {
+    ) -> Result<IncomingMessage, AntigravityAcpError> {
         loop {
             let has_exit_notifier = self.exit_notifier.is_some();
             let child_id = self.child.as_ref().and_then(Child::id);
@@ -708,107 +659,18 @@ impl Drop for AntigravityAcpClient {
     }
 }
 
-fn parse_raw_incoming(line: &str) -> Result<RawIncoming, AntigravityAcpError> {
-    let value: Value = serde_json::from_str(line).map_err(|error| {
-        AntigravityAcpError::Protocol(format!(
-            "Invalid Antigravity JSON record: {error}; line_bytes={}",
-            line.len()
-        ))
-    })?;
-    let Value::Object(mut fields) = value else {
-        return Err(AntigravityAcpError::Protocol(
-            "Invalid Antigravity JSON record: expected object".to_string(),
-        ));
-    };
-
-    if fields.contains_key("method") {
-        if fields.contains_key("result") || fields.contains_key("error") {
-            return Err(AntigravityAcpError::Protocol(
-                "request or notification contains response fields".to_string(),
-            ));
-        }
-        let Some(Value::String(method)) = fields.remove("method") else {
-            return Err(AntigravityAcpError::Protocol(
-                "method must be a string".to_string(),
-            ));
-        };
-        let params = fields.remove("params");
-        if let Some(id_value) = fields.remove("id") {
-            return Ok(RawIncoming::Request(AcpServerRequest {
-                id: parse_id(id_value)?,
-                method,
-            }));
-        }
-        return Ok(RawIncoming::Notification(AcpNotification {
-            method,
-            params,
-        }));
-    }
-
-    let Some(id_value) = fields.remove("id") else {
-        return Err(AntigravityAcpError::Protocol(
-            "message has neither id nor method".to_string(),
-        ));
-    };
-    let id = parse_id(id_value)?;
-    match (fields.remove("result"), fields.remove("error")) {
-        (Some(result), None) => Ok(RawIncoming::Success { id, result }),
-        (None, Some(error)) => Ok(RawIncoming::Error {
-            id,
-            error: parse_error_object(error)?,
-        }),
-        (Some(_), Some(_)) => Err(AntigravityAcpError::Protocol(
-            "response contains both result and error".to_string(),
-        )),
-        (None, None) => Err(AntigravityAcpError::Protocol(
-            "response contains neither result nor error".to_string(),
-        )),
-    }
-}
-
-fn parse_id(value: Value) -> Result<JsonRpcId, AntigravityAcpError> {
-    match value {
-        Value::Number(number) => number.as_i64().map(JsonRpcId::Number).ok_or_else(|| {
-            AntigravityAcpError::Protocol("message id must be an integer, string, or null".into())
-        }),
-        Value::String(s) => Ok(JsonRpcId::String(s)),
-        Value::Null => Ok(JsonRpcId::Null),
-        _ => Err(AntigravityAcpError::Protocol(
-            "message id must be an integer, string, or null".into(),
-        )),
-    }
-}
-
-fn parse_error_object(value: Value) -> Result<JsonRpcError, AntigravityAcpError> {
-    let Value::Object(mut fields) = value else {
-        return Err(AntigravityAcpError::Protocol(
-            "error response must be an object".into(),
-        ));
-    };
-    let code = fields
-        .remove("code")
-        .and_then(|v| v.as_i64())
-        .ok_or_else(|| {
-            AntigravityAcpError::Protocol("error response must contain an integer code".into())
-        })?;
-    let Some(Value::String(message)) = fields.remove("message") else {
-        return Err(AntigravityAcpError::Protocol(
-            "error response must contain a string message".into(),
-        ));
-    };
-    Ok(JsonRpcError {
-        code,
-        message,
-        data: fields.remove("data"),
+fn parse_raw_incoming(line: &str) -> Result<IncomingMessage, AntigravityAcpError> {
+    parse_message(line).map_err(|error| {
+        AntigravityAcpError::Protocol(match error {
+            ParseError::Malformed(error) => {
+                format!(
+                    "Invalid Antigravity JSON record: {error}; line_bytes={}",
+                    line.len()
+                )
+            }
+            ParseError::NonObject => "Invalid Antigravity JSON record: expected object".into(),
+            ParseError::InvalidId => "message id must be an integer, string, or null".into(),
+            ParseError::Envelope(reason) => reason.into(),
+        })
     })
-}
-
-fn bounded_text(text: &str, max_chars: usize) -> String {
-    let mut chars = text.chars();
-    let bounded = chars.by_ref().take(max_chars).collect::<String>();
-    if chars.next().is_some() {
-        format!("{bounded}...")
-    } else {
-        bounded
-    }
 }
