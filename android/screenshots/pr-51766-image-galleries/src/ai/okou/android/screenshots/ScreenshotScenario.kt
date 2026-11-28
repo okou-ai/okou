@@ -157,7 +157,7 @@ class ScreenshotScenario {
         // The space commits the active IME word. Search trims the committed text.
         device.executeShellCommand("input text Launch%s")
         node(By.copy(input).textStartsWith("Launch"))
-        val unfiltered = By.textContains(matchingChat).pkg(app.packageName)
+        val unfiltered = By.textContains(matchingChat)
         node(unfiltered)
         tap(By.text("Artifacts").clickable(true))
         val origin = By.textContains(catalog.galleryImages.first().title)
@@ -169,7 +169,7 @@ class ScreenshotScenario {
         close(By.desc("Close artifact preview"))
         assertEquals("Launch", node(input).text.trim())
         assertFocus(origin)
-        assertTrue(!device.hasObject(unfiltered))
+        assertTrue(!device.hasObject(By.copy(unfiltered).pkg(app.packageName)))
         ScreenshotCapture.capture("search-restored.png")
     }
 
