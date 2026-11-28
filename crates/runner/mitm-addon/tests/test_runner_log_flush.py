@@ -21,17 +21,14 @@ from tests.control_helpers import (
     frame,
     log_flush_request,
     read_reply,
+    running_control_server,
 )
 
 
 @pytest.fixture
 def control(tmp_path):
-    server = runner_control.ControlServer(tmp_path, "generation-1")
-    server.start()
-    try:
+    with running_control_server(runner_control.ControlServer(tmp_path, "generation-1")) as server:
         yield server
-    finally:
-        server.stop()
 
 
 @contextmanager
@@ -142,14 +139,11 @@ def test_shutdown_closes_clients_without_releasing_stalled_writer_prefixes(tmp_p
         replacement = tmp_path / "replacement"
         replacement.mkdir(mode=0o700)
         server = runner_control.ControlServer(replacement, "generation-2")
-        server.start()
-        try:
+        with running_control_server(server):
             assert (
                 exchange(replacement, log_flush_request(path, run_id, "generation-2"))["code"]
                 == "busy"
             )
-        finally:
-            server.stop()
 
 
 @pytest.mark.parametrize("defect", ["generation", "run", "path", "relative", "parent", "extra"])

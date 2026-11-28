@@ -1,4 +1,6 @@
-"""Real host-side peers for the addon-private control protocol."""
+"""Test helpers for the addon-private control protocol."""
+
+from __future__ import annotations
 
 import json
 import os
@@ -7,6 +9,19 @@ import struct
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from runner_control import ControlServer
+
+
+@contextmanager
+def running_control_server(server: ControlServer) -> Iterator[ControlServer]:
+    server.start()
+    try:
+        yield server
+    finally:
+        server.stop()
 
 
 @contextmanager

@@ -8,7 +8,7 @@ from mitmproxy.test import tutils
 import mitm_addon
 import run_usage
 import runner_control
-from tests.control_helpers import exchange, status_request
+from tests.control_helpers import exchange, running_control_server, status_request
 from tests.flow_helpers import header_map, response_stream
 from tests.request_handler_helpers import _single_firewall_sandbox, _write_registry
 
@@ -21,11 +21,8 @@ def control(tmp_path):
     server = runner_control.ControlServer(
         directory, "generation-1", usage_snapshot=run_usage.snapshot
     )
-    server.start()
-    try:
+    with running_control_server(server):
         yield directory
-    finally:
-        server.stop()
 
 
 def read_usage(control, run_id="run-1"):
