@@ -159,7 +159,9 @@ class ScreenshotScenario {
         node(By.copy(input).textStartsWith("Launch"))
         val unfiltered = By.textContains(matchingChat)
         node(unfiltered)
-        tap(By.text("Artifacts").clickable(true))
+        val artifactTab = device.findObjects(By.text("Artifacts").pkg(app.packageName))
+            .minBy { it.visibleBounds.top }.visibleBounds
+        assertTrue(device.click(artifactTab.centerX(), artifactTab.centerY()))
         val origin = By.textContains(catalog.galleryImages.first().title)
         tap(origin)
         image(1, 2, catalog.galleryImages.first().title)
