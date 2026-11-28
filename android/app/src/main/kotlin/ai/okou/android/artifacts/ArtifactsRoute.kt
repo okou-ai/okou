@@ -4,6 +4,7 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.committedSearchText
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageState
 import android.app.Activity
@@ -27,7 +28,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -381,10 +381,7 @@ internal fun rememberArtifactExportControls(
                                 else -> null
                             }
                         if (message != null) {
-                            snackbar.showSnackbar(
-                                resources.getString(message),
-                                duration = SnackbarDuration.Indefinite,
-                            )
+                            snackbar.showFeedbackFailure(resources.getString(message))
                         }
                     }
                 }

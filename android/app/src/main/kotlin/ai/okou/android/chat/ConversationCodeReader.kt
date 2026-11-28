@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.showFeedbackFailure
+import ai.okou.android.showFeedbackResult
 import ai.okou.android.updates.updateFocusOutline
 import android.content.ClipData
 import android.os.Build
@@ -354,7 +356,11 @@ private fun FullCodePage(
     val scope = rememberCoroutineScope()
     val copy =
         copyConversationCode(source?.text.orEmpty()) { message ->
-            scope.launch { feedback.showSnackbar(resources.getString(message)) }
+            scope.launch {
+                val text = resources.getString(message)
+                if (message == R.string.conversation_code_copied) feedback.showFeedbackResult(text)
+                else feedback.showFeedbackFailure(text)
+            }
         }
     val backFocus = remember { FocusRequester() }
     val input = LocalInputModeManager.current

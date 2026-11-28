@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +32,7 @@ internal fun rememberReadFailureFeedback(
     val snackbar = remember(announcement, scope) { SnackbarHostState() }
     LaunchedEffect(snackbar, failureRound) {
         if (announcement.update(scope, failureRound) && message != null) {
-            snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+            snackbar.showFeedbackFailure(message)
         }
     }
     WorkspaceFeedbackTimeout(snackbar)

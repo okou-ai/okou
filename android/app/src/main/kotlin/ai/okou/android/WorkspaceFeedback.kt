@@ -329,7 +329,7 @@ internal fun WorkspaceChatFeedback(
                 },
                 navigationError?.let { error ->
                     PaneFeedbackError(error.feedbackOrder) {
-                        PaneFeedbackMessage(conversationSnackbar, error, error.message) {
+                        PaneFeedbackFailure(conversationSnackbar, error, error.message) {
                             dismissNavigationError(error)
                         }
                     }
@@ -339,7 +339,7 @@ internal fun WorkspaceChatFeedback(
                         val message = stringResource(messageId)
                         val model = checkNotNull(runControls).model
                         LaunchedEffect(model, conversationSnackbar, receipt, message) {
-                            conversationSnackbar.showSnackbar(
+                            conversationSnackbar.showFeedbackFailure(
                                 ControlFailureSnackbar(message, receipt.value.kind),
                             )
                             model.consumeActionFailure(receipt)
@@ -348,7 +348,7 @@ internal fun WorkspaceChatFeedback(
                 },
                 modelError?.let { (id, receipt) ->
                     PaneFeedbackError(receipt.order) {
-                        PaneFeedbackMessage(
+                        PaneFeedbackFailure(
                             conversationSnackbar,
                             receipt,
                             stringResource(receipt.value),
@@ -359,7 +359,7 @@ internal fun WorkspaceChatFeedback(
                 },
                 codeError?.let { error ->
                     PaneFeedbackError(error.order) {
-                        PaneFeedbackMessage(
+                        PaneFeedbackFailure(
                             conversationSnackbar,
                             error,
                             stringResource(error.value),
@@ -382,7 +382,7 @@ internal fun WorkspaceChatFeedback(
                 conversationNotice != null ->
                     ChatRowFailureFeedback(chats, list, conversationNotice, conversationSnackbar)
                 codeResult != null ->
-                    PaneFeedbackMessage(
+                    PaneFeedbackResult(
                         conversationSnackbar,
                         codeResult,
                         stringResource(codeResult.value),
@@ -441,7 +441,7 @@ internal fun WorkspaceChatFeedback(
             listOf(
                 listNavigationError?.let { error ->
                     PaneFeedbackError(error.order) {
-                        PaneFeedbackMessage(listSnackbar, error, error.value) {
+                        PaneFeedbackFailure(listSnackbar, error, error.value) {
                             dismissListNavigationError(error)
                         }
                     }
@@ -466,10 +466,7 @@ internal fun WorkspaceChatFeedback(
                         val message = stringResource(messageId)
                         LaunchedEffect(chats, listSnackbar, order, message) {
                             try {
-                                listSnackbar.showSnackbar(
-                                    message,
-                                    duration = SnackbarDuration.Indefinite,
-                                )
+                                listSnackbar.showFeedbackFailure(message)
                             } finally {
                                 chats.dismissListRefreshFailure(order)
                             }
@@ -495,7 +492,7 @@ internal fun WorkspaceChatFeedback(
                         moveNotice.projectName?.let {
                             stringResource(R.string.chat_project_moved_named, it)
                         } ?: stringResource(R.string.chat_project_moved_outside)
-                    PaneFeedbackMessage(listSnackbar, moveNotice, message) {
+                    PaneFeedbackResult(listSnackbar, moveNotice, message) {
                         chats.dismissChatMoveNotice(moveNotice)
                     }
                 }
@@ -521,7 +518,7 @@ private fun RenameSavedSnackbar(
                 is WorkspaceRenameTarget.Project -> R.string.chat_project_name_saved
             },
         )
-    PaneFeedbackMessage(snackbar, target, message, onDismissed)
+    PaneFeedbackResult(snackbar, target, message, onDismissed)
 }
 
 @Composable
@@ -540,7 +537,8 @@ private fun ProjectDeleteSnackbar(
         )
     LaunchedEffect(chats, snackbar, feedback, message) {
         try {
-            snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+            if (feedback.rejected) snackbar.showFeedbackFailure(message)
+            else snackbar.showFeedbackResult(message)
         } finally {
             if (feedback.rejected) chats.dismissProjectDeleteFeedback(feedback)
         }
@@ -571,7 +569,8 @@ private fun MarkAllReadSnackbar(
                 )
         }
     LaunchedEffect(chats, snackbar, result.feedbackOrder, message) {
-        snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+        if (result.hasFailures) snackbar.showFeedbackFailure(message)
+        else snackbar.showFeedbackResult(message)
         chats.dismissMarkAllReadResult(result)
     }
 }
@@ -730,7 +729,7 @@ private fun ChatRowFailureFeedback(
         try {
             val check = { chats.checkRowActionFailure(failure) }
             val result =
-                snackbar.showSnackbar(
+                snackbar.showFeedbackFailure(
                     ChatFeedbackSnackbar(
                         content,
                         onAction = if (retainOnRefresh) ({ check() }) else null,
@@ -960,3 +959,20 @@ private fun FeedbackLayout(
         }
     }
 }
+
+internal suspend fun SnackbarHostState.showFeedbackResult(message: String) {
+    showFeedbackMessage(message)
+}
+
+internal suspend fun SnackbarHostState.showFeedbackFailure(message: String) {
+    showFeedbackMessage(message)
+}
+
+// The workspace timeout owns the deadline once the notice is current.
+private suspend fun SnackbarHostState.showFeedbackMessage(message: String) {
+    showSnackbar(message, duration = SnackbarDuration.Indefinite)
+}
+
+private suspend fun SnackbarHostState.showFeedbackFailure(
+    visuals: SnackbarVisuals,
+): SnackbarResult = showSnackbar(visuals)
