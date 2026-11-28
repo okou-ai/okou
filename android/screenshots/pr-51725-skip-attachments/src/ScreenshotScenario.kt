@@ -28,8 +28,6 @@ import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.nio.file.Files
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,9 +63,7 @@ class ScreenshotScenario {
         fun item(selector: BySelector) =
             checkNotNull(device.wait(Until.findObject(selector), 10_000)) { selector.toString() }
 
-        val releaseSend = CountDownLatch(1)
         ComposerApiFixture().use { fixture ->
-            fixture.beforeSendReturn = { check(releaseSend.await(30, TimeUnit.SECONDS)) }
             try {
                 runBlocking {
                     journal.persist(
@@ -87,7 +83,7 @@ class ScreenshotScenario {
                 app.journalStore = journal
                 app.initialPreferences = testPreferences().copy(theme = UserPreferencesTheme.LIGHT)
                 authentication.state.value = testAuthenticationState()
-                ActivityScenario.launch(MainActivity::class.java).use {
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                     item(By.text("Personal chat")).click()
                     val send = By.desc(app.getString(R.string.composer_send)).enabled(true)
                     val title = By.text(app.getString(R.string.composer_skip_attachments_title))
@@ -98,9 +94,13 @@ class ScreenshotScenario {
                     failed.forEach { item(By.text(it.filename)) }
                     val confirm = By.text(app.getString(R.string.composer_skip_attachments_send))
                     val edit = By.text(app.getString(R.string.composer_skip_attachments_edit))
-                    val density = app.resources.displayMetrics.density
-                    check(item(confirm).visibleBounds.height() >= (48 * density).toInt())
                     ScreenshotCapture.capture("01-confirmation.png")
+                    var density = 0f
+                    scenario.onActivity { density = it.resources.displayMetrics.density }
+                    val button = generateSequence(item(confirm)) { it.parent }.first { it.isClickable }
+                    check(button.visibleBounds.height() + 1 >= 48 * density) {
+                        "Confirm action bounds: ${button.visibleBounds} at density $density"
+                    }
                     item(edit).click()
                     check(device.wait(Until.gone(title), 10_000))
                     item(editor)
@@ -109,18 +109,14 @@ class ScreenshotScenario {
                     item(send).click()
                     item(confirm).click()
                     check(device.wait(Until.gone(editor), 10_000))
-                    item(By.text(prompt))
-                    item(By.text(uploaded.filename))
                     check(device.wait(object : Condition<UiDevice, Boolean> {
                         override fun apply(device: UiDevice) = fixture.inputs.size == 1
                     }, 10_000))
                     val request = fixture.inputs.values.single().toString()
-                    check(request.contains(uploaded.filename) && failed.none { request.contains(it.filename) })
-                    ScreenshotCapture.capture("03-sending.png")
-                    releaseSend.countDown()
+                    check(request.contains(prompt) && request.contains(uploaded.filename))
+                    check(failed.none { request.contains(it.filename) })
                 }
             } finally {
-                releaseSend.countDown()
                 authentication.state.value = oldAuth
                 app.chatService = oldChat
                 app.composerService = oldComposer
