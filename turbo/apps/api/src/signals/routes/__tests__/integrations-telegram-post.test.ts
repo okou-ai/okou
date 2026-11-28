@@ -1,22 +1,43 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomInt, randomUUID } from "node:crypto";
 
 import {
   integrationsTelegramContract,
   OFFICIAL_TELEGRAM_BOT_ID,
 } from "@okouai/api-contracts/contracts/integrations-telegram";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { createStore } from "ccstate";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { array, number, object, optional, string, union } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { env, mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { settleIncludingAbort } from "../../utils";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
 import { integrationsTelegramLinkRoutes } from "../integrations-telegram-link";
+import { logsRoutes } from "../logs";
+import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import {
+  createChatEventsFixture,
+  okouTokenFromExecution,
+  type RunnerExecutionInput,
+} from "./helpers/chat-events-fixture";
+import {
+  captureIntegrationInputUploads,
+  expectIntegrationInputPreview,
+} from "./helpers/integration-input-assets";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -430,4 +451,906 @@ describe("POST /api/telegram/webhook/:telegramBotId", () => {
       },
     });
   });
+});
+
+const OFFICIAL_RUN_BOT_NUMERIC_ID = 987_654;
+
+const sentRunTelegramMessageSchema = object({
+  chat_id: union([string(), number()]),
+  text: string(),
+  reply_parameters: optional(object({ message_id: number() })),
+  message_thread_id: optional(number()),
+});
+
+interface SentRunTelegramMessage {
+  readonly messageId: number;
+  readonly chatId: string;
+  readonly text: string;
+  readonly replyToMessageId: number | undefined;
+  readonly messageThreadId: number | undefined;
+}
+
+function serveTelegramRunBotApi(nextMessageIdStart = 700) {
+  let nextMessageId = nextMessageIdStart;
+  const sent: SentRunTelegramMessage[] = [];
+  server.use(
+    http.post("https://api.telegram.org/:bot/sendChatAction", () => {
+      return HttpResponse.json({ ok: true, result: true });
+    }),
+    http.post(
+      "https://api.telegram.org/:bot/sendMessage",
+      async ({ request }) => {
+        const parsed = sentRunTelegramMessageSchema.parse(await request.json());
+        const messageId = nextMessageId;
+        nextMessageId += 1;
+        sent.push({
+          messageId,
+          chatId: String(parsed.chat_id),
+          text: parsed.text,
+          replyToMessageId: parsed.reply_parameters?.message_id,
+          messageThreadId: parsed.message_thread_id,
+        });
+        return HttpResponse.json({
+          ok: true,
+          result: {
+            message_id: messageId,
+            date: Math.floor(now() / 1000),
+            chat: { id: Number(parsed.chat_id), type: "private" },
+            text: parsed.text,
+          },
+        });
+      },
+    ),
+  );
+  return {
+    sent,
+    reset(startAt = nextMessageIdStart): void {
+      sent.length = 0;
+      nextMessageId = startAt;
+    },
+  };
+}
+
+function threadIdFromExecution(execution: RunnerExecutionInput): string {
+  const prefix = "thread:";
+  if (!execution.reuseKey?.startsWith(prefix)) {
+    throw new Error(
+      `Expected thread reuseKey, got ${String(execution.reuseKey)}`,
+    );
+  }
+  return execution.reuseKey.slice(prefix.length);
+}
+
+async function linkOfficialTelegramForActor(
+  actor: ApiTestUser,
+  telegramUserId: number,
+): Promise<void> {
+  const botToken = env("TELEGRAM_OFFICIAL_BOT_TOKEN");
+  if (!botToken) {
+    throw new Error("Expected TELEGRAM_OFFICIAL_BOT_TOKEN to be set");
+  }
+  const fields = {
+    auth_date: Math.floor(now() / 1000),
+    first_name: "Member",
+    id: telegramUserId,
+  };
+  const checked = Object.entries(fields)
+    .sort(([left], [right]) => {
+      return left.localeCompare(right);
+    })
+    .map(([key, value]) => {
+      return `${key}=${value}`;
+    })
+    .join("\n");
+  const key = createHash("sha256").update(botToken).digest();
+  const hash = createHmac("sha256", key).update(checked).digest("hex");
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
+  await accept(
+    linkClient().link({
+      headers: SESSION,
+      body: {
+        telegramBotId: OFFICIAL_TELEGRAM_BOT_ID,
+        telegramAuth: { ...fields, hash },
+      },
+    }),
+    [200],
+  );
+  await flushWaitUntilForTest();
+}
+
+async function postOfficialTelegramWebhook(
+  body: Record<string, unknown>,
+  baseUrl?: string,
+): Promise<void> {
+  const client = setupApp({
+    context,
+    routes: integrationsTelegramRoutes,
+    ...(baseUrl === undefined ? {} : { baseUrl }),
+  })(integrationsTelegramContract);
+  await accept(
+    client.webhook({
+      params: { telegramBotId: OFFICIAL_TELEGRAM_BOT_ID },
+      body,
+      extraHeaders: {
+        "x-telegram-bot-api-secret-token": configuredWebhookSecret(),
+      },
+    }),
+    [200],
+  );
+  await flushWaitUntilForTest();
+}
+
+function telegramMentionEntities(text: string) {
+  const mention = "@official_okou_bot";
+  const offset = text.indexOf(mention);
+  if (offset === -1) {
+    throw new Error(`Expected ${mention} in text`);
+  }
+  return [{ type: "mention", offset, length: mention.length }];
+}
+
+function privateTelegramMessage(args: {
+  readonly senderId: number;
+  readonly messageId: number;
+  readonly text?: string;
+  readonly caption?: string;
+  readonly chatId?: number;
+  readonly username?: string;
+  readonly firstName?: string;
+  readonly languageCode?: string;
+  readonly replyToMessage?: Record<string, unknown>;
+  readonly photo?: readonly Record<string, unknown>[];
+  readonly document?: Record<string, unknown>;
+}): Record<string, unknown> {
+  return {
+    update_id: randomInt(1, 1_000_000_000),
+    message: {
+      message_id: args.messageId,
+      date: Math.floor(now() / 1000),
+      chat: { id: args.chatId ?? args.senderId, type: "private" },
+      from: {
+        id: args.senderId,
+        is_bot: false,
+        first_name: args.firstName ?? "Member",
+        ...(args.username === undefined ? {} : { username: args.username }),
+        ...(args.languageCode === undefined
+          ? {}
+          : { language_code: args.languageCode }),
+      },
+      ...(args.text === undefined ? {} : { text: args.text }),
+      ...(args.caption === undefined ? {} : { caption: args.caption }),
+      ...(args.replyToMessage === undefined
+        ? {}
+        : { reply_to_message: args.replyToMessage }),
+      ...(args.photo === undefined ? {} : { photo: args.photo }),
+      ...(args.document === undefined ? {} : { document: args.document }),
+    },
+  };
+}
+
+function groupTelegramMessage(args: {
+  readonly senderId: number;
+  readonly chatId: number;
+  readonly messageId: number;
+  readonly text: string;
+  readonly messageThreadId?: number;
+  readonly username?: string;
+  readonly mention?: boolean;
+  readonly replyToMessage?: Record<string, unknown>;
+}): Record<string, unknown> {
+  return {
+    update_id: randomInt(1, 1_000_000_000),
+    message: {
+      message_id: args.messageId,
+      ...(args.messageThreadId === undefined
+        ? {}
+        : { message_thread_id: args.messageThreadId }),
+      date: Math.floor(now() / 1000),
+      chat: { id: args.chatId, type: "supergroup", title: "Ops Group" },
+      from: {
+        id: args.senderId,
+        is_bot: false,
+        first_name: "Alice",
+        ...(args.username === undefined ? {} : { username: args.username }),
+      },
+      text: args.text,
+      ...(args.mention ? { entities: telegramMentionEntities(args.text) } : {}),
+      ...(args.replyToMessage === undefined
+        ? {}
+        : { reply_to_message: args.replyToMessage }),
+    },
+  };
+}
+
+describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
+  const runsApi = createRunsApi(context);
+  const webhooksApi = createWebhookCallbackApi(context);
+  const chatApi = createChatFilesBddApi(context);
+
+  beforeAll(async () => {
+    await settleIncludingAbort(async () => {
+      const warmupUser = createBddApi(context).user();
+      await runsApi.grantProEntitlement(warmupUser);
+      await runsApi.configureRunnerGroup();
+    });
+  });
+
+  async function setupLinkedTelegramRunActor(nextMessageIdStart = 700) {
+    configureOfficialBot(OFFICIAL_RUN_BOT_NUMERIC_ID);
+    const botApi = serveTelegramRunBotApi(nextMessageIdStart);
+    const fixture = createChatEventsFixture(context);
+    const entitled = await fixture.entitledNativeChatActor();
+    const { actor, runnerGroup } = entitled;
+    if (!actor.orgId) {
+      throw new Error("Expected entitled Telegram actor to have an orgId");
+    }
+    await memberships.set(
+      seedOrgMembership$,
+      { orgId: actor.orgId, userId: actor.userId, role: "admin" },
+      context.signal,
+    );
+    const senderId = uniqueTelegramUserId();
+    await linkOfficialTelegramForActor(actor, senderId);
+    botApi.reset(nextMessageIdStart);
+
+    const activeRuns = new Map<string, RunnerExecutionInput>();
+    onTestFinished(async () => {
+      for (const execution of activeRuns.values()) {
+        await settleIncludingAbort(async () => {
+          await runsApi.requestCancelRun(actor, execution.runId, [200, 400]);
+          await webhooksApi.requestAgentComplete(
+            {
+              runId: execution.runId,
+              exitCode: 1,
+              error: "Run cancelled",
+            },
+            { authorization: `Bearer ${execution.sandboxToken}` },
+            [200],
+          );
+          await flushWaitUntilForTest();
+        });
+      }
+      activeRuns.clear();
+    });
+
+    async function nextExecution(): Promise<RunnerExecutionInput> {
+      const execution = await runsApi.nextReceivedExecution(runnerGroup);
+      activeRuns.set(execution.runId, execution);
+      return execution;
+    }
+
+    async function completeRun(
+      execution: RunnerExecutionInput,
+      replyText: string,
+      cliAgentSessionId = `bdd-cli-${execution.runId}`,
+    ): Promise<string> {
+      const headers = { authorization: `Bearer ${execution.sandboxToken}` };
+      await webhooksApi.requestAgentEvents(
+        {
+          runId: execution.runId,
+          events: [
+            {
+              type: "assistant",
+              sequenceNumber: 1,
+              message: { content: [{ type: "text", text: replyText }] },
+            },
+          ],
+        },
+        headers,
+        [200],
+      );
+      await webhooksApi.requestAgentComplete(
+        {
+          runId: execution.runId,
+          exitCode: 0,
+          completion: {
+            cliAgentType: "claude-code",
+            cliAgentSessionId,
+            cliAgentSessionHistoryDisposition: "native_only",
+          },
+          lastEventSequence: 1,
+        },
+        headers,
+        [200],
+      );
+      await flushWaitUntilForTest();
+      activeRuns.delete(execution.runId);
+      return cliAgentSessionId;
+    }
+
+    return {
+      actor,
+      fixture,
+      runnerGroup,
+      senderId,
+      sent: botApi.sent,
+      nextExecution,
+      completeRun,
+    };
+  }
+
+  it(
+    "integrations-telegram-post-019 starts a fresh Telegram group chain after a completed reply",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const envActor = await setupLinkedTelegramRunActor(700);
+
+      await postOfficialTelegramWebhook(
+        groupTelegramMessage({
+          senderId: envActor.senderId,
+          chatId: -77_201,
+          messageId: 2201,
+          messageThreadId: 9201,
+          text: "@official_okou_bot start first chain",
+          mention: true,
+        }),
+      );
+      const firstExecution = await envActor.nextExecution();
+      const firstThreadId = threadIdFromExecution(firstExecution);
+      await envActor.completeRun(firstExecution, "First chain reply");
+      expect(envActor.sent[0]?.messageId).toBe(700);
+
+      await postOfficialTelegramWebhook(
+        groupTelegramMessage({
+          senderId: envActor.senderId,
+          chatId: -77_201,
+          messageId: 2202,
+          messageThreadId: 9201,
+          text: "continue first chain",
+          replyToMessage: {
+            message_id: 700,
+            from: {
+              id: OFFICIAL_RUN_BOT_NUMERIC_ID,
+              is_bot: true,
+              username: "official_okou_bot",
+            },
+            text: "First chain reply",
+          },
+        }),
+      );
+      const secondExecution = await envActor.nextExecution();
+      expect(threadIdFromExecution(secondExecution)).toBe(firstThreadId);
+      await envActor.completeRun(secondExecution, "Second chain reply");
+      expect(envActor.sent[1]?.messageId).toBe(701);
+
+      await postOfficialTelegramWebhook(
+        groupTelegramMessage({
+          senderId: envActor.senderId,
+          chatId: -77_201,
+          messageId: 2203,
+          messageThreadId: 9201,
+          text: "@official_okou_bot start another chain",
+          mention: true,
+        }),
+      );
+      const freshExecution = await envActor.nextExecution();
+      expect(threadIdFromExecution(freshExecution)).not.toBe(firstThreadId);
+      await envActor.completeRun(freshExecution, "Fresh chain reply");
+
+      await postOfficialTelegramWebhook(
+        groupTelegramMessage({
+          senderId: envActor.senderId,
+          chatId: -77_201,
+          messageId: 2204,
+          messageThreadId: 9201,
+          text: "back to first chain via 701",
+          replyToMessage: {
+            message_id: 701,
+            from: {
+              id: OFFICIAL_RUN_BOT_NUMERIC_ID,
+              is_bot: true,
+              username: "official_okou_bot",
+            },
+            text: "Second chain reply",
+          },
+        }),
+      );
+      const resumedFirstExecution = await envActor.nextExecution();
+      expect(threadIdFromExecution(resumedFirstExecution)).toBe(firstThreadId);
+    },
+  );
+
+  it(
+    "integrations-telegram-post-010 official Telegram DM models > routes official Telegram DM models",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const envActor = await setupLinkedTelegramRunActor();
+
+      await postOfficialTelegramWebhook(
+        privateTelegramMessage({
+          senderId: envActor.senderId,
+          messageId: 3501,
+          text: "start the main DM",
+        }),
+      );
+      const firstExecution = await envActor.nextExecution();
+      const firstThreadId = threadIdFromExecution(firstExecution);
+      const firstSessionId = await envActor.completeRun(
+        firstExecution,
+        "Main DM answer",
+      );
+      expect(envActor.sent).toHaveLength(1);
+      expect(envActor.sent[0]?.replyToMessageId).toBe(3501);
+
+      await postOfficialTelegramWebhook(
+        privateTelegramMessage({
+          senderId: envActor.senderId,
+          messageId: 3502,
+          text: "continue the main DM",
+        }),
+      );
+      const secondExecution = await envActor.nextExecution();
+      await envActor.completeRun(secondExecution, "Continued main DM answer");
+
+      expect(envActor.sent).toHaveLength(2);
+      expect(envActor.sent[1]?.replyToMessageId).toBe(3502);
+      expect(secondExecution.nativeContinuation.sessionId).toBe(firstSessionId);
+      expect(threadIdFromExecution(secondExecution)).toBe(firstThreadId);
+      const metadata = await chatApi.readThreadMetadata(
+        envActor.actor,
+        firstThreadId,
+      );
+      expect(metadata.selectedModel).toBe("claude-fable-5-1");
+    },
+  );
+
+  it(
+    "integrations-telegram-post-014 preserves Telegram forum delivery and ignores duplicate completion callbacks",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const envActor = await setupLinkedTelegramRunActor();
+      const promptText = "@official_okou_bot start canonical chain";
+
+      await postOfficialTelegramWebhook(
+        groupTelegramMessage({
+          senderId: envActor.senderId,
+          chatId: -77_201,
+          messageId: 2201,
+          messageThreadId: 9201,
+          text: promptText,
+          mention: true,
+        }),
+      );
+      const execution = await envActor.nextExecution();
+      const systemPrompt = execution.appendSystemPrompt ?? "";
+      const integrationBlock = [
+        "# Current Integration",
+        "You are currently running inside: Telegram",
+        `Bot ID: ${OFFICIAL_RUN_BOT_NUMERIC_ID}`,
+        "Bot username: @official_okou_bot",
+        "Chat ID: -77201",
+        "Chat type: supergroup",
+        "Message ID: 2201",
+        "Message thread ID: 9201",
+      ].join("\n");
+
+      expect(execution.prompt).toBe(promptText);
+      expect(systemPrompt).toContain(integrationBlock);
+
+      await envActor.completeRun(execution, "Forum topic completed");
+      expect(envActor.sent).toHaveLength(1);
+      expect(envActor.sent[0]).toMatchObject({
+        chatId: "-77201",
+        messageThreadId: 9201,
+        replyToMessageId: 2201,
+      });
+
+      const duplicate = await webhooksApi.requestAgentComplete(
+        {
+          runId: execution.runId,
+          exitCode: 1,
+          error: "late duplicate completion",
+        },
+        { authorization: `Bearer ${execution.sandboxToken}` },
+        [200],
+      );
+      await flushWaitUntilForTest();
+      expect(duplicate.status).toBe(200);
+      expect(envActor.sent).toHaveLength(1);
+    },
+  );
+
+  it(
+    "integrations-telegram-post-015 does not deliver a completed Telegram reply after public unlink",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const envActor = await setupLinkedTelegramRunActor();
+
+      await postOfficialTelegramWebhook(
+        groupTelegramMessage({
+          senderId: envActor.senderId,
+          chatId: -77_201,
+          messageId: 2201,
+          messageThreadId: 9201,
+          text: "@official_okou_bot work before unlink",
+          mention: true,
+        }),
+      );
+      const execution = await envActor.nextExecution();
+
+      createRouteMocks(context).clerk.session(
+        envActor.actor.userId,
+        envActor.actor.orgId,
+        envActor.actor.orgRole,
+      );
+      const unlinked = await accept(
+        linkClient().unlink({
+          headers: SESSION,
+          query: { botId: OFFICIAL_TELEGRAM_BOT_ID },
+        }),
+        [204],
+      );
+      expect(unlinked.status).toBe(204);
+
+      const listed = await accept(
+        telegramClient().list({ headers: SESSION }),
+        [200],
+      );
+      const officialBot = listed.body.bots.find((bot) => {
+        return bot.id === OFFICIAL_TELEGRAM_BOT_ID;
+      });
+      expect(officialBot?.isConnected).toBeFalsy();
+
+      await envActor.completeRun(execution, "Completed after unlink");
+      const run = await runsApi.readRun(envActor.actor, execution.runId);
+      expect(run.status).toBe("completed");
+      expect(envActor.sent).toHaveLength(0);
+    },
+  );
+
+  it(
+    "integrations-telegram-post-018 preserves Telegram group reply chains and duplicate updates",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const envActor = await setupLinkedTelegramRunActor(700);
+      const firstPrompt = "@official_okou_bot start group chain";
+
+      await postOfficialTelegramWebhook(
+        groupTelegramMessage({
+          senderId: envActor.senderId,
+          chatId: -77_201,
+          messageId: 2201,
+          messageThreadId: 9201,
+          text: firstPrompt,
+          mention: true,
+        }),
+      );
+      const firstExecution = await envActor.nextExecution();
+      const firstThreadId = threadIdFromExecution(firstExecution);
+      const firstSessionId = await envActor.completeRun(
+        firstExecution,
+        "First group bot answer",
+      );
+      expect(envActor.sent[0]?.messageId).toBe(700);
+
+      const secondUpdate = groupTelegramMessage({
+        senderId: envActor.senderId,
+        chatId: -77_201,
+        messageId: 2202,
+        messageThreadId: 9201,
+        text: "follow up on 700",
+        replyToMessage: {
+          message_id: 700,
+          from: {
+            id: OFFICIAL_RUN_BOT_NUMERIC_ID,
+            is_bot: true,
+            username: "provider_renamed_bot",
+          },
+          text: "First group bot answer",
+        },
+      });
+      await postOfficialTelegramWebhook(secondUpdate);
+      const secondExecution = await envActor.nextExecution();
+      await envActor.completeRun(secondExecution, "Second group bot answer");
+
+      const secondSystemPrompt = secondExecution.appendSystemPrompt ?? "";
+      expect(secondExecution.prompt).toBe(
+        "[Replying to @provider_renamed_bot]\n> First group bot answer\n\nfollow up on 700",
+      );
+      expect(secondSystemPrompt).toContain("Message ID: 2202");
+      expect(secondSystemPrompt).toContain("Root message ID: 700");
+      expect(secondSystemPrompt).toContain("Message thread ID: 9201");
+      expect(secondSystemPrompt).toContain(firstPrompt);
+      expect(threadIdFromExecution(secondExecution)).toBe(firstThreadId);
+      expect(secondExecution.nativeContinuation.sessionId).toBe(firstSessionId);
+      expect(envActor.sent).toHaveLength(2);
+      expect(envActor.sent[1]?.messageId).toBe(701);
+
+      await postOfficialTelegramWebhook(secondUpdate);
+      expect(runsApi.receivedDispatches(envActor.runnerGroup)).toHaveLength(2);
+      expect(envActor.sent).toHaveLength(2);
+
+      await postOfficialTelegramWebhook(
+        groupTelegramMessage({
+          senderId: envActor.senderId,
+          chatId: -77_201,
+          messageId: 2203,
+          messageThreadId: 9201,
+          text: "reply to latest 701",
+          replyToMessage: {
+            message_id: 701,
+            from: {
+              id: OFFICIAL_RUN_BOT_NUMERIC_ID,
+              is_bot: true,
+              username: "provider_renamed_bot",
+            },
+            text: "Second group bot answer",
+          },
+        }),
+      );
+      const latestReplyExecution = await envActor.nextExecution();
+      expect(threadIdFromExecution(latestReplyExecution)).toBe(firstThreadId);
+      await envActor.completeRun(latestReplyExecution, "Third group bot answer");
+
+      await postOfficialTelegramWebhook(
+        groupTelegramMessage({
+          senderId: envActor.senderId,
+          chatId: -77_201,
+          messageId: 2204,
+          messageThreadId: 9201,
+          text: "reply to retired 700",
+          replyToMessage: {
+            message_id: 700,
+            from: {
+              id: OFFICIAL_RUN_BOT_NUMERIC_ID,
+              is_bot: true,
+              username: "provider_renamed_bot",
+            },
+            text: "First group bot answer",
+          },
+        }),
+      );
+      const retiredReplyExecution = await envActor.nextExecution();
+      expect(threadIdFromExecution(retiredReplyExecution)).not.toBe(
+        firstThreadId,
+      );
+    },
+  );
+
+  it(
+    "integrations-telegram-post-022 preserves a mention-only Telegram request with the preceding group task",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const envActor = await setupLinkedTelegramRunActor();
+
+      await postOfficialTelegramWebhook(
+        groupTelegramMessage({
+          senderId: envActor.senderId,
+          chatId: -10_099_002,
+          messageId: 100,
+          username: "alice",
+          text: "Check https://example.com/broken-article",
+        }),
+      );
+
+      await postOfficialTelegramWebhook(
+        groupTelegramMessage({
+          senderId: envActor.senderId,
+          chatId: -10_099_002,
+          messageId: 101,
+          username: "alice",
+          text: "@official_okou_bot",
+          mention: true,
+        }),
+      );
+      const execution = await envActor.nextExecution();
+      const threadId = threadIdFromExecution(execution);
+      const run = await runsApi.readRun(envActor.actor, execution.runId);
+      const events = await chatApi.listThreadEvents(envActor.actor, threadId);
+      const promptEvent = events.events.find((event) => {
+        return event.eventType === "input.prompt" && event.runId === execution.runId;
+      });
+      const systemPrompt = execution.appendSystemPrompt ?? "";
+      const integrationBlock = [
+        "# Current Integration",
+        "You are currently running inside: Telegram",
+        `Bot ID: ${OFFICIAL_RUN_BOT_NUMERIC_ID}`,
+        "Bot username: @official_okou_bot",
+        "Chat ID: -10099002",
+        "Chat type: supergroup",
+        "Message ID: 101",
+      ].join("\n");
+
+      expect(run.status).toBe("running");
+      expect(run.startedAt).toBeTruthy();
+      expect(execution.prompt).toBe("@official_okou_bot");
+      expect(promptEvent?.userMessage.parts).toContainEqual({
+        type: "source",
+        kind: "telegram",
+        href: "https://t.me/c/99002/101",
+      });
+      expect(systemPrompt).toContain("https://example.com/broken-article");
+      expect(systemPrompt).toContain(integrationBlock);
+      expect(systemPrompt).toContain("Telegram username: @alice");
+      expect(systemPrompt).not.toContain("Root message ID:");
+      expect(systemPrompt).not.toContain("Message thread ID:");
+    },
+  );
+
+  it(
+    "integrations-telegram-post-023 creates an agent run for a linked official-bot private message",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const envActor = await setupLinkedTelegramRunActor();
+
+      await postOfficialTelegramWebhook(
+        privateTelegramMessage({
+          senderId: envActor.senderId,
+          chatId: 88_002,
+          messageId: 51,
+          username: "bob",
+          firstName: "Bob",
+          languageCode: "en",
+          text: "run through official bot",
+        }),
+        "https://api.okou.ai",
+      );
+      const execution = await envActor.nextExecution();
+      const threadId = threadIdFromExecution(execution);
+      const events = await chatApi.listThreadEvents(envActor.actor, threadId);
+      const promptEvent = events.events.find((event) => {
+        return event.eventType === "input.prompt" && event.runId === execution.runId;
+      });
+      const systemPrompt = execution.appendSystemPrompt ?? "";
+      const integrationBlock = [
+        "# Current Integration",
+        "You are currently running inside: Telegram",
+        `Bot ID: ${OFFICIAL_RUN_BOT_NUMERIC_ID}`,
+        "Bot username: @official_okou_bot",
+        "Chat ID: 88002",
+        "Chat type: private",
+        "Message ID: 51",
+        "Root message ID: direct-message:main",
+      ].join("\n");
+
+      expect(execution.prompt).toBe("run through official bot");
+      expect(promptEvent?.userMessage.parts).toContainEqual({
+        type: "source",
+        kind: "telegram",
+        href: "https://t.me/official_okou_bot",
+      });
+      expect(systemPrompt).toContain(integrationBlock);
+      expect(systemPrompt).toContain("Telegram display name: Bob");
+      expect(systemPrompt).toContain("Telegram username: @bob");
+      expect(systemPrompt).toContain(`Telegram user ID: ${envActor.senderId}`);
+      expect(systemPrompt).toContain("Telegram language: en");
+
+      createRouteMocks(context).clerk.session(
+        envActor.actor.userId,
+        envActor.actor.orgId,
+        envActor.actor.orgRole,
+      );
+      const logResponse = await accept(
+        setupApp({ context, routes: logsRoutes })(logsByIdContract).getById({
+          headers: SESSION,
+          params: { id: execution.runId },
+        }),
+        [200],
+      );
+      expect(logResponse.body.triggerSource).toBe("telegram");
+    },
+  );
+
+  it(
+    "integrations-telegram-post-024 routes an official-bot group mention with the member subscription",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const envActor = await setupLinkedTelegramRunActor();
+      const promptText = "@official_okou_bot help from a group";
+
+      await postOfficialTelegramWebhook(
+        groupTelegramMessage({
+          senderId: envActor.senderId,
+          chatId: -10_099_003,
+          messageId: 61,
+          text: promptText,
+          mention: true,
+        }),
+      );
+      const execution = await envActor.nextExecution();
+
+      expect(execution.prompt).toBe(promptText);
+      expect(execution.appendSystemPrompt ?? "").toContain(
+        "Bot username: @official_okou_bot",
+      );
+    },
+  );
+
+  it(
+    "integrations-telegram-post-026 imports Telegram photo into canonical storage before dispatch",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const envActor = await setupLinkedTelegramRunActor();
+      const uploads = captureIntegrationInputUploads(context);
+      const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+
+      context.mocks.telegram.getFile.mockResolvedValue({
+        file_id: "photo-file-1",
+        file_path: "photos/photo.jpg",
+        file_size: jpegBytes.length,
+      });
+      server.use(
+        http.get("https://api.telegram.org/file/:bot/photos/photo.jpg", () => {
+          return new HttpResponse(jpegBytes, {
+            status: 200,
+            headers: {
+              "content-type": "image/jpeg",
+              "content-length": String(jpegBytes.length),
+            },
+          });
+        }),
+      );
+
+      const firstPhotoUpdate = privateTelegramMessage({
+        senderId: envActor.senderId,
+        messageId: 5511,
+        caption: "inspect imported telegram file",
+        photo: [
+          {
+            file_id: "photo-file-1",
+            file_unique_id: "photo-uniq-1",
+            width: 800,
+            height: 600,
+            file_size: jpegBytes.length,
+          },
+        ],
+      });
+      await postOfficialTelegramWebhook(firstPhotoUpdate);
+      const execution = await envActor.nextExecution();
+
+      expect(execution.prompt).toContain("[Web file]");
+      expect(execution.prompt).toContain("inspect imported telegram file");
+      const idMatch = /\[ID\] ([0-9a-f-]{36})/iu.exec(execution.prompt);
+      const fileId = idMatch?.[1];
+      if (!fileId) {
+        throw new Error(
+          `Expected [ID] reference in prompt: ${execution.prompt}`,
+        );
+      }
+
+      await expectIntegrationInputPreview(context, {
+        actor: envActor.actor,
+        fileId,
+        contentType: "image/jpeg",
+        bytes: jpegBytes,
+        uploads,
+        okouToken: okouTokenFromExecution(execution),
+      });
+
+      await postOfficialTelegramWebhook(firstPhotoUpdate);
+      expect(uploads).toHaveLength(1);
+
+      await postOfficialTelegramWebhook(
+        privateTelegramMessage({
+          senderId: envActor.senderId,
+          messageId: 5512,
+          caption: "inspect rotated telegram photo",
+          photo: [
+            {
+              file_id: "photo-file-2",
+              file_unique_id: "photo-uniq-1",
+              width: 800,
+              height: 600,
+              file_size: jpegBytes.length,
+            },
+          ],
+        }),
+      );
+      const steerable = await runsApi.nextSteerableInput(
+        execution.sandboxToken,
+        execution.runId,
+      );
+      expect(steerable.input?.prompt).toContain(
+        "inspect rotated telegram photo",
+      );
+      expect(steerable.input?.prompt).toContain("[Web file]");
+      expect(steerable.input?.prompt).toContain(`[ID] ${fileId}`);
+      expect(uploads).toHaveLength(1);
+      expect(context.mocks.telegram.getFile).toHaveBeenCalledTimes(1);
+    },
+  );
 });

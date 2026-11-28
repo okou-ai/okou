@@ -2010,19 +2010,19 @@ messaging	src/signals/routes/__tests__/integrations-telegram-message.test.ts	int
 messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-001	rewritten	51.3		src/signals/routes/__tests__/integrations-telegram-post.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-004	rewritten	10.2		src/signals/routes/__tests__/integrations-telegram-post.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-006	rewritten	4.7		src/signals/routes/__tests__/integrations-telegram-post.test.ts		d-other
-messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-009	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-010	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-011	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-012	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-014	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-015	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-018	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-019	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-022	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-023	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-024	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-026	planned					a-run
-messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-030	planned					a-run
+messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-009	revisit		pass2-hard: queued Telegram launch material rebuild timed out at 600ms (689ms) on cold first-test run		R47-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-010	rewritten	482.9		src/signals/routes/__tests__/integrations-telegram-post.test.ts	R47-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-011	revisit		pass2-hard: multi-chunk Telegram send invokes signalTimers.delay throttle — verify timer-skip eligibility in Pass 2		R47-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-012	revisit		pass2-hard: multi-chunk Telegram send invokes signalTimers.delay throttle — verify timer-skip eligibility in Pass 2		R47-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-014	rewritten	293.7		src/signals/routes/__tests__/integrations-telegram-post.test.ts	R47-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-015	rewritten	287.2		src/signals/routes/__tests__/integrations-telegram-post.test.ts	R47-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-018	rewritten	685.4		src/signals/routes/__tests__/integrations-telegram-post.test.ts	R47-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-019	rewritten	1031.3		src/signals/routes/__tests__/integrations-telegram-post.test.ts	R47-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-022	rewritten	241.1		src/signals/routes/__tests__/integrations-telegram-post.test.ts	R47-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-023	rewritten	237.8		src/signals/routes/__tests__/integrations-telegram-post.test.ts	R47-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-024	rewritten	216.7		src/signals/routes/__tests__/integrations-telegram-post.test.ts	R47-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-026	rewritten	355.2		src/signals/routes/__tests__/integrations-telegram-post.test.ts	R47-pass1	a-run
+messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-030	revisit		pass2-hard: declared-size failed import file reference assertion mismatched filename property on first pass		R47-pass1	a-run
 messaging	src/signals/routes/__tests__/integrations-telegram-post.test.ts	integrations-telegram-post-033	rewritten	12.8		src/signals/routes/__tests__/integrations-telegram-post.test.ts		d-other
 messaging	src/signals/routes/__tests__/integrations-telegram-readiness.test.ts	integrations-telegram-readiness-001	rewritten	8.8	accepted by shuffled 3-run median (provisional cold-start rule)	src/signals/routes/__tests__/integrations-telegram-readiness.test.ts	B07	d-other
 messaging	src/signals/routes/__tests__/integrations-telegram-readiness.test.ts	integrations-telegram-readiness-002	rewritten	10.8	accepted by shuffled 3-run median (provisional cold-start rule)	src/signals/routes/__tests__/integrations-telegram-readiness.test.ts	B07	d-other
