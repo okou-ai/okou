@@ -1,6 +1,38 @@
 use std::io;
+use std::str::Utf8Error;
+use std::string::FromUtf8Error;
 
-use tokio::io::{AsyncBufRead, AsyncBufReadExt};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, Lines};
+
+#[derive(Debug, thiserror::Error)]
+pub(super) enum UnboundedLineError {
+    #[error(transparent)]
+    Io(io::Error),
+    #[error("stdout line is not UTF-8: {error}; line_bytes={line_bytes}")]
+    InvalidUtf8 { error: Utf8Error, line_bytes: usize },
+}
+
+/// Read one unbounded native stdio record. `Lines` retains partial bytes when
+/// a competing control or exit drops the pending read.
+pub(super) async fn read_unbounded_utf8_line<R>(
+    lines: &mut Lines<R>,
+) -> Result<Option<String>, UnboundedLineError>
+where
+    R: AsyncBufRead + Unpin,
+{
+    // Tokio reports a FromUtf8Error after removing LF and its preceding CR.
+    // Preserve I/O errors as-is and project only safe metadata from that error.
+    lines
+        .next_line()
+        .await
+        .map_err(|error| match error.downcast::<FromUtf8Error>() {
+            Ok(error) => UnboundedLineError::InvalidUtf8 {
+                error: error.utf8_error(),
+                line_bytes: error.as_bytes().len(),
+            },
+            Err(error) => UnboundedLineError::Io(error),
+        })
+}
 
 #[derive(Debug)]
 pub(super) enum BoundedLineError {

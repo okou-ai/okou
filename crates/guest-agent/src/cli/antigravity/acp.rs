@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use guest_telemetry::log_warn;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
@@ -24,6 +24,7 @@ use crate::cli::{
         ChildExitNotifier, child_exited_without_reaping, wait_for_child_exit_without_reaping,
     },
     exec_boundary,
+    line_reader::{UnboundedLineError, read_unbounded_utf8_line},
     process_group::ChildProcessGroup,
 };
 use crate::error::AgentError;
@@ -145,8 +146,7 @@ enum RawIncoming {
 
 pub(super) struct AntigravityAcpClient {
     stdin: Option<ChildStdin>,
-    stdout_reader: Option<BufReader<ChildStdout>>,
-    stdout_partial_line: Vec<u8>,
+    stdout_lines: Option<Lines<BufReader<ChildStdout>>>,
     child: Option<Child>,
     exit_notifier: Option<ChildExitNotifier>,
     stderr_handle: Option<JoinHandle<()>>,
@@ -219,8 +219,7 @@ impl AntigravityAcpClient {
 
         Ok(Self {
             stdin: Some(stdin),
-            stdout_reader: Some(BufReader::new(stdout)),
-            stdout_partial_line: Vec::new(),
+            stdout_lines: Some(BufReader::new(stdout).lines()),
             child: Some(child),
             exit_notifier,
             stderr_handle: Some(stderr_handle),
@@ -485,17 +484,22 @@ impl AntigravityAcpClient {
             tokio::select! {
                 biased;
                 line = {
-                    let Some(stdout_reader) = self.stdout_reader.as_mut() else {
+                    let Some(stdout_lines) = self.stdout_lines.as_mut() else {
                         return Err(self.poison_stream("antigravity acp stdout is closed"));
                     };
-                    read_stdout_line(stdout_reader, &mut self.stdout_partial_line)
+                    read_unbounded_utf8_line(stdout_lines)
                 } => {
                     let line = match line {
                         Ok(Some(line)) => line,
                         Ok(None) => {
                             return Err(self.finish_stdout_eof(pending_label).await);
                         }
-                        Err(error) => return Err(self.poison_error(error)),
+                        Err(UnboundedLineError::Io(error)) => {
+                            return Err(self.poison_error(AntigravityAcpError::Io(error)));
+                        }
+                        Err(error @ UnboundedLineError::InvalidUtf8 { .. }) => {
+                            return Err(self.poison_stream(format!("antigravity acp {error}")));
+                        }
                     };
                     if line.trim().is_empty() {
                         continue;
@@ -639,7 +643,7 @@ impl AntigravityAcpClient {
         if self.stdin.is_none() {
             return Err(self.poison_stream("antigravity acp stdin is closed"));
         }
-        if self.stdout_reader.is_none() {
+        if self.stdout_lines.is_none() {
             return Err(self.poison_stream("antigravity acp stdout is closed"));
         }
         Ok(())
@@ -693,7 +697,7 @@ impl AntigravityAcpClient {
 
     fn close_io_handles(&mut self) {
         self.stdin.take();
-        self.stdout_reader.take();
+        self.stdout_lines.take();
     }
 }
 
@@ -707,34 +711,6 @@ impl Drop for AntigravityAcpClient {
             handle.abort();
         }
     }
-}
-
-async fn read_stdout_line<R>(
-    stdout_reader: &mut R,
-    partial_line: &mut Vec<u8>,
-) -> Result<Option<String>, AntigravityAcpError>
-where
-    R: AsyncBufRead + Unpin,
-{
-    let read = stdout_reader.read_until(b'\n', partial_line).await?;
-    if read == 0 && partial_line.is_empty() {
-        return Ok(None);
-    }
-    if partial_line.last() == Some(&b'\n') {
-        partial_line.pop();
-        if partial_line.last() == Some(&b'\r') {
-            partial_line.pop();
-        }
-    }
-    let line_bytes = partial_line.len();
-    String::from_utf8(std::mem::take(partial_line))
-        .map(Some)
-        .map_err(|error| {
-            AntigravityAcpError::Protocol(format!(
-                "antigravity acp stdout line is not UTF-8: {}; line_bytes={line_bytes}",
-                error.utf8_error(),
-            ))
-        })
 }
 
 fn parse_raw_incoming(line: &str) -> Result<RawIncoming, AntigravityAcpError> {
