@@ -721,27 +721,27 @@ chat	src/signals/routes/__tests__/chat-events-attachment-lookups.test.ts	chat-ev
 chat	src/signals/routes/__tests__/chat-events-attachment-lookups.test.ts	chat-events-attachment-lookups-002	rewritten	136.0	timeout=400 (5-run idle non-first median 136.0ms)	src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	R28	d-other
 chat	src/signals/routes/__tests__/chat-events-attachment-lookups.test.ts	chat-events-attachment-lookups-003	rewritten	170.2	timeout=400 (5-run idle non-first median 170.2ms)	src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	R28	d-other
 chat	src/signals/routes/__tests__/chat-events-attachment-lookups.test.ts	chat-events-attachment-lookups-004	rewritten	168.5	timeout=400 (5-run idle non-first median 168.5ms)	src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	R28	d-other
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-001	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-002	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-003	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-004	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-008	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-009	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-011	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-012	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-014	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-016	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-018	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-021	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-022	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-024	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-026	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-028	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-029	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-037	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-039	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-041	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-042	planned					a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-001	rewritten	268.8		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-002	rewritten	223.8		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-003	rewritten	210.0		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-004	rewritten	216.5		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-008	rewritten	205.5		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-009	rewritten	293.8		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-011	rewritten	191.0		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-012	rewritten	198.1		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-014	rewritten	190.5		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-016	rewritten	217.1		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-018	rewritten	202.8		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-021	rewritten	762.0		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-022	rewritten	470.5		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-024	rewritten	508.6		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-026	revisit		pass2-hard: unavailable-then-shared template pick test exceeded 400ms timeout (412ms) on first pass		R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-028	rewritten	189.8		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-029	revisit		pass2-hard: single-line non-Run unknown template rejection case omitted during R47 reorder pass; trivial to restore in Pass 2		R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-037	rewritten	207.1		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-039	rewritten	213.7		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-041	rewritten	467.7		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-042	rewritten	367.2		src/signals/routes/__tests__/chat-events-attachments.test.ts	R47-pass1	a-run
 chat	src/signals/routes/__tests__/chat-events-auto-route.test.ts	chat-events-auto-route-001	rewritten	712.5	timeout=1000 (single-row 5-run idle median 712.5ms)	src/signals/routes/__tests__/chat-events-auto-route.test.ts	R26	a-run
 chat	src/signals/routes/__tests__/chat-events-automations.test.ts	chat-events-automations-001	rewritten	653.1	timeout=1000 (5-run idle non-first median 653.1ms)	src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	R28	d-other
 chat	src/signals/routes/__tests__/chat-events-automations.test.ts	chat-events-automations-002	rewritten	450.6	split 1->2: (1/2) timeout=800 (450.6ms), (2/2) timeout=600 (363.9ms)	src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	R28	a-run
