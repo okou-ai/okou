@@ -127,7 +127,8 @@ class ScreenshotScenario {
                     step = "$appearance / ${case.name}"
                     openChat(case.name)
                     captureConversation(case, appearance)
-                    check(device.pressBack())
+                    step = "$appearance / ${case.name} / return to chat list"
+                    await(By.pkg(app.packageName).desc(app.getString(R.string.back))).click()
                     device.awaitChatList(app)
                 }
                 activity.close()
