@@ -148,7 +148,7 @@ class ScreenshotScenario {
         close(By.desc("Close artifact preview"))
         assertEquals("Launch", node(input).text.trim())
         node(origin)
-        assertTrue(node(By.text("Artifacts")).isSelected)
+        node(By.text("Artifacts").selected(true))
     }
 
     @Test
