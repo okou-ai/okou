@@ -2,11 +2,13 @@ import { presentationTemplates } from "@okouai/db/schema/presentation-template";
 import { userTemplates } from "@okouai/db/schema/user-template";
 import { computed, type Computed } from "ccstate";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { performance } from "node:perf_hooks";
 import {
   nullableDriverValueDecoder,
   pgBooleanDecoder,
   pgTextDecoder,
 } from "../../lib/db-structured-result";
+import { now } from "../../lib/time";
 import { db$ } from "../external/db";
 
 interface TemplateSourceInput {
@@ -30,7 +32,7 @@ export function createRunTemplateSources(
       !input ||
       (!input.presentationIds.length && !input.userTemplateIds.length)
     ) {
-      return { presentations: [], mounted: [] };
+      return { presentations: [], mounted: [], query: null };
     }
     const db = get(db$);
     const presentations = db
@@ -71,12 +73,23 @@ export function createRunTemplateSources(
           ),
         ),
       );
+    const startedAt = performance.now();
     const rows = await (input.presentationIds.length
       ? input.userTemplateIds.length
         ? presentations.unionAll(mounted)
         : presentations
       : mounted);
+    const query = {
+      durationMs: performance.now() - startedAt,
+      finishedAt: now(),
+      kind: input.presentationIds.length
+        ? input.userTemplateIds.length
+          ? "both"
+          : "presentation"
+        : "user",
+    } as const;
     return {
+      query,
       presentations: rows.flatMap(({ isPresentation, id, guidanceBundle }) => {
         return isPresentation ? [{ id, guidanceBundle }] : [];
       }),

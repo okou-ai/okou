@@ -11,8 +11,11 @@ import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
 import { computed, type Computed } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
+import { performance } from "node:perf_hooks";
 import { logger } from "../../lib/log";
+import { now } from "../../lib/time";
 import { db$ } from "../external/db";
+import type { ApiDispatchTimingObservation } from "./api-dispatch-timing.service";
 import {
   connectorScopeForRuntimeSnapshot,
   getConnectorRuntimeConnector,
@@ -61,11 +64,16 @@ type AuthorizedConnector =
 
 export type AuthorizedConnectors = readonly AuthorizedConnector[];
 
+interface AuthorizedConnectorSources {
+  readonly connectors: AuthorizedConnectors;
+  readonly skillQuery: ApiDispatchTimingObservation | null;
+}
+
 /** Build authorized connector skill bundles from member selection and catalog metadata. */
 export function createAuthorizedConnectors(
   selection$: Computed<Promise<ExecutionConnectorSelection>>,
   catalog$: Computed<Promise<ConnectorExecutionRuntimeSelection | null>>,
-): Computed<Promise<AuthorizedConnectors>> {
+): Computed<Promise<AuthorizedConnectorSources>> {
   return computed(async (get) => {
     const [{ scope, customConnectors }, catalog] = await Promise.all([
       get(selection$),
@@ -75,7 +83,7 @@ export function createAuthorizedConnectors(
       scope.allowedConnectorSlugs.length === 0 &&
       scope.allowedCustomConnectorIds.length === 0
     ) {
-      return [];
+      return { connectors: [], skillQuery: null };
     }
     if (!catalog) {
       throw new Error("Scoped connector catalog is missing from bootstrap");
@@ -91,8 +99,9 @@ export function createAuthorizedConnectors(
     const db = get(db$);
     // Built-in generations are immutable. Custom references already belong to
     // the same authorized row snapshot as their selected source version.
+    const startedAt = bundledSlugs.length === 0 ? undefined : performance.now();
     const builtinRows =
-      bundledSlugs.length === 0
+      startedAt === undefined
         ? []
         : await db
             .select({
@@ -111,17 +120,24 @@ export function createAuthorizedConnectors(
                 inArray(connectorCatalogEntries.slug, bundledSlugs),
               ),
             );
+    const skillQuery =
+      startedAt === undefined
+        ? null
+        : { durationMs: performance.now() - startedAt, finishedAt: now() };
     const builtinBundles = new Map(
       builtinRows.map((row) => {
         return [row.slug, row];
       }),
     );
-    return authorizedConnectorsFromBundles({
-      builtinSlugs,
-      customConnectors,
-      catalog,
-      builtinBundles,
-    });
+    return {
+      connectors: authorizedConnectorsFromBundles({
+        builtinSlugs,
+        customConnectors,
+        catalog,
+        builtinBundles,
+      }),
+      skillQuery,
+    };
   });
 }
 
