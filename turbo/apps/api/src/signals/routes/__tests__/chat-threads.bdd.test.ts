@@ -2,6 +2,17 @@ import { randomUUID } from "node:crypto";
 import { mockOptionalEnv } from "../../../lib/env";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import AdmZip from "adm-zip";
+import { SaxesParser } from "saxes";
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { artifactCatalogRoutes } from "../artifact-catalog";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import {
+  mockSlidesFontRestoration,
+  mockSlidesImportFonts,
+  slidesImportFixture,
+  slidesTextProvenanceFixture,
+} from "./helpers/slides-import-fixture";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { connectorAccountRoutes } from "../connector-accounts";
@@ -10,6 +21,7 @@ import { uploadsCompleteRoutes } from "../uploads-complete";
 import {
   mockGoogleDriveArtifactUpload,
   mockGoogleDriveConnectorOAuth,
+  mockGoogleDriveFilesList,
   mockGoogleWorkspaceReadback,
 } from "./helpers/api-bdd-connectors";
 import {
@@ -1050,14 +1062,13 @@ function officeZip(entries: Readonly<Record<string, string>>): Buffer {
   return archive.toBuffer();
 }
 
-function simpleWordDocument() {
+function simpleWordDocument(run = "<w:r><w:t>Original report</w:t></w:r>") {
   return officeZip({
     "[Content_Types].xml":
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
     "_rels/.rels":
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
-    "word/document.xml":
-      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Original report</w:t></w:r></w:p></w:body></w:document>',
+    "word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p>${run}</w:p></w:body></w:document>`,
   });
 }
 
@@ -1371,6 +1382,544 @@ describe("Chat artifact exports to Drive", () => {
       expect(upload.authorizationHeaders).toStrictEqual([
         "Bearer drive-access-selected-owner",
       ]);
+    },
+  );
+});
+
+const powerpointMime =
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+const slidesMime = "application/vnd.google-apps.presentation";
+
+function bilingualWordDocument() {
+  return simpleWordDocument(
+    '<w:r><w:rPr><w:rFonts w:ascii="Liberation Serif" w:hAnsi="Liberation Serif" w:eastAsia="Noto Serif CJK SC"/><w:b/><w:color w:val="123456"/><w:sz w:val="24"/></w:rPr><w:t>中文English</w:t></w:r>',
+  );
+}
+
+function uploadedOfficeFile(bodies: readonly Uint8Array[]) {
+  const body = bodies[0];
+  if (!body) {
+    throw new Error("Expected an Office file at the Drive upload boundary");
+  }
+  return new AdmZip(Buffer.from(body));
+}
+
+function sheetsCells(sheet: string) {
+  const parser = new SaxesParser({ xmlns: true });
+  const cells: { type: string | undefined; text: string }[] = [];
+  let readingText = false;
+  let hasFormula = false;
+  parser.on("opentag", (tag) => {
+    if (tag.local === "c") {
+      cells.push({ type: tag.attributes["t"]?.value, text: "" });
+    }
+    if (tag.local === "t") {
+      readingText = true;
+    }
+    if (tag.local === "f") {
+      hasFormula = true;
+    }
+  });
+  parser.on("text", (text) => {
+    const current = cells.at(-1);
+    if (readingText && current) {
+      current.text += text;
+    }
+  });
+  parser.on("closetag", (tag) => {
+    if (tag.local === "t") {
+      readingText = false;
+    }
+  });
+  parser.write(sheet).close();
+  return { cells, hasFormula };
+}
+
+function wordTextRuns(document: string) {
+  const parser = new SaxesParser({ xmlns: true });
+  const runs: {
+    text: string;
+    fonts: Record<string, string>;
+    bold?: boolean;
+    color?: string;
+    size?: string;
+  }[] = [];
+  let readingText = false;
+  parser.on("opentag", (tag) => {
+    if (tag.local === "r") {
+      runs.push({ text: "", fonts: {} });
+    }
+    const run = runs.at(-1);
+    if (!run) {
+      return;
+    }
+    if (tag.local === "rFonts") {
+      run.fonts = Object.fromEntries(
+        Object.values(tag.attributes).map((attribute) => {
+          return [attribute.local, attribute.value];
+        }),
+      );
+    } else if (tag.local === "b") {
+      run.bold = true;
+    } else if (tag.local === "color") {
+      run.color = tag.attributes["w:val"]?.value;
+    } else if (tag.local === "sz") {
+      run.size = tag.attributes["w:val"]?.value;
+    } else if (tag.local === "t") {
+      readingText = true;
+    }
+  });
+  parser.on("text", (text) => {
+    const run = runs.at(-1);
+    if (readingText && run) {
+      run.text += text;
+    }
+  });
+  parser.on("closetag", (tag) => {
+    if (tag.local === "t") {
+      readingText = false;
+    }
+  });
+  parser.write(document).close();
+  return runs;
+}
+
+async function readExportedDelimitedCells(
+  extension: "csv" | "tsv",
+  delimiter: string,
+) {
+  const session = await startArtifactRun("literal-cells");
+  const input = [
+    "00123",
+    "12345678901234567890",
+    "=SUM(A1:A2)",
+    "2026-08-20",
+    `"first${delimiter}field\nsecond line"`,
+    '"a ""quote"""',
+    "<&>",
+    "_x0041_",
+  ].join(delimiter);
+  const artifact = await uploadDriveSource(
+    session,
+    `table.${extension}`,
+    extension === "csv" ? "text/csv" : "text/tab-separated-values",
+    Buffer.from(`\uFEFF${input}\n`),
+  );
+  const file = { id: "literal-sheet", name: "table", mimeType: sheetsMime };
+  const upload = mockGoogleDriveArtifactUpload(file);
+  mockGoogleWorkspaceReadback(file);
+  await expect(driveUpload(session, artifact, "google")).resolves.toMatchObject(
+    {
+      body: {
+        ...file,
+        webViewLink:
+          "https://docs.google.com/spreadsheets/d/literal-sheet/edit",
+      },
+    },
+  );
+  expect(upload.contentTypeHeaders[0]).toBe(sheetMime);
+  const sheet = uploadedOfficeFile(upload.bodies).readAsText(
+    "xl/worksheets/sheet1.xml",
+  );
+  return sheetsCells(sheet);
+}
+
+function literalSheetCells(delimiter: string) {
+  return [
+    "00123",
+    "12345678901234567890",
+    "=SUM(A1:A2)",
+    "2026-08-20",
+    `first${delimiter}field\nsecond line`,
+    'a "quote"',
+    "<&>",
+    "_x005F_x0041_",
+  ].map((text) => {
+    return { type: "inlineStr", text };
+  });
+}
+
+async function uploadFailure(
+  session: DriveRun,
+  artifactId: string,
+  status: 400 | 403,
+) {
+  return await accept(
+    fixture.chat.requestUploadArtifactToGoogleDrive(
+      session.actor,
+      artifactId,
+      { chatThreadId: session.run.threadId, mode: "google" },
+      [status],
+    ),
+    [status],
+  );
+}
+
+const artifactDetails = setupApp({ context, routes: artifactCatalogRoutes })(
+  artifactCatalogContract,
+);
+
+async function driveArtifactDetail(session: DriveRun, uploadedFileId: string) {
+  const { artifacts } = await fixture.chat.listArtifactCatalog(session.actor, {
+    chatThreadId: session.run.threadId,
+  });
+  const [artifact] = artifacts;
+  if (artifacts.length !== 1 || !artifact) {
+    throw new Error(`Expected one artifact for upload ${uploadedFileId}`);
+  }
+  app(session.actor);
+  return await accept(
+    artifactDetails.get({
+      headers,
+      params: { artifactId: artifact.id },
+      query: { chatThreadId: session.run.threadId },
+    }),
+    [200],
+  );
+}
+
+function previousDriveCopy(
+  fileId: string,
+  file: {
+    readonly id: string;
+    readonly mimeType: string;
+    readonly pending?: boolean;
+  },
+) {
+  return {
+    id: file.id,
+    name: "Report",
+    mimeType: file.mimeType,
+    appProperties: {
+      vm0Artifact: "true",
+      vm0FileId: fileId,
+      ...(file.pending ? { okouTextImport: "pending-v1" } : {}),
+    },
+  };
+}
+
+describe("Chat artifact fidelity and Drive recovery", () => {
+  it(
+    "chat-threads.bdd-038 preserves the typefaces and styling of bilingual Word text in the editable export",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun("bilingual-conversion");
+      const source = bilingualWordDocument();
+      const artifact = await uploadDriveSource(
+        session,
+        "bilingual.docx",
+        wordMime,
+        source,
+      );
+      const file = {
+        id: "bilingual-editable",
+        name: "Bilingual report",
+        mimeType: docsMime,
+      };
+      const upload = mockGoogleDriveArtifactUpload(file);
+      mockGoogleWorkspaceReadback(file);
+      await expect(
+        driveUpload(session, artifact, "google"),
+      ).resolves.toMatchObject({ body: file });
+
+      const archive = uploadedOfficeFile(upload.bodies);
+      const runs = wordTextRuns(archive.readAsText("word/document.xml"));
+      const style = { bold: true, color: "123456", size: "24" };
+      expect(runs).toMatchObject([
+        {
+          ...style,
+          text: "中文",
+          fonts: Object.fromEntries(
+            ["ascii", "hAnsi", "eastAsia", "cs"].map((slot) => {
+              return [slot, "Noto Serif SC"];
+            }),
+          ),
+        },
+        {
+          ...style,
+          text: "English",
+          fonts: { ascii: "Times New Roman", hAnsi: "Times New Roman" },
+        },
+      ]);
+      expect(archive.readFile("_rels/.rels")).toStrictEqual(
+        new AdmZip(source).readFile("_rels/.rels"),
+      );
+    },
+  );
+
+  it(
+    "chat-threads.bdd-040 exports the bilingual Word package with its original font declarations",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun("bilingual-original");
+      const source = bilingualWordDocument();
+      const artifact = await uploadDriveSource(
+        session,
+        "bilingual.docx",
+        wordMime,
+        source,
+      );
+      const file = {
+        id: "bilingual-original",
+        name: "bilingual.docx",
+        mimeType: wordMime,
+      };
+      const upload = mockGoogleDriveArtifactUpload(file);
+      await expect(
+        driveUpload(session, artifact, "original"),
+      ).resolves.toMatchObject({ body: file });
+      expect(upload.bodies[0]).toStrictEqual(new Uint8Array(source));
+    },
+  );
+
+  it(
+    "chat-threads.bdd-043 keeps comma-delimited content as literal Sheets cells",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const sheet = await readExportedDelimitedCells("csv", ",");
+      expect(sheet).toStrictEqual({
+        hasFormula: false,
+        cells: literalSheetCells(","),
+      });
+    },
+  );
+
+  it(
+    "chat-threads.bdd-044 keeps tab-delimited content as literal Sheets cells",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const sheet = await readExportedDelimitedCells("tsv", "\t");
+      expect(sheet).toStrictEqual({
+        hasFormula: false,
+        cells: literalSheetCells("\t"),
+      });
+    },
+  );
+
+  it(
+    "chat-threads.bdd-056 preserves the original deck when editable Slides conversion is disabled",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun("deck-original");
+      const source = slidesImportFixture();
+      const artifact = await uploadDriveSource(
+        session,
+        "report.pptx",
+        powerpointMime,
+        source,
+      );
+      const file = {
+        id: "original-deck",
+        name: "report.pptx",
+        mimeType: powerpointMime,
+      };
+      const upload = mockGoogleDriveArtifactUpload(file);
+      await expect(
+        uploadFailure(session, artifact, 400),
+      ).resolves.toMatchObject({
+        body: { error: { message: "Google Slides conversion is not enabled" } },
+      });
+      expect(upload.bodies).toStrictEqual([]);
+      await expect(
+        driveUpload(session, artifact, "original"),
+      ).resolves.toMatchObject({ body: file });
+      expect(upload.bodies[0]).toStrictEqual(new Uint8Array(source));
+    },
+  );
+
+  it(
+    "chat-threads.bdd-064 keeps an unfinished Slides copy out of sync and tells the user where to recover",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun("unfinished-deck");
+      const { orgId, userId, orgRole } = session.actor;
+      if (!orgId) {
+        throw new Error("Expected the deck owner's workspace");
+      }
+      await updateFeatureSwitchesForUser(
+        context,
+        { orgId, userId, orgRole },
+        {
+          [FeatureSwitchKey.GoogleSlidesConversion]: true,
+        },
+      );
+      const source = slidesTextProvenanceFixture();
+      const artifact = await uploadDriveSource(
+        session,
+        "report.pptx",
+        powerpointMime,
+        source,
+      );
+      const file = previousDriveCopy(artifact, {
+        id: "pending-deck",
+        mimeType: slidesMime,
+        pending: true,
+      });
+      const upload = mockGoogleDriveArtifactUpload(file, {
+        reuseUploadedFile: true,
+      });
+      mockSlidesImportFonts();
+      mockGoogleWorkspaceReadback(file);
+      const deck = mockSlidesFontRestoration(upload, "write");
+      const failedWrite = await uploadFailure(session, artifact, 400);
+      expect(failedWrite.body).toMatchObject({
+        error: {
+          message:
+            "Google Slides could not restore the imported font styles. Check the uploaded copy before retrying.",
+        },
+      });
+      const [uploadedMetadata] = upload.metadata;
+      if (!uploadedMetadata) {
+        throw new Error("Expected the uploaded copy's metadata");
+      }
+      expect(JSON.parse(uploadedMetadata)).toMatchObject({
+        appProperties: { okouTextImport: "pending-v1" },
+      });
+      await expect(
+        uploadFailure(session, artifact, 400),
+      ).resolves.toMatchObject({
+        body: {
+          error: {
+            message: expect.stringContaining("unfinished font restoration"),
+          },
+        },
+      });
+      expect(deck.completions).not.toContainEqual({
+        appProperties: { okouTextImport: "complete-v1" },
+      });
+      await expect(
+        driveArtifactDetail(session, artifact),
+      ).resolves.toMatchObject({
+        body: { googleDriveSync: { status: "not_synced" } },
+      });
+    },
+  );
+
+  it(
+    "chat-threads.bdd-087 provides an exact account reconnect action when Drive consent is missing",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun("scope-recovery");
+      const artifact = await uploadDriveSource(
+        session,
+        "report.docx",
+        wordMime,
+        simpleWordDocument(),
+      );
+      const upload = mockGoogleDriveArtifactUpload({
+        id: "unexpected-copy",
+        name: "report",
+      });
+      mockGoogleDriveFilesList(() => {
+        return {
+          status: 403,
+          body: JSON.stringify({
+            error: { errors: [{ reason: "insufficientPermissions" }] },
+          }),
+        };
+      });
+      const response = await uploadFailure(session, artifact, 403);
+      const accounts = await fixture.connectors.listBuiltinConnectorAccounts(
+        session.actor,
+        "google-drive",
+      );
+      const [account] = accounts;
+      if (!account) {
+        throw new Error("Expected the connected Drive account");
+      }
+      expect(account.connectionStatus).toBe("connected");
+      expect(response.body).toStrictEqual({
+        error: {
+          code: "GOOGLE_DRIVE_SCOPE_REQUIRED",
+          message:
+            "Reconnect Google Drive and allow Drive access before uploading artifacts. No file was uploaded.",
+        },
+        recovery: { action: "reconnect", connectionId: account.id },
+      });
+      expect(upload.bodies).toStrictEqual([]);
+    },
+  );
+
+  it(
+    "chat-threads.bdd-094 gives safe retry copy for a rate-limited conversion lookup",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun("rate-limited-export");
+      const artifact = await uploadDriveSource(
+        session,
+        "report.docx",
+        wordMime,
+        simpleWordDocument(),
+      );
+      const upload = mockGoogleDriveArtifactUpload({
+        id: "unexpected-copy",
+        name: "report",
+      });
+      mockGoogleDriveFilesList(() => {
+        return {
+          status: 429,
+          body: JSON.stringify({
+            error: {
+              message:
+                "private-file-id owner@example.test private-provider-token",
+              errors: [{ reason: "rateLimitExceeded" }],
+              details: [{ reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT" }],
+            },
+          }),
+        };
+      });
+      const response = await uploadFailure(session, artifact, 400);
+      expect(response.body).toStrictEqual({
+        error: {
+          code: "BAD_REQUEST",
+          message:
+            "Google Drive could not check previous conversions (HTTP 429). Try again.",
+        },
+      });
+      expect(upload.bodies).toStrictEqual([]);
+    },
+  );
+
+  it(
+    "chat-threads.bdd-102 reports the original file together with the editable Docs copy",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun("drive-copy-status");
+      const artifact = await uploadDriveSource(
+        session,
+        "report.txt",
+        "text/plain",
+        Buffer.from("Report"),
+      );
+      mockGoogleDriveFilesList(() => {
+        return {
+          status: 200,
+          files: [
+            previousDriveCopy(artifact, {
+              id: "editable-report",
+              mimeType: docsMime,
+            }),
+            previousDriveCopy(artifact, {
+              id: "original-report",
+              mimeType: "text/plain",
+            }),
+          ],
+        };
+      });
+      await expect(
+        driveArtifactDetail(session, artifact),
+      ).resolves.toMatchObject({
+        body: {
+          googleDriveSync: {
+            status: "synced",
+            id: "editable-report",
+            originalUploaded: true,
+            mimeType: docsMime,
+            webViewLink:
+              "https://docs.google.com/document/d/editable-report/edit",
+          },
+        },
+      });
     },
   );
 });
