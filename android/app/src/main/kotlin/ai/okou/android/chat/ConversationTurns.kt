@@ -118,12 +118,10 @@ internal fun conversationTurns(
             val terminal = turn.lastOrNull { it.isTerminalStatus() }
             val failure = terminal?.takeIf { it.status == "run.failed" }
             val failureEvents = failure?.let { turn.filter { it.isFailureFeedback() } }.orEmpty()
-            val replies = turn.filter { it.isOutputReply() }
+            val replies = turn.filter { it.hasReplyBody() }
             val latestReply = replies.lastOrNull()
             val feedbackHeader =
-                if (latestReply == null && turn.none { it.hasReplyBody() }) {
-                    turn.firstOrNull { it.isTurnFeedback() }
-                } else null
+                if (latestReply == null) turn.firstOrNull { it.isTurnFeedback() } else null
             val phase =
                 when (terminal?.status) {
                     "run.completed" -> ReplyPhase.Completed
@@ -164,7 +162,7 @@ internal fun conversationTurns(
                             summary = summary.takeIf { runId != null },
                         ),
                     )
-                } else if (!message.isOutputReply()) {
+                } else if (!message.hasReplyBody()) {
                     val display =
                         if (failure != null && message.isFailureFeedback()) {
                             if (message !== failureEvents.first()) continue

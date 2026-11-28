@@ -44,13 +44,15 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         app.contextGate.countDown()
         compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
         compose.onNodeWithText("Personal chat").performClick()
+        val emptyTranscript = "No messages yet."
+        compose.waitUntilExactlyOneExists(hasText(emptyTranscript), 8_000)
         val input = compose.onNodeWithTag("message_input")
         input.performClick().performTextInput("/rel")
         compose.waitUntilExactlyOneExists(hasText("/release-check"), 8_000)
         compose.onNodeWithTag("chat_input_card").performTouchInput { click(Offset(2f, centerY)) }
         compose.onNodeWithTag("composer-workflow-popup").assertIsDisplayed()
 
-        compose.onNodeWithText("No messages yet.").performTouchInput { click() }
+        compose.onNodeWithText(emptyTranscript).performTouchInput { click() }
         compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
         input.assertTextContains("/rel")
     }

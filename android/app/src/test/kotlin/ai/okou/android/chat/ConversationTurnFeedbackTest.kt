@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -100,8 +101,10 @@ class ConversationTurnFeedbackTest {
         val header = compose.onNodeWithTag("conversation_reply_header")
         val avatar = compose.onNodeWithTag("conversation_reply_avatar")
         val card = compose.onNodeWithTag("conversation_failure_card")
+        val summary = compose.onNodeWithTag("conversation_reply_summary")
         val legacyTop = card.getUnclippedBoundsInRoot().top
         compose.onNodeWithText("Legacy error").assertExists()
+        summary.assertDoesNotExist()
 
         show(legacy, failure("provider_request_timeout"))
         compose.onNodeWithText("Legacy error").assertDoesNotExist()
@@ -157,6 +160,7 @@ class ConversationTurnFeedbackTest {
         header.assertExists()
         compose.onNodeWithText("Stopped").assertExists()
         card.assertDoesNotExist()
+        summary.assertDoesNotExist()
         val stopped = compose.onNodeWithTag("conversation_stopped").getUnclippedBoundsInRoot()
         assertEquals(8.dp, stopped.top - header.getUnclippedBoundsInRoot().bottom)
         assertEquals(24.dp, stopped.bottom - stopped.top)
@@ -214,28 +218,73 @@ class ConversationTurnFeedbackTest {
     }
 
     @Test
-    fun completedSummaryUsesTheAppLanguageAndKeepsMinuteAndSecondUnits() {
+    fun replySummaryUsesLocalizedCopyAndOnlyDisclosesEarlierReplies() {
         val activity = compose.activity
         val configuration =
             Configuration(activity.resources.configuration).apply {
                 setLocales(LocaleList.forLanguageTags("zh-Hans"))
             }
         val resources = activity.createConfigurationContext(configuration).resources
+        val reply =
+            HistoryMessage(
+                "latest",
+                "run",
+                HistoryRole.Assistant,
+                listOf(HistoryBlock(HistoryBlockKind.Text, "The final checklist")),
+            )
+        val earlier = listOf(reply.copy(id = "first"), reply.copy(id = "second"))
+        val entry = mutableStateOf(ConversationMessage(reply))
+        fun show(phase: ReplyPhase, duration: Long? = null, steps: Int = 0) {
+            compose.runOnIdle {
+                entry.value =
+                    ConversationMessage(
+                        reply,
+                        earlier.take(steps),
+                        summary = ReplySummary(phase, 0L.takeIf { duration != null }, duration),
+                    )
+            }
+        }
         compose.setContent {
             CompositionLocalProvider(
                 LocalConfiguration provides configuration,
                 LocalResources provides resources,
             ) {
-                OkouTheme {
-                    ConversationReplySummary(
-                        ReplySummary(ReplyPhase.Completed, 0, 83_500),
-                        2,
-                        false,
-                    ) {}
-                }
+                OkouTheme { ConversationMessageRow(entry.value) }
             }
         }
 
+        val summary = compose.onNodeWithTag("conversation_reply_summary")
+        for (phase in listOf(ReplyPhase.Replying, ReplyPhase.Unknown)) {
+            show(phase)
+            compose.onNodeWithText("正在工作").assertExists()
+            summary.assertHasNoClickAction()
+        }
+        for (phase in
+            listOf(
+                ReplyPhase.Completed,
+                ReplyPhase.Failed,
+                ReplyPhase.Stopped,
+                ReplyPhase.Continued,
+            )) {
+            show(phase)
+            compose.onNodeWithText("已完成").assertExists()
+            summary.assertHasNoClickAction()
+        }
+        show(ReplyPhase.Completed, duration = 46_000)
+        compose.onNodeWithText("共工作 46 秒").assertExists()
+        summary.assertHasNoClickAction()
+
+        show(ReplyPhase.Completed, steps = 1)
+        compose.onNodeWithText("1 个步骤").assertExists()
+        val earlierReply = compose.onNodeWithTag("message_first")
+        earlierReply.assertDoesNotExist()
+        summary.performClick()
+        earlierReply.assertExists()
+        compose.onNodeWithTag("message_latest").assertExists()
+        summary.performClick()
+        earlierReply.assertDoesNotExist()
+
+        show(ReplyPhase.Completed, duration = 83_500, steps = 2)
         compose.onNodeWithText("共工作 1 分钟 24 秒 · 2 个步骤").assertExists()
     }
 
