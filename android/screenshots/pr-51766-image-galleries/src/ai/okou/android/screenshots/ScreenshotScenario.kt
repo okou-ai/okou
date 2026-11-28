@@ -136,8 +136,9 @@ class ScreenshotScenario {
         tap(By.text("Artifacts"))
         val input = By.clazz("android.widget.EditText")
         tap(input)
-        device.executeShellCommand("input text Launch")
-        node(By.copy(input).text("Launch"))
+        // The space commits the active IME word. Search trims the committed text.
+        device.executeShellCommand("input text Launch%s")
+        node(By.copy(input).textStartsWith("Launch"))
         val origin = By.textContains(catalog.galleryImages.first().title)
         tap(origin)
         image(1, 2, catalog.galleryImages.first().title)
@@ -145,7 +146,7 @@ class ScreenshotScenario {
         image(2, 2, catalog.image.title)
         ScreenshotCapture.capture("search-result-group.png")
         close(By.desc("Close artifact preview"))
-        assertEquals("Launch", node(input).text)
+        assertEquals("Launch", node(input).text.trim())
         node(origin)
         assertTrue(node(By.text("Artifacts")).isSelected)
     }
