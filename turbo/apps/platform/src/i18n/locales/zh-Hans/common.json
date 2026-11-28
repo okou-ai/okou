@@ -5535,7 +5535,6 @@
     "deleteTitle": "删除「{{device}}」？",
     "empty": "暂无远程设备。",
     "find": "搜索设备",
-    "grantScope": "此权限适用于你的所有对话，覆盖该设备的全部通道。",
     "ios": "iOS",
     "lastSeen": "上次在线 {{time}}",
     "loadFailed": "无法加载远程设备。",

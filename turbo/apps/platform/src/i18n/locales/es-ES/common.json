@@ -5624,7 +5624,6 @@
     "deleteTitle": "¿Eliminar {{device}}?",
     "empty": "Aún no hay dispositivos remotos.",
     "find": "Buscar dispositivos",
-    "grantScope": "El acceso abarca todos los canales de este dispositivo en tus chats.",
     "ios": "iOS",
     "lastSeen": "Última conexión {{time}}",
     "loadFailed": "No se pudieron cargar los dispositivos remotos.",

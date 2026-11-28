@@ -5624,7 +5624,6 @@
     "deleteTitle": "Supprimer {{device}} ?",
     "empty": "Aucun appareil distant pour le moment.",
     "find": "Rechercher des appareils",
-    "grantScope": "L’accès couvre tous les canaux de cet appareil dans vos chats.",
     "ios": "iOS",
     "lastSeen": "Dernière connexion {{time}}",
     "loadFailed": "Impossible de charger les appareils distants.",

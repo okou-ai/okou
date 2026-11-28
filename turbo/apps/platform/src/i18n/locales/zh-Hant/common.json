@@ -5535,7 +5535,6 @@
     "deleteTitle": "刪除「{{device}}」？",
     "empty": "目前沒有遠端裝置。",
     "find": "搜尋裝置",
-    "grantScope": "此權限適用於你的所有對話，涵蓋此裝置的所有通道。",
     "ios": "iOS",
     "lastSeen": "上次上線 {{time}}",
     "loadFailed": "無法載入遠端裝置。",

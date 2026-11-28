@@ -5535,7 +5535,6 @@
     "deleteTitle": "Hapus {{device}}?",
     "empty": "Belum ada perangkat jarak jauh.",
     "find": "Cari perangkat",
-    "grantScope": "Akses mencakup semua saluran pada perangkat ini di seluruh chat Anda.",
     "ios": "iOS",
     "lastSeen": "Terakhir aktif {{time}}",
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
