@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.115.4"
+version = "0.115.5"
 dependencies = [
  "aho-corasick",
  "api-contracts",
@@ -2082,7 +2082,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -4161,7 +4161,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.254.1"
+version = "0.254.2"
 dependencies = [
  "api-contracts",
  "async-trait",
