@@ -4,6 +4,11 @@ import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-thread
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { chatThreadRoutes } from "../chat-threads";
+import { integrationsPhoneMessageContract } from "@okouai/api-contracts/contracts/integrations";
+import { integrationsAgentPhoneContract } from "@okouai/api-contracts/contracts/integrations-agentphone";
+import { integrationsPhoneMessageRoutes } from "../integrations-phone-message";
+import { integrationsAgentPhoneGroupRoutes } from "../integrations-agentphone-groups";
+import { mockClerkUsers } from "./helpers/clerk-users";
 import { webFileUrlRoutes } from "../web-file-url";
 import { addRecoverySubscription } from "./helpers/subscription-recovery";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
@@ -23,6 +28,7 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
@@ -2151,6 +2157,7 @@ async function setupLinkedPhoneRun(
     readonly link?: "prompt" | "code";
     readonly personalModel?: boolean;
     readonly personalCodex?: boolean;
+    readonly personalClaude?: boolean;
     readonly debug?: boolean;
     readonly push?: boolean;
     readonly media?: boolean;
@@ -2197,6 +2204,13 @@ async function setupLinkedPhoneRun(
     await addRecoverySubscription(context, actor, "codex-oauth-token");
     await suite.integrations.updateUserModelPreference(actor, "gpt-6-astra");
   }
+  if (options.personalClaude) {
+    await addRecoverySubscription(context, actor, "claude-code-oauth-token");
+    await suite.integrations.updateUserModelPreference(
+      actor,
+      "claude-fable-5-1",
+    );
+  }
   if (options.debug) {
     await suite.integrations.enableOkouDebug(actor);
   }
@@ -2233,7 +2247,13 @@ async function setupLinkedPhoneRun(
       Partial<
         Parameters<typeof suite.agentPhone.postAgentPhoneInboundMessage>[0]
       >,
-      "channel" | "mediaUrl" | "recentHistory"
+      | "channel"
+      | "mediaUrl"
+      | "recentHistory"
+      | "isGroup"
+      | "participants"
+      | "replyToMessageId"
+      | "mentions"
     > & { readonly conversationId?: string | null } = {},
   ) {
     return suite.agentPhone.postAgentPhoneInboundMessage({
@@ -2365,6 +2385,7 @@ beforeAll(async () => {
     ]);
     await runs.ensurePersonalSubscriptionModel(actor);
     await addRecoverySubscription(context, actor, "codex-oauth-token");
+    await addRecoverySubscription(context, actor, "claude-code-oauth-token");
     await suite.linkWithCode(actor, `warmup-${randomUUID()}@example.test`);
     await createWebhookCallbackApi(context).requestAgentComplete(
       { runId: randomUUID(), exitCode: 0 },
@@ -3059,6 +3080,519 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
         });
       }
       await phone.complete(second);
+    },
+  );
+});
+
+type LinkedPhone = Awaited<ReturnType<typeof setupLinkedPhoneRun>>;
+type PhoneExecution = Awaited<ReturnType<LinkedPhone["nextRun"]>>;
+
+const runPhoneMessages = setupApp({
+  context,
+  routes: integrationsPhoneMessageRoutes,
+});
+const runPhoneGroups = setupApp({
+  context,
+  routes: integrationsAgentPhoneGroupRoutes,
+})(integrationsAgentPhoneContract);
+
+function runCliHeaders(execution: PhoneExecution) {
+  const token = execution.platformEnvironment.OKOU_TOKEN;
+  if (!token) {
+    throw new Error("Expected the phone Run's CLI token");
+  }
+  return { authorization: `Bearer ${token}` };
+}
+
+async function reactWithRunToken(
+  execution: PhoneExecution,
+  messageId: string,
+  reaction: string,
+) {
+  const { body } = await accept(
+    runPhoneMessages(integrationsPhoneMessageContract).sendReaction({
+      headers: runCliHeaders(execution),
+      body: { messageId, reaction },
+    }),
+    [200],
+  );
+  return body;
+}
+
+function expectReactionGuidance(execution: PhoneExecution, messageId: string) {
+  const prompt = execution.appendSystemPrompt ?? "";
+  expect(prompt).toContain(`Message ID: ${messageId}`);
+  expect(prompt).toContain("okou phone reaction <message-id>");
+  expect(prompt).toContain("does not require a separate user request");
+}
+
+function groupMessage(
+  phone: LinkedPhone,
+  body: string,
+  delivery: Parameters<LinkedPhone["deliver"]>[3] = {},
+) {
+  return phone.deliver(body, undefined, phone.handle, {
+    isGroup: true,
+    participants: [
+      { identifier: phone.handle },
+      { identifier: AGENTPHONE_BDD_PHONE_NUMBER },
+    ],
+    ...delivery,
+  });
+}
+
+async function checkOpeningAddress(text: string, prompt: string) {
+  const phone = await setupLinkedPhoneRun();
+  const messageId = await groupMessage(phone, text);
+  const execution = await phone.nextRun();
+  expect(execution.prompt).toBe(prompt);
+  await phone.complete(execution);
+  expect(phone.replies()).toMatchObject([
+    {
+      body: completionReply,
+      toNumber: bddGroupId(phone.conversationId),
+      replyToMessageId: messageId,
+    },
+  ]);
+}
+
+describe("AgentPhone run reactions and group addressing", () => {
+  it(
+    "agentphone.bdd-003 lets a direct iMessage Run react to its triggering message",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const { execution, messageId } = await phone.sendPrompt(
+        "@Okou review this plan",
+      );
+      expectReactionGuidance(execution, messageId);
+      await expect(
+        reactWithRunToken(execution, messageId, "🔥"),
+      ).resolves.toMatchObject({
+        ok: true,
+        messageId,
+        reaction: "🔥",
+        channel: "imessage",
+        reactionId: expect.stringMatching(/^rxn_/u),
+      });
+      expect(phone.reactions).toStrictEqual([{ messageId, reaction: "🔥" }]);
+      await phone.complete(execution);
+    },
+  );
+
+  it(
+    "agentphone.bdd-004 lets a group Run react and the member react to the archived answer",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const messageId = await groupMessage(phone, "@Okou review this plan");
+      const execution = await phone.nextRun();
+      expectReactionGuidance(execution, messageId);
+      await expect(
+        reactWithRunToken(execution, messageId, "🔥"),
+      ).resolves.toMatchObject({
+        ok: true,
+        messageId,
+        reaction: "🔥",
+        channel: "imessage",
+        reactionId: expect.stringMatching(/^rxn_/u),
+      });
+      await phone.complete(execution);
+      const [answer] = phone.replies();
+      expect(answer).toMatchObject({
+        body: completionReply,
+        toNumber: bddGroupId(phone.conversationId),
+      });
+      if (!answer) {
+        throw new Error("Expected Okou's group answer");
+      }
+      const member = await phone.integrations.requestSendPhoneReaction(
+        phone.actor,
+        { messageId: answer.messageId, reaction: "like" },
+        [200],
+      );
+      expect(expectProp(member.body, "ok").ok).toBeTruthy();
+      expect(phone.reactions).toStrictEqual([
+        { messageId, reaction: "🔥" },
+        { messageId: answer.messageId, reaction: "like" },
+      ]);
+    },
+  );
+
+  it(
+    "agentphone.bdd-131 replies in the group when the opening mention lost its at-sign",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        checkOpeningAddress("Okou hi", "Okou hi"),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "agentphone.bdd-132 replies in the group to a spaced opening mention before a full-width comma",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        checkOpeningAddress("  OKOU，帮我总结", "OKOU，帮我总结"),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "agentphone.bdd-135 ignores group text that names Okou without addressing it",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      await groupMessage(phone, "Okou establish the group thread");
+      const established = await phone.nextRun();
+      await phone.complete(established);
+      const dispatched = phone.dispatches().length;
+      const sent = phone.replies().length;
+      for (const text of [
+        "okou.ai has the answer",
+        "OkouHelper hi",
+        "I think Okou would probably know",
+      ]) {
+        await groupMessage(phone, text);
+      }
+      expect(phone.dispatches()).toHaveLength(dispatched);
+      expect(phone.replies()).toHaveLength(sent);
+    },
+  );
+
+  it(
+    "agentphone.bdd-127 continues replies to an ambient group message in one thread",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const ambient = await groupMessage(
+        phone,
+        "The launch is scheduled for Friday",
+      );
+      await groupMessage(phone, "@Okou summarize this plan", {
+        replyToMessageId: ambient,
+      });
+      const first = await phone.nextRun();
+      expect(first.nativeContinuation.sessionId).toBeNull();
+      await phone.complete(first);
+      await groupMessage(phone, "@Okou list the risks", {
+        replyToMessageId: ambient,
+      });
+      const second = await phone.nextRun();
+      expect(second.nativeContinuation.sessionId).toBe(
+        requiredPiSession(first),
+      );
+      await phone.complete(second);
+      await expect(phoneThreads(phone.actor)).resolves.toMatchObject([
+        { chatThreadId: requiredPiSession(first) },
+      ]);
+    },
+  );
+
+  it(
+    "agentphone.bdd-130 keeps a mention-only group prompt tied to the archived task",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const archived = "https://example.com/article";
+      const providerOnly = "https://provider-only.example/article";
+      await groupMessage(phone, `Check the broken article at ${archived}`);
+      await groupMessage(phone, "@okou", {
+        recentHistory: [
+          {
+            messageId: `ap-msg-${randomUUID()}`,
+            from: phone.handle,
+            message: `Also look at ${providerOnly}`,
+          },
+        ],
+      });
+      const mention = await phone.nextRun();
+      expect(mention.prompt).toBe("@okou");
+      expect(mention.appendSystemPrompt).toContain(archived);
+      expect(mention.appendSystemPrompt).not.toContain(providerOnly);
+      await phone.complete(mention);
+
+      await groupMessage(phone, "and schedule it for Monday", {
+        mentions: [{ username: "okou" }],
+      });
+      const scheduled = await phone.nextRun();
+      expect(scheduled.prompt).toBe("and schedule it for Monday");
+      await phone.complete(scheduled);
+      const dispatched = phone.dispatches().length;
+      await groupMessage(phone, "I think okou would probably know");
+      expect(phone.dispatches()).toHaveLength(dispatched);
+    },
+  );
+
+  it(
+    "agentphone.bdd-018 sends an explicit group message with the Run token and archives it for both members",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const peer = phone.bdd.user();
+      const peerPhone = uniquePhoneHandle();
+      await phone.linkWithCode(peer, peerPhone);
+      const groupId = bddGroupId(phone.conversationId);
+      const roster = [phone.handle, peerPhone, AGENTPHONE_BDD_PHONE_NUMBER];
+      server.use(
+        http.get(
+          `${AGENTPHONE_API_BASE_URL}/v1/conversations/${phone.conversationId}`,
+          () => {
+            return HttpResponse.json({
+              id: phone.conversationId,
+              agentId: AGENTPHONE_BDD_AGENT_ID,
+              phoneNumber: AGENTPHONE_BDD_PHONE_NUMBER,
+              isGroup: true,
+              groupId,
+              groupName: "Project group",
+              participants: roster.map((identifier) => {
+                return { identifier };
+              }),
+            });
+          },
+        ),
+      );
+      await groupMessage(phone, "@Okou prepare a group update", {
+        participants: roster.map((identifier) => {
+          return { identifier };
+        }),
+      });
+      const execution = await phone.nextRun();
+      const prompt = execution.appendSystemPrompt ?? "";
+      expect(prompt).toContain(`Group ID: ${groupId}`);
+      expect(prompt).toContain(`okou imessage message send --to ${groupId}`);
+      expect(prompt).toContain("okou imessage group list --help");
+      expect(prompt).toContain("okou imessage group history --help");
+
+      // The sender's Clerk profile names them, and their membership answers
+      // the Run token's workspace check after the peer signed in.
+      mockClerkUsers(context, [
+        {
+          id: phone.actor.userId,
+          emailAddresses: [
+            {
+              id: `email_${phone.actor.userId}`,
+              emailAddress: phone.actor.email,
+            },
+          ],
+          primaryEmailAddressId: `email_${phone.actor.userId}`,
+          firstName: "Linghan",
+          lastName: "Hu",
+        },
+      ]);
+      context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue(
+        {
+          data: [
+            {
+              organization: { id: phone.actor.orgId },
+              role: phone.actor.orgRole ?? "org:admin",
+              createdAt: 1,
+            },
+          ],
+        },
+      );
+      const headers = runCliHeaders(execution);
+      const listed = await accept(
+        runPhoneGroups.listGroups({ headers, query: { limit: 25 } }),
+        [200],
+      );
+      expect(listed.body.groups).toStrictEqual([
+        {
+          groupId,
+          conversationId: phone.conversationId,
+          groupName: "Project group",
+          agentphoneAgentId: AGENTPHONE_BDD_AGENT_ID,
+          lastMessageAt: expect.any(String),
+        },
+      ]);
+      const sent = await accept(
+        runPhoneMessages(integrationsAgentPhoneContract).groupMessage({
+          headers,
+          body: { groupId, text: "The group update is ready" },
+        }),
+        [200],
+      );
+      expect(sent.body).toMatchObject({ ok: true, toNumber: groupId });
+      const delivered = "The group update is ready\n\nTriggered by Linghan Hu";
+      expect(
+        phone.replies().filter((message) => {
+          return message.toNumber === groupId;
+        }),
+      ).toMatchObject([{ messageId: sent.body.messageId, body: delivered }]);
+      for (const member of [phone.actor, peer]) {
+        const history = await phone.integrations.requestAgentPhoneGroupHistory(
+          member,
+          { groupId },
+          [200],
+        );
+        expect(history.body.messages).toContainEqual(
+          expect.objectContaining({
+            id: sent.body.messageId,
+            direction: "outbound",
+            channel: "imessage",
+            body: delivered,
+          }),
+        );
+      }
+    },
+  );
+
+  it(
+    "agentphone.bdd-079 explains the Claude subscription limit and continues after a switch",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun({ personalClaude: true });
+      const [{ execution, messageId }, alternateAccountId] = await Promise.all([
+        phone.sendPrompt("Finish my report"),
+        addRecoverySubscription(
+          context,
+          phone.actor,
+          "claude-code-oauth-token",
+        ),
+      ]);
+      const providerMessage = "Native usage limit details from the sandbox";
+      await phone.complete(execution, {
+        error: providerMessage,
+        failureReason: "usage_limit",
+      });
+      const [reply] = phone.replies();
+      expect(reply).toMatchObject({
+        toNumber: phone.handle,
+        replyToMessageId: messageId,
+      });
+      expect(reply?.body).toContain("Your Claude subscription");
+      expect(reply?.body).toContain(
+        "Wait for your subscription allowance to reset",
+      );
+      expect(reply?.body).toContain("?settings=model");
+      expect(reply?.body).toContain('reply "continue"');
+      expect(reply?.body).not.toContain(providerMessage);
+
+      const priorTyping = phone.sends.typing.length;
+      mockNow(now() + 2 * 1000);
+      await createAuthDeviceSupportApi(
+        context,
+      ).activatePersonalModelProviderAccount(phone.actor, alternateAccountId);
+      const resumed = await phone.nextRun();
+      expect(resumed.prompt).toBe("continue");
+      expect(phone.sends.typing.slice(priorTyping)).toContain(
+        phone.conversationId,
+      );
+    },
+  );
+});
+
+async function groupTurn(
+  phone: LinkedPhone,
+  body: string,
+  delivery: Parameters<LinkedPhone["deliver"]>[3] = {},
+) {
+  const messageId = await groupMessage(phone, body, delivery);
+  const execution = await phone.nextRun();
+  await phone.complete(execution);
+  const answer = phone.replies().at(-1);
+  if (!answer) {
+    throw new Error(`Expected Okou's group answer to ${body}`);
+  }
+  return {
+    messageId,
+    answerId: answer.messageId,
+    prompt: execution.prompt,
+    session: requiredPiSession(execution),
+    resumed: execution.nativeContinuation.sessionId,
+  };
+}
+
+describe("AgentPhone iMessage group threads", () => {
+  it(
+    "agentphone.bdd-126 (1/4) resumes the group's main thread and keeps another group separate",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const root = await groupTurn(phone, "@Okou plan the launch");
+      const followUp = await groupTurn(phone, "@Okou add the budget");
+      const other = await groupTurn(phone, "@Okou plan the offsite", {
+        conversationId: uniqueConversationId(),
+      });
+      expect(root.resumed).toBeNull();
+      expect(followUp).toMatchObject({
+        session: root.session,
+        resumed: root.session,
+      });
+      expect(other.resumed).toBeNull();
+      expect(other.session).not.toBe(root.session);
+      await expect(phoneThreads(phone.actor)).resolves.toHaveLength(2);
+    },
+  );
+
+  it(
+    "agentphone.bdd-126 (2/4) forks a persistent branch from a reply to the root",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const root = await groupTurn(phone, "@Okou plan the launch");
+      const branch = await groupTurn(phone, "@Okou draft the invite", {
+        replyToMessageId: root.messageId,
+      });
+      const toBranch = await groupTurn(phone, "@Okou shorten it", {
+        replyToMessageId: branch.messageId,
+      });
+      const toAnswer = await groupTurn(phone, "@Okou add a date", {
+        replyToMessageId: branch.answerId,
+      });
+      expect(branch.resumed).toBeNull();
+      expect(branch.session).not.toBe(root.session);
+      for (const turn of [toBranch, toAnswer]) {
+        expect(turn).toMatchObject({
+          session: branch.session,
+          resumed: branch.session,
+        });
+      }
+      await expect(phoneThreads(phone.actor)).resolves.toHaveLength(2);
+    },
+  );
+
+  it(
+    "agentphone.bdd-126 (3/4) keeps later root replies on the branch and returns other messages to the main thread",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const root = await groupTurn(phone, "@Okou plan the launch");
+      const branch = await groupTurn(phone, "@Okou draft the invite", {
+        replyToMessageId: root.messageId,
+      });
+      const rootAgain = await groupTurn(phone, "@Okou include the venue", {
+        replyToMessageId: root.messageId,
+      });
+      const back = await groupTurn(phone, "@Okou what is next");
+      expect(rootAgain).toMatchObject({
+        session: branch.session,
+        resumed: branch.session,
+      });
+      expect(back).toMatchObject({
+        session: root.session,
+        resumed: root.session,
+      });
+      await expect(phoneThreads(phone.actor)).resolves.toHaveLength(2);
+    },
+  );
+
+  it(
+    "agentphone.bdd-126 (4/4) starts a separate thread for a reply to the main bot answer",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const root = await groupTurn(phone, "@Okou plan the launch");
+      const branch = await groupTurn(phone, "@Okou draft the invite", {
+        replyToMessageId: root.messageId,
+      });
+      const answerReply = await groupTurn(phone, "@Okou explain that answer", {
+        replyToMessageId: root.answerId,
+      });
+      expect(answerReply.resumed).toBeNull();
+      expect([root.session, branch.session]).not.toContain(answerReply.session);
+      await expect(phoneThreads(phone.actor)).resolves.toHaveLength(3);
     },
   );
 });
