@@ -824,17 +824,17 @@ chat	src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-e
 chat	src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-012	rewritten	125.8	adapted in R40 for #51627 (d5b57bd1) Principle 4: Library soft-delete retains underlying files owner access and chat attachment send succeeds	src/signals/routes/__tests__/chat-events-private-attachments.test.ts	R31	a-run
 chat	src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-014	rewritten	74.7		src/signals/routes/__tests__/chat-events-private-attachments.test.ts	R31	a-run
 chat	src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-015	rewritten	112.2		src/signals/routes/__tests__/chat-events-private-attachments.test.ts	R31	a-run
-chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-001	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-002	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-003	revisit		revisit: reclassify to a-run: dispatches and completes three Runs verifying Pi provider, session continuity, and generation Run			d-other
-chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-009	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-013	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-014	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-016	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-017	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-019	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-020	planned					a-run
-chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-021	planned					a-run
+chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-001	rewritten	577.3		src/signals/routes/__tests__/chat-events-session-continuity.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-002	rewritten	427.5		src/signals/routes/__tests__/chat-events-session-continuity.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-003	rewritten	446.3		src/signals/routes/__tests__/chat-events-session-continuity.test.ts	R47-pass1	d-other
+chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-009	rewritten	325.6		src/signals/routes/__tests__/chat-events-session-continuity.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-013	rewritten	906.2		src/signals/routes/__tests__/chat-events-session-continuity.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-014	rewritten	456.0		src/signals/routes/__tests__/chat-events-session-continuity.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-016	rewritten	356.7		src/signals/routes/__tests__/chat-events-session-continuity.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-017	rewritten	312.1		src/signals/routes/__tests__/chat-events-session-continuity.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-019	rewritten	352.5		src/signals/routes/__tests__/chat-events-session-continuity.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-020	rewritten	550.0		src/signals/routes/__tests__/chat-events-session-continuity.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-021	rewritten	159.9		src/signals/routes/__tests__/chat-events-session-continuity.test.ts	R47-pass1	a-run
 chat	src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-001	rewritten	159.6	timeout=400 (SINGLE_RUN)	src/signals/routes/__tests__/chat-events-shared-queue.test.ts	R31	d-other
 chat	src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-004	rewritten	240.8	timeout=600 (DOUBLE_RUN)	src/signals/routes/__tests__/chat-events-shared-queue.test.ts	R31	a-run
 chat	src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-005	rewritten	442.3	split n=2: 1/2=235.6 (timeout=600); 2/2=442.3 (timeout=800)	src/signals/routes/__tests__/chat-events-shared-queue.test.ts	R31	a-run
