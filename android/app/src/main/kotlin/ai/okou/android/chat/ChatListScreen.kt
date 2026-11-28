@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.updates.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.CubicBezierEasing
@@ -73,6 +74,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -101,6 +103,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -301,6 +304,7 @@ internal fun ChatListScreen(
             }
         }
     val runningFrame = rememberRunningWaveFrame(listState, runningKeys)
+    var inboxFocusPending by remember { mutableStateOf(false) }
     val metadataUsable = state.projectsSource != null
     val listLabel = stringResource(R.string.chat_list_title)
     val widthDp = currentWindowSizeDp().width
@@ -371,20 +375,10 @@ internal fun ChatListScreen(
                 if (startupRecovery != null) row("workspace_recovery", startupRecovery)
                 if (state.filter != ChatListFilter.Inbox) {
                     row("filter_heading") {
-                        Text(
-                            stringResource(state.filter.label()),
-                            Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 4.dp)
-                                .semantics { heading() }
-                                .testTag("chat_filter_heading"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style =
-                                MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 13.sp,
-                                    lineHeight = 20.sp,
-                                    letterSpacing = 0.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                        )
+                        ChatListFilterHeading(state.filter) {
+                            inboxFocusPending = true
+                            showInbox()
+                        }
                     }
                 }
                 // A concurrent removal can leave no Project row to attach the failure to.
@@ -450,6 +444,13 @@ internal fun ChatListScreen(
         val undoRowFocus = remember { FocusRequester() }
         val listFocus = remember { FocusRequester() }
         var listFocused by remember { mutableStateOf(false) }
+        val restoreInboxFocus = inboxFocusPending && state.filter == ChatListFilter.Inbox
+        if (restoreInboxFocus) {
+            LaunchedEffect(listState) {
+                listFocus.requestFocus()
+                inboxFocusPending = false
+            }
+        }
         val undoFocus = undoReturnFocus.pending
         val inputMode = LocalInputModeManager.current
         val restoreUndoFocus =
@@ -469,9 +470,16 @@ internal fun ChatListScreen(
         LazyColumn(
             Modifier.widthIn(max = 720.dp)
                 .fillMaxSize()
-                .focusProperties { canFocus = undoReturnFocus.pending != null || listFocused }
+                .focusProperties {
+                    canFocus = restoreInboxFocus || undoReturnFocus.pending != null || listFocused
+                }
                 .focusRequester(listFocus)
                 .onFocusChanged { listFocused = it.isFocused }
+                .updateFocusOutline(
+                    RectangleShape,
+                    MaterialTheme.colorScheme.onSurface,
+                    keyboardOnly = true,
+                )
                 .focusable()
                 .then(restoreUndoFocus)
                 .testTag("chat_list")
@@ -700,7 +708,7 @@ internal fun ChatListScreen(
                         (state.filter != ChatListFilter.Inbox || metadataUsable) &&
                         (state.filter != ChatListFilter.Unread || unreadAt != null)
                 ) {
-                    item { ChatListEmptyState(state.filter, showInbox) }
+                    item { ChatListEmptyState(state.filter) }
                 }
             }
         }
@@ -708,7 +716,45 @@ internal fun ChatListScreen(
 }
 
 @Composable
-private fun ChatListEmptyState(filter: ChatListFilter, showInbox: () -> Unit) {
+private fun ChatListFilterHeading(filter: ChatListFilter, showInbox: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    // List items inset their content by 16 dp. TextButton already contributes 12 dp at the end.
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 16.dp, top = 4.dp, end = 4.dp)) {
+        val actionMaxWidth = maxOf(48.dp, maxWidth * 0.55f)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painterResource(filter.icon()),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = colors.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(ChatListLeadingIconGap))
+                Text(
+                    stringResource(filter.label()),
+                    Modifier.semantics { heading() }.testTag("chat_filter_heading"),
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            WithButtonFocusOutline(colors.onSurface) {
+                TextButton(
+                    onClick = showInbox,
+                    modifier = Modifier.widthIn(max = actionMaxWidth).heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.chat_back_to_inbox), textAlign = TextAlign.End)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatListEmptyState(filter: ChatListFilter) {
     val title =
         when (filter) {
             ChatListFilter.Inbox -> R.string.chat_empty
@@ -716,25 +762,14 @@ private fun ChatListEmptyState(filter: ChatListFilter, showInbox: () -> Unit) {
             ChatListFilter.Archived -> R.string.chat_empty_archived
             ChatListFilter.Muted -> R.string.chat_empty_muted
         }
-    Column(Modifier.padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            stringResource(title),
-            Modifier.padding(horizontal = 12.dp).semantics {
-                heading()
-                liveRegion = LiveRegionMode.Polite
-            },
-            style = chatListTitleStyle().copy(fontWeight = FontWeight.SemiBold),
-        )
-        if (filter != ChatListFilter.Inbox) {
-            WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-                ChatListTextAction(
-                    R.string.chat_back_to_inbox,
-                    colors = ButtonDefaults.textButtonColors(),
-                    onClick = showInbox,
-                )
-            }
-        }
-    }
+    Text(
+        stringResource(title),
+        Modifier.padding(horizontal = 12.dp, vertical = 24.dp).semantics {
+            heading()
+            liveRegion = LiveRegionMode.Polite
+        },
+        style = chatListTitleStyle().copy(fontWeight = FontWeight.SemiBold),
+    )
 }
 
 private data class ChatListScrollAnchor(val index: Int, val offset: Int)
@@ -1410,4 +1445,13 @@ internal fun ChatListFilter.label() =
         ChatListFilter.Unread -> R.string.chat_unread
         ChatListFilter.Archived -> R.string.chat_archived
         ChatListFilter.Muted -> R.string.chat_muted
+    }
+
+@DrawableRes
+internal fun ChatListFilter.icon() =
+    when (this) {
+        ChatListFilter.Inbox -> R.drawable.ic_inbox
+        ChatListFilter.Unread -> R.drawable.ic_mail
+        ChatListFilter.Archived -> R.drawable.ic_archive
+        ChatListFilter.Muted -> R.drawable.ic_notifications_off
     }

@@ -467,7 +467,12 @@ class OkouAppTest {
         compose.openChatListSettings()
         compose.onNodeWithText("Display mode").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithTag("chat_filter_heading").assertIsDisplayed().assert(hasText("Archived"))
+        compose
+            .onNodeWithTag("chat_filter_heading")
+            .assertIsDisplayed()
+            .assert(hasText("Archived"))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.onNodeWithText("Back to Inbox").assertIsDisplayed().assertHasClickAction()
         compose.onNodeWithText("New chat").assertIsDisplayed()
         compose
             .onNodeWithContentDescription("Filter")
@@ -476,6 +481,7 @@ class OkouAppTest {
         compose.onNode(hasText("Archived").and(isSelected())).assertIsDisplayed()
         compose.onNodeWithText("Inbox").performClick()
         compose.onNodeWithTag("chat_filter_heading").assertDoesNotExist()
+        compose.onNodeWithText("Back to Inbox").assertDoesNotExist()
     }
 
     @Test
@@ -887,6 +893,7 @@ class OkouAppTest {
 
     @Test
     @Config(qualifiers = "de-rDE-w400dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun longLocalizedLabelsRemainOperableAtLargeFontScale() {
         val initialListResponse = CompletableDeferred<Unit>()
         val chatService =
@@ -920,5 +927,20 @@ class OkouAppTest {
             .onNodeWithTag("chat_filter_heading")
             .assertIsDisplayed()
             .assert(hasText("Archiviert"))
+        val backToInbox = "Zurück zum Posteingang"
+        val labelLayouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(backToInbox, useUnmergedTree = true).performSemanticsAction(
+            SemanticsActions.GetTextLayoutResult,
+        ) {
+            it(labelLayouts)
+        }
+        val labelLayout = labelLayouts.single()
+        assertTrue(labelLayout.lineCount > 1)
+        assertFalse(labelLayout.hasVisualOverflow)
+        val action = compose.onNodeWithText(backToInbox).assertIsDisplayed()
+        val bounds = action.getUnclippedBoundsInRoot()
+        assertTrue(bounds.bottom - bounds.top >= 48.dp)
+        action.performClick()
+        compose.onNodeWithTag("chat_filter_heading").assertDoesNotExist()
     }
 }
