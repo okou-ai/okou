@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use guest_telemetry::log_warn;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::io::{AsyncBufReadExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
@@ -25,6 +25,7 @@ use crate::cli::{
     },
     exec_boundary,
     line_reader::{UnboundedLineError, read_unbounded_utf8_line},
+    native_stdio_write::{NativeStdioWrite, encode_json_line},
     process_group::ChildProcessGroup,
 };
 use crate::error::AgentError;
@@ -152,7 +153,7 @@ pub(super) struct AntigravityAcpClient {
     stderr_handle: Option<JoinHandle<()>>,
     next_request_id: i64,
     in_flight_requests: HashMap<i64, String>,
-    outbound_write_in_progress: bool,
+    outbound_write: NativeStdioWrite,
     stream_unusable_reason: Option<String>,
     notifications: VecDeque<AcpNotification>,
     closed: bool,
@@ -225,7 +226,7 @@ impl AntigravityAcpClient {
             stderr_handle: Some(stderr_handle),
             next_request_id: 1,
             in_flight_requests: HashMap::new(),
-            outbound_write_in_progress: false,
+            outbound_write: NativeStdioWrite::default(),
             stream_unusable_reason: None,
             notifications: VecDeque::new(),
             closed: false,
@@ -622,20 +623,14 @@ impl AntigravityAcpClient {
 
     async fn write_message(&mut self, message: &Value) -> Result<(), AntigravityAcpError> {
         self.ensure_outbound_stream_usable()?;
-        let mut bytes = serde_json::to_vec(message)?;
-        bytes.push(b'\n');
-        self.outbound_write_in_progress = true;
-        let result = async {
-            let stdin = self.stdin.as_mut().ok_or_else(|| {
-                AntigravityAcpError::Protocol("antigravity acp stdin is closed".to_string())
-            })?;
-            stdin.write_all(&bytes).await?;
-            stdin.flush().await?;
-            Ok(())
-        }
-        .await;
-        self.outbound_write_in_progress = false;
-        result.map_err(|error| self.poison_error(error))
+        let bytes = encode_json_line(message)?;
+        let Some(stdin) = self.stdin.as_mut() else {
+            return Err(self.poison_stream("antigravity acp stdin is closed"));
+        };
+        self.outbound_write
+            .write(stdin, &bytes)
+            .await
+            .map_err(|error| self.poison_error(AntigravityAcpError::Io(error)))
     }
 
     fn ensure_stream_usable(&mut self) -> Result<(), AntigravityAcpError> {
@@ -654,7 +649,7 @@ impl AntigravityAcpClient {
             self.sigkill_process_group();
             return Err(AntigravityAcpError::Protocol(message));
         }
-        if self.outbound_write_in_progress {
+        if self.outbound_write.is_incomplete() {
             return Err(self.poison_stream("previous antigravity acp write did not complete"));
         }
         Ok(())

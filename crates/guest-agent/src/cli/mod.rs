@@ -45,6 +45,7 @@ mod jsonl_result;
 mod line_reader;
 mod message_event_delivery;
 mod native_execution;
+mod native_stdio_write;
 mod pi_preparation_timing;
 mod pi_rpc;
 mod pi_startup;
