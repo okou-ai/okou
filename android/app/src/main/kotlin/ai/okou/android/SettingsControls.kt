@@ -159,6 +159,10 @@ internal fun SettingsIcon(@DrawableRes icon: Int) {
 }
 
 @Composable
+internal fun settingsDetailsStacked(): Boolean =
+    currentWindowSizeDp().width < 360 || LocalDensity.current.fontScale > 1.3f
+
+@Composable
 internal fun SettingsRow(
     title: String,
     leading: @Composable () -> Unit,
@@ -172,8 +176,7 @@ internal fun SettingsRow(
     supportingText: String? = null,
     valueMaxWidth: Dp = 144.dp,
     reserveValueSpace: Boolean = false,
-    valueBelowTitle: Boolean =
-        currentWindowSizeDp().width < 360 || LocalDensity.current.fontScale > 1.3f,
+    valueBelowTitle: Boolean = settingsDetailsStacked(),
 ) {
     val colors = MaterialTheme.colorScheme
     val muted = colors.onSurfaceVariant
