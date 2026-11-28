@@ -599,13 +599,15 @@ fn prepare_targets_resolves_fresh_siblings_and_existing_aliases() {
     let actual = root.join("actual");
     let parent = root.join("parent");
     let elsewhere = root.join("elsewhere");
-    fs::create_dir(&actual).unwrap();
+    fs::create_dir_all(actual.join("directory")).unwrap();
     fs::create_dir(&elsewhere).unwrap();
     symlink(&actual, &parent).unwrap();
     symlink(&elsewhere, actual.join("existing")).unwrap();
     let tasks = [
+        actual.join("directory"),
         actual.join("direct-first"),
         actual.join("direct-second"),
+        actual.join("existing"),
         parent.join("first"),
         parent.join("second"),
         parent.join("existing"),
@@ -625,8 +627,10 @@ fn prepare_targets_resolves_fresh_siblings_and_existing_aliases() {
     assert_eq!(
         effective_paths,
         [
+            actual.join("directory"),
             actual.join("direct-first"),
             actual.join("direct-second"),
+            elsewhere.clone(),
             actual.join("first"),
             actual.join("second"),
             elsewhere,

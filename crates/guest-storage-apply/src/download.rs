@@ -130,16 +130,32 @@ impl<'input> DownloadTask<'input> {
 
     fn prepare(
         self,
-        previous_created: Option<&PreparedDownloadTask<'_>>,
-    ) -> Result<(PreparedDownloadTask<'input>, bool), DownloadError> {
+        previous: Option<&PreparedDownloadTask<'_>>,
+    ) -> Result<PreparedDownloadTask<'input>, DownloadError> {
         let mount = Path::new(&self.mount_path);
-        let created = match fs::create_dir(mount) {
-            Ok(()) => Ok(true),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                fs::create_dir_all(mount).map(|()| false)
+        // Only a canonical sibling proves the parent needs no resolution.
+        // An alias can hit a path limit even when the final path fits.
+        let reuse_parent = previous.is_some_and(|previous| {
+            previous.effective_mount_path.as_os_str() == previous.task.mount_path.as_str()
+                && self
+                    .mount_path
+                    .rsplit_once('/')
+                    .zip(previous.task.mount_path.rsplit_once('/'))
+                    .is_some_and(|((parent, name), (previous_parent, _))| {
+                        !name.is_empty() && parent == previous_parent
+                    })
+        });
+        let created = if reuse_parent {
+            match fs::create_dir(mount) {
+                Ok(()) => Ok(true),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    fs::create_dir_all(mount).map(|()| false)
+                }
+                Err(_) if mount.is_dir() => Ok(false),
+                Err(error) => Err(error),
             }
-            Err(_) if mount.is_dir() => Ok(false),
-            Err(error) => Err(error),
+        } else {
+            fs::create_dir_all(mount).map(|()| false)
         }
         .map_err(|e| {
             DownloadError::writing_target(
@@ -150,20 +166,8 @@ impl<'input> DownloadTask<'input> {
                 e,
             )
         })?;
-        // A directly created leaf cannot be a symlink. Reuse the parent's
-        // identity only when the prior path resolved to itself. An alias can
-        // hit a path limit while resolving even if its final path is short.
-        let resolved = if created
-            && let Some(previous) = previous_created
-            && previous.effective_mount_path.as_os_str() == previous.task.mount_path.as_str()
-            && let Some((parent, name)) = self.mount_path.rsplit_once('/')
-            && !name.is_empty()
-            && previous
-                .task
-                .mount_path
-                .rsplit_once('/')
-                .is_some_and(|(previous_parent, _)| previous_parent == parent)
-        {
+        // A directly created leaf cannot be a symlink.
+        let resolved = if created {
             Ok(mount.to_path_buf())
         } else {
             mount.canonicalize()
@@ -178,14 +182,11 @@ impl<'input> DownloadTask<'input> {
             )
         })?;
 
-        Ok((
-            PreparedDownloadTask {
-                task: self,
-                effective_mount_path,
-                source_ready: None,
-            },
-            created,
-        ))
+        Ok(PreparedDownloadTask {
+            task: self,
+            effective_mount_path,
+            source_ready: None,
+        })
     }
 }
 
@@ -543,16 +544,9 @@ pub(crate) fn prepare_download_tasks(
     tasks: Vec<DownloadTask<'_>>,
 ) -> Result<Vec<PreparedDownloadTask<'_>>, DownloadError> {
     let mut prepared = Vec::with_capacity(tasks.len());
-    let mut previous_created = false;
     for task in tasks {
-        let previous = if previous_created {
-            prepared.last()
-        } else {
-            None
-        };
-        let (task, created) = task.prepare(previous)?;
+        let task = task.prepare(prepared.last())?;
         prepared.push(task);
-        previous_created = created;
     }
     Ok(prepared)
 }
