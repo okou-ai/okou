@@ -58,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -133,8 +134,9 @@ internal fun ArtifactPreview(
         }
     }
     // Keep a saved offset until the page has a reading range again.
+    val atTop by remember(position) { derivedStateOf { position.value == 0 } }
     val readingScroll =
-        if (preview?.content != null || preview?.problem != null || position.value == 0)
+        if (preview?.content != null || preview?.problem != null || atTop)
             Modifier.verticalScroll(position)
         else Modifier
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
