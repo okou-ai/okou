@@ -35,15 +35,14 @@ internal class ImageGalleryVisit(
     val initialLink = images[start].source
 }
 
-internal fun List<ArtifactItem>.imageVisit(selected: ArtifactItem): ImageGalleryVisit? {
-    if (selected.kind != ArtifactKind.Image) return null
+internal fun List<ArtifactItem>.imageVisit(selectedId: String): ImageGalleryVisit? {
     val images = filter {
         it.kind == ArtifactKind.Image
     }
         .map {
             ImageGalleryPage(it.id, it.title, item = it)
         }
-    val start = images.indexOfFirst { it.source == selected.id }
+    val start = images.indexOfFirst { it.source == selectedId }
     return if (start < 0) null else ImageGalleryVisit(null, images, start)
 }
 
@@ -133,7 +132,7 @@ internal fun ArtifactImageGallery(
                 )
             }
         },
-    ) { index, zoom, viewer, modifier ->
+    ) { index, zoom, viewer, pagingActions, modifier ->
         val image = visit.images[index]
         val id = image.source
         val active = zoom != null
@@ -165,7 +164,7 @@ internal fun ArtifactImageGallery(
             modifier,
             localFile = image.localFile,
             thumbnail = thumbnail,
-            keyboardPaging = visit.images.size > 1,
+            pagingActions = pagingActions,
             saveResult = export.result.takeIf { active },
             shareSnackbar = export.snackbar.takeIf { active },
         )

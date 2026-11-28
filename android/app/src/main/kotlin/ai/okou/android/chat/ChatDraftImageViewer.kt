@@ -165,7 +165,7 @@ internal fun ChatDraftImageViewer(
                 pageNumber = number,
             )
         },
-    ) { index, zoom, viewer, modifier ->
+    ) { index, zoom, viewer, pagingActions, modifier ->
         val image = byKey[visit.keys[index]]
         val file = remember(model, image?.key) { image?.let { model.attachmentFile(it.key) } }
         ImageViewerPage(
@@ -177,7 +177,7 @@ internal fun ChatDraftImageViewer(
             modifier,
             localFile = file,
             unavailableLocal = image == null,
-            keyboardPaging = visit.keys.size > 1,
+            pagingActions = pagingActions,
             saveResult = result?.second?.takeIf { image?.key == result?.first },
         )
     }
