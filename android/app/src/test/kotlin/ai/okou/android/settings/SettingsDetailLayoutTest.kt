@@ -1,0 +1,119 @@
+package ai.okou.android.settings
+
+import ai.okou.android.OkouTheme
+import ai.okou.android.SettingsRow
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
+class SettingsDetailLayoutTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun settingsRowsAndModelAccountsStackAtTheSameWindowAndFontBoundaries() {
+        val width = mutableIntStateOf(359)
+        val fontScale = mutableFloatStateOf(1.3f)
+        val account =
+            RecoverySubscriptionsSubscriptionsItem(
+                id = "test-account",
+                isActive = true,
+                type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
+                framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                createdAt = "2026-01-01T00:00:00Z",
+                updatedAt = "2026-01-01T00:00:00Z",
+                accountEmail = "test@example.com",
+                needsReconnect = false,
+                lastRefreshErrorCode = null,
+            )
+        val state = WorkspaceSettingsState(accounts = SettingsRead(listOf(account)))
+        compose.setContent {
+            val window = LocalWindowInfo.current
+            val density = Density(LocalDensity.current.density, fontScale.floatValue)
+            val windowSize =
+                with(density) {
+                    IntSize(width.intValue.dp.roundToPx(), 800.dp.roundToPx())
+                }
+            CompositionLocalProvider(
+                LocalDensity provides density,
+                LocalWindowInfo provides
+                    object : WindowInfo by window {
+                        override val containerSize = windowSize
+                    },
+            ) {
+                OkouTheme(dark = false) {
+                    Column(Modifier.width(width.intValue.dp)) {
+                        SettingsRow("Language", leading = {}, value = "English")
+                        SettingsRow(
+                            "Inline override",
+                            leading = {},
+                            value = "Inline",
+                            valueBelowTitle = false,
+                        )
+                        SettingsRow(
+                            "Stacked override",
+                            leading = {},
+                            value = "Below",
+                            valueBelowTitle = true,
+                        )
+                        ModelAccounts("Test workspace", state, activateAccount = {})
+                    }
+                }
+            }
+        }
+
+        assertPlacement("Language", "English", stacked = true)
+        assertPlacement("test@example.com", "Currently in use", stacked = true)
+        assertPlacement("Inline override", "Inline", stacked = false)
+
+        compose.runOnIdle { width.intValue = 360 }
+        assertPlacement("Language", "English", stacked = false)
+        assertPlacement("test@example.com", "Currently in use", stacked = false)
+        assertPlacement("Stacked override", "Below", stacked = true)
+
+        compose.runOnIdle { fontScale.floatValue = 1.31f }
+        assertPlacement("Language", "English", stacked = true)
+        assertPlacement("test@example.com", "Currently in use", stacked = true)
+    }
+
+    private fun assertPlacement(title: String, value: String, stacked: Boolean) {
+        val titleBounds =
+            compose.onNodeWithText(title, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val valueBounds =
+            compose.onNodeWithText(value, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        if (stacked) {
+            assertEquals(titleBounds.left, valueBounds.left)
+            assertTrue("$value belongs below $title", valueBounds.top >= titleBounds.bottom)
+        } else {
+            assertTrue("$value belongs beside $title", valueBounds.left >= titleBounds.right)
+            assertTrue(
+                "$value belongs on the same row as $title",
+                valueBounds.top < titleBounds.bottom,
+            )
+        }
+    }
+}
