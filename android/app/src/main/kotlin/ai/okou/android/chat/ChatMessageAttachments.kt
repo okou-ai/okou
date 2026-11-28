@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.artifacts.ImageGalleryPage
+import ai.okou.android.artifacts.ImageGalleryVisit
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.attachmentPreviewId
@@ -80,10 +82,10 @@ internal fun ChatMessageAttachments(
         if (openImages != null) {
             val start = images.indexOfFirst { it.index == index }
             openImages(
-                ChatImageVisit(
+                ImageGalleryVisit(
                     actions.threadId,
                     images.map { (_, file) ->
-                        ChatImagePage(
+                        ImageGalleryPage(
                             file.attachmentPreviewId(),
                             file.filename,
                             localFiles[file.id],

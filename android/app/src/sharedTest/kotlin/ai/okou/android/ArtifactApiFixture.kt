@@ -28,6 +28,7 @@ internal class ArtifactApiFixture(
     includeVideo: Boolean = false,
     private val imageDownloadAllowed: Boolean? = null,
     imageThumbnailUrl: String? = null,
+    includeGalleryImages: Boolean = false,
 ) {
     data class Item(val id: String, val kind: String, val title: String, val date: String)
 
@@ -77,8 +78,18 @@ internal class ArtifactApiFixture(
             title("Release walkthrough", "发布演示视频"),
             date(-6),
         )
+    val galleryImages =
+        if (includeGalleryImages)
+            listOf(
+                Item("10000000-1000-4000-8000-000000000009", "image", "Launch chart", date(-3)),
+                Item("10000000-1000-4000-8000-000000000010", "image", "Review chart", date(-7)),
+            )
+        else emptyList()
     val allItems =
-        listOfNotNull(checklist, summary, site, slides, image, video.takeIf { includeVideo })
+        listOfNotNull(checklist, summary, site) +
+            galleryImages.take(1) +
+            listOfNotNull(slides, image, video.takeIf { includeVideo }) +
+            galleryImages.drop(1)
     val checklistBody =
         title(
             "1. Check the release notes\n2. Approve the website copy\n3. Confirm the launch owner",
@@ -270,7 +281,8 @@ internal class ArtifactApiFixture(
         jsonResponse(
             buildJsonObject {
                 wire(item).forEach { (name, value) -> put(name, value) }
-                if (item == summary || item == site) put("sourceChatThreadId", CHAT_PERSONAL)
+                if (item == summary || item == site || item in galleryImages)
+                    put("sourceChatThreadId", CHAT_PERSONAL)
                 when (item) {
                     site,
                     slides ->
@@ -292,9 +304,9 @@ internal class ArtifactApiFixture(
                                 else -> api.server.url("/artifact-bytes/image").toString()
                             }
                         val (filename, type) =
-                            when (item) {
-                                image -> "avatar.png" to "image/png"
-                                video -> "walkthrough.mp4" to "video/mp4"
+                            when (item.kind) {
+                                "image" -> "avatar.png" to "image/png"
+                                "video" -> "walkthrough.mp4" to "video/mp4"
                                 else -> "launch.md" to "text/markdown"
                             }
                         put(
@@ -303,7 +315,7 @@ internal class ArtifactApiFixture(
                                 """{"id":"${item.id}","filename":"$filename","contentType":"$type","size":40,"url":"$path","previewImageUrl":null}""",
                             ),
                         )
-                        if (item == image) {
+                        if (item.kind == "image") {
                             put("model", kotlinx.serialization.json.JsonNull)
                             put("provider", kotlinx.serialization.json.JsonNull)
                         }

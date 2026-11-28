@@ -114,11 +114,13 @@ internal fun ChatArtifactResources(
             else -> null
         }
     val selected = page.selectedId.takeIf { unavailable == null }
+    val gallery = model.imageVisit?.takeIf { it.initialLink == selected }
     val refreshSnackbar =
         rememberArtifactRefreshFeedback(model, query, state.takeIf { unavailable == null })
     LaunchedEffect(unavailable) {
         if (unavailable != null) {
             page.selectedId = null
+            model.showImageVisit(null)
         }
     }
     val references = history.transcript?.resources.takeIf { unavailable == null }
@@ -127,7 +129,9 @@ internal fun ChatArtifactResources(
         model.setActive(true, query)
         onStopOrDispose { model.setActive(false) }
     }
-    LaunchedEffect(model, selected) { model.select(selected) }
+    LaunchedEffect(model, selected, gallery) {
+        if (gallery == null) model.select(selected)
+    }
     LaunchedEffect(model, threadId, workflowIds) { model.relatedWorkflowIds(threadId, workflowIds) }
     LaunchedEffect(focusReturn, resourceFocusKey, selected) {
         if (selected == null && resourceFocusKey != null) {
@@ -141,6 +145,7 @@ internal fun ChatArtifactResources(
         else {
             focusReturn.returningFrom(selected, inputMode.inputMode)
             page.selectedId = null
+            model.showImageVisit(null)
             model.select(null)
         }
     }
@@ -357,6 +362,7 @@ internal fun ChatArtifactResources(
                         returnFocus(item.id),
                     ) {
                         focusReturn.cancel()
+                        model.showImageVisit(result?.items.orEmpty().imageVisit(item))
                         page.selectedId = item.id
                         model.select(item.id, item)
                     }

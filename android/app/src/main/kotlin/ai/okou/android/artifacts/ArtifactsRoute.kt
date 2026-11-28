@@ -78,6 +78,7 @@ internal fun ArtifactsRoute(
     val returnFocus = remember(model, searchArtifactId) { DirectoryReturnFocus() }
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
     val selectedId = searchArtifactId ?: page.selectedId
+    val gallery = model.imageVisit?.takeIf { it.initialLink == selectedId }
 
     fun catalogQuery(filter: ArtifactFilter, previousKeyword: String) =
         ArtifactQuery(filter, input.committedSearchText()?.trim() ?: previousKeyword)
@@ -97,7 +98,9 @@ internal fun ArtifactsRoute(
         )
         onStopOrDispose { model.setActive(false) }
     }
-    LaunchedEffect(model, selectedId) { model.select(selectedId) }
+    LaunchedEffect(model, selectedId, gallery) {
+        if (gallery == null) model.select(selectedId)
+    }
     LaunchedEffect(model, input, searchArtifactId) {
         if (searchArtifactId != null) return@LaunchedEffect
         snapshotFlow { input.committedSearchText()?.trim() }
@@ -129,6 +132,7 @@ internal fun ArtifactsRoute(
             )
             page.selectedId = null
             page.selectedRowIndex = null
+            model.showImageVisit(null)
             model.select(null)
         }
     }
@@ -157,7 +161,7 @@ internal fun ArtifactsRoute(
                 position = position,
                 selectedId = selectedId,
                 returnFocus = returnFocus,
-                onSelect = { item ->
+                onSelect = { item, visit ->
                     returnFocus.cancel()
                     page.selectedRowIndex =
                         position.layoutInfo.visibleItemsInfo
@@ -165,6 +169,7 @@ internal fun ArtifactsRoute(
                             ?.index
                     if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
                     keyboard?.hide()
+                    model.showImageVisit(visit)
                     page.selectedId = item.id
                     model.select(item.id, item)
                 },
@@ -261,6 +266,23 @@ internal fun ArtifactSelectionPreview(
     showArtifactImageViewer: Boolean = true,
     toolbar: @Composable () -> Unit,
 ) {
+    val gallery = model.imageVisit?.takeIf { it.initialLink == selectedId }
+    if (gallery != null) {
+        key(gallery) {
+            ArtifactImageGallery(
+                model,
+                gallery,
+                wide,
+                onBack,
+                backLabel,
+                page,
+                saveLauncher,
+                threads,
+                onSource,
+            )
+        }
+        return
+    }
     key(selectedId) {
         val id = selectedId
         val preview = state.preview?.takeIf { it.id == id }
