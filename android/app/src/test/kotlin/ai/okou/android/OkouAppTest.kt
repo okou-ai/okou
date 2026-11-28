@@ -457,6 +457,12 @@ class OkouAppTest {
             .assertWidthIsEqualTo(244.dp)
             .assertHeightIsEqualTo(267.dp)
         compose.onNodeWithText("Mark all as read").assertIsNotEnabled()
+        val bulkActionLabel = compose.onNodeWithText("Mark all as read", useUnmergedTree = true)
+        val labelStart = bulkActionLabel.getUnclippedBoundsInRoot().left
+        for (label in listOf("Inbox", "Unread", "Archived", "Muted")) {
+            val option = compose.onNodeWithText(label, useUnmergedTree = true)
+            assertEquals(labelStart, option.getUnclippedBoundsInRoot().left)
+        }
         compose.onNodeWithText("Archived").performClick()
         compose.openChatListSettings()
         compose.onNodeWithText("Display mode").assertExists()
