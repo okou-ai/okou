@@ -10,6 +10,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.145.1](https://github.com/okou-ai/okou/compare/api-v2.145.0...api-v2.145.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **api:** resolve antigravity credentials at the firewall ([#51398](https://github.com/okou-ai/okou/issues/51398)) ([b7dac37](https://github.com/okou-ai/okou/commit/b7dac378de6ad4a40b5afe77944e86611e6af237))
+
+
+### Performance Improvements
+
+* **api:** attribute queue-head snapshot latency ([#51738](https://github.com/okou-ai/okou/issues/51738)) ([b4bda09](https://github.com/okou-ai/okou/commit/b4bda097510479c029cf17f23f2c6effb1648ad3))
+* **api:** attribute run input assembly waits ([#51742](https://github.com/okou-ai/okou/issues/51742)) ([75b8598](https://github.com/okou-ai/okou/commit/75b85981347ba39022987783b3b5bf66935e50e1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.145.2
+    * @okouai/core bumped to 8.889.3
+    * @okouai/db bumped to 2.74.3
+    * @okouai/pi-agent-runtime bumped to 1.52.112
+
 ## [2.145.0](https://github.com/okou-ai/okou/compare/api-v2.144.1...api-v2.145.0) (2026-11-28)
 
 

@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.7.1](https://github.com/okou-ai/okou/compare/runner-network-v0.7.0...runner-network-v0.7.1) (2026-11-28)
+
 ## [0.7.0](https://github.com/okou-ai/okou/compare/runner-network-v0.6.58...runner-network-v0.7.0) (2026-11-28)
 
 
