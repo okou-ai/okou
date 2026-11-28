@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
 import android.util.Base64
 import android.util.LruCache
 import android.webkit.RenderProcessGoneDetail
@@ -15,6 +14,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.net.toUri
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
@@ -164,7 +164,7 @@ internal class ConversationMermaidRenderer(private val context: Context) {
                                 )
                                 view.postWebMessage(
                                     WebMessage(request.message(), arrayOf(page)),
-                                    Uri.parse(MermaidOrigin),
+                                    MermaidOrigin.toUri(),
                                 )
                             } catch (_: RuntimeException) {
                                 finish(null)

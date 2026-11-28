@@ -219,8 +219,9 @@ internal fun ConversationCodeCard(
         source.isMermaid &&
             it.restoreKey == mermaidFocusKey("${target.messageId}/${target.bodyIndex}", target.path)
     }
-    LaunchedEffect(renderer, request) {
-        if (renderer != null && request != null && result == null) {
+    if (renderer != null && request != null) {
+        LaunchedEffect(renderer, request) {
+            if (result != null) return@LaunchedEffect
             val rendered = renderer.render(request)
             if (horizontal.value != 0) sourceExpanded = true
             beforeResize()
