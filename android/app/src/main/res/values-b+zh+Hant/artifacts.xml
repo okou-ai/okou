@@ -105,4 +105,11 @@
     <string name="artifact_image_page_description">第 %1$d 張，共 %2$d 張</string>
     <string name="artifact_image_previous_page">上一張圖片</string>
     <string name="artifact_image_next_page">下一張圖片</string>
+    <string name="artifact_item_page_description">第 %1$d 項，共 %2$d 項</string>
+    <string name="artifact_current_item">第 %1$d 項</string>
+    <string name="artifact_previous_item">上一項</string>
+    <string name="artifact_next_item">下一項</string>
+    <string name="artifact_website_cover_description">網站封面</string>
+    <string name="artifact_preview_expand">展開預覽</string>
+    <string name="artifact_preview_collapse">縮回預覽</string>
 </resources>

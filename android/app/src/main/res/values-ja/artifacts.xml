@@ -105,4 +105,11 @@
     <string name="artifact_image_page_description">%2$d 枚中 %1$d 枚目</string>
     <string name="artifact_image_previous_page">前の画像</string>
     <string name="artifact_image_next_page">次の画像</string>
+    <string name="artifact_item_page_description">%2$d 件中 %1$d 件目</string>
+    <string name="artifact_current_item">%1$d 件目</string>
+    <string name="artifact_previous_item">前の項目</string>
+    <string name="artifact_next_item">次の項目</string>
+    <string name="artifact_website_cover_description">ウェブサイトのカバー</string>
+    <string name="artifact_preview_expand">プレビューを拡大</string>
+    <string name="artifact_preview_collapse">プレビューを縮小</string>
 </resources>

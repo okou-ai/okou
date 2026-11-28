@@ -25,6 +25,9 @@ internal class ChatImageGalleryFixture(
     val draftText = "Which direction should we take?"
     val first = "Blue coast.png"
     val second = "Desert dusk.png"
+    val notes = "Notes.txt"
+    val notesBody = "Use the coastal palette for the first proof."
+    private val notesId = "51475000-0000-4000-8000-000000000004"
     val originalReads = CopyOnWriteArrayList<String>()
     val thumbnailReads = CopyOnWriteArrayList<String>()
     val resolves = CopyOnWriteArrayList<String>()
@@ -62,7 +65,7 @@ internal class ChatImageGalleryFixture(
                             {"userMessage":{"version":1,"parts":[
                               {"type":"text","text":"$prompt"},
                               ${one.part()},
-                              {"type":"file","fileId":"51475000-0000-4000-8000-000000000004","filenameSnapshot":"Notes.txt","contentType":"text/plain"},
+                              {"type":"file","fileId":"$notesId","filenameSnapshot":"$notes","contentType":"text/plain"},
                               ${two.part()}
                             ]}}
                         """
@@ -86,6 +89,10 @@ internal class ChatImageGalleryFixture(
                     val image = images.firstOrNull { it.id == url.queryParameter("file_id") }
                     if (image != null) resolves += image.filename
                     when {
+                        url.queryParameter("file_id") == notesId -> {
+                            val file = api.server.url("/chat-gallery/notes")
+                            jsonResponse("""{"url":"$file","downloadUrl":"$file","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""")
+                        }
                         image == null -> previous(request)
                         image.filename == denied -> MockResponse().setResponseCode(404)
                         else -> {
@@ -98,6 +105,7 @@ internal class ChatImageGalleryFixture(
                         }
                     }
                 }
+                path == "/chat-gallery/notes" -> MockResponse().setBody(notesBody)
                 path.startsWith("/chat-gallery/") -> {
                     val segments = url.pathSegments
                     val image = images.single { it.id == segments[1] }

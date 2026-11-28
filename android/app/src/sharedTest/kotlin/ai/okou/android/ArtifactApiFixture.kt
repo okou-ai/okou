@@ -29,6 +29,10 @@ internal class ArtifactApiFixture(
     private val imageDownloadAllowed: Boolean? = null,
     imageThumbnailUrl: String? = null,
     includeGalleryImages: Boolean = false,
+    websiteCover: ByteArray? = null,
+    includeCoverlessSite: Boolean = false,
+    siteTitle: String? = null,
+    extraFiles: Int = 0,
 ) {
     data class Item(val id: String, val kind: String, val title: String, val date: String)
 
@@ -54,7 +58,7 @@ internal class ArtifactApiFixture(
         Item(
             "10000000-1000-4000-8000-000000000003",
             "hosted-site",
-            title("Product launch site", "产品发布介绍页"),
+            siteTitle ?: title("Product launch site", "产品发布介绍页"),
             date(-1, 14, 15),
         )
     val slides =
@@ -63,6 +67,13 @@ internal class ArtifactApiFixture(
             "presentation",
             title("Launch presentation", "发布准备分享"),
             date(-4),
+        )
+    val coverlessSite =
+        Item(
+            "10000000-1000-4000-8000-000000000011",
+            "hosted-site",
+            title("Launch preview without a cover", "无封面的发布预览"),
+            date(-1, 13, 0),
         )
     val image =
         Item(
@@ -85,11 +96,20 @@ internal class ArtifactApiFixture(
                 Item("10000000-1000-4000-8000-000000000010", "image", "Review chart", date(-7)),
             )
         else emptyList()
+    private val olderFiles = List(extraFiles) { index ->
+        Item(
+            "10000000-1000-4000-8000-100000000" + index.toString().padStart(3, '0'),
+            "file",
+            "Launch reference ${index + 1}",
+            date(-8 - index),
+        )
+    }
     val allItems =
-        listOfNotNull(checklist, summary, site) +
+        listOfNotNull(checklist, summary, site, coverlessSite.takeIf { includeCoverlessSite }) +
             galleryImages.take(1) +
             listOfNotNull(slides, image, video.takeIf { includeVideo }) +
-            galleryImages.drop(1)
+            galleryImages.drop(1) +
+            olderFiles
     val checklistBody =
         title(
             "1. Check the release notes\n2. Approve the website copy\n3. Confirm the launch owner",
@@ -103,6 +123,12 @@ internal class ArtifactApiFixture(
     var beforeCatalog: (RecordedRequest) -> Unit = {}
     var beforeDownload: () -> Unit = {}
     @Volatile var beforeSitePreview: () -> Unit = {}
+    @Volatile var siteCoverUrl: String? =
+        websiteCover?.let { api.server.url("/artifact-bytes/site-cover").toString() }
+    @Volatile var siteCoverResponse: () -> MockResponse = {
+        if (websiteCover == null) MockResponse().setResponseCode(404)
+        else MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(websiteCover))
+    }
     @Volatile
     var imageThumbnailUrl: String? =
         imageThumbnailUrl ?: api.server.url("/artifact-bytes/image").toString()
@@ -119,6 +145,7 @@ internal class ArtifactApiFixture(
     val requestedDownloads = CopyOnWriteArrayList<String>()
     val requestedReferences = CopyOnWriteArrayList<String>()
     val requestedSiteGrants = CopyOnWriteArrayList<String>()
+    val requestedSiteCovers = CopyOnWriteArrayList<String>()
     private val currentDispatcher = api.commandResponse
 
     fun installInlineHistory() {
@@ -154,6 +181,11 @@ internal class ArtifactApiFixture(
                     MockResponse()
                         .setHeader("Content-Type", "text/html; charset=utf-8")
                         .setBody("<!doctype html><title>${site.title}</title><p>${site.title}</p>")
+                "/artifact-bytes/site-cover" -> {
+                    assertNull(request.getHeader("Authorization"))
+                    requestedSiteCovers.add(path)
+                    siteCoverResponse()
+                }
                 "/artifact-bytes/image" -> {
                     assertNull(request.getHeader("Authorization"))
                     MockResponse().setBody(Buffer().write(imageBody ?: sampleImage()))
@@ -270,10 +302,12 @@ internal class ArtifactApiFixture(
         put("updatedAt", item.date)
         put(
             "thumbnail",
-            if (item == image)
-                imageThumbnailUrl?.let { url -> buildJsonObject { put("url", url) } }
-                    ?: kotlinx.serialization.json.JsonNull
-            else kotlinx.serialization.json.JsonNull,
+            (when (item) {
+                image -> imageThumbnailUrl
+                site -> siteCoverUrl
+                else -> null
+            })?.let { url -> buildJsonObject { put("url", url) } }
+                ?: kotlinx.serialization.json.JsonNull,
         )
     }
 
@@ -281,10 +315,11 @@ internal class ArtifactApiFixture(
         jsonResponse(
             buildJsonObject {
                 wire(item).forEach { (name, value) -> put(name, value) }
-                if (item == summary || item == site || item in galleryImages)
+                if (item == summary || item == site || item == coverlessSite || item == slides || item in galleryImages)
                     put("sourceChatThreadId", CHAT_PERSONAL)
                 when (item) {
                     site,
+                    coverlessSite,
                     slides ->
                         put(
                             "site",
@@ -301,6 +336,7 @@ internal class ArtifactApiFixture(
                                     if (imageDownloadAllowed != null) "/artifacts/thumbnail1.png"
                                     else api.server.url("/artifact-bytes/image").toString()
                                 video -> api.server.url("/artifact-bytes/video").toString()
+                                in olderFiles -> api.server.url("/artifact-bytes/summary").toString()
                                 else -> api.server.url("/artifact-bytes/image").toString()
                             }
                         val (filename, type) =

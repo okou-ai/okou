@@ -122,7 +122,7 @@ internal fun ArtifactCatalogList(
     position: LazyListState,
     selectedId: String?,
     returnFocus: DirectoryReturnFocus,
-    onSelect: (ArtifactItem, ImageGalleryVisit?) -> Unit,
+    onSelect: (ArtifactItem, ArtifactPreviewVisit?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -295,9 +295,9 @@ internal fun ArtifactCatalogList(
                             modifier = focusModifier,
                         ) {
                             val visit =
-                                if (item.kind == ArtifactKind.Image)
-                                    groups.values.flatten().imageVisit(item.id)
-                                else null
+                                groups.values
+                                    .flatten()
+                                    .artifactVisit(item.id, query, page?.nextCursor)
                             onSelect(item, visit)
                         }
                     }

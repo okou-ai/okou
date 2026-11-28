@@ -305,9 +305,10 @@ private fun ConversationFollowupRow(followup: ConversationFollowup, onClick: () 
 }
 
 @Composable
-private fun ConversationTextAction(
+internal fun ConversationTextAction(
     onClick: () -> Unit,
     modifier: Modifier,
+    enabled: Boolean = true,
     content: @Composable (Color) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -332,6 +333,7 @@ private fun ConversationTextAction(
             .background(if (active) colors.secondaryContainer else Color.Transparent)
             .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true, outlineInset = 3.dp)
             .clickable(
+                enabled = enabled,
                 interactionSource = interactions,
                 indication = ChatPressRipple,
                 onClick = onClick,

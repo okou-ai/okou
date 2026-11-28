@@ -3,6 +3,7 @@ package ai.okou.android.state
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.artifacts.ArtifactFilter
+import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ExternalImagePreviewPrefix
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationCodeTarget
@@ -501,6 +502,8 @@ internal data class ConversationLinkReturn(
     val navigation: WorkspaceNavigation,
     val threadId: String,
     val source: ConversationLinkSource,
+    val fromPreview: Boolean = false,
+    val preview: ArtifactPreviewVisit? = null,
 )
 
 @Composable
@@ -592,6 +595,7 @@ internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLi
                             entry.source.key,
                             entry.source.anchor?.eventId.orEmpty(),
                             entry.source.anchor?.offsetDp ?: 0f,
+                            entry.fromPreview,
                         )
                     }
                 },
@@ -607,6 +611,7 @@ internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLi
                                     ConversationAnchor(it, offset as Float)
                                 },
                             ),
+                            fromPreview = (saved as List<*>).getOrNull(5) as? Boolean ?: false,
                         )
                     }
                 },

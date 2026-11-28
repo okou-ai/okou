@@ -105,4 +105,11 @@
     <string name="artifact_image_page_description">총 %2$d장 중 %1$d번째 이미지</string>
     <string name="artifact_image_previous_page">이전 이미지</string>
     <string name="artifact_image_next_page">다음 이미지</string>
+    <string name="artifact_item_page_description">%2$d개 중 %1$d번째 항목</string>
+    <string name="artifact_current_item">%1$d번째 항목</string>
+    <string name="artifact_previous_item">이전 항목</string>
+    <string name="artifact_next_item">다음 항목</string>
+    <string name="artifact_website_cover_description">웹사이트 커버</string>
+    <string name="artifact_preview_expand">미리보기 펼치기</string>
+    <string name="artifact_preview_collapse">미리보기 접기</string>
 </resources>

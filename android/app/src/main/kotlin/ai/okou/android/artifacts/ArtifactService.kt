@@ -115,7 +115,11 @@ internal sealed interface ArtifactContent {
 
     data class Image(val bitmap: Bitmap) : ArtifactContent
 
+    data class PreparedImage(val bitmap: Bitmap?) : ArtifactContent
+
     class EncodedImage(val bytes: ByteArray, val fallback: Bitmap? = null) : ArtifactContent
+
+    data class WebsiteCover(val bitmap: Bitmap?) : ArtifactContent
 
     data class Website(val url: HttpUrl, val remainingRetries: Int) : ArtifactContent
 
@@ -268,6 +272,7 @@ internal constructor(
                         ArtifactItem(id, resolved.filename, ArtifactKind.Website, null),
                         null,
                         ArtifactResource.ResolvedHtml(url),
+                        browserUrl = url,
                         linkSource =
                             if (resolved.sharedThreadSnapshot == null)
                                 ArtifactLinkSource.LegacyDeployment(resolved.target.id)
@@ -684,6 +689,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
         url: String,
         siteId: String,
         version: Double?,
+        thumbnail: String? = null,
     ): ArtifactInfo {
         val browser = artifactHttpsUrl(url)
         return entry(
@@ -697,6 +703,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
             browser?.let {
                 ArtifactLinkSource.Website(it, siteId, version?.toInt(), artifactId = id)
             },
+            thumbnail,
         )
     }
 
@@ -758,6 +765,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                 site.url,
                 site.id,
                 site.deploymentVersion,
+                thumbnail?.url,
             )
         is ArtifactDetailVariant5 ->
             site(

@@ -38,6 +38,9 @@ internal fun ImageViewerGroup(
     back: () -> Unit,
     activeUnavailable: Boolean,
     overlayStart: Dp? = null,
+    items: Boolean = false,
+    canAppend: Boolean = false,
+    keepNeighbors: Boolean = false,
     toolbar: @Composable (ImageViewerPageNumber?, Boolean, () -> Unit) -> Unit,
     content:
         @Composable
@@ -59,8 +62,14 @@ internal fun ImageViewerGroup(
         }
     val scope = rememberCoroutineScope()
     val reducedMotion = scope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
-    val previous = stringResource(R.string.artifact_image_previous_page)
-    val next = stringResource(R.string.artifact_image_next_page)
+    val previous =
+        stringResource(
+            if (items) R.string.artifact_previous_item else R.string.artifact_image_previous_page,
+        )
+    val next =
+        stringResource(
+            if (items) R.string.artifact_next_item else R.string.artifact_image_next_page,
+        )
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     fun move(offset: Int): Boolean {
         val destination = selected + offset
@@ -79,13 +88,15 @@ internal fun ImageViewerGroup(
         overlayStart,
         toolbar = { fullWindow, toggle ->
             toolbar(
-                if (count > 1) ImageViewerPageNumber(selected + 1, count) else null,
+                if (count > 1 || canAppend)
+                    ImageViewerPageNumber(selected + 1, count.takeUnless { canAppend }, items)
+                else null,
                 fullWindow,
                 toggle,
             )
         },
     ) { modifier ->
-        if (count == 1) {
+        if (count == 1 && !keepNeighbors) {
             content(0, zoom, viewer, emptyList(), modifier)
         } else {
             val pagingActions = buildList {
@@ -94,6 +105,7 @@ internal fun ImageViewerGroup(
             }
             HorizontalPager(
                 state = pager,
+                beyondViewportPageCount = if (keepNeighbors) 1 else 0,
                 userScrollEnabled = activeUnavailable || !zoom.zoomable.isZoomed,
                 modifier =
                     modifier.fillMaxSize().testTag("image_viewer_pager").onPreviewKeyEvent {

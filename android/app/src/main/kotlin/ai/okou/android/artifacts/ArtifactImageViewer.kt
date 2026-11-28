@@ -209,9 +209,11 @@ internal fun ImageViewerPage(
     val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
     val originalUnavailable = preview?.problem == ArtifactProblem.OriginalUnavailable
     val source = (preview?.content as? ArtifactContent.EncodedImage).takeUnless { unavailable }
-    val bitmap = (preview?.content as? ArtifactContent.Image)?.bitmap ?: source?.fallback
-    val data =
-        (source?.bytes ?: localFile).takeUnless { adjacent || unavailable || originalUnavailable }
+    val bitmap =
+        (preview?.content as? ArtifactContent.Image)?.bitmap
+            ?: (preview?.content as? ArtifactContent.PreparedImage)?.bitmap
+            ?: source?.fallback
+    val data = (source?.bytes ?: localFile).takeUnless { unavailable || originalUnavailable }
     val decoded = data?.let { rememberDecodedViewerImage(it, imageSize) }
     val original = decoded as? AsyncImagePainter.State.Success
     val independentThumbnail =
@@ -327,7 +329,11 @@ internal val ArtifactProblem?.isImageUnavailable: Boolean
             this == ArtifactProblem.Missing ||
             this == ArtifactProblem.Unavailable
 
-internal data class ImageViewerPageNumber(val page: Int, val count: Int)
+internal data class ImageViewerPageNumber(
+    val page: Int,
+    val count: Int?,
+    val items: Boolean = false,
+)
 
 @Composable
 internal fun ImageViewerToolbar(
@@ -345,6 +351,7 @@ internal fun ImageViewerToolbar(
     restoreSourceFocus: Boolean = false,
     onSourceFocusRestored: () -> Unit = {},
     pageNumber: ImageViewerPageNumber? = null,
+    imageActions: Boolean = true,
 ) {
     val actionsFocus = remember { FocusRequester() }
     val hasActions = onSave != null || onSource != null || links != null
@@ -358,7 +365,7 @@ internal fun ImageViewerToolbar(
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 64.dp)
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = if (wide && !expanded) 28.dp else 12.dp)
             .testTag("artifact_image_toolbar"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -370,18 +377,22 @@ internal fun ImageViewerToolbar(
             contentAlignment = if (pageNumber != null) Alignment.Center else Alignment.CenterEnd,
         ) {
             if (pageNumber != null) {
+                val count = pageNumber.count
                 val spoken =
-                    stringResource(
-                        R.string.artifact_image_page_description,
-                        pageNumber.page,
-                        pageNumber.count,
-                    )
+                    if (count == null)
+                        stringResource(R.string.artifact_current_item, pageNumber.page)
+                    else
+                        stringResource(
+                            if (pageNumber.items) R.string.artifact_item_page_description
+                            else R.string.artifact_image_page_description,
+                            pageNumber.page,
+                            count,
+                        )
+                val position =
+                    if (count == null) spoken
+                    else stringResource(R.string.artifact_image_page_number, pageNumber.page, count)
                 Text(
-                    stringResource(
-                        R.string.artifact_image_page_number,
-                        pageNumber.page,
-                        pageNumber.count,
-                    ),
+                    position,
                     Modifier.padding(horizontal = 4.dp)
                         .clearAndSetSemantics {
                             contentDescription = spoken
@@ -408,7 +419,12 @@ internal fun ImageViewerToolbar(
         if (wide) {
             ImageViewerButton(
                 if (expanded) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen,
-                if (expanded) R.string.artifact_image_collapse else R.string.artifact_image_expand,
+                when {
+                    imageActions && expanded -> R.string.artifact_image_collapse
+                    imageActions -> R.string.artifact_image_expand
+                    expanded -> R.string.artifact_preview_collapse
+                    else -> R.string.artifact_preview_expand
+                },
                 onExpand,
                 tint = colors.onSurfaceVariant,
             )
@@ -419,7 +435,10 @@ internal fun ImageViewerToolbar(
                 if (onShare != null)
                     add(
                         WorkspaceMenuItem(
-                            stringResource(R.string.artifact_share_image),
+                            stringResource(
+                                if (imageActions) R.string.artifact_share_image
+                                else R.string.artifact_share_file,
+                            ),
                             R.drawable.ic_share,
                             enabled = saveEnabled,
                             onClick = onShare,
@@ -428,7 +447,10 @@ internal fun ImageViewerToolbar(
                 if (onSave != null)
                     add(
                         WorkspaceMenuItem(
-                            stringResource(R.string.artifact_save_image),
+                            stringResource(
+                                if (imageActions) R.string.artifact_save_image
+                                else R.string.artifact_save,
+                            ),
                             R.drawable.ic_download,
                             enabled = saveEnabled,
                             onClick = onSave,
@@ -444,7 +466,8 @@ internal fun ImageViewerToolbar(
                     )
             }
             ArtifactOverflowMenu(
-                R.string.artifact_image_actions,
+                if (imageActions) R.string.artifact_image_actions
+                else R.string.artifact_more_actions,
                 links,
                 focus = actionsFocus,
                 previewItems = previewItems,

@@ -105,4 +105,11 @@
     <string name="artifact_image_page_description">%2$d में से %1$dवीं इमेज</string>
     <string name="artifact_image_previous_page">पिछली इमेज</string>
     <string name="artifact_image_next_page">अगली इमेज</string>
+    <string name="artifact_item_page_description">%2$d में से आइटम %1$d</string>
+    <string name="artifact_current_item">आइटम %1$d</string>
+    <string name="artifact_previous_item">पिछला आइटम</string>
+    <string name="artifact_next_item">अगला आइटम</string>
+    <string name="artifact_website_cover_description">वेबसाइट कवर</string>
+    <string name="artifact_preview_expand">पूर्वावलोकन बड़ा करें</string>
+    <string name="artifact_preview_collapse">पूर्वावलोकन छोटा करें</string>
 </resources>

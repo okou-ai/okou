@@ -197,12 +197,12 @@ private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
                     onClick = copy,
                 ),
             )
-            if (link.audience != ArtifactAudience.PRIVATE)
+            if (link.audience != ArtifactAudience.PRIVATE || openWebsiteLink != null)
                 add(
                     WorkspaceMenuItem(
                         stringResource(R.string.artifact_share_link),
                         R.drawable.ic_share,
-                        onClick = share,
+                        onClick = openWebsiteLink ?: share,
                     ),
                 )
             if (link.canManage)

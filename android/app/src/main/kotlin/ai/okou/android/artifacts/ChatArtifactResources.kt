@@ -4,6 +4,7 @@ import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
 import ai.okou.android.chat.ChatResourceOrigin
+import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
@@ -49,6 +50,8 @@ internal fun ChatArtifactLinkPreview(
     wide: Boolean,
     inlineImage: Boolean,
     onClose: () -> Unit,
+    threads: List<ConfirmedChat> = emptyList(),
+    onSource: ((ConfirmedChat) -> Unit)? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val page = rememberArtifactPageState()
@@ -69,15 +72,10 @@ internal fun ChatArtifactLinkPreview(
             saveLauncher,
             onClose,
             R.string.back,
+            threads = threads,
+            onSource = onSource,
             showArtifactImageViewer = !inlineImage,
-        ) {
-            ArtifactToolbar(
-                R.string.chat_search_artifact_preview,
-                R.string.back,
-                onClose,
-                if (wide) 28.dp else 12.dp,
-            )
-        }
+        )
     }
 }
 
@@ -90,6 +88,8 @@ internal fun ChatArtifactResources(
     history: ConversationUiState,
     resourceFocusKey: String?,
     availableRelatedChats: Map<String, String?>,
+    threads: List<ConfirmedChat>,
+    onSource: (ConfirmedChat) -> Unit,
     onResourceFocusTaken: () -> Unit,
     onOpenLink: (ConversationLink, String) -> Unit,
     onOpenWorkflow: ((String, String) -> Unit)?,
@@ -114,13 +114,13 @@ internal fun ChatArtifactResources(
             else -> null
         }
     val selected = page.selectedId.takeIf { unavailable == null }
-    val gallery = model.imageVisit?.takeIf { it.initialLink == selected }
+    val gallery = model.previewVisit?.takeIf { it.initialLink == selected }
     val refreshSnackbar =
         rememberArtifactRefreshFeedback(model, query, state.takeIf { unavailable == null })
     LaunchedEffect(unavailable) {
         if (unavailable != null) {
             page.selectedId = null
-            model.showImageVisit(null)
+            model.showArtifactVisit(null)
         }
     }
     val references = history.transcript?.resources.takeIf { unavailable == null }
@@ -145,7 +145,7 @@ internal fun ChatArtifactResources(
         else {
             focusReturn.returningFrom(selected, inputMode.inputMode)
             page.selectedId = null
-            model.showImageVisit(null)
+            model.showArtifactVisit(null)
             model.select(null)
         }
     }
@@ -181,14 +181,9 @@ internal fun ChatArtifactResources(
                 saveLauncher,
                 ::back,
                 R.string.chat_resources_back,
-            ) {
-                ArtifactToolbar(
-                    R.string.chat_search_artifact_preview,
-                    R.string.chat_resources_back,
-                    ::back,
-                    toolbarPadding,
-                )
-            }
+                threads = threads,
+                onSource = onSource,
+            )
         }
         return
     }
@@ -363,10 +358,11 @@ internal fun ChatArtifactResources(
                     ) {
                         focusReturn.cancel()
                         val visit =
-                            if (item.kind == ArtifactKind.Image)
-                                result?.items.orEmpty().imageVisit(item.id)
-                            else null
-                        model.showImageVisit(visit)
+                            result
+                                ?.items
+                                .orEmpty()
+                                .artifactVisit(item.id, query, result?.nextCursor)
+                        model.showArtifactVisit(visit)
                         page.selectedId = item.id
                         model.select(item.id, item)
                     }

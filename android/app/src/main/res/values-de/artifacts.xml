@@ -105,4 +105,11 @@
     <string name="artifact_image_page_description">Bild %1$d von %2$d</string>
     <string name="artifact_image_previous_page">Vorheriges Bild</string>
     <string name="artifact_image_next_page">Nächstes Bild</string>
+    <string name="artifact_item_page_description">Eintrag %1$d von %2$d</string>
+    <string name="artifact_current_item">Eintrag %1$d</string>
+    <string name="artifact_previous_item">Vorheriger Eintrag</string>
+    <string name="artifact_next_item">Nächster Eintrag</string>
+    <string name="artifact_website_cover_description">Website-Vorschaubild</string>
+    <string name="artifact_preview_expand">Vorschau erweitern</string>
+    <string name="artifact_preview_collapse">Vorschau verkleinern</string>
 </resources>
