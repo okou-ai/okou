@@ -124,7 +124,8 @@ class ScreenshotScenario {
         node(By.text(catalog.site.title))
         node(By.text("Open in browser"))
         node(By.desc("Website cover"))
-        val source = By.desc("View source conversation · ${catalog.sourceTitle}")
+        val description = "View source conversation · ${catalog.sourceTitle}"
+        val source = By.desc(description)
         val initialSource = Rect(sourceControl(source).visibleBounds)
         ScreenshotCapture.capture("website-cover-phone.png")
         val center = device.displayWidth / 2
@@ -132,7 +133,9 @@ class ScreenshotScenario {
         device.waitForIdle(2_000)
         val positioned = Rect(sourceControl(source).visibleBounds)
         assertTrue("The cover must leave a vertical reading range", positioned.top < initialSource.top)
-        sourceControl(source).click()
+        val action = findSourceAction(instrumentation.uiAutomation.rootInActiveWindow, description)
+        checkNotNull(action) { "Source row has no Android accessibility click action" }
+        assertTrue(action.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         node(By.desc("Back to artifact preview"))
         close(By.desc("Back to artifact preview"))
         node(By.desc("Item 3 of 8"))
@@ -445,6 +448,21 @@ class ScreenshotScenario {
             control = checkNotNull(control.parent) { "Source action for $label has no clickable ancestor: $ancestry" }
         }
         return control
+    }
+
+    private fun findSourceAction(node: AccessibilityNodeInfo?, label: String): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (node.contentDescription?.toString() == label && node.isVisibleToUser) {
+            var current: AccessibilityNodeInfo? = node
+            while (current != null) {
+                if (current.isEnabled && current.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }) return current
+                current = current.parent
+            }
+        }
+        for (index in 0 until node.childCount) {
+            findSourceAction(node.getChild(index), label)?.let { return it }
+        }
+        return null
     }
 
     private fun node(selector: BySelector): UiObject2 =
