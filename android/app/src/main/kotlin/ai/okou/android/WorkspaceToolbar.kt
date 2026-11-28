@@ -461,6 +461,13 @@ internal fun WorkspaceToolbarActions(
                             add(
                                 WorkspaceMenuItem(
                                     stringResource(choice.label()),
+                                    icon =
+                                        when (choice) {
+                                            ChatListFilter.Inbox -> R.drawable.ic_inbox
+                                            ChatListFilter.Unread -> R.drawable.ic_mail
+                                            ChatListFilter.Archived -> R.drawable.ic_archive
+                                            ChatListFilter.Muted -> R.drawable.ic_notifications_off
+                                        },
                                     selected = list.filter == choice,
                                 ) {
                                     selectFilter?.invoke(choice)
