@@ -12,7 +12,6 @@ import uuid
 
 import cleanup_report as cleanup
 import later_parking_report as later
-import report
 import report_test
 import held_status_report_fixture as fixture
 from progress_report_fixture import foreground_heartbeat, joined_observer
@@ -92,8 +91,7 @@ class LaterParkingReportTests(unittest.TestCase):
         return report_test.witness_for_phase(self.witnesses, phase, case=case)
 
     def write(self):
-        report_test.write_report_fixture(self.root, self.collector, self.samples,
-            [(report.PREFIX, self.events), (later.PREFIX, self.witnesses)])
+        report_test.write_paired_report_fixture(self, later.PREFIX)
 
     def validate(self):
         self.write()
