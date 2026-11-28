@@ -1753,8 +1753,18 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
         compose.waitUntilExactlyOneExists(unavailable, 10_000)
         compose.onNode(unavailable).assertIsDisplayed()
         compose.onNode(undo).assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(FEEDBACK_TIMEOUT_MILLIS)
-        compose.onNode(undo and isEnabled()).assertIsDisplayed()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            val timeline = compose.onNodeWithTag("conversation")
+            timeline.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            timeline.assertIsFocused()
+            compose.mainClock.advanceTimeBy(FEEDBACK_TIMEOUT_MILLIS)
+            compose.onNode(undo and isEnabled()).assertIsDisplayed()
+            timeline.assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
     }
 
     @Test

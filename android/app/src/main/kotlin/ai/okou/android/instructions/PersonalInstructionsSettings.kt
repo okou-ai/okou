@@ -14,6 +14,7 @@ import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormSupportingLineHeight
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.replaceTextPreservingSelection
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.rememberJournalTextField
 import ai.okou.android.state.rememberSettingsFlag
 import androidx.activity.compose.BackHandler
@@ -35,7 +36,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -162,8 +162,7 @@ internal fun PersonalInstructionsSettings(
             stringResource(R.string.instructions_refresh_failed)
         else null
     LaunchedEffect(refreshFailure) {
-        if (refreshFailure != null)
-            snackbar.showSnackbar(refreshFailure, duration = SnackbarDuration.Indefinite)
+        if (refreshFailure != null) snackbar.showFeedbackFailure(refreshFailure)
     }
     val editing =
         if (

@@ -4,7 +4,7 @@ import ai.okou.android.FeedbackReceipt
 import ai.okou.android.OkouTheme
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
-import ai.okou.android.PaneFeedbackMessage
+import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackTimeout
@@ -312,7 +312,7 @@ class BuiltInToolsPageTest {
                                 ),
                                 imageFailure.value?.let { receipt ->
                                     PaneFeedbackError(receipt.order) {
-                                        PaneFeedbackMessage(
+                                        PaneFeedbackFailure(
                                             snackbar,
                                             receipt,
                                             stringResource(

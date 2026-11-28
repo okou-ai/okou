@@ -6,7 +6,7 @@ import ai.okou.android.ContentReadFailureLayout
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
-import ai.okou.android.PaneFeedbackMessage
+import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
@@ -166,7 +166,7 @@ internal fun WorkspaceSettingsFeedback(
                 refreshError,
                 state.actionFailures.firstOrNull()?.let { receipt ->
                     PaneFeedbackError(receipt.order) {
-                        PaneFeedbackMessage(
+                        PaneFeedbackFailure(
                             snackbar,
                             receipt,
                             stringResource(receipt.value.message),
@@ -177,7 +177,7 @@ internal fun WorkspaceSettingsFeedback(
                 },
                 defaultModel.saveFeedback?.let { receipt ->
                     PaneFeedbackError(receipt.order) {
-                        PaneFeedbackMessage(
+                        PaneFeedbackFailure(
                             snackbar,
                             receipt,
                             stringResource(R.string.settings_model_save_rolled_back),
@@ -188,7 +188,7 @@ internal fun WorkspaceSettingsFeedback(
                 },
                 proactiveFailure?.let { receipt ->
                     PaneFeedbackError(receipt.order) {
-                        PaneFeedbackMessage(
+                        PaneFeedbackFailure(
                             snackbar,
                             receipt,
                             stringResource(receipt.value.message),
@@ -226,7 +226,7 @@ internal fun settingsRefreshError(
     dismiss: (SettingsRefreshFailure) -> Unit,
 ): PaneFeedbackError? = failure?.let {
     PaneFeedbackError(it.order) {
-        PaneFeedbackMessage(snackbar, it, stringResource(message)) { dismiss(it) }
+        PaneFeedbackFailure(snackbar, it, stringResource(message)) { dismiss(it) }
     }
 }
 

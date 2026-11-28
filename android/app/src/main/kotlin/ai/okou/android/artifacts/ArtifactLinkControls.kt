@@ -6,6 +6,7 @@ import ai.okou.android.SettingsRadioRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.showFeedbackResult
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
@@ -23,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -88,13 +88,12 @@ internal fun ArtifactLinkControls(
     fun copy(link: ArtifactLink) {
         scope.launch {
             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(null, link.address.toString())))
-            snackbar.showSnackbar(
+            snackbar.showFeedbackResult(
                 resources.getString(
                     if (link.audience == ArtifactAudience.PRIVATE)
                         R.string.artifact_private_link_copied
                     else R.string.artifact_link_copied,
                 ),
-                duration = SnackbarDuration.Indefinite,
             )
         }
     }

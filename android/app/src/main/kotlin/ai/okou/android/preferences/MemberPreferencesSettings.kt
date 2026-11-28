@@ -1,7 +1,7 @@
 package ai.okou.android.preferences
 
 import ai.okou.android.PaneFeedbackError
-import ai.okou.android.PaneFeedbackMessage
+import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
@@ -232,7 +232,7 @@ internal fun memberPreferenceSaveError(
                         }
                         .joinToString(" ")
             }
-        PaneFeedbackMessage(snackbar, notice.order, message) { model.dismissNotice(notice.order) }
+        PaneFeedbackFailure(snackbar, notice.order, message) { model.dismissNotice(notice.order) }
     }
 }
 

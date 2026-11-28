@@ -49,6 +49,25 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    @Config(sdk = [32])
+    fun fullCodeCopyUsesTheSharedFiveSecondTimeout() {
+        val source = (1..16).joinToString(separator = "\n", postfix = "\n") { "val item$it = $it" }
+        startChat(settled("```kt\n$source```"))
+        awaitText("Showing 12 / 16 lines")
+        compose.onNodeWithText("View full code").performClick()
+        awaitText("Full code")
+
+        compose.onNodeWithContentDescription("Copy code").performClick()
+        awaitText("Code copied")
+        val notice = compose.onNodeWithText("Code copied")
+        compose.mainClock.advanceTimeBy(4_700)
+        notice.assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(650)
+        notice.assertDoesNotExist()
+        assertClipboard(source)
+    }
+
+    @Test
     fun longReplyKeepsItsCopyHeaderAndRestoresTheFullCodeTrigger() {
         val original =
             "\tval title = \"Release checklist\" // " +
