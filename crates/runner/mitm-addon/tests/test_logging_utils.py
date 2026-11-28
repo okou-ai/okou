@@ -8,6 +8,7 @@ import pytest
 
 import flow_metadata_keys as metadata_keys
 import logging_utils
+import utc_timestamp
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.process_log_helpers import capture_addon_process_events
 from tests.timestamp_helpers import assert_utc_millisecond_timestamp
@@ -24,7 +25,7 @@ class TestLogNetworkEntry:
         current_time = datetime(2026, 8, 24, 2, 16, 45, 678_901, tzinfo=UTC)
 
         with (
-            patch.object(logging_utils, "datetime") as clock,
+            patch.object(utc_timestamp, "datetime") as clock,
             capture_addon_process_events(),
         ):
             clock.now.return_value = current_time
