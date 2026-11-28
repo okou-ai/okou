@@ -90,7 +90,7 @@ messaging	src/signals/routes/__tests__/agentphone-groups.bdd.test.ts	agentphone-
 messaging	src/signals/routes/__tests__/agentphone-verification.test.ts	agentphone-verification-002	rewritten	72.9		src/signals/routes/__tests__/agentphone-verification.test.ts	B04	
 messaging	src/signals/routes/__tests__/agentphone-verification.test.ts	agentphone-verification-004	rewritten	26.7		src/signals/routes/__tests__/agentphone-verification.test.ts	B04	
 messaging	src/signals/routes/__tests__/agentphone-verification.test.ts	agentphone-verification-005	rewritten	19.8		src/signals/routes/__tests__/agentphone-verification.test.ts	B04	
-messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-001	planned					a-run
+messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-001	rewritten	193.9	Signed iMessage prompt is linked through the provider connect link. A real failed Run returns the model-switch instructions and a Web URL whose public thread events include run.failed for that Run.	src/signals/routes/__tests__/agentphone.bdd.test.ts	R50-pass1	a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-003	planned					a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-004	planned					a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-005	rewritten	56.4		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
@@ -106,8 +106,8 @@ messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-022
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-023	rewritten	56.1		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-024	rewritten	32.0		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-025	rewritten	29.6		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
-messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-031	planned					a-run
-messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-048	planned					a-run
+messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-031	rewritten	372.8	A media-capable linked iMessage conversation gets one VCF after the first successful text answer. Replayed completion and inbound delivery are quiet. A second real Run sends only its answer.	src/signals/routes/__tests__/agentphone.bdd.test.ts	R50-pass1	a-run
+messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-048	rewritten	217.7	A media-capable linked iMessage conversation receives text-only help with zero Run dispatches. Its first normal successful Run sends the still-pending contact card.	src/signals/routes/__tests__/agentphone.bdd.test.ts	R50-pass1	a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-050	rewritten	34.5		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-051	rewritten	77.7		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-052	rewritten	78.5		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
@@ -115,33 +115,33 @@ messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-053
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-054	rewritten	38.3		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-055	rewritten	42.3		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-056	rewritten	18.0		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
-messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-057	planned					a-run
-messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-058	planned					a-run
+messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-057	rewritten	204.6	The linked SMS sender's exact eight-digit text is captured as a real Runner prompt and produces the normal completion reply.	src/signals/routes/__tests__/agentphone.bdd.test.ts	R50-pass1	a-run
+messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-058	rewritten	211.8	A Pro member with a personal model links a lowercase email by code. Mixed-case padded sender identity resolves to the same account and gets its own threaded completion reply, preserving the original link.	src/signals/routes/__tests__/agentphone.bdd.test.ts	R50-pass1	a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-059	rewritten	26.1		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-060	revisit		"revisit: reclassify to a-run: Then asserts the follow-up Run prompt is ""@Okou help me now"" and the group receives ""Task completed successfully."" after the dispatched Run completes"			d-other
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-061	revisit		"revisit: reclassify to a-run: Then asserts the follow-up Run prompt is ""@Okou help me now"" and the group receives ""Task completed successfully."" after the dispatched Run completes"			d-other
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-062	revisit		"revisit: reclassify to a-run: Then asserts the follow-up Run completes and the group receives ""Task completed successfully."" threaded to the follow-up"			d-other
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-063	rewritten	61.0		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
-messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-067	planned					a-run
-messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-074	planned					a-run
+messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-067	rewritten	215.5	Independent plain-text completion slice observes Markdown normalization and reply threading at the iMessage boundary. The repeated 4-second typing refresh and heartbeat branch remains deferred because it depends on business timing.	src/signals/routes/__tests__/agentphone.bdd.test.ts	R50-pass1	a-run
+messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-074	rewritten	370.8	Two iMessage Runs in one conversation reuse the same public Run session. Runner context includes the first inbound and bot reply, and only the phone gets the two completions despite an active Web push subscription.	src/signals/routes/__tests__/agentphone.bdd.test.ts	R50-pass1	a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-075	planned					a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-077	planned					a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-078	planned					a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-079	planned					a-run
-messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-080	planned					a-run
+messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-080	rewritten	196.1	A generic sandbox failure yields one threaded iMessage apology with an active Web push subscription and no Web push notification.	src/signals/routes/__tests__/agentphone.bdd.test.ts	R50-pass1	a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-081	planned					a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-082	planned					a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-085	rewritten	163.5		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-086	rewritten	148.0		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-087	rewritten	144.4	split n=2: 1/2=144.4; 2/2=52.5	src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other
-messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-088	planned					a-run
+messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-088	rewritten	350.9	An explicitly rejected HTTP 422 reply is absent even after repeated completion. The next real Run delivers exactly one threaded iMessage reply through the provider mock.	src/signals/routes/__tests__/agentphone.bdd.test.ts	R50-pass1	a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-089	planned					a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-090	planned					a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-091	revisit		revisit: reclassify to a-run: When runs three SMS messages and Then asserts all three Runs use gpt-6-astra with service tier fast			d-other
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-092	planned					a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-093	planned					a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-096	planned					a-run
-messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-097	planned					a-run
+messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-097	rewritten	229.5	Redelivery of the same SMS provider message ID across terminal Run completion dispatches exactly once and sends exactly one reply, even after replaying the completion webhook.	src/signals/routes/__tests__/agentphone.bdd.test.ts	R50-pass1	a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-101	planned					a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-102	planned					a-run
 messaging	src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-106	rewritten	96.7		src/signals/routes/__tests__/agentphone.bdd.test.ts		d-other

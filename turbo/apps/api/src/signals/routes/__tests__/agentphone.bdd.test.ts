@@ -3,13 +3,20 @@ import { randomUUID } from "node:crypto";
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
+import { createApiTestKmsClient } from "../../../__tests__/secret-kms";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
+import { clearMockedEnv, mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { setSecretKmsClientForTests } from "../../../lib/secret-kms-client";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
@@ -21,6 +28,11 @@ import {
   uniquePhoneHandle,
   type AgentPhoneSendCapture,
 } from "./helpers/api-bdd-agentphone";
+import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { publicRunOwner } from "./helpers/public-run-owner";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import {
   marketingRewardConsumer,
@@ -119,6 +131,10 @@ function setupAgentPhoneSuite() {
   onTestFinished(() => {
     clearMockNow();
   });
+  return createAgentPhoneSuite();
+}
+
+function createAgentPhoneSuite() {
   mockEnv("APP_URL", "https://app.okou.test");
   mockEnv("ENV", "development");
   const bdd = createBddApi(context);
@@ -2115,4 +2131,479 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
       "PROVIDER_UNAVAILABLE",
     );
   });
+});
+
+type PhoneChannel = "imessage" | "sms";
+
+async function setupLinkedPhoneRun(
+  options: {
+    readonly channel?: PhoneChannel;
+    readonly handle?: string;
+    readonly link?: "prompt" | "code";
+    readonly personalModel?: boolean;
+    readonly debug?: boolean;
+    readonly push?: boolean;
+    readonly media?: boolean;
+    readonly webUrl?: string;
+  } = {},
+) {
+  const suite = setupAgentPhoneSuite();
+  const actor = suite.bdd.user();
+  const handle = options.handle ?? uniquePhoneHandle();
+  const channel = options.channel ?? "imessage";
+  const conversationId = uniqueConversationId();
+  const runs = createRunsApi(context);
+  const callbacks = createChatCallbacksApi(context);
+  const webhooks = createWebhookCallbackApi(context);
+  suite.bdd.acceptStorageWrites();
+  runs.acceptStorageDownloads();
+  runs.acceptTelemetryIngest();
+  callbacks.acceptChatObjectStorage();
+  mockOptionalEnv("OPENROUTER_API_KEY", "bdd-phone-dispatch-key");
+  if (options.webUrl) {
+    mockEnv("OKOU_WEB_URL", options.webUrl);
+  }
+  if (options.media) {
+    server.use(
+      http.get(
+        `${AGENTPHONE_API_BASE_URL}/v1/conversations/${conversationId}`,
+        () => {
+          return HttpResponse.json({
+            participants: [],
+            capabilities: { canSendMessages: true, media: true },
+          });
+        },
+      ),
+    );
+  }
+  const [group] = await Promise.all([
+    runs.configureRunnerGroup(),
+    suite.provisionProMember(actor),
+  ]);
+  if (options.personalModel) {
+    await runs.ensurePersonalSubscriptionModel(actor);
+  }
+  if (options.debug) {
+    await suite.integrations.enableOkouDebug(actor);
+  }
+  if (options.push) {
+    callbacks.enableVapid();
+    await callbacks.registerPushSubscription(actor);
+  }
+  if (options.link === "prompt") {
+    const payload = await suite.agentPhone.requestConnectLink(
+      handle,
+      suite.sends,
+      channel,
+    );
+    await suite.integrations.requestConnectAgentPhone(actor, payload, [200]);
+  } else {
+    await suite.linkWithCode(actor, handle, channel);
+  }
+  const owner = publicRunOwner(context, actor, {
+    restoreEnvironment: () => {
+      suite.integrations.configureAgentPhoneProvider();
+      suite.integrations.configureAgentPhoneWebhook();
+      suite.agentPhone.captureAgentPhoneSends();
+    },
+  });
+  const welcomeMessages = suite.sends.messages.slice();
+  const replies = () => {
+    return suite.sends.messages.slice(welcomeMessages.length);
+  };
+  function deliver(body: string, messageId?: string, from = handle) {
+    return suite.agentPhone.postAgentPhoneInboundMessage({
+      channel,
+      from,
+      conversationId,
+      body,
+      messageId,
+    });
+  }
+  function nextRun() {
+    return owner.run(async () => {
+      const execution = await runs.nextReceivedExecution(group);
+      owner.rememberExecution(execution.runId, execution.sandboxToken);
+      return execution;
+    });
+  }
+  async function sendPrompt(body: string, from = handle) {
+    const messageId = await deliver(body, undefined, from);
+    return { messageId, execution: await nextRun() };
+  }
+  async function complete(
+    execution: Awaited<ReturnType<typeof nextRun>>,
+    options: {
+      readonly error?: string;
+      readonly failureReason?: "account_verification_required";
+      readonly answer?: string;
+    } = {},
+  ) {
+    const { runId, sandboxToken } = execution;
+    const headers = { authorization: `Bearer ${sandboxToken}` };
+    if (options.answer) {
+      await webhooks.requestAgentEvents(
+        {
+          runId,
+          events: [
+            {
+              type: "assistant",
+              sequenceNumber: 1,
+              message: { content: [{ type: "text", text: options.answer }] },
+            },
+            { type: "result", sequenceNumber: 2, result: options.answer },
+          ],
+        },
+        headers,
+        [200],
+      );
+    }
+    const body = {
+      runId,
+      exitCode: options.error ? 1 : 0,
+      error: options.error,
+      failureReason: options.failureReason,
+      lastEventSequence: options.answer ? 2 : undefined,
+      completion: options.error
+        ? undefined
+        : {
+            cliAgentType: execution.piLaunchConfig
+              ? "pi"
+              : execution.cliAgentType,
+            cliAgentSessionId:
+              execution.piSessionId ??
+              execution.nativeContinuation.sessionId ??
+              runId,
+            cliAgentSessionHistoryDisposition: "native_only" as const,
+          },
+    };
+    const acknowledge = async () => {
+      const response = await webhooks.requestAgentComplete(
+        body,
+        headers,
+        [200],
+      );
+      expect(response.body).toMatchObject({
+        success: true,
+        status: options.error ? "failed" : "completed",
+      });
+      await flushWaitUntilForTest();
+    };
+    await acknowledge();
+    return acknowledge;
+  }
+  return {
+    ...suite,
+    actor,
+    handle,
+    welcomeMessages,
+    replies,
+    deliver,
+    sendPrompt,
+    complete,
+    dispatches: () => {
+      return runs.receivedDispatches(group);
+    },
+  };
+}
+
+const completionReply = "Task completed successfully.";
+
+function expectContactCard(
+  message: AgentPhoneSendCapture["messages"][number] | undefined,
+  recipient: string,
+) {
+  expect(message).toMatchObject({
+    toNumber: recipient,
+    body: "Save Okou to your contacts so you can find this chat anytime.",
+    mediaUrls: [expect.stringMatching(/\/okou\.vcf$/u)],
+  });
+}
+
+beforeAll(async () => {
+  // Initialize enrollment and Runner registration through the public routes.
+  // Each scenario links its own actor and dispatches into its own group.
+  const suite = createAgentPhoneSuite();
+  const actor = suite.bdd.user();
+  const runs = createRunsApi(context);
+  mockEnv("SECRETS_KMS_KEY_ID", "alias/okou-secrets-test");
+  setSecretKmsClientForTests(createApiTestKmsClient());
+  await (async () => {
+    await Promise.all([
+      runs.configureRunnerGroup(),
+      suite.provisionProMember(actor),
+    ]);
+    await runs.ensurePersonalSubscriptionModel(actor);
+    await suite.linkWithCode(actor, `warmup-${randomUUID()}@example.test`);
+  })().finally(() => {
+    clearMockedEnv();
+    setSecretKmsClientForTests(undefined);
+  });
+});
+
+describe("AgentPhone linked Run outcomes", () => {
+  it(
+    "agentphone.bdd-057 admits an eight-digit SMS as a linked sender's prompt",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun({ channel: "sms" });
+      const { execution } = await phone.sendPrompt("20260920");
+      expect(execution.prompt).toContain("20260920");
+      await phone.complete(execution);
+      expect(phone.replies()).toMatchObject([
+        {
+          body: completionReply,
+          toNumber: phone.handle,
+        },
+      ]);
+    },
+  );
+
+  it(
+    "agentphone.bdd-001 links a model verification failure to the original Web conversation",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const webUrl = "https://app.okou.ai";
+      const phone = await setupLinkedPhoneRun({ link: "prompt", webUrl });
+      const { execution } = await phone.sendPrompt("review this attachment");
+      await phone.complete(execution, {
+        error: "Account verification required",
+        failureReason: "account_verification_required",
+      });
+      const reply = phone.replies().at(-1);
+      const link = firstHttpsUrl(reply?.body);
+      expect(link.origin).toBe(webUrl);
+      expect(link.pathname).toMatch(/^\/chats\/[a-f0-9-]+$/u);
+      expect(reply?.body).toContain(
+        `Switch this conversation's model in Okou: ${link.href}`,
+      );
+      expect(reply?.body).toContain(
+        "Send your previous request again after switching.",
+      );
+      const threadId = link.pathname.split("/").at(-1) ?? "";
+      const chat = createChatFilesBddApi(context);
+      const { events } = await chat.listThreadEvents(phone.actor, threadId);
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          eventType: "run.failed",
+          runId: execution.runId,
+        }),
+      );
+    },
+  );
+
+  it(
+    "agentphone.bdd-031 sends the first successful answer and contact card only once",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun({ media: true });
+      const prompt = "hello";
+      expect(phone.welcomeMessages).toHaveLength(3);
+      for (const welcome of phone.welcomeMessages) {
+        expect(welcome).toMatchObject({ mediaUrl: undefined, mediaUrls: [] });
+      }
+      const first = await phone.sendPrompt(prompt);
+      const repeatCompletion = await phone.complete(first.execution, {
+        answer: "Answer: hello",
+      });
+      expect(phone.replies()).toHaveLength(2);
+      expect(phone.replies()[0]).toMatchObject({
+        body: "Answer: hello",
+        mediaUrls: [],
+        mediaUrl: undefined,
+      });
+      expectContactCard(phone.replies()[1], phone.handle);
+      await repeatCompletion();
+      await phone.deliver(prompt, first.messageId);
+      expect(phone.replies()).toHaveLength(2);
+      expect(phone.dispatches()).toHaveLength(1);
+      const second = await phone.sendPrompt("another question");
+      await phone.complete(second.execution, {
+        answer: "Answer: another question",
+      });
+      expect(phone.replies()).toHaveLength(3);
+      expect(phone.replies()[2]).toMatchObject({
+        body: "Answer: another question",
+        replyToMessageId: second.messageId,
+        mediaUrls: [],
+        mediaUrl: undefined,
+      });
+    },
+  );
+
+  it(
+    "agentphone.bdd-048 leaves the contact card pending through iMessage help",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun({ media: true });
+      await phone.deliver("/help");
+      expect(phone.replies()).toHaveLength(1);
+      expect(phone.replies()[0]).toMatchObject({
+        body: expect.stringContaining("/connect"),
+        mediaUrl: undefined,
+        mediaUrls: [],
+      });
+      expect(phone.dispatches()).toHaveLength(0);
+      const { execution } = await phone.sendPrompt("a normal private question");
+      await phone.complete(execution, { answer: "Here is your answer" });
+      expectContactCard(phone.replies().at(-1), phone.handle);
+    },
+  );
+
+  it(
+    "agentphone.bdd-058 resolves a mixed-case iMessage sender to the original email link",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const handle = `bdd-${randomUUID()}@example.test`;
+      const phone = await setupLinkedPhoneRun({ handle, personalModel: true });
+      const from = `  ${handle.toUpperCase()}  `;
+      const prompt = "Summarize my meeting notes";
+      const { execution, messageId } = await phone.sendPrompt(prompt, from);
+      expect(execution.prompt).toBe(prompt);
+      await phone.complete(execution);
+      expect(phone.replies()).toMatchObject([
+        { body: completionReply, toNumber: from, replyToMessageId: messageId },
+      ]);
+      await expect(
+        phone.integrations.getAgentPhoneLinkStatus(phone.actor),
+      ).resolves.toMatchObject({
+        linked: true,
+        phoneHandle: handle,
+      });
+    },
+  );
+
+  it(
+    "agentphone.bdd-067 delivers a Markdown answer as a direct plain-text iMessage reply",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun({ debug: true });
+      const { execution, messageId } =
+        await phone.sendPrompt("summarize my inbox");
+      await phone.complete(execution, {
+        answer: "## Inbox\n\n**One important note**",
+      });
+      expect(phone.replies()).toMatchObject([
+        {
+          body: "Inbox\n\nOne important note",
+          toNumber: phone.handle,
+          conversationId: undefined,
+          replyToMessageId: messageId,
+        },
+      ]);
+    },
+  );
+
+  it(
+    "agentphone.bdd-074 keeps the same Run session and includes the preceding message in a follow-up",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun({ push: true });
+      const first = await phone.sendPrompt("start session");
+      await phone.complete(first.execution);
+      const second = await phone.sendPrompt("follow up");
+      expect(second.execution.appendSystemPrompt).toContain(
+        "# Phone Message Context",
+      );
+      expect(second.execution.appendSystemPrompt).toContain("RELATIVE_INDEX");
+      expect(second.execution.appendSystemPrompt).toContain(first.messageId);
+      expect(second.execution.appendSystemPrompt).toContain(
+        "SENDER: {id: BOT}",
+      );
+      await phone.complete(second.execution);
+      const session = await phone.agentPhone.readRunSessionId(
+        phone.actor,
+        first.execution.runId,
+      );
+      expect(second.execution.nativeContinuation.sessionId).toBe(session);
+      await expect(
+        phone.agentPhone.readRunSessionId(phone.actor, second.execution.runId),
+      ).resolves.toBe(session);
+      expect(phone.replies()).toMatchObject([
+        { body: completionReply, replyToMessageId: first.messageId },
+        { body: completionReply, replyToMessageId: second.messageId },
+      ]);
+      expect(context.mocks.webpush.sendNotification).not.toHaveBeenCalled();
+    },
+  );
+
+  it(
+    "agentphone.bdd-080 delivers a generic iMessage failure without Web push",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun({ push: true });
+      const { execution, messageId } = await phone.sendPrompt("now fail");
+      await phone.complete(execution, { error: "The Run failed" });
+      expect(phone.replies()).toMatchObject([
+        {
+          body: "Oops, something went wrong. Please try again later.",
+          toNumber: phone.handle,
+          replyToMessageId: messageId,
+        },
+      ]);
+      expect(context.mocks.webpush.sendNotification).not.toHaveBeenCalled();
+    },
+  );
+
+  it(
+    "agentphone.bdd-088 delivers a later iMessage reply after a previous provider rejection",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun();
+      const first = await phone.sendPrompt("first phone request");
+      let rejectedMessage: unknown;
+      server.use(
+        http.post(
+          `${AGENTPHONE_API_BASE_URL}/v1/messages`,
+          async ({ request }) => {
+            rejectedMessage = await request.json();
+            return HttpResponse.json(
+              { detail: "Could not send the message" },
+              { status: 422 },
+            );
+          },
+          { once: true },
+        ),
+      );
+      const repeatCompletion = await phone.complete(first.execution);
+      await repeatCompletion();
+      expect(rejectedMessage).toMatchObject({
+        body: completionReply,
+        reply_to_message_id: first.messageId,
+      });
+      expect(phone.replies()).toHaveLength(0);
+      const next = await phone.sendPrompt("try the next phone request");
+      expect(next.execution.prompt).toContain("try the next phone request");
+      await phone.complete(next.execution);
+      expect(phone.replies()).toMatchObject([
+        {
+          body: completionReply,
+          toNumber: phone.handle,
+          replyToMessageId: next.messageId,
+        },
+      ]);
+    },
+  );
+
+  it(
+    "agentphone.bdd-097 dispatches and replies once across SMS and completion retries",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const phone = await setupLinkedPhoneRun({ channel: "sms", debug: true });
+      const prompt = "process exactly once";
+      const { execution, messageId } = await phone.sendPrompt(prompt);
+      await phone.deliver(prompt, messageId);
+      expect(execution.prompt).toContain(prompt);
+      const repeatCompletion = await phone.complete(execution);
+      await repeatCompletion();
+      await phone.deliver(prompt, messageId);
+      expect(phone.dispatches()).toHaveLength(1);
+      expect(phone.replies()).toMatchObject([
+        {
+          body: completionReply,
+          toNumber: phone.handle,
+        },
+      ]);
+    },
+  );
 });
