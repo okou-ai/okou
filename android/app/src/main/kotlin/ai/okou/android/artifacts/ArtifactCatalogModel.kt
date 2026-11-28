@@ -992,24 +992,23 @@ internal constructor(
                             is ArtifactResource.File -> {
                                 val access = info.resolvedAccess ?: service.fileAccess(resource)
                                 fileAccessAuthorized = !externalImage
+                                val image = imageViewer && info.item.kind == ArtifactKind.Image
+                                val prepareImage =
+                                    image && (!selected || mutable.value.preview?.id != id)
                                 updatePreview(id) {
                                     revokedPreviews.remove(id)
-                                    copy(access = access)
+                                    copy(
+                                        access =
+                                            if (prepareImage) access.copy(save = null) else access,
+                                    )
                                 }
-                                val image = imageViewer && info.item.kind == ArtifactKind.Image
-                                val thumbnail =
-                                    if (image && mutable.value.preview?.id != id)
+                                if (prepareImage) {
+                                    ArtifactContent.PreparedImage(
                                         optionalPreviewThumbnail(
                                             info.independentThumbnailUrl(access.url?.toString()),
-                                        )
-                                    else preparedImage?.bitmap
-                                if (image && mutable.value.preview?.id != id) {
-                                    ArtifactContent.PreparedImage(thumbnail)
+                                        ),
+                                    )
                                 } else {
-                                    if (thumbnail != null)
-                                        updatePreview(id) {
-                                            copy(content = ArtifactContent.PreparedImage(thumbnail))
-                                        }
                                     service.fileContent(resource, access, keepImageSource = image)
                                 }
                             }
@@ -1059,6 +1058,16 @@ internal constructor(
                                 }
                             }
                     }
+                }
+                val promoted = mutable.value.preview
+                if (
+                    promoted?.id == id &&
+                        promoted.content is ArtifactContent.PreparedImage &&
+                        previewJobs[id] == currentCoroutineContext()[Job]
+                ) {
+                    // This read began as a neighbor. Recheck access for the selected original.
+                    previewJobs.remove(id)
+                    readPreview(id)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
