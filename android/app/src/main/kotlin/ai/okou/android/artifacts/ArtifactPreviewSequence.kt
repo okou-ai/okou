@@ -30,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -189,13 +191,17 @@ internal fun ArtifactPreviewSequence(
     val original = current?.access?.save.takeIf { revoked == null }
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
-    val contentReady = current?.content != null || current?.problem != null || revoked != null
+    val currentStarted =
+        current?.access != null ||
+            current?.content != null ||
+            current?.problem != null ||
+            revoked != null
     LaunchedEffect(model, visit, selectedEntry, pager.settledPage) {
         visit.selectedIndex = pager.settledPage
         model.select(selected, selectedEntry.item)
     }
-    LaunchedEffect(model, visit, pager.settledPage, visit.entries.size, contentReady) {
-        model.prepareNeighbors(visit, pager.settledPage, contentReady)
+    LaunchedEffect(model, visit, pager.settledPage, visit.entries.size, currentStarted) {
+        model.prepareNeighbors(visit, pager.settledPage, currentStarted)
     }
     LaunchedEffect(model, visit, pager) {
         snapshotFlow {
@@ -317,10 +323,15 @@ internal fun ArtifactPreviewSequence(
                     )
                 } else {
                     val label = preview?.item?.title ?: entry.description
+                    val viewportFocus = remember { FocusRequester() }
+                    val canPage = pagingActions.isNotEmpty()
+                    LaunchedEffect(canPage, active) {
+                        if (canPage && active && !page.restoreSource) viewportFocus.requestFocus()
+                    }
                     val paging =
-                        if (pagingActions.isEmpty()) Modifier
+                        if (!canPage) Modifier
                         else
-                            Modifier.focusable().semantics {
+                            Modifier.focusRequester(viewportFocus).focusable().semantics {
                                 contentDescription = label
                                 customActions = pagingActions
                             }

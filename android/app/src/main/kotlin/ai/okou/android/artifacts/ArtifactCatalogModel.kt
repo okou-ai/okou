@@ -362,10 +362,7 @@ internal constructor(
             } catch (error: Exception) {
                 val failure = problem(error)
                 if (failure == ArtifactProblem.Denied || failure == ArtifactProblem.Missing) {
-                    if (mutable.value.query == query) {
-                        if (failure == ArtifactProblem.Denied) evictDeniedCatalogs()
-                        else query.chatThreadId?.let(::evictChatCatalog)
-                    }
+                    if (mutable.value.query == query) failCatalog(query, append = true, failure)
                     visit.denyAppend()
                 } else visit.failAppend()
             } finally {
@@ -413,7 +410,7 @@ internal constructor(
     internal fun save(id: String, destination: () -> OutputStream) {
         val current = mutable.value
         if (current.saving) return
-        val cached = current.preview?.takeIf { it.id == id }?.access?.save
+        val cached = current.preview(id)?.access?.save
         mutable.update { it.copy(saveResult = id to ArtifactSaveResult.Saving) }
         viewModelScope.launch {
             var destinationStarted = false
@@ -491,14 +488,17 @@ internal constructor(
             previewJobs.remove(id)?.cancel()
         } else previews[id]?.let { previews[id] = it.withoutSave() }
         mutable.update { current ->
-            val preview = current.preview
+            val withoutExport =
+                current.preview(id)?.let { preview ->
+                    if (lostAccess == null) preview.withoutSave()
+                    else ArtifactPreviewState(id, preview.item, problem = lostAccess)
+                }
             current.copy(
-                preview =
-                    when {
-                        preview?.id != id -> preview
-                        lostAccess != null -> ArtifactPreviewState(id, null, problem = lostAccess)
-                        else -> preview.withoutSave()
-                    },
+                preview = if (current.preview?.id == id) withoutExport else current.preview,
+                adjacentPreviews =
+                    if (id in current.adjacentPreviews && withoutExport != null)
+                        current.adjacentPreviews + (id to withoutExport)
+                    else current.adjacentPreviews,
                 saveResult =
                     if (saveDenied) id to ArtifactSaveResult.Denied else current.saveResult,
             )
@@ -1030,6 +1030,7 @@ internal constructor(
                             ArtifactResource.Unsupported -> ArtifactContent.Unsupported
                         }
                     updatePreview(id) {
+                        unavailableGalleryImages.remove(id)
                         val browser = (info.resource as? ArtifactResource.Site)?.url
                         copy(
                                 info = info.copy(browserUrl = browser ?: info.browserUrl),

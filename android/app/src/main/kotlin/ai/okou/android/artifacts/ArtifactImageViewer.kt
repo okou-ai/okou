@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -223,6 +224,7 @@ internal fun ImageViewerPage(
             bitmap == null &&
                 thumbnail == null &&
                 original == null &&
+                !adjacent &&
                 !unavailable &&
                 !originalUnavailable
         ) {
@@ -374,7 +376,11 @@ internal fun ImageViewerToolbar(
         }
         Box(
             Modifier.weight(1f),
-            contentAlignment = if (pageNumber != null) Alignment.Center else Alignment.CenterEnd,
+            contentAlignment = when {
+                pageNumber != null -> Alignment.Center
+                !imageActions && !sharing -> Alignment.CenterStart
+                else -> Alignment.CenterEnd
+            },
         ) {
             if (pageNumber != null) {
                 val count = pageNumber.count
@@ -411,6 +417,14 @@ internal fun ImageViewerToolbar(
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else if (!imageActions) {
+                Text(
+                    stringResource(R.string.chat_search_artifact_preview),
+                    Modifier.padding(horizontal = 4.dp),
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 28.sp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

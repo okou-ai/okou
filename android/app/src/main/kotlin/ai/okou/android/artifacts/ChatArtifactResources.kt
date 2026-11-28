@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
@@ -143,7 +144,7 @@ internal fun ChatArtifactResources(
     fun back() {
         if (selected == null) onClose()
         else {
-            focusReturn.returningFrom(selected, inputMode.inputMode)
+            focusReturn.returningFrom(selected, inputMode.inputMode, keyboardOnly = false)
             page.selectedId = null
             model.showArtifactVisit(null)
             model.select(null)
@@ -549,7 +550,11 @@ private fun ChatResourceRow(
             .fillMaxWidth()
             .heightIn(min = if (subtitle == null) 56.dp else 72.dp)
             .clip(RoundedCornerShape(12.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null)
+                    Modifier.focusProperties { canFocus = true }.clickable(onClick = onClick)
+                else Modifier,
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,

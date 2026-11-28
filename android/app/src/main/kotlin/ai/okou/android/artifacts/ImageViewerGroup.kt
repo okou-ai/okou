@@ -16,8 +16,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -25,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import com.github.panpf.zoomimage.compose.ZoomState
@@ -80,6 +83,14 @@ internal fun ImageViewerGroup(
         }
         return true
     }
+    fun pageKey(event: KeyEvent): Boolean =
+        when {
+            event.type != KeyEventType.KeyDown -> false
+            !activeUnavailable && zoom.zoomable.isZoomed -> false
+            event.key == Key.DirectionLeft -> move(if (rtl) 1 else -1)
+            event.key == Key.DirectionRight -> move(if (rtl) -1 else 1)
+            else -> false
+        }
     ImageViewerSurface(
         wide,
         expanded,
@@ -108,18 +119,13 @@ internal fun ImageViewerGroup(
                 beyondViewportPageCount = if (keepNeighbors) 1 else 0,
                 userScrollEnabled = activeUnavailable || !zoom.zoomable.isZoomed,
                 modifier =
-                    modifier.fillMaxSize().testTag("image_viewer_pager").onPreviewKeyEvent {
-                        when {
-                            it.type != KeyEventType.KeyDown -> false
-                            !activeUnavailable && zoom.zoomable.isZoomed -> false
-                            it.key == Key.DirectionLeft -> move(if (rtl) 1 else -1)
-                            it.key == Key.DirectionRight -> move(if (rtl) -1 else 1)
-                            else -> false
-                        }
-                    },
+                    modifier.fillMaxSize().testTag("image_viewer_pager").then(
+                        if (items) Modifier.onKeyEvent(::pageKey)
+                        else Modifier.onPreviewKeyEvent(::pageKey),
+                    ),
             ) { index ->
                 val active = index == selected
-                val semantics = if (active) Modifier else Modifier.clearAndSetSemantics {}
+                val semantics = if (active) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
                 Box(Modifier.fillMaxSize().then(semantics)) {
                     content(
                         index,

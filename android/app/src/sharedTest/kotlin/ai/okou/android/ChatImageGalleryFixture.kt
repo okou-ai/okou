@@ -91,7 +91,9 @@ internal class ChatImageGalleryFixture(
                     when {
                         url.queryParameter("file_id") == notesId -> {
                             val file = api.server.url("/chat-gallery/notes")
-                            jsonResponse("""{"url":"$file","downloadUrl":"$file","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""")
+                            jsonResponse(
+                                """{"url":"$file","downloadUrl":"$file","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
+                            )
                         }
                         image == null -> previous(request)
                         image.filename == denied -> MockResponse().setResponseCode(404)

@@ -136,7 +136,7 @@ class ScreenshotScenario {
         close(By.desc("Back to artifact preview"))
         node(By.desc("Item 3 of 8"))
         assertEquals(positioned, node(source).visibleBounds)
-        pageAction(catalog.site.title, "Next item")
+        assertTrue(device.swipe(device.displayWidth - 52, 440, 52, 440, 24))
         node(By.desc("Item 4 of 8"))
         node(By.text(catalog.coverlessSite.title))
         node(By.text("Open in browser"))
@@ -226,7 +226,7 @@ class ScreenshotScenario {
         val source = By.desc("View source conversation · ${catalog.sourceTitle}")
         tap(source)
         node(By.desc("Back to artifact preview"))
-        assertTrue(device.pressBack())
+        close(By.desc("Back to artifact preview"))
         node(By.desc("Item 2 of 6"))
         close(By.desc("Back to chat resources"))
         assertFocus(By.text(catalog.site.title))
@@ -255,7 +255,7 @@ class ScreenshotScenario {
     }
 
     private fun siteCover(): ByteArray {
-        val bitmap = Bitmap.createBitmap(680, 1080, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(680, 1500, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         fun fill(hex: String) { paint.color = Color.parseColor(hex) }
@@ -287,6 +287,12 @@ class ScreenshotScenario {
         text("Focus the story on a single customer outcome.", 48f, 883f, 20f, "#485E51")
         text("02    Rollout", 48f, 963f, 32f, "#26352F", true)
         text("Keep ownership and the launch window visible.", 48f, 1005f, 20f, "#485E51")
+        text("03    Assets", 48f, 1107f, 32f, "#26352F", true)
+        text("Review customer stories and visual proofs together.", 48f, 1149f, 20f, "#485E51")
+        fill("#245640")
+        canvas.drawRoundRect(48f, 1232f, 632f, 1436f, 20f, 20f, paint)
+        text("Ready for the next review", 76f, 1312f, 35f, "#F2ECDD", true)
+        text("LAUNCH STUDIO", 78f, 1373f, 18f, "#F0C46E", true)
         return ByteArrayOutputStream().use {
             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
             bitmap.recycle()

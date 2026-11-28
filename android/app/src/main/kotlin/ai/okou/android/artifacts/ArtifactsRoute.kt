@@ -129,6 +129,7 @@ internal fun ArtifactsRoute(
             returnFocus.returningFrom(
                 current,
                 inputMode.inputMode,
+                keyboardOnly = false,
                 previousIndex = page.selectedRowIndex,
             )
             page.selectedId = null

@@ -111,7 +111,7 @@ internal sealed interface ArtifactResource {
 }
 
 internal sealed interface ArtifactContent {
-    data class Text(val rendered: AnnotatedString, val markdown: Boolean) : ArtifactContent
+    data class Text(val rendered: AnnotatedString) : ArtifactContent
 
     data class Image(val bitmap: Bitmap) : ArtifactContent
 
@@ -371,7 +371,7 @@ internal constructor(
                             renderHistoryMarkdown(text, compactLists = true)
                         }
                     else AnnotatedString(text)
-                ArtifactContent.Text(rendered, markdown)
+                ArtifactContent.Text(rendered)
             }
             else ->
                 thumbnail(file.cover, 1440)?.let { ArtifactContent.Image(it) }

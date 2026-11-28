@@ -11,6 +11,7 @@ import ai.okou.android.state.rememberArtifactWebScroll
 import ai.okou.android.workspaceSearchFocusOutline
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -64,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -80,7 +82,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -117,8 +118,7 @@ internal fun ArtifactPreview(
     var restoreBrowserFocus by rememberSaveable { mutableStateOf(false) }
     var browserUnavailable by remember { mutableStateOf(false) }
     LaunchedEffect(source?.id, restoreSourceFocus) {
-        if (source != null && restoreSourceFocus) {
-            sourceFocus.requestFocus()
+        if (source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
             onSourceFocusRestored()
         }
     }
@@ -230,15 +230,23 @@ internal fun ArtifactPreview(
 }
 
 @Composable
-private fun ArtifactSourceAction(source: ConfirmedChat, modifier: Modifier, active: Boolean, onClick: () -> Unit) {
+private fun ArtifactSourceAction(
+    source: ConfirmedChat,
+    modifier: Modifier,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
     val name = source.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled)
     val label = stringResource(R.string.artifact_view_source)
     val description = stringResource(R.string.artifact_metadata, label, name)
     ConversationTextAction(
         onClick,
-        modifier.testTag("artifact_source_conversation").semantics {
-            contentDescription = description
-        },
+        modifier
+            .focusProperties { canFocus = active }
+            .testTag("artifact_source_conversation")
+            .semantics {
+                contentDescription = description
+            },
         enabled = active,
     ) { color ->
         Row(
@@ -328,11 +336,7 @@ private fun PreviewContent(preview: ArtifactPreviewState?, active: Boolean) {
     }
     if (content is ArtifactContent.Text) {
         SelectionContainer(Modifier.fillMaxWidth().testTag("artifact_preview_surface")) {
-            ProvideTextStyle(
-                MaterialTheme.typography.bodyLarge.copy(
-                    lineHeight = if (content.markdown) 28.sp else 24.sp,
-                ),
-            ) {
+            ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
                 Text(content.rendered)
             }
         }
@@ -367,7 +371,7 @@ private fun PreviewContent(preview: ArtifactPreviewState?, active: Boolean) {
         border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         if (hosted) {
-            HostedPreviewContent(content, problem, showLoading) { documentVisible = true }
+            HostedPreviewContent(content, problem, showLoading, active) { documentVisible = true }
         } else {
             when (content) {
                 is ArtifactContent.Image ->
@@ -403,6 +407,7 @@ private fun ImagePreviewStatus(
     content: ArtifactContent?,
     problem: ArtifactProblem?,
     showLoading: Boolean,
+    active: Boolean,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         Box(
@@ -444,6 +449,7 @@ private fun HostedPreviewContent(
                             content,
                             siteScroll,
                             showLoading,
+                            active,
                             onScroll = { siteScroll = it },
                             onVisible = onDocumentVisible,
                         )
@@ -509,6 +515,7 @@ private fun HostedArtifactPreview(
     content: ArtifactContent.Website,
     scrollY: Int,
     showLoading: Boolean,
+    active: Boolean,
     onScroll: (Int) -> Unit,
     onVisible: () -> Unit,
 ) {
@@ -553,7 +560,11 @@ private fun HostedArtifactPreview(
                         attempt.release()
                         it.destroy()
                     },
-                    update = {},
+                    update = { view ->
+                        view.importantForAccessibility =
+                            if (active) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                            else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    },
                 )
                 if (showLoading) PreviewLoading()
             }
@@ -758,14 +769,14 @@ private fun MediaArtifactPreview(content: ArtifactContent.Media, active: Boolean
                     }
                     setOnPreparedListener {
                         if (position > 0) seekTo(position)
-                        if (
-                            startRequested &&
-                                active &&
-                                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-                        )
-                            start()
                     }
                     setVideoURI(content.url.toString().toUri())
+                    if (
+                        startRequested &&
+                            active &&
+                            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    )
+                        start()
                     player = this
                 }
             },
@@ -774,7 +785,11 @@ private fun MediaArtifactPreview(content: ArtifactContent.Media, active: Boolean
                 it.stopPlayback()
                 player = null
             },
-            update = {},
+            update = { view ->
+                view.importantForAccessibility =
+                    if (active) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                    else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            },
         )
     }
 }

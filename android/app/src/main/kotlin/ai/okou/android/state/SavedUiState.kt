@@ -611,7 +611,7 @@ internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLi
                                     ConversationAnchor(it, offset as Float)
                                 },
                             ),
-                            fromPreview = (saved as List<*>).getOrNull(5) as? Boolean ?: false,
+                            fromPreview = saved.getOrNull(5) as? Boolean ?: false,
                         )
                     }
                 },

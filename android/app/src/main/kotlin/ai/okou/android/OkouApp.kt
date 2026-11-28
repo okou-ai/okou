@@ -850,7 +850,14 @@ internal fun OkouApp(
                 if (destination.id == current.id && link.anchor == null && !fromArtifact) return
                 val preview = chatArtifacts?.previewVisit.takeIf { fromArtifact }
                 val next =
-                    (linkReturns + ConversationLinkReturn(navigation, current.id, source, fromArtifact, preview))
+                    (linkReturns +
+                            ConversationLinkReturn(
+                                navigation,
+                                current.id,
+                                source,
+                                fromArtifact,
+                                preview,
+                            ))
                         .takeLast(
                             16,
                         )
@@ -1862,7 +1869,8 @@ internal fun OkouApp(
                                     painterResource(R.drawable.ic_arrow_back),
                                     stringResource(
                                         if (
-                                            (artifactSource != null || linkedFrom?.fromPreview == true) &&
+                                            (artifactSource != null ||
+                                                linkedFrom?.fromPreview == true) &&
                                                 settings == null &&
                                                 findVisit?.target == null
                                         )
