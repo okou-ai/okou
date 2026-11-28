@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -189,13 +190,14 @@ private fun Modifier.attachmentAction(
     if (actions == null) return this
     val key = attachment.attachmentFocusKey(messageId, index)
     val focus = remember { FocusRequester() }
+    val inputFocus = if (open != null) Modifier.focusProperties { canFocus = true } else Modifier
     val restoration =
         if (attachment.matchesAttachmentFocus(actions.restoreKey, messageId, index))
             Modifier.focusRequester(focus).onGloballyPositioned {
                 if (focus.requestFocus()) actions.restored()
             }
         else Modifier
-    return then(restoration).clickable(role = Role.Button) {
+    return then(inputFocus).then(restoration).clickable(role = Role.Button) {
         if (open == null) actions.open(attachment.attachmentPreviewId(), key) else open(key)
     }
 }

@@ -362,7 +362,11 @@ internal fun ChatArtifactResources(
                         returnFocus(item.id),
                     ) {
                         focusReturn.cancel()
-                        model.showImageVisit(result?.items.orEmpty().imageVisit(item))
+                        val visit =
+                            if (item.kind == ArtifactKind.Image)
+                                result?.items.orEmpty().imageVisit(item.id)
+                            else null
+                        model.showImageVisit(visit)
                         page.selectedId = item.id
                         model.select(item.id, item)
                     }

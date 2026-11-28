@@ -224,7 +224,7 @@ class SavedUiStateTest {
                     onClose = {},
                     onOpen = {},
                     remote = remote,
-                    onOpenArtifact = {},
+                    onOpenArtifact = { _, _ -> },
                 )
             }
         }
@@ -416,7 +416,7 @@ class SavedUiStateTest {
                             messages = SearchRead.Ready(emptyList()),
                             artifacts = artifactRead,
                         ),
-                    onOpenArtifact = {},
+                    onOpenArtifact = { _, _ -> },
                 )
             }
         }
@@ -461,7 +461,7 @@ class SavedUiStateTest {
                     onClose = {},
                     onOpen = {},
                     remote = remote,
-                    onOpenArtifact = {},
+                    onOpenArtifact = { _, _ -> },
                 )
             }
         }

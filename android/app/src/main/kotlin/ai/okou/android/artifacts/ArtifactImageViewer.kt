@@ -199,7 +199,7 @@ internal fun ImageViewerPage(
     localFile: File? = null,
     thumbnail: Bitmap? = null,
     unavailableLocal: Boolean = false,
-    keyboardPaging: Boolean = false,
+    pagingActions: List<CustomAccessibilityAction> = emptyList(),
     saveResult: ArtifactSaveResult? = null,
     shareSnackbar: SnackbarHostState? = null,
 ) {
@@ -246,10 +246,16 @@ internal fun ImageViewerPage(
     val fallbackPainter = remember(fallback) { fallback?.let { BitmapPainter(it.asImageBitmap()) } }
     val image = original?.painter ?: fallbackPainter
     val emptyPageFocus =
-        if (keyboardPaging && !adjacent && image == null) {
+        if (image == null && pagingActions.isNotEmpty()) {
             val focus = remember { FocusRequester() }
+            val label =
+                if (unavailable) stringResource(R.string.artifact_image_unavailable)
+                else description
             LaunchedEffect(focus) { focus.requestFocus() }
-            Modifier.focusRequester(focus).focusable()
+            Modifier.focusRequester(focus).focusable().semantics {
+                if (label != null) contentDescription = label
+                customActions = pagingActions
+            }
         } else Modifier
 
     val tileSource =
@@ -301,6 +307,7 @@ internal fun ImageViewerPage(
                     zoom,
                     viewport,
                     viewer,
+                    pagingActions,
                 )
             } else if (image != null) {
                 FittedViewerImage(image, Modifier.fillMaxSize())
@@ -631,6 +638,7 @@ private fun BoxScope.ZoomableArtifactImage(
     zoom: ZoomState,
     viewport: IntSize,
     viewer: ArtifactImageViewerState,
+    pagingActions: List<CustomAccessibilityAction>,
 ) {
     val zoomIn = stringResource(R.string.artifact_image_zoom_in)
     val zoomOut = stringResource(R.string.artifact_image_zoom_out)
@@ -709,6 +717,7 @@ private fun BoxScope.ZoomableArtifactImage(
                     role = Role.Image
                     if (description != null) contentDescription = description
                     customActions = buildList {
+                        addAll(pagingActions)
                         if (zoomable.transform.scaleX < zoomable.maxScale) {
                             add(
                                 CustomAccessibilityAction(zoomIn) {
