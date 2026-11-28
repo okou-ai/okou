@@ -191,9 +191,10 @@ internal fun ArtifactPreview(
                 ArtifactAction(
                     R.string.artifact_open_website,
                     R.drawable.ic_open_in_new,
-                    modifier = Modifier.focusRequester(browserFocus),
-                    enabled = active,
+                    modifier =
+                        Modifier.focusRequester(browserFocus).focusProperties { canFocus = active },
                 ) {
+                    if (!active) return@ArtifactAction
                     restoreBrowserFocus = true
                     browserUnavailable =
                         try {
@@ -344,13 +345,15 @@ private fun PreviewContent(preview: ArtifactPreviewState?, active: Boolean) {
     }
     val hosted = preview?.isHosted == true
     val imageStatus = preview?.isImage == true && content !is ArtifactContent.Image
-    val documentUrl = (content as? ArtifactContent.Website)?.url
+    val documentUrl = (content as? ArtifactContent.HostedPresentation)?.url
     var documentVisible by remember(documentUrl) { mutableStateOf(false) }
     val waitingForDocument = documentUrl != null && !documentVisible
     val waiting = problem == null && (content == null || waitingForDocument)
+    var preparedNeighbor by remember { mutableStateOf(!active) }
+    LaunchedEffect(active) { if (!active) preparedNeighbor = true }
     val showLoading =
         key(preview?.id.takeIf { imageStatus }) {
-            val delay = if (active) ContentReadFeedbackDelayMillis else 0L
+            val delay = if (active && !preparedNeighbor) ContentReadFeedbackDelayMillis else 0L
             rememberContentReadFeedbackAfter(delay.takeIf { waiting })
         }
     if (!hosted && !imageStatus && waiting && !showLoading) return
@@ -443,7 +446,7 @@ private fun HostedPreviewContent(
         Box(Modifier.fillMaxSize().padding(inset), contentAlignment = Alignment.Center) {
             when {
                 problem != null -> PreviewStatusText(problem.previewLabel())
-                content is ArtifactContent.Website ->
+                content is ArtifactContent.HostedPresentation ->
                     key(content.url) {
                         HostedArtifactPreview(
                             content,
@@ -512,7 +515,7 @@ private fun ArtifactProblem.previewLabel(): Int =
 
 @Composable
 private fun HostedArtifactPreview(
-    content: ArtifactContent.Website,
+    content: ArtifactContent.HostedPresentation,
     scrollY: Int,
     showLoading: Boolean,
     active: Boolean,

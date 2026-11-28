@@ -4,6 +4,7 @@ import ai.okou.android.R
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageState
+import ai.okou.android.state.rememberImageViewerExpanded
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
@@ -182,6 +183,7 @@ internal fun ArtifactPreviewSequence(
 ) {
     val pager = rememberPagerState(visit.selectedIndex) { visit.entries.size }
     val savedPages = rememberSaveableStateHolder()
+    val expanded = rememberImageViewerExpanded()
     val selectedEntry = visit.entries[pager.settledPage]
     val selected = selectedEntry.source
     val state by model.state.collectAsStateWithLifecycle()
@@ -245,9 +247,10 @@ internal fun ArtifactPreviewSequence(
         wide,
         onBack,
         activeUnavailable = !image || revoked != null || current?.problem.isImageUnavailable,
-        items = !visit.imagesOnly,
+        mixedTypes = !visit.imagesOnly,
         canAppend = visit.nextCursor != null,
         keepNeighbors = true,
+        expandedState = expanded,
         toolbar = { number, expanded, toggle ->
             ArtifactLinkControls(
                 current?.linkSource.takeIf { revoked == null },
@@ -338,7 +341,7 @@ internal fun ArtifactPreviewSequence(
                     ArtifactPreview(
                         preview ?: ArtifactPreviewState(entry.source, entry.item),
                         rememberScrollState(),
-                        wide,
+                        wide && !expanded.value,
                         sourceChat(preview).takeIf { onSource != null },
                         restoreSourceFocus = active && page.restoreSource,
                         onSourceFocusRestored = { page.restoreSource = false },

@@ -129,9 +129,11 @@ class ScreenshotScenario {
         ScreenshotCapture.capture("website-cover-phone.png")
         val center = device.displayWidth / 2
         assertTrue(device.swipe(center, 557, center, 501, 22))
+        device.waitForIdle(2_000)
         val positioned = Rect(node(source).visibleBounds)
         assertTrue("The cover must leave a vertical reading range", positioned.top < initialSource.top)
-        tap(source)
+        val sourceAction = imageActions("View source conversation · ${catalog.sourceTitle}", null)
+        assertTrue(sourceAction.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         node(By.desc("Back to artifact preview"))
         close(By.desc("Back to artifact preview"))
         node(By.desc("Item 3 of 8"))
@@ -255,8 +257,9 @@ class ScreenshotScenario {
     }
 
     private fun siteCover(): ByteArray {
-        val bitmap = Bitmap.createBitmap(680, 1500, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(612, 1350, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        canvas.scale(0.9f, 0.9f)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         fun fill(hex: String) { paint.color = Color.parseColor(hex) }
         fun text(value: String, x: Float, y: Float, size: Float, color: String, bold: Boolean = false) {
@@ -325,7 +328,7 @@ class ScreenshotScenario {
 
     private fun imageActions(
         description: String,
-        required: String = "Zoom in",
+        required: String? = "Zoom in",
         excluding: String? = null,
     ): AccessibilityNodeInfo =
         checkNotNull(
@@ -343,11 +346,11 @@ class ScreenshotScenario {
     private fun findImage(
         node: AccessibilityNodeInfo,
         description: String,
-        required: String,
+        required: String?,
         excluding: String?,
     ): AccessibilityNodeInfo? {
         if (node.isVisibleToUser && node.contentDescription?.toString() == description &&
-            node.actionList.any { it.label?.toString() == required } &&
+            (if (required == null) node.isClickable else node.actionList.any { it.label?.toString() == required }) &&
             (excluding == null || node.actionList.none { it.label?.toString() == excluding })
         ) return node
         for (index in 0 until node.childCount) {

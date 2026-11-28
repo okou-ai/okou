@@ -121,7 +121,7 @@ internal sealed interface ArtifactContent {
 
     data class WebsiteCover(val bitmap: Bitmap?) : ArtifactContent
 
-    data class Website(val url: HttpUrl, val remainingRetries: Int) : ArtifactContent
+    data class HostedPresentation(val url: HttpUrl, val remainingRetries: Int) : ArtifactContent
 
     data class Media(val url: HttpUrl, val video: Boolean) : ArtifactContent
 

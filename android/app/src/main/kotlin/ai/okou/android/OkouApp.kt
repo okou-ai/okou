@@ -806,7 +806,8 @@ internal fun OkouApp(
         linkPosition =
             ConversationLinkPosition(source = source.source).takeUnless { source.fromPreview }
         linkFocusKey = source.source.key.takeUnless { source.fromPreview }
-        if (source.fromPreview) chatArtifacts?.showArtifactVisit(source.preview)
+        if (source.fromPreview && source.preview != null)
+            chatArtifacts?.showArtifactVisit(source.preview)
         val search =
             if (navigation.search == SearchRoute.OpenBeforeLink) source.navigation.search
             else navigation.search

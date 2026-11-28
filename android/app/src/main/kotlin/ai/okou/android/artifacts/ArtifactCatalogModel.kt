@@ -131,7 +131,7 @@ internal constructor(
     internal var previewVisit by mutableStateOf<ArtifactPreviewVisit?>(null)
         private set
 
-    private val unavailableGalleryImages = mutableStateMapOf<String, ArtifactProblem>()
+    private val revokedPreviews = mutableStateMapOf<String, ArtifactProblem>()
     private val catalogs = LinkedHashMap<ArtifactQuery, ConfirmedArtifactCatalog>(8, 0.75f, true)
     private val previews = LinkedHashMap<String, ArtifactPreviewState>(3, 0.75f, true)
     private val thumbnails = LruCache<String, Bitmap>(40)
@@ -201,6 +201,10 @@ internal constructor(
                 }
             }
             mutable.value.preview?.let { readPreview(it.id, refresh = true) }
+            previewVisit?.let { visit ->
+                val current = mutable.value.preview
+                prepareNeighbors(visit, visit.selectedIndex, current?.content != null)
+            }
         } else {
             catalogJob?.cancel()
             cancelPreviewReads()
@@ -308,12 +312,12 @@ internal constructor(
     internal fun showArtifactVisit(visit: ArtifactPreviewVisit?) {
         if (previewVisit === visit) return
         cancelPreviewReads()
-        unavailableGalleryImages.clear()
+        revokedPreviews.clear()
         previewVisit = visit
         mutable.update { it.copy(preview = null, adjacentPreviews = emptyMap()) }
     }
 
-    internal fun previewVisitProblem(id: String): ArtifactProblem? = unavailableGalleryImages[id]
+    internal fun previewVisitProblem(id: String): ArtifactProblem? = revokedPreviews[id]
 
     private fun initialPreview(id: String, item: ArtifactItem?): ArtifactPreviewState =
         previews[id]
@@ -509,7 +513,7 @@ internal constructor(
         previews.remove(id)
         inlineImages.revoke(id)
         if (previewVisit?.entries?.any { it.source == id } == true)
-            unavailableGalleryImages[id] = problem
+            revokedPreviews[id] = problem
     }
 
     private fun refreshRelatedChats() {
@@ -975,8 +979,7 @@ internal constructor(
                 retryArtifactOperation { remainingRetries ->
                     detailAuthorized = false
                     fileAccessAuthorized = false
-                    val reuse = !refresh && preparedImage != null && before.access != null
-                    val info = before.info?.takeIf { reuse } ?: service.info(id)
+                    val info = service.info(id)
                     detailAuthorized = !externalImage
                     updatePreview(id) {
                         copy(
@@ -988,13 +991,10 @@ internal constructor(
                     val content =
                         when (val resource = info.resource) {
                             is ArtifactResource.File -> {
-                                val access =
-                                    before.access?.takeIf { reuse }
-                                        ?: info.resolvedAccess
-                                        ?: service.fileAccess(resource)
+                                val access = info.resolvedAccess ?: service.fileAccess(resource)
                                 fileAccessAuthorized = !externalImage
                                 updatePreview(id) {
-                                    unavailableGalleryImages.remove(id)
+                                    revokedPreviews.remove(id)
                                     copy(access = access)
                                 }
                                 val image = imageViewer && info.item.kind == ArtifactKind.Image
@@ -1022,7 +1022,7 @@ internal constructor(
                                         optionalPreviewThumbnail(info.thumbnailUrl),
                                     )
                                 } else
-                                    ArtifactContent.Website(
+                                    ArtifactContent.HostedPresentation(
                                         service.sitePreviewUrl(resource),
                                         remainingRetries,
                                     )
@@ -1033,7 +1033,7 @@ internal constructor(
                             ArtifactResource.Unsupported -> ArtifactContent.Unsupported
                         }
                     updatePreview(id) {
-                        unavailableGalleryImages.remove(id)
+                        revokedPreviews.remove(id)
                         val browser = (info.resource as? ArtifactResource.Site)?.url
                         copy(
                                 info = info.copy(browserUrl = browser ?: info.browserUrl),
@@ -1102,7 +1102,7 @@ internal constructor(
                             !isChatAttachmentImage(id) &&
                             previewVisit?.entries?.any { it.source == id } == true
                     )
-                        unavailableGalleryImages[id] = errorType
+                        revokedPreviews[id] = errorType
                     if (revoked && isChatAttachmentImage(id)) {
                         revokeChatImage(id, errorType)
                     } else {

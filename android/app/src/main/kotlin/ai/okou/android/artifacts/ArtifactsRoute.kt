@@ -356,7 +356,7 @@ internal fun ArtifactSelectionPreview(
                     ArtifactPreview(
                         preview,
                         position,
-                        wide,
+                        wide && !expanded,
                         source,
                         restoreSourceFocus = page.restoreSource,
                         onSourceFocusRestored = { page.restoreSource = false },

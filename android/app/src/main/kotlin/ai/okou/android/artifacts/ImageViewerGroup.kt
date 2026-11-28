@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,9 +42,10 @@ internal fun ImageViewerGroup(
     back: () -> Unit,
     activeUnavailable: Boolean,
     overlayStart: Dp? = null,
-    items: Boolean = false,
+    mixedTypes: Boolean = false,
     canAppend: Boolean = false,
     keepNeighbors: Boolean = false,
+    expandedState: MutableState<Boolean> = rememberImageViewerExpanded(),
     toolbar: @Composable (ImageViewerPageNumber?, Boolean, () -> Unit) -> Unit,
     content:
         @Composable
@@ -55,7 +57,7 @@ internal fun ImageViewerGroup(
             Modifier,
         ) -> Unit,
 ) {
-    var expanded by rememberImageViewerExpanded()
+    var expanded by expandedState
     val count = pager.pageCount
     val selected = pager.settledPage
     val zoom = key(selected, activeUnavailable) { rememberZoomState() }
@@ -67,11 +69,12 @@ internal fun ImageViewerGroup(
     val reducedMotion = scope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
     val previous =
         stringResource(
-            if (items) R.string.artifact_previous_item else R.string.artifact_image_previous_page,
+            if (mixedTypes) R.string.artifact_previous_item
+            else R.string.artifact_image_previous_page,
         )
     val next =
         stringResource(
-            if (items) R.string.artifact_next_item else R.string.artifact_image_next_page,
+            if (mixedTypes) R.string.artifact_next_item else R.string.artifact_image_next_page,
         )
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     fun move(offset: Int): Boolean {
@@ -100,7 +103,7 @@ internal fun ImageViewerGroup(
         toolbar = { fullWindow, toggle ->
             toolbar(
                 if (count > 1 || canAppend)
-                    ImageViewerPageNumber(selected + 1, count.takeUnless { canAppend }, items)
+                    ImageViewerPageNumber(selected + 1, count.takeUnless { canAppend }, mixedTypes)
                 else null,
                 fullWindow,
                 toggle,
@@ -123,7 +126,7 @@ internal fun ImageViewerGroup(
                         .fillMaxSize()
                         .testTag("image_viewer_pager")
                         .then(
-                            if (items) Modifier.onKeyEvent(::pageKey)
+                            if (mixedTypes) Modifier.onKeyEvent(::pageKey)
                             else Modifier.onPreviewKeyEvent(::pageKey),
                         ),
             ) { index ->
