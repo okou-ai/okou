@@ -27,7 +27,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt, BufReader, Lines};
-use tokio::process::{Child, ChildStdin, ChildStdout};
+use tokio::process::{ChildStdin, ChildStdout};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
@@ -40,9 +40,9 @@ use super::{
     },
     diagnostics, exec_boundary,
     line_reader::{UnboundedLineError, read_unbounded_utf8_line},
+    native_child::NativeChild,
     native_json_rpc::{IncomingMessage, bounded_method_name},
     native_stdio_write::{NativeStdioWrite, encode_json_line},
-    process_group::ChildProcessGroup,
 };
 
 const METHOD_NOT_FOUND: i64 = -32601;
@@ -282,8 +282,7 @@ impl From<CodexAppServerError> for AgentError {
 pub struct CodexAppServerClient {
     stdin: Option<ChildStdin>,
     stdout_lines: Option<Lines<BufReader<ChildStdout>>>,
-    child: Option<Child>,
-    exit_notifier: Option<ChildExitNotifier>,
+    child: NativeChild,
     stderr_handle: Option<JoinHandle<Vec<String>>>,
     stderr_tail: Vec<String>,
     next_request_id: i64,
@@ -384,8 +383,7 @@ impl CodexAppServerClient {
         Ok(Self {
             stdin: Some(stdin),
             stdout_lines: Some(BufReader::new(stdout).lines()),
-            child: Some(child),
-            exit_notifier,
+            child: NativeChild::new(child, exit_notifier),
             stderr_handle: Some(stderr_handle),
             stderr_tail: Vec::new(),
             next_request_id: 1,
@@ -403,7 +401,7 @@ impl CodexAppServerClient {
     /// The id becomes `None` after the child wait completes and the process
     /// handles have been cleared.
     pub fn process_id(&self) -> Option<u32> {
-        self.child.as_ref().and_then(Child::id)
+        self.child.id()
     }
 
     /// Pop the oldest buffered notification, if any.
@@ -695,12 +693,8 @@ impl CodexAppServerClient {
 
     /// Finish cleanup after protocol I/O closes, signaling the owned child before reaping it.
     async fn finish_close(&mut self) -> Result<(), CodexAppServerError> {
-        if self.child.is_some() {
-            self.sigterm_process_group();
-            self.sigkill_process_group();
-            if !self.wait_for_child(SHUTDOWN_SIGKILL_GRACE).await? {
-                return Err(CodexAppServerError::ShutdownTimeout);
-            }
+        if !self.child.terminate(SHUTDOWN_SIGKILL_GRACE).await? {
+            return Err(CodexAppServerError::ShutdownTimeout);
         }
 
         self.drain_stderr().await;
@@ -708,46 +702,13 @@ impl CodexAppServerClient {
         Ok(())
     }
 
-    async fn wait_for_child(&mut self, timeout: Duration) -> Result<bool, CodexAppServerError> {
-        let Some(child) = self.child.as_mut() else {
-            return Ok(true);
-        };
-
-        match tokio::time::timeout(timeout, child.wait()).await {
-            Ok(result) => {
-                self.finish_child_wait(result)?;
-                Ok(true)
-            }
-            Err(_) => Ok(false),
-        }
-    }
-
-    fn finish_child_wait(
-        &mut self,
-        result: std::io::Result<ExitStatus>,
-    ) -> Result<ExitStatus, CodexAppServerError> {
-        match result {
-            Ok(status) => {
-                self.exit_notifier = None;
-                self.child = None;
-                Ok(status)
-            }
-            Err(error) => {
-                self.sigkill_process_group();
-                self.exit_notifier = None;
-                self.child = None;
-                Err(CodexAppServerError::Io(error))
-            }
-        }
-    }
-
     async fn read_next_message(
         &mut self,
         pending_method: &str,
     ) -> Result<IncomingMessage, CodexAppServerError> {
         loop {
-            let has_exit_notifier = self.exit_notifier.is_some();
-            let fallback_child_id = self.child.as_ref().and_then(Child::id);
+            let has_exit_notifier = self.child.exit_notifier().is_some();
+            let fallback_child_id = self.child.id();
             tokio::select! {
                 biased;
                 line = {
@@ -791,11 +752,11 @@ impl CodexAppServerClient {
                     return parse_incoming_message(&line).map_err(|error| self.poison_error(error));
                 }
                 exit = async {
-                    match self.exit_notifier.as_ref() {
+                    match self.child.exit_notifier() {
                         Some(exit_notifier) => Some(exit_notifier.wait_for_exit().await),
                         None => None,
                     }
-                }, if has_exit_notifier && self.child.is_some() => {
+                }, if has_exit_notifier && self.child.is_owned() => {
                     let Some(exit) = exit else {
                         return Err(self.poison_stream("app-server exit notifier disappeared"));
                     };
@@ -804,7 +765,7 @@ impl CodexAppServerClient {
                             LOG_TAG,
                             "Codex app-server pidfd exit notification failed; natural exit cleanup will use non-reaping wait fallback: {error}"
                         );
-                        self.exit_notifier = None;
+                        self.child.disable_exit_notifier();
                         continue;
                     }
                     return Err(self.finish_observed_child_exit(pending_method).await);
@@ -816,7 +777,7 @@ impl CodexAppServerClient {
                         }
                         None => None,
                     }
-                }, if !has_exit_notifier && self.child.is_some() => {
+                }, if !has_exit_notifier && self.child.is_owned() => {
                     let Some(exit) = exit else {
                         return Err(self.poison_stream("app-server child PID disappeared"));
                     };
@@ -830,14 +791,10 @@ impl CodexAppServerClient {
     }
 
     async fn finish_observed_child_exit(&mut self, pending_method: &str) -> CodexAppServerError {
-        self.sigkill_process_group();
-        let Some(child) = self.child.as_mut() else {
-            return self.poison_stream("app-server child disappeared");
-        };
-        let result = child.wait().await;
-        let status = match self.finish_child_wait(result) {
-            Ok(status) => status,
-            Err(error) => return self.poison_error(error),
+        let status = match self.child.reap_observed_exit().await {
+            Ok(Some(status)) => status,
+            Ok(None) => return self.poison_stream("app-server child disappeared"),
+            Err(error) => return self.poison_error(CodexAppServerError::Io(error)),
         };
         self.poison_error(CodexAppServerError::ChildExited {
             method: pending_method.to_string(),
@@ -890,7 +847,7 @@ impl CodexAppServerClient {
 
     fn ensure_outbound_stream_usable(&mut self) -> Result<(), CodexAppServerError> {
         if let Some(message) = self.stream_unusable_reason.clone() {
-            self.kill_unusable_stream_process_if_needed();
+            self.child.kill_group();
             return Err(CodexAppServerError::Protocol(message));
         }
         if self.outbound_write.is_incomplete() {
@@ -906,7 +863,7 @@ impl CodexAppServerClient {
         };
         self.mark_stream_unusable(message);
         self.close_io_handles();
-        self.sigkill_process_group();
+        self.child.kill_group();
         error
     }
 
@@ -949,31 +906,9 @@ impl CodexAppServerClient {
         }
     }
 
-    fn sigterm_process_group(&self) {
-        if let Some(process_group) = self.child_process_group() {
-            process_group.sigterm();
-        }
-    }
-
-    fn sigkill_process_group(&self) {
-        if let Some(process_group) = self.child_process_group() {
-            process_group.sigkill();
-        }
-    }
-
-    fn child_process_group(&self) -> Option<ChildProcessGroup> {
-        self.child
-            .as_ref()
-            .and_then(ChildProcessGroup::from_group_leader_child)
-    }
-
     fn close_io_handles(&mut self) {
         self.stdin.take();
         self.stdout_lines.take();
-    }
-
-    fn kill_unusable_stream_process_if_needed(&mut self) {
-        self.sigkill_process_group();
     }
 }
 
@@ -993,7 +928,7 @@ impl Drop for CodexAppServerClient {
     fn drop(&mut self) {
         if !self.closed {
             self.close_io_handles();
-            self.sigkill_process_group();
+            self.child.kill_group();
         }
         if let Some(stderr_handle) = self.stderr_handle.take() {
             stderr_handle.abort();
