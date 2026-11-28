@@ -13,17 +13,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 internal const val MermaidChatImageSource = "mermaid-preview"
@@ -44,10 +47,17 @@ internal fun ConversationMermaidPreview(
     val focusKey = mermaidFocusKey("${target.messageId}/${target.bodyIndex}", target.path)
     val focus = remember { FocusRequester() }
     val openImages = artifacts?.openImages
+    val restoration =
+        if (artifacts?.restoreKey == focusKey)
+            Modifier.focusRequester(focus).onGloballyPositioned {
+                if (focus.requestFocus()) artifacts.restored()
+            }
+        else Modifier
     val interaction =
         if (openImages != null)
             Modifier.clip(shape)
-                .focusRequester(focus)
+                .focusProperties { canFocus = true }
+                .then(restoration)
                 .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
                 .clickable(onClickLabel = openLabel, role = Role.Button) {
                     val page =
@@ -55,11 +65,6 @@ internal fun ConversationMermaidPreview(
                     openImages(ChatImageVisit(artifacts.threadId, listOf(page), 0), focusKey)
                 }
         else Modifier
-    if (artifacts?.restoreKey == focusKey && openImages != null) {
-        LaunchedEffect(focusKey) {
-            if (focus.requestFocus()) artifacts.restored()
-        }
-    }
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
         contentAlignment = Alignment.Center,
@@ -70,10 +75,11 @@ internal fun ConversationMermaidPreview(
         Box(
             Modifier.size(maxOf(width, 48.dp).coerceAtMost(maxWidth), maxOf(height, 48.dp))
                 .testTag("conversation_mermaid_preview")
-                .then(interaction),
+                .then(interaction)
+                .semantics { contentDescription = description },
             contentAlignment = Alignment.Center,
         ) {
-            Image(image, description, Modifier.size(width, height))
+            Image(image, null, Modifier.size(width, height))
         }
     }
 }
