@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.115.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.4...guest-agent-v0.115.5) (2026-11-28)
+
+
+### Refactoring
+
+* **guest-agent:** share native stdio stdout framing ([#51767](https://github.com/okou-ai/okou/issues/51767)) ([df6007b](https://github.com/okou-ai/okou/commit/df6007bc8383a45663704f5f0cd188ff81136e4b))
+* **guest-agent:** share native stdio write state ([#51783](https://github.com/okou-ai/okou/issues/51783)) ([c304f6c](https://github.com/okou-ai/okou/commit/c304f6cfff40c163d2d1bca649fa8856da36b92c))
+
 ## [0.115.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.3...guest-agent-v0.115.4) (2026-11-28)
 
 

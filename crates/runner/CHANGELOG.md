@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.254.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.1...runner-rs-v0.254.2) (2026-11-28)
+
+
+### Refactoring
+
+* **runner:** share paired guarded idle report fixtures ([#51759](https://github.com/okou-ai/okou/issues/51759)) ([c0327a9](https://github.com/okou-ai/okou/commit/c0327a9da995ca5df81978326e6f7b96d10d2816))
+* **runner:** share utc millisecond timestamps in the addon ([#51776](https://github.com/okou-ai/okou/issues/51776)) ([f510ad3](https://github.com/okou-ai/okou/commit/f510ad3c7d79d9bb980dfd08f424f93594f0dc3b))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.254.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.0...runner-rs-v0.254.1) (2026-11-28)
 
 
