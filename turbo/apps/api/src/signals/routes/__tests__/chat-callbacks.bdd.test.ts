@@ -6,7 +6,7 @@ import {
   chatThreadModelSelectionContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -32,6 +32,8 @@ import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createApnsFixture, registerIosPush } from "./helpers/ios-push";
 import { addRecoverySubscription } from "./helpers/subscription-recovery";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
+import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
+import { uniqueSlackUserId } from "./helpers/slack-public-install";
 import {
   mockGoogleText,
   VERTEX_TEXT_URL,
@@ -2866,6 +2868,114 @@ describe("CHAT-02: completed chat callback chain", () => {
           `chatThreadMessageCreated:${first.threadId}`,
         ),
       ).not.toHaveLength(0);
+    },
+  );
+});
+
+describe("CHAT-02: Slack completion read state", () => {
+  it(
+    "chat-callbacks.bdd-024 consumes the whole thread's unread state without push or unarchive for a Slack Run",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      captureGeneratedText({
+        followups: [{ prompt: "Share the summary", kind: "talk" }],
+      });
+      const owner = await publicChatActor(context);
+      const { actor } = owner;
+      const integrations = createBddIntegrationApi(context);
+      integrations.configureSlackAppMocks();
+      const slackUserId = uniqueSlackUserId();
+      const slack = await integrations.installSlackWorkspace(actor, {
+        installerSlackUserId: slackUserId,
+      });
+      onTestFinished(async () => {
+        await integrations.requestSlackDisconnect(actor, "uninstall", [200]);
+      });
+      const slackRun = async (text: string, ts: string) => {
+        await integrations.postSlackEvent(slack.teamId, {
+          type: "app_mention",
+          user: slackUserId,
+          channel: "C123",
+          channel_type: "channel",
+          ts,
+          thread_ts: "1753257600.000100",
+          text: `<@${slack.botUserId}> ${text}`,
+        });
+        await flushWaitUntilForTest();
+        const execution = await runs.nextReceivedExecution(owner.runnerGroup);
+        owner.rememberExecution(execution.runId, execution.sandboxToken);
+        const headers = { authorization: `Bearer ${execution.sandboxToken}` };
+        await webhooks.requestAgentEvents(
+          {
+            runId: execution.runId,
+            events: [assistantText(0, `Slack answer: ${text}`)],
+          },
+          headers,
+          [200],
+        );
+        await fixture.completeChatRunOk(execution.runId, headers, {
+          lastEventSequence: 0,
+        });
+        await flushWaitUntilForTest();
+        return {
+          runId: execution.runId,
+          threadId: execution.platformEnvironment.OKOU_CHAT_THREAD_ID,
+        };
+      };
+      const firstSlack = await slackRun(
+        "summarize the plan",
+        "1753257600.000100",
+      );
+      const threadId = firstSlack.threadId;
+      if (!threadId) {
+        throw new Error("Expected the Slack Run's chat thread");
+      }
+      fixture.chatCallbacks.enableVapid();
+      await fixture.chatCallbacks.registerPushSubscription(actor);
+      const web = await probeRun(owner, threadId, "Add the budget section");
+      await fixture.completeChatRunOk(web.runId, {
+        authorization: `Bearer ${web.sandboxToken}`,
+      });
+      await flushWaitUntilForTest();
+      expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
+      await fixture.chat.requestSetThreadArchived(actor, threadId, true, [204]);
+
+      const secondSlack = await slackRun("now share it", "1753257700.000200");
+      expect(secondSlack.threadId).toBe(threadId);
+      const [{ events }, indicators, read, metadata] = await Promise.all([
+        fixture.chat.listThreadEvents(actor, threadId),
+        fixture.chat.requestIndicators(actor, [200]),
+        fixture.chat.requestReadThread(actor, threadId, [200]),
+        fixture.chat.requestReadThreadMetadata(actor, threadId, [200]),
+      ]);
+      const forSecond = events.filter((event) => {
+        return event.runId === secondSlack.runId;
+      });
+      const completedAt = forSecond.find((event) => {
+        return event.eventType === "run.completed";
+      })?.createdAt;
+      const followupsAt = forSecond.find((event) => {
+        return event.eventType === "output.followups";
+      })?.createdAt;
+      if (!completedAt || !followupsAt) {
+        throw new Error(
+          "Expected the Slack Run's completed marker and follow-ups",
+        );
+      }
+      if (!("threads" in indicators.body) || !("archived" in metadata.body)) {
+        throw new Error("Expected the member's indicators and thread metadata");
+      }
+      expect(indicators.body.threads[threadId]).toBeUndefined();
+      expect(indicators.body.unreadAt[threadId]).toBeUndefined();
+      expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
+      expect(metadata.body).toMatchObject({ archived: true, muted: false });
+      if (!("lastReadAt" in read.body) || read.body.lastReadAt === null) {
+        throw new Error("Expected the thread's read cursor");
+      }
+      const lastReadAt = Date.parse(read.body.lastReadAt);
+      expect(lastReadAt).toBeGreaterThanOrEqual(Date.parse(completedAt));
+      expect(lastReadAt).toBeGreaterThanOrEqual(Date.parse(followupsAt));
+      await expect(unarchivedEvents(actor, threadId)).resolves.toHaveLength(0);
     },
   );
 });
