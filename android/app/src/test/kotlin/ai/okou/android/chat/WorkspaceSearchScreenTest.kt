@@ -262,7 +262,7 @@ class WorkspaceSearchScreenTest {
                     onClose = {},
                     onOpen = {},
                     remote = WorkspaceSearchResults("Release", artifacts = artifacts),
-                    onOpenArtifact = {},
+                    onOpenArtifact = { _, _ -> },
                 )
             }
         }
@@ -305,7 +305,7 @@ class WorkspaceSearchScreenTest {
                         onClose = {},
                         onOpen = {},
                         remote = remote,
-                        onOpenArtifact = {},
+                        onOpenArtifact = { _, _ -> },
                     )
                 }
             }
@@ -384,7 +384,7 @@ class WorkspaceSearchScreenTest {
                                         artifacts.filter { it.title.contains(keyword) },
                                     ),
                             ),
-                        onOpenArtifact = {},
+                        onOpenArtifact = { _, _ -> },
                     )
                 }
             }
@@ -519,7 +519,7 @@ class WorkspaceSearchScreenTest {
                                     ),
                                 ),
                         ),
-                    onOpenArtifact = {},
+                    onOpenArtifact = { _, _ -> },
                 )
             }
         }
@@ -573,7 +573,7 @@ class WorkspaceSearchScreenTest {
                     remote = remote,
                     workflowResults = workflows,
                     onOpenWorkflow = {},
-                    onOpenArtifact = {},
+                    onOpenArtifact = { _, _ -> },
                 )
             }
         }
@@ -808,7 +808,7 @@ class WorkspaceSearchScreenTest {
                         remote = WorkspaceSearchResults("Launch", messages, artifacts),
                         workflowResults = SearchRead.Ready(emptyList()),
                         onOpenWorkflow = {},
-                        onOpenArtifact = {},
+                        onOpenArtifact = { _, _ -> },
                     )
                 }
             }
@@ -910,7 +910,7 @@ class WorkspaceSearchScreenTest {
                                     ),
                                 ),
                         ),
-                    onOpenArtifact = {},
+                    onOpenArtifact = { _, _ -> },
                 )
             }
         }

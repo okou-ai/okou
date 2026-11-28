@@ -304,9 +304,9 @@ internal class ArtifactApiFixture(
                                 else -> api.server.url("/artifact-bytes/image").toString()
                             }
                         val (filename, type) =
-                            when (item.kind) {
-                                "image" -> "avatar.png" to "image/png"
-                                "video" -> "walkthrough.mp4" to "video/mp4"
+                            when {
+                                item.kind == "image" -> "avatar.png" to "image/png"
+                                item == video -> "walkthrough.mp4" to "video/mp4"
                                 else -> "launch.md" to "text/markdown"
                             }
                         put(

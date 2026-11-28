@@ -25,8 +25,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import com.github.panpf.zoomimage.compose.ZoomState
@@ -41,7 +39,15 @@ internal fun ImageViewerGroup(
     activeUnavailable: Boolean,
     overlayStart: Dp? = null,
     toolbar: @Composable (ImageViewerPageNumber?, Boolean, () -> Unit) -> Unit,
-    content: @Composable (Int, ZoomState?, ArtifactImageViewerState?, Modifier) -> Unit,
+    content:
+        @Composable
+        (
+            Int,
+            ZoomState?,
+            ArtifactImageViewerState?,
+            List<CustomAccessibilityAction>,
+            Modifier,
+        ) -> Unit,
 ) {
     var expanded by rememberImageViewerExpanded()
     val count = pager.pageCount
@@ -80,8 +86,12 @@ internal fun ImageViewerGroup(
         },
     ) { modifier ->
         if (count == 1) {
-            content(0, zoom, viewer, modifier)
+            content(0, zoom, viewer, emptyList(), modifier)
         } else {
+            val pagingActions = buildList {
+                if (selected > 0) add(CustomAccessibilityAction(previous) { move(-1) })
+                if (selected + 1 < count) add(CustomAccessibilityAction(next) { move(1) })
+            }
             HorizontalPager(
                 state = pager,
                 userScrollEnabled = activeUnavailable || !zoom.zoomable.isZoomed,
@@ -97,22 +107,13 @@ internal fun ImageViewerGroup(
                     },
             ) { index ->
                 val active = index == selected
-                val semantics =
-                    if (active)
-                        Modifier.semantics {
-                            customActions = buildList {
-                                if (selected > 0)
-                                    add(CustomAccessibilityAction(previous) { move(-1) })
-                                if (selected + 1 < count)
-                                    add(CustomAccessibilityAction(next) { move(1) })
-                            }
-                        }
-                    else Modifier.clearAndSetSemantics {}
+                val semantics = if (active) Modifier else Modifier.clearAndSetSemantics {}
                 Box(Modifier.fillMaxSize().then(semantics)) {
                     content(
                         index,
                         zoom.takeIf { active },
                         viewer.takeIf { active },
+                        pagingActions.takeIf { active }.orEmpty(),
                         Modifier.fillMaxSize(),
                     )
                 }

@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactsRoute
 import ai.okou.android.artifacts.ChatArtifactLinkPreview
 import ai.okou.android.artifacts.ChatArtifactResources
@@ -9,7 +8,6 @@ import ai.okou.android.artifacts.ChatImageViewer
 import ai.okou.android.artifacts.ImageGalleryVisit
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.chatAttachment
-import ai.okou.android.artifacts.imageVisit
 import ai.okou.android.chat.AssistantFailureCard
 import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.AssistantRecoveryPanel
@@ -2013,33 +2011,7 @@ internal fun OkouApp(
                                                 searchWorkflowId = hit.id
                                             },
                                     onOpenArtifact =
-                                        if (!searchArtifactsAvailable) null
-                                        else
-                                            { hit ->
-                                                val loaded =
-                                                    (remote
-                                                            ?.takeIf {
-                                                                it.keyword == searchState.keyword
-                                                            }
-                                                            ?.artifacts as? SearchRead.Ready)
-                                                        ?.rows
-                                                        .orEmpty()
-                                                val selected =
-                                                    ArtifactItem(hit.id, hit.title, hit.kind, null)
-                                                openArtifacts(
-                                                    hit.id,
-                                                    loaded
-                                                        .map {
-                                                            ArtifactItem(
-                                                                it.id,
-                                                                it.title,
-                                                                it.kind,
-                                                                null,
-                                                            )
-                                                        }
-                                                        .imageVisit(selected),
-                                                )
-                                            },
+                                        ::openArtifacts.takeIf { searchArtifactsAvailable },
                                 )
                                 if (searchWorkflowsAvailable && intro != null) {
                                     SearchWorkflowIntro(

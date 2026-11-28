@@ -220,19 +220,17 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         val card = hasText("List chart") and hasClickAction()
         compose.onNode(card).performScrollTo().performClick()
         page(2, "List chart")
-        val previousAction =
+        val actions =
             compose
                 .onNode(
-                    SemanticsMatcher("previous image action") { node ->
-                        node.config.contains(SemanticsActions.CustomActions) &&
-                            node.config[SemanticsActions.CustomActions].any {
-                                it.label == "Previous image"
-                            }
-                    },
+                    hasTestTag("artifact_image_transform") and hasContentDescription("List chart"),
                 )
                 .fetchSemanticsNode()
                 .config[SemanticsActions.CustomActions]
-                .single { it.label == "Previous image" }
+        assertTrue(
+            actions.map { it.label }.containsAll(listOf("Previous image", "Next image", "Zoom in")),
+        )
+        val previousAction = actions.single { it.label == "Previous image" }
         compose.runOnIdle { assertTrue(previousAction.action()) }
         page(1, "First chart")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }

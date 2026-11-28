@@ -296,7 +296,7 @@ internal fun ArtifactCatalogList(
                         ) {
                             val visit =
                                 if (item.kind == ArtifactKind.Image)
-                                    groups.values.flatten().imageVisit(item)
+                                    groups.values.flatten().imageVisit(item.id)
                                 else null
                             onSelect(item, visit)
                         }
