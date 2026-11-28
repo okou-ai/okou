@@ -74,6 +74,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
@@ -122,7 +123,7 @@ internal fun ArtifactCatalogList(
     position: LazyListState,
     selectedId: String?,
     returnFocus: DirectoryReturnFocus,
-    onSelect: (ArtifactItem, ImageGalleryVisit?) -> Unit,
+    onSelect: (ArtifactItem, ArtifactPreviewVisit?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -295,9 +296,9 @@ internal fun ArtifactCatalogList(
                             modifier = focusModifier,
                         ) {
                             val visit =
-                                if (item.kind == ArtifactKind.Image)
-                                    groups.values.flatten().imageVisit(item.id)
-                                else null
+                                groups.values
+                                    .flatten()
+                                    .artifactVisit(item.id, query, page?.nextCursor)
                             onSelect(item, visit)
                         }
                     }
@@ -382,7 +383,7 @@ private fun ArtifactRow(
         title = item.title,
         selected = selected,
         onClick = onClick,
-        modifier = modifier.testTag("artifact_row"),
+        modifier = modifier.focusProperties { canFocus = true }.testTag("artifact_row"),
         leading = { ArtifactThumbnail(item, thumbnail) },
     ) {
         Text(stringResource(R.string.artifact_metadata, stringResource(item.kind.label()), date))

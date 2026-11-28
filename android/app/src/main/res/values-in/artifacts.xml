@@ -39,7 +39,6 @@
     <string name="artifact_preview_unavailable">Pratinjau untuk sementara tidak dapat dimuat</string>
     <string name="artifact_preview_source_unavailable">Sumber tidak tersedia</string>
     <string name="artifact_preview_only">Hanya pratinjau</string>
-    <string name="artifact_source_name">Percakapan asal · %1$s</string>
     <string name="artifact_view_source">Lihat percakapan asal</string>
     <string name="artifact_save">Simpan file</string>
     <string name="artifact_saving">Menyimpan file…</string>
@@ -105,4 +104,11 @@
     <string name="artifact_image_page_description">Gambar %1$d dari %2$d</string>
     <string name="artifact_image_previous_page">Gambar sebelumnya</string>
     <string name="artifact_image_next_page">Gambar berikutnya</string>
+    <string name="artifact_item_page_description">Item %1$d dari %2$d</string>
+    <string name="artifact_current_item">Item %1$d</string>
+    <string name="artifact_previous_item">Item sebelumnya</string>
+    <string name="artifact_next_item">Item berikutnya</string>
+    <string name="artifact_website_cover_description">Sampul situs web</string>
+    <string name="artifact_preview_expand">Perbesar pratinjau</string>
+    <string name="artifact_preview_collapse">Perkecil pratinjau</string>
 </resources>

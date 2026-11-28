@@ -2,10 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.R
+import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactPreviewEntry
+import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ExternalImagePreviewPrefix
-import ai.okou.android.artifacts.ImageGalleryPage
-import ai.okou.android.artifacts.ImageGalleryVisit
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.artifactHttpsUrl
 import ai.okou.android.artifacts.icon
@@ -104,7 +105,7 @@ internal data class ChatArtifactActions(
     val images: InlineArtifactImages? = null,
     val threadId: String = "",
     val restoreReply: () -> Unit = restored,
-    val openImages: ((ImageGalleryVisit, String) -> Unit)? = null,
+    val openPreview: ((ArtifactPreviewVisit, String) -> Unit)? = null,
     val openInlineImage: ((String, String) -> Unit)? = null,
 )
 
@@ -118,18 +119,26 @@ internal fun imageFocusReply(focusKey: String?): String? =
 private fun imageFocusKey(messageBlock: String, path: String, source: String?) =
     "image/$messageBlock/$path/${source.hashCode()}"
 
-internal fun HistoryMessage.replyImagePages(
+internal fun HistoryMessage.replyPreviewPages(
     interactiveLinks: Boolean,
     showCode: Boolean,
-): List<Pair<String, ImageGalleryPage>> = blocks.flatMapIndexed { index, block ->
+): List<Pair<String, ArtifactPreviewEntry>> = blocks.flatMapIndexed { index, block ->
     block
         .artifactMarkdownBlocks(interactiveLinks, showCode)
         .galleryInserts()
         .mapNotNull { (path, insert) ->
             when (insert) {
-                is MarkdownCard ->
+                is MarkdownCard -> {
+                    val item =
+                        ArtifactItem(
+                            insert.link,
+                            insert.title,
+                            messageArtifactKind(insert.link),
+                            null,
+                        )
                     insert.viewerFocusKey("$id/$index", path) to
-                        ImageGalleryPage(insert.link, insert.title)
+                        ArtifactPreviewEntry(insert.link, insert.title, item = item)
+                }
                 is MarkdownImage -> {
                     val source = insert.source ?: return@mapNotNull null
                     if (
@@ -140,7 +149,7 @@ internal fun HistoryMessage.replyImagePages(
                     )
                         return@mapNotNull null
                     insert.viewerFocusKey("$id/$index", path) to
-                        ImageGalleryPage(source, insert.description)
+                        ArtifactPreviewEntry(source, insert.description)
                 }
             }
         }
@@ -465,10 +474,7 @@ private fun HistoryMarkdownContent(
                         insert.link,
                         checkNotNull(artifactTurnKey),
                         checkNotNull(artifacts),
-                        imageKey =
-                            insert.viewerFocusKey(imageScope.messageBlock, imageScope.path).takeIf {
-                                messageArtifactKind(insert.link) == ArtifactKind.Image
-                            },
+                        imageKey = insert.viewerFocusKey(imageScope.messageBlock, imageScope.path),
                     )
                 is MarkdownImage -> {
                     val imagePath = "${imageScope.path}/${insert.ordinal}"
@@ -684,11 +690,7 @@ private fun MarkdownInsert.viewerFocusKey(messageBlock: String, path: String): S
 private fun List<HistoryMarkdownBlock>.galleryInserts(): Sequence<Pair<String, MarkdownInsert>> =
     asSequence().flatMapIndexed { index, block ->
         block.indexedContents(index.toString()).flatMap { (path, content) ->
-            (content.images +
-                    content.cards.filter { messageArtifactKind(it.link) == ArtifactKind.Image })
-                .sortedBy { it.start }
-                .asSequence()
-                .map { path to it }
+            (content.images + content.cards).sortedBy { it.start }.asSequence().map { path to it }
         }
     }
 

@@ -1,5 +1,7 @@
 package ai.okou.android
 
+import ai.okou.android.artifacts.ArtifactContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -12,7 +14,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -41,7 +49,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun chatResourcesUsesOnlyItsLoadedImages() {
+    fun chatResourcesUsesOnlyItsLoadedResults() {
         val fixture = installGallery()
         compose.onNodeWithText(fixture.sourceTitle).performClick()
         compose.onNodeWithContentDescription("Chat actions").performClick()
@@ -50,9 +58,12 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val (first, last) = fixture.galleryImages
         awaitText(first.title)
         compose.onNodeWithText(first.title).performClick()
-        awaitPage(1, 2, first.title)
+        awaitPage(4, 6, first.title, "Item")
         pageRight()
-        awaitPage(2, 2, last.title)
+        compose.waitUntilExactlyOneExists(hasContentDescription("Item 5 of 6"), 8_000)
+        awaitText(fixture.slides.title)
+        pageRight()
+        awaitPage(6, 6, last.title, "Item")
         compose.onNodeWithContentDescription("Back to chat resources").performClick()
         compose.onNodeWithText(first.title).assertIsDisplayed()
     }
@@ -68,13 +79,72 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val first = fixture.galleryImages.first()
         awaitText(first.title)
         compose.onNodeWithText(first.title).performClick()
-        awaitPage(1, 2, first.title)
+        awaitPage(3, 5, first.title, "Item")
         pageRight()
-        awaitPage(2, 2, fixture.image.title)
+        compose.waitUntilExactlyOneExists(hasContentDescription("Item 4 of 5"), 8_000)
+        awaitText(fixture.slides.title)
+        pageRight()
+        awaitPage(5, 5, fixture.image.title, "Item")
         compose.onNodeWithContentDescription("Close artifact preview").performClick()
         query.assertTextContains("Launch")
         scope.assertIsSelected()
         compose.onNodeWithText(first.title).assertIsDisplayed()
+    }
+
+    @Test
+    fun draggingKeepsTheCurrentPageAndPromotesThePreparedNeighborWithoutReadingItAgain() {
+        val fixture = installGallery()
+        val requests = CopyOnWriteArrayList<String>()
+        val releaseSummary = CountDownLatch(1)
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            val path = request.requestUrl?.encodedPath
+            if (path == "/artifact-bytes/checklist" || path == "/artifact-bytes/summary") {
+                requests.add(path)
+                if (path.endsWith("/summary")) check(releaseSummary.await(10, TimeUnit.SECONDS))
+            }
+            respond(request)
+        }
+        try {
+            compose.onNodeWithContentDescription("Artifacts").performClick()
+            awaitText(fixture.checklist.title)
+            compose.onNodeWithText(fixture.checklist.title).performClick()
+            val current = hasContentDescription("Item 1 of 7")
+            compose.waitUntilExactlyOneExists(current, 8_000)
+            awaitText("Check the release notes", partial = true)
+            compose.waitUntil(8_000) { compose.runOnIdle { requests.size >= 2 } }
+            assertEquals(
+                setOf("/artifact-bytes/checklist", "/artifact-bytes/summary"),
+                requests.toSet(),
+            )
+            val model = artifactModel
+            val pager = compose.onNodeWithTag("image_viewer_pager")
+            pager.performTouchInput {
+                down(center)
+                moveBy(Offset(-width * 0.35f, 0f))
+            }
+            compose.onNode(current).assertIsDisplayed()
+            releaseSummary.countDown()
+            compose.waitUntil(8_000) {
+                compose.runOnIdle {
+                    model.state.value.preview(fixture.summary.id)?.content is ArtifactContent.Text
+                }
+            }
+            val prepared = model.state.value.preview(fixture.summary.id)?.content
+            compose.onNode(current).assertIsDisplayed()
+            pager.performTouchInput {
+                moveBy(Offset(-width * 0.40f, 0f))
+                up()
+            }
+            compose.waitUntilExactlyOneExists(hasContentDescription("Item 2 of 7"), 8_000)
+            compose.waitUntil(8_000) {
+                compose.runOnIdle { model.state.value.preview?.id == fixture.summary.id }
+            }
+            assertSame(prepared, model.state.value.preview?.content)
+            assertEquals(1, requests.count { it == "/artifact-bytes/summary" })
+        } finally {
+            releaseSummary.countDown()
+        }
     }
 
     private fun installGallery(): ArtifactApiFixture {
@@ -85,8 +155,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         return fixture
     }
 
-    private fun awaitPage(page: Int, size: Int, title: String) {
-        compose.waitUntilExactlyOneExists(hasContentDescription("Image $page of $size"), 8_000)
+    private fun awaitPage(page: Int, size: Int, title: String, noun: String = "Image") {
+        compose.waitUntilExactlyOneExists(hasContentDescription("$noun $page of $size"), 8_000)
         compose.waitUntilExactlyOneExists(
             hasTestTag("artifact_image_transform") and hasContentDescription(title),
             8_000,

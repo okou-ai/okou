@@ -1,0 +1,393 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.R
+import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.state.ArtifactPageState
+import ai.okou.android.state.rememberArtifactPageState
+import ai.okou.android.state.rememberImageViewerExpanded
+import android.content.Intent
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.activity.result.ActivityResultLauncher
+import androidx.annotation.StringRes
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
+
+internal data class ArtifactPreviewEntry(
+    val source: String,
+    val description: String,
+    val localFile: File? = null,
+    val item: ArtifactItem? = null,
+) {
+    val isImage: Boolean
+        get() = item == null || item.kind == ArtifactKind.Image
+}
+
+internal enum class ArtifactPreviewEdge {
+    Idle,
+    Loading,
+    Failed,
+    Denied,
+}
+
+internal class ArtifactPreviewVisit(
+    val threadId: String?,
+    entries: List<ArtifactPreviewEntry>,
+    start: Int,
+    val query: ArtifactQuery? = null,
+    cursor: String? = null,
+) {
+    val initialLink = entries[start].source
+    var selectedIndex = start
+    var entries by mutableStateOf(entries)
+        private set
+
+    var nextCursor by mutableStateOf(cursor)
+        private set
+
+    var edge by mutableStateOf(ArtifactPreviewEdge.Idle)
+        private set
+
+    var receivedPage by mutableStateOf<ArtifactPage?>(null)
+        private set
+
+    val imagesOnly: Boolean =
+        (cursor == null || query?.filter == ArtifactFilter.Images) && entries.all { it.isImage }
+
+    fun beginAppend(): Boolean {
+        if (edge != ArtifactPreviewEdge.Idle || receivedPage != null) return false
+        edge = ArtifactPreviewEdge.Loading
+        return true
+    }
+
+    fun receive(page: ArtifactPage) {
+        receivedPage = page
+    }
+
+    fun applyAppend() {
+        val page = receivedPage ?: return
+        val ids = entries.mapTo(mutableSetOf()) { it.source }
+        entries = entries + page.items.filter { ids.add(it.id) }.map(ArtifactItem::previewEntry)
+        nextCursor = page.nextCursor
+        receivedPage = null
+        edge = ArtifactPreviewEdge.Idle
+    }
+
+    fun failAppend() {
+        edge = ArtifactPreviewEdge.Failed
+    }
+
+    fun denyAppend() {
+        edge = ArtifactPreviewEdge.Denied
+    }
+
+    fun cancelAppend() {
+        if (edge == ArtifactPreviewEdge.Loading && receivedPage == null)
+            edge = ArtifactPreviewEdge.Idle
+    }
+
+    fun retry() {
+        if (edge == ArtifactPreviewEdge.Failed) edge = ArtifactPreviewEdge.Idle
+    }
+}
+
+internal fun ArtifactItem.previewEntry() = ArtifactPreviewEntry(id, title, item = this)
+
+internal fun List<ArtifactItem>.artifactVisit(
+    selectedId: String,
+    query: ArtifactQuery? = null,
+    cursor: String? = null,
+): ArtifactPreviewVisit? {
+    val start = indexOfFirst { it.id == selectedId }
+    return if (start < 0) null
+    else
+        ArtifactPreviewVisit(
+            query?.chatThreadId,
+            map(ArtifactItem::previewEntry),
+            start,
+            query,
+            cursor,
+        )
+}
+
+@Composable
+internal fun ChatArtifactSequence(
+    model: ArtifactCatalogModel,
+    visit: ArtifactPreviewVisit,
+    wide: Boolean,
+    onBack: () -> Unit,
+    threads: List<ConfirmedChat> = emptyList(),
+    onSource: ((ConfirmedChat) -> Unit)? = null,
+) {
+    val page = rememberArtifactPageState()
+    val saveLauncher = rememberArtifactSaveLauncher(model, page)
+    LifecycleStartEffect(model, visit) {
+        model.setActive(true, showCatalog = false)
+        onStopOrDispose { model.setActive(false) }
+    }
+    BackHandler(onBack = onBack)
+    ArtifactPreviewSequence(
+        model,
+        visit,
+        wide,
+        onBack,
+        R.string.back,
+        page,
+        saveLauncher,
+        threads,
+        onSource,
+    )
+}
+
+@Composable
+internal fun ArtifactPreviewSequence(
+    model: ArtifactCatalogModel,
+    visit: ArtifactPreviewVisit,
+    wide: Boolean,
+    onBack: () -> Unit,
+    @StringRes backLabel: Int,
+    page: ArtifactPageState,
+    saveLauncher: ActivityResultLauncher<Intent>,
+    threads: List<ConfirmedChat> = emptyList(),
+    onSource: ((ConfirmedChat) -> Unit)? = null,
+) {
+    val pager = rememberPagerState(visit.selectedIndex) { visit.entries.size }
+    val savedPages = rememberSaveableStateHolder()
+    val expanded = rememberImageViewerExpanded()
+    val selectedEntry = visit.entries[pager.settledPage]
+    val selected = selectedEntry.source
+    val state by model.state.collectAsStateWithLifecycle()
+    val current = state.preview?.takeIf { it.id == selected }
+    val revoked = model.previewVisitProblem(selected)
+    val image = current?.item?.kind?.let { it == ArtifactKind.Image } ?: selectedEntry.isImage
+    val original = current?.access?.save.takeIf { revoked == null }
+    val export =
+        rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
+    val currentStarted =
+        current?.access != null ||
+            current?.content != null ||
+            current?.problem != null ||
+            revoked != null
+    LaunchedEffect(model, visit, selectedEntry, pager.settledPage) {
+        visit.selectedIndex = pager.settledPage
+        model.select(selected, selectedEntry.item)
+    }
+    LaunchedEffect(model, visit, pager.settledPage, visit.entries.size, currentStarted) {
+        model.prepareNeighbors(visit, pager.settledPage, currentStarted)
+    }
+    LaunchedEffect(model, visit, pager) {
+        snapshotFlow {
+            EdgePosition(
+                pager.isScrollInProgress,
+                pager.settledPage,
+                visit.entries.size,
+                visit.edge,
+                visit.nextCursor,
+                visit.receivedPage != null,
+            )
+        }
+            .collect { edge ->
+                if (!edge.moving) {
+                    when {
+                        edge.status == ArtifactPreviewEdge.Denied -> onBack()
+                        edge.received -> visit.applyAppend()
+                        edge.atEnd &&
+                            edge.cursor != null &&
+                            edge.status == ArtifactPreviewEdge.Idle -> model.loadPreviewEdge(visit)
+                    }
+                }
+            }
+    }
+    fun sourceChat(preview: ArtifactPreviewState?): ConfirmedChat? =
+        preview?.info?.sourceChatId?.let { id ->
+            threads.firstOrNull { it.id == id && it.hidden != true }
+        }
+    val source = sourceChat(current).takeIf { !image || revoked == null }
+    val openSource: (() -> Unit)? =
+        if (source == null || onSource == null) null
+        else {
+            {
+                export.cancelShare()
+                page.restoreSource = true
+                onSource(source)
+            }
+        }
+    ImageViewerGroup(
+        pager,
+        wide,
+        onBack,
+        activeUnavailable = !image || revoked != null || current?.problem.isImageUnavailable,
+        mixedTypes = !visit.imagesOnly,
+        canAppend = visit.nextCursor != null,
+        keepNeighbors = true,
+        expandedState = expanded,
+        toolbar = { number, expanded, toggle ->
+            ArtifactLinkControls(
+                current?.linkSource.takeIf { revoked == null },
+                current?.item?.title.orEmpty(),
+                model,
+                export.snackbar,
+            ) { links ->
+                ImageViewerToolbar(
+                    backLabel,
+                    onBack,
+                    wide,
+                    expanded,
+                    toggle,
+                    export.enabled,
+                    original?.let { { export.save(it) } },
+                    export.share,
+                    export.sharing,
+                    onSource = openSource.takeIf { image },
+                    links = links,
+                    restoreSourceFocus = page.restoreSource && image,
+                    onSourceFocusRestored = { page.restoreSource = false },
+                    pageNumber = number,
+                    imageActions = image,
+                )
+            }
+        },
+    ) { index, zoom, viewer, pagingActions, modifier ->
+        val entry = visit.entries[index]
+        val active = index == pager.settledPage
+        val read = state.preview(entry.source)
+        val problem = model.previewVisitProblem(entry.source)
+        val preview =
+            if (problem == null || read?.problem != null) read
+            else ArtifactPreviewState(entry.source, entry.item, problem = problem)
+        val entryIsImage = preview?.item?.kind?.let { it == ArtifactKind.Image } ?: entry.isImage
+        savedPages.SaveableStateProvider(index) {
+            Box(modifier) {
+                if (entryIsImage) {
+                    val id = entry.source
+                    val thumbnail =
+                        if (
+                            visit.threadId != null &&
+                                (entry.item == null || isChatAttachmentImage(id))
+                        )
+                            remember(model, visit.threadId, id) {
+                                    model.inlineImages.observeThumbnail(visit.threadId, id)
+                                }
+                                .collectAsStateWithLifecycle(
+                                    model.inlineImages.thumbnail(visit.threadId, id),
+                                )
+                                .value
+                        else {
+                            val url = entry.item?.thumbnail
+                            produceState<Bitmap?>(null, model, url) {
+                                    value = url?.let { model.thumbnail(it, cacheOnly = true) }
+                                }
+                                .value
+                        }
+                    ImageViewerPage(
+                        preview,
+                        model,
+                        entry.description.ifBlank {
+                            preview?.item?.title ?: stringResource(R.string.artifact_image)
+                        },
+                        zoom,
+                        viewer,
+                        Modifier.fillMaxSize(),
+                        localFile = entry.localFile,
+                        thumbnail = thumbnail,
+                        pagingActions = pagingActions,
+                        saveResult = export.result.takeIf { active },
+                        shareSnackbar = export.snackbar.takeIf { active },
+                    )
+                } else {
+                    val label = preview?.item?.title ?: entry.description
+                    val viewportFocus = remember { FocusRequester() }
+                    val canPage = pagingActions.isNotEmpty()
+                    LaunchedEffect(canPage, active) {
+                        if (canPage && active && !page.restoreSource) viewportFocus.requestFocus()
+                    }
+                    val paging =
+                        if (!canPage) Modifier
+                        else
+                            Modifier.focusRequester(viewportFocus).focusable().semantics {
+                                contentDescription = label
+                                customActions = pagingActions
+                            }
+                    ArtifactPreview(
+                        preview ?: ArtifactPreviewState(entry.source, entry.item),
+                        rememberScrollState(),
+                        wide && !expanded.value,
+                        sourceChat(preview).takeIf { onSource != null },
+                        restoreSourceFocus = active && page.restoreSource,
+                        onSourceFocusRestored = { page.restoreSource = false },
+                        onSource = { if (active) openSource?.invoke() },
+                        saveResult = export.result.takeIf { active },
+                        sharing = active && export.sharing,
+                        shareSnackbar = export.snackbar.takeIf { active },
+                        active = active,
+                        modifier = paging,
+                    )
+                }
+                if (active && index == visit.entries.lastIndex) {
+                    PreviewEdgeFeedback(visit, Modifier.align(Alignment.BottomEnd).padding(12.dp))
+                }
+            }
+        }
+    }
+}
+
+private data class EdgePosition(
+    val moving: Boolean,
+    val selected: Int,
+    val count: Int,
+    val status: ArtifactPreviewEdge,
+    val cursor: String?,
+    val received: Boolean,
+) {
+    val atEnd: Boolean
+        get() = selected == count - 1
+}
+
+@Composable
+private fun PreviewEdgeFeedback(visit: ArtifactPreviewVisit, modifier: Modifier) {
+    when (visit.edge) {
+        ArtifactPreviewEdge.Loading -> {
+            val label = stringResource(R.string.artifact_preview_loading)
+            CircularProgressIndicator(
+                modifier.size(24.dp).testTag("artifact_preview_edge_loading").semantics {
+                    contentDescription = label
+                },
+            )
+        }
+        ArtifactPreviewEdge.Failed ->
+            TextButton(onClick = visit::retry, modifier = modifier) {
+                Text(stringResource(R.string.artifact_catalog_page_failed))
+            }
+        else -> Unit
+    }
+}

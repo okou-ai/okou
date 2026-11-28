@@ -51,6 +51,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
@@ -311,9 +312,11 @@ private fun ConversationFollowupRow(followup: ConversationFollowup, onClick: () 
 }
 
 @Composable
-private fun ConversationTextAction(
+internal fun ConversationTextAction(
     onClick: () -> Unit,
     modifier: Modifier,
+    enabled: Boolean = true,
+    role: Role? = null,
     content: @Composable (Color) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -338,6 +341,8 @@ private fun ConversationTextAction(
             .background(if (active) colors.secondaryContainer else Color.Transparent)
             .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true, outlineInset = 3.dp)
             .clickable(
+                enabled = enabled,
+                role = role,
                 interactionSource = interactions,
                 indication = ChatPressRipple,
                 onClick = onClick,

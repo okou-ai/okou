@@ -10,9 +10,8 @@ import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.WorkspaceSearchToolbar
 import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ImageGalleryVisit
-import ai.okou.android.artifacts.imageVisit
+import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.artifactVisit
 import ai.okou.android.artifacts.label
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
@@ -122,7 +121,7 @@ internal fun WorkspaceSearchScreen(
     onOpenMessage: (SearchMessageHit) -> Unit = {},
     restoreResultFocus: Boolean = true,
     onOpenWorkflow: ((SearchWorkflowHit) -> Unit)? = null,
-    onOpenArtifact: ((String, ImageGalleryVisit?) -> Unit)? = null,
+    onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)? = null,
     onMoreArtifacts: (String, String) -> Unit = { _, _ -> },
     onInputFocusGained: () -> Unit = {},
 ) {
@@ -344,7 +343,7 @@ private fun SearchResults(
     onOpen: (ConfirmedChat) -> Unit,
     onOpenMessage: (SearchMessageHit) -> Unit,
     onOpenWorkflow: ((SearchWorkflowHit) -> Unit)?,
-    onOpenArtifact: ((String, ImageGalleryVisit?) -> Unit)?,
+    onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)?,
     onMoreArtifacts: (String, String) -> Unit,
     resolveMessageChats: suspend (Set<String>) -> Set<String>,
     restoreResultFocus: Boolean,
@@ -752,11 +751,17 @@ private fun SearchResults(
                         ) {
                             search.returnToResult(row.key, inputMode.inputMode)
                             val visit =
-                                if (hit.kind == ArtifactKind.Image)
-                                    artifacts
-                                        .map { ArtifactItem(it.id, it.title, it.kind, null) }
-                                        .imageVisit(hit.id)
-                                else null
+                                items
+                                    .filterIsInstance<SearchItem.Artifact>()
+                                    .map {
+                                        ArtifactItem(
+                                            it.artifact.id,
+                                            it.artifact.title,
+                                            it.artifact.kind,
+                                            null,
+                                        )
+                                    }
+                                    .artifactVisit(hit.id)
                             onOpenArtifact?.invoke(hit.id, visit)
                         }
                     }

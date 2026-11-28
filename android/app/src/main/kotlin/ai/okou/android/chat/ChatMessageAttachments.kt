@@ -1,8 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.artifacts.ImageGalleryPage
-import ai.okou.android.artifacts.ImageGalleryVisit
+import ai.okou.android.artifacts.ArtifactItem
+import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactPreviewEntry
+import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.attachmentPreviewId
@@ -77,19 +79,28 @@ internal fun ChatMessageAttachments(
 ) {
     val images = attachments.withIndex().filter { it.value.contentType.isAttachmentImage }
     val files = attachments.withIndex().filterNot { it.value.contentType.isAttachmentImage }
-    val openImages = actions?.openImages
-    fun openImage(index: Int, key: String) {
+    val openPreview = actions?.openPreview
+    fun openAttachment(index: Int, key: String) {
         if (actions == null) return
-        if (openImages != null) {
-            val start = images.indexOfFirst { it.index == index }
-            openImages(
-                ImageGalleryVisit(
+        if (openPreview != null) {
+            val ordered = images + files
+            val start = ordered.indexOfFirst { it.index == index }
+            openPreview(
+                ArtifactPreviewVisit(
                     actions.threadId,
-                    images.map { (_, file) ->
-                        ImageGalleryPage(
-                            file.attachmentPreviewId(),
+                    ordered.map { (_, file) ->
+                        val id = file.attachmentPreviewId()
+                        val kind =
+                            when {
+                                file.contentType.isAttachmentImage -> ArtifactKind.Image
+                                file.contentType.isAttachmentVideo -> ArtifactKind.Video
+                                else -> ArtifactKind.File
+                            }
+                        ArtifactPreviewEntry(
+                            id,
                             file.filename,
-                            localFiles[file.id],
+                            localFile = localFiles[file.id].takeIf { kind == ArtifactKind.Image },
+                            item = ArtifactItem(id, file.filename, kind, null),
                         )
                     },
                     start,
@@ -111,7 +122,9 @@ internal fun ChatMessageAttachments(
                 actions?.images,
                 actions?.threadId.orEmpty(),
                 localFiles[image.id],
-                Modifier.attachmentAction(messageId, index, image, actions) { openImage(index, it) }
+                Modifier.attachmentAction(messageId, index, image, actions) {
+                        openAttachment(index, it)
+                    }
                     .align(Alignment.CenterHorizontally)
                     .widthIn(max = 180.dp * AttachmentImageAspectRatio)
                     .fillMaxWidth()
@@ -130,7 +143,7 @@ internal fun ChatMessageAttachments(
                             actions?.threadId.orEmpty(),
                             localFiles[image.id],
                             Modifier.attachmentAction(messageId, index, image, actions) {
-                                    openImage(index, it)
+                                    openAttachment(index, it)
                                 }
                                 .weight(1f)
                                 .heightIn(max = 160.dp)
@@ -147,7 +160,7 @@ internal fun ChatMessageAttachments(
                     .clip(shape)
                     .background(colors.surface)
                     .border(1.dp, colors.outlineVariant, shape)
-                    .attachmentAction(messageId, index, file, actions)
+                    .attachmentAction(messageId, index, file, actions) { openAttachment(index, it) }
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
