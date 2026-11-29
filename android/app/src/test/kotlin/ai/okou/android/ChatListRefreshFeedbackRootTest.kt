@@ -1,7 +1,11 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ChatReadPhase
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -10,9 +14,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +32,50 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ChatListRefreshFeedbackRootTest : ChatListRootTestFixture() {
+    @Test
+    fun backToInboxKeepsKeyboardFocusWhenUnreadResultsChange() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            val app = compose.activity.application as ChatListApplication
+            val unread = AtomicBoolean(true)
+            app.fixture.indicators = {
+                if (unread.get()) {
+                    jsonResponse(
+                        """{"threads":{"$CHAT_PERSONAL":"unread"},"unreadAt":{"$CHAT_PERSONAL":"$CHAT_DATE"}}""",
+                    )
+                } else jsonResponse("""{"threads":{},"unreadAt":{}}""")
+            }
+            app.responseGate.countDown()
+            awaitListAndNames()
+            compose.onNodeWithContentDescription("Filter").performClick()
+            compose.onNodeWithText("Unread").performClick()
+            val row = compose.onNodeWithText("Personal chat")
+            row.assertIsDisplayed()
+
+            val back = compose.onNodeWithText("Back to Inbox")
+            back.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val before = back.getUnclippedBoundsInRoot()
+            unread.set(false)
+            refreshWorkspaceChats()
+            compose.waitUntilExactlyOneExists(hasText("No unread chats"), 5_000)
+            back.assertIsDisplayed().assertIsFocused()
+            assertEquals(before, back.getUnclippedBoundsInRoot())
+
+            unread.set(true)
+            refreshWorkspaceChats()
+            compose.waitUntilExactlyOneExists(hasText("Personal chat"), 5_000)
+            back.assertIsFocused()
+            assertEquals(before, back.getUnclippedBoundsInRoot())
+            back.performKeyInput { pressKey(Key.Enter) }
+            compose.onNodeWithTag("chat_list").assertIsFocused()
+            back.assertDoesNotExist()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
     @Test
     fun emptyInboxWaitsForProjectsAndRecoversFromTheirFirstFailure() {
         val app = compose.activity.application as ChatListApplication
