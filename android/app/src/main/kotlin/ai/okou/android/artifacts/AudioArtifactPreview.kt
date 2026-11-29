@@ -2,8 +2,6 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.R
 import ai.okou.android.rememberContentReadSkeleton
-import ai.okou.android.state.rememberArtifactMediaOpened
-import ai.okou.android.state.rememberArtifactMediaPosition
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.text.format.DateUtils
@@ -22,6 +20,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,9 +43,14 @@ import java.io.IOException
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun AudioArtifactPreview(content: ArtifactContent.Media, active: Boolean) {
-    var opened by rememberArtifactMediaOpened()
-    var position by rememberArtifactMediaPosition()
+internal fun AudioArtifactPreview(
+    content: ArtifactContent.Media,
+    active: Boolean,
+    playerOpened: MutableState<Boolean>,
+    playbackPosition: MutableIntState,
+) {
+    var opened by playerOpened
+    var position by playbackPosition
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var startRequested by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }

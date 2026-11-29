@@ -7,6 +7,8 @@ import ai.okou.android.state.rememberArtifactPageState
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -30,6 +32,14 @@ internal fun ArtifactDocumentLayers(
     content: @Composable (ChatArtifactActions?) -> Unit,
 ) {
     val document = (preview?.content as? ArtifactContent.Text)?.markdown
+    val documentId = preview?.id?.takeIf { document?.images?.isNotEmpty() == true }
+    if (documentId != null) {
+        key(model, documentId) {
+            LifecycleEventEffect(Lifecycle.Event.ON_START) {
+                model.inlineImages.revisit(artifactDocumentImageScope(documentId))
+            }
+        }
+    }
     val open = model.documentImages?.takeIf { it.artifactId == preview?.id }
     val visit = open?.visit?.takeIf { document != null }
     val reading = rememberArtifactPageHolder()
@@ -60,21 +70,17 @@ internal fun ArtifactDocumentLayers(
             )
         }
     } else {
-        val actions =
-            preview
-                ?.id
-                ?.takeIf { document?.images?.isNotEmpty() == true }
-                ?.let { id ->
-                    ChatArtifactActions(
-                        open = { _, focus ->
-                            if (model.openDocumentImages(id, focus)) onOpenImage()
-                        },
-                        restoreKey = open?.openingFocus,
-                        restored = { model.restoreDocumentImageFocus(open) },
-                        images = model.inlineImages,
-                        threadId = artifactDocumentImageScope(id),
-                    )
-                }
+        val actions = documentId?.let { id ->
+            ChatArtifactActions(
+                open = { _, focus ->
+                    if (model.openDocumentImages(id, focus)) onOpenImage()
+                },
+                restoreKey = open?.openingFocus,
+                restored = { model.restoreDocumentImageFocus(open) },
+                images = model.inlineImages,
+                threadId = artifactDocumentImageScope(id),
+            )
+        }
         reading.SaveableStateProvider("artifact") { content(actions) }
     }
 }

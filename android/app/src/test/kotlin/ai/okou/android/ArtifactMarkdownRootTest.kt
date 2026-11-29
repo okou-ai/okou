@@ -1,6 +1,8 @@
 package ai.okou.android
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,6 +28,7 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun documentImagesPageInReadingOrderAndReturnToTheOpeningOccurrence() {
         openDocument()
+        awaitText("https://example.com/report", partial = true)
         val first = hasContentDescription("Launch measurement") and hasClickAction()
         compose.waitUntilExactlyOneExists(first, 10_000)
         compose.onNode(first).performClick()
@@ -46,16 +50,21 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun losingDocumentAccessClosesItsImageVisit() {
-        openDocument()
+    fun losingDocumentAccessClosesItsImageVisitAndEvictsItsThumbnails() {
+        val images = InlineImageFixture(app.fixture)
+        openDocument(images)
         val first = hasContentDescription("Launch measurement") and hasClickAction()
         compose.waitUntilExactlyOneExists(first, 10_000)
         compose.onNode(first).performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
 
         val respond = app.fixture.commandResponse
+        val documentDenied = AtomicBoolean(true)
         app.fixture.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/api/artifact-references/artifacts2.md")
+            if (
+                documentDenied.get() &&
+                    request.requestUrl?.encodedPath == "/api/artifact-references/artifacts2.md"
+            )
                 MockResponse().setResponseCode(403)
             else respond(request)
         }
@@ -64,12 +73,45 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("You don’t have access to this artifact")
         compose.onNodeWithTag("artifact_image_transform").assertDoesNotExist()
         compose.onNodeWithContentDescription("Launch measurement").assertDoesNotExist()
+
+        images.readyReferenceDenied = true
+        documentDenied.set(false)
+        resumeArtifactRoute()
+        awaitUnavailableImage()
+        compose.onNode(first).assertDoesNotExist()
     }
 
-    private fun openDocument() {
+    @Test
+    fun reopeningDocumentRetriesAnUnavailableEmbeddedImage() {
+        val images = InlineImageFixture(app.fixture).apply { readyReferenceDenied = true }
+        val fixture = openDocument(images)
+        awaitUnavailableImage()
+
+        compose.onNodeWithContentDescription("Back to artifacts").performClick()
+        images.readyReferenceDenied = false
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        compose.waitUntilExactlyOneExists(
+            hasContentDescription("Launch measurement") and hasClickAction(),
+            10_000,
+        )
+    }
+
+    private fun awaitUnavailableImage() {
+        compose.waitUntilExactlyOneExists(
+            hasContentDescription("Launch measurement") and
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "Image unavailable",
+                ),
+            10_000,
+        )
+    }
+
+    private fun openDocument(
+        images: InlineImageFixture = InlineImageFixture(app.fixture),
+    ): ArtifactApiFixture {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
-        val images = InlineImageFixture(app.fixture)
         images.install(earlier = false)
         val respond = app.fixture.commandResponse
         app.fixture.commandResponse = { request ->
@@ -79,6 +121,8 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
                         """# Review
 
                         |![Launch measurement](/artifacts/${images.readyReference})
+                        |
+                        |[![Release badge](/artifacts/${images.readyReference})](https://example.com/report)
                         |
                         |![Comparison image](/artifacts/${images.earlierReference})
                         |
@@ -93,5 +137,6 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Artifacts").performClick()
         awaitText(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
+        return fixture
     }
 }

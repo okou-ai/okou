@@ -365,6 +365,12 @@ internal constructor(
         if (documentImages === returning) documentImages = null
     }
 
+    private fun invalidateDocumentImages(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        inlineImages.invalidate(ids.mapTo(mutableSetOf(), ::artifactDocumentImageScope))
+        if (documentImages?.artifactId in ids) documentImages = null
+    }
+
     private fun initialPreview(id: String, item: ArtifactItem?): ArtifactPreviewState =
         previews[id]
             ?: run {
@@ -899,7 +905,11 @@ internal constructor(
         catalogJob?.cancel()
         relatedRead?.cancel()
         cancelWorkflowRefresh()
-        if (catalogVisible) cancelPreviewReads()
+        if (catalogVisible) {
+            cancelPreviewReads()
+            val state = mutable.value
+            invalidateDocumentImages(state.adjacentPreviews.keys + listOfNotNull(state.preview?.id))
+        }
         mutable.update {
             it.copy(
                 catalog = null,
@@ -934,6 +944,7 @@ internal constructor(
         previews.clear()
         thumbnails.evictAll()
         inlineImages.invalidate()
+        documentImages = null
         cache?.let {
             storeCatalog {
                 it.deleteArtifactCatalog()
@@ -1261,11 +1272,14 @@ internal constructor(
         val current = mutable.value
         val preview = current.preview(id) ?: return
         val next = preview.change()
-        if (
-            documentImages?.artifactId == id &&
-                (next.content as? ArtifactContent.Text)?.markdown == null
-        )
-            documentImages = null
+        if ((next.content as? ArtifactContent.Text)?.markdown == null) {
+            val previousDocument = (preview.content as? ArtifactContent.Text)?.markdown
+            if (
+                previousDocument?.images?.isNotEmpty() == true ||
+                    (next.content == null && next.problem.isImageUnavailable)
+            )
+                invalidateDocumentImages(setOf(id))
+        }
         mutable.value =
             if (current.preview?.id == id) current.copy(preview = next)
             else current.copy(adjacentPreviews = current.adjacentPreviews + (id to next))

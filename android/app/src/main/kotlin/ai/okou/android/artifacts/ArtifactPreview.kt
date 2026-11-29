@@ -59,6 +59,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -395,9 +397,7 @@ private fun PreviewContent(
         hosted ->
             Surface(
                 surface.aspectRatio(PreviewAspectRatio),
-                color =
-                    if (waiting && !showLoading && !waitingForDocument) colors.surface
-                    else colors.surfaceVariant,
+                color = if (waiting && !showLoading) colors.surface else colors.surfaceVariant,
             ) {
                 HostedPreviewContent(content, problem, showLoading, active) {
                     documentVisible = true
@@ -416,9 +416,14 @@ private fun PreviewContent(
                     if (content.video) Modifier.background(colors.surfaceVariant) else Modifier,
                 ),
             ) {
-                key(content.url) {
-                    if (content.video) VideoArtifactPreview(content, active)
-                    else AudioArtifactPreview(content, active)
+                key(preview.info?.resource) {
+                    val opened = rememberArtifactMediaOpened()
+                    val position = rememberArtifactMediaPosition()
+                    // A renewed delivery URL replaces the player but keeps the artifact position.
+                    key(content.url) {
+                        if (content.video) VideoArtifactPreview(content, active, opened, position)
+                        else AudioArtifactPreview(content, active, opened, position)
+                    }
                 }
             }
         problem != null || content == ArtifactContent.Unsupported ->
@@ -745,10 +750,15 @@ private fun isolatedPreview(
     }
 
 @Composable
-private fun VideoArtifactPreview(content: ArtifactContent.Media, active: Boolean) {
-    var playRequested by rememberArtifactMediaOpened()
+private fun VideoArtifactPreview(
+    content: ArtifactContent.Media,
+    active: Boolean,
+    opened: MutableState<Boolean>,
+    playbackPosition: MutableIntState,
+) {
+    var playRequested by opened
     var startRequested by remember { mutableStateOf(false) }
-    var position by rememberArtifactMediaPosition()
+    var position by playbackPosition
     var failed by remember { mutableStateOf(false) }
     if (failed) {
         PreviewStatus(R.string.artifact_preview_unavailable)

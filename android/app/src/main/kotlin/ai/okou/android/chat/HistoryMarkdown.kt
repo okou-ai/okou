@@ -1350,9 +1350,7 @@ private constructor(private val content: HistoryMarkdownContent) {
         fun parse(source: String): ArtifactMarkdownDocument {
             val images = mutableListOf<MarkdownImage>()
             val text = renderHistoryMarkdown(source, compactLists = true, images)
-            return ArtifactMarkdownDocument(
-                HistoryMarkdownContent(text, images.map { it.copy(outerLink = null) }),
-            )
+            return ArtifactMarkdownDocument(HistoryMarkdownContent(text, images))
         }
     }
 }
@@ -1370,6 +1368,7 @@ private fun renderHistoryMarkdown(
             artifactMarkdownParser.parse(source),
             styleHeadings = true,
             images = images,
+            directImagesOnly = true,
         ) { paragraph ->
             val item = paragraph.parent as? ListItem
             val list = item?.parent as? ListBlock
@@ -1385,6 +1384,7 @@ private fun renderHistoryMarkdownNode(
     seenArtifacts: MutableSet<String>? = null,
     interactiveLinks: Boolean = false,
     images: MutableList<MarkdownImage>? = null,
+    directImagesOnly: Boolean = false,
     replyCopy: ReplyCopy? = null,
     imageArtifactCardsOnly: Boolean = false,
     paragraphBreak: (Paragraph) -> String = { if (it.parent is ListItem) "\n" else "\n\n" },
@@ -1539,14 +1539,18 @@ private fun renderHistoryMarkdownNode(
                             replyCopy.target(source, outer)?.let { append(" [$it]") }
                         }
                         copiedImages++
-                    } else if (images != null) {
+                        return
+                    }
+                    if (
+                        images != null && (!directImagesOnly || (outer == null && source != null))
+                    ) {
                         val start = length
                         append(description.ifBlank { "\uFFFC" })
                         images.add(
                             MarkdownImage(start, length, images.size, source, description, outer),
                         )
+                        return
                     }
-                    return
                 }
                 visitChildren(node)
                 append(" [")
