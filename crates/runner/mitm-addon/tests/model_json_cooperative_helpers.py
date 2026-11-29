@@ -1,12 +1,8 @@
 """Synthetic model JSON bytes and production response-hook flow setup."""
 
-import gzip
 import json
-import zlib
 from pathlib import Path
 
-import brotli
-import zstandard
 from mitmproxy import http
 from mitmproxy.test import tutils
 
@@ -79,15 +75,3 @@ def model_json_body(
     envelope = json.dumps(body, ensure_ascii=ensure_ascii, separators=(",", ":")).encode()
     encoded_text = b"\\u4e2d" if ensure_ascii else "中".encode()
     return repeat_marker(envelope, encoded_text, characters)
-
-
-def encode_model_json(body: bytes, encoding: str) -> bytes:
-    if encoding == "gzip":
-        return gzip.compress(body, mtime=0)
-    if encoding == "deflate":
-        return zlib.compress(body)
-    if encoding == "br":
-        return brotli.compress(body)
-    if encoding == "zstd":
-        return zstandard.ZstdCompressor().compress(body)
-    return body

@@ -3,10 +3,8 @@
 import asyncio
 import gzip
 import uuid
-import zlib
 from collections import Counter
 
-import brotli
 import pytest
 from mitmproxy.flow import Error
 
@@ -14,6 +12,7 @@ import flow_metadata_keys as metadata_keys
 import mitm_addon
 import response_streaming
 import usage
+from tests.body_decode_helpers import encode_streaming_fixture_body
 from tests.flow_helpers import response_stream
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.repeated_bytes_helpers import repeat_bytes
@@ -33,16 +32,6 @@ def _flow(real_flow, tmp_path, *, encoding="gzip"):
         sandbox_run_id=str(uuid.uuid4()),
         content_encoding=encoding,
     )
-
-
-def _encode(body: bytes, encoding: str) -> bytes:
-    if encoding == "gzip":
-        return gzip.compress(body)
-    if encoding == "br":
-        return brotli.compress(body)
-    if encoding == "deflate":
-        return zlib.compress(body)
-    return body
 
 
 @pytest.mark.shard_cost(1)
@@ -89,7 +78,7 @@ async def test_transport_partitions_preserve_rows_resources_and_failures(
         b'{"data":{"id":"' + str(index).encode() + b'"}}\r\n' for index in range(40)
     )
     body += b"invalid\n\n" + b'{"data":{"id":"40"}}'  # complete trailing row
-    wire = _encode(body, encoding)
+    wire = encode_streaming_fixture_body(body, encoding)
     chunks = (
         [wire]
         if chunk_size is None

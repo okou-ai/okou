@@ -1,10 +1,7 @@
 """Ordinary X JSON scheduling, complete-document billing and cancellation."""
 
 import asyncio
-import gzip
-import zlib
 
-import brotli
 import pytest
 from mitmproxy.flow import Error
 
@@ -14,6 +11,7 @@ import mitm_addon
 import response_streaming
 import stream_capture
 import usage
+from tests.body_decode_helpers import encode_streaming_fixture_body
 from tests.flow_helpers import response_stream
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.x_flow_helpers import make_x_pipeline_flow, make_x_response_flow, x_json_user_page
@@ -38,16 +36,6 @@ def _user_flow(real_flow, tmp_path, *, encoding="gzip", request_hint=True):
     )
 
 
-def _encode(body, encoding):
-    if encoding == "gzip":
-        return gzip.compress(body)
-    if encoding == "deflate":
-        return zlib.compress(body)
-    if encoding == "br":
-        return brotli.compress(body)
-    return body
-
-
 @pytest.mark.parametrize("representation", ["ascii", "utf8", "escaped"])
 @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
 async def test_supported_page_yields_without_publishing_partial_usage(
@@ -55,7 +43,7 @@ async def test_supported_page_yields_without_publishing_partial_usage(
 ):
     flow = _user_flow(real_flow, tmp_path, encoding=encoding)
     body = x_json_user_page(representation=representation)
-    wire = _encode(body, encoding)
+    wire = encode_streaming_fixture_body(body, encoding)
     assert len(body) > 64 * 1024
     assert len(wire) < 65_535
     mitm_addon.responseheaders(flow)
@@ -137,7 +125,7 @@ async def test_wire_partitions_preserve_lexical_state_counts_and_identities(
 ):
     flow = _user_flow(real_flow, tmp_path, encoding=encoding)
     body = x_json_user_page(80, representation=representation)
-    wire = _encode(body, encoding)
+    wire = encode_streaming_fixture_body(body, encoding)
     size = chunk_size or len(wire)
     mitm_addon.responseheaders(flow)
     forwarded_size = 0
@@ -179,13 +167,13 @@ async def test_document_budget_survives_parser_decoder_and_wire_boundaries(
     mitm_addon.responseheaders(flow)
     with usage_webhook_api() as webhook:
         for part in parts:
-            wire = _encode(part, encoding)
+            wire = encode_streaming_fixture_body(part, encoding)
             assert response_stream(flow)(wire) == wire
             if response_streaming.has_pending_response_inspection(flow):
                 await mitm_addon.responseinspection(flow)
         if extra_space:
             # Permanent parser failure must stop the decoder before this corrupt member.
-            corrupt = _encode(b"", encoding)
+            corrupt = encode_streaming_fixture_body(b"", encoding)
             corrupt = corrupt[:-1] + bytes([corrupt[-1] ^ 0xFF])
             assert response_stream(flow)(corrupt) == corrupt
             await mitm_addon.responseinspection(flow)
@@ -219,7 +207,7 @@ async def test_terminal_join_rejects_invalid_suffix_after_selected_counts(
     body = x_json_user_page()
     if failure == "trailing-json":
         body += b"!"
-    wire = _encode(body, encoding)
+    wire = encode_streaming_fixture_body(body, encoding)
     if failure == "incomplete":
         wire = wire[:-1]
     elif failure == "checksum":
@@ -261,7 +249,7 @@ async def test_abandonment_discards_valid_prefix_and_next_flow_recovers(
 ):
     flow = _user_flow(real_flow, tmp_path, request_hint=False)
     body = b'{"data":[{"id":"prefix"}]}' + b" " * 40_000 + b"!"
-    wire = _encode(body, "gzip")
+    wire = encode_streaming_fixture_body(body, "gzip")
     mitm_addon.responseheaders(flow)
     with usage_webhook_api() as webhook:
         assert response_stream(flow)(wire) == wire

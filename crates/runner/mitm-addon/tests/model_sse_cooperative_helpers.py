@@ -1,13 +1,10 @@
 """Synthetic provider bytes and real addon flows for cooperative SSE tests."""
 
-import gzip
 import json
-import zlib
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 
-import brotli
 from mitmproxy import http
 
 import flow_metadata_keys as metadata_keys
@@ -97,13 +94,3 @@ def model_sse_terminal(protocol: str, output: int) -> bytes:
         ).encode()
         + b"\n\n"
     )
-
-
-def encode_model_sse(body: bytes, encoding: str) -> bytes:
-    if encoding == "gzip":
-        return gzip.compress(body, mtime=0)
-    if encoding == "deflate":
-        return zlib.compress(body)
-    if encoding == "br":
-        return brotli.compress(body)
-    return body
