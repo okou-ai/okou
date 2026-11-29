@@ -15,6 +15,7 @@ import run_usage
 import usage
 from tests.control_helpers import control_connection, control_request, exchange
 from tests.deferred_callback_helpers import (
+    cancel_on_next_loop_turn,
     capture_deferred_callbacks,
     run_deferred_callbacks,
 )
@@ -865,10 +866,7 @@ async def test_cooperative_sse_completion_or_cancellation_has_explicit_snapshot_
                 else mitm_addon.response(flow)
             )
             assert completion is not None
-            task = asyncio.ensure_future(completion)
-            asyncio.get_running_loop().call_soon(task.cancel)
-            with pytest.raises(asyncio.CancelledError):
-                await task
+            await cancel_on_next_loop_turn(completion)
         completion = mitm_addon.response(flow)
         if completion is not None:
             await completion

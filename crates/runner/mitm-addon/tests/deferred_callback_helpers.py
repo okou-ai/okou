@@ -1,7 +1,7 @@
 """Shared deferred callback scheduling helpers for mitm addon tests."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 import pytest
 
@@ -15,6 +15,14 @@ async def await_ready_callbacks() -> None:
     ready = asyncio.Event()
     asyncio.get_running_loop().call_soon(ready.set)
     await ready.wait()
+
+
+async def cancel_on_next_loop_turn(completion: Awaitable[None]) -> None:
+    """Schedule cancellation after starting the awaitable and join its task."""
+    task = asyncio.ensure_future(completion)
+    asyncio.get_running_loop().call_soon(task.cancel)
+    with pytest.raises(asyncio.CancelledError):
+        await task
 
 
 def capture_deferred_callbacks(
