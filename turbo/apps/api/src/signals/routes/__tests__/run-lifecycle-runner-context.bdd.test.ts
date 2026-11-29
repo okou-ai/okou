@@ -1536,7 +1536,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
           "The message wins over the selected format preference.",
         );
         expect(content).toContain(
-          "For an explicit PowerPoint/PPTX request, follow the platform's conversion instructions",
+          "If the resolved new-presentation output is PPTX but the selected template is HTML-only, follow the platform's available conversion instructions",
         );
         expect(content).not.toContain("okou presentation convert");
       }
