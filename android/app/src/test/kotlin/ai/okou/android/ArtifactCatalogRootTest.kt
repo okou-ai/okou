@@ -2767,7 +2767,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithTag("artifact_source_conversation").assertIsEnabled()
         assertEquals(1, rejectedReferences.get())
     }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
+internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun missingPresentationGrantKeepsTheFrameAndSourceAcrossForegrounding() {
         val fixture = ArtifactApiFixture(app.fixture)
