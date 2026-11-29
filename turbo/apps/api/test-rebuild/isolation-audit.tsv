@@ -1,0 +1,100 @@
+file	location	category	dependent_case_ids	suggested_handling
+src/__tests__/external-setup.ts (setupFiles, all files)	L21 beforeAll / L28 beforeEach / L39 afterEach / L48 afterAll	c	none	keep; MSW lifecycle, KMS client, env defaults, mock reset
+src/__tests__/test-context.ts (testContext(), 348 test files)	L103 beforeEach / L128 afterEach / L146 afterAll	c	none	keep; per-case database, abort controller, mocked env and mocks reset
+src/__tests__/test-context.ts (testContext(), 348 test files)	L89 beforeAll (file-level warm-up)	a	none	remove; the health request and select 1 only move per-file module, route and pool cost out of the first case
+src/signals/auth/__tests__/tokens.test.ts	L591 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/external/__tests__/axiom.test.ts	L598 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/agentphone.bdd.test.ts	L2378 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); enrollment and Runner registration initialization
+src/signals/routes/__tests__/artifact-access.test.ts	L325 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	L591 beforeAll	a	none	remove; warm-up actor or ids; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/artifact-favorites.test.ts	L177 beforeEach	c	none	keep; per-case env or provider fake installation
+src/signals/routes/__tests__/automation-disabled-feed-events.test.ts	L161 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/browser-lifecycle.test.ts	L384 beforeAll	a	none	remove; warm-up actor or ids; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/browser-reuse.test.ts	L94 beforeAll	a	none	remove; warm-up actor or ids; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/browser.test.ts	L802 beforeAll	a	none	remove; warm-up actor or ids; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/chat-activity-summary.test.ts	L39 beforeAll	a	none	remove; warm-up actor or ids; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/chat-callbacks.bdd.test.ts	L92 beforeAll (removed in R62)	a	none	removed in R62 pilot; real-Run warmup plus unfunded send and unauthenticated 401 requests
+src/signals/routes/__tests__/chat-connector-execution-runs.test.ts	L128 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/chat-events-antigravity-execution.test.ts	L203 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/chat-events-antigravity-execution.test.ts	L322 beforeEach	c	none	keep; per-case env or provider fake installation
+src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	L418 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/chat-events-attachments.test.ts	L97 beforeAll	a	none	remove; warm-up actor or ids; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/chat-events-bootstrap-prefetch.test.ts	L299 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/chat-events-connectors.test.ts	L130 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	L165 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/chat-events-model-source-context.test.ts	L41 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/chat-events-pi-activity.test.ts	L100 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	L527 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/chat-events-private-attachments.test.ts	L545 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	L165 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/chat-events-session-continuity.test.ts	L39 beforeAll	a	none	remove; warm-up actor or ids; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/chat-events-shared-queue.test.ts	L162 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/chat-events-steer.test.ts	L99 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/chat-events-subscription-authority.test.ts	L101 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/chat-input-status.test.ts	L153 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/chat-relations-and-notifications.test.ts	L420 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/chat-run-finished-automations.bdd.test.ts	L129 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/chat-thread-queue-pick.test.ts	L178 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/chat-threads-rename-and-indicators.test.ts	L131 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/chat-threads-state-and-files.test.ts	L432 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	L1135 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; enrollment and admission initialization without a Run
+src/signals/routes/__tests__/cloudflare-access-concurrency.test.ts	L501 beforeAll	a	none	remove; route app prebuild
+src/signals/routes/__tests__/cloudflare-access.test.ts	L322 beforeAll	a	none	remove; route app prebuild
+src/signals/routes/__tests__/computer-use-audit-events.test.ts	L103 beforeAll	a	none	remove; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case)
+src/signals/routes/__tests__/connectors-native-providers.test.ts	L32 beforeEach	c	none	keep; per-case env or provider fake installation
+src/signals/routes/__tests__/connectors.bdd.test.ts	L4205 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/cron-connector-catalog.test.ts	L475 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/desktop-shell.test.ts	L407 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/desktop-shell.test.ts	L493 afterEach	c	none	keep; clock reset (already done by external-setup afterEach, so redundant)
+src/signals/routes/__tests__/discord-ingress.test.ts	L541 beforeAll	a	none	remove; warm-up actor or ids; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/discord-ingress.test.ts	L620 afterEach	c	none	keep; cancels the Runs each case launched while its provider fakes are live
+src/signals/routes/__tests__/helpers/route-test.ts (createFixtureTracker)	L111 afterEach	c	none	keep; per-case fixture cleanup
+src/signals/routes/__tests__/helpers/run-execution-credentials.ts	L45 beforeEach	c	none	keep; per-case credential maps reset
+src/signals/routes/__tests__/integrations-telegram-post.test.ts	L674 beforeAll	a	none	remove; warm-up actor or ids; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/marketing-reward-settlement.test.ts	L221 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/marketing-reward-settlement.test.ts	L347 afterEach	c	none	keep; clock reset (already done by external-setup afterEach, so redundant)
+src/signals/routes/__tests__/mcp-connectors.test.ts	L430 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/me-model-providers-antigravity-usage.test.ts	L153 beforeEach	c	none	keep; per-case env or provider fake installation
+src/signals/routes/__tests__/paid-tools.test.ts	L101 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/personal-subscription-run-identity.test.ts	L189 beforeAll	a	none	remove; warm-up actor or ids; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/project-reference-validation.test.ts	L290 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/remote-control-cli-management.test.ts	L65 beforeAll	a	none	remove; route app prebuild
+src/signals/routes/__tests__/run-execution.connector-permissions.test.ts	L94 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	L412 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	L816 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	L497 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	L601 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/run-lifecycle-connector-injection.bdd.test.ts	L131 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	L386 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/run-lifecycle-runner-context.bdd.test.ts	L657 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/run-reads.bdd.test.ts	L194 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/runner-finalizing-source.test.ts	L698 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/runner-ssh.test.ts	L276 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/runner-ssh.test.ts	L396 afterEach	c	none	keep; clock reset (already done by external-setup afterEach, so redundant)
+src/signals/routes/__tests__/runner-vnc.test.ts	L263 beforeEach	c	none	keep; per-case env or provider fake installation
+src/signals/routes/__tests__/runners-direct-dispatch.test.ts	L650 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/runners-execution-and-firewalls.test.ts	L142 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/runners-member-instructions.test.ts	L100 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/runners-runtime-operations.test.ts	L401 beforeAll	b	runner-app-state-002	compute the staff org suffix table lazily (pure, no DB) inside nextUniqueStaffOrgId; drop the 25 unauthenticated warm-up requests
+src/signals/routes/__tests__/shared-thread-artifacts.test.ts	L662 beforeAll	a	none	remove; warm-up actor or ids; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/shared-threads-runs.test.ts	L102 beforeAll	a	none	remove; unauthenticated request warm-up
+src/signals/routes/__tests__/ssh-credential-rotation-race.test.ts	L167 beforeAll	a	none	remove; route app prebuild
+src/signals/routes/__tests__/suggestions.test.ts	L100 beforeAll	a	none	remove; warm-up actor or ids; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/tailscale-metadata-concurrency.test.ts	L292 beforeAll	a	none	remove; route app prebuild
+src/signals/routes/__tests__/tailscale-parity.test.ts	L271 beforeAll	a	none	remove; route app prebuild
+src/signals/routes/__tests__/tailscale.test.ts	L236 beforeAll	a	none	remove; route app prebuild
+src/signals/routes/__tests__/template-guidance-publication.test.ts	L133 beforeAll	a	none	remove; warm-up actor or ids; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/uploads-complete.test.ts	L251 beforeAll	a	none	remove; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case)
+src/signals/routes/__tests__/vnc-access.test.ts	L145 beforeAll	a	none	remove; route app prebuild
+src/signals/routes/__tests__/wallet.test.ts	L332 beforeAll	a	none	remove; warm-up actor or ids; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/web-file-url.test.ts	L91 beforeAll	a	none	remove; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case)
+src/signals/routes/__tests__/webhooks-agent-firewall-auth-aws.test.ts	L274 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/webhooks-agent-firewall-auth.bdd.test.ts	L213 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/webhooks-callbacks.bdd.test.ts	L316 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/webhooks-github-workflow.test.ts	L290 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; signed webhook warm-up
+src/signals/routes/__tests__/webhooks-gmail.test.ts	L771 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/webhooks-google-workspace-events.test.ts	L397 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/webhooks-workflow-automations.test.ts	L198 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up
+src/signals/routes/__tests__/workflow-execution-distribution.test.ts	L175 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/workflow-queue.test.ts	L288 beforeAll	a	none	remove; warm-up actor or ids; unauthenticated request warm-up; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); Pro entitlement for a warm-up user
+src/signals/routes/__tests__/workflows.test.ts	L1007 beforeAll	a	none	remove; Runner group registration (RUNNER_DEFAULT_GROUP is cleared after the first case); workflow org setup with no retained reference
