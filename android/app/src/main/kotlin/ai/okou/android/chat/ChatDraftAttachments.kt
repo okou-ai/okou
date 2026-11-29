@@ -260,6 +260,7 @@ private fun ChatDraftAttachmentCard(
                 stateDescription = if (retryable) failed else status
             }
     if (image) {
+        val showFilename = attachment.failure == AttachmentFailure.TooLarge
         val focus = remember { FocusRequester() }
         val imageFocus =
             if (restoreFocus)
@@ -294,23 +295,33 @@ private fun ChatDraftAttachmentCard(
                         modifier = Modifier.matchParentSize(),
                         contentScale = ContentScale.Fit,
                     )
-                else
+                else if (!showFilename)
                     Icon(painterResource(R.drawable.ic_image), null, tint = colors.onSurfaceVariant)
-                if (attachment.reference == null)
-                    Text(
-                        text = status,
-                        modifier =
-                            Modifier.align(Alignment.BottomCenter)
-                                .padding(4.dp)
-                                .fillMaxWidth()
-                                .background(colors.surfaceContainerLow, RoundedCornerShape(4.dp))
-                                .padding(2.dp)
-                                .clearAndSetSemantics {},
-                        color = summaryColor,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                if (attachment.reference == null) {
+                    Column(
+                        Modifier.align(Alignment.BottomCenter)
+                            .padding(4.dp)
+                            .fillMaxWidth()
+                            .background(colors.surfaceContainerLow, RoundedCornerShape(4.dp))
+                            .padding(2.dp)
+                            .clearAndSetSemantics {},
+                    ) {
+                        if (showFilename)
+                            Text(
+                                text = attachment.filename,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        Text(
+                            text = status,
+                            color = summaryColor,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
             IconButton(
                 onClick = remove,
