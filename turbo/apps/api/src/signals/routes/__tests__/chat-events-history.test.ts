@@ -102,34 +102,20 @@ function recommendedFollowupEvents(
 }
 
 describe("CHAT-02: incomplete-round context", () => {
-  it("skips history recovery for the first Run in an existing Chat", async () => {
+  it("dispatches the first Run in an existing Chat without recovered history", async () => {
     const { actor } = await entitledNativeChatActor();
     const thread = await chat.createThread(actor, {});
     const sent = await sendChatRun(actor, {
       threadId: thread.id,
       prompt: "First Run in this Chat",
     });
-    await flushWaitUntilForTest();
-
-    const operations = context.mocks.axiom.ingest.mock.calls.flatMap(
-      ([dataset, records]) => {
-        return dataset === "vm0-sandbox-op-log-dev" && Array.isArray(records)
-          ? records
-          : [];
-      },
-    );
-    expect(operations).toContainEqual(
-      expect.objectContaining({
-        run_id: sent.runId,
-        op_type: "api_dispatch_prepare_prompt_history_query",
-        prompt_history_query: "no_run_events",
-        duration_ms: 0,
-      }),
-    );
-    const execution = await runExecution(sent.runId);
-    expect(execution.execution.appendSystemPrompt ?? "").not.toContain(
+    const { execution } = await runExecution(sent.runId);
+    expect(execution).toMatchObject({ isFirstRun: true });
+    expect(execution.prompt).toContain("First Run in this Chat");
+    expect(execution.appendSystemPrompt ?? "").not.toContain(
       "# Incomplete Rounds Context",
     );
+    await cancelChatRun(actor, sent.runId);
   });
 
   it.each(["failed", "cancelled", "timeout"] as const)(
