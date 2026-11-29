@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
@@ -2923,6 +2924,11 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
 
             compose.mainClock.advanceTimeBy(280)
             loading.assertIsDisplayed()
+            val theme = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            assertEquals(
+                theme.surfaceContainerHigh,
+                preview.captureToImage().toPixelMap()[x + 4, y + 4],
+            )
             assertEquals(
                 frame,
                 compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot(),

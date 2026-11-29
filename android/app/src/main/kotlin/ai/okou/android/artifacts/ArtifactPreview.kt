@@ -397,7 +397,8 @@ private fun PreviewContent(
         hosted ->
             Surface(
                 surface.aspectRatio(PreviewAspectRatio),
-                color = if (waiting && !showLoading) colors.surface else colors.surfaceVariant,
+                color =
+                    if (waiting && !showLoading) colors.surface else colors.surfaceContainerHigh,
             ) {
                 HostedPreviewContent(content, problem, showLoading, active) {
                     documentVisible = true
@@ -413,7 +414,8 @@ private fun PreviewContent(
         content is ArtifactContent.Media ->
             Box(
                 surface.then(
-                    if (content.video) Modifier.background(colors.surfaceVariant) else Modifier,
+                    if (content.video) Modifier.background(colors.surfaceContainerHigh)
+                    else Modifier,
                 ),
             ) {
                 key(preview.info?.resource) {
