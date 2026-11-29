@@ -4703,7 +4703,8 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun keyboardConversationMoveFocusesTheCollapsedDestinationInTheVisibleList() {
         prepareKeyboardProjectMove()
-        openConversationMove("Move to Research")
+        openPersonalConversation()
+        chooseConversationMove("Move to Research")
 
         assertCollapsedProjectMove()
         compose.onNodeWithText("Personal chat").assertIsDisplayed()
@@ -4713,9 +4714,31 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun keyboardConversationMoveFocusesTheVisibleProjectWhenTheFilterExcludesTheChat() {
+        prepareKeyboardProjectMove()
+        openPersonalConversation()
+        compose.onNodeWithContentDescription("Filter").performClick()
+        compose.onNodeWithText("Unread").performClick()
+
+        val filterHeading = compose.onNodeWithTag("chat_filter_heading")
+        filterHeading.assert(hasText("Unread"))
+        compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertDoesNotExist()
+        compose.onNodeWithText("Research").assertIsDisplayed()
+
+        chooseConversationMove("Move to Research")
+
+        assertMoveNoticeIn("conversation_feedback")
+        assertCollapsedProjectMove()
+        filterHeading.assert(hasText("Unread"))
+        compose.onNodeWithText("Hello history").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun keyboardConversationMovePickerFocusesTheCollapsedDestinationInTheVisibleList() {
         prepareKeyboardProjectMove(includeSecondProject = true)
-        openConversationMove("Move chat")
+        openPersonalConversation()
+        chooseConversationMove("Move chat")
 
         val research = compose.onNode(hasText("Research") and hasAnyAncestor(isDialog()))
         research.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
@@ -4731,7 +4754,8 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun compactConversationMoveKeepsTheOriginFocusedAndConfirmsInTheConversation() {
         prepareKeyboardProjectMove()
-        openConversationMove("Move to Research")
+        openPersonalConversation()
+        chooseConversationMove("Move to Research")
 
         assertMoveNoticeIn("conversation_feedback")
         compose.onNodeWithTag("chat_list").assertDoesNotExist()
@@ -4782,9 +4806,12 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         awaitListAndNames()
     }
 
-    private fun openConversationMove(label: String) {
+    private fun openPersonalConversation() {
         compose.onNodeWithTag("chat_$CHAT_PERSONAL").performClick()
         compose.waitUntilExactlyOneExists(hasText("Hello history"), 10_000)
+    }
+
+    private fun chooseConversationMove(label: String) {
         val actions = compose.onNodeWithContentDescription("Chat actions")
         actions.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         actions.performKeyInput { pressKey(Key.Enter) }
