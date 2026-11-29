@@ -290,17 +290,11 @@ function pickedProjectJoin(
   hasCapacity: SQL,
   requestInput: EnqueuedChatInputFacts | undefined,
 ) {
-  const needsCurrentProject = requestInput?.projectReferences?.length
-    ? or(
-        ne(head.id, requestInput.id),
-        notInArray(
-          chatThreads.projectId,
-          requestInput.projectReferences.map(({ id }) => {
-            return id;
-          }),
-        ),
-      )
-    : undefined;
+  const uncaptured = currentProjectNotCaptured(requestInput?.projectReferences);
+  const needsCurrentProject =
+    requestInput && uncaptured
+      ? or(ne(head.id, requestInput.id), uncaptured)
+      : undefined;
   return and(
     hasCapacity,
     inArray(head.contextType, ["web", "agent_run"]),
@@ -309,11 +303,25 @@ function pickedProjectJoin(
   );
 }
 
-function currentProjectOwner() {
+function currentProjectNotCaptured(
+  references: EnqueuedChatInputFacts["projectReferences"],
+) {
+  return references?.length
+    ? notInArray(
+        chatThreads.projectId,
+        references.map(({ id }) => {
+          return id;
+        }),
+      )
+    : undefined;
+}
+
+function currentProjectOwner(needed?: SQL) {
   return and(
     eq(projects.id, chatThreads.projectId),
     eq(projects.userId, chatThreads.userId),
     eq(projects.orgId, chatThreads.orgId),
+    needed,
   );
 }
 
@@ -591,7 +599,10 @@ export function firstEnqueuedChatPreparationSql(
       )`.mapWith(zodDriverValueDecoder(firstEnqueuedChatPreparationSchema)),
     })
     .from(chatThreads)
-    .leftJoin(projects, currentProjectOwner())
+    .leftJoin(
+      projects,
+      currentProjectOwner(currentProjectNotCaptured(input.projectReferences)),
+    )
     .leftJoin(memberMemories, memberMemoryOwnerCondition(input))
     .leftJoin(memoryVersions, memberMemoryRevisionCondition)
     .leftJoin(systemStoragePresignedUrlCache, memberMemoryArchiveCondition())

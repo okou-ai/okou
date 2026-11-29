@@ -311,7 +311,7 @@ async function awaitPendingAdmission(
   waitUntil(settle(admitted.resources.memory));
   const pending = await settleIncludingAbort(admitted.pending);
   // Dispatch joins successful preparation. An abandoned read has no consumer.
-  if (admitted.early && (!pending.ok || !pending.value)) {
+  if (admitted.early && (!pending.ok || pending.value?.kind !== "pending")) {
     waitUntil(admitted.early);
   }
   if (!pending.ok) {
@@ -457,11 +457,36 @@ function createPickObjects() {
       attemptedCommit: boolean,
       signal: AbortSignal,
     ) => {
-      // Publication may see a full org after enqueue. Its last active Run
-      // can finish before this lease is released, so start a fresh pick.
+      // If the enqueued head changed, a later input can be waiting under
+      // this lease. Pick it after releasing our token.
       return attemptedCommit && claim.preparation
         ? set(releaseClaimAndSchedulePick$, claim, signal)
         : set(releaseClaim$, claim, signal);
+    },
+  );
+
+  const releaseFullClaim$ = command(
+    async (
+      { get, set },
+      claim: LeasedThreadClaim,
+      cursor: OrgPickCursor | null,
+      signal: AbortSignal,
+    ): Promise<PickIteration> => {
+      if (await set(releaseClaim$, claim, signal)) {
+        const captured = get(capturedClaims$).get(claim.claimId);
+        if (!captured) {
+          throw new Error("Successful queue claim has no captured run graph");
+        }
+        const { orgHasCapacityAfterRelease$ } = await get(captured);
+        signal.throwIfAborted();
+        // A completing Run can skip our lease before it is released.
+        const freed = await get(orgHasCapacityAfterRelease$);
+        signal.throwIfAborted();
+        if (freed) {
+          set(scheduleThreadPick$, claim, signal);
+        }
+      }
+      return { result: { kind: "org-full" }, cursor };
     },
   );
 
@@ -596,14 +621,7 @@ function createPickObjects() {
           return { result: { kind: "none" }, cursor };
         }
         if (!hasCapacity) {
-          if (await set(releaseClaim$, claim, signal)) {
-            const freed = await get(claimed.orgHasCapacityAfterRelease$);
-            signal.throwIfAborted();
-            if (freed) {
-              set(scheduleThreadPick$, claim, signal);
-            }
-          }
-          return { result: { kind: "org-full" }, cursor };
+          return await set(releaseFullClaim$, claim, cursor, signal);
         }
         if (!hasInput) {
           await set(deleteEmptyQueue$, claim, signal);
@@ -636,6 +654,9 @@ function createPickObjects() {
           : null;
         const pending = await awaitPendingAdmission(admitted);
         signal.throwIfAborted();
+        if (pending?.kind === "org-full") {
+          return await set(releaseFullClaim$, claim, cursor, signal);
+        }
         set(
           scheduleClaimEffects$,
           claim,
