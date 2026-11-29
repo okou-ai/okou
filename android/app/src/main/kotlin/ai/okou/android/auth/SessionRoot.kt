@@ -174,7 +174,6 @@ internal fun SessionRoot(
                                 account?.takeIf { it.userId == identity.userId },
                                 signOut,
                                 appUpdates,
-                                retry,
                                 snackbar,
                                 { feedbackInOverlay = it },
                             )
@@ -304,7 +303,6 @@ private fun WorkspaceSettingsContent(
     account: NativeAccount?,
     signOut: () -> Unit,
     appUpdates: @Composable (() -> Unit)?,
-    retry: () -> Unit,
     snackbar: SnackbarHostState,
     onFeedbackInOverlay: (Boolean) -> Unit,
 ) {
@@ -334,7 +332,7 @@ private fun WorkspaceSettingsContent(
     when (destination) {
         SettingsDestination.ModelAccounts,
         SettingsDestination.CreditBalance -> {
-            if (ready == null) WorkspaceSettingsPreparation(state, retry)
+            if (ready == null) WorkspaceSettingsPreparation(state)
             else
                 WorkspaceSettingsDataPage(
                     destination,
@@ -349,7 +347,7 @@ private fun WorkspaceSettingsContent(
             val tools = ready?.settings?.builtInTools
             if (ready != null && tools != null) {
                 BuiltInToolsPage(ready.organization.name, tools, snackbar, onFeedbackInOverlay)
-            } else WorkspaceSettingsPreparation(state, retry)
+            } else WorkspaceSettingsPreparation(state)
         }
         SettingsDestination.ProactiveServices -> {
             val proactive = ready?.settings?.proactive
@@ -359,7 +357,7 @@ private fun WorkspaceSettingsContent(
                     proactive,
                     ready.preferences,
                 )
-            } else WorkspaceSettingsPreparation(state, retry)
+            } else WorkspaceSettingsPreparation(state)
         }
         SettingsDestination.Overview,
         SettingsDestination.Instructions -> {
@@ -371,7 +369,7 @@ private fun WorkspaceSettingsContent(
                 workspacePreferences = {
                     MemberPreferencesSettings(preferenceModel, state.cachedPreferences)
                     if (state.stage == SessionStage.Unavailable && !state.working) {
-                        WorkspaceStartupRecovery(retry)
+                        WorkspaceSettingsPreparation(state)
                     }
                 },
                 workspace = {
@@ -472,8 +470,10 @@ private fun workspacePreparationMessage(state: SessionUiState): Int? =
     }
 
 @Composable
-private fun WorkspaceSettingsPreparation(state: SessionUiState, retry: () -> Unit) {
-    val message = workspacePreparationMessage(state)
+private fun WorkspaceSettingsPreparation(state: SessionUiState) {
+    val message =
+        workspacePreparationMessage(state)
+            ?: R.string.auth_unavailable.takeIf { state.stage == SessionStage.Unavailable }
     if (message != null) {
         Text(
             stringResource(message),
@@ -481,16 +481,14 @@ private fun WorkspaceSettingsPreparation(state: SessionUiState, retry: () -> Uni
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )
-    } else if (state.stage == SessionStage.Unavailable) {
-        WorkspaceStartupRecovery(retry)
     }
 }
 
 @Composable
 private fun WorkspaceStartupRecovery(
     retry: () -> Unit,
-    signOut: (() -> Unit)? = null,
-    signOutFailed: Boolean = false,
+    signOut: () -> Unit,
+    signOutFailed: Boolean,
 ) {
     val textButtonColors =
         ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
@@ -502,13 +500,11 @@ private fun WorkspaceStartupRecovery(
         TextButton(onClick = retry, colors = textButtonColors) {
             Text(stringResource(R.string.retry))
         }
-        if (signOut != null) {
-            SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) {
-                modifier,
-                open ->
-                TextButton(onClick = open, modifier = modifier, colors = textButtonColors) {
-                    Text(stringResource(R.string.auth_sign_out))
-                }
+        SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) {
+            modifier,
+            open ->
+            TextButton(onClick = open, modifier = modifier, colors = textButtonColors) {
+                Text(stringResource(R.string.auth_sign_out))
             }
         }
         if (signOutFailed) SignOutFailure(Modifier.padding(top = 8.dp))

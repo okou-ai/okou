@@ -25,8 +25,6 @@ class PersonalInstructionsModel(
 
     fun edit(content: String) = editor.edit(connection, content)
 
-    fun retryLocalDraft() = editor.retryLocalDraft(connection)
-
     internal fun discardEdits(draftRevision: Long) = editor.discardEdits(connection, draftRevision)
 
     fun refresh() = editor.refresh(connection)

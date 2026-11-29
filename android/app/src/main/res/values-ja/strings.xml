@@ -62,7 +62,7 @@
     <string name="instructions_load_failed">現在読み込めません</string>
     <string name="instructions_unavailable">現在、個人の指示は利用できません。</string>
     <string name="instructions_unsaved">未保存の変更があります。</string>
-    <string name="instructions_local_failed">ローカルの下書きを保存できませんでした。再試行してください。</string>
+    <string name="instructions_draft_clear_failed">ローカルの下書きを消去できませんでした。</string>
     <string name="instructions_save_rejected">保存できませんでした。変更内容は保持されています。</string>
     <string name="instructions_invalid">テキストに未対応の文字が含まれています。</string>
     <string name="instructions_checking">保存結果を確認しています…</string>

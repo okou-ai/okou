@@ -135,11 +135,6 @@ internal class PersonalInstructionsOwner(
         else mutable.value = next.copy(draft = InstructionsDraft(content, base))
     }
 
-    fun retryLocalDraft(connection: Connection) {
-        if (connection.current() && restored && !mutable.value.busy && mutable.value.localFailure)
-            replaceDraft(mutable.value.draft)
-    }
-
     fun discardEdits(connection: Connection, draftRevision: Long): Boolean {
         val state = mutable.value
         if (!connection.current() || state.saveInProgress) return false
@@ -240,6 +235,7 @@ internal class PersonalInstructionsOwner(
         val next = rememberConfirmed(saved)
         val draft = next.draft
         when {
+            draft == null && next.localFailure -> replaceDraft(null, next)
             draft == null -> mutable.value = next
             draft.content == saved.content ->
                 replaceDraft(null, next.copy(saveRejected = false, saveConfirmed = false))
@@ -301,14 +297,7 @@ internal class PersonalInstructionsOwner(
                     attempt = attempt.copy(base = latest)
                     checkNotNull(replaceDraft(attempt, confirmed))
                 }
-        val result =
-            try {
-                receipt.await()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                return
-            }
+        val result = receipt.await()
         requireCurrent(op)
         if (result != InstructionsCommit.Committed) return
         mutable.value = mutable.value.copy(request = InstructionsRequest.Sending)
