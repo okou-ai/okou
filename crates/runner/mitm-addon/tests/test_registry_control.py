@@ -18,6 +18,7 @@ import runner_control
 from tests.control_helpers import (
     assert_closed,
     control_connection,
+    control_request,
     exchange,
     frame,
     log_flush_request,
@@ -101,7 +102,7 @@ async def test_catalog_warmup_reuses_validated_bytes_and_request_rechecks_replac
         version="a",
         firewalls={"github": github_cache_firewall()},
     )
-    request = registry_status_request() | {"method": "catalog.warm"}
+    request = control_request("catalog.warm")
     with mitm_ctx(registry_path=str(path), builtin_firewall_catalog_cache_path=str(cache)):
         if entrypoint == "configure":
             mitm_addon.configure({"okou_builtin_firewall_catalog_cache_path"})
@@ -146,7 +147,7 @@ async def test_catalog_warmup_reports_missing_invalid_and_recovered_source(
     tmp_path, control, mitm_ctx
 ):
     cache = tmp_path / "catalog.json"
-    request = registry_status_request() | {"method": "catalog.warm"}
+    request = control_request("catalog.warm")
     with mitm_ctx(builtin_firewall_catalog_cache_path=str(cache)):
         missing = response_data(await asyncio.to_thread(exchange, tmp_path, request))
         assert missing == {"state": "unavailable", "file": None, "reason": "cache_file_missing"}
@@ -197,7 +198,7 @@ async def test_stalled_catalog_warmup_owns_admission_and_keeps_status_observatio
         pause()
         return real_compile(firewalls)
 
-    request = registry_status_request() | {"method": "catalog.warm"}
+    request = control_request("catalog.warm")
 
     def peer():
         try:
@@ -255,10 +256,7 @@ async def test_stalled_catalog_warmup_owns_admission_and_keeps_status_observatio
 
 
 async def test_catalog_warmup_rejects_caller_selected_paths(tmp_path, control):
-    request = registry_status_request() | {
-        "method": "catalog.warm",
-        "params": {"path": "/caller-selected"},
-    }
+    request = control_request("catalog.warm", params={"path": "/caller-selected"})
     assert exchange(tmp_path, request)["code"] == "invalid_request"
 
 

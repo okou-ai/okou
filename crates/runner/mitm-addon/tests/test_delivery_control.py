@@ -18,11 +18,11 @@ import runner_flush_lifecycle
 import usage
 from tests.control_helpers import (
     control_connection,
+    control_request,
     exchange,
     frame,
     log_flush_request,
     registry_apply_request,
-    status_request,
 )
 from tests.pending_helpers import result_data
 from tests.process_log_helpers import capture_addon_process_events
@@ -32,12 +32,8 @@ from tests.usage_buffer_helpers import event
 from tests.usage_helpers import UsageWebhookServer, install_recording_usage_timer
 
 
-def request(method, generation="generation-1"):
-    return status_request(generation) | {"method": method}
-
-
 def data(directory, method="delivery.status"):
-    response = exchange(directory, request(method))
+    response = exchange(directory, control_request(method))
     return result_data(response)
 
 
@@ -154,10 +150,10 @@ async def test_drain_overload_deadline_and_disconnect_leave_http_delivery_owned(
         try:
             buffer(api, tmp_path)
             with control_connection(tmp_path) as disconnected:
-                disconnected.sendall(frame(json.dumps(request("delivery.drain")).encode()))
+                disconnected.sendall(frame(json.dumps(control_request("delivery.drain")).encode()))
                 assert api.wait_for_request_count(1)
                 assert data(tmp_path)["drainActive"]
-                assert exchange(tmp_path, request("delivery.drain"))["code"] == "busy"
+                assert exchange(tmp_path, control_request("delivery.drain"))["code"] == "busy"
             # The request socket is gone; actual HTTP ownership remains intact.
             assert data(tmp_path)["reports"] == 1
             assert exchange(tmp_path)["type"] == "result"
@@ -269,7 +265,7 @@ async def test_blocked_flush_owner_coalesces_wakes_and_hands_off_to_shutdown(
                 assert time.monotonic() < deadline, state
                 await asyncio.sleep(0.01)
             assert done.is_alive()
-            assert exchange(tmp_path, request("delivery.flush"))["code"] == "not_ready"
+            assert exchange(tmp_path, control_request("delivery.flush"))["code"] == "not_ready"
             assert api.request_count == 1
         finally:
             release.set()
@@ -283,11 +279,11 @@ async def test_blocked_flush_owner_coalesces_wakes_and_hands_off_to_shutdown(
 
 async def test_stale_generation_and_caller_selected_run_cannot_dispatch(tmp_path, control):
     assert (
-        exchange(tmp_path, request("delivery.flush", "old-generation"))["code"]
+        exchange(tmp_path, control_request("delivery.flush", "old-generation"))["code"]
         == "stale_generation"
     )
     for method in ("delivery.flush", "delivery.status", "delivery.drain"):
-        selected_run = request(method) | {"params": {"runId": "replacement-run"}}
+        selected_run = control_request(method, params={"runId": "replacement-run"})
         assert exchange(tmp_path, selected_run)["code"] == "invalid_request"
     assert data(tmp_path)["workerActive"] is False
 
@@ -303,7 +299,7 @@ async def test_worker_start_failure_is_redacted_and_admission_recovers(
         return start(thread)
 
     monkeypatch.setattr(threading.Thread, "start", fail_worker)
-    failed = exchange(tmp_path, request("delivery.flush"))
+    failed = exchange(tmp_path, control_request("delivery.flush"))
     assert failed["code"] == "internal_error"
     assert "credential" not in json.dumps(failed)
     assert data(tmp_path)["workerActive"] is False
