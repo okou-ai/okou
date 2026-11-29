@@ -470,7 +470,7 @@ private fun ConnectorDirectory(
                                     ConnectorEmpty(
                                         R.string.connector_no_match,
                                         R.string.connector_clear,
-                                        clearQuery,
+                                        onAction = clearQuery,
                                     )
                                 route.category != null ->
                                     ConnectorEmpty(
@@ -856,13 +856,19 @@ internal fun ConnectorSkeleton(label: String, rows: Int) {
 }
 
 @Composable
-internal fun ConnectorEmpty(title: Int, action: Int? = null, onAction: () -> Unit = {}) {
+internal fun ConnectorEmpty(
+    title: Int,
+    action: Int? = null,
+    titleModifier: Modifier = Modifier,
+    onAction: () -> Unit = {},
+) {
     Column(
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             stringResource(title),
+            modifier = titleModifier,
             style = connectorBodyType().copy(fontWeight = FontWeight.SemiBold),
         )
         if (action != null)

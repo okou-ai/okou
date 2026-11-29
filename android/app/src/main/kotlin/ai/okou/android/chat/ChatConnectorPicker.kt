@@ -591,7 +591,12 @@ internal fun ChatConnectorOptionsButton(
                                 )
                             }
                         }
-                    overviewData.isEmpty() -> ConnectorEmpty(R.string.connector_empty_connected)
+                    overviewData.isEmpty() ->
+                        ConnectorEmpty(
+                            R.string.connector_empty_connected,
+                            titleModifier =
+                                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
                     else ->
                         Column {
                             for (service in overviewData) {

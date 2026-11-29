@@ -6,9 +6,11 @@ import ai.okou.android.chat.ComposerPersistence
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.TextDisposition
 import android.os.Looper
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -297,6 +299,14 @@ class ChatConnectorOptionsTest {
             openOverview(waitForRows = false)
             val empty = "No accounts connected yet"
             waitText(empty)
+            compose
+                .onNodeWithText(empty)
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
             val footer = compose.onNodeWithTag("chat-connector-manage")
             val before = footer.getUnclippedBoundsInRoot()
 
