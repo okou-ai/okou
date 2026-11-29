@@ -305,7 +305,7 @@ internal fun PersonalInstructionsSettings(
                 editing == null &&
                     state.phase in setOf(InstructionsPhase.Idle, InstructionsPhase.Loading)
             if (loading) {
-                val showSkeleton = rememberContentReadSkeleton()
+                val showSkeleton = rememberContentReadSkeleton(state.initialReadStartedAt)
                 val label = stringResource(R.string.instructions_loading)
                 Column {
                     Box(
@@ -314,12 +314,12 @@ internal fun PersonalInstructionsSettings(
                             .then(
                                 if (showSkeleton)
                                     Modifier.background(
-                                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        editorShape,
-                                    )
+                                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            editorShape,
+                                        )
+                                        .semantics { contentDescription = label }
                                 else Modifier,
-                            )
-                            .semantics { contentDescription = label },
+                            ),
                     )
                     Spacer(Modifier.height(supportHeight))
                 }
