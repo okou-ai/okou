@@ -39,7 +39,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ScreenshotScenario {
     @Test
-    fun oversizedFileOpensNativeReplacementPickerAndCancelPreservesTheDraft() {
+    fun oversizedAttachmentsOpenNativeReplacementPickersAndCancelPreservesTheDraft() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as TestOkouApplication
         val device = UiDevice.getInstance(instrumentation)
@@ -98,6 +98,13 @@ class ScreenshotScenario {
             513L * 1024 * 1024,
             failure = AttachmentFailure.TooLarge,
         )
+        val image = DraftChatAttachment(
+            "62391eff-72d2-4c18-ac1a-acbb18e471c0",
+            "launch-cover.png",
+            "image/png",
+            513L * 1024 * 1024,
+            failure = AttachmentFailure.TooLarge,
+        )
         val ready = ChatAttachmentReference(
             "12391eff-72d2-4c18-ac1a-acbb18e471c0",
             "notes.txt",
@@ -121,7 +128,7 @@ class ScreenshotScenario {
                         "thread:$CHAT_PERSONAL" to EditableComposerDraft(
                             text = draft,
                             dirty = true,
-                            attachments = listOf(file, sibling),
+                            attachments = listOf(file, sibling, image),
                         ),
                     ))).await()
                 }
@@ -165,6 +172,28 @@ class ScreenshotScenario {
                             (device.findObject(fileAction)?.visibleBounds?.width() ?: 0) > fileBounds.width()
                     }
                     ScreenshotCapture.capture("04-large-type.png")
+
+                    device.executeShellCommand("settings put system font_scale 1.0")
+                    await("default-font attachment layout returns") {
+                        app.resources.configuration.fontScale == 1f &&
+                            device.findObject(fileAction)?.visibleBounds == fileBounds
+                    }
+                    val rowCenter = fileBounds.centerY()
+                    check(device.swipe(siblingBounds.right - 12, rowCenter, fileBounds.left + 12, rowCenter, 20))
+                    val imageAction = By.desc(image.filename)
+                    await("the complete image card is visible") {
+                        device.findObject(imageAction)?.visibleBounds?.width() == 124
+                    }
+                    ScreenshotCapture.capture("05-oversized-image.png")
+                    item(imageAction).click()
+                    await("Android Photo Picker opens") {
+                        device.currentPackageName?.contains("providers.media") == true
+                    }
+                    capturePicker("06-photo-picker.png")
+                    device.pressBack()
+                    await("the image remains after dismissal") {
+                        device.currentPackageName == app.packageName && device.hasObject(imageAction)
+                    }
                 }
             } finally {
                 authentication.state.value = initialAuth
