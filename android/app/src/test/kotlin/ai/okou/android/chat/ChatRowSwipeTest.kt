@@ -136,12 +136,15 @@ class ChatRowSwipeTest {
                 assertEquals(selected, pixels[x(90), height / 2])
                 assertEquals(if (height == 56) selected else action, pixels[x(104), 4])
                 row.performTouchInput { cancel() }
-                compose.waitUntil(3_000) {
-                    row.captureToImage().toPixelMap()[150, height / 2] == selected
+                compose.waitUntil(
+                    "Selected fill and both caps restored after cancellation",
+                    3_000,
+                ) {
+                    val restored = row.captureToImage().toPixelMap()
+                    restored[150, height / 2] == selected &&
+                        restored[16, 4] == corner &&
+                        restored[restored.width - 17, 4] == corner
                 }
-                val restored = row.captureToImage().toPixelMap()
-                assertEquals(selected, restored[150, height / 2])
-                assertEquals(corner, restored[x(16), 4])
             }
         }
         compose.runOnIdle { assertTrue(actions.isEmpty()) }
