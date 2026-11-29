@@ -188,9 +188,12 @@ const steeringAnchor$ = command(
     if (!ownInput) {
       return { seqId: 0, presentationPreference: undefined };
     }
-    const presentationPreference = ownInput.userMessage
-      ? readPresentationPreferenceContext(ownInput.userMessage)
-      : undefined;
+    if (ownInput.userMessage === null) {
+      throw new Error("Consumed run input is missing userMessage");
+    }
+    const presentationPreference = readPresentationPreferenceContext(
+      ownInput.userMessage,
+    );
     if (ownInput.revokesEventId === null) {
       return { seqId: ownInput.seqId, presentationPreference };
     }

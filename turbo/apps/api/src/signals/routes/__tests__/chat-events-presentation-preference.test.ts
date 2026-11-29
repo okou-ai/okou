@@ -29,6 +29,7 @@ const {
   queueChatRun,
   runExecution,
   completeChatRunOk,
+  failChatRun,
   waitForRunStatus,
   cancelAndCompleteChatRun,
 } = createChatEventsFixture(context);
@@ -352,6 +353,74 @@ describe("accepted chat input presentation preference snapshots", () => {
     );
     await cancelAndCompleteChatRun(actor, active.runId);
   });
+
+  it.each(["failed", "cancelled"] as const)(
+    "recovers each original input's frozen default system-side after a %s Run",
+    async (status) => {
+      const actor = await presentationActor("pptx");
+      const firstPrompt = "Prepare the first presentation";
+      const active = await sendChatRun(actor, { prompt: firstPrompt });
+      const { execution, sandboxHeaders } = await runExecution(active.runId);
+
+      await savePresentationPreference(actor, "html");
+      const secondPrompt = "Prepare the second presentation";
+      const eventId = randomUUID();
+      await chat.requestSendEvent(
+        actor,
+        {
+          threadId: active.threadId,
+          clientEventId: eventId,
+          prompt: secondPrompt,
+        },
+        [201],
+      );
+      const steered = await api.nextSteerableInput(
+        execution.sandboxToken,
+        active.runId,
+      );
+      expect(steered.input).toStrictEqual({
+        eventId,
+        prompt: `${savedDefault("html")}\n\n${secondPrompt}`,
+      });
+      await api.declareSteeredInput(
+        execution.sandboxToken,
+        active.runId,
+        eventId,
+      );
+      if (status === "failed") {
+        await failChatRun(
+          active.runId,
+          sandboxHeaders,
+          "Runner failed after steering",
+        );
+      } else {
+        await cancelAndCompleteChatRun(actor, active.runId);
+      }
+      await waitForRunStatus(actor, active.runId, status);
+
+      await savePresentationPreference(actor, "pptx");
+      const continuationPrompt = "Continue both original presentation tasks";
+      const next = await sendChatRun(actor, {
+        threadId: active.threadId,
+        prompt: continuationPrompt,
+      });
+      const recovered = await api.executionInput(next.runId);
+      expectRunPreference(recovered, "pptx");
+      expect(recovered.prompt).toBe(continuationPrompt);
+      expect(recovered.appendSystemPrompt).toContain(
+        `${savedDefault("pptx")}\nUser: ${firstPrompt}`,
+      );
+      expect(recovered.appendSystemPrompt).toContain(
+        `${savedDefault("html")}\nUser: ${secondPrompt}`,
+      );
+      expect(
+        recovered.appendSystemPrompt?.split("\n").filter((line) => {
+          return line.startsWith("User: ");
+        }),
+      ).toStrictEqual([`User: ${firstPrompt}`, `User: ${secondPrompt}`]);
+      await cancelAndCompleteChatRun(actor, next.runId);
+    },
+  );
 
   it("replaces copied and forged reserved annotations with the current member default while preserving task context", async () => {
     const actor = await presentationActor("pptx");
