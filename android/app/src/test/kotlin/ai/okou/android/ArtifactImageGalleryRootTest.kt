@@ -7,13 +7,16 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
@@ -35,20 +38,53 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun catalogStartsAtTheTappedImageAndReturnsThereAfterPaging() {
         val fixture = installGallery()
+        val fileBacked = fixture.galleryImages.first()
         compose.onNodeWithContentDescription("Artifacts").performClick()
         compose.onNodeWithText("Images").performClick()
-        awaitText(fixture.image.title)
-        compose.onNodeWithText(fixture.image.title).performClick()
-        awaitPage(2, 3, fixture.image.title)
+        awaitText(fileBacked.title)
+        compose.onNodeWithText(fileBacked.title).performClick()
+        val heading = compose.onNodeWithTag("artifact_preview_scope_title")
+        awaitImage(fileBacked.title)
+        heading.assertTextEquals("Images")
         pageRight()
-        awaitPage(3, 3, fixture.galleryImages.last().title)
+        awaitImage(fixture.image.title)
+        pageRight()
+        awaitImage(fixture.galleryImages.last().title)
+        heading.assertTextEquals("Images")
         compose.onNodeWithContentDescription("Image actions").performClick()
         awaitText("View source conversation")
         compose.onNodeWithText("View source conversation").performClick()
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
-        awaitPage(3, 3, fixture.galleryImages.last().title)
+        awaitImage(fixture.galleryImages.last().title)
+        heading.assertTextEquals("Images")
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
-        compose.onNodeWithText(fixture.image.title).assertIsDisplayed()
+        compose.onNodeWithText(fileBacked.title).assertIsDisplayed()
+    }
+
+    @Test
+    fun videosFilterUsesTheCatalogCategoryAndReturnsToItsResult() {
+        val fixture = ArtifactApiFixture(app.fixture, includeVideo = true)
+        val requests = CopyOnWriteArrayList<Pair<String?, String?>>()
+        fixture.beforeCatalog = { request ->
+            val url = checkNotNull(request.requestUrl)
+            requests.add(url.queryParameter("category") to url.queryParameter("direction"))
+        }
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        val filter = compose.onNodeWithText("Videos")
+        filter.performScrollTo().performClick()
+        val result = compose.onNodeWithText(fixture.video.title)
+        compose.waitUntil(8_000) { requests.contains("video" to "desc") }
+        awaitText(fixture.video.title)
+        assertEquals("video" to "desc", requests.last())
+        compose.onNodeWithText(fixture.checklist.title).assertDoesNotExist()
+        result.performClick()
+        compose.waitUntilExactlyOneExists(hasText("Video ·", substring = true), 8_000)
+        compose.onNodeWithContentDescription("Back to artifacts").performClick()
+        filter.assertIsSelected()
+        result.assertIsDisplayed()
     }
 
     @Test
@@ -61,12 +97,14 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val (first, last) = fixture.galleryImages
         awaitText(first.title)
         compose.onNodeWithText(first.title).performClick()
-        awaitPage(4, 6, first.title, "Item")
+        awaitImage(first.title)
+        val heading = compose.onNodeWithTag("artifact_preview_scope_title")
+        heading.assertTextEquals("Chat resources")
         pageRight()
-        compose.waitUntilExactlyOneExists(hasContentDescription("Item 5 of 6"), 8_000)
-        awaitText(fixture.slides.title)
+        compose.waitUntilExactlyOneExists(hasContentDescription(fixture.slides.title), 8_000)
         pageRight()
-        awaitPage(6, 6, last.title, "Item")
+        awaitImage(last.title)
+        heading.assertTextEquals("Chat resources")
         compose.onNodeWithContentDescription("Back to chat resources").performClick()
         compose.onNodeWithText(first.title).assertIsDisplayed()
     }
@@ -81,7 +119,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val opened = fixture.galleryImages.first()
         awaitText(opened.title)
         compose.onNodeWithText(opened.title).performClick()
-        awaitPage(4, 6, opened.title, "Item")
+        awaitImage(opened.title)
 
         fixture.removedCatalogIds = setOf(opened.id)
         resumeArtifactRoute()
@@ -106,12 +144,14 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val first = fixture.galleryImages.first()
         awaitText(first.title)
         compose.onNodeWithText(first.title).performClick()
-        awaitPage(3, 5, first.title, "Item")
+        awaitImage(first.title)
+        val heading = compose.onNodeWithTag("artifact_preview_scope_title")
+        heading.assertTextEquals("Search results")
         pageRight()
-        compose.waitUntilExactlyOneExists(hasContentDescription("Item 4 of 5"), 8_000)
-        awaitText(fixture.slides.title)
+        compose.waitUntilExactlyOneExists(hasContentDescription(fixture.slides.title), 8_000)
         pageRight()
-        awaitPage(5, 5, fixture.image.title, "Item")
+        awaitImage(fixture.image.title)
+        heading.assertTextEquals("Search results")
         compose.onNodeWithContentDescription("Close artifact preview").performClick()
         query.assertTextContains("Launch")
         scope.assertIsSelected()
@@ -136,9 +176,11 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithContentDescription("Artifacts").performClick()
             awaitText(fixture.checklist.title)
             compose.onNodeWithText(fixture.checklist.title).performClick()
-            val current = hasContentDescription("Item 1 of 7")
+            val current = hasContentDescription(fixture.checklist.title)
             compose.waitUntilExactlyOneExists(current, 8_000)
             awaitText("Check the release notes", partial = true)
+            val heading = compose.onNodeWithTag("artifact_preview_scope_title")
+            heading.assertTextEquals("Artifacts")
             compose.waitUntil(8_000) { compose.runOnIdle { requests.size >= 2 } }
             assertEquals(
                 setOf("/artifact-bytes/checklist", "/artifact-bytes/summary"),
@@ -151,6 +193,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 moveBy(Offset(-width * 0.35f, 0f))
             }
             compose.onNode(current).assertIsDisplayed()
+            heading.assertTextEquals("Artifacts")
             releaseSummary.countDown()
             compose.waitUntil(8_000) {
                 compose.runOnIdle {
@@ -163,7 +206,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 moveBy(Offset(-width * 0.40f, 0f))
                 up()
             }
-            compose.waitUntilExactlyOneExists(hasContentDescription("Item 2 of 7"), 8_000)
+            compose.waitUntilExactlyOneExists(hasContentDescription(fixture.summary.title), 8_000)
             compose.waitUntil(8_000) {
                 compose.runOnIdle { model.state.value.preview?.id == fixture.summary.id }
             }
@@ -248,8 +291,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         return fixture
     }
 
-    private fun awaitPage(page: Int, size: Int, title: String, noun: String = "Image") {
-        compose.waitUntilExactlyOneExists(hasContentDescription("$noun $page of $size"), 8_000)
+    private fun awaitImage(title: String) {
         compose.waitUntilExactlyOneExists(
             hasTestTag("artifact_image_transform") and hasContentDescription(title),
             8_000,

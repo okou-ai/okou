@@ -360,7 +360,6 @@ private fun PreviewContent(preview: ArtifactPreviewState?, active: Boolean) {
         return
     }
     val hosted = preview?.isHosted == true
-    val imageStatus = preview?.isImage == true && content !is ArtifactContent.Image
     val documentUrl = (content as? ArtifactContent.HostedPresentation)?.url
     var documentVisible by remember(documentUrl) { mutableStateOf(false) }
     val waitingForDocument = documentUrl != null && !documentVisible
@@ -368,11 +367,12 @@ private fun PreviewContent(preview: ArtifactPreviewState?, active: Boolean) {
     var preparedNeighbor by remember { mutableStateOf(!active) }
     LaunchedEffect(active) { if (!active) preparedNeighbor = true }
     val showLoading =
-        key(preview?.id.takeIf { imageStatus }) {
-            val delay = if (active && !preparedNeighbor) ContentReadFeedbackDelayMillis else 0L
-            rememberContentReadFeedbackAfter(delay.takeIf { waiting })
-        }
-    if (!hosted && !imageStatus && waiting && !showLoading) return
+        rememberContentReadFeedbackAfter(
+            (if (active && !preparedNeighbor) ContentReadFeedbackDelayMillis else 0L).takeIf {
+                waiting
+            },
+        )
+    if (!hosted && waiting && !showLoading) return
     val colors = MaterialTheme.colorScheme
     val documentSurface = content is ArtifactContent.Image
     Surface(
@@ -410,40 +410,12 @@ private fun PreviewContent(preview: ArtifactPreviewState?, active: Boolean) {
                     key(content.url) { MediaArtifactPreview(content, active) }
                 else ->
                     when {
-                        imageStatus -> ImagePreviewStatus(content, problem, showLoading)
                         problem != null -> PreviewStatus(problem.previewLabel())
                         content == ArtifactContent.Unsupported ->
                             PreviewStatus(R.string.artifact_preview_unsupported)
                         else -> PreviewStatusFrame(ratio = true) { PreviewLoading() }
                     }
             }
-        }
-    }
-}
-
-@Composable
-private fun ImagePreviewStatus(
-    content: ArtifactContent?,
-    problem: ArtifactProblem?,
-    showLoading: Boolean,
-) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        Box(
-            Modifier.fillMaxWidth()
-                .heightIn(min = maxOf(112.dp, maxWidth / PreviewAspectRatio))
-                .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            val label =
-                when {
-                    problem == ArtifactProblem.Denied || problem == ArtifactProblem.Missing ->
-                        R.string.artifact_image_unavailable
-                    problem != null || content == ArtifactContent.Unsupported ->
-                        R.string.artifact_preview_unavailable
-                    showLoading -> R.string.artifact_preview_loading
-                    else -> null
-                }
-            if (label != null) PreviewStatusText(label)
         }
     }
 }

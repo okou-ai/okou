@@ -42,6 +42,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -651,6 +652,61 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun previewContinuesFromTheLegacyChatCatalogCursorWhileTheFreshReadIsPending() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        val fresh = CountDownLatch(1)
+        val continuation = CopyOnWriteArrayList<Pair<String?, String?>>()
+        fixture.beforeCatalog = { request ->
+            val url = checkNotNull(request.requestUrl)
+            val cursor = url.queryParameter("cursor")
+            val direction = url.queryParameter("direction")
+            if (cursor == null) {
+                assertEquals("desc", direction)
+                check(fresh.await(15, TimeUnit.SECONDS))
+            } else continuation.add(cursor to direction)
+        }
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        seedChatCatalog(
+            listOf(
+                ArtifactItem(
+                    fixture.checklist.id,
+                    fixture.checklist.title,
+                    ArtifactKind.File,
+                    1_000,
+                ),
+            ),
+            ageMinutes = 1,
+            cursor = "1",
+        )
+        try {
+            openChatResources(fixture.sourceTitle)
+            awaitText(fixture.checklist.title)
+            compose.onNodeWithText(fixture.checklist.title).performClick()
+            val next =
+                SemanticsMatcher("has next item") { node ->
+                    node.config.contains(SemanticsActions.CustomActions) &&
+                        node.config[SemanticsActions.CustomActions].any { it.label == "Next item" }
+                }
+            val current = hasContentDescription(fixture.checklist.title) and next
+            compose.waitUntilExactlyOneExists(current, 8_000)
+            assertEquals(listOf("1" to null), continuation.toList())
+            val action =
+                compose
+                    .onNode(current)
+                    .fetchSemanticsNode()
+                    .config[SemanticsActions.CustomActions]
+                    .single { it.label == "Next item" }
+            compose.runOnIdle { assertTrue(action.action()) }
+            awaitText("Positioning:", partial = true)
+            compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Chat resources")
+        } finally {
+            fresh.countDown()
+        }
+    }
+
+    @Test
     fun recentlyConfirmedEmptyChatCatalogRemainsVisibleThroughRefreshFailure() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
@@ -1239,7 +1295,11 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText("Chat resources").performClick()
     }
 
-    private fun seedChatCatalog(items: List<ArtifactItem>, ageMinutes: Int) {
+    private fun seedChatCatalog(
+        items: List<ArtifactItem>,
+        ageMinutes: Int,
+        cursor: String? = null,
+    ) {
         compose.waitUntil(10_000) {
             ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready !=
                 null
@@ -1249,7 +1309,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             cache.saveArtifactCatalog(
                 CHAT_PERSONAL,
                 ConfirmedArtifactCatalog(
-                    ArtifactPage(items, null),
+                    ArtifactPage(items, cursor),
                     System.currentTimeMillis() - ageMinutes * 60_000L,
                 ),
                 appendedTo = null,
@@ -1641,6 +1701,10 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun wideFiltersKeepThePreviewAndDownloadRechecksTheGrant() {
         val fixture = ArtifactApiFixture(app.fixture)
+        val requestedImages = AtomicBoolean()
+        fixture.beforeCatalog = { request ->
+            if (request.requestUrl?.queryParameter("category") == "image") requestedImages.set(true)
+        }
         fixture.pageSize = 2
         fixture.install()
         app.responseGate.countDown()
@@ -1651,8 +1715,11 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText(fixture.checklist.title).performClick()
         awaitFileAction("Save file")
         closeArtifactActions()
+        val previewScope = compose.onNodeWithTag("artifact_preview_scope_title")
+        previewScope.assertTextEquals("Artifacts")
         compose.onNodeWithText("Images").performClick()
-        compose.waitUntil(10_000) { fixture.catalogQueries.contains("image" to null) }
+        compose.waitUntil(10_000) { requestedImages.get() }
+        previewScope.assertTextEquals("Artifacts")
         compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
         awaitFileAction("Save file")
         compose.onNodeWithText("Save file").assertIsDisplayed()
@@ -2221,7 +2288,32 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         val image = awaitZoomableImage(fixture.image.title)
 
         val viewport = compose.onNodeWithTag("artifact_preview_surface")
-        val paneWidth = viewport.getUnclippedBoundsInRoot().width
+        val pane = viewport.getUnclippedBoundsInRoot()
+        val paneWidth = pane.width
+        val toolbar = compose.onNodeWithTag("artifact_image_toolbar").getUnclippedBoundsInRoot()
+        val back = compose.onNodeWithContentDescription("Back to artifacts").fetchSemanticsNode()
+        assertEquals(
+            12.dp,
+            with(compose.density) { back.touchBoundsInRoot.left.toDp() } - pane.left,
+        )
+        assertEquals(64.dp, toolbar.height)
+        assertToolbarButtonSize("Back to artifacts")
+        val heading =
+            compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Artifacts")
+        val headingBounds = heading.getUnclippedBoundsInRoot()
+        assertEquals(
+            ((pane.left + pane.right) / 2).value,
+            ((headingBounds.left + headingBounds.right) / 2).value,
+            1f,
+        )
+        val layouts = mutableListOf<TextLayoutResult>()
+        heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val headingLayout = layouts.single().layoutInput
+        assertEquals(14.sp, headingLayout.style.fontSize)
+        assertEquals(20.sp, headingLayout.style.lineHeight)
+        assertEquals(FontWeight.Medium, headingLayout.style.fontWeight)
+        assertEquals(1, headingLayout.maxLines)
+        assertEquals(TextOverflow.Ellipsis, headingLayout.overflow)
         val expand = compose.onNodeWithContentDescription("Expand image viewer")
         val menu = compose.onNodeWithContentDescription("Image actions")
         compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
@@ -2231,9 +2323,14 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         val touchGap = with(compose.density) { (menuTouch.left - expandTouch.right).toDp() }
         assertEquals(4.dp, touchGap)
         fun actions() = image.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        fun scale() = image.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        assertEquals("Fitted to screen", scale())
+        assertTrue(actions().none { it.label.startsWith("Pan ") })
         val zoom = actions().single { it.label == "Zoom in" }
         compose.runOnIdle { assertTrue(zoom.action()) }
         compose.waitUntil(5_000) { actions().any { it.label == "Fit image" } }
+        compose.waitUntil(5_000) { actions().any { it.label == "Pan right" } }
+        assertTrue(scale().endsWith("%"))
 
         expand.performClick()
         assertTrue(viewport.getUnclippedBoundsInRoot().width > paneWidth)
@@ -2243,6 +2340,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         assertTrue(actions().any { it.label == "Fit image" })
         image.performKeyInput { pressKey(Key.Zero) }
         compose.waitUntil(5_000) { actions().none { it.label == "Fit image" } }
+        assertEquals("Fitted to screen", scale())
         image.performTouchInput { doubleClick() }
         compose.waitUntil(5_000) { actions().any { it.label == "Fit image" } }
     }
@@ -2932,7 +3030,7 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
         compose.waitUntilExactlyOneExists(website, 10_000)
         assertEquals(start, source.getUnclippedBoundsInRoot())
-        compose.onNodeWithContentDescription("Item 3 of 4").assertIsDisplayed()
+        compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Chat resources")
     }
 
     @Test

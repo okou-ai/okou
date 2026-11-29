@@ -191,6 +191,15 @@ internal fun ArtifactsRoute(
                 val backLabel =
                     if (searchArtifactId == null) R.string.artifact_return_list
                     else R.string.chat_search_close_artifact_preview
+                val openingFilter = gallery?.query?.filter ?: ArtifactFilter.All
+                val scopeTitle =
+                    stringResource(
+                        when {
+                            searchArtifactId != null -> R.string.chat_search_preview_scope
+                            openingFilter == ArtifactFilter.All -> R.string.artifact_title
+                            else -> openingFilter.label()
+                        },
+                    )
                 ArtifactSelectionPreview(
                     model,
                     state,
@@ -202,6 +211,7 @@ internal fun ArtifactsRoute(
                     backLabel = backLabel,
                     threads = threads,
                     onSource = onSource,
+                    scopeTitle = scopeTitle,
                 )
             }
         } else if (wide) {
@@ -257,7 +267,7 @@ internal fun ArtifactSelectionPreview(
     @androidx.annotation.StringRes backLabel: Int,
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ConfirmedChat) -> Unit)? = null,
-    showArtifactImageViewer: Boolean = true,
+    scopeTitle: String? = null,
 ) {
     val gallery = model.previewVisit?.takeIf { it.initialLink == selectedId }
     if (gallery != null) {
@@ -272,6 +282,7 @@ internal fun ArtifactSelectionPreview(
                 saveLauncher,
                 threads,
                 onSource,
+                scopeTitle,
             )
         }
         return
@@ -280,7 +291,7 @@ internal fun ArtifactSelectionPreview(
         val id = selectedId
         val preview = state.preview?.takeIf { it.id == id }
         val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
-        val generated = showArtifactImageViewer && isGeneratedArtifactPreview(id)
+        val imagePreview = preview ?: ArtifactPreviewState(id, null)
         val export =
             rememberArtifactExportControls(
                 model,
@@ -303,16 +314,15 @@ internal fun ArtifactSelectionPreview(
             page.restoreSource = true
             onSource?.invoke(it)
         }
-        val uploadedImage = showArtifactImageViewer && isChatAttachmentImage(id)
         ArtifactLinkControls(
             preview?.linkSource.takeUnless { preview?.problem.isImageUnavailable },
             preview?.item?.title.orEmpty(),
             model,
             export.snackbar,
         ) { links ->
-            if (uploadedImage || generated && preview?.isImage == true) {
+            if (imagePreview.isImage || isChatAttachmentImage(id)) {
                 ArtifactImageViewer(
-                    preview = preview ?: ArtifactPreviewState(id, null),
+                    preview = imagePreview,
                     model = model,
                     wide = wide,
                     backLabel = backLabel,
@@ -327,6 +337,7 @@ internal fun ArtifactSelectionPreview(
                     onSource = source?.let { { openSource(it) } },
                     restoreSourceFocus = page.restoreSource,
                     onSourceFocusRestored = { page.restoreSource = false },
+                    scopeTitle = scopeTitle,
                 )
             } else {
                 var expanded by rememberImageViewerExpanded()
@@ -346,10 +357,11 @@ internal fun ArtifactSelectionPreview(
                             export.enabled,
                             original?.let { { export.save(it) } },
                             export.share,
-                            export.sharing,
                             onSource = null,
                             links = links,
+                            scopeTitle = scopeTitle,
                             imageActions = false,
+                            wideDetailInset = true,
                         )
                     },
                 ) { modifier ->

@@ -34,7 +34,13 @@ internal class ArtifactApiFixture(
     siteTitle: String? = null,
     extraFiles: Int = 0,
 ) {
-    data class Item(val id: String, val kind: String, val title: String, val date: String)
+    data class Item(
+        val id: String,
+        val kind: String,
+        val title: String,
+        val date: String,
+        val category: String? = null,
+    )
 
     private fun title(english: String, han: String) = if (chinese) han else english
 
@@ -81,6 +87,7 @@ internal class ArtifactApiFixture(
             "image",
             title("Launch avatar", "发布头像示例"),
             date(-5),
+            category = "image",
         )
     val video =
         Item(
@@ -88,12 +95,25 @@ internal class ArtifactApiFixture(
             "file",
             title("Release walkthrough", "发布演示视频"),
             date(-6),
+            category = "video",
         )
     val galleryImages =
         if (includeGalleryImages)
             listOf(
-                Item("10000000-1000-4000-8000-000000000009", "image", "Launch chart", date(-3)),
-                Item("10000000-1000-4000-8000-000000000010", "image", "Review chart", date(-7)),
+                Item(
+                    "10000000-1000-4000-8000-000000000009",
+                    "file",
+                    "Launch chart",
+                    date(-3),
+                    category = "image",
+                ),
+                Item(
+                    "10000000-1000-4000-8000-000000000010",
+                    "image",
+                    "Review chart",
+                    date(-7),
+                    category = "image",
+                ),
             )
         else emptyList()
     private val olderFiles =
@@ -274,6 +294,8 @@ internal class ArtifactApiFixture(
         val url = checkNotNull(request.requestUrl)
         val keyword = url.queryParameter("keyword")
         val kind = url.queryParameter("kind")
+        val category = url.queryParameter("category")
+        val includeCategory = url.queryParameter("direction") != null
         val threadId = url.queryParameter("chatThreadId")
         catalogScopes.add(threadId to url.queryParameter("cursor"))
         val offset = url.queryParameter("cursor")?.toInt() ?: 0
@@ -283,12 +305,13 @@ internal class ArtifactApiFixture(
             it.id !in removed &&
                 (threadId == null || threadId == CHAT_PERSONAL && it != image) &&
                 (kind == null || it.kind == kind) &&
+                (category == null || it.category == category) &&
                 (keyword == null || it.title.contains(keyword, ignoreCase = true))
         }
         val selected = items.drop(offset).take(pageSize)
         return jsonResponse(
             buildJsonObject {
-                put("artifacts", JsonArray(selected.map(::wire)))
+                put("artifacts", JsonArray(selected.map { wire(it, includeCategory) }))
                 put(
                     "nextCursor",
                     (offset + selected.size)
@@ -301,12 +324,13 @@ internal class ArtifactApiFixture(
         )
     }
 
-    private fun wire(item: Item) = buildJsonObject {
+    private fun wire(item: Item, includeCategory: Boolean = false) = buildJsonObject {
         put("id", item.id)
         put("title", item.title)
         put("kind", item.kind)
         put("createdAt", item.date)
         put("updatedAt", item.date)
+        if (includeCategory) item.category?.let { put("category", it) }
         put(
             "thumbnail",
             (when (item) {
@@ -356,7 +380,7 @@ internal class ArtifactApiFixture(
                             }
                         val (filename, type) =
                             when {
-                                item.kind == "image" -> "avatar.png" to "image/png"
+                                item.category == "image" -> "avatar.png" to "image/png"
                                 item == video -> "walkthrough.mp4" to "video/mp4"
                                 else -> "launch.md" to "text/markdown"
                             }

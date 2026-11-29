@@ -13,6 +13,7 @@
     <string name="artifact_filter_sites">網站</string>
     <string name="artifact_filter_images">圖片</string>
     <string name="artifact_filter_presentations">簡報</string>
+    <string name="artifact_filter_videos">影片</string>
     <string name="artifact_file">檔案</string>
     <string name="artifact_site">網站</string>
     <string name="artifact_image">圖片</string>
@@ -72,6 +73,11 @@
     <string name="artifact_image_zoom_in">放大</string>
     <string name="artifact_image_zoom_out">縮小</string>
     <string name="artifact_image_fit">符合螢幕</string>
+    <string name="artifact_image_fitted">已符合螢幕</string>
+    <string name="artifact_image_pan_left">向左平移</string>
+    <string name="artifact_image_pan_right">向右平移</string>
+    <string name="artifact_image_pan_up">向上平移</string>
+    <string name="artifact_image_pan_down">向下平移</string>
     <string name="artifact_share_file">分享檔案</string>
     <string name="artifact_share_image">分享圖片</string>
     <string name="artifact_save_image">儲存圖片</string>
@@ -102,11 +108,8 @@
     <string name="artifact_link_who_can_view">誰可以查看</string>
     <string name="artifact_workspace_link_hint">「%1$s」的成員可以開啟</string>
     <string name="artifact_public_link_hint">知道連結的任何人都可以開啟</string>
-    <string name="artifact_image_page_description">第 %1$d 張，共 %2$d 張</string>
     <string name="artifact_image_previous_page">上一張圖片</string>
     <string name="artifact_image_next_page">下一張圖片</string>
-    <string name="artifact_item_page_description">第 %1$d 項，共 %2$d 項</string>
-    <string name="artifact_current_item">第 %1$d 項</string>
     <string name="artifact_previous_item">上一項</string>
     <string name="artifact_next_item">下一項</string>
     <string name="artifact_website_cover_description">網站封面</string>

@@ -13,6 +13,7 @@
     <string name="artifact_filter_sites">Siti web</string>
     <string name="artifact_filter_images">Immagini</string>
     <string name="artifact_filter_presentations">Presentazioni</string>
+    <string name="artifact_filter_videos">Video</string>
     <string name="artifact_file">File</string>
     <string name="artifact_site">Sito web</string>
     <string name="artifact_image">Immagine</string>
@@ -72,6 +73,11 @@
     <string name="artifact_image_zoom_in">Ingrandisci</string>
     <string name="artifact_image_zoom_out">Rimpicciolisci</string>
     <string name="artifact_image_fit">Adatta immagine</string>
+    <string name="artifact_image_fitted">Adattata allo schermo</string>
+    <string name="artifact_image_pan_left">Sposta a sinistra</string>
+    <string name="artifact_image_pan_right">Sposta a destra</string>
+    <string name="artifact_image_pan_up">Sposta in alto</string>
+    <string name="artifact_image_pan_down">Sposta in basso</string>
     <string name="artifact_share_file">Condividi file</string>
     <string name="artifact_share_image">Condividi immagine</string>
     <string name="artifact_save_image">Salva immagine</string>
@@ -102,11 +108,8 @@
     <string name="artifact_link_who_can_view">Chi può vedere</string>
     <string name="artifact_workspace_link_hint">I membri di %1$s possono aprire questo link.</string>
     <string name="artifact_public_link_hint">Chiunque abbia questo link può aprirlo.</string>
-    <string name="artifact_image_page_description">Immagine %1$d di %2$d</string>
     <string name="artifact_image_previous_page">Immagine precedente</string>
     <string name="artifact_image_next_page">Immagine successiva</string>
-    <string name="artifact_item_page_description">Elemento %1$d di %2$d</string>
-    <string name="artifact_current_item">Elemento %1$d</string>
     <string name="artifact_previous_item">Elemento precedente</string>
     <string name="artifact_next_item">Elemento successivo</string>
     <string name="artifact_website_cover_description">Copertina del sito web</string>

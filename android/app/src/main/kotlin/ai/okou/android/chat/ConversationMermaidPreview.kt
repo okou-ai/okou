@@ -116,7 +116,7 @@ internal fun ChatDiagramViewer(
         wide,
         onBack,
         activeUnavailable = false,
-        toolbar = { _, expanded, toggle ->
+        toolbar = { expanded, toggle ->
             ImageViewerToolbar(
                 R.string.back,
                 onBack,
@@ -126,7 +126,6 @@ internal fun ChatDiagramViewer(
                 saveEnabled = false,
                 onSave = null,
                 onShare = null,
-                sharing = false,
                 onSource = null,
                 links = null,
             )

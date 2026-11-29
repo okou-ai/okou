@@ -775,6 +775,7 @@ private fun SearchResults(
                                             it.artifact.title,
                                             it.artifact.kind,
                                             null,
+                                            it.artifact.thumbnail,
                                         )
                                     }
                                     .artifactVisit(hit.id)

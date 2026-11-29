@@ -154,7 +154,6 @@ internal constructor(
     private var workflowReferences: Pair<String, Set<String>>? = null
     private val previewJobs = mutableMapOf<String, Job>()
     private var previewPageJob: Job? = null
-    private var useImageViewer = false
     private var missingThread: String? = null
 
     init {
@@ -283,16 +282,9 @@ internal constructor(
         readCatalog(append = true)
     }
 
-    internal fun select(id: String?, item: ArtifactItem? = null, showImageViewer: Boolean = true) {
-        val useImageViewer =
-            id != null &&
-                showImageViewer &&
-                (isGeneratedArtifactPreview(id) ||
-                    isChatAttachmentImage(id) ||
-                    previewVisit != null)
-        if (mutable.value.preview?.id == id && this.useImageViewer == useImageViewer) return
+    internal fun select(id: String?, item: ArtifactItem? = null) {
+        if (mutable.value.preview?.id == id) return
         if (id == null || previewVisit == null) cancelPreviewReads()
-        this.useImageViewer = useImageViewer
         val current = mutable.value
         val initial = id?.let { current.preview(it) ?: initialPreview(it, item) }
         mutable.update {
@@ -962,7 +954,6 @@ internal constructor(
     private fun readPreview(id: String, refresh: Boolean = false) {
         if (!active || previewVisit?.edge == ArtifactPreviewEdge.Denied) return
         val before = mutable.value.preview(id) ?: return
-        val imageViewer = useImageViewer
         val selected = mutable.value.preview?.id == id
         val preparedImage = before.content as? ArtifactContent.PreparedImage
         if (!refresh) {
@@ -1012,7 +1003,7 @@ internal constructor(
                             is ArtifactResource.File -> {
                                 val access = info.resolvedAccess ?: service.fileAccess(resource)
                                 fileAccessAuthorized = !externalImage
-                                val image = imageViewer && info.item.kind == ArtifactKind.Image
+                                val image = info.item.kind == ArtifactKind.Image
                                 val prepareImage =
                                     image && (!selected || mutable.value.preview?.id != id)
                                 updatePreview(id) {
@@ -1096,8 +1087,7 @@ internal constructor(
                 val errorType = problem(error)
                 val failedPreview = mutable.value.preview(id)
                 if (
-                    imageViewer &&
-                        detailAuthorized &&
+                    detailAuthorized &&
                         errorType == ArtifactProblem.Missing &&
                         failedPreview != null &&
                         failedPreview.id == id &&

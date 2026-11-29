@@ -51,18 +51,16 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
     fun startsAtTheTappedImageAndReturnsToItsMessageAfterPaging() {
         val fixture = openConversation()
         compose.onNodeWithContentDescription(fixture.second).performClick()
-        awaitPage(2)
         awaitImage(fixture.second)
+        compose.onNodeWithTag("artifact_preview_scope_title").assertDoesNotExist()
         compose.waitUntil(10_000) { fixture.originalReads.contains(fixture.second) }
         assertEquals(listOf(fixture.second), fixture.originalReads.toList())
 
         compose.activityRule.scenario.recreate()
-        awaitPage(2)
         awaitImage(fixture.second)
         compose.onNodeWithTag("artifact_image_transform").performKeyInput {
             pressKey(Key.DirectionLeft)
         }
-        awaitPage(1)
         awaitImage(fixture.first)
         try {
             compose.waitUntil(10_000) {
@@ -92,7 +90,6 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
     fun dragKeepsTheCurrentPageUntilSettledAndKeyboardCanLeaveARevokedItem() {
         val fixture = openConversation()
         compose.onNodeWithContentDescription(fixture.first).performClick()
-        awaitPage(1)
         awaitImage(fixture.first)
         fixture.denied = fixture.second
         val pager = compose.onNodeWithTag("image_viewer_pager")
@@ -100,20 +97,22 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
             down(center)
             moveBy(Offset(-width * .35f, 0f))
         }
-        compose.onNodeWithContentDescription("Item 1 of 3").assertIsDisplayed()
+        awaitImage(fixture.first)
         assertTrue(fixture.second !in fixture.originalReads)
         pager.performTouchInput {
             moveBy(Offset(-width * .40f, 0f))
             up()
         }
-        awaitPage(2)
         awaitText("Image unavailable")
+        compose.waitUntilExactlyOneExists(
+            hasImageAction("Previous item") and hasImageAction("Next item"),
+            8_000,
+        )
         compose.onNodeWithTag("artifact_image_transform").assertDoesNotExist()
         compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
         assertTrue(fixture.second !in fixture.originalReads)
 
         pager.performKeyInput { pressKey(Key.DirectionLeft) }
-        awaitPage(1)
         awaitImage(fixture.first)
     }
 
@@ -176,7 +175,6 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         }
 
         compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionRight) }
-        awaitPage(2)
         awaitImage(fixture.second)
     }
 
@@ -205,9 +203,6 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         awaitText(fixture.prompt)
         return fixture
     }
-
-    private fun awaitPage(number: Int) =
-        compose.waitUntilExactlyOneExists(hasContentDescription("Item $number of 3"), 10_000)
 
     private fun awaitImage(filename: String) =
         compose.waitUntilExactlyOneExists(
@@ -322,7 +317,7 @@ internal class ChatPendingImageViewerRootTest : ArtifactCatalogRootTestFixture()
             val image =
                 hasTestTag("artifact_image_transform") and hasContentDescription(gallery.second)
             compose.waitUntilExactlyOneExists(image, 10_000)
-            compose.onNodeWithContentDescription("Image 2 of 2").assertIsDisplayed()
+            compose.onNode(image).assertIsDisplayed()
             pendingApp.accept.countDown()
             compose.waitUntil(10_000) {
                 compose.runOnIdle {
@@ -332,7 +327,7 @@ internal class ChatPendingImageViewerRootTest : ArtifactCatalogRootTestFixture()
                         ?.disposition == TextDisposition.Accepted
                 }
             }
-            compose.onNodeWithContentDescription("Image 2 of 2").assertIsDisplayed()
+            compose.onNode(image).assertIsDisplayed()
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.waitUntil(10_000) {
                 compose.runOnIdle {

@@ -13,6 +13,7 @@
     <string name="artifact_filter_sites">Sitios web</string>
     <string name="artifact_filter_images">Imágenes</string>
     <string name="artifact_filter_presentations">Presentaciones</string>
+    <string name="artifact_filter_videos">Vídeos</string>
     <string name="artifact_file">Archivo</string>
     <string name="artifact_site">Sitio web</string>
     <string name="artifact_image">Imagen</string>
@@ -72,6 +73,11 @@
     <string name="artifact_image_zoom_in">Acercar</string>
     <string name="artifact_image_zoom_out">Alejar</string>
     <string name="artifact_image_fit">Ajustar imagen</string>
+    <string name="artifact_image_fitted">Ajustada a la pantalla</string>
+    <string name="artifact_image_pan_left">Desplazar a la izquierda</string>
+    <string name="artifact_image_pan_right">Desplazar a la derecha</string>
+    <string name="artifact_image_pan_up">Desplazar hacia arriba</string>
+    <string name="artifact_image_pan_down">Desplazar hacia abajo</string>
     <string name="artifact_share_file">Compartir archivo</string>
     <string name="artifact_share_image">Compartir imagen</string>
     <string name="artifact_save_image">Guardar imagen</string>
@@ -102,11 +108,8 @@
     <string name="artifact_link_who_can_view">Quién puede verlo</string>
     <string name="artifact_workspace_link_hint">Los miembros de %1$s pueden abrir este enlace.</string>
     <string name="artifact_public_link_hint">Cualquiera que tenga este enlace puede abrirlo.</string>
-    <string name="artifact_image_page_description">Imagen %1$d de %2$d</string>
     <string name="artifact_image_previous_page">Imagen anterior</string>
     <string name="artifact_image_next_page">Imagen siguiente</string>
-    <string name="artifact_item_page_description">Elemento %1$d de %2$d</string>
-    <string name="artifact_current_item">Elemento %1$d</string>
     <string name="artifact_previous_item">Elemento anterior</string>
     <string name="artifact_next_item">Elemento siguiente</string>
     <string name="artifact_website_cover_description">Portada del sitio web</string>
