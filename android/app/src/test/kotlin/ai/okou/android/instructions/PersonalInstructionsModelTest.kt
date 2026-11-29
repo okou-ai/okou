@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +58,7 @@ internal abstract class PersonalInstructionsModelTestFixture {
     }
 
     protected fun check(
-        blockedDisk: Boolean = false,
+        directory: () -> File = { temporary.newFolder() },
         action:
             suspend TestScope.(
                 Service,
@@ -72,7 +73,7 @@ internal abstract class PersonalInstructionsModelTestFixture {
         val store =
             PersonalInstructionsDraftStore(
                 ApplicationProvider.getApplicationContext(),
-                if (blockedDisk) temporary.newFile() else temporary.newFolder(),
+                directory(),
                 dispatcher,
                 nowMillis = { testScheduler.currentTime },
             )
@@ -547,7 +548,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
 
     @Test
     fun persistenceFailureKeepsTheOnlyIntentAndPreventsRemoteMutation() =
-        check(true) { service, store, create, _ ->
+        check({ temporary.newFile() }) { service, store, create, _ ->
             val model = create(false)
             model.open()
             runCurrent()
@@ -562,8 +563,42 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         }
 
     @Test
+    fun aFailedJournalWriteStillRejectsSaveWhenCleanupSucceeds() =
+        check({
+            object : File(temporary.root, "drafts") {
+                private var canCreate = false
+
+                override fun mkdirs(): Boolean {
+                    if (canCreate) return super.mkdirs()
+                    canCreate = true
+                    return false
+                }
+            }
+        }) { service, store, create, _ ->
+            val model = create(false)
+            model.open()
+            runCurrent()
+            model.edit("Keep this edit")
+            model.save()
+            runCurrent()
+
+            val failed = model.uiState.value
+            assertTrue(store.load(identity).durable)
+            assertFalse(failed.localFailure)
+            assertTrue(failed.saveRejected)
+            assertEquals("Keep this edit", failed.content)
+            assertTrue(failed.canSave)
+            assertTrue(service.writes.isEmpty())
+
+            model.save()
+            runCurrent()
+            assertEquals(listOf("Keep this edit" to "v1"), service.writes)
+            assertTrue(model.uiState.value.saveConfirmed)
+        }
+
+    @Test
     fun neverDispatchedSaveDoesNotRestoreAnUnsubmittedDraftAfterOwnerReplacement() =
-        check(true) { service, store, create, _ ->
+        check({ temporary.newFile() }) { service, store, create, _ ->
             var model = create(false)
             model.open()
             runCurrent()
@@ -583,6 +618,17 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             model.edit("Continue editing")
             runCurrent()
             assertNull(store.load(identity).draft)
+            assertTrue(service.writes.isEmpty())
+
+            model.edit(service.saved.content)
+            runCurrent()
+            assertTrue(model.uiState.value.localFailure)
+            assertTrue(temporary.root.listFiles()!!.single().delete())
+            model.closePanel()
+            model.open()
+            runCurrent()
+            assertFalse(model.uiState.value.localFailure)
+            assertEquals(RestoredInstructionsDraft(null, true), store.load(identity))
             assertTrue(service.writes.isEmpty())
         }
 

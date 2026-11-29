@@ -355,7 +355,11 @@ internal constructor(
         )
             return
 
-        accountsRead?.cancel()
+        val refresh = accountsRead
+        if (refresh?.isActive == true) {
+            accountsRefreshRequested = true
+            refresh.cancel()
+        }
         mutable.update { latest ->
             latest.copy(switching = latest.switching + (provider to accountId))
         }

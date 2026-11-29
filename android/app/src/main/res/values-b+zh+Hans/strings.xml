@@ -62,7 +62,7 @@
     <string name="instructions_load_failed">暂时无法加载</string>
     <string name="instructions_unavailable">当前无法使用个人指令。</string>
     <string name="instructions_unsaved">你有未保存的更改。</string>
-    <string name="instructions_local_failed">无法保存本地草稿，请重试。</string>
+    <string name="instructions_draft_clear_failed">无法清除本地草稿。</string>
     <string name="instructions_save_rejected">未能保存，修改已保留。</string>
     <string name="instructions_invalid">文本含有不支持的字符。</string>
     <string name="instructions_checking">正在确认保存结果…</string>

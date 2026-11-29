@@ -487,8 +487,8 @@ private fun WorkspaceSettingsPreparation(state: SessionUiState) {
 @Composable
 private fun WorkspaceStartupRecovery(
     retry: () -> Unit,
-    signOut: (() -> Unit)? = null,
-    signOutFailed: Boolean = false,
+    signOut: () -> Unit,
+    signOutFailed: Boolean,
 ) {
     val textButtonColors =
         ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
@@ -500,13 +500,11 @@ private fun WorkspaceStartupRecovery(
         TextButton(onClick = retry, colors = textButtonColors) {
             Text(stringResource(R.string.retry))
         }
-        if (signOut != null) {
-            SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) {
-                modifier,
-                open ->
-                TextButton(onClick = open, modifier = modifier, colors = textButtonColors) {
-                    Text(stringResource(R.string.auth_sign_out))
-                }
+        SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) {
+            modifier,
+            open ->
+            TextButton(onClick = open, modifier = modifier, colors = textButtonColors) {
+                Text(stringResource(R.string.auth_sign_out))
             }
         }
         if (signOutFailed) SignOutFailure(Modifier.padding(top = 8.dp))

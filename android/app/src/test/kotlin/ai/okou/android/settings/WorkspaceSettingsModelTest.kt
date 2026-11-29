@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
@@ -242,6 +243,54 @@ class WorkspaceSettingsModelTest {
                     model.uiState.first { it.accounts.readAt != failed.accounts.readAt }
                 assertEquals(confirmed, reconciled.accounts.value)
                 assertEquals(listOf(notice), model.uiState.value.actionFailures)
+                assertEquals(listOf(SettingsApiFixture.alternateAccount), fixture.activations)
+            }
+        } finally {
+            closeOwners(store)
+        }
+    }
+
+    @Test
+    fun accountSwitchResumesARefreshThatWasAlreadyInFlight() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = SettingsApiFixture(api)
+                val confirmed = api.service.recoverySubscriptions()
+                var reads = 0
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun recoverySubscriptions(): RecoverySubscriptions =
+                            when (++reads) {
+                                1 -> confirmed
+                                2 -> awaitCancellation()
+                                else ->
+                                    confirmed.copy(
+                                        subscriptions =
+                                            confirmed.subscriptions.map {
+                                                it.copy(planType = "plus")
+                                            },
+                                    )
+                            }
+                    }
+                val model = settings(store, api, service = service)
+                model.visible(SettingsDestination.ModelAccounts)
+                runCurrent()
+                assertEquals("pro", model.uiState.value.accounts.value?.first()?.planType)
+
+                model.visible(null)
+                model.visible(SettingsDestination.ModelAccounts)
+                runCurrent()
+                assertEquals(2, reads)
+
+                fixture.activationStatus = 400
+                model.activate(SettingsApiFixture.alternateAccount)
+                model.uiState.first { it.actionFailures.isNotEmpty() }
+                runCurrent()
+
+                assertEquals("plus", model.uiState.value.accounts.value?.first()?.planType)
+                assertEquals(3, reads)
                 assertEquals(listOf(SettingsApiFixture.alternateAccount), fixture.activations)
             }
         } finally {

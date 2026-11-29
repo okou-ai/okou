@@ -178,7 +178,7 @@ internal fun PersonalInstructionsSettings(
     val saveFailed = state.localFailure || state.saveRejected
     val requestFeedback =
         when {
-            state.localFailure && state.draft == null -> R.string.instructions_local_failed
+            state.localFailure && state.draft == null -> R.string.instructions_draft_clear_failed
             saveFailed -> R.string.instructions_save_rejected
             state.read == InstructionsRead.Failed && editing != null ->
                 R.string.instructions_load_failed
