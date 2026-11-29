@@ -94,7 +94,6 @@
     <string name="settings_proactive_refresh_failed">सिंक नहीं हुआ। पिछली पुष्टि की गई सेटिंग दिखाई जा रही है।</string>
     <string name="settings_proactive_preparing">शेड्यूल तैयार हो रहा है…</string>
     <string name="settings_proactive_schedule_failed">आपकी पसंद सेव हो गई है। शेड्यूल की जाँच करें।</string>
-    <string name="settings_proactive_save_unconfirmed">सेव होने की पुष्टि अभी नहीं हुई है।</string>
     <string name="settings_morning_brief">सुबह का सारांश</string>
     <string name="settings_morning_brief_detail">चुने गए समय क्षेत्र में सुबह 7:00 बजे से पहले मिलता है</string>
     <string name="settings_morning_brief_save_failed">सुबह के सारांश की सेटिंग सेव नहीं हुई। पिछली सेटिंग बहाल कर दी गई है।</string>

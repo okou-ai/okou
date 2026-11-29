@@ -95,7 +95,6 @@
     <string name="settings_proactive_refresh_failed">Unable to sync. Showing the last confirmed setting.</string>
     <string name="settings_proactive_preparing">Preparing the schedule…</string>
     <string name="settings_proactive_schedule_failed">Your choice was saved. The schedule needs attention.</string>
-    <string name="settings_proactive_save_unconfirmed">The save is still unconfirmed.</string>
     <string name="settings_morning_brief">Morning Brief</string>
     <string name="settings_morning_brief_detail">Delivered before 7:00 AM in your selected timezone</string>
     <string name="settings_morning_brief_save_failed">Couldn’t save Morning Brief. Restored the previous setting.</string>
