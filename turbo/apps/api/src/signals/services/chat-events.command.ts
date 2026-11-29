@@ -2084,6 +2084,7 @@ function normalSendPreparedPublication(
   input: NormalInputPlan,
   target: readonly zInfer<typeof chatEventReplacementTargetSchema>[] | null,
   claimId: string,
+  requestInput: EnqueuedChatInputFacts,
 ) {
   const thread = input.thread;
   const base = normalSendBasePublication(args, input, target);
@@ -2100,13 +2101,28 @@ function normalSendPreparedPublication(
           createsThread: thread.kind === "new",
         }
       : undefined;
+  const prompt = base.prepared.ok ? base.prepared.value.row : undefined;
+  const contextType = prompt?.contextType;
+  const firstInput =
+    thread.kind === "existing" &&
+    thread.current.frameworkSessionRunId === null &&
+    thread.current.computerUseHostId === null &&
+    !base.threadPublication &&
+    target === null &&
+    prompt !== undefined &&
+    (contextType === "web" ||
+      (contextType === "agent_run" &&
+        requestInput.sourceAutonomyBudget !== undefined))
+      ? ({ contextType, contextId: prompt.contextId ?? null } as const)
+      : null;
   return {
     createdPlan: base.createdPlan,
+    firstInput,
     failures: [...base.failures, ...assets.failures],
     plan: {
       orgId: args.orgId,
       userId: args.userId,
-      row: base.prepared.ok ? base.prepared.value.row : undefined,
+      row: prompt,
       conflict: target === null ? ("id" as const) : ("any" as const),
       relation,
       context: base.context ?? undefined,
@@ -2151,22 +2167,9 @@ const appendNormalSendInput$ = command(
       input,
       target,
       claimId,
+      requestInput,
     );
-    const created = prepared.createdPlan;
-    const prompt = prepared.plan.row;
-    const contextType = prompt?.contextType;
-    const firstInput =
-      input.thread.kind === "existing" &&
-      input.thread.current.frameworkSessionRunId === null &&
-      input.thread.current.computerUseHostId === null &&
-      !prepared.plan.threadWrite &&
-      target === null &&
-      prompt !== undefined &&
-      (contextType === "web" ||
-        (contextType === "agent_run" &&
-          requestInput.sourceAutonomyBudget !== undefined))
-        ? ({ contextType, contextId: prompt.contextId ?? null } as const)
-        : null;
+    const { createdPlan: created, firstInput } = prepared;
     const query = normalChatInputPublicationSql({
       ...prepared.plan,
       preparation: firstInput
