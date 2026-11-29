@@ -267,9 +267,9 @@ internal fun ArtifactCatalogList(
                                 item.id == restoreRow ->
                                     PreserveCatalogRowPosition.focusRequester(rowFocus)
                                 canChooseAlternative ->
-                                    PreserveCatalogRowPosition.then(
-                                        returnFocus.alternativeRow(item.id),
-                                    )
+                                    with(returnFocus) {
+                                        PreserveCatalogRowPosition.alternativeRow(item.id)
+                                    }
                                 else -> Modifier
                             }
                         ArtifactRow(

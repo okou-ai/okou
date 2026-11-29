@@ -53,13 +53,13 @@ internal class DirectoryReturnFocus {
         pending === request && request.inputMode == inputMode
 
     @Composable
-    fun alternativeRow(key: Any): Modifier {
+    fun Modifier.alternativeRow(key: Any): Modifier {
         val requester = remember { FocusRequester() }
-        DisposableEffect(this, key, requester) {
+        DisposableEffect(this@DirectoryReturnFocus, key, requester) {
             alternativeRows[key] = requester
             onDispose { alternativeRows.remove(key) }
         }
-        return Modifier.focusRequester(requester)
+        return focusRequester(requester)
     }
 
     fun requestNearestVisibleRow(position: LazyListState, previousIndex: Int?): Boolean {
