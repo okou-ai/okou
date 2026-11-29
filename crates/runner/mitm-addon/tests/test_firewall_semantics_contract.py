@@ -8,6 +8,7 @@ import pytest
 import connector_intent
 import matching
 from firewall_matching.patterns import _split_path_segments
+from tests.contract_cases import contract_case_name
 
 _CONTRACT_PATH = (
     Path(__file__).resolve().parents[4]
@@ -50,12 +51,6 @@ def _load_cases() -> tuple[
         _contract_cases(raw_contract, "baseUrlMatchCases"),
         _contract_cases(raw_contract, "finalDecisionCases"),
     )
-
-
-def _case_name(case: dict[str, object]) -> str:
-    name = case["name"]
-    assert isinstance(name, str)
-    return name
 
 
 def _expected_kind(expected: dict[str, object]) -> str:
@@ -109,7 +104,7 @@ def _assert_relative_path_match(
 ) = _load_cases()
 
 
-@pytest.mark.parametrize("case", _AWS_RULE_VALIDATION_CASES, ids=_case_name)
+@pytest.mark.parametrize("case", _AWS_RULE_VALIDATION_CASES, ids=contract_case_name)
 def test_aws_rule_validation_matches_shared_contract(case: dict[str, object]):
     rule = case["rule"]
     assert isinstance(rule, str)
@@ -156,7 +151,7 @@ def _normalize_final_decision(result: object | None) -> dict[str, object]:
     raise TypeError(f"unexpected firewall decision result: {result!r}")
 
 
-@pytest.mark.parametrize("case", _SEGMENT_PARSE_CASES, ids=_case_name)
+@pytest.mark.parametrize("case", _SEGMENT_PARSE_CASES, ids=contract_case_name)
 def test_segment_parsing_matches_shared_contract(case: dict[str, object]):
     segment = case["segment"]
     assert isinstance(segment, str)
@@ -180,7 +175,7 @@ def test_segment_parsing_matches_shared_contract(case: dict[str, object]):
     assert actual == expected
 
 
-@pytest.mark.parametrize("case", _PATH_SPLIT_CASES, ids=_case_name)
+@pytest.mark.parametrize("case", _PATH_SPLIT_CASES, ids=contract_case_name)
 def test_path_splitting_matches_shared_contract(case: dict[str, object]):
     path = case["path"]
     assert isinstance(path, str)
@@ -192,7 +187,7 @@ def test_path_splitting_matches_shared_contract(case: dict[str, object]):
     assert _split_path_segments(path) == expected
 
 
-@pytest.mark.parametrize("case", _PATH_MATCH_CASES, ids=_case_name)
+@pytest.mark.parametrize("case", _PATH_MATCH_CASES, ids=contract_case_name)
 def test_path_matching_matches_shared_contract(case: dict[str, object]):
     path = case["path"]
     assert isinstance(path, str)
@@ -205,7 +200,7 @@ def test_path_matching_matches_shared_contract(case: dict[str, object]):
     _assert_params_match(matching.match_path(path, pattern), expected)
 
 
-@pytest.mark.parametrize("case", _HOST_MATCH_CASES, ids=_case_name)
+@pytest.mark.parametrize("case", _HOST_MATCH_CASES, ids=contract_case_name)
 def test_host_matching_matches_shared_contract(case: dict[str, object]):
     host = case["host"]
     assert isinstance(host, str)
@@ -218,7 +213,7 @@ def test_host_matching_matches_shared_contract(case: dict[str, object]):
     _assert_params_match(matching.match_host(host, pattern), expected)
 
 
-@pytest.mark.parametrize("case", _PATH_PREFIX_MATCH_CASES, ids=_case_name)
+@pytest.mark.parametrize("case", _PATH_PREFIX_MATCH_CASES, ids=contract_case_name)
 def test_path_prefix_matching_matches_shared_contract(case: dict[str, object]):
     path = case["path"]
     assert isinstance(path, str)
@@ -237,7 +232,7 @@ def test_path_prefix_matching_matches_shared_contract(case: dict[str, object]):
     _assert_relative_path_match(actual_relative_path, expected)
 
 
-@pytest.mark.parametrize("case", _BASE_URL_MATCH_CASES, ids=_case_name)
+@pytest.mark.parametrize("case", _BASE_URL_MATCH_CASES, ids=contract_case_name)
 def test_base_url_matching_matches_shared_contract(case: dict[str, object]):
     url = case["url"]
     assert isinstance(url, str)
@@ -252,7 +247,7 @@ def test_base_url_matching_matches_shared_contract(case: dict[str, object]):
     _assert_relative_path_match(actual_relative_path, expected)
 
 
-@pytest.mark.parametrize("case", _FINAL_DECISION_CASES, ids=_case_name)
+@pytest.mark.parametrize("case", _FINAL_DECISION_CASES, ids=contract_case_name)
 def test_final_decision_matches_shared_contract(case: dict[str, object]):
     firewalls = case["firewalls"]
     request = case["request"]
