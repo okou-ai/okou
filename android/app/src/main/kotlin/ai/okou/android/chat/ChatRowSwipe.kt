@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -172,13 +172,14 @@ internal fun ChatRowSwipe(
                     }
                 }
             }
+    val dragging = reveal.offset != 0f
     Box(
-        Modifier.clip(ListItemDefaults.shapes().shape)
+        (if (dragging) Modifier.clip(CircleShape) else Modifier)
             .onGloballyPositioned { windowX = it.positionInWindow().x }
             .then(input),
     ) {
         val revealed = if (reveal.fromStart) readAction else archiveAction
-        if (reveal.offset != 0f && revealed != null) {
+        if (dragging && revealed != null) {
             ChatSwipeAction(revealed, reveal, selected, Modifier.matchParentSize())
         }
         content(Modifier.offset { IntOffset(reveal.offset.roundToInt(), 0) })

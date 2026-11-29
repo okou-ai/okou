@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -121,14 +122,12 @@ private val projectChildFade = tween<Float>(ProjectMotionMillis, easing = ChatLi
 private val immediatePlacement = snap<IntOffset>()
 
 @Composable
-private fun chatRowShapes(): ListItemShapes {
-    val active = MaterialTheme.shapes.extraLarge
-    return ListItemDefaults.shapes(
-        selectedShape = active,
-        pressedShape = active,
-        focusedShape = active,
+internal fun chatRowShapes(): ListItemShapes =
+    ListItemDefaults.shapes(
+        selectedShape = CircleShape,
+        pressedShape = CircleShape,
+        focusedShape = CircleShape,
     )
-}
 
 @Composable
 internal fun ChatListScreen(
