@@ -680,7 +680,7 @@
       "listView": "Vue en liste",
       "loadMore": "Charger plus",
       "name": "Nom",
-      "openSourceChat": "Ouvrir la conversation d’origine : {{title}}",
+      "openSourceChat": "Ouvrir la source",
       "retry": "Réessayer",
       "search": "Rechercher des artéfacts",
       "sortAscending": "Trier par ordre croissant",

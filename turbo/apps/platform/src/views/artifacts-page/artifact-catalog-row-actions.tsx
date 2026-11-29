@@ -1,7 +1,7 @@
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { DropdownMenuItem } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
-import { MessagesSquare } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { artifactCatalogRowDeletionScope } from "../../signals/artifacts-page/artifact-catalog-row-actions.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -75,20 +75,14 @@ export function ArtifactCatalogRowActions({
           <DropdownMenuItem
             nativeButton={false}
             render={<a href={`/chats/${encodeURIComponent(source.id)}`} />}
-            className="max-w-72 sm:max-w-80"
             onClick={() => {
               dismiss();
             }}
           >
-            <MessagesSquare aria-hidden="true" />
-            <span className="truncate">
-              {t(
-                ($) => {
-                  return $.artifacts.library.openSourceChat;
-                },
-                { title: source.title },
-              )}
-            </span>
+            <ArrowUpRight aria-hidden="true" />
+            {t(($) => {
+              return $.artifacts.library.openSourceChat;
+            })}
           </DropdownMenuItem>
         )}
       </ArtifactDeleteMoreMenu>
