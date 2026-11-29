@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.254.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.3...runner-rs-v0.254.4) (2026-11-29)
+
+
+### Refactoring
+
+* **runner:** share responses sse terminal identity decisions ([#51854](https://github.com/okou-ai/okou/issues/51854)) ([20d52df](https://github.com/okou-ai/okou/commit/20d52dff32e91491959a25238ff291828f91be1a))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.254.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.2...runner-rs-v0.254.3) (2026-11-29)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2](https://github.com/okou-ai/okou/compare/runner-network-v0.7.1...runner-network-v0.7.2) (2026-11-29)
+
+
+### Refactoring
+
+* **runner-network:** own network log monitor startup ([#51846](https://github.com/okou-ai/okou/issues/51846)) ([1d6d0d7](https://github.com/okou-ai/okou/commit/1d6d0d753c69924ec97927dcf38446682589d27a))
+
 ## [0.7.1](https://github.com/okou-ai/okou/compare/runner-network-v0.7.0...runner-network-v0.7.1) (2026-11-28)
 
 ## [0.7.0](https://github.com/okou-ai/okou/compare/runner-network-v0.6.58...runner-network-v0.7.0) (2026-11-28)
