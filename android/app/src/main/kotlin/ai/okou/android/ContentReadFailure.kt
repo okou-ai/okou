@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -55,17 +56,10 @@ internal fun ContentReadFailure(
     ContentIllustration(
         R.drawable.okou_load_failed,
         "content-read-failure-illustration",
+        message,
         modifier,
         failureLayout,
-    ) {
-        Text(
-            stringResource(message),
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-            textAlign = TextAlign.Center,
-        )
-    }
+    )
 }
 
 @Composable
@@ -81,58 +75,21 @@ internal fun ContentEmpty(
     ContentIllustration(
         R.drawable.okou_content_empty,
         "content-empty-illustration",
+        message,
         modifier,
         illustrationLayout,
         viewportHeight,
         leadingContent,
-        textOnly = { ContentEmptyText(message, supportingText, action, illustrated = false) },
-    ) {
-        ContentEmptyText(message, supportingText, action, illustrated = true)
-    }
-}
-
-@Composable
-private fun ContentEmptyText(
-    @StringRes message: Int,
-    @StringRes supportingText: Int?,
-    action: (@Composable () -> Unit)?,
-    illustrated: Boolean,
-) {
-    Column(
-        horizontalAlignment = if (illustrated) Alignment.CenterHorizontally else Alignment.Start,
-    ) {
-        val align = if (illustrated) TextAlign.Center else TextAlign.Start
-        Text(
-            stringResource(message),
-            Modifier.semantics {
-                heading()
-                liveRegion = LiveRegionMode.Polite
-            },
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (illustrated) FontWeight.Medium else FontWeight.SemiBold,
-            textAlign = align,
-        )
-        if (supportingText != null) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                stringResource(supportingText),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = align,
-            )
-        }
-        if (action != null) {
-            Spacer(Modifier.height(8.dp))
-            action()
-        }
-    }
+        supportingText,
+        action,
+        textOnlyIfNeeded = true,
+    )
 }
 
 private enum class IllustrationSlot {
     Leading,
     Label,
-    TextOnly,
+    Action,
     Art,
 }
 
@@ -140,18 +97,30 @@ private enum class IllustrationSlot {
 private fun ContentIllustration(
     @DrawableRes artwork: Int,
     tag: String,
+    @StringRes message: Int,
     modifier: Modifier,
     illustrationLayout: ContentIllustrationLayout,
     viewportHeight: Dp = Dp.Unspecified,
     leadingContent: (@Composable () -> Unit)? = null,
-    textOnly: (@Composable () -> Unit)? = null,
-    label: @Composable () -> Unit,
+    @StringRes supportingText: Int? = null,
+    action: (@Composable () -> Unit)? = null,
+    textOnlyIfNeeded: Boolean = false,
 ) {
     val fillsViewport = illustrationLayout == ContentIllustrationLayout.Viewport
     val panel = illustrationLayout == ContentIllustrationLayout.Panel
     val compact = panel || isShortWindowHeight()
     val bitmap = ImageBitmap.imageResource(artwork)
     val aspectRatio = bitmap.width.toFloat() / bitmap.height
+    val title = stringResource(message)
+    val summary = supportingText?.let { stringResource(it) }
+    val titleStyle =
+        MaterialTheme.typography.bodyLarge.copy(
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+        )
+    val supportingStyle = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Center)
+    val colors = MaterialTheme.colorScheme
+    val textMeasurer = if (textOnlyIfNeeded) rememberTextMeasurer(cacheSize = 2) else null
     SubcomposeLayout(modifier) { constraints ->
         // A scrollable caller can pass its visible height independently of its scroll extent.
         val viewport =
@@ -165,24 +134,85 @@ private fun ContentIllustration(
             subcompose(IllustrationSlot.Leading) { Box { it() } }.single().measure(loose)
         }
         val leadingHeight = leading?.height ?: 0
-        val inset = if (panel && textOnly != null) 0 else 16.dp.roundToPx()
+        val inset = if (panel && textOnlyIfNeeded) 0 else 16.dp.roundToPx()
         val labelBounds =
             if (constraints.hasBoundedHeight) {
                 loose.copy(
                     maxHeight = (loose.maxHeight - leadingHeight - 2 * inset).coerceAtLeast(0),
                 )
             } else loose
-        val measuredLabel = subcompose(IllustrationSlot.Label, label).single().measure(labelBounds)
-        val artRoom = viewport - leadingHeight - measuredLabel.height - 2 * inset
+        fun measureLabel(plain: Boolean) =
+            subcompose(IllustrationSlot.Label) {
+                    Column(
+                        horizontalAlignment =
+                            if (plain) Alignment.Start else Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            title,
+                            Modifier.semantics {
+                                if (textOnlyIfNeeded) heading()
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                            color = colors.onSurface,
+                            style =
+                                if (plain)
+                                    titleStyle.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Start,
+                                    )
+                                else titleStyle,
+                        )
+                        if (summary != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                summary,
+                                color = colors.onSurfaceVariant,
+                                style =
+                                    if (plain) supportingStyle.copy(textAlign = TextAlign.Start)
+                                    else supportingStyle,
+                            )
+                        }
+                    }
+                }
+                .single()
+                .measure(if (plain) loose else labelBounds)
+
+        val button = action?.let {
+            subcompose(IllustrationSlot.Action) { Box { it() } }.single().measure(loose)
+        }
+        val buttonGap = 8.dp.roundToPx()
+        val buttonSpace = if (button == null) 0 else buttonGap + button.height
+        val failureLabel = if (textOnlyIfNeeded) null else measureLabel(plain = false)
+        // Reserve the centered text before choosing an art size. The displayed label and action
+        // each have a single composition, including when the layout switches to text only.
+        val labelHeight =
+            if (textMeasurer == null) checkNotNull(failureLabel).height
+            else {
+                val titleHeight =
+                    textMeasurer.measure(title, titleStyle, constraints = labelBounds).size.height
+                val summaryHeight =
+                    summary?.let {
+                        6.dp.roundToPx() +
+                            textMeasurer
+                                .measure(it, supportingStyle, constraints = labelBounds)
+                                .size
+                                .height
+                    } ?: 0
+                titleHeight + summaryHeight
+            }
+        val artRoom = viewport - leadingHeight - labelHeight - buttonSpace - 2 * inset
 
         fun artSize(compactSize: Boolean, heightLimit: Int = Int.MAX_VALUE): IntSize {
             val maxWidth = (if (compactSize) 112.dp else 160.dp).roundToPx()
-            val maxHeight = (if (compactSize) 91.dp else 130.dp).roundToPx()
+            val maxHeight =
+                if (textOnlyIfNeeded) {
+                    minOf((if (compactSize) 91.dp else 130.dp).roundToPx(), heightLimit)
+                } else heightLimit
             val width =
                 minOf(
                     maxWidth,
                     constraints.maxWidth,
-                    (minOf(maxHeight, heightLimit).coerceAtLeast(0) * aspectRatio).toInt(),
+                    (maxHeight.coerceAtLeast(0) * aspectRatio).toInt(),
                 )
             return IntSize(width, (width / aspectRatio).roundToInt())
         }
@@ -193,7 +223,7 @@ private fun ContentIllustration(
         val compactArt = artSize(compactSize = true)
         val (size, gap) =
             when {
-                textOnly == null -> {
+                !textOnlyIfNeeded -> {
                     // Failure artwork may shrink proportionally as space runs out.
                     val gap = if (compact) compactGap else regularGap
                     val heightLimit =
@@ -213,23 +243,25 @@ private fun ContentIllustration(
                     .single()
                     .measure(Constraints.fixed(size.width, size.height))
             } else null
-        val plain = art == null && textOnly != null
-        val text =
-            if (plain && textOnly != null) {
-                subcompose(IllustrationSlot.TextOnly, textOnly).single().measure(loose)
-            } else measuredLabel
+        val plain = art == null && textOnlyIfNeeded
+        val text = failureLabel ?: measureLabel(plain)
         val topInset = if (plain && !panel) 24.dp.roundToPx() else inset
         val textOffset = if (art == null) 0 else art.height + gap
-        val needed = leadingHeight + topInset + inset + textOffset + text.height
+        val needed = leadingHeight + topInset + inset + textOffset + text.height + buttonSpace
         val height =
             constraints.constrainHeight(if (fillsViewport) maxOf(viewport, needed) else needed)
-        val spare = if (fillsViewport || textOnly == null) (height - needed).coerceAtLeast(0) else 0
+        val spare =
+            if (fillsViewport || !textOnlyIfNeeded) (height - needed).coerceAtLeast(0) else 0
         val top = leadingHeight + topInset + if (plain) 0 else spare * 2 / 5
         layout(constraints.maxWidth, height) {
             leading?.placeRelative(0, 0)
             art?.placeRelative((constraints.maxWidth - art.width) / 2, top)
             val textStart = if (plain) 0 else (constraints.maxWidth - text.width) / 2
             text.placeRelative(textStart, top + textOffset)
+            if (button != null) {
+                val buttonStart = if (plain) 0 else (constraints.maxWidth - button.width) / 2
+                button.placeRelative(buttonStart, top + textOffset + text.height + buttonGap)
+            }
         }
     }
 }

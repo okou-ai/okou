@@ -1303,9 +1303,18 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             files.performClick()
             query.performTextReplacement("no matching artifact")
             awaitText("No matching artifacts")
-            val title = compose.onNodeWithText("No matching artifacts", useUnmergedTree = true)
+            val title =
+                compose
+                    .onNodeWithText("No matching artifacts", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
             val list = compose.onNodeWithTag("artifact_list").getUnclippedBoundsInRoot()
-            assertEquals(28.dp, title.getUnclippedBoundsInRoot().left - list.left)
+            val art =
+                compose
+                    .onNodeWithTag("content-empty-illustration")
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+            assertEquals((list.left + list.right).value, (title.left + title.right).value, 2f)
+            assertEquals(16f, (title.top - art.bottom).value, 1f)
             clickCatalogEmptyAction("Clear keyword")
             awaitText(fixture.checklist.title)
             query.assertIsFocused()
