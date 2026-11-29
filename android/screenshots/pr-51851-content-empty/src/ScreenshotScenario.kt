@@ -270,7 +270,7 @@ class ScreenshotScenario {
         val font = device.executeShellCommand("settings get system font_scale").trim()
         val keyboard =
             device.executeShellCommand("settings get secure show_ime_with_hard_keyboard").trim()
-        val mode = app.getSystemService(UiModeManager::class.java)
+        val mode = requireNotNull(app.getSystemService(UiModeManager::class.java))
         val night = mode.nightMode
         val auth = app.authentication as TestAuthentication
         val identity = auth.state.value
