@@ -2161,7 +2161,7 @@ messaging	src/signals/routes/__tests__/lark-official.test.ts	lark-official-008	r
 messaging	src/signals/routes/__tests__/lark-official.test.ts	lark-official-010	rewritten	177.0	split n=2: 1/2=135.1; 2/2=177.0; accepted by shuffled 3-run median (provisional cold-start rule)	src/signals/routes/__tests__/lark-official.test.ts	B02	
 messaging	src/signals/routes/__tests__/mail.test.ts	mail-001	rewritten	83.8		src/signals/routes/__tests__/mail.test.ts		d-other
 messaging	src/signals/routes/__tests__/mail.test.ts	mail-005	rewritten	122.5		src/signals/routes/__tests__/mail.test.ts		d-other
-messaging	src/signals/routes/__tests__/mail.test.ts	mail-006	rewritten	133.2		src/signals/routes/__tests__/mail.test.ts		d-other
+messaging	src/signals/routes/__tests__/mail.test.ts	mail-006	rewritten	133.2	R60 CI fix: a concurrent loser can read the draft after the winner marks it sending and return HTTP 200 with status sending (reproduced by holding the winner's Outlook send); the winner is now the response with status sent, matching the frozen Then (one returns status sent)	src/signals/routes/__tests__/mail.test.ts		d-other
 messaging	src/signals/routes/__tests__/mail.test.ts	mail-010	rewritten	136.5		src/signals/routes/__tests__/mail.test.ts		d-other
 messaging	src/signals/routes/__tests__/mail.test.ts	mail-013	rewritten	87.8		src/signals/routes/__tests__/mail.test.ts		d-other
 messaging	src/signals/routes/__tests__/mail.test.ts	mail-014	rewritten	106.9		src/signals/routes/__tests__/mail.test.ts		d-other

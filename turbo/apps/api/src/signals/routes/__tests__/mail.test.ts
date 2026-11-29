@@ -1705,11 +1705,17 @@ describe("Outlook mail in chat", () => {
     ]);
     expect([200, 409]).toContain(firstSend.status);
     expect([200, 409]).toContain(secondSend.status);
+    // A concurrent loser can read the draft mid-send and return its
+    // in-flight state with HTTP 200, so the winner is the response marked sent.
     const winning = [firstSend, secondSend].find((result) => {
-      return result.status === 200;
+      return (
+        result.status === 200 &&
+        "mailDraft" in result.body &&
+        result.body.mailDraft.status === "sent"
+      );
     });
     if (!winning || !("mailDraft" in winning.body)) {
-      throw new Error("Expected one concurrent send to succeed with HTTP 200");
+      throw new Error("Expected one concurrent send to return status sent");
     }
     expect(winning.body.mailDraft).toMatchObject({
       status: "sent",
