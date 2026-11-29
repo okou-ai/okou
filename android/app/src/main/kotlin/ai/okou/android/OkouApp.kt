@@ -18,7 +18,6 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
@@ -135,7 +134,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
@@ -2455,11 +2453,7 @@ internal fun OkouApp(
                                                 }
                                             }
                                         }
-                                        if (
-                                            createdId == null &&
-                                                newTarget != null &&
-                                                composer != null
-                                        ) {
+                                        if (newTarget != null && composer != null) {
                                             Column(contentWidth.fillMaxWidth()) {
                                                 conversations.Content(newTarget.key) {
                                                     ChatComposerField(
@@ -2486,19 +2480,6 @@ internal fun OkouApp(
                                                     )
                                                 }
                                             }
-                                        }
-                                    }
-                                }
-                                if (awaitingCreatedChat || createdId != null) {
-                                    Box(contentWidth.fillMaxWidth()) {
-                                        TextButton(
-                                            onClick = chats::retryList,
-                                            enabled =
-                                                listState.value.listReadFailure !=
-                                                    ChatListReadFailure.Retrying &&
-                                                    list.listPhase != ChatReadPhase.Loading,
-                                        ) {
-                                            Text(stringResource(R.string.chat_refresh))
                                         }
                                     }
                                 }
