@@ -80,6 +80,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clerk.api.ui.ClerkColors
@@ -160,9 +161,10 @@ internal fun SessionRoot(
                                 ?: cached?.projectExpansion,
                         cachedStartupChats = cached?.chats,
                         namePresentation = ready?.namePresentation ?: opened?.namePresentation,
-                        settingsContent = { destination, open, close ->
+                        settingsContent = { destination, viewport, open, close ->
                             WorkspaceSettingsContent(
                                 destination,
+                                viewport,
                                 state,
                                 identity.workspaceId,
                                 workspace,
@@ -292,6 +294,7 @@ private fun NativeAuthentication() {
 @Composable
 private fun WorkspaceSettingsContent(
     destination: SettingsDestination,
+    viewportHeight: Dp,
     state: SessionUiState,
     workspaceId: String,
     workspace: WorkspaceMembership?,
@@ -332,7 +335,13 @@ private fun WorkspaceSettingsContent(
         SettingsDestination.ModelAccounts,
         SettingsDestination.CreditBalance -> {
             if (ready == null) WorkspaceSettingsPreparation(state, retry)
-            else WorkspaceSettingsDataPage(destination, ready.organization.name, ready.settings)
+            else
+                WorkspaceSettingsDataPage(
+                    destination,
+                    ready.organization.name,
+                    ready.settings,
+                    viewportHeight,
+                )
         }
         SettingsDestination.Account ->
             AccountSettings(account, state.entryFailure == SessionEntryFailure.SignOut, signOut)

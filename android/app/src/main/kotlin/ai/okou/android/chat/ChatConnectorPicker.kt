@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ContentReadFailureLayout
+import ai.okou.android.ContentEmpty
+import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.api.generated.ComposerWorkflowsItem
@@ -16,7 +17,6 @@ import ai.okou.android.connectors.ConnectorButtonTreatment
 import ai.okou.android.connectors.ConnectorChevron
 import ai.okou.android.connectors.ConnectorDirectoryRow
 import ai.okou.android.connectors.ConnectorDirectorySkeleton
-import ai.okou.android.connectors.ConnectorEmpty
 import ai.okou.android.connectors.ConnectorReadFailure
 import ai.okou.android.connectors.ConnectorReadFailureContent
 import ai.okou.android.connectors.ConnectorSavedAccount
@@ -474,7 +474,7 @@ internal fun ChatConnectorOptionsButton(
                     (coldFailure == ConnectorReadFailure.Network ||
                         coldFailure == ConnectorReadFailure.Sustained),
             retainedScroll = overviewScroll.takeIf { showingOverview },
-        ) {
+        ) { bodyHeight ->
             if (!showingConnectors) {
                 var positioned by remember { mutableStateOf(false) }
                 LaunchedEffect(restoreEntry, positioned, modelEnabled) {
@@ -592,12 +592,10 @@ internal fun ChatConnectorOptionsButton(
                             }
                         }
                     overviewData.isEmpty() ->
-                        ConnectorEmpty(
+                        ContentEmpty(
                             R.string.connector_empty_connected,
-                            modifier =
-                                Modifier.semantics(mergeDescendants = true) {
-                                    liveRegion = LiveRegionMode.Polite
-                                },
+                            bodyHeight,
+                            illustrationLayout = ContentIllustrationLayout.Panel,
                         )
                     else ->
                         Column {
@@ -746,7 +744,7 @@ private fun ChatConnectorReadPlaceholder(
                 failure,
                 unavailable,
                 Modifier,
-                ContentReadFailureLayout.Panel,
+                ContentIllustrationLayout.Panel,
             )
     }
 }

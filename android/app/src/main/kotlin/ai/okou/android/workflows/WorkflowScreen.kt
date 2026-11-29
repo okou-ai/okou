@@ -1,5 +1,6 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.OkouActionButton
@@ -36,6 +37,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -604,39 +606,53 @@ private fun WorkflowDirectory(
                         }
                     }
                     else ->
-                        LazyColumn(
-                            Modifier.fillMaxSize(),
-                            state = query.position,
-                            contentPadding = workflowDirectoryListPadding,
-                            userScrollEnabled = inputEnabled,
-                        ) {
-                            if (accessFeedback != null)
-                                item(key = DIRECTORY_READ_FEEDBACK) {
-                                    WorkflowNotice(accessFeedback, PaddingValues(bottom = 12.dp))
-                                }
-                            if (rows.isEmpty())
-                                item(key = "workflow_directory_empty") {
-                                    WorkflowEmpty(
-                                        route.scope,
-                                        text,
-                                        clearQuery,
-                                        onScope,
-                                        enabled = inputEnabled,
-                                        topPadding = if (accessFeedback == null) 24.dp else 0.dp,
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val viewport =
+                                (maxHeight - workflowDirectoryListPadding.calculateBottomPadding())
+                                    .coerceAtLeast(0.dp)
+                            LazyColumn(
+                                Modifier.fillMaxSize(),
+                                state = query.position,
+                                contentPadding = workflowDirectoryListPadding,
+                                userScrollEnabled = inputEnabled,
+                            ) {
+                                if (accessFeedback != null && rows.isNotEmpty())
+                                    item(key = DIRECTORY_READ_FEEDBACK) {
+                                        WorkflowNotice(
+                                            accessFeedback,
+                                            PaddingValues(bottom = 12.dp),
+                                        )
+                                    }
+                                if (rows.isEmpty())
+                                    item(
+                                        key =
+                                            if (accessFeedback == null) "workflow_directory_empty"
+                                            else DIRECTORY_READ_FEEDBACK,
+                                    ) {
+                                        WorkflowEmpty(
+                                            route.scope,
+                                            text,
+                                            clearQuery,
+                                            onScope,
+                                            enabled = inputEnabled,
+                                            viewportHeight = viewport,
+                                            accessFeedback = accessFeedback,
+                                        )
+                                    }
+                                items(rows, key = { it.id }) { row ->
+                                    WorkflowRow(
+                                        row,
+                                        rules?.let { it[row.id].orEmpty() },
+                                        connections,
+                                        row.id == route.id,
+                                        canNavigate,
+                                        modifier =
+                                            if (row.id == restoreRow)
+                                                Modifier.focusRequester(rowFocus)
+                                            else Modifier,
+                                        onSelect = { onSelect(row.id) },
                                     )
                                 }
-                            items(rows, key = { it.id }) { row ->
-                                WorkflowRow(
-                                    row,
-                                    rules?.let { it[row.id].orEmpty() },
-                                    connections,
-                                    row.id == route.id,
-                                    canNavigate,
-                                    modifier =
-                                        if (row.id == restoreRow) Modifier.focusRequester(rowFocus)
-                                        else Modifier,
-                                    onSelect = { onSelect(row.id) },
-                                )
                             }
                         }
                 }
@@ -704,7 +720,8 @@ private fun WorkflowEmpty(
     reset: () -> Unit,
     onScope: (WorkflowScope) -> Unit,
     enabled: Boolean,
-    topPadding: Dp,
+    viewportHeight: Dp,
+    @StringRes accessFeedback: Int?,
 ) {
     val hasQuery = text.isNotEmpty()
     val scoped = scope != WorkflowScope.All
@@ -714,33 +731,34 @@ private fun WorkflowEmpty(
             scoped -> R.string.workflow_empty_scope
             else -> R.string.workflow_empty
         }
-    Column(
-        Modifier.fillMaxWidth().padding(top = topPadding),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            stringResource(title),
-            Modifier.padding(horizontal = 12.dp).semantics {
-                heading()
-                liveRegion = LiveRegionMode.Polite
-            },
-            style = workflowBodyStyle().copy(fontWeight = FontWeight.SemiBold),
-        )
-        if (hasQuery || scoped) {
-            TextButton(
-                onClick = { if (hasQuery) reset() else onScope(WorkflowScope.All) },
-                modifier = Modifier.workspaceSearchFocusOutline(ButtonDefaults.textShape),
-                enabled = enabled,
-            ) {
-                Text(
-                    stringResource(
-                        if (hasQuery) R.string.workflow_clear_search
-                        else R.string.workflow_show_all,
-                    ),
-                )
+    val recovery: (@Composable () -> Unit)? =
+        if (!hasQuery && !scoped) null
+        else {
+            {
+                TextButton(
+                    onClick = { if (hasQuery) reset() else onScope(WorkflowScope.All) },
+                    modifier = Modifier.workspaceSearchFocusOutline(ButtonDefaults.textShape),
+                    enabled = enabled,
+                ) {
+                    Text(
+                        stringResource(
+                            if (hasQuery) R.string.workflow_clear_search
+                            else R.string.workflow_show_all,
+                        ),
+                    )
+                }
             }
         }
-    }
+    ContentEmpty(
+        title,
+        viewportHeight,
+        leadingContent =
+            if (accessFeedback == null) null
+            else {
+                { WorkflowNotice(accessFeedback, PaddingValues(bottom = 12.dp)) }
+            },
+        action = recovery,
+    )
 }
 
 @Composable

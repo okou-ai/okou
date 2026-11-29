@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
@@ -226,7 +227,8 @@ internal fun ArtifactCatalogList(
             return@Column
         }
         val showSkeleton = rememberArtifactCatalogSkeleton(current)
-        Box(Modifier.fillMaxWidth().weight(1f)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val viewport = (maxHeight - 20.dp).coerceAtLeast(0.dp)
             LazyColumn(
                 modifier =
                     Modifier.widthIn(max = 730.dp)
@@ -238,9 +240,10 @@ internal fun ArtifactCatalogList(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
             ) {
                 if (showSkeleton) items(4) { ArtifactRowPlaceholder() }
-                if (page?.items?.isEmpty() == true) {
+                if (page?.items?.isEmpty() == true && page.nextCursor == null) {
                     item {
                         ArtifactEmpty(
+                            viewport,
                             hasKeyword = query.keyword.isNotBlank(),
                             filtered = filter != ArtifactFilter.All,
                             onClear = clearQuery,
@@ -291,7 +294,11 @@ internal fun ArtifactCatalogList(
                         }
                     }
                 }
-                if (failure == ArtifactCatalogFailure.More || reading == ArtifactCatalogRead.More) {
+                if (
+                    failure == ArtifactCatalogFailure.More ||
+                        reading == ArtifactCatalogRead.More ||
+                        page?.items?.isEmpty() == true && page.nextCursor != null
+                ) {
                     item(key = "catalog-page-feedback") {
                         ArtifactRowPlaceholder(pageFailed = failure == ArtifactCatalogFailure.More)
                     }
@@ -460,6 +467,7 @@ internal fun ArtifactRowPlaceholder(
 
 @Composable
 private fun ArtifactEmpty(
+    viewportHeight: Dp,
     hasKeyword: Boolean,
     filtered: Boolean,
     onClear: () -> Unit,
@@ -471,35 +479,26 @@ private fun ArtifactEmpty(
             filtered -> R.string.artifact_empty_type
             else -> R.string.artifact_empty
         }
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            stringResource(label),
-            Modifier.padding(horizontal = 12.dp).semantics {
-                heading()
-                liveRegion = LiveRegionMode.Polite
-            },
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        if (hasKeyword || filtered) {
-            TextButton(
-                onClick = if (hasKeyword) onClear else onShowAll,
-                modifier =
-                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .workspaceSearchFocusOutline(ButtonDefaults.textShape),
-            ) {
-                Text(
-                    stringResource(
-                        if (hasKeyword) R.string.artifact_clear_keyword
-                        else R.string.artifact_show_all,
-                    ),
-                )
+    val recovery: (@Composable () -> Unit)? =
+        if (!hasKeyword && !filtered) null
+        else {
+            {
+                TextButton(
+                    onClick = if (hasKeyword) onClear else onShowAll,
+                    modifier =
+                        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .workspaceSearchFocusOutline(ButtonDefaults.textShape),
+                ) {
+                    Text(
+                        stringResource(
+                            if (hasKeyword) R.string.artifact_clear_keyword
+                            else R.string.artifact_show_all,
+                        ),
+                    )
+                }
             }
         }
-    }
+    ContentEmpty(label, viewportHeight, action = recovery)
 }
 
 @Composable

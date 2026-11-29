@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -80,7 +81,7 @@ class SettingsDetailLayoutTest {
                             value = "Below",
                             valueBelowTitle = true,
                         )
-                        ModelAccounts("Test workspace", state, activateAccount = {})
+                        ModelAccounts("Test workspace", state, 560.dp, activateAccount = {})
                     }
                 }
             }
@@ -89,6 +90,7 @@ class SettingsDetailLayoutTest {
         assertPlacement("Language", "English", stacked = true)
         assertPlacement("test@example.com", "Currently in use", stacked = true)
         assertPlacement("Inline override", "Inline", stacked = false)
+        compose.onNodeWithTag("content-empty-illustration").assertDoesNotExist()
 
         compose.runOnIdle { width.intValue = 360 }
         assertPlacement("Language", "English", stacked = false)

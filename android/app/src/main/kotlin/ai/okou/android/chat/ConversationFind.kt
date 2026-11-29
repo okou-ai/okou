@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
 import ai.okou.android.WorkspaceSearchInput
@@ -15,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -399,94 +401,107 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
             )
         }
         if (results != null) {
-            LazyColumn(
+            BoxWithConstraints(
                 Modifier.widthIn(max = 720.dp)
                     .fillMaxWidth()
                     .weight(1f)
                     .padding(horizontal = 16.dp),
-                state = visit.position,
             ) {
-                item {
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Text(
-                            when {
-                                keyword.isEmpty() && results.isEmpty() ->
-                                    stringResource(R.string.conversation_find_empty)
-                                keyword.isEmpty() ->
-                                    stringResource(R.string.conversation_find_turns)
-                                results.isEmpty() ->
-                                    stringResource(R.string.conversation_find_no_match)
-                                else ->
-                                    pluralStringResource(
-                                        R.plurals.conversation_find_matches,
-                                        results.size,
-                                        results.size,
-                                    )
-                            },
-                            Modifier.semantics { heading() },
-                            style = summaryStyle.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.onSurfaceVariant,
-                        )
-                        Text(
-                            stringResource(R.string.conversation_find_loaded_scope),
-                            style = summaryStyle,
-                            color = colors.onSurfaceVariant,
-                        )
+                val viewport = maxHeight
+                LazyColumn(Modifier.fillMaxSize(), state = visit.position) {
+                    if (keyword.isNotEmpty() && results.isEmpty() && visit.hasLoadedMessages) {
+                        item(key = "find_empty") {
+                            ContentEmpty(
+                                R.string.conversation_find_no_match,
+                                viewport,
+                                supportingText = R.string.conversation_find_loaded_scope,
+                            )
+                        }
+                        return@LazyColumn
                     }
-                }
-                items(results, key = { it.message.id }) { result ->
-                    val message = result.message
-                    var rowFocused by remember { mutableStateOf(false) }
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                            .clip(rowShape)
-                            .then(
-                                if (rowFocused && keyboardMode)
-                                    Modifier.border(2.dp, focusColor, rowShape)
-                                else Modifier,
-                            )
-                            .onFocusChanged { rowFocused = it.isFocused }
-                            .then(
-                                if (visit.focusedResult == message.id)
-                                    Modifier.focusProperties { canFocus = true }
-                                else Modifier,
-                            )
-                            .then(
-                                if (returnRow == message.id) Modifier.focusRequester(resultFocus)
-                                else Modifier,
-                            )
-                            .clickable(role = Role.Button) {
-                                keyboard?.hide()
-                                visit.open(result)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement =
-                            Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-                    ) {
-                        if (keyword.isEmpty()) {
+                    item {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             Text(
-                                message.text.ifEmpty {
-                                    stringResource(
-                                        if (message.attachmentOnly)
-                                            R.string.conversation_find_attachment
-                                        else R.string.history_reference,
-                                    )
+                                when {
+                                    keyword.isEmpty() && results.isEmpty() ->
+                                        stringResource(R.string.conversation_find_empty)
+                                    keyword.isEmpty() ->
+                                        stringResource(R.string.conversation_find_turns)
+                                    results.isEmpty() ->
+                                        stringResource(R.string.conversation_find_no_match)
+                                    else ->
+                                        pluralStringResource(
+                                            R.plurals.conversation_find_matches,
+                                            results.size,
+                                            results.size,
+                                        )
                                 },
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                style = titleStyle,
+                                Modifier.semantics { heading() },
+                                style = summaryStyle.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.onSurfaceVariant,
                             )
-                        } else {
                             Text(
-                                stringResource(
-                                    if (message.role == HistoryRole.User)
-                                        R.string.conversation_find_you
-                                    else R.string.app_name,
-                                ),
-                                style = titleStyle,
+                                stringResource(R.string.conversation_find_loaded_scope),
+                                style = summaryStyle,
+                                color = colors.onSurfaceVariant,
                             )
-                            FindExcerpt(result, keyword.length, summaryStyle)
+                        }
+                    }
+                    items(results, key = { it.message.id }) { result ->
+                        val message = result.message
+                        var rowFocused by remember { mutableStateOf(false) }
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clip(rowShape)
+                                .then(
+                                    if (rowFocused && keyboardMode)
+                                        Modifier.border(2.dp, focusColor, rowShape)
+                                    else Modifier,
+                                )
+                                .onFocusChanged { rowFocused = it.isFocused }
+                                .then(
+                                    if (visit.focusedResult == message.id)
+                                        Modifier.focusProperties { canFocus = true }
+                                    else Modifier,
+                                )
+                                .then(
+                                    if (returnRow == message.id)
+                                        Modifier.focusRequester(resultFocus)
+                                    else Modifier,
+                                )
+                                .clickable(role = Role.Button) {
+                                    keyboard?.hide()
+                                    visit.open(result)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement =
+                                Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                        ) {
+                            if (keyword.isEmpty()) {
+                                Text(
+                                    message.text.ifEmpty {
+                                        stringResource(
+                                            if (message.attachmentOnly)
+                                                R.string.conversation_find_attachment
+                                            else R.string.history_reference,
+                                        )
+                                    },
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = titleStyle,
+                                )
+                            } else {
+                                Text(
+                                    stringResource(
+                                        if (message.role == HistoryRole.User)
+                                            R.string.conversation_find_you
+                                        else R.string.app_name,
+                                    ),
+                                    style = titleStyle,
+                                )
+                                FindExcerpt(result, keyword.length, summaryStyle)
+                            }
                         }
                     }
                 }

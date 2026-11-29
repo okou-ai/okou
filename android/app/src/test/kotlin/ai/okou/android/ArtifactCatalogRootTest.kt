@@ -690,6 +690,61 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun resourcesIllustrationWaitsForBothRelatedReadsAndClearsWhenARelationArrives() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.removedCatalogIds = fixture.allItems.map { it.id }.toSet()
+        fixture.install()
+        val events = app.fixture.events
+        app.fixture.events = { request ->
+            if (request.requestUrl?.queryParameter("sinceSeqId") != null) events(request)
+            else
+                jsonResponse(
+                    """{"events":[${chatEventWire(title = fixture.sourceTitle)},${chatEventWire(
+                    id = "77777777-7777-4777-8777-777777777777",
+                    seq = 23,
+                    thread = CHAT_IN_PROJECT,
+                    title = "Related conversation",
+                )}],"hasMore":false}""",
+                )
+        }
+        val communication = CountDownLatch(1)
+        val related = AtomicBoolean()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/chat-threads/$CHAT_PERSONAL/relations/children" ->
+                    jsonResponse("""{"items":[]}""")
+                "/api/chat-threads/$CHAT_PERSONAL/relations/communications" -> {
+                    communication.await()
+                    if (related.get())
+                        jsonResponse(
+                            """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"Related conversation","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}""",
+                        )
+                    else jsonResponse("""{"items":[]}""")
+                }
+                else -> respond(request)
+            }
+        }
+        val art = compose.onNodeWithTag("content-empty-illustration")
+        try {
+            app.responseGate.countDown()
+            openChatResources(fixture.sourceTitle)
+            awaitText("No artifacts yet")
+            art.assertDoesNotExist()
+        } finally {
+            communication.countDown()
+        }
+        awaitText("No chat resources yet")
+        art.assertIsDisplayed()
+        related.set(true)
+        (app.realtimeService as TestRealtimeService).invalidate()
+        awaitText("Related chats")
+        compose.onNodeWithText("Related conversation").assertIsDisplayed()
+        compose.onNodeWithText("No artifacts yet").assertIsDisplayed()
+        art.assertDoesNotExist()
+    }
+
+    @Test
     fun chatResourcesRestartsItsSkeletonDelayWhenTheReadIsReplaced() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()

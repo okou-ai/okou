@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
@@ -241,6 +242,18 @@ internal fun ChatArtifactResources(
         )
     val dates = rememberArtifactDates()
     val historySettled = history.transcript != null || history.phase == HistoryPhase.Failed
+    val allResourcesEmpty =
+        result?.items?.isEmpty() == true &&
+            result.nextCursor == null &&
+            references != null &&
+            externalTitle == null &&
+            forwarded == null &&
+            related?.confirmed?.created != null &&
+            related.confirmed.communicating != null &&
+            relatedRows.isEmpty() &&
+            relatedError == null &&
+            (workflowIds.isEmpty() ||
+                workflows?.confirmedIds == workflowIds && workflowRows.isEmpty())
     val restoreRow = focusReturn.pending?.rowKey
     fun returnFocus(key: String): Modifier =
         if (key == restoreRow) Modifier.focusRequester(rowFocus) else Modifier
@@ -325,7 +338,11 @@ internal fun ChatArtifactResources(
             )
             return@Column
         }
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().weight(1f),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            val viewport = (maxHeight - 32.dp).coerceAtLeast(0.dp)
             LazyColumn(
                 state = position,
                 modifier =
@@ -335,6 +352,12 @@ internal fun ChatArtifactResources(
                         .testTag("chat_resources_list"),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
             ) {
+                if (allResourcesEmpty) {
+                    item(key = "chat_resources_empty") {
+                        ContentEmpty(R.string.chat_resources_empty, viewport)
+                    }
+                    return@LazyColumn
+                }
                 if (result != null || failure == null)
                     item(key = "resource-heading") {
                         ResourceHeading(R.string.artifact_title)

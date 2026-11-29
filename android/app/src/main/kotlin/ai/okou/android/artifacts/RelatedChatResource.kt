@@ -67,4 +67,5 @@ internal data class WorkflowResourcesState(
     val checking: Boolean = false,
     val syncingStale: Boolean = false,
     val failed: Boolean = false,
+    val confirmedIds: Set<String>? = null,
 )

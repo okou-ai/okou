@@ -1,7 +1,8 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ContentEmpty
+import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.ContentReadFailureLayout
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
@@ -364,7 +365,7 @@ internal fun ChatListScreen(
         newChatEnabled = newChatEnabled,
         newChat = { newChat(null) },
         feedback = feedback,
-    ) { bottomSpace, inlineControls ->
+    ) { viewportHeight, bottomSpace, inlineControls ->
         val leadingItems =
             buildList<Pair<String, @Composable () -> Unit>> {
                 fun row(key: String, content: @Composable () -> Unit) {
@@ -440,10 +441,15 @@ internal fun ChatListScreen(
                 }
             }
         }
-        val fillFailureViewport =
-            firstLoadFailed &&
-                pendingByProject.isEmpty() &&
+        val noRows =
+            pendingByProject.isEmpty() &&
                 groups.none { it.project != null || it.threads.isNotEmpty() }
+        val fillFailureViewport = firstLoadFailed && noRows
+        val showEmpty =
+            hasConfirmedChatList &&
+                noRows &&
+                (state.filter != ChatListFilter.Inbox || metadataUsable) &&
+                (state.filter != ChatListFilter.Unread || unreadAt != null)
         val undoRowFocus = remember { FocusRequester() }
         val listFocus = remember { FocusRequester() }
         var listFocused by remember { mutableStateOf(false) }
@@ -510,6 +516,18 @@ internal fun ChatListScreen(
                         }
                     }
                 }
+            } else if (showEmpty) {
+                item(key = "chat_list_empty") {
+                    ContentEmpty(
+                        state.filter.emptyMessage(),
+                        (viewportHeight - bottomSpace).coerceAtLeast(0.dp),
+                        leadingContent = {
+                            Column(Modifier.fillMaxWidth()) {
+                                leadingItems.forEach { (key, content) -> key(key) { content() } }
+                            }
+                        },
+                    )
+                }
             } else {
                 items(leadingItems.size, key = { leadingItems[it].first }) {
                     leadingItems[it].second()
@@ -519,7 +537,7 @@ internal fun ChatListScreen(
                         ContentReadFailure(
                             R.string.chat_list_first_load_failed,
                             Modifier.fillMaxWidth().testTag("chat_list_first_read_status"),
-                            failureLayout = ContentReadFailureLayout.Section,
+                            failureLayout = ContentIllustrationLayout.Section,
                         )
                     }
                 }
@@ -709,15 +727,6 @@ internal fun ChatListScreen(
                         }
                     }
                 }
-                if (
-                    hasConfirmedChatList &&
-                        groups.all { it.project == null && it.threads.isEmpty() } &&
-                        pendingByProject.isEmpty() &&
-                        (state.filter != ChatListFilter.Inbox || metadataUsable) &&
-                        (state.filter != ChatListFilter.Unread || unreadAt != null)
-                ) {
-                    item { ChatListEmptyState(state.filter) }
-                }
             }
         }
     }
@@ -763,24 +772,13 @@ private fun ChatListFilterHeading(filter: ChatListFilter, showInbox: () -> Unit)
     }
 }
 
-@Composable
-private fun ChatListEmptyState(filter: ChatListFilter) {
-    val title =
-        when (filter) {
-            ChatListFilter.Inbox -> R.string.chat_empty
-            ChatListFilter.Unread -> R.string.chat_empty_unread
-            ChatListFilter.Archived -> R.string.chat_empty_archived
-            ChatListFilter.Muted -> R.string.chat_empty_muted
-        }
-    Text(
-        stringResource(title),
-        Modifier.padding(horizontal = ChatListContentInset, vertical = 24.dp).semantics {
-            heading()
-            liveRegion = LiveRegionMode.Polite
-        },
-        style = chatListTitleStyle().copy(fontWeight = FontWeight.SemiBold),
-    )
-}
+private fun ChatListFilter.emptyMessage(): Int =
+    when (this) {
+        ChatListFilter.Inbox -> R.string.chat_empty
+        ChatListFilter.Unread -> R.string.chat_empty_unread
+        ChatListFilter.Archived -> R.string.chat_empty_archived
+        ChatListFilter.Muted -> R.string.chat_empty_muted
+    }
 
 private data class ChatListScrollAnchor(val index: Int, val offset: Int)
 

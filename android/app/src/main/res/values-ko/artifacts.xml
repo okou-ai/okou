@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">아직 채팅 자료가 없습니다</string>
     <string name="chat_resources">대화 자료</string>
     <string name="chat_resources_back">대화 자료로 돌아가기</string>
     <string name="artifact_title">결과물</string>
