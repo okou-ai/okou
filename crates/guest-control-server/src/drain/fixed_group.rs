@@ -1,12 +1,15 @@
-//! Start bounded capture for a standard child that owns its process group.
+//! Own bounded capture for a standard child that leads its process group.
 
 use std::io;
 use std::os::fd::OwnedFd;
 use std::process::Child;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
-use super::{BoundedDrainHandle, DrainCancellation};
+use super::{BoundedDrainHandle, BoundedDrainResult, DrainCancellation};
 use crate::process::kill_and_reap_child;
+use crate::wait::{WaitOutcome, collect_bounded_output, wait_for_helper_with_group_cleanup};
 
 pub(crate) enum FixedGroupOutputError {
     MissingStdout,
@@ -15,19 +18,27 @@ pub(crate) enum FixedGroupOutputError {
     StartStderr(io::Error),
 }
 
+/// Controls drain cancellation when the child wait reports an exit.
+pub(crate) enum FixedGroupDrainPolicy {
+    /// Allow the bounded collector to finish reading.
+    DrainAfterExit,
+    /// Cancel readers early if the connection has closed by the end of the wait.
+    CancelOnDisconnect,
+}
+
 pub(crate) struct FixedGroupOutput {
-    pub(crate) child: Child,
-    pub(crate) drains: [BoundedDrainHandle; 2],
-    pub(crate) done_rx: mpsc::Receiver<()>,
+    child: Child,
+    drains: [BoundedDrainHandle; 2],
+    done_rx: mpsc::Receiver<()>,
+    cancel: Arc<DrainCancellation>,
 }
 
 impl FixedGroupOutput {
     /// Start capture for an unreaped child that leads its own process group.
-    /// On success, transfer the child and both live drains back to the caller.
     /// On failure, reap the child group and retire any drain that started.
     pub(crate) fn start(
         child: Child,
-        cancel: &Arc<DrainCancellation>,
+        cancel: Arc<DrainCancellation>,
         specs: [(usize, &'static str); 2],
     ) -> Result<Self, FixedGroupOutputError> {
         Self::start_with(child, cancel, specs, BoundedDrainHandle::spawn)
@@ -35,7 +46,7 @@ impl FixedGroupOutput {
 
     fn start_with(
         mut child: Child,
-        cancel: &Arc<DrainCancellation>,
+        cancel: Arc<DrainCancellation>,
         [(stdout_limit, stdout_name), (stderr_limit, stderr_name)]: [(usize, &'static str); 2],
         mut spawn: impl FnMut(
             OwnedFd,
@@ -59,7 +70,7 @@ impl FixedGroupOutput {
         let stdout_drain = match spawn(
             stdout.into(),
             stdout_limit,
-            Arc::clone(cancel),
+            Arc::clone(&cancel),
             done_tx.clone(),
             stdout_name,
         ) {
@@ -73,7 +84,7 @@ impl FixedGroupOutput {
         let stderr_drain = match spawn(
             stderr.into(),
             stderr_limit,
-            Arc::clone(cancel),
+            Arc::clone(&cancel),
             done_tx.clone(),
             stderr_name,
         ) {
@@ -91,7 +102,36 @@ impl FixedGroupOutput {
             child,
             drains: [stdout_drain, stderr_drain],
             done_rx,
+            cancel,
         })
+    }
+
+    pub(crate) fn child_id(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// Reap the child and join both readers before returning their output.
+    pub(crate) fn wait_and_collect(
+        self,
+        timeout_ms: u32,
+        connection_cancel: &AtomicBool,
+        drain_deadline: Duration,
+        policy: FixedGroupDrainPolicy,
+    ) -> (WaitOutcome, [BoundedDrainResult; 2]) {
+        let Self {
+            child,
+            drains,
+            done_rx,
+            cancel,
+        } = self;
+        let outcome = wait_for_helper_with_group_cleanup(child, timeout_ms, connection_cancel);
+        let disconnected = matches!(policy, FixedGroupDrainPolicy::CancelOnDisconnect)
+            && connection_cancel.load(Ordering::Acquire);
+        if !matches!(outcome, WaitOutcome::Exited(_)) || disconnected {
+            cancel.cancel();
+        }
+        let output = collect_bounded_output(drains, &done_rx, &cancel, drain_deadline);
+        (outcome, output)
     }
 }
 

@@ -6,7 +6,7 @@ use std::thread::{self, JoinHandle};
 
 mod fixed_group;
 
-pub(crate) use fixed_group::{FixedGroupOutput, FixedGroupOutputError};
+pub(crate) use fixed_group::{FixedGroupDrainPolicy, FixedGroupOutput, FixedGroupOutputError};
 
 /// Default buffer size for reading process output from stdout/stderr pipes.
 const DEFAULT_DRAIN_READ_BYTES: usize = 64 * 1024;

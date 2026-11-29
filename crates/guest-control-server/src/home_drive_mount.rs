@@ -2,20 +2,21 @@ use std::io;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use guest_contracts::home_mount::{HOME_DRIVE_MOUNT_TIMEOUT_MS, HOME_MOUNT_PATH};
 use guest_control_proto::{ExecTermination, HOME_DRIVE_MOUNT_OUTPUT_LIMIT_BYTES};
 
-use crate::drain::{DrainCancellation, FixedGroupOutput, FixedGroupOutputError};
+use crate::drain::{
+    DrainCancellation, FixedGroupDrainPolicy, FixedGroupOutput, FixedGroupOutputError,
+};
 use crate::error::to_io_error;
 use crate::helper_output::{CapturedHelperOutput, captured_or_empty};
 use crate::helper_program::TestHelperProgram;
 use crate::process::spawn_in_own_process_group;
 use crate::quiesce::OperationGuard;
-use crate::wait::{WaitOutcome, collect_bounded_output, wait_for_helper_with_group_cleanup};
 pub(crate) use crate::worker_ownership::LazyConnectionWorkerSubmitError as HomeDriveMountSubmitError;
 use crate::worker_ownership::{LazyConnectionWorker, SingleActivePermit};
 use crate::writer::GuestWriter;
@@ -237,13 +238,9 @@ fn run_mount(input: RunMountInput<'_>) -> CapturedHelperOutput {
             );
         }
     };
-    let FixedGroupOutput {
+    let output = match FixedGroupOutput::start(
         child,
-        drains,
-        done_rx,
-    } = match FixedGroupOutput::start(
-        child,
-        &drain_cancel,
+        drain_cancel,
         [
             (HOME_DRIVE_MOUNT_OUTPUT_LIMIT_BYTES, THREAD_STDOUT),
             (HOME_DRIVE_MOUNT_OUTPUT_LIMIT_BYTES, THREAD_STDERR),
@@ -269,14 +266,13 @@ fn run_mount(input: RunMountInput<'_>) -> CapturedHelperOutput {
         }
     };
 
-    program.await_test_timeout_gate(child.id());
-    let outcome =
-        wait_for_helper_with_group_cleanup(child, program.timeout_ms(), connection_cancel);
-    let cancellation_observed = connection_cancel.load(Ordering::Acquire);
-    if !matches!(outcome, WaitOutcome::Exited(_)) || cancellation_observed {
-        drain_cancel.cancel();
-    }
-    let [stdout, stderr] = collect_bounded_output(drains, &done_rx, &drain_cancel, drain_deadline);
+    program.await_test_timeout_gate(output.child_id());
+    let (outcome, [stdout, stderr]) = output.wait_and_collect(
+        program.timeout_ms(),
+        connection_cancel,
+        drain_deadline,
+        FixedGroupDrainPolicy::CancelOnDisconnect,
+    );
 
     let (termination, diagnostic) =
         outcome.into_exec_result("Failed to wait for home mount helper");

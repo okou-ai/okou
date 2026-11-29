@@ -11,14 +11,16 @@ use guest_control_proto::{
     GuestDnsReadinessTermination, MSG_GUEST_DNS_READINESS_RESULT,
 };
 
-use crate::drain::{DrainCancellation, FixedGroupOutput, FixedGroupOutputError};
+use crate::drain::{
+    DrainCancellation, FixedGroupDrainPolicy, FixedGroupOutput, FixedGroupOutputError,
+};
 use crate::error::to_io_error;
 use crate::helper_output::truncate_utf8;
 use crate::helper_program::TestHelperProgram;
 use crate::process::{extract_exit_code, spawn_in_own_process_group};
 use crate::quiesce::OperationGuard;
 use crate::user::apply_command_identity;
-use crate::wait::{WaitOutcome, collect_bounded_output, wait_for_helper_with_group_cleanup};
+use crate::wait::WaitOutcome;
 pub(crate) use crate::worker_ownership::LazyConnectionWorkerSubmitError as GuestDnsReadinessSubmitError;
 use crate::worker_ownership::{LazyConnectionWorker, SingleActivePermit};
 use crate::writer::GuestWriter;
@@ -199,13 +201,9 @@ fn run_probe(
             );
         }
     };
-    let FixedGroupOutput {
+    let output = match FixedGroupOutput::start(
         child,
-        drains,
-        done_rx,
-    } = match FixedGroupOutput::start(
-        child,
-        &drain_cancel,
+        drain_cancel,
         [
             (GUEST_DNS_READINESS_MAX_ANSWER_BYTES, THREAD_STDOUT),
             (GUEST_DNS_READINESS_MAX_DIAGNOSTIC_BYTES, THREAD_STDERR),
@@ -235,13 +233,13 @@ fn run_probe(
         }
     };
 
-    program.await_test_timeout_gate(child.id());
-    let outcome = wait_for_helper_with_group_cleanup(child, timeout_ms, connection_cancel);
-    if !matches!(outcome, WaitOutcome::Exited(_)) {
-        drain_cancel.cancel();
-    }
-    let [stdout_result, stderr_result] =
-        collect_bounded_output(drains, &done_rx, &drain_cancel, OUTPUT_DRAIN_DEADLINE);
+    program.await_test_timeout_gate(output.child_id());
+    let (outcome, [stdout_result, stderr_result]) = output.wait_and_collect(
+        timeout_ms,
+        connection_cancel,
+        OUTPUT_DRAIN_DEADLINE,
+        FixedGroupDrainPolicy::DrainAfterExit,
+    );
 
     let (termination, wait_diagnostic) = match outcome {
         WaitOutcome::Exited(status) => (
