@@ -8,6 +8,18 @@ import jsonl_writer
 from tests.thread_helpers import ThreadUnderTest
 
 
+class _BlockedAppend:
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self._append_lines = jsonl_writer._append_lines
+
+    def __call__(self, path: str, lines: list[bytes]) -> None:
+        self.started.set()
+        self.release.wait()
+        self._append_lines(path, lines)
+
+
 def test_control_prefix_excludes_later_writes_and_survives_path_pruning(tmp_path):
     path = str(tmp_path / "network.jsonl")
     first_started = threading.Event()
@@ -440,23 +452,16 @@ def test_completed_write_prunes_path_state_without_explicit_flush(tmp_path):
 
 def test_flush_prunes_completed_path_state(tmp_path):
     log_path = str(tmp_path / "net.jsonl")
-    append_started = threading.Event()
-    release_append = threading.Event()
     flush_thread: ThreadUnderTest | None = None
-    original_append_lines = jsonl_writer._append_lines
-
-    def append_lines(path: str, lines: list[bytes]) -> None:
-        append_started.set()
-        release_append.wait()
-        original_append_lines(path, lines)
+    blocked_append = _BlockedAppend()
 
     def flush_log_path() -> None:
         jsonl_writer.flush_log_path(log_path)
 
-    with patch.object(jsonl_writer, "_append_lines", side_effect=append_lines):
+    with patch.object(jsonl_writer, "_append_lines", side_effect=blocked_append):
         try:
             jsonl_writer.write_jsonl_line(log_path, b'{"action":"ALLOW"}\n', "network")
-            assert append_started.wait(timeout=1)
+            assert blocked_append.started.wait(timeout=1)
 
             flush_thread = ThreadUnderTest(
                 target=flush_log_path,
@@ -473,7 +478,7 @@ def test_flush_prunes_completed_path_state(tmp_path):
                 flush_thread.raise_if_failed()
             assert flush_waiter_registered
         finally:
-            release_append.set()
+            blocked_append.release.set()
             if flush_thread is not None:
                 flush_thread.join(timeout=1)
 
@@ -614,25 +619,18 @@ def test_out_of_order_concurrent_flushes_prune_after_final_waiter(tmp_path):
 def test_shutdown_writer_returns_when_normal_write_backlog_is_full(tmp_path):
     log_path = str(tmp_path / "net.jsonl")
     line = b'{"action":"ALLOW"}\n'
-    append_started = threading.Event()
-    release_append = threading.Event()
     shutdown_thread: ThreadUnderTest | None = None
-    original_append_lines = jsonl_writer._append_lines
-
-    def append_lines(path: str, lines: list[bytes]) -> None:
-        append_started.set()
-        release_append.wait()
-        original_append_lines(path, lines)
+    blocked_append = _BlockedAppend()
 
     def shutdown_writer() -> None:
         jsonl_writer.shutdown_writer(timeout=0.01)
 
     with (
-        patch.object(jsonl_writer, "_append_lines", side_effect=append_lines),
+        patch.object(jsonl_writer, "_append_lines", side_effect=blocked_append),
     ):
         try:
             jsonl_writer.write_jsonl_line(log_path, line, "network")
-            assert append_started.wait(timeout=1)
+            assert blocked_append.started.wait(timeout=1)
 
             for _ in range(jsonl_writer.MAX_PENDING_JSONL_WRITES):
                 jsonl_writer.write_jsonl_line(log_path, line, "network")
@@ -653,7 +651,7 @@ def test_shutdown_writer_returns_when_normal_write_backlog_is_full(tmp_path):
             shutdown_thread.raise_if_failed()
             assert not shutdown_thread.is_alive()
         finally:
-            release_append.set()
+            blocked_append.release.set()
             if shutdown_thread is not None:
                 shutdown_thread.join(timeout=2)
             jsonl_writer.reset_for_tests()
@@ -667,19 +665,12 @@ def test_shutdown_writer_timeout_preserves_state_for_retry(tmp_path):
     log_path = str(tmp_path / "net.jsonl")
     accepted_line = b'{"action":"ALLOW"}\n'
     rejected_line = b'{"action":"BLOCK"}\n'
-    append_started = threading.Event()
-    release_append = threading.Event()
-    original_append_lines = jsonl_writer._append_lines
+    blocked_append = _BlockedAppend()
 
-    def append_lines(path: str, lines: list[bytes]) -> None:
-        append_started.set()
-        release_append.wait()
-        original_append_lines(path, lines)
-
-    with patch.object(jsonl_writer, "_append_lines", side_effect=append_lines):
+    with patch.object(jsonl_writer, "_append_lines", side_effect=blocked_append):
         try:
             jsonl_writer.write_jsonl_line(log_path, accepted_line, "network")
-            assert append_started.wait(timeout=1)
+            assert blocked_append.started.wait(timeout=1)
 
             worker = jsonl_writer._worker
             assert worker is not None
@@ -692,7 +683,7 @@ def test_shutdown_writer_timeout_preserves_state_for_retry(tmp_path):
 
             jsonl_writer.write_jsonl_line(log_path, rejected_line, "network")
         finally:
-            release_append.set()
+            blocked_append.release.set()
 
         assert jsonl_writer.shutdown_writer(timeout=None) is True
 
@@ -703,23 +694,16 @@ def test_shutdown_writer_timeout_preserves_state_for_retry(tmp_path):
 
 def test_flush_log_path_timeout_returns_false_and_cleans_waiter(tmp_path):
     log_path = str(tmp_path / "net.jsonl")
-    append_started = threading.Event()
-    release_append = threading.Event()
-    original_append_lines = jsonl_writer._append_lines
+    blocked_append = _BlockedAppend()
 
-    def append_lines(path: str, lines: list[bytes]) -> None:
-        append_started.set()
-        release_append.wait()
-        original_append_lines(path, lines)
-
-    with patch.object(jsonl_writer, "_append_lines", side_effect=append_lines):
+    with patch.object(jsonl_writer, "_append_lines", side_effect=blocked_append):
         try:
             jsonl_writer.write_jsonl_line(log_path, b'{"action":"ALLOW"}\n', "network")
-            assert append_started.wait(timeout=1)
+            assert blocked_append.started.wait(timeout=1)
 
             assert jsonl_writer.flush_log_path(log_path, timeout=0.01) is False
             assert jsonl_writer._progress_by_path[log_path].flush_waiters == 0
             assert jsonl_writer._progress_by_path[log_path].completed == 0
         finally:
-            release_append.set()
+            blocked_append.release.set()
             jsonl_writer.reset_for_tests()
