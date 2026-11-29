@@ -59,9 +59,9 @@ internal fun ContentReadFailure(
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                 textAlign = TextAlign.Center,
             )
-            ReadFailureIllustration(
-                Modifier.testTag("content-read-failure-illustration"),
+            ContentFeedbackIllustration(
                 bitmap = illustration,
+                modifier = Modifier.testTag("content-read-failure-illustration"),
             )
         },
     ) { (text, image), constraints ->
@@ -91,10 +91,11 @@ internal fun ContentReadFailure(
 }
 
 @Composable
-internal fun ReadFailureIllustration(
-    modifier: Modifier = Modifier,
-    bitmap: ImageBitmap = readFailureIllustrationBitmap(),
-) {
+internal fun ReadFailureIllustration(modifier: Modifier = Modifier) =
+    ContentFeedbackIllustration(readFailureIllustrationBitmap(), modifier)
+
+@Composable
+internal fun ContentFeedbackIllustration(bitmap: ImageBitmap, modifier: Modifier = Modifier) {
     val edge =
         if (LocalOkouDarkMode.current) {
             Modifier.illustrationEdge(bitmap, MaterialTheme.colorScheme.onSurface)

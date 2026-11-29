@@ -75,7 +75,9 @@ internal fun ChatListViewport(
     newChatEnabled: Boolean,
     newChat: () -> Unit,
     feedback: @Composable () -> Unit,
-    content: @Composable (Dp, (@Composable () -> Unit)?) -> Unit,
+    content:
+        @Composable
+        (bottomSpace: Dp, rowsHeight: Dp, inlineControls: (@Composable () -> Unit)?) -> Unit,
 ) {
     SubcomposeLayout(modifier) { bounds ->
         val height = bounds.maxHeight
@@ -104,7 +106,9 @@ internal fun ChatListViewport(
                 .measure(loose.copy(maxHeight = feedbackBottom))
         val feedbackTop = feedbackBottom - feedbackLayer.height
         // Reserve scroll space for the persistent action. Feedback covers the rows independently.
-        val reserve = ((floating?.let { edge + it.height } ?: 0) + gap).toDp()
+        val reservedPixels = (floating?.let { edge + it.height } ?: 0) + gap
+        val reserve = reservedPixels.toDp()
+        val rowsHeight = (height - reservedPixels).coerceAtLeast(0).toDp()
         val inline: (@Composable () -> Unit)? =
             if (short) {
                 {
@@ -119,7 +123,7 @@ internal fun ChatListViewport(
         val rows =
             subcompose(ListLayer.Rows) {
                     KeepLazyListEndInView(listState, reserve, height, short, contentChangeKey)
-                    content(reserve, inline)
+                    content(reserve, rowsHeight, inline)
                 }
                 .single()
                 .measure(loose)

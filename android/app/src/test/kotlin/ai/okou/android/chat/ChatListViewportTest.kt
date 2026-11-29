@@ -92,7 +92,7 @@ class ChatListViewportTest {
                             )
                         }
                     },
-                ) { bottomSpace, inline ->
+                ) { bottomSpace, _, inline ->
                     LazyColumn(
                         Modifier.fillMaxWidth().testTag("rows"),
                         state = listState,
@@ -148,7 +148,7 @@ class ChatListViewportTest {
                     newChatEnabled = false,
                     newChat = {},
                     feedback = {},
-                ) { _, _ ->
+                ) { _, _, _ ->
                     Box(Modifier.fillMaxWidth())
                 }
             }
@@ -180,7 +180,7 @@ class ChatListViewportTest {
                     newChatEnabled = false,
                     newChat = {},
                     feedback = {},
-                ) { _, _ ->
+                ) { _, _, _ ->
                     Box(Modifier.fillMaxWidth().height(56.dp).background(Color.White))
                 }
             }
@@ -278,7 +278,7 @@ class ChatListViewportTest {
                     newChatEnabled = true,
                     newChat = {},
                     feedback = {},
-                ) { bottomSpace, _ ->
+                ) { bottomSpace, _, _ ->
                     LazyColumn(
                         Modifier.widthIn(max = 280.dp).fillMaxWidth().testTag("rows"),
                         state = listState,

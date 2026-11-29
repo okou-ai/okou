@@ -4426,15 +4426,22 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         assertEquals(14.sp, actionStyle.fontSize)
         assertEquals(20.sp, actionStyle.lineHeight)
         assertEquals(FontWeight.Medium, actionStyle.fontWeight)
-        val rowTitle = compose.onNodeWithText("Personal chat", useUnmergedTree = true)
-        val rowStart = rowTitle.getUnclippedBoundsInRoot().left
         compose.onNodeWithContentDescription("Filter").performClick()
         compose.onNodeWithText("Archived").performClick()
         compose.waitUntilExactlyOneExists(hasText("No archived chats"), 10_000)
         val emptyBounds = archiveEmpty.assertIsDisplayed().getUnclippedBoundsInRoot()
         val backToInbox = compose.onNodeWithText("Back to Inbox")
-        assertEquals(rowStart, emptyBounds.left)
-        assertEquals(backToInbox.getUnclippedBoundsInRoot().bottom + 24.dp, emptyBounds.top)
+        val listBounds = compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot()
+        val illustration =
+            compose
+                .onNodeWithTag("content-empty-illustration")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val listCenter = (listBounds.left + listBounds.right) / 2
+        val titleCenter = (emptyBounds.left + emptyBounds.right) / 2
+        assertEquals(listCenter.value, titleCenter.value, 1f)
+        assertEquals(16.dp, emptyBounds.top - illustration.bottom)
+        assertTrue(illustration.top >= backToInbox.getUnclippedBoundsInRoot().bottom + 16.dp)
         backToInbox.performClick()
         compose.waitUntilExactlyOneExists(hasText("New chat in this Project"), 10_000)
         action.performClick()

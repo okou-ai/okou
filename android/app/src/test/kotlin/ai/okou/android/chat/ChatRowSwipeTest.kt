@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.resolvePalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -85,6 +88,62 @@ class ChatRowSwipeTest {
         row.performTouchInput { cancel() }
         assertEquals(0, labelPixels(fromLeft = false, start = 36, end = 112))
         assertTrue(actions.isEmpty())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun firstArmedSampleAnimatesFromTheRestingColorsOnEitherSide() {
+        compose.setContent {
+            OkouTheme(dark = false) {
+                Box(Modifier.width(300.dp).testTag("swipe")) {
+                    ChatRowSwipe(
+                        ChatRowAction.MarkRead,
+                        ChatRowAction.Archive,
+                        {},
+                        selected = false,
+                    ) { modifier ->
+                        Box(modifier.fillMaxWidth().height(56.dp))
+                    }
+                }
+            }
+        }
+        val row = compose.onNodeWithTag("swipe")
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val resting = colors.secondaryContainer.toArgb()
+        val armed = colors.primary.toArgb()
+        fun revealedColor(sign: Int): Int {
+            val pixels = row.captureToImage().toPixelMap()
+            val x = if (sign > 0) 64 else pixels.width - 65
+            return pixels[x, 5].toArgb()
+        }
+        val unrevealed = revealedColor(1)
+        fun firstVisibleColor(sign: Int): Int {
+            repeat(4) {
+                compose.mainClock.advanceTimeByFrame()
+                val color = revealedColor(sign)
+                if (color != unrevealed) return color
+            }
+            error("Swipe action on side $sign did not draw")
+        }
+
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        try {
+            row.performTouchInput { down(center) }
+            for (sign in listOf(1, -1)) {
+                // The first move, and the reversal in the same gesture, both clear the threshold.
+                row.performTouchInput { moveTo(center + Offset(sign * 88.dp.toPx(), 0f)) }
+                assertEquals(resting, firstVisibleColor(sign))
+                compose.mainClock.advanceTimeBy(80)
+                val inFlight = revealedColor(sign)
+                assertTrue(inFlight != resting && inFlight != armed)
+                compose.mainClock.advanceTimeBy(110)
+                assertEquals(armed, revealedColor(sign))
+            }
+            row.performTouchInput { cancel() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test
