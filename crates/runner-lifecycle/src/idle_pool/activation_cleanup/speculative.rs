@@ -12,7 +12,6 @@ use crate::idle_reuse_preparation::IdleReusePreparation;
 use crate::restored_session_identity::RestoredSessionIdentity;
 
 use super::*;
-use crate::idle_pool::entry::IdleSandboxResources;
 use crate::idle_pool::{IdleEntry, IdlePoolIncoming};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -223,29 +222,30 @@ impl GuardedSpeculativeIdleOwner {
             return Err("speculative claim is not prepared for this run".into());
         }
         self.capture_backing().map_err(|e| e.to_string())?;
-        let current = self.owner.as_ref().ok_or("speculative resource consumed")?;
-        if current.sandbox.is_none() || current.lease.is_none() {
-            return Err("speculative resource or lease consumed".into());
-        }
-        let mut owner = self.owner.take().ok_or("speculative resource consumed")?;
-        let sandbox = owner
-            .sandbox
-            .take()
-            .ok_or("speculative resource consumed")?;
-        let lease = owner.lease.take().ok_or("speculative lease consumed")?;
+        let transfer = IdleActivationOwner::take_for_transfer(&mut self.owner).map_err(
+            |error| match error {
+                ActivationTransferError::MissingOwner => "speculative resource consumed",
+                ActivationTransferError::MissingResources => {
+                    "speculative resource or lease consumed"
+                }
+            },
+        )?;
         // A completed predicted restore cannot suppress actual Executor
         // preparation when the returned claim changes or lacks timezone proof.
-        let guest_state_prepared = owner.metadata.guest_timezone_intent.is_usable_prediction()
-            && owner.metadata.guest_timezone_intent == *claimed_timezone;
+        let guest_state_prepared = transfer
+            .metadata
+            .guest_timezone_intent
+            .is_usable_prediction()
+            && transfer.metadata.guest_timezone_intent == *claimed_timezone;
         self.state = SpeculativeActivationState::Transferred;
         Ok((
             Box::new(ReusableIdleSandbox {
-                sandbox,
-                metadata: owner.metadata,
-                home_promotion: owner.promotion,
+                sandbox: transfer.resources.sandbox,
+                metadata: transfer.metadata,
+                home_promotion: transfer.resources.home_promotion,
                 guest_state_prepared,
             }),
-            lease,
+            transfer.budget_lease,
         ))
     }
 
@@ -257,22 +257,15 @@ impl GuardedSpeculativeIdleOwner {
             return Err(MemoryOperationError::OwnershipInvariant);
         }
         self.capture_backing()?;
-        let current = self.owner.as_ref().ok_or(MemoryOperationError::Consumed)?;
-        if current.sandbox.is_none() || current.lease.is_none() {
-            return Err(MemoryOperationError::Consumed);
-        }
-        let mut owner = self.owner.take().ok_or(MemoryOperationError::Consumed)?;
+        let transfer = IdleActivationOwner::take_for_transfer(&mut self.owner)
+            .map_err(|_| MemoryOperationError::Consumed)?;
         let entry = IdleEntry {
-            resources: IdleSandboxResources {
-                sandbox: owner.sandbox.take().ok_or(MemoryOperationError::Consumed)?,
-                factory: owner.factory,
-                home_promotion: owner.promotion,
-            },
-            metadata: owner.metadata,
-            budget_lease: owner.lease.take().ok_or(MemoryOperationError::Consumed)?,
+            resources: transfer.resources,
+            metadata: transfer.metadata,
+            budget_lease: transfer.budget_lease,
             parked_at: self.parked_at,
             insertion_epoch: self.insertion_epoch,
-            retirement_backing: owner.original_backing,
+            retirement_backing: transfer.retirement_backing,
         };
         self.state = SpeculativeActivationState::Transferred;
         // The entry above is constructed from a proved parked owner.
