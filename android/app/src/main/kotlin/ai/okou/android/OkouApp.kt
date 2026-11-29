@@ -18,7 +18,6 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
@@ -135,7 +134,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
@@ -2269,14 +2267,21 @@ internal fun OkouApp(
                                 when (target) {
                                     is WorkspaceTarget.Chat ->
                                         conversations.Content(target.id) {
-                                            val composerTarget = actionableThread?.let {
+                                            val confirmedTarget = actionableThread?.let {
                                                 ComposerTarget(
                                                     threadId = it.id,
                                                     projectId = it.projectId,
                                                 )
                                             }
+                                            val composerTarget =
+                                                confirmedTarget
+                                                    ?: if (
+                                                        awaitingCreatedChat && !conversationMissing
+                                                    )
+                                                        ComposerTarget(threadId = target.id)
+                                                    else null
                                             var followup by
-                                                remember(composerTarget) {
+                                                remember(confirmedTarget) {
                                                     mutableStateOf<String?>(null)
                                                 }
                                             val hasComposer =
@@ -2310,8 +2315,9 @@ internal fun OkouApp(
                                                 codeReading = codeReading,
                                                 readVisit = conversationReadVisit,
                                                 onFollowup =
-                                                    if (hasComposer) { prompt -> followup = prompt }
-                                                    else null,
+                                                    if (hasComposer && confirmedTarget != null) {
+                                                        { prompt -> followup = prompt }
+                                                    } else null,
                                                 artifactActions =
                                                     thread?.let {
                                                         conversationArtifactActions(it.id)
@@ -2351,12 +2357,12 @@ internal fun OkouApp(
                                                 if (
                                                     recovery != null &&
                                                         composer != null &&
-                                                        composerTarget != null
+                                                        confirmedTarget != null
                                                 )
                                                     AssistantRecoveryPanel(
                                                         recovery,
                                                         composer,
-                                                        composerTarget,
+                                                        confirmedTarget,
                                                         failureId = failure.id,
                                                         reason = failure.failureReason,
                                                     )
@@ -2368,16 +2374,17 @@ internal fun OkouApp(
                                             ) {
                                                 if (hasComposer) {
                                                     val modelEdits by
-                                                        remember(listState, actionableThread.id) {
+                                                        remember(listState, target.id) {
                                                             derivedStateOf {
                                                                 listState.value
                                                                     .conversationModelEdits[
-                                                                        actionableThread.id]
+                                                                        target.id]
                                                             }
                                                         }
                                                     ChatComposerField(
                                                         composer,
                                                         composerTarget,
+                                                        sendAvailable = confirmedTarget != null,
                                                         stopPlacement = stopPlacement,
                                                         appBarHeight = appBarHeight,
                                                         attachmentPicker = attachmentPicker,
@@ -2387,13 +2394,18 @@ internal fun OkouApp(
                                                             chatArtifacts?.inlineImages,
                                                         followup = followup,
                                                         onFollowupInserted = { followup = null },
-                                                        defaultModel = defaultModel,
+                                                        defaultModel =
+                                                            defaultModel.takeIf {
+                                                                confirmedTarget != null
+                                                            },
                                                         conversationModel =
-                                                            ConversationModelControls(
-                                                                chats,
-                                                                actionableThread,
-                                                                modelEdits,
-                                                            ),
+                                                            actionableThread?.let {
+                                                                ConversationModelControls(
+                                                                    chats,
+                                                                    it,
+                                                                    modelEdits,
+                                                                )
+                                                            },
                                                         conversationSnackbar =
                                                             conversationSnackbar.takeIf {
                                                                 visibleConversationId == target.id
@@ -2455,11 +2467,7 @@ internal fun OkouApp(
                                                 }
                                             }
                                         }
-                                        if (
-                                            createdId == null &&
-                                                newTarget != null &&
-                                                composer != null
-                                        ) {
+                                        if (newTarget != null && composer != null) {
                                             Column(contentWidth.fillMaxWidth()) {
                                                 conversations.Content(newTarget.key) {
                                                     ChatComposerField(
@@ -2486,19 +2494,6 @@ internal fun OkouApp(
                                                     )
                                                 }
                                             }
-                                        }
-                                    }
-                                }
-                                if (awaitingCreatedChat || createdId != null) {
-                                    Box(contentWidth.fillMaxWidth()) {
-                                        TextButton(
-                                            onClick = chats::retryList,
-                                            enabled =
-                                                listState.value.listReadFailure !=
-                                                    ChatListReadFailure.Retrying &&
-                                                    list.listPhase != ChatReadPhase.Loading,
-                                        ) {
-                                            Text(stringResource(R.string.chat_refresh))
                                         }
                                     }
                                 }

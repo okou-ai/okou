@@ -138,6 +138,7 @@ internal fun ChatComposerField(
     followup: String? = null,
     onFollowupInserted: () -> Unit = {},
     beforeSend: () -> Unit = {},
+    sendAvailable: Boolean = true,
     connectorOptions: ChatConnectorOptions? = null,
     manageConnectors: (ConnectorAccountTarget?) -> Unit = {},
     defaultModel: DefaultModelSettings? = null,
@@ -280,15 +281,13 @@ internal fun ChatComposerField(
             mutableStateOf<AttachmentSendConfirmation?>(null)
         }
     var restoreSendFocus by remember(model, target, draftKey) { mutableStateOf(false) }
-    val sendEnabled = state.canSend(target) && connectorSave == null
+    val sendEnabled = sendAvailable && state.canSend(target) && connectorSave == null
+    fun canRequestSend(current: ComposerState): Boolean =
+        sendAvailable && current.canSend(target) && connectorOptions?.blocksSend(target) != true
+
     fun send(skip: AttachmentSkip?): Boolean {
         val current = model.uiState.value
-        if (
-            !current.canSend(target) ||
-                current.attachmentSkip(target) != skip ||
-                connectorOptions?.blocksSend(target) == true
-        )
-            return false
+        if (!canRequestSend(current) || current.attachmentSkip(target) != skip) return false
         focus.clearFocus()
         beforeSend()
         model.send(target, defaultModel?.state?.value?.options, skip)
@@ -600,10 +599,7 @@ internal fun ChatComposerField(
                     FilledIconButton(
                         onClick = {
                             val current = model.uiState.value
-                            if (
-                                current.canSend(target) &&
-                                    connectorOptions?.blocksSend(target) != true
-                            ) {
+                            if (canRequestSend(current)) {
                                 val skip = current.attachmentSkip(target)
                                 if (skip == null) send(null)
                                 else
