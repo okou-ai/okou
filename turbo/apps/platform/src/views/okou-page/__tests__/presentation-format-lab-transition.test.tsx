@@ -3,6 +3,7 @@ import {
   userPreferencesContract,
   type UserPreferencesResponse,
 } from "@okouai/api-contracts/contracts/user-preferences";
+import { getFeatureSwitchMetadata } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -76,6 +77,12 @@ async function closeSettings() {
   });
 }
 
+async function filterLabToPresentationMaintainer() {
+  const { maintainer } = getFeatureSwitchMetadata()[formatKey];
+  const label = maintainer.replace(/@.*$/u, "");
+  click(await screen.findByText(label, { exact: true }));
+}
+
 async function setFormatEnabled(enabled: boolean) {
   const control = await screen.findByRole("switch", { name: formatKey });
   await waitFor(() => {
@@ -105,6 +112,7 @@ test("Re-enabling the Lab option reads the saved member format instead of retain
     expect(html).toHaveAttribute("aria-pressed", "true");
   });
   await closeSettings();
+  await filterLabToPresentationMaintainer();
 
   await setFormatEnabled(false);
   const disabledSettings = await openChatSettings();
@@ -177,6 +185,7 @@ test("Preferences saved across a Lab refresh converge after all pending writes f
     click(sendMode);
     await sendModeStarted.promise;
     await closeSettings();
+    await filterLabToPresentationMaintainer();
 
     await setFormatEnabled(false);
     await setFormatEnabled(true);
