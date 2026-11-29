@@ -21,7 +21,7 @@ export {
   getSuggestionExpiresAt,
 } from "../validators/suggestions";
 
-export const FEED_PAGE_SIZE = 10;
+export const FEED_PAGE_SIZE = 5;
 export const SUGGESTION_FEEDBACK_RETENTION_MS = 30 * SUGGESTION_RETENTION_MS;
 export const suggestionFeedbackSchema = object({
   id: uuid().toLowerCase(),
