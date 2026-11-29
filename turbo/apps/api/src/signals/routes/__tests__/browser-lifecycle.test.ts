@@ -18,8 +18,8 @@ import {
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { clearMockNow, mockNow, nowDate } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { browserRoutes } from "../browser";
 import { browserUserActionRoutes } from "../browser-user-actions";
@@ -1513,9 +1513,9 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
         name: "Travel research",
         createdAt: created.body.browser.createdAt,
       });
-      expect(urlsInWindow(provider, reusedWindowB.primaryWindowId)).toStrictEqual(
-        ["https://travel.example.test/saved"],
-      );
+      expect(
+        urlsInWindow(provider, reusedWindowB.primaryWindowId),
+      ).toStrictEqual(["https://travel.example.test/saved"]);
     },
   );
   it(
