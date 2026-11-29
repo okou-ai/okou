@@ -44,6 +44,7 @@ import java.time.Instant
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -267,13 +268,12 @@ class ProactiveSettingsPageTest {
     }
 
     @Test
-    fun savedTimezoneKeepsScheduleRetryAfterThePickerDisappears() {
-        var failedSchedule = false
+    fun savedTimezoneCanRepairTheScheduleFromTheSettingsPicker() {
+        val writes = AtomicInteger()
         app.preferenceWrite = { _, save ->
             save().also {
                 app.proactive.morningNeedsTimezone = false
-                if (!failedSchedule) {
-                    failedSchedule = true
+                if (writes.incrementAndGet() == 1) {
                     throw ApiFailure.Http(409, "CONFLICT", null, null)
                 }
             }
@@ -288,8 +288,21 @@ class ProactiveSettingsPageTest {
         compose.onNodeWithText("Time zone").assertDoesNotExist()
         val notice = hasText(app.getString(R.string.settings_timezone_schedule_update_failed))
         compose.onNode(notice).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.retry)).performClick()
+        compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Time zone").performScrollTo().performClick()
+        compose
+            .onNode(hasText("Kathmandu (UTC+5:45)") and isSelectable())
+            .assertIsSelected()
+            .performClick()
+        compose.waitUntil(10_000) { writes.get() == 2 }
         compose.waitUntilDoesNotExist(notice, 10_000)
+        compose.onNodeWithText(title).performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(
+            hasText("Morning Brief") and nativeSwitch and isEnabled(),
+            10_000,
+        )
+        compose.onNode(notice).assertDoesNotExist()
         compose.runOnIdle {
             assertTrue(
                 app.snapshotApiPreferences().values.any {
