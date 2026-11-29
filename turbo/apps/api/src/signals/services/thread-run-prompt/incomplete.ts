@@ -214,13 +214,14 @@ export function createIncompletePrompt(
       return "";
     }
     const timing = get(dispatchTiming$);
-    if (event.preparation.hasCompletedPredecessorHistory) {
+    const { promptHistory } = event.preparation;
+    if (promptHistory !== "read") {
       timing.recordDuration(
         "api_dispatch_prepare_prompt_history_query",
         "nested",
         0,
         now(),
-        { prompt_history_query: "completed_predecessor" },
+        { prompt_history_query: promptHistory },
       );
       return "";
     }

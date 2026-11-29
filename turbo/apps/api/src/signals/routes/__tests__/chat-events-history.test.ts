@@ -102,6 +102,22 @@ function recommendedFollowupEvents(
 }
 
 describe("CHAT-02: incomplete-round context", () => {
+  it("dispatches the first Run in an existing Chat without recovered history", async () => {
+    const { actor } = await entitledNativeChatActor();
+    const thread = await chat.createThread(actor, {});
+    const sent = await sendChatRun(actor, {
+      threadId: thread.id,
+      prompt: "First Run in this Chat",
+    });
+    const { execution } = await runExecution(sent.runId);
+    expect(execution).toMatchObject({ isFirstRun: true });
+    expect(execution.prompt).toContain("First Run in this Chat");
+    expect(execution.appendSystemPrompt ?? "").not.toContain(
+      "# Incomplete Rounds Context",
+    );
+    await cancelChatRun(actor, sent.runId);
+  });
+
   it.each(["failed", "cancelled", "timeout"] as const)(
     "recovers each accepted input document after a %s Run with steering",
     async (status) => {

@@ -26,7 +26,7 @@ export type PickedChatThread = Readonly<
 /** Preparation facts only: neither a connector grant nor commit-time authority. */
 export interface ChatRunPreparationFacts {
   readonly isPlatformTaskThread: boolean;
-  readonly hasCompletedPredecessorHistory: boolean;
+  readonly promptHistory: "completed_predecessor" | "no_run_events" | "read";
   readonly captureNetworkBodies: boolean;
   readonly computerUseHostGrant: {
     readonly hostId: string;
