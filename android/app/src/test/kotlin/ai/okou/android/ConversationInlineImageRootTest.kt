@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.ChatChanges
 import android.content.ClipboardManager
+import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
@@ -35,6 +36,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -91,7 +93,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
             hasTestTag("artifact_image_transform") and hasContentDescription(fixture.readyAlt),
             8_000,
         )
-        compose.waitUntil(8_000) { fixture.originals.isNotEmpty() }
+        awaitOriginalRequest(fixture)
     }
 
     @Test
@@ -157,12 +159,19 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
         assertTrue(fixture.originals.isEmpty())
 
-        compose.onNode(image).assertIsDisplayed().performClick()
-        compose.waitUntilExactlyOneExists(
-            hasTestTag("artifact_image_transform") and hasContentDescription(fixture.readyAlt),
-            8_000,
-        )
-        compose.waitUntil(8_000) { fixture.originals.isNotEmpty() }
+        // The cached thumbnail can be displayed before the viewer's fresh grant returns.
+        val releaseViewerGrant = CountDownLatch(1)
+        fixture.beforeReadyReference = { check(releaseViewerGrant.await(10, TimeUnit.SECONDS)) }
+        val viewerImage = hasTestTag("artifact_image_transform") and image
+        try {
+            compose.onNode(image).assertIsDisplayed().performClick()
+            compose.waitUntilExactlyOneExists(viewerImage, 8_000)
+            compose.onNode(viewerImage).assertIsDisplayed()
+            assertTrue(fixture.originals.isEmpty())
+        } finally {
+            releaseViewerGrant.countDown()
+        }
+        awaitOriginalRequest(fixture)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntil(8_000) {
             compose.onAllNodes(image and isFocused()).fetchSemanticsNodes().isNotEmpty()
@@ -624,6 +633,14 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
             compose.onAllNodes(loaded).fetchSemanticsNodes().size == names.size
         }
         assertEquals(names.sorted(), fixture.thumbnails.sorted())
+    }
+
+    private fun awaitOriginalRequest(fixture: InlineImageFixture) {
+        compose.waitUntil("original image request", 8_000) {
+            // The authorization response resumes on Android Main, outside the Compose clock.
+            shadowOf(Looper.getMainLooper()).idle()
+            fixture.originals.isNotEmpty()
+        }
     }
 
     private fun openConversation() {
