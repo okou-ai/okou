@@ -184,8 +184,6 @@ fn model_provider_env_accepts_exact_namespaced_placeholders() {
 #[test]
 fn model_provider_env_placeholder_validation_rejects_non_placeholder_values() {
     let protected_values = [
-        ("ANTHROPIC_API_KEY", "sk-ant-api03-rejected-test-value"),
-        ("ANTHROPIC_AUTH_TOKEN", "sk-rejected-anthropic-auth-token"),
         (
             "CLAUDE_CODE_OAUTH_TOKEN",
             "sk-ant-oat01-rejected-test-value",
@@ -217,28 +215,31 @@ fn model_provider_env_placeholder_validation_rejects_non_placeholder_values() {
 
 #[test]
 fn model_provider_env_placeholder_validation_accepts_local_secret_env_key() {
-    let secret = "sk-ant-api03-real-secret-value";
-    let mut ctx = context_with_env(HashMap::from([("ANTHROPIC_API_KEY".into(), secret.into())]));
-    ctx.local_secret_env_keys = Some(HashSet::from(["ANTHROPIC_API_KEY".into()]));
+    let secret = "sk-ant-oat01-real-secret-value";
+    let mut ctx = context_with_env(HashMap::from([(
+        "CLAUDE_CODE_OAUTH_TOKEN".into(),
+        secret.into(),
+    )]));
+    ctx.local_secret_env_keys = Some(HashSet::from(["CLAUDE_CODE_OAUTH_TOKEN".into()]));
 
     assert!(validate_model_provider_env_placeholders(&ctx).is_ok());
 }
 
 #[test]
 fn model_provider_env_placeholder_validation_rejects_unmarked_protected_key() {
-    let anthropic_secret = "sk-ant-api03-real-secret-value";
+    let claude_secret = "sk-ant-oat01-real-secret-value";
     let openai_secret = "sk-proj-real-openai-secret";
     let mut ctx = context_with_env(HashMap::from([
-        ("ANTHROPIC_API_KEY".into(), anthropic_secret.into()),
+        ("CLAUDE_CODE_OAUTH_TOKEN".into(), claude_secret.into()),
         ("OPENAI_API_KEY".into(), openai_secret.into()),
     ]));
-    ctx.local_secret_env_keys = Some(HashSet::from(["ANTHROPIC_API_KEY".into()]));
+    ctx.local_secret_env_keys = Some(HashSet::from(["CLAUDE_CODE_OAUTH_TOKEN".into()]));
 
     let error = validate_model_provider_env_placeholders(&ctx).unwrap_err();
 
     assert!(error.contains("OPENAI_API_KEY"));
-    assert!(!error.contains("ANTHROPIC_API_KEY"));
-    assert!(!error.contains(anthropic_secret));
+    assert!(!error.contains("CLAUDE_CODE_OAUTH_TOKEN"));
+    assert!(!error.contains(claude_secret));
     assert!(!error.contains(openai_secret));
 }
 

@@ -205,7 +205,11 @@ def _probe(fixture, root, env, as_role, label, record, bootstrap):
                 )
                 current_env.update(
                     {
-                        "ANTHROPIC_API_KEY": "synthetic-no-provider-authority",
+                        "CLAUDE_CODE_OAUTH_TOKEN": (
+                            "sk-ant-oat01-"
+                            + "synthetic-no-provider-authority".ljust(93, "0")
+                            + "AA"
+                        ),
                         "ANTHROPIC_BASE_URL": "http://127.0.0.1:18080",
                         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
                         "DISABLE_AUTOUPDATER": "1",

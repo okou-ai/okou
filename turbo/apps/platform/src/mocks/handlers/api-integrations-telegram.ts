@@ -34,7 +34,7 @@ const defaultTelegramStatus: TelegramBotStatus = {
   ...defaultTelegramBots[0]!,
   domainConfigured: false,
   environment: {
-    requiredSecrets: ["ANTHROPIC_API_KEY"],
+    requiredSecrets: [],
     requiredVars: [],
     missingSecrets: [],
     missingVars: [],

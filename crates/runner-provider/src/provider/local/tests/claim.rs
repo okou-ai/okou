@@ -34,7 +34,10 @@ async fn claim_maps_secret_environment_into_context_and_masking() {
             ("CUSTOM_RUNNER_KEY".into(), "ordinary-user-value".into()),
         ])),
         Some(HashMap::from([
-            ("ANTHROPIC_API_KEY".into(), "sk-ant-local-secret".into()),
+            (
+                "CLAUDE_CODE_OAUTH_TOKEN".into(),
+                "sk-ant-oat01-local-secret".into(),
+            ),
             ("CUSTOM_SECRET".into(), "ordinary-user-secret".into()),
         ])),
     );
@@ -52,8 +55,10 @@ async fn claim_maps_secret_environment_into_context_and_masking() {
         Some("claude-haiku-4-5")
     );
     assert_eq!(
-        environment.get("ANTHROPIC_API_KEY").map(String::as_str),
-        Some("sk-ant-local-secret")
+        environment
+            .get("CLAUDE_CODE_OAUTH_TOKEN")
+            .map(String::as_str),
+        Some("sk-ant-oat01-local-secret")
     );
     assert_eq!(
         environment.get("CUSTOM_RUNNER_KEY").map(String::as_str),
@@ -67,14 +72,14 @@ async fn claim_maps_secret_environment_into_context_and_masking() {
     assert!(
         secret_values
             .iter()
-            .any(|value| value == "sk-ant-local-secret")
+            .any(|value| value == "sk-ant-oat01-local-secret")
     );
     assert!(
         secret_values
             .iter()
             .any(|value| value == "ordinary-user-secret")
     );
-    assert!(local_secret_env_keys.contains("ANTHROPIC_API_KEY"));
+    assert!(local_secret_env_keys.contains("CLAUDE_CODE_OAUTH_TOKEN"));
     assert!(local_secret_env_keys.contains("CUSTOM_SECRET"));
 }
 
