@@ -117,7 +117,7 @@ describe("artifact library list queries", () => {
     await upload("clip.mp4", "video/mp4");
 
     const ordinary = await list();
-    expect(ordinary.artifacts).toEqual([
+    expect(ordinary.artifacts).toStrictEqual([
       expect.objectContaining({
         kind: "file",
         title: "clip.mp4",
@@ -138,18 +138,18 @@ describe("artifact library list queries", () => {
     expect(ordinary.artifacts[3]).not.toHaveProperty("category");
 
     const first = await list({ category: "image", limit: 1 });
-    expect(first.artifacts).toEqual([ordinary.artifacts[1]]);
-    expect(first.nextCursor).toEqual(expect.any(String));
+    expect(first.artifacts).toStrictEqual([ordinary.artifacts[1]]);
+    expect(first.nextCursor).toStrictEqual(expect.any(String));
     const second = await list({
       category: "image",
       limit: 1,
       cursor: first.nextCursor!,
     });
-    expect(second).toEqual({
+    expect(second).toStrictEqual({
       artifacts: [ordinary.artifacts[2]],
       nextCursor: null,
     });
-    expect(await list({ category: "video" })).toEqual({
+    await expect(list({ category: "video" })).resolves.toStrictEqual({
       artifacts: [ordinary.artifacts[0]],
       nextCursor: null,
     });
