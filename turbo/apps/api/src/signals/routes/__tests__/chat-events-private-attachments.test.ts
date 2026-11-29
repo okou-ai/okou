@@ -1211,7 +1211,21 @@ describe("private attachments through normal chat send", () => {
         return entry.id === artifactEntry.id;
       }),
     ).toBeFalsy();
-    expect(userMessages(threadEvents.events)).toHaveLength(1);
+    // Since #51886 the background pick can already have rejected the pending
+    // input when the thread is read; its replacement revokes the original.
+    const messages = userMessages(threadEvents.events);
+    const revoked = new Set(
+      messages.flatMap((message) => {
+        return "revokesEventId" in message && message.revokesEventId
+          ? [message.revokesEventId]
+          : [];
+      }),
+    );
+    expect(
+      messages.filter((message) => {
+        return !revoked.has(message.id);
+      }),
+    ).toHaveLength(1);
     expect(retainedFileUrl.body.url).toContain(artifactUpload.id);
   });
 
