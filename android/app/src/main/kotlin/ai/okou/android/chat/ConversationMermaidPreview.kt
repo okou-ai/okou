@@ -130,7 +130,7 @@ internal fun ChatDiagramViewer(
                 links = null,
             )
         },
-    ) { _, zoom, viewer, _, modifier ->
-        ImageViewerPage(preview, null, description, zoom, viewer, modifier)
+    ) { _, zoom, viewer, _, modifier, animationScale ->
+        ImageViewerPage(preview, null, description, zoom, viewer, modifier, animationScale)
     }
 }

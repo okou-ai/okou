@@ -47,6 +47,7 @@ class ImageViewerFirstFrameTest {
                                 zoom = rememberZoomState(),
                                 viewer = remember { ArtifactImageViewerState() },
                                 modifier = Modifier,
+                                animationScale = 1f,
                                 thumbnail = thumbnail,
                             )
                         }

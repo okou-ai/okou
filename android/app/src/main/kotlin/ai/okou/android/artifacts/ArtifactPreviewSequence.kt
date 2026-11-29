@@ -289,7 +289,7 @@ internal fun ArtifactPreviewSequence(
                         )
                     }
                 },
-            ) { index, zoom, viewer, pagingActions, modifier ->
+            ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
                 val entry = visit.entries[index]
                 val active = index == pager.settledPage
                 val read = state.preview(entry.source)
@@ -335,6 +335,7 @@ internal fun ArtifactPreviewSequence(
                                 zoom,
                                 viewer,
                                 Modifier.fillMaxSize(),
+                                animationScale,
                                 localFile = entry.localFile,
                                 thumbnail = thumbnail,
                                 pagingActions = pagingActions,
