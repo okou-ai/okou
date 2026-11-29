@@ -54,7 +54,11 @@ import {
   RunPromptError,
 } from "./thread-run-prompt/prompt-and-packages";
 import type { PickedThreadInputEvent } from "./thread-run-prompt/types";
-import { createChatRunPreparationSnapshot } from "./chat-run-preparation-snapshot.signals";
+import {
+  chatRunBelowCapacity,
+  createChatRunPreparationSnapshot,
+  type EnqueuedChatPreparation,
+} from "./chat-run-preparation-snapshot.signals";
 
 import {
   parseRawRows,
@@ -739,12 +743,15 @@ function claimLaunchRecord(
 }
 
 type PendingClaimRun = {
+  readonly kind: "pending";
   readonly admittedLaunch: AdmittedRunLaunch;
   readonly marketingRewardEventId: string | null;
   readonly apiStartTime: number;
   readonly head: ChatQueueHeadContext;
   readonly launchRecord: ClaimLaunchRecord;
 };
+
+type OrgAtCapacity = { readonly kind: "org-full" };
 
 /** A picked input whose preparation or commit failed unexpectedly. */
 const ABANDONED_HEAD_ERROR = {
@@ -779,7 +786,7 @@ export interface ThreadClaimRunObjects {
   >;
   readonly admitRun$: Command<
     {
-      readonly pending: Promise<PendingClaimRun | null>;
+      readonly pending: Promise<PendingClaimRun | OrgAtCapacity | null>;
       readonly resources: ExecutionRuntimeResources;
       readonly early: DirectRunInputsRead | undefined;
     },
@@ -809,6 +816,7 @@ export function createThreadClaimRunObjects(
   claim: ThreadClaim,
   bootstrap: AgentRunContextSignals,
   requestInput: EnqueuedChatInputFacts | undefined,
+  enqueued?: EnqueuedChatPreparation,
 ): ThreadClaimRunObjects {
   const claimCatalog$ = bootstrap.modelCatalog$;
   const pickStartedAt$ = computed(() => {
@@ -903,6 +911,7 @@ export function createThreadClaimRunObjects(
     claim,
     bootstrap,
     requestInput,
+    enqueued,
   );
   const orgHasCapacity$ = computed(async (get) => {
     return (await get(preparation$)).hasCapacity;
@@ -2547,18 +2556,20 @@ export function createThreadClaimRunObjects(
       committed: AtomicLaunchCommitCompletion,
       timing: ClaimRunTiming,
       signal: AbortSignal,
-    ): PendingClaimRun | null => {
+    ): PendingClaimRun | OrgAtCapacity | null => {
       const { input, identity, launch } = context;
       signal.throwIfAborted();
-      if (committed.result.kind === "queue-first-claim-lost") {
-        flushQueueFirstClaimLostTiming({
+      if (committed.result.kind !== "pending") {
+        const full = committed.result.kind === "org-full";
+        flushQueueFirstUncommittedTiming({
           createArgs: input.args,
           identity,
           launch,
           timing: timing.run,
           phaseTiming: timing.phase,
+          outcome: full ? "org_full" : "claim_lost",
         });
-        return null;
+        return full ? committed.result : null;
       }
       recordAtomicLaunchTiming({
         createArgs: input.args,
@@ -2568,6 +2579,7 @@ export function createThreadClaimRunObjects(
         phaseTiming: timing.phase,
       });
       return {
+        kind: "pending",
         admittedLaunch: committed.result.admittedLaunch,
         marketingRewardEventId: committed.result.marketingRewardEventId,
         apiStartTime: input.args.apiStartTime,
@@ -2592,7 +2604,7 @@ export function createThreadClaimRunObjects(
         readonly dispatchInput: DirectRunInput;
       },
       signal: AbortSignal,
-    ): Promise<PendingClaimRun | null> => {
+    ): Promise<PendingClaimRun | OrgAtCapacity | null> => {
       signal.throwIfAborted();
       const { input, identity, callbacks, launch } = context;
       const commit: ThreadLaunchCommitInput = {
@@ -2619,6 +2631,8 @@ export function createThreadClaimRunObjects(
       if (context.head.contextType === "proactive" && !proactive) {
         return null;
       }
+      const { enqueueCapacityLimit } = await get(preparation$);
+      signal.throwIfAborted();
       const preparedCommit: PreparedThreadLaunchCommit = {
         ...commit,
         persistence: context.persistence,
@@ -2637,6 +2651,7 @@ export function createThreadClaimRunObjects(
             chatThreadId: claim.chatThreadId,
             claimId: claim.claimId,
             queuedAt: claim.queuedAt,
+            ...(enqueueCapacityLimit === null ? {} : { enqueueCapacityLimit }),
             ...(proactive
               ? {
                   proactive: {
@@ -2676,9 +2691,7 @@ export function createThreadClaimRunObjects(
         }
         const transactionReturnedAt =
           result.kind === "pending" ? result.publicationReturnedAt : now();
-        await admissionTiming.finish(
-          result.kind === "pending" ? "pending" : "queue_first_claim_lost",
-        );
+        await admissionTiming.finish(queueFirstAdmissionOutcome[result.kind]);
         return { result, transactionReturnedAt };
       })().finally(() => {
         commitTiming.recordDuration(
@@ -3009,12 +3022,19 @@ type AtomicLaunchCommitResult =
       readonly admittedLaunch: AdmittedRunLaunch;
       readonly publicationReturnedAt: number;
     }
-  | QueueFirstRunClaimLost;
+  | QueueFirstRunClaimLost
+  | OrgAtCapacity;
 
-type CommittedAtomicLaunchResult = Exclude<
+type CommittedAtomicLaunchResult = Extract<
   AtomicLaunchCommitResult,
-  QueueFirstRunClaimLost
+  { readonly kind: "pending" }
 >;
+
+const queueFirstAdmissionOutcome = Object.freeze({
+  pending: "pending",
+  "queue-first-claim-lost": "queue_first_claim_lost",
+  "org-full": "org_full",
+} as const);
 
 type PendingThreadContinuation = Pick<
   ChatThreadContinuation,
@@ -3620,12 +3640,13 @@ interface AtomicLaunchCommitCompletion {
   readonly transactionReturnedAt: number;
 }
 
-function flushQueueFirstClaimLostTiming(args: {
+function flushQueueFirstUncommittedTiming(args: {
   readonly createArgs: ThreadRunPersistenceArgs;
   readonly identity: LaunchRunIdentity;
   readonly launch: PreparedRunnerLaunch;
   readonly timing: ApiDispatchTimingCollector;
   readonly phaseTiming: ApiDispatchPhaseCollector;
+  readonly outcome: "claim_lost" | "org_full";
 }): void {
   args.phaseTiming.appendTo(args.timing);
   args.timing.flush({
@@ -3634,7 +3655,7 @@ function flushQueueFirstClaimLostTiming(args: {
     profile: args.launch.profile,
     dimensions: {
       ...args.createArgs.timingDimensions,
-      queue_first_launch_outcome: "claim_lost",
+      queue_first_launch_outcome: args.outcome,
     },
     triggerSource: args.createArgs.triggerSource,
   });
@@ -3698,7 +3719,7 @@ async function pendingLaunchCommitResult(
 ): Promise<AtomicLaunchCommitResult> {
   const { persisted, publicationReturnedAt } = await publication;
   args.admissionTiming.callbackFinished();
-  if (persisted.kind === "queue-first-claim-lost") {
+  if (persisted.kind !== "pending") {
     return persisted;
   }
   return {
@@ -3753,23 +3774,19 @@ const pendingLaunchRowSchema = discriminatedUnion("kind", [
     marketingRewardEventId: uuid().nullable(),
   }),
   object({ kind: literal("claim-lost") }),
+  object({ kind: literal("org-full") }),
 ]);
 
 function pendingAtomicLaunchResult(
   row: zInfer<typeof pendingLaunchRowSchema> | undefined,
-): PersistedAtomicLaunchRows | QueueFirstRunClaimLost {
+): PersistedAtomicLaunchRows | QueueFirstRunClaimLost | OrgAtCapacity {
   if (!row) {
     throw new Error("Atomic pending launch persistence returned no row");
   }
   if (row.kind === "claim-lost") {
     return { kind: "queue-first-claim-lost" };
   }
-  return {
-    kind: "pending",
-    marketingRewardEventId: row.marketingRewardEventId,
-    createdAt: row.createdAt,
-    isFirstRun: row.isFirstRun,
-  };
+  return row;
 }
 
 function pendingAtomicLaunchPlan(
@@ -3851,11 +3868,13 @@ function pendingAtomicLaunchPlan(
         ne(chatEvents.runId, context.rowsArgs.identity.runId),
       ),
     );
-  return sql`WITH ${pendingLaunchPublicationCtes(args)},
+  const eligibility = launchQueueEligibility(args);
+  return sql`WITH ${eligibility.capacityCte}${pendingLaunchPublicationCtes(args, eligibility.input)},
     ${sql.join(planned, sql`, `)},
     launch_active AS (${active})
     SELECT CASE
       WHEN EXISTS (SELECT 1 FROM ${context.insertedRun}) THEN 'pending'
+      ${eligibility.capacityOutcome}
       ELSE 'claim-lost' END AS kind,
       (SELECT id FROM launch_workflow_source) AS "marketingRewardEventId",
       (SELECT ${returnedCteColumn(context.insertedRun, "created_at")} FROM ${context.insertedRun})::text AS "createdAt",
@@ -3880,10 +3899,36 @@ function pendingLaunchBarrier(names: readonly string[]): SQL {
       );
 }
 
-function pendingLaunchPublicationCtes({
+function launchQueueEligibility({
   claim,
   claimedInput,
-}: AtomicLaunchRowsPlanArgs): SQL {
+}: AtomicLaunchRowsPlanArgs) {
+  const headMatches = eq(
+    sql`(SELECT id FROM launch_queue_head)`,
+    claimedInput.revokesEventId,
+  );
+  const limit = claim.enqueueCapacityLimit;
+  if (limit === undefined) {
+    return {
+      capacityCte: sql.empty(),
+      input: headMatches,
+      capacityOutcome: sql.empty(),
+    };
+  }
+  const available = sql`(SELECT available FROM launch_capacity)`;
+  return {
+    capacityCte: sql`launch_capacity AS MATERIALIZED (
+      SELECT ${chatRunBelowCapacity(claim.orgId, limit)} AS available
+    ), `,
+    input: sql`${headMatches} AND ${available}`,
+    capacityOutcome: sql`WHEN ${headMatches} AND NOT ${available} THEN 'org-full'`,
+  };
+}
+
+function pendingLaunchPublicationCtes(
+  { claim, claimedInput }: AtomicLaunchRowsPlanArgs,
+  eligible: SQL,
+): SQL {
   // Queue eligibility is decided with the write. The event body comes from
   // the picked input used to prepare this Run.
   const currentHead = new QueryBuilder()
@@ -3892,13 +3937,9 @@ function pendingLaunchPublicationCtes({
     .where(queuedThreadInputCondition(claim.chatThreadId))
     .orderBy(asc(chatEvents.seqId))
     .limit(1);
-  const headMatches = eq(
-    sql`(SELECT id FROM launch_queue_head)`,
-    claimedInput.revokesEventId,
-  );
   const eligibility = claim.proactive
-    ? sql`${headMatches} AND EXISTS (${proactiveInputSql({ ...claim, ...claim.proactive }, claim.proactive)})`
-    : headMatches;
+    ? sql`${eligible} AND EXISTS (${proactiveInputSql({ ...claim, ...claim.proactive }, claim.proactive)})`
+    : eligible;
   const claimCtes = sql`${canonicalChatEventInputCtes(
     [claimedInput],
     eligibility,

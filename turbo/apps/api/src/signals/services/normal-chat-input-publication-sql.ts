@@ -146,6 +146,7 @@ export interface NormalChatInputPublication {
   readonly context?: SQL;
   readonly threadLock?: SQL;
   readonly threadWrite?: SQL;
+  readonly preparation?: SQL;
   readonly listEvents: readonly NormalChatInputListEvent[];
   readonly writes: readonly NormalChatInputWrite[];
   readonly guards: readonly NormalChatInputGuard[];
@@ -255,5 +256,6 @@ export function normalChatInputPublicationSql(
       (SELECT claim_id FROM normal_send_queue) AS "claimId",
       (SELECT claim_expires_at::text FROM normal_send_queue) AS "claimExpiresAt",
       (SELECT queued_at::text FROM normal_send_queue) AS "queuedAt",
+      (${plan.preparation ?? sql`NULL`}) AS preparation,
       (${guard})::integer AS "atomicGuard"`;
 }

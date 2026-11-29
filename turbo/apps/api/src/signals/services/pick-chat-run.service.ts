@@ -60,7 +60,8 @@ export interface OrgPickCursor {
 }
 
 /** Actual lease-write receipt, including this invocation's plain prefetch. */
-interface LeasedThreadClaim extends ThreadClaim {
+interface LeasedThreadClaim
+  extends ThreadClaim, Pick<PublishedChatThreadLease, "preparation"> {
   readonly queuedAt: Date;
   readonly userId: string;
   readonly context?: AgentRunContextSignals;
@@ -110,6 +111,7 @@ function createCapturedClaimObjects(
     },
     context,
     claim.requestInput,
+    claim.preparation,
   );
   // Reobserve occupancy after release, but retain the same org capacity snapshot.
   // Newly purchased slots take effect only in a subsequent context.
@@ -309,7 +311,7 @@ async function awaitPendingAdmission(
   waitUntil(settle(admitted.resources.memory));
   const pending = await settleIncludingAbort(admitted.pending);
   // Dispatch joins successful preparation. An abandoned read has no consumer.
-  if (admitted.early && (!pending.ok || !pending.value)) {
+  if (admitted.early && (!pending.ok || pending.value?.kind !== "pending")) {
     waitUntil(admitted.early);
   }
   if (!pending.ok) {
@@ -448,6 +450,46 @@ function createPickObjects() {
     },
   );
 
+  const releaseUncommittedClaim$ = command(
+    (
+      { set },
+      claim: LeasedThreadClaim,
+      attemptedCommit: boolean,
+      signal: AbortSignal,
+    ) => {
+      // If the enqueued head changed, a later input can be waiting under
+      // this lease. Pick it after releasing our token.
+      return attemptedCommit && claim.preparation
+        ? set(releaseClaimAndSchedulePick$, claim, signal)
+        : set(releaseClaim$, claim, signal);
+    },
+  );
+
+  const releaseFullClaim$ = command(
+    async (
+      { get, set },
+      claim: LeasedThreadClaim,
+      cursor: OrgPickCursor | null,
+      signal: AbortSignal,
+    ): Promise<PickIteration> => {
+      if (await set(releaseClaim$, claim, signal)) {
+        const captured = get(capturedClaims$).get(claim.claimId);
+        if (!captured) {
+          throw new Error("Successful queue claim has no captured run graph");
+        }
+        const { orgHasCapacityAfterRelease$ } = await get(captured);
+        signal.throwIfAborted();
+        // A completing Run can skip our lease before it is released.
+        const freed = await get(orgHasCapacityAfterRelease$);
+        signal.throwIfAborted();
+        if (freed) {
+          set(scheduleThreadPick$, claim, signal);
+        }
+      }
+      return { result: { kind: "org-full" }, cursor };
+    },
+  );
+
   /** An enqueue under this lease advances queuedAt and prevents deletion. */
   const deleteEmptyQueue$ = command(
     async (
@@ -579,14 +621,7 @@ function createPickObjects() {
           return { result: { kind: "none" }, cursor };
         }
         if (!hasCapacity) {
-          if (await set(releaseClaim$, claim, signal)) {
-            const freed = await get(claimed.orgHasCapacityAfterRelease$);
-            signal.throwIfAborted();
-            if (freed) {
-              set(scheduleThreadPick$, claim, signal);
-            }
-          }
-          return { result: { kind: "org-full" }, cursor };
+          return await set(releaseFullClaim$, claim, cursor, signal);
         }
         if (!hasInput) {
           await set(deleteEmptyQueue$, claim, signal);
@@ -619,6 +654,9 @@ function createPickObjects() {
           : null;
         const pending = await awaitPendingAdmission(admitted);
         signal.throwIfAborted();
+        if (pending?.kind === "org-full") {
+          return await set(releaseFullClaim$, claim, cursor, signal);
+        }
         set(
           scheduleClaimEffects$,
           claim,
@@ -627,7 +665,7 @@ function createPickObjects() {
           signal,
         );
         if (!admitted || !pending) {
-          await set(releaseClaim$, claim, signal);
+          await set(releaseUncommittedClaim$, claim, admitted !== null, signal);
           return { result: { kind: "none" }, cursor };
         }
         // The pending slot has committed. Its refresh also covers an earlier
