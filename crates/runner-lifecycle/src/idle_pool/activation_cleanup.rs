@@ -22,7 +22,7 @@ use crate::host_memory_operations::{
 use crate::resource_budget::BudgetLease;
 use runner_types::ids::RunId;
 
-use super::entry::IdleSandboxMetadata;
+use super::entry::{IdleSandboxMetadata, IdleSandboxResources};
 use super::retirement::{Allowance, IdleRetirementEnvelope};
 use super::{ReservedIdleSandbox, ReusableIdleSandbox};
 use crate::captured_backing::CapturedBacking;
@@ -52,6 +52,18 @@ struct Coverage {
     backing: CapturedBacking,
 }
 
+struct ActivationTransfer {
+    resources: IdleSandboxResources,
+    metadata: IdleSandboxMetadata,
+    budget_lease: BudgetLease,
+    retirement_backing: Option<CapturedBacking>,
+}
+
+enum ActivationTransferError {
+    MissingOwner,
+    MissingResources,
+}
+
 /// An activation wait borrows this owner. Cancellation, returned error and
 /// provider panic preserve the original resource, data and full logical lease.
 #[must_use = "retain this exclusive owner until reuse succeeds or covered cleanup completes"]
@@ -75,6 +87,32 @@ pub struct IdleActivationOwner {
 }
 
 impl IdleActivationOwner {
+    /// Move guarded custody together or return the original owner to its slot.
+    fn take_for_transfer(
+        slot: &mut Option<Self>,
+    ) -> Result<ActivationTransfer, ActivationTransferError> {
+        let mut owner = slot.take().ok_or(ActivationTransferError::MissingOwner)?;
+        let (sandbox, budget_lease) = match (owner.sandbox.take(), owner.lease.take()) {
+            (Some(sandbox), Some(lease)) => (sandbox, lease),
+            (sandbox, lease) => {
+                owner.sandbox = sandbox;
+                owner.lease = lease;
+                *slot = Some(owner);
+                return Err(ActivationTransferError::MissingResources);
+            }
+        };
+        Ok(ActivationTransfer {
+            resources: IdleSandboxResources {
+                sandbox,
+                factory: owner.factory,
+                home_promotion: owner.promotion,
+            },
+            metadata: owner.metadata,
+            budget_lease,
+            retirement_backing: owner.original_backing,
+        })
+    }
+
     /// Running finalizing handoffs stay with their exact original owner; they
     /// are not ordinary parked reservations and are a separate composition.
     pub fn new(reservation: ReservedIdleSandbox) -> Result<Self, Box<ReservedIdleSandbox>> {
