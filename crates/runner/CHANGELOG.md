@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.254.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.4...runner-rs-v0.254.5) (2026-11-29)
+
+
+### Refactoring
+
+* **runner:** share normalized model usage category presence ([#51868](https://github.com/okou-ai/okou/issues/51868)) ([e1b97fc](https://github.com/okou-ai/okou/commit/e1b97fc0056c859ad03c64ae2fd09c81ec1b9c63))
+
 ## [0.254.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.3...runner-rs-v0.254.4) (2026-11-29)
 
 

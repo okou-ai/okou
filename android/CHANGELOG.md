@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.73.1](https://github.com/okou-ai/okou/compare/android-v0.73.0...android-v0.73.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **android:** align artifact image previews with the existing catalog ([#51858](https://github.com/okou-ai/okou/issues/51858)) ([48dff24](https://github.com/okou-ai/okou/commit/48dff24f1f41531b2bbe57186854cb681f43671c))
+
 ## [0.73.0](https://github.com/okou-ai/okou/compare/android-v0.72.0...android-v0.73.0) (2026-11-29)
 
 
