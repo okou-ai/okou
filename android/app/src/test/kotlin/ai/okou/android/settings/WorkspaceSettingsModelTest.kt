@@ -5,6 +5,7 @@ import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ActivatedModelAccount
 import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.api.generated.RecoveryBilling
 import ai.okou.android.api.generated.RecoverySubscriptions
 import ai.okou.android.api.generated.UsagePackCredits
 import ai.okou.android.auth.WorkspaceSession
@@ -57,9 +58,11 @@ class WorkspaceSettingsModelTest {
         try {
             ChatListApiFixture().use { api ->
                 var fail = false
+                var pendingRead: CompletableDeferred<Unit>? = null
                 val service =
                     object : WorkspaceSession by api.service {
                         override suspend fun recoverySubscriptions(): RecoverySubscriptions {
+                            pendingRead?.await()
                             if (fail) throw ApiFailure.Http(400, null, null, null)
                             return RecoverySubscriptions(emptyList())
                         }
@@ -81,7 +84,13 @@ class WorkspaceSettingsModelTest {
 
                 model.visible(null)
                 assertNull(model.uiState.value.accounts.refreshFailure)
+                val releaseReopenedRead = CompletableDeferred<Unit>()
+                pendingRead = releaseReopenedRead
                 model.visible(SettingsDestination.ModelAccounts)
+                runCurrent()
+                assertEquals(emptyList<Any>(), model.uiState.value.accounts.value)
+                assertNull(model.uiState.value.accounts.refreshFailure)
+                releaseReopenedRead.complete(Unit)
                 runCurrent()
                 val nextFailure = checkNotNull(model.uiState.value.accounts.refreshFailure)
                 assertTrue(nextFailure !== failed.refreshFailure)
@@ -831,19 +840,39 @@ class WorkspaceSettingsModelTest {
         try {
             ChatListApiFixture().use { api ->
                 val fixture = SettingsApiFixture(api)
+                val releaseRoleCheck = CompletableDeferred<Unit>()
+                val releaseBalanceRead = CompletableDeferred<Unit>()
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun recoveryBilling(): RecoveryBilling {
+                            releaseBalanceRead.await()
+                            return api.service.recoveryBilling()
+                        }
+                    }
                 var unavailable = false
                 var roleReads = 0
                 val model =
                     settings(
                         store,
                         api,
+                        service = service,
                         readWorkspaceAdmin = {
+                            releaseRoleCheck.await()
                             roleReads++
                             if (unavailable) throw ApiFailure.Http(503, null, null, null)
                             true
                         },
                     )
                 model.visible(SettingsDestination.CreditBalance)
+                runCurrent()
+                val pendingAccess = model.uiState.value
+                assertFalse(pendingAccess.showWorkspaceCredits)
+                val startedAt = checkNotNull(pendingAccess.workspaceCredits.initialReadStartedAt)
+                releaseRoleCheck.complete(Unit)
+                val granted = model.uiState.first { it.showWorkspaceCredits }
+                assertSame(startedAt, granted.workspaceCredits.initialReadStartedAt)
+                assertNull(granted.workspaceCredits.value)
+                releaseBalanceRead.complete(Unit)
                 val confirmed = model.uiState.first { it.workspaceCredits.value != null }
                 assertTrue(confirmed.showWorkspaceCredits)
 

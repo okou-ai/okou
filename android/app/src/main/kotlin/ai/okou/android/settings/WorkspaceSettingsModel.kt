@@ -289,7 +289,14 @@ internal constructor(
         val current = mutable.value
         if (admin != current.showWorkspaceCredits) {
             mutable.value =
-                current.copy(showWorkspaceCredits = admin, workspaceCredits = SettingsRead())
+                current.copy(
+                    showWorkspaceCredits = admin,
+                    workspaceCredits =
+                        SettingsRead(
+                            initialReadStartedAt =
+                                current.workspaceCredits.initialReadStartedAt.takeIf { admin },
+                        ),
+                )
             if (!admin) {
                 cache?.save(
                     identity,
@@ -328,16 +335,8 @@ internal constructor(
                         }
                 },
                 { mutable.value.accounts },
-            ) { result ->
-                val failure =
-                    if (
-                        result.unavailable &&
-                            result.value != null &&
-                            visible == SettingsDestination.ModelAccounts
-                    )
-                        SettingsRefreshFailure()
-                    else null
-                mutable.update { it.copy(accounts = result.copy(refreshFailure = failure)) }
+            ) { data ->
+                mutable.update { it.copy(accounts = data) }
             }
         }
     }
@@ -470,11 +469,20 @@ internal constructor(
                     val accessDenied = error is ApiFailure.Http && error.status == 403
                     if (accessDenied) cache?.save(identity, resource.cacheKey, serializer, null)
                     val value = current.value.takeUnless { accessDenied }
+                    val refreshFailure =
+                        if (
+                            value != null &&
+                                resource == WorkspaceSettingsResource.Accounts &&
+                                visible == SettingsDestination.ModelAccounts
+                        )
+                            SettingsRefreshFailure()
+                        else null
                     publish(
                         SettingsRead(
                             value,
                             unavailable = true,
                             readAt = current.readAt.takeIf { value != null },
+                            refreshFailure = refreshFailure,
                         ),
                     )
                     if (value != null) onCachedFailure()
