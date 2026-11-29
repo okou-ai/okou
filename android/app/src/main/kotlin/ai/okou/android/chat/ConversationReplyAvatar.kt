@@ -68,7 +68,7 @@ internal fun ConversationReplyAvatar(phase: ReplyPhase?, animateIn: LayoutBounds
             ),
     ) {
         Image(
-            painterResource(R.drawable.avatar_texture_drop_lightblue_blue),
+            painterResource(R.drawable.okou_avatar_texture),
             null,
             Modifier.matchParentSize(),
             contentScale = ContentScale.FillBounds,
