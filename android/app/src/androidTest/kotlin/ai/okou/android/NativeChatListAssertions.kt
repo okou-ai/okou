@@ -29,7 +29,8 @@ internal fun UiDevice.openChatListSettings(context: Context) {
 internal fun UiDevice.awaitKeyboardFocus(selector: BySelector) {
     // Compose can expose the text or icon on a child of the actual focus target.
     val focusedLabel = By.copy(selector).focused(true)
-    val focusedControl = By.focused(true).hasChild(selector)
+    // hasChild sets the depth on its argument, so keep the caller's selector reusable.
+    val focusedControl = By.focused(true).hasChild(By.copy(selector))
     val focused =
         object : Condition<UiDevice, Boolean> {
             override fun apply(device: UiDevice) =
