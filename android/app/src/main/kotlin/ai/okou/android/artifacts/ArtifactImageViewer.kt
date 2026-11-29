@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.rememberContentReadSkeleton
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.BitmapImage
@@ -183,7 +185,15 @@ internal fun ImageViewerSurface(
                 DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) {
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-            SideEffect { window?.clearFlags(FLAG_DIM_BEHIND) }
+            val lightSystemBars = !LocalOkouDarkMode.current
+            SideEffect {
+                window?.let {
+                    it.clearFlags(FLAG_DIM_BEHIND)
+                    val bars = WindowCompat.getInsetsController(it, it.decorView)
+                    bars.isAppearanceLightStatusBars = lightSystemBars
+                    bars.isAppearanceLightNavigationBars = lightSystemBars
+                }
+            }
             Box(
                 Modifier.fillMaxSize()
                     .padding(start = overlayStart?.takeUnless { fullWindow } ?: 0.dp)
