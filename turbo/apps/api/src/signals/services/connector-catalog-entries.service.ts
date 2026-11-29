@@ -1,12 +1,17 @@
 import { computed, type Computed } from "ccstate";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { performance } from "node:perf_hooks";
 import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
+import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
+import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
+import { now } from "../../lib/time";
 import { db$ } from "../external/db";
+import type { ApiDispatchTimingObservation } from "./api-dispatch-timing.service";
 import {
   connectorCatalogExecutableCapabilityState,
   evaluateConnectorCatalogCompatibility,
@@ -57,6 +62,34 @@ interface CapturedEntries {
   readonly entries: readonly ConnectorCatalogExecutionConnector[];
 }
 
+const catalogIdentityColumns = Object.freeze({
+  schemaVersion: connectorCatalog.schemaVersion,
+  hash: connectorCatalog.hash,
+});
+const supportedCatalogSchema = eq(
+  connectorCatalog.schemaVersion,
+  SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
+);
+
+function currentCatalogEntryMatch(slugs: readonly ConnectorSlug[]) {
+  return and(
+    eq(connectorCatalogEntries.hash, connectorCatalog.hash),
+    inArray(connectorCatalogEntries.slug, slugs),
+  );
+}
+
+function requireSupportedCapture(
+  captured: ImmutableConnectorCatalogCapture | undefined,
+): ImmutableConnectorCatalogCapture {
+  if (captured === undefined) {
+    throw new Error("Immutable connector catalog current is missing");
+  }
+  if (captured.schemaVersion !== SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION) {
+    throw new Error("Immutable connector catalog schema is unsupported");
+  }
+  return captured;
+}
+
 /** Capture the pointer and requested union in one database statement. */
 function capturedEntries(
   input$: Computed<Promise<SelectionInput>>,
@@ -82,26 +115,12 @@ function capturedEntries(
       captured === undefined
         ? await db
             .select({
-              current: {
-                schemaVersion: connectorCatalog.schemaVersion,
-                hash: connectorCatalog.hash,
-              },
+              current: catalogIdentityColumns,
               entry: connectorCatalogExecutionColumns,
             })
             .from(connectorCatalog)
-            .leftJoin(
-              connectorCatalogEntries,
-              and(
-                eq(connectorCatalogEntries.hash, connectorCatalog.hash),
-                inArray(connectorCatalogEntries.slug, [...slugs]),
-              ),
-            )
-            .where(
-              eq(
-                connectorCatalog.schemaVersion,
-                SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-              ),
-            )
+            .leftJoin(connectorCatalogEntries, currentCatalogEntryMatch(slugs))
+            .where(supportedCatalogSchema)
         : await db
             .select({
               slug: connectorCatalogExecutionColumns.slug,
@@ -133,15 +152,9 @@ function capturedEntries(
         entries.set(row.slug, materializeConnectorCatalogExecutionRow(row));
       }
     }
-    if (captured === undefined) {
-      throw new Error("Immutable connector catalog current is missing");
-    }
-    if (captured.schemaVersion !== SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION) {
-      throw new Error("Immutable connector catalog schema is unsupported");
-    }
     return {
       input,
-      capturedCatalog: captured,
+      capturedCatalog: requireSupportedCapture(captured),
       entries: slugs.flatMap((slug) => {
         const entry = entries.get(slug);
         return entry === undefined ? [] : [entry];
@@ -175,38 +188,115 @@ interface CatalogRequest {
   readonly metadataConnectorSlugs: readonly ConnectorSlug[];
 }
 
-export function createConnectorRuntimeSelection(
+interface CatalogSkillPublication {
+  readonly bundle: ContentBundle | null;
+  readonly sourceVersionId: string | null;
+}
+
+export interface RunConnectorCatalogCapture {
+  readonly catalog: ConnectorExecutionRuntimeSelection;
+  readonly skillPublications: ReadonlyMap<string, CatalogSkillPublication>;
+  readonly query: ApiDispatchTimingObservation & {
+    readonly requestedSlugCount: number;
+    readonly returnedEntryCount: number;
+  };
+}
+
+export function createRunConnectorCatalogCapture(
   requested$: Computed<Promise<CatalogRequest | null>>,
-): Computed<Promise<ConnectorExecutionRuntimeSelection | null>> {
-  const input$ = computed(async (get) => {
-    const requested = await get(requested$);
-    return requested
-      ? {
-          requestedConnectorSlugs: requested.runtimeConnectorSlugs,
-          metadataConnectorSlugs: requested.metadataConnectorSlugs,
-        }
-      : null;
-  });
-  const source$ = capturedEntries(input$);
+): Computed<Promise<RunConnectorCatalogCapture | null>> {
   return computed(async (get) => {
-    const source = await get(source$);
-    if (!source) {
+    const requested = await get(requested$);
+    if (!requested) {
       return null;
     }
-    const selection = materializeImmutableSelection(source.input, source);
+    const { runtimeConnectorSlugs, metadataConnectorSlugs } = requested;
+    const slugs = uniqueSortedConnectorSlugs([
+      ...runtimeConnectorSlugs,
+      ...metadataConnectorSlugs,
+    ]);
+    const db = get(db$);
+    // Metadata-only entries supply runtime metadata without exposing a skill
+    // publication. Keep the publication on the same row as its logical source.
+    const runtimeSlug = inArray(
+      connectorCatalogEntries.slug,
+      runtimeConnectorSlugs,
+    );
+    const startedAt = performance.now();
+    const rows = await db
+      .select({
+        current: catalogIdentityColumns,
+        entry: connectorCatalogExecutionColumns,
+        skillPublication: {
+          bundle:
+            sql`CASE WHEN ${runtimeSlug} THEN ${connectorCatalogEntries.skillContentBundle} END`.mapWith(
+              nullableDriverValueDecoder(
+                connectorCatalogEntries.skillContentBundle,
+              ),
+            ),
+          sourceVersionId:
+            sql`CASE WHEN ${runtimeSlug} THEN ${connectorCatalogEntries.skillContentBundleSourceVersionId} END`.mapWith(
+              nullableDriverValueDecoder(
+                connectorCatalogEntries.skillContentBundleSourceVersionId,
+              ),
+            ),
+        },
+      })
+      .from(connectorCatalog)
+      .leftJoin(connectorCatalogEntries, currentCatalogEntryMatch(slugs))
+      .where(supportedCatalogSchema);
+    const durationMs = performance.now() - startedAt;
+    const finishedAt = now();
+    const capturedCatalog = requireSupportedCapture(rows[0]?.current);
+    const bySlug = new Map<string, ConnectorCatalogExecutionConnector>();
+    const skillPublications = new Map<string, CatalogSkillPublication>();
+    for (const { entry, skillPublication } of rows) {
+      if (entry === null) {
+        continue;
+      }
+      bySlug.set(entry.slug, materializeConnectorCatalogExecutionRow(entry));
+      if (skillPublication.sourceVersionId !== null) {
+        skillPublications.set(entry.slug, skillPublication);
+      }
+    }
+    const selection = materializeImmutableSelection(
+      {
+        requestedConnectorSlugs: runtimeConnectorSlugs,
+        metadataConnectorSlugs,
+      },
+      {
+        capturedCatalog,
+        entries: slugs.flatMap((slug) => {
+          const entry = bySlug.get(slug);
+          return entry === undefined ? [] : [entry];
+        }),
+      },
+    );
     return {
-      ...selection,
-      catalogIdentity: catalogIdentityFromCapture(
-        selection.capturedCatalog,
-        selection.catalogIdentity.capabilityDigest,
-      ),
+      catalog: {
+        ...selection,
+        catalogIdentity: catalogIdentityFromCapture(
+          selection.capturedCatalog,
+          selection.catalogIdentity.capabilityDigest,
+        ),
+      },
+      skillPublications,
+      query: {
+        durationMs,
+        finishedAt,
+        requestedSlugCount: slugs.length,
+        returnedEntryCount: bySlug.size,
+      },
     };
   });
 }
 
 function materializeImmutableSelection(
   input: SelectionInput,
-  { capturedCatalog, entries }: CapturedEntries,
+  {
+    capturedCatalog,
+    entries,
+  }: Pick<CapturedEntries, "capturedCatalog" | "entries">,
 ): ImmutableConnectorRuntimeSelection {
   const capability = connectorCatalogExecutableCapabilityState();
   const filtered = evaluateConnectorCatalogCompatibility({
