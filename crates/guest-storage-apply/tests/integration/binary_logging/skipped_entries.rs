@@ -58,8 +58,8 @@ fn append_file(bytes: &mut Vec<u8>, path: &[u8], content: &[u8]) -> io::Result<(
     append_member(bytes, path, tar::EntryType::Regular, b"", content)
 }
 
-fn tar_with_skips(skips: usize) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
+fn tar_with_skips(skips: usize, capacity: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(capacity);
     append_file(&mut bytes, b"before.txt", b"accepted before")?;
     let cycle_start = bytes.len();
     for index in 0..skips.min(SKIP_CYCLE_LEN) {
@@ -102,7 +102,10 @@ fn gzip(mut tar: Vec<u8>, compression: Compression, padding: usize) -> io::Resul
 }
 
 fn successful_archive(skips: usize) -> io::Result<Vec<u8>> {
-    let mut tar = tar_with_skips(skips)?;
+    // Each control file takes a header and a payload block, plus two end
+    // blocks for the completed archive.
+    let capacity = (skips + 6) * TAR_BLOCK_BYTES;
+    let mut tar = tar_with_skips(skips, capacity)?;
     append_file(&mut tar, b"after.txt", b"accepted after")?;
     gzip(tar, Compression::fast(), 0)
 }
@@ -244,7 +247,7 @@ fn append_pax(bytes: &mut Vec<u8>, key: &str, value: &str) -> io::Result<()> {
 #[test]
 fn skipped_entry_metadata_is_byte_bounded_and_cannot_inject_records() -> io::Result<()> {
     let fixture = BinaryLoggingFixture::new("skipped-entry-rendering")?;
-    let mut tar = tar_with_skips(0)?;
+    let mut tar = tar_with_skips(0, 0)?;
     let long = format!("../{}", "界".repeat(4096));
     let mut gnu_long = long.as_bytes().to_vec();
     gnu_long.push(0);
@@ -364,7 +367,7 @@ fn skipped_entry_archive_target_attribution_is_also_byte_bounded() -> io::Result
 #[test]
 fn skipped_entry_summary_survives_first_unpack_error() -> io::Result<()> {
     let fixture = BinaryLoggingFixture::new("skipped-entry-unpack-error")?;
-    let mut tar = tar_with_skips(40)?;
+    let mut tar = tar_with_skips(40, 0)?;
     append_file(&mut tar, b"blocker", b"accepted blocker")?;
     append_file(&mut tar, b"blocker/child", b"cannot extract below a file")?;
     append_file(&mut tar, b"after.txt", b"must not extract")?;
@@ -387,7 +390,7 @@ fn skipped_entry_summary_survives_first_unpack_error() -> io::Result<()> {
 #[test]
 fn skipped_entry_summary_does_not_hide_late_gzip_failure() -> io::Result<()> {
     let fixture = BinaryLoggingFixture::new("skipped-entry-gzip-error")?;
-    let mut tar = tar_with_skips(40)?;
+    let mut tar = tar_with_skips(40, 0)?;
     append_file(&mut tar, b"after.txt", b"accepted after")?;
     // Keep the corrupt trailer beyond decoder read-ahead until the existing
     // post-tar drain, so this also exercises the summary on that error exit.
