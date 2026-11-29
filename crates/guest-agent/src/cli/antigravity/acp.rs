@@ -13,8 +13,7 @@ use std::time::Duration;
 
 use guest_telemetry::log_warn;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, BufReader, Lines};
-use tokio::process::{ChildStdin, ChildStdout};
+use tokio::io::BufReader;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
@@ -29,7 +28,7 @@ use crate::cli::{
     native_json_rpc::{
         IncomingMessage, JsonRpcId, ParseError, ServerRequest, bounded_method_name, parse_message,
     },
-    native_stdio_write::{NativeStdioWrite, encode_json_line},
+    native_stdio::{NativeStdio, encode_json_line},
 };
 use crate::error::AgentError;
 
@@ -95,14 +94,11 @@ impl From<AntigravityAcpError> for AgentError {
 }
 
 pub(super) struct AntigravityAcpClient {
-    stdin: Option<ChildStdin>,
-    stdout_lines: Option<Lines<BufReader<ChildStdout>>>,
+    stdio: NativeStdio,
     child: NativeChild,
     stderr_handle: Option<JoinHandle<()>>,
     next_request_id: i64,
     in_flight_requests: HashMap<i64, String>,
-    outbound_write: NativeStdioWrite,
-    stream_unusable_reason: Option<String>,
     notifications: VecDeque<AcpNotification>,
     closed: bool,
 }
@@ -167,14 +163,11 @@ impl AntigravityAcpClient {
         };
 
         Ok(Self {
-            stdin: Some(stdin),
-            stdout_lines: Some(BufReader::new(stdout).lines()),
+            stdio: NativeStdio::new(stdin, stdout),
             child: NativeChild::new(child, exit_notifier),
             stderr_handle: Some(stderr_handle),
             next_request_id: 1,
             in_flight_requests: HashMap::new(),
-            outbound_write: NativeStdioWrite::default(),
-            stream_unusable_reason: None,
             notifications: VecDeque::new(),
             closed: false,
         })
@@ -358,9 +351,7 @@ impl AntigravityAcpClient {
         if self.closed {
             return Ok(());
         }
-        let had_stdin = self.stdin.is_some();
-        self.close_io_handles();
-        if had_stdin && self.child.is_owned() {
+        if self.stdio.close() && self.child.is_owned() {
             // Allow `agy acp` to observe stdin EOF, cleanly checkpoint its
             // SQLite conversation database, and exit before forcing teardown.
             let _ = self.child.wait_with_timeout(SHUTDOWN_EOF_GRACE).await?;
@@ -372,7 +363,7 @@ impl AntigravityAcpClient {
         if self.closed {
             return Ok(());
         }
-        self.close_io_handles();
+        self.stdio.close();
         self.finish_close().await
     }
 
@@ -398,7 +389,7 @@ impl AntigravityAcpClient {
             tokio::select! {
                 biased;
                 line = {
-                    let Some(stdout_lines) = self.stdout_lines.as_mut() else {
+                    let Some(stdout_lines) = self.stdio.stdout_lines() else {
                         return Err(self.poison_stream("antigravity acp stdout is closed"));
                     };
                     read_unbounded_utf8_line(stdout_lines)
@@ -533,35 +524,30 @@ impl AntigravityAcpClient {
     async fn write_message(&mut self, message: &Value) -> Result<(), AntigravityAcpError> {
         self.ensure_outbound_stream_usable()?;
         let bytes = encode_json_line(message)?;
-        let Some(stdin) = self.stdin.as_mut() else {
+        let Some(writer) = self.stdio.writer() else {
             return Err(self.poison_stream("antigravity acp stdin is closed"));
         };
-        self.outbound_write
-            .write(stdin, &bytes)
+        writer
+            .write(&bytes)
             .await
             .map_err(|error| self.poison_error(AntigravityAcpError::Io(error)))
     }
 
     fn ensure_stream_usable(&mut self) -> Result<(), AntigravityAcpError> {
         self.ensure_outbound_stream_usable()?;
-        if self.stdin.is_none() {
+        if !self.stdio.is_open() {
             return Err(self.poison_stream("antigravity acp stdin is closed"));
-        }
-        if self.stdout_lines.is_none() {
-            return Err(self.poison_stream("antigravity acp stdout is closed"));
         }
         Ok(())
     }
 
     fn ensure_outbound_stream_usable(&mut self) -> Result<(), AntigravityAcpError> {
-        if let Some(message) = self.stream_unusable_reason.clone() {
-            self.child.kill_group();
-            return Err(AntigravityAcpError::Protocol(message));
-        }
-        if self.outbound_write.is_incomplete() {
-            return Err(self.poison_stream("previous antigravity acp write did not complete"));
-        }
-        Ok(())
+        self.stdio
+            .check_outbound(
+                &self.child,
+                "previous antigravity acp write did not complete",
+            )
+            .map_err(AntigravityAcpError::Protocol)
     }
 
     fn poison_error(&mut self, error: AntigravityAcpError) -> AntigravityAcpError {
@@ -569,29 +555,19 @@ impl AntigravityAcpClient {
             AntigravityAcpError::Protocol(message) => message.clone(),
             _ => error.to_string(),
         };
-        if self.stream_unusable_reason.is_none() {
-            self.stream_unusable_reason = Some(message);
-        }
-        self.close_io_handles();
-        self.child.kill_group();
+        self.stdio.poison(&self.child, message);
         error
     }
 
     fn poison_stream(&mut self, message: impl Into<String>) -> AntigravityAcpError {
         self.poison_error(AntigravityAcpError::Protocol(message.into()))
     }
-
-    fn close_io_handles(&mut self) {
-        self.stdin.take();
-        self.stdout_lines.take();
-    }
 }
 
 impl Drop for AntigravityAcpClient {
     fn drop(&mut self) {
         if !self.closed {
-            self.close_io_handles();
-            self.child.kill_group();
+            self.stdio.close_and_kill(&self.child);
         }
         if let Some(handle) = self.stderr_handle.take() {
             handle.abort();
