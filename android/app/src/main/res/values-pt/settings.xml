@@ -94,7 +94,6 @@
     <string name="settings_proactive_refresh_failed">Não foi possível sincronizar. A última configuração confirmada está sendo exibida.</string>
     <string name="settings_proactive_preparing">Preparando a programação…</string>
     <string name="settings_proactive_schedule_failed">Sua escolha foi salva. Verifique a programação.</string>
-    <string name="settings_proactive_save_unconfirmed">O salvamento ainda não foi confirmado.</string>
     <string name="settings_morning_brief">Resumo matinal</string>
     <string name="settings_morning_brief_detail">Entregue antes das 7h no fuso horário selecionado</string>
     <string name="settings_morning_brief_save_failed">Não foi possível salvar o resumo matinal. A configuração anterior foi restaurada.</string>

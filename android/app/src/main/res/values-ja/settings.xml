@@ -94,7 +94,6 @@
     <string name="settings_proactive_refresh_failed">同期できませんでした。最後に確認した設定を表示しています。</string>
     <string name="settings_proactive_preparing">スケジュールを準備中…</string>
     <string name="settings_proactive_schedule_failed">設定を保存しました。スケジュールを確認してください。</string>
-    <string name="settings_proactive_save_unconfirmed">保存結果はまだ確認できていません。</string>
     <string name="settings_morning_brief">朝のブリーフィング</string>
     <string name="settings_morning_brief_detail">選択したタイムゾーンの午前7時までに配信</string>
     <string name="settings_morning_brief_save_failed">朝のブリーフィングを保存できませんでした。以前の設定に戻しました。</string>
