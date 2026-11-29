@@ -3,6 +3,25 @@ use base64::Engine as _;
 use std::io::Write;
 
 pub fn png_base64(width: u32, height: u32) -> std::io::Result<String> {
+    Ok(base64::engine::general_purpose::STANDARD.encode(png_bytes(width, height)?))
+}
+
+pub fn png_data_uri(width: u32, height: u32) -> std::io::Result<String> {
+    const PREFIX: &[u8] = b"data:image/png;base64,";
+    let png = png_bytes(width, height)?;
+    let uri_len = base64::encoded_len(png.len(), true)
+        .and_then(|len| len.checked_add(PREFIX.len()))
+        .ok_or_else(|| std::io::Error::other("PNG data URI length overflow"))?;
+    let mut bytes = vec![0; uri_len];
+    let (prefix, encoded) = bytes.split_at_mut(PREFIX.len());
+    prefix.copy_from_slice(PREFIX);
+    base64::engine::general_purpose::STANDARD
+        .encode_slice(&png, encoded)
+        .map_err(std::io::Error::other)?;
+    String::from_utf8(bytes).map_err(std::io::Error::other)
+}
+
+fn png_bytes(width: u32, height: u32) -> std::io::Result<Vec<u8>> {
     fn chunk(png: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
         png.extend_from_slice(&(data.len() as u32).to_be_bytes());
         png.extend_from_slice(kind);
@@ -56,5 +75,5 @@ pub fn png_base64(width: u32, height: u32) -> std::io::Result<String> {
     crc.update(data);
     png.extend_from_slice(&crc.sum().to_be_bytes());
     chunk(&mut png, b"IEND", &[]);
-    Ok(base64::engine::general_purpose::STANDARD.encode(png))
+    Ok(png)
 }
