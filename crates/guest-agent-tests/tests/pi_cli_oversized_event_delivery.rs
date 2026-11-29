@@ -542,7 +542,7 @@ async fn deliver_pi_rpc_with_skips(
 ) -> Result<PiDelivery, Box<dyn std::error::Error>> {
     let _fixture_lock = DELIVERY_FIXTURE_LOCK.lock().await;
     let tmp = tempfile::tempdir()?;
-    let mut server = common::ControlledHttpServer::start().await?;
+    let mut server = common::ControlledHttpServer::start_without_recording().await?;
     let gate_path = tmp.path().join("delivery.sock");
     let gate = tokio::net::UnixListener::bind(&gate_path)?;
     let bin = tmp.path().join("bin");
@@ -652,6 +652,7 @@ async fn deliver_pi_rpc_with_skips(
             sequence
         })
         .collect::<Vec<_>>();
+    let mut request_bodies = Vec::new();
     let serving = async {
         use tokio::io::AsyncWriteExt;
         let (mut gate, _) = gate.accept().await?;
@@ -669,11 +670,12 @@ async fn deliver_pi_rpc_with_skips(
                 gate.write_all(b"x").await?;
                 next += 1;
             }
-            let request = server.next_request(Duration::from_secs(10)).await?;
+            let mut request = server.next_request(Duration::from_secs(10)).await?;
             let last = common::event_request_sequences(&request.request)?
                 .into_iter()
                 .max()
                 .ok_or("empty event request")?;
+            request_bodies.push(std::mem::take(&mut request.request.body));
             request.respond(200)?;
             if ends.get(next).is_some_and(|end| last >= *end) {
                 gate.write_all(b"x").await?;
@@ -696,11 +698,16 @@ async fn deliver_pi_rpc_with_skips(
         })
         .await??
     };
-    let requests = server.take_requests()?;
+    // The receipt count also includes complete requests left at the gate.
+    assert_eq!(
+        request_bodies.len(),
+        server.request_count(),
+        "every received Pi request must be observed"
+    );
     let mut delivered = Vec::new();
-    for request in requests {
-        assert!(request.body.len() <= LIMIT);
-        let mut payload: Value = serde_json::from_str(&request.body)?;
+    for body in request_bodies {
+        assert!(body.len() <= LIMIT);
+        let mut payload: Value = serde_json::from_str(&body)?;
         delivered.append(
             payload
                 .get_mut("events")
