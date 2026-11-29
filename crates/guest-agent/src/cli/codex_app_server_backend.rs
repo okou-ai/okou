@@ -2,12 +2,9 @@
 
 use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
-use tokio::sync::oneshot;
-use tokio_util::sync::CancellationToken;
 
 use crate::env::Framework;
 use crate::error::AgentError;
@@ -24,15 +21,18 @@ use super::codex_app_server_events::{
     notification_to_codex_event,
 };
 use super::event_delivery::{EventDeliveryRuntime, EventDeliverySender};
-use super::{
-    AgentExecutionDeadline, BestEffortAgentLog, CliEventIngestor, CliExecutionControls,
-    CliExecutionResult, CliFailureDiagnostic, CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor,
-    HeartbeatStatus, LOG_TAG, ParsedEventAction, codex_runtime_config,
+use super::heartbeat_monitor::{
+    NativeHeartbeatFailure, NativeHeartbeatOutcome, wait_for_native_heartbeat,
 };
-use crate::active_input::{ActiveInputController, ActiveInputFrame, ActiveInputWriter};
+use super::native_execution::{NativeRunOutcome, run_with_execution_deadline};
+use super::{
+    BestEffortAgentLog, CliEventIngestor, CliExecutionControls, CliExecutionResult,
+    CliFailureDiagnostic, CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG,
+    ParsedEventAction, codex_runtime_config,
+};
+use crate::active_input::{ActiveInputFrame, ActiveInputWriter};
 use guest_contracts::diagnostics::{
     AGENT_EXECUTION_TIMEOUT_EXIT_CODE, CliTerminationDiagnostic, CliTerminationReason,
-    HeartbeatFailureDiagnostic,
 };
 use guest_telemetry::{log_info, log_warn};
 
@@ -127,21 +127,9 @@ enum CodexSteerOutcome {
     RejectedInactiveTurn(AgentError),
 }
 
-enum AppServerRunOutcome {
-    Completed(Box<Result<CliExecutionResult, CodexRunError>>),
-    ExecutionTimedOut { timeout_secs: u64 },
-    UserCancelled,
-}
-
 enum CodexRunError {
     Execution(AgentError),
-    Heartbeat(CodexHeartbeatFailure),
-}
-
-struct CodexHeartbeatFailure {
-    error: AgentError,
-    diagnostic: Option<HeartbeatFailureDiagnostic>,
-    termination_reason: CliTerminationReason,
+    Heartbeat(NativeHeartbeatFailure),
 }
 
 impl From<AgentError> for CodexRunError {
@@ -157,78 +145,6 @@ impl std::fmt::Display for CodexRunError {
             Self::Heartbeat(failure) => failure.error.fmt(formatter),
         }
     }
-}
-
-impl AppServerRunOutcome {
-    fn is_heartbeat_failure(&self) -> bool {
-        matches!(
-            self,
-            Self::Completed(result)
-                if matches!(result.as_ref(), Err(CodexRunError::Heartbeat(_)))
-        )
-    }
-}
-
-async fn settle_active_input_before_stop<Run>(
-    mut run: Pin<&mut Run>,
-    active_input: &ActiveInputController,
-    stopped: AppServerRunOutcome,
-) -> AppServerRunOutcome
-where
-    Run: Future<Output = Result<CliExecutionResult, CodexRunError>>,
-{
-    active_input.close_terminal();
-    if !active_input.sink_in_flight() {
-        return stopped;
-    }
-
-    let settle = async {
-        tokio::select! {
-            biased;
-            _ = run.as_mut() => {}
-            _ = active_input.wait_for_sink_idle() => {}
-        }
-    };
-    let _ = tokio::time::timeout(
-        Duration::from_secs(crate::constants::ACTIVE_INPUT_SINK_QUIESCENCE_TIMEOUT_SECS),
-        settle,
-    )
-    .await;
-    stopped
-}
-
-async fn run_with_execution_deadline(
-    run: impl Future<Output = Result<CliExecutionResult, CodexRunError>>,
-    deadline: Option<AgentExecutionDeadline>,
-    user_cancellation: &CancellationToken,
-    active_input: &ActiveInputController,
-) -> AppServerRunOutcome {
-    tokio::pin!(run);
-
-    let deadline = deadline.map(|deadline| {
-        let at = tokio::time::Instant::from_std(deadline.at);
-        (tokio::time::sleep_until(at), deadline.timeout_secs)
-    });
-    let deadline_elapsed = async move {
-        match deadline {
-            Some((sleep, timeout_secs)) => {
-                sleep.await;
-                timeout_secs
-            }
-            None => std::future::pending().await,
-        }
-    };
-    tokio::pin!(deadline_elapsed);
-
-    let stopped = tokio::select! {
-        biased;
-        result = &mut run => return AppServerRunOutcome::Completed(Box::new(result)),
-        () = user_cancellation.cancelled() => AppServerRunOutcome::UserCancelled,
-        timeout_secs = &mut deadline_elapsed => AppServerRunOutcome::ExecutionTimedOut {
-            timeout_secs,
-        },
-    };
-    settle_active_input_before_stop(run.as_mut(), active_input, stopped).await
 }
 
 async fn interrupt_active_turn(
@@ -299,24 +215,7 @@ pub(super) async fn execute_codex_app_server_for_runtime(
     )
     .await;
 
-    match run_result {
-        Ok(mut result) if result.control_error.is_some() => {
-            let delivery_report = event_delivery.abort().await;
-            result.last_event_sequence = delivery_report.last_acknowledged_sequence;
-            result.event_delivery = delivery_report.diagnostic;
-            Ok(result)
-        }
-        Ok(mut result) => {
-            let delivery_report = event_delivery.finish().await?;
-            result.last_event_sequence = delivery_report.last_acknowledged_sequence;
-            result.event_delivery = delivery_report.diagnostic;
-            Ok(result)
-        }
-        Err(error) => {
-            event_delivery.abort().await;
-            Err(error)
-        }
-    }
+    event_delivery.finish_execution(run_result).await
 }
 
 async fn run_codex_app_server(
@@ -360,7 +259,6 @@ async fn run_codex_app_server(
         workload_containment.cloned(),
     ))
     .map_err(|error| app_server_error(masker, error))?;
-    let mut heartbeat_done = false;
     let active_input_controller = active_input.controller();
     let mut sink = EventIngestSink {
         ingestor: &mut ingestor,
@@ -372,17 +270,10 @@ async fn run_codex_app_server(
     };
 
     let run = async {
-        race_with_heartbeat(
-            client.initialize(),
-            heartbeat_monitor,
-            &mut heartbeat_done,
-            masker,
-        )
-        .await?;
+        race_with_heartbeat(client.initialize(), heartbeat_monitor, masker).await?;
         let (thread_response, native_resumed) = race_with_heartbeat(
             start_or_resume_thread(&mut client, resume_thread_id.as_deref(), runtime),
             heartbeat_monitor,
-            &mut heartbeat_done,
             masker,
         )
         .await?;
@@ -423,7 +314,6 @@ async fn run_codex_app_server(
                 turn_start_params(&thread_identity.wire_id, runtime),
             ),
             heartbeat_monitor,
-            &mut heartbeat_done,
             masker,
         )
         .await?;
@@ -433,7 +323,7 @@ async fn run_codex_app_server(
             canonical_thread_id: thread_identity.canonical_id.clone(),
             turn_id: turn_id.clone(),
         });
-        let mut active_input_open = active_input.is_enabled();
+        let mut active_input_open = true;
         let mut turn_started_observed = false;
         notification_state.allow_historical_usage = can_replay_historical_usage;
 
@@ -457,7 +347,6 @@ async fn run_codex_app_server(
                 active_input_open,
                 turn_started_observed,
                 heartbeat_monitor,
-                &mut heartbeat_done,
                 masker,
             )
             .await?;
@@ -494,7 +383,6 @@ async fn run_codex_app_server(
                         frame,
                         &steer_scope,
                         heartbeat_monitor,
-                        &mut heartbeat_done,
                         masker,
                     )
                     .await?;
@@ -514,7 +402,6 @@ async fn run_codex_app_server(
                                 &notification_scope,
                                 &mut notification_state,
                                 heartbeat_monitor,
-                                &mut heartbeat_done,
                             ),
                         )
                         .await
@@ -555,7 +442,7 @@ async fn run_codex_app_server(
 
     let interrupted_terminal = if matches!(
         &run_outcome,
-        AppServerRunOutcome::ExecutionTimedOut { .. } | AppServerRunOutcome::UserCancelled
+        NativeRunOutcome::ExecutionTimedOut { .. } | NativeRunOutcome::UserCancelled
     ) && let Some(active_turn) = active_turn.as_ref()
     {
         match tokio::time::timeout(
@@ -592,8 +479,8 @@ async fn run_codex_app_server(
     };
 
     let shutdown_result = match &run_outcome {
-        AppServerRunOutcome::Completed(result) if result.is_ok() => client.shutdown().await,
-        AppServerRunOutcome::ExecutionTimedOut { .. } | AppServerRunOutcome::UserCancelled
+        NativeRunOutcome::Completed(result) if result.is_ok() => client.shutdown().await,
+        NativeRunOutcome::ExecutionTimedOut { .. } | NativeRunOutcome::UserCancelled
             if interrupted_terminal =>
         {
             match client.shutdown().await {
@@ -608,14 +495,14 @@ async fn run_codex_app_server(
                 }
             }
         }
-        AppServerRunOutcome::Completed(_)
-        | AppServerRunOutcome::ExecutionTimedOut { .. }
-        | AppServerRunOutcome::UserCancelled => client.terminate().await,
+        NativeRunOutcome::Completed(_)
+        | NativeRunOutcome::ExecutionTimedOut { .. }
+        | NativeRunOutcome::UserCancelled => client.terminate().await,
     };
     if shutdown_result.is_ok()
         && matches!(
             &run_outcome,
-            AppServerRunOutcome::ExecutionTimedOut { .. } | AppServerRunOutcome::UserCancelled
+            NativeRunOutcome::ExecutionTimedOut { .. } | NativeRunOutcome::UserCancelled
         )
         && active_input_controller.sink_in_flight()
     {
@@ -630,7 +517,8 @@ async fn run_codex_app_server(
     agent_log.flush().await;
     match active_input_finalized {
         Ok(()) => {}
-        Err(active_input_error) if run_outcome.is_heartbeat_failure() => {
+        Err(active_input_error) if matches!(&run_outcome, NativeRunOutcome::Completed(result) if matches!(result.as_ref(), Err(CodexRunError::Heartbeat(_)))) =>
+        {
             log_warn!(
                 LOG_TAG,
                 "Codex active-input cleanup failed after heartbeat failure: {}",
@@ -649,7 +537,7 @@ async fn run_codex_app_server(
     }
 
     match run_outcome {
-        AppServerRunOutcome::Completed(run_result) => match (*run_result, shutdown_result) {
+        NativeRunOutcome::Completed(run_result) => match (*run_result, shutdown_result) {
             (Ok(mut result), Ok(())) => {
                 result.stderr_lines = stderr_lines;
                 Ok(result)
@@ -688,7 +576,7 @@ async fn run_codex_app_server(
                 })
             }
         },
-        AppServerRunOutcome::ExecutionTimedOut { timeout_secs } => {
+        NativeRunOutcome::ExecutionTimedOut { timeout_secs } => {
             if let Err(shutdown_error) = shutdown_result {
                 let shutdown_error = masker.mask_string(&shutdown_error.to_string());
                 log_warn!(
@@ -710,7 +598,7 @@ async fn run_codex_app_server(
                 )
             })
         }
-        AppServerRunOutcome::UserCancelled => {
+        NativeRunOutcome::UserCancelled => {
             if let Err(shutdown_error) = shutdown_result {
                 let shutdown_error = masker.mask_string(&shutdown_error.to_string());
                 log_warn!(
@@ -928,7 +816,6 @@ async fn next_codex_run_event(
     active_input_open: bool,
     active_input_ready: bool,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    heartbeat_done: &mut bool,
     masker: &SecretMasker,
 ) -> Result<CodexRunEvent, CodexRunError> {
     let active_input_can_be_read = can_read_active_input(active_input_open, active_input_ready);
@@ -951,8 +838,7 @@ async fn next_codex_run_event(
                 .map(CodexRunEvent::Notification)
                 .map_err(|error| CodexRunError::Execution(app_server_error(masker, error)))
         }
-        heartbeat_result = wait_for_heartbeat(heartbeat_monitor), if !*heartbeat_done => {
-            *heartbeat_done = true;
+        heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
             Err(heartbeat_error(heartbeat_result))
         }
     }
@@ -968,7 +854,6 @@ async fn steer_active_input(
     frame: ActiveInputFrame,
     target: &CodexTurnScope<'_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    heartbeat_done: &mut bool,
     masker: &SecretMasker,
 ) -> Result<CodexSteerOutcome, CodexRunError> {
     let thread_id = target.thread_id;
@@ -989,7 +874,7 @@ async fn steer_active_input(
             Err(error) => Err(error),
         }
     };
-    let result = race_with_heartbeat(request, heartbeat_monitor, heartbeat_done, masker).await;
+    let result = race_with_heartbeat(request, heartbeat_monitor, masker).await;
     match result {
         Ok(CodexSteerOutcome::Accepted) => {
             active_input.mark_backend_accepted_without_replay(&frame)?;
@@ -1059,13 +944,11 @@ async fn wait_for_rejected_steer_completion(
     scope: &CodexTurnScope<'_>,
     notification_state: &mut CodexNotificationState,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    heartbeat_done: &mut bool,
 ) -> Result<i32, CodexRunError> {
     loop {
         let notification = race_with_heartbeat(
             client.next_notification(TURN_NOTIFICATION_LABEL),
             heartbeat_monitor,
-            heartbeat_done,
             sink.masker,
         )
         .await?;
@@ -1100,7 +983,6 @@ fn turn_steer_params(thread_id: &str, turn_id: &str, frame: &ActiveInputFrame) -
 async fn race_with_heartbeat<T>(
     app_server_wait: impl Future<Output = Result<T, CodexAppServerError>>,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    heartbeat_done: &mut bool,
     masker: &SecretMasker,
 ) -> Result<T, CodexRunError> {
     // If heartbeat wins, the caller exits the run and shuts the app-server
@@ -1110,8 +992,7 @@ async fn race_with_heartbeat<T>(
         biased;
         result = app_server_wait => result
             .map_err(|error| CodexRunError::Execution(app_server_error(masker, error))),
-        heartbeat_result = wait_for_heartbeat(heartbeat_monitor), if !*heartbeat_done => {
-            *heartbeat_done = true;
+        heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
             Err(heartbeat_error(heartbeat_result))
         }
     }
@@ -1189,39 +1070,12 @@ fn codex_input_too_large_counts(error: &CodexAppServerError) -> Option<(u64, u64
     (max_chars > 0 && actual_chars > max_chars).then_some((actual_chars, max_chars))
 }
 
-async fn wait_for_heartbeat(
-    heartbeat_monitor: &mut HeartbeatMonitor,
-) -> Result<HeartbeatStatus, oneshot::error::RecvError> {
-    match heartbeat_monitor.as_mut() {
-        Some(receiver) => receiver.await,
-        None => std::future::pending().await,
-    }
-}
-
-fn heartbeat_error(result: Result<HeartbeatStatus, oneshot::error::RecvError>) -> CodexRunError {
+fn heartbeat_error(result: NativeHeartbeatOutcome) -> CodexRunError {
     match result {
-        Ok(HeartbeatStatus::Failed(failure)) => CodexRunError::Heartbeat(CodexHeartbeatFailure {
-            error: failure.error,
-            diagnostic: Some(failure.diagnostic),
-            termination_reason: CliTerminationReason::HeartbeatError,
-        }),
-        Ok(HeartbeatStatus::Stopped) => CodexRunError::Execution(AgentError::Execution(
+        NativeHeartbeatOutcome::Failed(failure) => CodexRunError::Heartbeat(failure),
+        NativeHeartbeatOutcome::Stopped => CodexRunError::Execution(AgentError::Execution(
             "heartbeat stopped before codex app-server completed".to_string(),
         )),
-        Ok(HeartbeatStatus::TaskFailed(message)) => {
-            CodexRunError::Heartbeat(CodexHeartbeatFailure {
-                error: AgentError::Execution(format!("heartbeat task panicked: {message}")),
-                diagnostic: None,
-                termination_reason: CliTerminationReason::HeartbeatPanic,
-            })
-        }
-        Err(error) => CodexRunError::Heartbeat(CodexHeartbeatFailure {
-            error: AgentError::Execution(format!(
-                "heartbeat task stopped before reporting status: {error}"
-            )),
-            diagnostic: None,
-            termination_reason: CliTerminationReason::HeartbeatPanic,
-        }),
     }
 }
 

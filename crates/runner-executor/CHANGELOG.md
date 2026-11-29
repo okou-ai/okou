@@ -1,5 +1,68 @@
 # Changelog
 
+## [0.27.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.2...runner-executor-v0.27.3) (2026-11-28)
+
+
+### Performance Improvements
+
+* **runner:** fold home instructions check into guest restore ([#51724](https://github.com/okou-ai/okou/issues/51724)) ([78de785](https://github.com/okou-ai/okou/commit/78de785bbbbf9acb8768a1d5d275a5f1bfd304f2))
+
+## [0.27.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.1...runner-executor-v0.27.2) (2026-11-28)
+
+## [0.27.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.0...runner-executor-v0.27.1) (2026-11-28)
+
+## [0.27.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.26.0...runner-executor-v0.27.0) (2026-11-28)
+
+
+### Features
+
+* complete credential placeholders in runner firewalls ([#51596](https://github.com/okou-ai/okou/issues/51596)) ([8daaa6e](https://github.com/okou-ai/okou/commit/8daaa6e60c0bec5ebeb47fa5da709339c3ff2a2c))
+
+## [0.26.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.25.3...runner-executor-v0.26.0) (2026-11-28)
+
+
+### Features
+
+* **antigravity:** enable native acp session resume and native audio voice prompts ([#51626](https://github.com/okou-ai/okou/issues/51626)) ([2d8e12a](https://github.com/okou-ai/okou/commit/2d8e12a11218b0de9be7f18d2b8ed97aa5fcb483))
+
+## [0.25.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.25.2...runner-executor-v0.25.3) (2026-11-27)
+
+
+### Refactoring
+
+* **runner:** retire preserved download checks for instructions ([#51570](https://github.com/okou-ai/okou/issues/51570)) ([8e032d2](https://github.com/okou-ai/okou/commit/8e032d2f6c483b9e12eab92fa68004b42af9f9e3))
+
+
+### Performance Improvements
+
+* **runner-storage:** inline warm archives during mixed storage apply ([#51600](https://github.com/okou-ai/okou/issues/51600)) ([bdb05ea](https://github.com/okou-ai/okou/commit/bdb05eaedd853330ed18649d06ea545e53700cba))
+
+## [0.25.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.25.1...runner-executor-v0.25.2) (2026-11-27)
+
+
+### Refactoring
+
+* remove legacy model-provider firewall placeholders ([#51539](https://github.com/okou-ai/okou/issues/51539)) ([b7866b2](https://github.com/okou-ai/okou/commit/b7866b2a60d33a6a8d48ad2be6aa0d2764889539))
+
+## [0.25.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.25.0...runner-executor-v0.25.1) (2026-11-27)
+
+
+### Refactoring
+
+* activate namespaced model-provider placeholders ([#51511](https://github.com/okou-ai/okou/issues/51511)) ([2d9c601](https://github.com/okou-ai/okou/commit/2d9c60194fba31e02e76be1be085822bb9932648))
+
+
+### Performance Improvements
+
+* **runner:** reuse memory during the instructions check ([#51513](https://github.com/okou-ai/okou/issues/51513)) ([63edb54](https://github.com/okou-ai/okou/commit/63edb54e292ddc275688ac78ee7fb5158e563fa1))
+
+## [0.25.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.24.19...runner-executor-v0.25.0) (2026-11-27)
+
+
+### Features
+
+* prepare runner for namespaced model-provider placeholders ([#51465](https://github.com/okou-ai/okou/issues/51465)) ([4a5ade7](https://github.com/okou-ai/okou/commit/4a5ade759f6e280c61cc2b14fa39857a63ceafbb))
+
 ## [0.24.19](https://github.com/okou-ai/okou/compare/runner-executor-v0.24.18...runner-executor-v0.24.19) (2026-11-27)
 
 

@@ -2,9 +2,7 @@ mod memory;
 
 use std::collections::{HashMap, HashSet};
 
-use api_contracts::generated::constants::model_provider_env::{
-    namespaced_placeholders, placeholders as model_provider_placeholders,
-};
+use api_contracts::generated::constants::model_provider_env::placeholders as model_provider_placeholders;
 use api_contracts::generated::types::runners::{
     runs::CodexRuntimeConfig, storage::ArtifactEntryMissingRootPolicy,
 };
@@ -155,30 +153,30 @@ fn model_provider_env_accepts_exact_namespaced_placeholders() {
     let ctx = context_with_env(HashMap::from([
         (
             "CLAUDE_CODE_OAUTH_TOKEN".into(),
-            namespaced_placeholders::CLAUDE_CODE_OAUTH_TOKEN.into(),
+            model_provider_placeholders::CLAUDE_CODE_OAUTH_TOKEN.into(),
         ),
         (
             "OPENAI_API_KEY".into(),
-            namespaced_placeholders::OPENAI_API_KEY.into(),
+            model_provider_placeholders::OPENAI_API_KEY.into(),
         ),
         (
             "CHATGPT_ACCESS_TOKEN".into(),
-            namespaced_placeholders::CHATGPT_ACCESS_TOKEN.into(),
+            model_provider_placeholders::CHATGPT_ACCESS_TOKEN.into(),
         ),
         (
             "CHATGPT_ACCOUNT_ID".into(),
-            namespaced_placeholders::CHATGPT_ACCOUNT_ID.into(),
+            model_provider_placeholders::CHATGPT_ACCOUNT_ID.into(),
         ),
         (
             "CHATGPT_REFRESH_TOKEN".into(),
-            namespaced_placeholders::CHATGPT_REFRESH_TOKEN.into(),
+            model_provider_placeholders::CHATGPT_REFRESH_TOKEN.into(),
         ),
     ]));
     assert!(validate_model_provider_env_placeholders(&ctx).is_ok());
 
     let ctx = context_with_env(HashMap::from([(
         "CHATGPT_ACCESS_TOKEN".into(),
-        namespaced_placeholders::CHATGPT_REFRESH_TOKEN.into(),
+        model_provider_placeholders::CHATGPT_REFRESH_TOKEN.into(),
     )]));
     assert!(validate_model_provider_env_placeholders(&ctx).is_err());
 }
@@ -432,46 +430,6 @@ fn execution_context_validation_rejects_invalid_codex_resume_before_sandbox() {
     let error = validate_context_for_test(&ctx).unwrap_err();
 
     assert!(error.contains("invalid codex session_id"));
-}
-
-#[test]
-fn model_provider_env_placeholder_validation_accepts_claude_oauth_placeholder() {
-    let ctx = context_with_env(HashMap::from([(
-        "CLAUDE_CODE_OAUTH_TOKEN".into(),
-        model_provider_placeholders::CLAUDE_CODE_OAUTH_TOKEN.into(),
-    )]));
-
-    assert!(validate_model_provider_env_placeholders(&ctx).is_ok());
-}
-
-#[test]
-fn model_provider_env_placeholder_validation_accepts_openai_api_key_placeholder() {
-    let ctx = context_with_env(HashMap::from([(
-        "OPENAI_API_KEY".into(),
-        model_provider_placeholders::OPENAI_API_KEY.into(),
-    )]));
-
-    assert!(validate_model_provider_env_placeholders(&ctx).is_ok());
-}
-
-#[test]
-fn model_provider_env_placeholder_validation_accepts_codex_oauth_placeholders() {
-    let ctx = context_with_env(HashMap::from([
-        (
-            "CHATGPT_ACCESS_TOKEN".into(),
-            model_provider_placeholders::CHATGPT_ACCESS_TOKEN.into(),
-        ),
-        (
-            "CHATGPT_ACCOUNT_ID".into(),
-            model_provider_placeholders::CHATGPT_ACCOUNT_ID.into(),
-        ),
-        (
-            "CHATGPT_REFRESH_TOKEN".into(),
-            model_provider_placeholders::CHATGPT_REFRESH_TOKEN.into(),
-        ),
-    ]));
-
-    assert!(validate_model_provider_env_placeholders(&ctx).is_ok());
 }
 
 #[test]
@@ -746,28 +704,34 @@ fn build_env_json_codex_keeps_shared_runner_env() {
 }
 
 #[test]
-fn antigravity_only_accepts_chat_history_for_continuation() {
+fn antigravity_validates_resume_session_id() {
     use super::super::env::validate_resume_session_id;
     use guest_contracts::env::NativeContinuation;
 
     let mut context = minimal_context();
     context.cli_agent_type = "antigravity".into();
     assert!(validate_resume_session_id(&context).is_ok());
-    context.local_resume_session_id = Some("previous-conversation".into());
+
+    context.local_resume_session_id = Some("ec30d0a7-1690-4e41-9da9-34dbca47bb8a".into());
+    assert!(validate_resume_session_id(&context).is_ok());
+
+    context.local_resume_session_id = Some("../escape".into());
     assert!(validate_resume_session_id(&context).is_err());
+
     context.local_resume_session_id = None;
     context.native_continuation = Some(NativeContinuation {
-        session_id: Some("previous-conversation".into()),
+        session_id: Some("ec30d0a7-1690-4e41-9da9-34dbca47bb8a".into()),
         generation_run_id: Some("old-run".into()),
         recovery_prompt: None,
     });
-    assert!(validate_resume_session_id(&context).is_err());
-    context
-        .native_continuation
-        .as_mut()
-        .unwrap()
-        .recovery_prompt = Some("previous chat context".into());
     assert!(validate_resume_session_id(&context).is_ok());
+
+    context.native_continuation = Some(NativeContinuation {
+        session_id: Some("../escape".into()),
+        generation_run_id: Some("old-run".into()),
+        recovery_prompt: Some("previous chat context".into()),
+    });
+    assert!(validate_resume_session_id(&context).is_err());
 }
 
 #[test]

@@ -51,6 +51,7 @@ export function createCatalogPreviewSessionsRefresh$(
       "sidebar",
       {
         url,
+        artifactId: detail.id,
         deletionIdentity: { artifactId: detail.id },
         managementAvailable: !("isOwner" in detail) || detail.isOwner !== false,
         favoriteTarget:

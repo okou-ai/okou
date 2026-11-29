@@ -21,6 +21,7 @@
     <string name="conversation_turn_done">Concluído</string>
     <string name="conversation_replies_expanded">Expandido</string>
     <string name="conversation_replies_collapsed">Recolhido</string>
+    <string name="conversation_work_ongoing">Trabalhando</string>
     <string name="conversation_work_elapsed">Trabalhando há %1$s</string>
     <string name="conversation_work_total">Trabalhou por %1$s</string>
     <string name="conversation_work_seconds">%1$d s</string>
@@ -75,6 +76,11 @@
     <string name="conversation_code_copy">Copiar código</string>
     <string name="conversation_code_copied">Código copiado</string>
     <string name="conversation_code_copy_failed">Não foi possível copiar o código</string>
+    <string name="conversation_mermaid_show_source">Mostrar código-fonte</string>
+    <string name="conversation_mermaid_hide_source">Ocultar código-fonte</string>
+    <string name="conversation_mermaid_unavailable">Não foi possível exibir este diagrama</string>
+    <string name="conversation_mermaid_diagram">Diagrama Mermaid</string>
+    <string name="conversation_mermaid_open">Abrir diagrama Mermaid</string>
     <plurals name="conversation_code_lines">
         <item quantity="one">Exibindo %1$d de %2$d linha</item>
         <item quantity="many">Exibindo %1$d de %2$d de linhas</item>

@@ -38,7 +38,6 @@ function favoriteSummary(detail: ArtifactFavoriteDetail): ArtifactSummary {
     updatedAt: detail.updatedAt,
     ...(detail.sourceUrl ? { sourceUrl: detail.sourceUrl } : {}),
     ...(detail.aliasUrl ? { aliasUrl: detail.aliasUrl } : {}),
-    ...(detail.videoSourceUrl ? { videoSourceUrl: detail.videoSourceUrl } : {}),
   };
   return detail.kind === "shared-thread"
     ? { ...common, kind: detail.kind, sharedThreadId: detail.sharedThreadId }

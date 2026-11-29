@@ -498,8 +498,6 @@
         "presentationAria": "顯示簡報成果",
         "sharedConversation": "分享的對話",
         "sharedConversationAria": "顯示分享的對話成果",
-        "video": "影片",
-        "videoAria": "顯示影片成果",
         "website": "網站",
         "websiteAria": "顯示網站成果"
       },
@@ -1597,8 +1595,6 @@
       "dismissRecorded": "已收起這則建議",
       "done": "完成",
       "doneRecorded": "已記下，這件事已經處理了",
-      "draftIn": "在「{{title}}」中起草",
-      "draftInChat": "在原對話中起草",
       "editDraft": "在原對話中準備草稿",
       "editReason": "修改原因",
       "feedbackPrompt": "這則建議怎麼樣？",
@@ -5550,11 +5546,10 @@
     "create": "建立裝置",
     "createEmpty": "建立空白裝置",
     "deleteDescription": "此操作將永久刪除這部裝置及其所有通道。",
-    "deleteDevice": "刪除裝置",
+    "deleteDevice": "刪除",
     "deleteTitle": "刪除「{{device}}」？",
     "empty": "目前沒有遠端裝置。",
     "find": "搜尋裝置",
-    "grantScope": "此權限適用於你的所有對話，涵蓋此裝置的所有通道。",
     "ios": "iOS",
     "lastSeen": "上次上線 {{time}}",
     "loadFailed": "無法載入遠端裝置。",
@@ -5566,7 +5561,10 @@
     "noMatches": "沒有符合的裝置",
     "off": "關閉",
     "policy": "{{device}} 的存取權限，{{status}}",
+    "rename": "重新命名",
+    "renameDevice": "重新命名裝置",
     "retry": "重試",
+    "save": "儲存",
     "saveFailed": "無法儲存裝置變更。",
     "title": "遠端裝置",
     "unavailable": "此裝置無法使用。"
@@ -6099,7 +6097,7 @@
         },
         "indexedDb": {
           "countExplanation": "計數使用只讀事務，不會讀取記錄內容。",
-          "description": "檢視共享 Worker 持有的本地聊天快取中的記錄數。",
+          "description": "檢視本機 IndexedDB 聊天快取中的記錄數量。",
           "loading": "正在載入 IndexedDB 儲存…",
           "measurementUnavailable": "快照測量失敗。",
           "measureSnapshot": "測量快照",
@@ -6438,10 +6436,6 @@
       "browse": "瀏覽工作流",
       "description": "它可能已經換了位置，也可能是連結太舊了。其他內容都還在原處。",
       "title": "這個頁面不在這裡。"
-    },
-    "workerFailure": {
-      "description": "與此應用程式的連線已中斷。",
-      "title": "連線已中斷"
     }
   },
   "sharedThread": {

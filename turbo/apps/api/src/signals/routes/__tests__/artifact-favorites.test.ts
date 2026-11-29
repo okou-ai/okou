@@ -6,8 +6,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
-import { artifactSharingContract } from "@okouai/api-contracts/contracts/artifact-sharing";
-import { artifactSharesContract } from "@okouai/api-contracts/contracts/artifact-shares";
+import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
@@ -20,8 +19,7 @@ import type { RouteEntry } from "../../route-entry";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactReferenceRoutes } from "../artifact-references";
-import { artifactSharingRoutes } from "../artifact-sharing";
-import { artifactShareRoutes } from "../artifact-shares";
+import { artifactAccessRoutes } from "../artifact-access";
 import { hostRoutes } from "../host";
 import { sharedThreadRoutes } from "../shared-threads";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
@@ -48,8 +46,7 @@ const routes: readonly RouteEntry[] = [
   ...artifactFavoritesRoutes,
   ...artifactReferenceRoutes,
   ...artifactCatalogRoutes,
-  ...artifactSharingRoutes,
-  ...artifactShareRoutes,
+  ...artifactAccessRoutes,
   ...hostRoutes,
   ...sharedThreadRoutes,
   ...uploadsPrepareRoutes,
@@ -71,7 +68,7 @@ async function flags(actor: ApiTestUser, library = true, star = true) {
     {
       [FeatureSwitchKey.ArtifactLibrary]: library,
       [FeatureSwitchKey.Star]: star,
-      [FeatureSwitchKey.HostedSiteEmailSharing]: true,
+      [FeatureSwitchKey.ArtifactUserSharing]: true,
     },
   );
 }
@@ -150,6 +147,15 @@ function directory(
         ],
       };
     }),
+  );
+  context.mocks.clerk.organizations.getOrganization.mockImplementation(
+    (input) => {
+      const params = object({ organizationId: string() }).parse(input);
+      return Promise.resolve({
+        id: params.organizationId,
+        name: "Source workspace",
+      });
+    },
   );
   context.mocks.clerk.organizations.getOrganizationMembershipList.mockImplementation(
     (input) => {
@@ -603,10 +609,10 @@ describe("artifact favorites", () => {
       [404],
     );
     const grant = await accept(
-      api(owner)(artifactSharingContract).share({
+      api(owner)(artifactAccessContract).addShare({
         headers,
-        params: { kind: "file", id: file.fileId },
-        body: { email: viewer.email },
+        params: { artifactId: file.artifactId },
+        body: { userId: viewer.userId },
       }),
       [200],
     );
@@ -663,9 +669,12 @@ describe("artifact favorites", () => {
       "url",
     ]);
     await accept(
-      api(owner)(artifactSharingContract).remove({
+      api(owner)(artifactAccessContract).removeShare({
         headers,
-        params: { kind: "file", id: file.fileId, shareId: grant.body.share.id },
+        params: {
+          artifactId: file.artifactId,
+          userId: grant.body.share.userId,
+        },
       }),
       [200],
     );
@@ -733,7 +742,7 @@ describe("artifact favorites", () => {
     ).toStrictEqual([]);
   });
 
-  it("resolves and favorites a public file delivery URL, delivers authorized content, and observes revocation", async () => {
+  it("resolves and favorites a public file reference, delivers authorized content, and observes revocation", async () => {
     mockEnv("PUBLIC_ARTIFACT_SHARES_BASE_URL", "https://files.sites.vm7.io");
     const owner = bdd.user();
     const viewer = bdd.user();
@@ -742,20 +751,18 @@ describe("artifact favorites", () => {
     const file = await upload(owner, "public-report.md", "text/markdown");
     directory([owner, viewer]);
     const shared = await accept(
-      api(owner)(artifactSharesContract).update({
+      api(owner)(artifactAccessContract).updateVisibility({
         headers,
-        body: {
-          target: { kind: "file", id: file.fileId },
-          audience: "public",
-        },
+        params: { artifactId: file.artifactId },
+        body: { visibility: "public" },
       }),
       [200],
     );
-    const url = shared.body.url;
+    const url = shared.body.shareUrl;
     if (!url) {
       throw new Error("Expected public file URL");
     }
-    expect(url).toMatch(/^https:\/\/files\.sites\.vm7\.io\/[a-z0-9]{10}\.md$/u);
+    expect(url).toBe(file.url);
     const resolved = await accept(
       api(viewer)(artifactFavoritesContract).resolve({
         headers,
@@ -802,13 +809,12 @@ describe("artifact favorites", () => {
     const credentialUrl = new URL(url);
     credentialUrl.username = "viewer";
     for (const unsupported of [
-      `https://files.sites.vm7.io.lookalike.example${publicUrl.pathname}`,
-      `https://files.sites.vm7.io:8443${publicUrl.pathname}`,
-      new URL(publicUrl.pathname, env("APP_URL")).href,
+      `https://${publicUrl.hostname}.lookalike.example${publicUrl.pathname}`,
+      `${publicUrl.protocol}//${publicUrl.hostname}:8443${publicUrl.pathname}`,
+      new URL(publicUrl.pathname, env("PUBLIC_ARTIFACT_SHARES_BASE_URL")).href,
       credentialUrl.href,
       new URL(`/artifacts${publicUrl.pathname}`, publicUrl).href,
       `${url}/`,
-      url.replace(/\.md$/u, ".pdf"),
     ]) {
       await accept(
         api(viewer)(artifactFavoritesContract).resolve({
@@ -837,12 +843,10 @@ describe("artifact favorites", () => {
       ).body,
     ).toStrictEqual({ artifactId: file.artifactId, favorited: true });
     await accept(
-      api(owner)(artifactSharesContract).update({
+      api(owner)(artifactAccessContract).updateVisibility({
         headers,
-        body: {
-          target: { kind: "file", id: file.fileId },
-          audience: "private",
-        },
+        params: { artifactId: file.artifactId },
+        body: { visibility: "private" },
       }),
       [200],
     );
@@ -923,9 +927,10 @@ describe("artifact favorites", () => {
       const file = await upload(owner);
       directory([owner, viewer]);
       await accept(
-        api(owner)(artifactSharesContract).update({
+        api(owner)(artifactAccessContract).updateVisibility({
           headers,
-          body: { target: { kind: "file", id: file.fileId }, audience },
+          params: { artifactId: file.artifactId },
+          body: { visibility: audience },
         }),
         [200],
       );
@@ -940,12 +945,10 @@ describe("artifact favorites", () => {
         directory([owner, viewer], [owner]);
       } else {
         await accept(
-          api(owner)(artifactSharesContract).update({
+          api(owner)(artifactAccessContract).updateVisibility({
             headers,
-            body: {
-              target: { kind: "file", id: file.fileId },
-              audience: "private",
-            },
+            params: { artifactId: file.artifactId },
+            body: { visibility: "private" },
           }),
           [200],
         );
@@ -979,25 +982,11 @@ describe("artifact favorites", () => {
       [200],
     );
     directory([owner]);
-    const shared = await accept(
-      api(owner)(artifactSharesContract).update({
-        headers,
-        body: {
-          target: { kind: "file", id: file.fileId },
-          audience: "public",
-        },
-      }),
-      [200],
-    );
-    if (!shared.body.url) {
-      throw new Error("Expected public file URL");
-    }
     const storage = context.mocks.s3.send.getMockImplementation()!;
     context.mocks.s3.send.mockImplementation((operation, ...args) => {
       if (
         (operation instanceof GetObjectCommand &&
-          (operation.input.Key?.startsWith("artifact-references/") ||
-            operation.input.Key?.startsWith("artifact-delivery/files/"))) ||
+          operation.input.Key?.startsWith("artifact-references/")) ||
         (operation instanceof HeadObjectCommand &&
           operation.input.Key?.startsWith("private-artifacts/"))
       ) {
@@ -1017,16 +1006,9 @@ describe("artifact favorites", () => {
       [500],
     );
     await accept(
-      api(owner)(artifactFavoritesContract).resolve({
-        headers,
-        query: { url: shared.body.url },
-      }),
-      [500],
-    );
-    await accept(
       api(owner)(artifactFavoritesContract).create({
         headers,
-        body: { url: shared.body.url },
+        body: { url: file.url },
       }),
       [500],
     );
@@ -1164,10 +1146,10 @@ describe("artifact favorites", () => {
       { artifactId, createdAt: expect.any(String), artifact: null },
     ]);
     await accept(
-      api(owner)(artifactSharingContract).share({
+      api(owner)(artifactAccessContract).addShare({
         headers,
-        params: { kind: "site", id: second.siteId },
-        body: { email: viewer.email },
+        params: { artifactId },
+        body: { userId: viewer.userId },
       }),
       [200],
     );

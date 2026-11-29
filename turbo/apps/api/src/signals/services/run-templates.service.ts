@@ -5,6 +5,7 @@ import {
 } from "@okouai/api-contracts/contracts/template-guidance-bundle";
 import { USER_TEMPLATE_KINDS } from "@okouai/api-contracts/contracts/user-templates";
 import { computed, type Computed } from "ccstate";
+import { performance } from "node:perf_hooks";
 import { enum as zEnum } from "zod";
 import {
   resolveGenerationTemplatesGuidance,
@@ -14,6 +15,8 @@ import {
   templateUsageIdentities,
   type TemplateUsageIdentity,
 } from "../../lib/template-usage-identity";
+import { now } from "../../lib/time";
+import type { ApiDispatchTimingCollector } from "./api-dispatch-timing.service";
 import { projectUserMessage } from "./chat-user-message.service";
 import { selectedUserPresentationTemplateIds } from "./presentation-template-data.service";
 import type { RunPrompt } from "./run-prompt-and-skills";
@@ -56,20 +59,23 @@ export function createRunTemplates(
   event$: Parameters<typeof createRunTemplateGuidance>[0],
   orgId$: Parameters<typeof createRunTemplateGuidance>[1],
   disabledPaidTools$: Parameters<typeof createRunTemplateGuidance>[2],
+  dispatchTiming$: Computed<ApiDispatchTimingCollector>,
   prefetched?: PrefetchedTemplates,
 ) {
   const guidance = createRunTemplateGuidance(
     event$,
     orgId$,
     disabledPaidTools$,
+    dispatchTiming$,
     prefetched,
   );
   const templates$ = computed(async (get): Promise<RunTemplatesResult> => {
+    const startedAt = performance.now();
     const prepared = await get(guidance.guidance$);
     if ("error" in prepared) {
       return prepared;
     }
-    return {
+    const templates = {
       templateUsageIdentities: prepared.templateUsageIdentities,
       templateGuidanceBundles: prepared.templateGuidanceBundles,
       systemPromptVariables: {
@@ -77,8 +83,46 @@ export function createRunTemplates(
       },
       userPromptVariables: {},
     };
+    get(dispatchTiming$).recordDuration(
+      "api_dispatch_prepare_prompt_templates",
+      "nested",
+      performance.now() - startedAt,
+      now(),
+    );
+    return templates;
   });
   return { sources$: guidance.sources$, templates$ };
+}
+
+function createSelectedTemplateSources(
+  event$: Computed<Promise<{ readonly id?: string } | null>>,
+  currentSources$: ReturnType<typeof createRunTemplateSources>,
+  dispatchTiming$: Computed<ApiDispatchTimingCollector>,
+  prefetched: PrefetchedTemplates | undefined,
+) {
+  return computed(async (get) => {
+    const event = await get(event$);
+    const fromRequest =
+      prefetched &&
+      event?.id !== undefined &&
+      event.id === (await get(prefetched.requestTemplateInputId$));
+    const sources = fromRequest
+      ? await get(prefetched.requestTemplateSources$)
+      : await get(currentSources$);
+    get(dispatchTiming$).recordDuration(
+      "api_dispatch_prepare_prompt_template_query",
+      "nested",
+      sources.query?.durationMs ?? 0,
+      sources.query?.finishedAt ?? now(),
+      {
+        prompt_template_source: fromRequest
+          ? "request_prefetch"
+          : "picked_input",
+        prompt_template_query: sources.query?.kind ?? "none",
+      },
+    );
+    return sources;
+  });
 }
 
 function createRunTemplateGuidance(
@@ -92,6 +136,7 @@ function createRunTemplateGuidance(
   >,
   orgId$: Computed<Promise<string>>,
   disabledPaidTools$: Computed<Promise<readonly string[]>>,
+  dispatchTiming$: Computed<ApiDispatchTimingCollector>,
   prefetched?: PrefetchedTemplates,
 ) {
   const selection$ = computed(async (get) => {
@@ -124,14 +169,12 @@ function createRunTemplateGuidance(
       : null;
   });
   const currentSources$ = createRunTemplateSources(sourceInput$);
-  const sources$ = computed(async (get) => {
-    const event = await get(event$);
-    return prefetched &&
-      event?.id !== undefined &&
-      event.id === (await get(prefetched.requestTemplateInputId$))
-      ? await get(prefetched.requestTemplateSources$)
-      : await get(currentSources$);
-  });
+  const sources$ = createSelectedTemplateSources(
+    event$,
+    currentSources$,
+    dispatchTiming$,
+    prefetched,
+  );
   const presentations$ = computed(async (get) => {
     const [selection, { presentations: rows }] = await Promise.all([
       get(selection$),

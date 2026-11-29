@@ -59,6 +59,7 @@ internal class ChatComposerOwner(
         val history: ConversationHistoryModel? = null,
         val chatList: ChatListModel? = null,
         val connectors: ConnectorService? = null,
+        val workflowCatalog: ComposerWorkflowCatalog? = null,
     ) {
         var retired = false
 
@@ -980,14 +981,22 @@ internal class ChatComposerOwner(
         replace(journal.copy(newChatModel = selection))
     }
 
-    fun send(connection: Connection, target: ComposerTarget, options: DefaultModelOptions? = null) {
-        if (!mutable.value.canSend(target) || !connection.current()) return
+    fun send(
+        connection: Connection,
+        target: ComposerTarget,
+        options: DefaultModelOptions? = null,
+        skip: AttachmentSkip? = null,
+    ) {
+        val state = mutable.value
+        if (!state.canSend(target) || state.attachmentSkip(target) != skip || !connection.current())
+            return
         val op = begin(connection, target.key) ?: return
         val journal = checkNotNull(mutable.value.journal)
         val entry = mutable.value.entry(target)
         val draftKey = mutable.value.draftKey(target)
         val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
-        val attachments = draft.attachments.map { checkNotNull(it.reference) }
+        val uploaded = draft.attachments.filter { it.reference != null }
+        val attachments = uploaded.map { checkNotNull(it.reference) }
         val hasText = !entry.text.isBlankWebDraft()
         val threadId = target.threadId ?: UUID.randomUUID().toString()
         val eventId = UUID.randomUUID().toString()
@@ -1035,7 +1044,7 @@ internal class ChatComposerOwner(
                 draftModel = draftModel,
                 attachmentReferences = attachments,
                 attachmentFiles =
-                    draft.attachments
+                    uploaded
                         .filter { it.staged }
                         .associate {
                             checkNotNull(it.reference).id to attachmentFile(it.key)
@@ -1061,6 +1070,7 @@ internal class ChatComposerOwner(
                             )),
             ),
         )
+        skip?.attachments?.forEach { discardAttachment(it.key) }
         serverTarget(draftKey)?.let { synchronize(connection, it) }
         dispatch(op)
     }
@@ -1380,15 +1390,17 @@ internal class ChatComposerOwner(
                     report(op.connection, error)
                     return
                 }
+                val latest = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
+                if (latest.awaitingConnectorSetup) {
+                    fail(op, error)
+                    return
+                }
                 if (
                     error is ApiFailure.Http &&
                         error.status < 500 &&
                         error.status !in setOf(408, 425, 429)
                 ) {
-                    val latest = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
-                    if (latest.awaitingConnectorSetup) {
-                        fail(op, error)
-                    } else if (latest.stage == TextStage.Creating) {
+                    if (latest.stage == TextStage.Creating) {
                         val entry = checkNotNull(mutable.value.journal?.entries?.get(op.key))
                         val journal = checkNotNull(mutable.value.journal)
                         val choices = latest.connectorOverrides
@@ -1493,7 +1505,7 @@ internal class ChatComposerOwner(
         requireCurrent(op)
         if (memberAccess) return
         for (choice in pending.connectorOverrides) {
-            connectors.setChatOverride(pending.threadId, choice, canReadBack = { current(op) })
+            connectors.setChatOverride(pending.threadId, choice)
             requireCurrent(op)
         }
     }
@@ -1641,6 +1653,8 @@ internal class ChatComposerOwner(
             list?.acknowledgeOutgoingActivity(pending)
         }
         op.connection.accepted(pending.threadId)
+        if (disposition == TextDisposition.Accepted)
+            op.connection.workflowCatalog?.accepted(pending.send.prompt)
     }
 
     private fun deleteSentAttachmentFiles(pending: PendingText) {

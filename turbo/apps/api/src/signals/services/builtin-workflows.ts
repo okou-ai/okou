@@ -34,7 +34,7 @@ function scheduledWorkflow(args: {
 }) {
   return {
     ...args,
-    lifecycle: "active" as const,
+    lifecycle: "retired" as const,
     revision: createHash("sha256").update(args.prompt).digest("hex"),
   };
 }
@@ -109,11 +109,12 @@ export function installedOfficialWorkflow(source: {
   readonly officialDefinitionName: string | null;
   readonly archivedOfficialSnapshot: OfficialWorkflowArchivedSnapshot | null;
 }) {
-  const builtin = builtInWorkflow(source.officialDefinitionName);
+  const builtin =
+    source.archivedOfficialSnapshot === null
+      ? builtInWorkflow(source.officialDefinitionName)
+      : undefined;
   if (builtin) {
     return {
-      kind: "builtin" as const,
-      builtin,
       lifecycle: builtin.lifecycle,
       workflow: {
         displayName: builtin.displayName,
@@ -121,7 +122,7 @@ export function installedOfficialWorkflow(source: {
         instruction: "",
         files: [],
       },
-      copyInstruction: builtin.prompt,
+      exportInstruction: builtin.prompt,
     };
   }
   if (source.archivedOfficialSnapshot === null) {
@@ -135,12 +136,10 @@ export function installedOfficialWorkflow(source: {
       "Archived Official Workflow does not match its installation",
     );
   }
-  const { workflow, blueprints } = snapshot.revision.definition;
+  const { workflow } = snapshot.revision.definition;
   return {
-    kind: "archived" as const,
     lifecycle: snapshot.lifecycle,
     workflow,
-    blueprints,
-    copyInstruction: workflow.instruction,
+    exportInstruction: workflow.instruction,
   };
 }

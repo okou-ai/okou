@@ -1,12 +1,15 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.WorkspaceToolDirectoryRow
+import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
+import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.hasPendingSearchText
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
@@ -15,6 +18,7 @@ import ai.okou.android.searchClearAction
 import ai.okou.android.state.ConnectorDirectoryState
 import ai.okou.android.state.rememberConnectorDirectory
 import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.workspaceToolListItemShapes
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,6 +50,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
@@ -56,6 +62,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -82,8 +89,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -109,8 +118,24 @@ internal fun ConnectorsPage(
     val route = rememberConnectorDirectory(initialSlug)
     val discoverPosition = rememberLazyListState()
     val connectedPosition = rememberLazyListState()
-    val directoryAnnouncements = remember(model) { ConnectorReadAnnouncements() }
-    val detailAnnouncements = remember(model) { ConnectorReadAnnouncements() }
+    val directoryAnnouncements = remember(model) { PaneReadAnnouncements() }
+    val detailAnnouncements = remember(model) { PaneReadAnnouncements() }
+    SideEffect {
+        directoryAnnouncements.retain(
+            listOfNotNull(
+                state.browse.failureRound,
+                state.connected.failureRound,
+                state.matches?.entries?.failureRound,
+            ),
+        )
+        detailAnnouncements.retain(
+            listOfNotNull(
+                state.detail.failureRound,
+                state.accounts.failureRound,
+                state.permissions.failureRound,
+            ),
+        )
+    }
     val focus = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -291,7 +316,7 @@ private fun ConnectorDirectory(
     state: ConnectorUiState,
     filter: ConnectorBrowseFilter?,
     position: LazyListState,
-    announcements: ConnectorReadAnnouncements,
+    announcements: PaneReadAnnouncements,
     selected: String?,
     returnFocus: DirectoryReturnFocus,
     onBack: () -> Unit,
@@ -374,13 +399,23 @@ private fun ConnectorDirectory(
             }
         }
 
-    val notice =
+    val startedAt =
         when {
-            entries == null || failure == ConnectorReadFailure.Unavailable -> null
-            route.connected ->
-                listOfNotNull(directory.connected.notice(), filtered?.notice())
-                    .maxByOrNull(ConnectorReadNotice::round)
-            else -> catalogRead.notice()
+            entries != null || failure != null -> null
+            !route.connected || connected != null -> catalogRead.startedAt
+            filtered == null || serviceEntries != null -> directory.connected.startedAt
+            // Connected with a cold category needs both of these results.
+            else ->
+                listOfNotNull(directory.connected.startedAt, filtered.startedAt)
+                    .takeIf { it.size == 2 }
+                    ?.minByOrNull { it.elapsedNow() }
+        }
+    val showSkeleton = key(route.connected, filter) { rememberContentReadSkeleton(startedAt) }
+    val notices =
+        when {
+            entries == null || failure == ConnectorReadFailure.Unavailable -> emptyList()
+            route.connected -> listOfNotNull(directory.connected.notice(), filtered?.notice())
+            else -> listOfNotNull(catalogRead.notice())
         }
     val restoreFocus = remember { FocusRequester() }
     val tabFocus = remember { List(2) { FocusRequester() } }
@@ -430,12 +465,7 @@ private fun ConnectorDirectory(
                         item {
                             when {
                                 entries == null ->
-                                    key(route.connected, filter) {
-                                        ConnectorSkeleton(
-                                            stringResource(R.string.connector_loading),
-                                            rows = 3,
-                                        )
-                                    }
+                                    if (showSkeleton) ConnectorDirectorySkeleton(recommended)
                                 query.isNotEmpty() ->
                                     ConnectorEmpty(
                                         R.string.connector_no_match,
@@ -464,7 +494,7 @@ private fun ConnectorDirectory(
                             item(key = "recommendations") {
                                 WorkspaceSearchGroupHeading(
                                     stringResource(R.string.connector_recommended),
-                                    Modifier.padding(horizontal = 12.dp),
+                                    Modifier.padding(horizontal = 16.dp),
                                 )
                             }
                         }
@@ -473,6 +503,7 @@ private fun ConnectorDirectory(
                             ConnectorDirectoryRow(
                                 entry,
                                 directory.accountsFor(entry.slug),
+                                showDescription = !route.connected,
                                 selected == entry.slug,
                                 (if (restoring) Modifier.focusRequester(restoreFocus) else Modifier)
                                     .testTag("connector-${entry.slug}"),
@@ -484,7 +515,7 @@ private fun ConnectorDirectory(
                 }
                 key(route.connected, filter, query) {
                     ConnectorReadFeedbackHost(
-                        notice,
+                        notices,
                         announcements,
                         Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                     )
@@ -640,32 +671,33 @@ private fun ConnectorFilters(
 private fun ConnectorDirectoryRow(
     entry: ConnectorEntry,
     accounts: List<ConnectorSavedAccount>,
+    showDescription: Boolean,
     selected: Boolean,
     modifier: Modifier,
     open: () -> Unit,
 ) {
+    val hasDescription = (showDescription || accounts.isEmpty()) && entry.description.isNotBlank()
     WorkspaceToolDirectoryRow(
         title = entry.name,
         selected = selected,
         onClick = open,
         modifier = modifier,
         leading = { ConnectorMark(entry.icon, 20.dp) },
-    ) { supportingColor ->
-        if (entry.description.isNotBlank()) {
-            Text(
-                entry.description,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                style = connectorSmallType(),
-                color = supportingColor,
-            )
-        }
-        if (accounts.isNotEmpty()) ConnectorDirectoryStatus(accounts, supportingColor)
-    }
+        supportingContent =
+            if (hasDescription || accounts.isNotEmpty()) {
+                {
+                    Column {
+                        if (hasDescription)
+                            Text(entry.description, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (accounts.isNotEmpty()) ConnectorDirectoryStatus(accounts)
+                    }
+                }
+            } else null,
+    )
 }
 
 @Composable
-private fun ConnectorDirectoryStatus(accounts: List<ConnectorSavedAccount>, textColor: Color) {
+private fun ConnectorDirectoryStatus(accounts: List<ConnectorSavedAccount>) {
     val available = accounts.count { it.status == ConnectorAccountStatus.Connected }
     val attention = accounts.any { it.status.needsAttention }
     val message =
@@ -700,22 +732,77 @@ private fun ConnectorDirectoryStatus(accounts: List<ConnectorSavedAccount>, text
                     ),
             )
         }
-        Text(
-            message,
-            style =
-                MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    letterSpacing = 0.sp,
-                ),
-            color = textColor,
-        )
+        Text(message)
     }
 }
 
 @Composable
 internal fun ConnectorChevron() {
     Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(18.dp))
+}
+
+@Composable
+internal fun ConnectorNavigationRow(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingContent: @Composable (() -> Unit)? = null,
+    supportingContent: @Composable (() -> Unit)? = null,
+    trailingContent: @Composable () -> Unit = { ConnectorChevron() },
+    content: @Composable () -> Unit,
+) {
+    val shapes = workspaceToolListItemShapes()
+    val colors =
+        ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            disabledContainerColor = Color.Transparent,
+        )
+    ListItem(
+        onClick = onClick,
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .semantics { role = Role.Button }
+                .updateFocusOutline(shapes.focusedShape, colors.contentColor, keyboardOnly = true),
+        enabled = enabled,
+        leadingContent = leadingContent,
+        supportingContent = supportingContent,
+        trailingContent = trailingContent,
+        shapes = shapes,
+        colors = colors,
+        content = content,
+    )
+}
+
+@Composable
+private fun ConnectorDirectorySkeleton(recommended: Boolean) {
+    val label = stringResource(R.string.connector_loading)
+    val (titleSlot, supportingSlot) =
+        with(LocalDensity.current) {
+            val type = MaterialTheme.typography
+            type.bodyLarge.lineHeight.toDp() to type.bodyMedium.lineHeight.toDp()
+        }
+    Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
+        if (recommended)
+            WorkspaceSearchGroupHeading(
+                stringResource(R.string.connector_recommended),
+                Modifier.padding(horizontal = 16.dp),
+            )
+        repeat(3) {
+            WorkspaceToolDirectoryRowSkeleton(
+                modifier = Modifier.testTag("connector-directory-skeleton-row"),
+                supportingContent = {
+                    Box(Modifier.height(supportingSlot), contentAlignment = Alignment.CenterStart) {
+                        ChatSkeletonBlock(Modifier.width(144.dp).height(10.dp))
+                    }
+                },
+            ) {
+                Box(Modifier.height(titleSlot), contentAlignment = Alignment.CenterStart) {
+                    ChatSkeletonBlock(Modifier.width(96.dp).height(14.dp))
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -779,14 +866,16 @@ private fun ConnectorEmpty(title: Int, action: Int? = null, onAction: () -> Unit
 }
 
 @Composable
-internal fun ConnectorStatusBanner(message: Int) {
+internal fun ConnectorStatusBanner(message: Int, error: Boolean = false) {
     Text(
         stringResource(message),
         Modifier.padding(bottom = 8.dp, top = 4.dp)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color =
+            if (error) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant,
         style = connectorFeedbackType(),
     )
 }

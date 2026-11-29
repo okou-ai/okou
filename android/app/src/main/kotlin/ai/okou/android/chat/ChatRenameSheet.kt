@@ -8,6 +8,7 @@ import ai.okou.android.R
 import ai.okou.android.RenameFieldError
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
+import ai.okou.android.isShortWindowHeight
 import ai.okou.android.normalizedRenameName
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormLabelHeight
@@ -54,8 +55,6 @@ internal enum class RenameStatus {
     Editing,
     Saving,
     Rejected,
-    Unconfirmed,
-    Checking,
 }
 
 @Composable
@@ -67,7 +66,6 @@ internal fun RenameListItemSheet(
     @StringRes labelRes: Int,
     enabled: Boolean,
     status: RenameStatus,
-    check: () -> Unit,
     dismiss: () -> Unit,
     saved: () -> Unit,
     save: (String) -> RenameSubmission?,
@@ -75,92 +73,69 @@ internal fun RenameListItemSheet(
 ) {
     val input = editor.field.input
     val submitted = editor.submitted
-    val checking = status == RenameStatus.Checking
-    val unconfirmed = checking || status == RenameStatus.Unconfirmed
-    val readOnly = unconfirmed || status == RenameStatus.Saving
-    val form = editor.form(confirmedName, enabled && !readOnly)
+    val saving = status == RenameStatus.Saving
+    val form = editor.form(confirmedName, enabled && !saving)
     val name = form.name
-    if (
-        submitted != null &&
-            submitted.eventId == confirmedEventId &&
-            normalizedRenameName(input.text) == submitted.name
-    ) {
-        LaunchedEffect(submitted) {
-            if (editor.submitted == submitted && normalizedRenameName(input.text) == submitted.name)
+    val acknowledgement = submitted?.takeIf { it.eventId == confirmedEventId }
+    LaunchedEffect(editor, confirmedName, saving, acknowledgement) {
+        if (acknowledgement == null) {
+            editor.updateConfirmedName(confirmedName, saving)
+        } else if (editor.submitted == acknowledgement) {
+            if (normalizedRenameName(input.text) == acknowledgement.name) {
                 saved()
+            } else {
+                // The newer edit can match the baseline that preceded this save.
+                editor.updateConfirmedName(confirmedName, readOnly = true)
+                editor.submitted = null
+            }
         }
-        return
     }
-
-    LaunchedEffect(editor, confirmedName, readOnly) {
-        editor.updateConfirmedName(confirmedName, readOnly)
-    }
+    if (acknowledgement != null && normalizedRenameName(input.text) == acknowledgement.name) return
 
     val validation = form.error ?: if (projectName) projectNameError(editor.field) else null
     val notice =
-        when {
-            checking && !projectName -> R.string.chat_rename_checking_result
-            unconfirmed -> R.string.chat_rename_save_unconfirmed
-            status == RenameStatus.Rejected && (submitted == null || submitted.name == name) ->
-                R.string.chat_rename_save_failed
-            else -> null
-        }
+        if (
+            status == RenameStatus.Rejected &&
+                submitted != null &&
+                submitted.name != normalizedRenameName(confirmedName)
+        )
+            R.string.chat_rename_save_failed
+        else null
     val label = stringResource(labelRes)
-    val projectBusy = projectName && (status == RenameStatus.Saving || checking)
+    val saveLabel = stringResource(R.string.chat_project_rename_save)
+    val savingLabel = stringResource(R.string.settings_saving)
     SettingsSheet(
         title = stringResource(titleRes),
         onDismiss = dismiss,
         actionSpacing = OkouFormLayout.GroupGap,
         scroll = if (projectName) SettingsSheetScroll.Panel else SettingsSheetScroll.Body,
-        fullScreenInShortWindow = projectName,
-        dismissible = !projectBusy,
+        fullScreenInShortWindow = true,
+        showBack = isShortWindowHeight(),
+        dismissible = !saving,
         actions = {
             OkouFormActions(
                 cancelLabel = stringResource(R.string.chat_rename_cancel),
-                confirmLabel =
-                    stringResource(
-                        when {
-                            projectName && checking -> R.string.chat_project_checking
-                            status == RenameStatus.Saving -> R.string.settings_saving
-                            unconfirmed -> R.string.chat_rename_check_result
-                            else -> R.string.chat_project_rename_save
-                        },
-                    ),
+                confirmLabel = if (saving) savingLabel else saveLabel,
                 cancel = dismiss,
                 confirm = {
-                    if (unconfirmed) check()
-                    else {
-                        val submittedName =
-                            if (projectName) editor.field.submitProjectName() else name
-                        submittedName?.let(save)?.let { editor.submitted = it }
-                    }
+                    val submittedName = if (projectName) editor.field.submitProjectName() else name
+                    submittedName?.let(save)?.let { editor.submitted = it }
                 },
-                confirmEnabled = if (unconfirmed) !checking else form.canSave,
-                cancelEnabled = !projectBusy,
-                confirmLayoutLabels =
-                    if (projectName)
-                        projectNameActionLabels(
-                            R.string.chat_project_rename_save,
-                            R.string.settings_saving,
-                        )
-                    else
-                        listOf(
-                            stringResource(R.string.chat_project_rename_save),
-                            stringResource(R.string.settings_saving),
-                            stringResource(R.string.chat_rename_check_result),
-                        ),
-                confirmMinWidth = if (projectName) 89.dp else 0.dp,
-                keepConfirmFocusWhilePending = projectBusy,
+                confirmEnabled = form.canSave,
+                cancelEnabled = !saving,
+                confirmLayoutLabels = listOf(saveLabel, savingLabel),
+                keepConfirmFocusWhilePending = saving,
             )
         },
     ) {
         WorkspaceNameFormBody(
-            editor.field,
-            label,
-            readOnly,
-            validation,
-            projectName,
-            notice,
+            field = editor.field,
+            label = label,
+            // Keeping the field editable retains its IME session during the write.
+            readOnly = false,
+            validation = validation,
+            projectName = projectName,
+            notice = notice,
             noticeIsError = notice == R.string.chat_rename_save_failed,
         )
     }
@@ -171,26 +146,24 @@ internal fun CreateProjectSheet(
     editor: ProjectCreationEditor,
     phase: ProjectCreatePhase?,
     create: (String) -> Unit,
-    check: () -> Unit,
     dismiss: () -> Unit,
 ) {
     val busy = phase?.inProgress == true || phase == ProjectCreatePhase.Confirmed
-    val unconfirmed =
-        phase == ProjectCreatePhase.Unconfirmed || phase == ProjectCreatePhase.Checking
     val field = editor.field
-    val confirmEnabled = !busy && (unconfirmed || field.input.text.isNotBlank())
+    val confirmEnabled = !busy && field.input.text.isNotBlank()
+    val failed = phase == ProjectCreatePhase.Rejected || phase == ProjectCreatePhase.Unconfirmed
     val notice =
-        when (phase) {
-            ProjectCreatePhase.Unconfirmed,
-            ProjectCreatePhase.Checking -> R.string.chat_project_create_unconfirmed
-            ProjectCreatePhase.Rejected -> R.string.chat_project_create_failed
-            ProjectCreatePhase.Creating,
-            ProjectCreatePhase.Confirmed,
-            null -> null
+        when {
+            failed -> R.string.chat_project_create_failed
+            phase == ProjectCreatePhase.Checking -> R.string.chat_project_create_checking_status
+            else -> null
         }
+    val idleLabel = stringResource(R.string.chat_project_create_confirm)
+    val creatingLabel = stringResource(R.string.chat_project_creating)
+    val checkingLabel = stringResource(R.string.chat_project_checking)
     fun submit() {
         if (!confirmEnabled) return
-        if (unconfirmed) check() else field.submitProjectName()?.let(create)
+        field.submitProjectName()?.let(create)
     }
     SettingsSheet(
         title = stringResource(R.string.chat_project_create),
@@ -202,31 +175,19 @@ internal fun CreateProjectSheet(
         fullScreenInShortWindow = true,
         actions = {
             OkouFormActions(
-                cancelLabel =
-                    stringResource(
-                        if (unconfirmed) R.string.chat_project_create_close
-                        else R.string.chat_rename_cancel,
-                    ),
+                cancelLabel = stringResource(R.string.chat_rename_cancel),
                 confirmLabel =
-                    stringResource(
-                        when (phase) {
-                            ProjectCreatePhase.Creating,
-                            ProjectCreatePhase.Confirmed -> R.string.chat_project_creating
-                            ProjectCreatePhase.Checking -> R.string.chat_project_checking
-                            ProjectCreatePhase.Unconfirmed -> R.string.chat_rename_check_result
-                            ProjectCreatePhase.Rejected,
-                            null -> R.string.chat_project_create_confirm
-                        },
-                    ),
+                    when (phase) {
+                        ProjectCreatePhase.Creating,
+                        ProjectCreatePhase.Confirmed -> creatingLabel
+                        ProjectCreatePhase.Checking -> checkingLabel
+                        else -> idleLabel
+                    },
                 cancel = dismiss,
                 confirm = ::submit,
                 cancelEnabled = !busy,
                 confirmEnabled = confirmEnabled,
-                confirmLayoutLabels =
-                    projectNameActionLabels(
-                        R.string.chat_project_create_confirm,
-                        R.string.chat_project_creating,
-                    ),
+                confirmLayoutLabels = listOf(idleLabel, creatingLabel, checkingLabel),
                 confirmMinWidth = 89.dp,
                 keepConfirmFocusWhilePending = busy,
             )
@@ -235,24 +196,15 @@ internal fun CreateProjectSheet(
         WorkspaceNameFormBody(
             field,
             stringResource(R.string.chat_project_name),
-            readOnly = busy || unconfirmed,
+            readOnly = busy,
             validation = projectNameError(field),
             projectName = true,
             notice = notice,
-            noticeIsError = phase == ProjectCreatePhase.Rejected,
+            noticeIsError = failed,
             submit = ::submit,
         )
     }
 }
-
-@Composable
-private fun projectNameActionLabels(@StringRes idle: Int, @StringRes pending: Int) =
-    listOf(
-        stringResource(idle),
-        stringResource(pending),
-        stringResource(R.string.chat_rename_check_result),
-        stringResource(R.string.chat_project_checking),
-    )
 
 private fun projectNameError(field: WorkspaceNameField): RenameFieldError? =
     if (

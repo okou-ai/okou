@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.33.13](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.12...runner-remote-v0.33.13) (2026-11-28)
+
+## [0.33.12](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.11...runner-remote-v0.33.12) (2026-11-28)
+
+## [0.33.11](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.10...runner-remote-v0.33.11) (2026-11-28)
+
+## [0.33.10](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.9...runner-remote-v0.33.10) (2026-11-27)
+
+
+### Refactoring
+
+* **runner-remote:** share routed ssh credential conversion ([#51609](https://github.com/okou-ai/okou/issues/51609)) ([57f499e](https://github.com/okou-ai/okou/commit/57f499eb2f5e078a6d55e42e5977ec88aa33b8f0))
+
+## [0.33.9](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.8...runner-remote-v0.33.9) (2026-11-27)
+
+## [0.33.8](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.7...runner-remote-v0.33.8) (2026-11-27)
+
+## [0.33.7](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.6...runner-remote-v0.33.7) (2026-11-27)
+
 ## [0.33.6](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.5...runner-remote-v0.33.6) (2026-11-27)
 
 ## [0.33.5](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.4...runner-remote-v0.33.5) (2026-11-27)

@@ -3,7 +3,6 @@ import {
   PROACTIVE_SELECTED_MODEL,
 } from "./proactive-run-context.service";
 import { launchFrameworkForProviderType } from "./launch-framework";
-import { mintAntigravityRunCredential$ } from "./antigravity-run-credential.service";
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { revokeDeletedWorkflowAutomationInputs$ } from "./workflow-automation-queue-revocation.service";
 import { writeDb$ } from "../external/db";
@@ -1195,6 +1194,8 @@ export function createThreadClaimRunObjects(
   const runTemplates$ = threadContext.templates$;
   const assembledPrompt$ = computed(
     async (get): Promise<ChatQueueRunAssembly> => {
+      const timing = get(threadContext.dispatchTiming$);
+      const startedAt = performance.now();
       const [args, material, model, session, head, features, templates] =
         await Promise.all([
           get(promptArgs$),
@@ -1205,6 +1206,12 @@ export function createThreadClaimRunObjects(
           get(bootstrap.featureSwitches$),
           get(runTemplates$),
         ]);
+      timing.recordDuration(
+        "api_dispatch_prepare_prompt_assembly_join",
+        "nested",
+        performance.now() - startedAt,
+        now(),
+      );
       const reject = (
         error: ChatQueueHeadRejection["error"],
       ): ChatQueueRunAssembly => {
@@ -1674,7 +1681,15 @@ export function createThreadClaimRunObjects(
   );
   const preparedRunPrompt$ = computed(
     async (get): Promise<PreparedRunPrompt | CreateRunErrorResult> => {
+      const timing = get(threadContext.dispatchTiming$);
+      const startedAt = performance.now();
       const route = await get(threadContext.modelRoute$);
+      timing.recordDuration(
+        "api_dispatch_prepare_prompt_model_route",
+        "nested",
+        performance.now() - startedAt,
+        now(),
+      );
       if (isRouteError(route)) {
         return route;
       }
@@ -2188,32 +2203,11 @@ export function createThreadClaimRunObjects(
         return packagePlan;
       }
       const okouToken = set(prepareOkouToken$, tokenInput, signal);
-      const antigravityAccountId =
-        args.facts.modelProvider.type === "antigravity"
-          ? args.facts.modelProvider.id
-          : undefined;
-      if (antigravityAccountId === null) {
-        throw new Error("An Antigravity run requires its member account");
-      }
-      const antigravityCredential = antigravityAccountId
-        ? await set(
-            mintAntigravityRunCredential$,
-            {
-              orgId: bootstrap.orgId,
-              userId: bootstrap.userId,
-              accountId: antigravityAccountId,
-              featureSwitchContext: args.featureSwitchContext,
-            },
-            signal,
-          )
-        : undefined;
-      signal.throwIfAborted();
       return {
         launch: prepareRunnerLaunch({
           args,
           packageMounts: packagePlan.packages.mounts,
           okouToken,
-          antigravityCredential,
           disabledPaidTools,
         }),
         memoryMountPath: packagePlan.memoryMountPath,
@@ -2237,8 +2231,15 @@ export function createThreadClaimRunObjects(
   });
   const prepareRunnerStorage$ = command(
     async ({ get, set }, args: ThreadRunnerFacts, signal: AbortSignal) => {
+      const timing = get(threadContext.dispatchTiming$);
       const [input, memory] = await joinAll([
-        set(prepareRunnerInput$, args, signal),
+        timing.measure(
+          "api_dispatch_prepare_launch_runner_input",
+          "nested",
+          () => {
+            return set(prepareRunnerInput$, args, signal);
+          },
+        ),
         get(preparedMemory$),
       ]);
       signal.throwIfAborted();
@@ -2252,8 +2253,16 @@ export function createThreadClaimRunObjects(
       // another writer established HEAD after this pick captured Memory.
       const head =
         memory.head ??
-        (await set(initializeMemberMemory$, memoryOwner, signal)) ??
-        (await get(memoryHeadAfterInitialization$));
+        (await timing.measure(
+          "api_dispatch_prepare_launch_memory_initialization",
+          "nested",
+          async () => {
+            return (
+              (await set(initializeMemberMemory$, memoryOwner, signal)) ??
+              (await get(memoryHeadAfterInitialization$))
+            );
+          },
+        ));
       signal.throwIfAborted();
       if (!head) {
         throw new Error("Member Memory has no HEAD after initialization");
@@ -2323,7 +2332,14 @@ export function createThreadClaimRunObjects(
   );
   const prepareRunnerResources$ = command(
     async ({ get, set }, signal: AbortSignal) => {
-      const plan = await get(runPlan$);
+      const timing = get(threadContext.dispatchTiming$);
+      const plan = await timing.measure(
+        "api_dispatch_prepare_launch_run_plan",
+        "nested",
+        () => {
+          return get(runPlan$);
+        },
+      );
       signal.throwIfAborted();
       const runnerLaunch =
         !plan || isRouteError(plan)
@@ -2344,12 +2360,37 @@ export function createThreadClaimRunObjects(
         await get(automationAssembly$);
         signal.throwIfAborted();
       }
+      const timing = get(threadContext.dispatchTiming$);
       const [{ plan: input, runnerLaunch }, callbacks, assembly] =
-        await joinAll([
-          set(prepareRunnerResources$, signal),
-          get(preparedCallbacks$),
-          get(assembly$),
-        ]);
+        await timing.measure(
+          "api_dispatch_prepare_launch_resources_join",
+          "nested",
+          () => {
+            return joinAll([
+              timing.measure(
+                "api_dispatch_prepare_launch_runner_resources",
+                "nested",
+                () => {
+                  return set(prepareRunnerResources$, signal);
+                },
+              ),
+              timing.measure(
+                "api_dispatch_prepare_launch_callbacks",
+                "nested",
+                () => {
+                  return get(preparedCallbacks$);
+                },
+              ),
+              timing.measure(
+                "api_dispatch_prepare_launch_assembly",
+                "nested",
+                () => {
+                  return get(assembly$);
+                },
+              ),
+            ]);
+          },
+        );
       signal.throwIfAborted();
       if (assembly.kind !== "assembled") {
         return assembly;
@@ -2384,19 +2425,55 @@ export function createThreadClaimRunObjects(
       timing: ClaimRunTiming,
       signal: AbortSignal,
     ): Promise<ThreadRunContext | null> => {
-      const head = await set(initializeRunPreparation$, timing, signal);
+      const head = await timing.run.measure(
+        "api_dispatch_prepare_launch_initialize",
+        "nested",
+        () => {
+          return set(initializeRunPreparation$, timing, signal);
+        },
+      );
       signal.throwIfAborted();
       if (!head) {
         return null;
       }
-      const [resources] = await joinAll([
-        set(prepareLaunchResources$, head, signal),
-        get(preparedMemory$),
-        // Connector reads start independently of prompt/model material. A
-        // prefetch miss joins the same loader once for this selected identity.
-        get(bootstrap.connectors$),
-        get(threadContext.connectorThreadSelections$),
-      ]);
+      // Observe elapsed waits on the existing shared nodes. Some work starts
+      // earlier, and parallel waits can overlap within the same Run.
+      const [resources] = await timing.run.measure(
+        "api_dispatch_prepare_launch_preparation_join",
+        "nested",
+        () => {
+          return joinAll([
+            timing.run.measure(
+              "api_dispatch_prepare_launch_resources",
+              "nested",
+              () => {
+                return set(prepareLaunchResources$, head, signal);
+              },
+            ),
+            timing.run.measure(
+              "api_dispatch_prepare_launch_memory",
+              "nested",
+              () => {
+                return get(preparedMemory$);
+              },
+            ),
+            timing.run.measure(
+              "api_dispatch_prepare_launch_connector_sources",
+              "nested",
+              () => {
+                return get(bootstrap.connectors$);
+              },
+            ),
+            timing.run.measure(
+              "api_dispatch_prepare_launch_connector_thread_selection",
+              "nested",
+              () => {
+                return get(threadContext.connectorThreadSelections$);
+              },
+            ),
+          ]);
+        },
+      );
       signal.throwIfAborted();
       if (resources.kind === "missing-resources") {
         throw new Error("Prepared claim is missing launch resources");
@@ -2417,7 +2494,18 @@ export function createThreadClaimRunObjects(
       }
       const { input, runnerLaunch, callbacks, assembly } = resources;
       const { runId } = get(runIds$);
-      await set(recordQueuedInputAdmissionTiming$, head, timing.run, signal);
+      await timing.run.measure(
+        "api_dispatch_prepare_launch_queue_observation",
+        "nested",
+        () => {
+          return set(
+            recordQueuedInputAdmissionTiming$,
+            head,
+            timing.run,
+            signal,
+          );
+        },
+      );
       signal.throwIfAborted();
       const preparedContext = await timing.run.measure(
         "api_dispatch_prepare_atomic_launch_persistence",
@@ -2713,9 +2801,21 @@ export function createThreadClaimRunObjects(
     },
   );
 
-  const hasFirstPickableChatEvent$ = computed(async (get) => {
+  const hasFirstPickableChatEvent$ = computed((get) => {
     get(pickStartedAt$);
-    return (await get(pickedEvent$)) !== null;
+    let dimensions: Readonly<Record<string, string | number>> | undefined;
+    return get(threadContext.dispatchTiming$).measure(
+      "api_dispatch_prepare_launch_pick_snapshot",
+      "nested",
+      async () => {
+        const snapshot = await get(preparation$);
+        dimensions = snapshot.timing;
+        return snapshot.pickedEvent !== null;
+      },
+      () => {
+        return dimensions;
+      },
+    );
   });
   const failRunAdmission$ = command(
     async (
@@ -3376,7 +3476,6 @@ function prepareRunnerLaunch(input: {
   readonly args: ThreadRunnerFacts;
   readonly packageMounts: AdmittedRunLaunch["packageMounts"];
   readonly okouToken: string;
-  readonly antigravityCredential: string | undefined;
   readonly disabledPaidTools: readonly PaidToolId[];
 }): Omit<PreparedRunnerLaunch, "memoryMount"> {
   const { args } = input;
@@ -3384,9 +3483,6 @@ function prepareRunnerLaunch(input: {
     ...args.facts,
     nativeContinuation: args.nativeContinuation,
     okouToken: input.okouToken,
-    ...(input.antigravityCredential
-      ? { antigravityCredential: input.antigravityCredential }
-      : {}),
     disabledPaidTools: input.disabledPaidTools,
     realAgentInPreview: args.realAgentInPreview || undefined,
     apiStartTime: args.apiStartTime,

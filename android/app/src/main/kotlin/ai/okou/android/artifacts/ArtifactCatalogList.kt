@@ -4,10 +4,10 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFilterRow
+import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
-import ai.okou.android.chat.ChatListTextAction
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.hasPendingSearchText
 import ai.okou.android.rememberContentReadSkeleton
@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -45,19 +47,22 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -70,12 +75,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -93,6 +103,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.TimeZone
+import kotlin.math.abs
 
 private data class ArtifactCatalogListState(
     val page: ArtifactPage?,
@@ -147,6 +158,12 @@ internal fun ArtifactCatalogList(
     val clearQuery = searchClearAction(searchFocus) { input.clearText() }
     val allFilterFocus = remember { FocusRequester() }
     val rowFocus = remember { FocusRequester() }
+    val rowStartPadding =
+        ListItemDefaults.ContentPadding.calculateStartPadding(LocalLayoutDirection.current)
+    val hasReturnRow = restoreRow != null && page?.items?.any { it.id == restoreRow } == true
+    val canChooseAlternative =
+        restoreRow != null && !hasReturnRow && page?.items?.isNotEmpty() == true
+    val alternativeRows = remember { mutableMapOf<Any, FocusRequester>() }
 
     LaunchedEffect(model, page, failure, reading) {
         if (page?.nextCursor != null && failure == null && reading == null) {
@@ -167,7 +184,15 @@ internal fun ArtifactCatalogList(
                 position,
                 rowFocus,
                 searchFocus,
-                rowEnabled = restoreRow != null && page?.items?.any { it.id == restoreRow } == true,
+                rowEnabled = hasReturnRow,
+                requestMissingRowAlternative = { request ->
+                    val anchor = request.previousIndex ?: position.firstVisibleItemIndex
+                    val nearest =
+                        position.layoutInfo.visibleItemsInfo
+                            .filter { it.key in alternativeRows }
+                            .minByOrNull { abs(it.index - anchor) }
+                    nearest?.let { alternativeRows[it.key]?.requestFocus() } == true
+                },
             )
             .testTag("artifact_catalog"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -236,16 +261,28 @@ internal fun ArtifactCatalogList(
                 groups.forEach { (day, rows) ->
                     if (day != ArtifactDay.Search) {
                         item(key = day.name) {
-                            Text(
+                            WorkspaceSearchGroupHeading(
                                 stringResource(day.label),
-                                Modifier.padding(top = 8.dp, bottom = 4.dp).semantics { heading() },
-                                style = artifactSmallText(),
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                Modifier.padding(start = rowStartPadding),
+                                topPadding = 8.dp,
                             )
                         }
                     }
                     items(rows, key = { it.id }) { item ->
+                        val focusModifier =
+                            when {
+                                item.id == restoreRow ->
+                                    PreserveCatalogRowPosition.focusRequester(rowFocus)
+                                canChooseAlternative -> {
+                                    val requester = remember { FocusRequester() }
+                                    DisposableEffect(item.id, requester) {
+                                        alternativeRows[item.id] = requester
+                                        onDispose { alternativeRows.remove(item.id) }
+                                    }
+                                    PreserveCatalogRowPosition.focusRequester(requester)
+                                }
+                                else -> Modifier
+                            }
                         ArtifactRow(
                             item = item,
                             date =
@@ -255,9 +292,7 @@ internal fun ArtifactCatalogList(
                                 ),
                             selected = item.id == selectedId,
                             thumbnail = model::thumbnail,
-                            modifier =
-                                if (item.id == restoreRow) Modifier.focusRequester(rowFocus)
-                                else Modifier,
+                            modifier = focusModifier,
                         ) {
                             onSelect(item)
                         }
@@ -272,6 +307,20 @@ internal fun ArtifactCatalogList(
             ArtifactRefreshFeedback(refreshSnackbar, Modifier.align(Alignment.BottomCenter))
         }
     }
+}
+
+// Return targets are already visible. Keep their position until the focus request is consumed.
+private data object PreserveCatalogRowPosition : ModifierNodeElement<CatalogRowPositionNode>() {
+    override fun create() = CatalogRowPositionNode()
+
+    override fun update(node: CatalogRowPositionNode) = Unit
+}
+
+private class CatalogRowPositionNode : Modifier.Node(), BringIntoViewModifierNode {
+    override suspend fun bringIntoView(
+        childCoordinates: LayoutCoordinates,
+        boundsProvider: () -> Rect?,
+    ) = Unit
 }
 
 @Composable
@@ -299,7 +348,7 @@ internal fun ArtifactToolbar(
     ) {
         IconButton(
             onClick = onBack,
-            modifier = backModifier.size(48.dp).workspaceSearchFocusOutline(CircleShape),
+            modifier = backModifier.workspaceSearchFocusOutline(CircleShape),
         ) {
             Icon(painterResource(R.drawable.ic_arrow_back), stringResource(back))
         }
@@ -331,12 +380,8 @@ private fun ArtifactRow(
         onClick = onClick,
         modifier = modifier.testTag("artifact_row"),
         leading = { ArtifactThumbnail(item, thumbnail) },
-    ) { supportingColor ->
-        Text(
-            stringResource(R.string.artifact_metadata, stringResource(item.kind.label()), date),
-            style = artifactSmallText(),
-            color = supportingColor,
-        )
+    ) {
+        Text(stringResource(R.string.artifact_metadata, stringResource(item.kind.label()), date))
     }
 }
 
@@ -371,17 +416,16 @@ internal fun ArtifactRowPlaceholder(
     hasSubtitle: Boolean = true,
     pageFailed: Boolean = false,
 ) {
-    val minimumHeight =
-        when {
-            !chatResources -> 80.dp
-            hasSubtitle -> 72.dp
-            else -> 56.dp
-        }
+    val minimumHeight = if (hasSubtitle) 72.dp else 56.dp
     val (titleSlot, subtitleSlot) =
         with(LocalDensity.current) { maxOf(14.dp, 24.sp.toDp()) to maxOf(14.dp, 20.sp.toDp()) }
-    val textGap = if (chatResources) 0.dp else 4.dp
-    val textHeight = titleSlot + if (hasSubtitle) textGap + subtitleSlot else 0.dp
-    val bounds = Modifier.fillMaxWidth().heightIn(min = maxOf(minimumHeight, 16.dp + textHeight))
+    val verticalPadding =
+        if (chatResources) 16.dp
+        else
+            ListItemDefaults.ContentPadding.run { calculateTopPadding() + calculateBottomPadding() }
+    val textHeight = titleSlot + if (hasSubtitle) subtitleSlot else 0.dp
+    val bounds =
+        Modifier.fillMaxWidth().heightIn(min = maxOf(minimumHeight, verticalPadding + textHeight))
     if (pageFailed) {
         // Reserve the same space after a failed page so the lower scroll bound stays stable.
         Box(bounds) {
@@ -393,14 +437,14 @@ internal fun ArtifactRowPlaceholder(
         }
         return
     }
-    val text: @Composable () -> Unit = {
+    val title: @Composable () -> Unit = {
         Box(Modifier.height(titleSlot), contentAlignment = Alignment.CenterStart) {
             ChatSkeletonBlock(Modifier.width(144.dp).height(14.dp))
         }
-        if (hasSubtitle) {
-            Box(Modifier.height(subtitleSlot), contentAlignment = Alignment.CenterStart) {
-                ChatSkeletonBlock(Modifier.width(80.dp).height(14.dp))
-            }
+    }
+    val subtitle: @Composable () -> Unit = {
+        Box(Modifier.height(subtitleSlot), contentAlignment = Alignment.CenterStart) {
+            ChatSkeletonBlock(Modifier.width(80.dp).height(14.dp))
         }
     }
     val skeleton = Modifier.testTag("artifact_row_skeleton")
@@ -411,10 +455,13 @@ internal fun ArtifactRowPlaceholder(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ChatSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp)
-            Column(content = { text() })
+            Column {
+                title()
+                if (hasSubtitle) subtitle()
+            }
         }
     } else {
-        WorkspaceToolDirectoryRowSkeleton(skeleton, content = text)
+        WorkspaceToolDirectoryRowSkeleton(skeleton, supportingContent = subtitle, content = title)
     }
 }
 
@@ -431,7 +478,6 @@ private fun ArtifactEmpty(
             filtered -> R.string.artifact_empty_type
             else -> R.string.artifact_empty
         }
-    val actionModifier = Modifier.workspaceSearchFocusOutline(RoundedCornerShape(12.dp))
     Column(
         Modifier.fillMaxWidth().padding(vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -445,15 +491,20 @@ private fun ArtifactEmpty(
             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
         )
-        when {
-            hasKeyword ->
-                ChatListTextAction(
-                    R.string.artifact_clear_keyword,
-                    actionModifier,
-                    onClick = onClear,
+        if (hasKeyword || filtered) {
+            TextButton(
+                onClick = if (hasKeyword) onClear else onShowAll,
+                modifier =
+                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .workspaceSearchFocusOutline(ButtonDefaults.textShape),
+            ) {
+                Text(
+                    stringResource(
+                        if (hasKeyword) R.string.artifact_clear_keyword
+                        else R.string.artifact_show_all,
+                    ),
                 )
-            filtered ->
-                ChatListTextAction(R.string.artifact_show_all, actionModifier, onClick = onShowAll)
+            }
         }
     }
 }
@@ -507,14 +558,6 @@ internal fun ArtifactReadNotice(@StringRes label: Int, modifier: Modifier = Modi
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
-
-@Composable
-internal fun artifactSmallText() =
-    MaterialTheme.typography.bodyMedium.copy(
-        fontSize = 13.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.sp,
-    )
 
 internal enum class ArtifactDay(@param:StringRes val label: Int) {
     Today(R.string.artifact_today),
@@ -631,7 +674,6 @@ private fun ArtifactFilter.label(): Int =
         ArtifactFilter.Websites -> R.string.artifact_filter_sites
         ArtifactFilter.Images -> R.string.artifact_filter_images
         ArtifactFilter.Presentations -> R.string.artifact_filter_presentations
-        ArtifactFilter.Videos -> R.string.artifact_filter_videos
     }
 
 internal fun ArtifactKind.label(): Int =

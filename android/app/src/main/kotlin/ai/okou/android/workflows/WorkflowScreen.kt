@@ -4,6 +4,8 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.PaneFeedbackError
+import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceFilterRow
@@ -14,7 +16,6 @@ import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowDetailVisibility
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
-import ai.okou.android.chat.ChatListTextAction
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -27,6 +28,7 @@ import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.rememberWorkflowDiscardConfirmation
 import ai.okou.android.state.rememberWorkflowEditorReturnFocus
+import ai.okou.android.state.rememberWorkflowPageState
 import ai.okou.android.updates.updateFocusOutline
 import ai.okou.android.workspaceSearchFocusOutline
 import androidx.activity.compose.BackHandler
@@ -52,6 +54,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -81,6 +84,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -97,6 +101,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -123,6 +129,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val SECTION_EDITOR_FOCUS = "section"
+private val workflowDirectoryListPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp)
+
+// Keep the stroke within a 40 dp surface centered in the 48 dp touch target.
+internal val WorkflowFilledActionFocusInset = 6.dp
 
 @Composable
 internal fun WorkflowScreen(
@@ -138,7 +148,7 @@ internal fun WorkflowScreen(
     createError: Int?,
     useError: Int?,
     readAnnouncements: WorkflowReadAnnouncements,
-    actionSnackbar: SnackbarHostState,
+    detailPaneFeedback: @Composable (List<PaneFeedbackError>, SnackbarHostState) -> Unit,
     onClose: () -> Unit,
     onCreate: (Boolean) -> Unit,
     onUse: (WorkflowDetail, Boolean) -> Unit,
@@ -160,51 +170,75 @@ internal fun WorkflowScreen(
     val historySkeletonVisible =
         key(route.id) {
             rememberContentReadSkeleton(
-                hasContent = state.history != null,
-                awaitingRead =
-                    route.tab == WorkflowTab.History &&
-                        state.historyRead == WorkflowHistoryRead.Latest &&
-                        state.historyFailure == null,
+                state.historyReadStart
+                    ?.takeIf {
+                        it.workflowId == route.id &&
+                            route.tab == WorkflowTab.History &&
+                            state.history == null &&
+                            state.historyFailure == null
+                    }
+                    ?.startedAt,
             )
         }
     SideEffect {
-        readAnnouncements.directory.retainAll(
-            listOfNotNull(state.catalogFailure, state.rulesFailure, state.connectionsFailure),
+        readAnnouncements.directory.retainWorkflowReads(
+            state.catalogFailure,
+            state.rulesFailure,
+            state.connectionsFailure,
         )
-        readAnnouncements.detail.retainAll(
-            listOfNotNull(state.detailFailure, state.connectionsFailure, state.historyFailure),
+        readAnnouncements.detail.retainWorkflowReads(
+            state.detailFailure,
+            state.connectionsFailure,
+            state.historyFailure,
         )
     }
     val connectionReadApplies =
-        if (editing != null)
-            (editing.draft as? WorkflowEdit.Rule)?.value?.trigger?.source?.connector != null
-        else
-            route.tab == WorkflowTab.Automations &&
-                detail?.automations?.any { it.source.connector != null } == true
-    val detailNotice =
-        if (detail == null) null
+        when {
+            detail == null -> false
+            editing != null ->
+                (editing.draft as? WorkflowEdit.Rule)?.value?.trigger?.source?.connector != null
+            else ->
+                route.tab == WorkflowTab.Automations &&
+                    detail.automations.any { it.source.connector != null }
+        }
+    val connectionNotice = if (connectionReadApplies) state.connectionReadNotice() else null
+    val detailNotices =
+        if (detail == null) emptyList()
         else
             listOfNotNull(
-                    state.detailFailure.notice(),
-                    state.connectionReadNotice().takeIf { connectionReadApplies },
-                    state.historyFailure.notice().takeIf {
-                        editing == null &&
-                            route.tab == WorkflowTab.History &&
-                            state.history != null &&
-                            state.historyRead?.earlier != true
-                    },
+                state.detailFailure.notice(),
+                state.historyFailure.notice().takeIf {
+                    editing == null &&
+                        route.tab == WorkflowTab.History &&
+                        state.history != null &&
+                        state.historyRead?.earlier != true
+                },
+            )
+    val detailSnackbar = remember(route.id) { SnackbarHostState() }
+    if (route.id != null) {
+        key(route.id) {
+            readAnnouncements.detail.RetireOnExit(detailNotices.map { it.failure.feedbackOrder })
+            if (connectionNotice != null) {
+                readAnnouncements.detail.RetireOnExit(
+                    listOf(connectionNotice.failure.feedbackOrder),
                 )
-                .maxByOrNull { it.failure.sequence }
-    // Keep the action timeout with the detail pane across tab and editor changes.
-    if (route.id != null) WorkspaceFeedbackTimeout(actionSnackbar)
-    val detailFeedback: @Composable () -> Unit = {
-        key(route.id, route.tab, editing != null) {
-            WorkflowReadFeedbackHost(detailNotice, readAnnouncements.detail, actionSnackbar)
+            }
         }
+        val notices =
+            if (connectionNotice == null) detailNotices else detailNotices + connectionNotice
+        detailPaneFeedback(
+            workflowReadErrors(notices, readAnnouncements.detail, detailSnackbar),
+            detailSnackbar,
+        )
+        WorkspaceFeedbackTimeout(detailSnackbar, showDismissAction = true)
+    }
+    val detailFeedback: @Composable () -> Unit = {
+        WorkflowSnackbarHost(detailSnackbar, manageTimeout = false)
     }
     var editorReturnFocus by rememberWorkflowEditorReturnFocus(route.id, route.tab)
     var discard by rememberWorkflowDiscardConfirmation(route.id, editing != null)
     val returnFocus = remember(query, query.keyword, route.scope) { DirectoryReturnFocus() }
+    val directoryState = rememberWorkflowPageState()
     val draftFocusAction = route.draftReturn?.action
     val canNavigate = editing == null && !state.writing
     fun exitEditor() {
@@ -251,42 +285,46 @@ internal fun WorkflowScreen(
             .imePadding(),
     ) {
         if (wide || route.id == null) {
-            WorkflowDirectory(
-                state = state,
-                route = route,
-                query = query,
-                announced = readAnnouncements.directory,
-                modifier =
-                    if (listWidth != null)
-                        Modifier.widthIn(min = (listWidth - 1).dp, max = (listWidth - 1).dp)
-                            .fillMaxHeight()
-                    else Modifier.weight(1f).fillMaxHeight(),
-                onBack = onClose,
-                onCreate = onCreate,
-                restoreCreateFocus =
-                    !handoffPending && draftFocusAction == WorkflowDraftAction.Create,
-                onCreateFocusRestored = onDraftFocusRestored,
-                canNavigate = canNavigate && !handoffPending,
-                keepCreateFocus =
-                    canNavigate && handoffPending && draftFocusAction == WorkflowDraftAction.Create,
-                createError = createError,
-                onScope = {
-                    if (it != route.scope) {
-                        query.position.requestScrollToItem(0)
-                        changeRoute(route.copy(scope = it))
-                    }
-                },
-                onSelect = {
-                    returnFocus.cancel()
-                    if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
-                    keyboard?.hide()
-                    if (it != route.id)
-                        changeRoute(route.copy(id = it, tab = WorkflowTab.Instructions))
-                },
-                returnFocus = returnFocus,
-            )
+            directoryState.SaveableStateProvider("directory") {
+                WorkflowDirectory(
+                    state = state,
+                    route = route,
+                    query = query,
+                    announced = readAnnouncements.directory,
+                    modifier =
+                        if (listWidth != null)
+                            Modifier.widthIn(min = (listWidth - 1).dp, max = (listWidth - 1).dp)
+                                .fillMaxHeight()
+                        else Modifier.weight(1f).fillMaxHeight(),
+                    onBack = onClose,
+                    onCreate = onCreate,
+                    restoreCreateFocus =
+                        !handoffPending && draftFocusAction == WorkflowDraftAction.Create,
+                    onCreateFocusRestored = onDraftFocusRestored,
+                    canNavigate = canNavigate && !handoffPending,
+                    keepCreateFocus =
+                        canNavigate &&
+                            handoffPending &&
+                            draftFocusAction == WorkflowDraftAction.Create,
+                    createError = createError,
+                    onScope = {
+                        if (it != route.scope) {
+                            query.position.requestScrollToItem(0)
+                            changeRoute(route.copy(scope = it))
+                        }
+                    },
+                    onSelect = {
+                        returnFocus.cancel()
+                        if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
+                        keyboard?.hide()
+                        if (it != route.id)
+                            changeRoute(route.copy(id = it, tab = WorkflowTab.Instructions))
+                    },
+                    returnFocus = returnFocus,
+                )
+            }
         }
-        if (wide) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        if (wide) VerticalDivider()
         if (wide || route.id != null) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 if (!wide || editing != null)
@@ -300,7 +338,16 @@ internal fun WorkflowScreen(
                     route.id == null -> WorkflowPlaceholder(R.string.workflow_select)
                     detail == null ->
                         key(route.id) {
-                            WorkflowPendingDetail(wide, state.detailFailure, detailFeedback)
+                            WorkflowPendingDetail(
+                                wide,
+                                state.detailFailure,
+                                rememberContentReadSkeleton(
+                                    state.detailReadStart
+                                        ?.takeIf { it.workflowId == route.id }
+                                        ?.startedAt,
+                                ),
+                                detailFeedback,
+                            )
                         }
                     editing != null ->
                         WorkflowEditor(
@@ -391,13 +438,12 @@ private fun WorkflowToolbar(
                 style =
                     MaterialTheme.typography.titleLarge.copy(
                         fontSize = 20.sp,
-                        lineHeight = 28.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
             )
             action?.invoke()
         }
-        WorkflowDivider()
+        HorizontalDivider()
     }
 }
 
@@ -406,7 +452,7 @@ private fun WorkflowDirectory(
     state: WorkflowState,
     route: WorkflowsRoute,
     query: ChatSearchState,
-    announced: MutableSet<WorkflowReadFailure.Failed>,
+    announced: PaneReadAnnouncements,
     modifier: Modifier,
     canNavigate: Boolean,
     keepCreateFocus: Boolean,
@@ -453,18 +499,17 @@ private fun WorkflowDirectory(
         else if (state.rulesFailure == WorkflowReadFailure.Unavailable)
             R.string.workflow_rules_load_failed
         else state.connectionAccessFeedback()
-    val readNotice =
-        if (catalog == null) null
+    val readNotices =
+        if (catalog == null) emptyList()
         else
             listOfNotNull(
-                    state.catalogFailure.notice(R.string.workflow_catalog_refresh_failed),
-                    state.rulesFailure.notice(
-                        if (state.rules == null) R.string.workflow_rules_load_failed
-                        else R.string.workflow_refresh_failed,
-                    ),
-                    state.connectionReadNotice(),
-                )
-                .maxByOrNull { it.failure.sequence }
+                state.catalogFailure.notice(R.string.workflow_catalog_refresh_failed),
+                state.rulesFailure.notice(
+                    if (state.rules == null) R.string.workflow_rules_load_failed
+                    else R.string.workflow_refresh_failed,
+                ),
+                state.connectionReadNotice(),
+            )
     KeepWorkflowReadStart(query.position, accessFeedback != null)
     val anchor = query.pendingAnchor
     LaunchedEffect(rows, anchor, catalog, accessFeedback != null) {
@@ -517,103 +562,115 @@ private fun WorkflowDirectory(
                 modifier =
                     actionFocus.modifier
                         .semantics { if (keepCreateFocus) disabled() }
-                        .heightIn(min = 48.dp)
                         .updateFocusOutline(
                             ButtonDefaults.textShape,
                             MaterialTheme.colorScheme.onBackground,
                         )
                         .testTag("workflow_create"),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
             ) {
-                Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp))
-                Spacer(Modifier.size(6.dp))
+                Icon(
+                    painterResource(R.drawable.ic_add),
+                    null,
+                    Modifier.size(ButtonDefaults.IconSize),
+                )
+                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                 Text(stringResource(R.string.workflow_new))
             }
         }
         if (state.catalogFailure == WorkflowReadFailure.Unavailable) {
-            Box(Modifier.widthIn(max = 730.dp).fillMaxWidth()) {
+            Box(Modifier.widthIn(max = WorkflowPaneMaxContentWidth).fillMaxWidth()) {
                 WorkflowInitialReadError(R.string.workflow_unavailable)
             }
             return@Column
         }
-        Column(
-            Modifier.widthIn(max = 730.dp)
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (createError != null) WorkflowNotice(createError)
-            WorkspaceSearchInput(
-                value = query.query,
-                onValueChange = query::edit,
-                label = stringResource(R.string.workflow_search),
-                onClear = clearQuery,
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .focusRequester(searchFocus)
-                        .onFocusChanged { if (!it.isFocused) query.cancelComposition() }
-                        .testTag("workflow_query"),
-                clearLabel = stringResource(R.string.workflow_clear_search),
-                enabled = inputEnabled,
-            )
-            WorkspaceFilterRow(
-                WorkflowScope.entries,
-                route.scope,
-                Role.RadioButton,
-                label = { stringResource(it.label) },
-                modifier = Modifier.fillMaxWidth(),
-                optionModifier = { Modifier.testTag("workflow_scope_${it.name}") },
-                enabled = inputEnabled,
-                onSelect = onScope,
-            )
-        }
-        Box(Modifier.weight(1f).widthIn(max = 730.dp).fillMaxWidth()) {
-            when {
-                catalog == null && state.catalogFailure != null ->
-                    WorkflowReadFailureContent(Modifier.fillMaxSize().padding(horizontal = 16.dp))
-                catalog == null ->
-                    WorkflowDirectorySkeleton(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                else ->
-                    LazyColumn(
-                        Modifier.fillMaxSize(),
-                        state = query.position,
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
-                        userScrollEnabled = inputEnabled,
-                    ) {
-                        if (accessFeedback != null)
-                            item(key = DIRECTORY_READ_FEEDBACK) {
-                                WorkflowNotice(accessFeedback, PaddingValues(bottom = 12.dp))
-                            }
-                        if (rows.isEmpty())
-                            item(key = "workflow_directory_empty") {
-                                WorkflowEmpty(
-                                    route.scope,
-                                    text,
-                                    clearQuery,
-                                    onScope,
-                                    enabled = inputEnabled,
-                                    topPadding = if (accessFeedback == null) 24.dp else 0.dp,
-                                )
-                            }
-                        items(rows, key = { it.id }) { row ->
-                            WorkflowRow(
-                                row,
-                                rules?.let { it[row.id].orEmpty() },
-                                connections,
-                                row.id == route.id,
-                                canNavigate,
-                                modifier =
-                                    if (row.id == restoreRow) Modifier.focusRequester(rowFocus)
-                                    else Modifier,
-                                onSelect = { onSelect(row.id) },
-                            )
+        WorkflowPaneLayout(
+            modifier = Modifier.weight(1f),
+            controlsAtTop = true,
+            minimumBodyHeight = 48.dp + workflowDirectoryListPadding.calculateBottomPadding(),
+            scrollEnabled = inputEnabled,
+            feedback = {
+                key(route.scope, text) { WorkflowReadFeedbackHost(readNotices, announced) }
+            },
+            body = {
+                when {
+                    catalog == null && state.catalogFailure != null ->
+                        WorkflowReadFailureContent(
+                            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                        )
+                    catalog == null -> {
+                        if (rememberContentReadSkeleton(state.catalogStartedAt)) {
+                            WorkflowDirectorySkeleton(Modifier.padding(horizontal = 16.dp))
                         }
                     }
-            }
-            Box(Modifier.align(Alignment.BottomCenter)) {
-                key(route.scope, text) { WorkflowReadFeedbackHost(readNotice, announced) }
+                    else ->
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            state = query.position,
+                            contentPadding = workflowDirectoryListPadding,
+                            userScrollEnabled = inputEnabled,
+                        ) {
+                            if (accessFeedback != null)
+                                item(key = DIRECTORY_READ_FEEDBACK) {
+                                    WorkflowNotice(accessFeedback, PaddingValues(bottom = 12.dp))
+                                }
+                            if (rows.isEmpty())
+                                item(key = "workflow_directory_empty") {
+                                    WorkflowEmpty(
+                                        route.scope,
+                                        text,
+                                        clearQuery,
+                                        onScope,
+                                        enabled = inputEnabled,
+                                        topPadding = if (accessFeedback == null) 24.dp else 0.dp,
+                                    )
+                                }
+                            items(rows, key = { it.id }) { row ->
+                                WorkflowRow(
+                                    row,
+                                    rules?.let { it[row.id].orEmpty() },
+                                    connections,
+                                    row.id == route.id,
+                                    canNavigate,
+                                    modifier =
+                                        if (row.id == restoreRow) Modifier.focusRequester(rowFocus)
+                                        else Modifier,
+                                    onSelect = { onSelect(row.id) },
+                                )
+                            }
+                        }
+                }
+            },
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (createError != null) WorkflowNotice(createError)
+                WorkspaceSearchInput(
+                    value = query.query,
+                    onValueChange = query::edit,
+                    label = stringResource(R.string.workflow_search),
+                    onClear = clearQuery,
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .focusRequester(searchFocus)
+                            .onFocusChanged { if (!it.isFocused) query.cancelComposition() }
+                            .testTag("workflow_query"),
+                    clearLabel = stringResource(R.string.workflow_clear_search),
+                    enabled = inputEnabled,
+                )
+                WorkspaceFilterRow(
+                    WorkflowScope.entries,
+                    route.scope,
+                    Role.RadioButton,
+                    label = { stringResource(it.label) },
+                    modifier = Modifier.fillMaxWidth(),
+                    optionModifier = { Modifier.testTag("workflow_scope_${it.name}") },
+                    enabled = inputEnabled,
+                    onSelect = onScope,
+                )
             }
         }
     }
@@ -669,19 +726,19 @@ private fun WorkflowEmpty(
             },
             style = workflowBodyStyle().copy(fontWeight = FontWeight.SemiBold),
         )
-        val recovery = Modifier.workspaceSearchFocusOutline(RoundedCornerShape(12.dp))
-        when {
-            hasQuery ->
-                ChatListTextAction(
-                    R.string.workflow_clear_search,
-                    recovery,
-                    enabled = enabled,
-                    onClick = reset,
+        if (hasQuery || scoped) {
+            TextButton(
+                onClick = { if (hasQuery) reset() else onScope(WorkflowScope.All) },
+                modifier = Modifier.workspaceSearchFocusOutline(ButtonDefaults.textShape),
+                enabled = enabled,
+            ) {
+                Text(
+                    stringResource(
+                        if (hasQuery) R.string.workflow_clear_search
+                        else R.string.workflow_show_all,
+                    ),
                 )
-            scoped ->
-                ChatListTextAction(R.string.workflow_show_all, recovery, enabled = enabled) {
-                    onScope(WorkflowScope.All)
-                }
+            }
         }
     }
 }
@@ -716,49 +773,39 @@ private fun WorkflowRow(
         onClick = onSelect,
         modifier = modifier.testTag("workflow_row_${item.id}"),
         enabled = enabled,
-        leading = {
-            Icon(painterResource(glyph), null, Modifier.size(20.dp), tint = colors.onBackground)
-        },
-    ) { supportingColor ->
-        item.description
-            ?.takeIf { it.isNotBlank() }
-            ?.let {
-                Text(
-                    it,
-                    color = supportingColor,
-                    style = workflowSmallStyle(),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        leading = { Icon(painterResource(glyph), null, Modifier.size(20.dp)) },
+    ) {
+        Column {
+            item.description
+                ?.takeIf { it.isNotBlank() }
+                ?.let {
+                    Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            val enabledCount = rules.orEmpty().count { it.enabled }
+            val status =
+                when {
+                    rules.orEmpty().any { it.needsConnection(connections) } ->
+                        stringResource(R.string.workflow_needs_connection) to colors.error
+                    enabledCount > 0 ->
+                        pluralStringResource(
+                            R.plurals.workflow_enabled_count,
+                            enabledCount,
+                            enabledCount,
+                        ) to colors.primary
+                    !rules.isNullOrEmpty() ->
+                        stringResource(R.string.workflow_paused) to colors.onSurfaceVariant
+                    else -> null
+                }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(listOfNotNull(scope, trigger).joinToString(" · "))
+                status?.let { WorkflowStatus(it.first, it.second, LocalContentColor.current) }
             }
-        val enabledCount = rules.orEmpty().count { it.enabled }
-        val status =
-            when {
-                rules.orEmpty().any { it.needsConnection(connections) } ->
-                    stringResource(R.string.workflow_needs_connection) to colors.error
-                enabledCount > 0 ->
-                    pluralStringResource(
-                        R.plurals.workflow_enabled_count,
-                        enabledCount,
-                        enabledCount,
-                    ) to MaterialTheme.colorScheme.primary
-                !rules.isNullOrEmpty() ->
-                    stringResource(R.string.workflow_paused) to colors.onSurfaceVariant
-                else -> null
-            }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                listOfNotNull(scope, trigger).joinToString(" · "),
-                color = supportingColor,
-                style = workflowSmallStyle(),
-            )
-            status?.let { WorkflowStatus(it.first, it.second, supportingColor) }
         }
     }
 }
 
 private fun workflowDetailPadding(wide: Boolean): PaddingValues {
-    val horizontal = if (wide) 32.dp else 20.dp
+    val horizontal = workflowPaneHorizontalInset(wide)
     return PaddingValues(
         start = horizontal,
         end = horizontal,
@@ -796,13 +843,20 @@ private fun WorkflowDetailPane(
     onEarlierRuns: () -> Unit,
     historySkeletonVisible: Boolean,
 ) {
-    val contentWidth = Modifier.widthIn(max = 730.dp).fillMaxWidth()
     val listPadding = workflowDetailPadding(wide)
+    val minimumBodyHeight = 48.dp + listPadding.calculateBottomPadding()
     // An empty loading layout must not clamp the saved position of a long history.
     val pendingHistory = tab == WorkflowTab.History && state.history == null
     val listState = if (pendingHistory) rememberLazyListState() else position
     val historyLayout =
         if (pendingHistory) remember(listPadding) { WorkflowHistoryLayout(listPadding) } else null
+    var listHeight by remember { mutableIntStateOf(0) }
+    var tabsHeight by remember { mutableIntStateOf(0) }
+    val pinTabs =
+        with(LocalDensity.current) {
+            // Compose the tabs even when a restored list starts below them.
+            listHeight == 0 || listHeight - tabsHeight >= minimumBodyHeight.roundToPx()
+        }
     val editEnabled = !state.writing && !handoffPending
     val historyRowFocus = remember { FocusRequester() }
     val historyTabFocus = remember { FocusRequester() }
@@ -823,22 +877,32 @@ private fun WorkflowDetailPane(
                         } == true,
             )
         else Modifier
-    Column(
-        Modifier.fillMaxSize().then(returnModifier).testTag("workflow_detail"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(contentWidth.weight(1f)) {
+    WorkflowPaneLayout(
+        modifier = returnModifier.testTag("workflow_detail"),
+        minimumBodyHeight = minimumBodyHeight,
+        feedback = feedback,
+        body = {
+            val tabs: @Composable () -> Unit = {
+                WorkflowTabs(
+                    tab,
+                    onTab,
+                    (historyLayout?.tabs ?: Modifier).onSizeChanged { tabsHeight = it.height },
+                    historyTabFocus,
+                )
+            }
             LazyColumn(
-                Modifier.fillMaxSize().then(historyLayout?.list ?: Modifier),
+                Modifier.fillMaxSize().then(historyLayout?.list ?: Modifier).onSizeChanged {
+                    listHeight = it.height
+                },
                 state = listState,
                 contentPadding = listPadding,
             ) {
                 item(key = "header") {
                     WorkflowDetailHeader(detail, historyLayout?.detail ?: Modifier)
                 }
-                stickyHeader(key = "tabs") {
-                    WorkflowTabs(tab, onTab, historyLayout?.tabs ?: Modifier, historyTabFocus)
-                }
+                // Keep an action clear of the tabs even when the detail viewport is short.
+                if (pinTabs) stickyHeader(key = "tabs") { tabs() }
+                else item(key = "tabs") { tabs() }
                 when (tab) {
                     WorkflowTab.Instructions ->
                         item {
@@ -908,7 +972,7 @@ private fun WorkflowDetailPane(
                                 restoreConnectionFocus = connectionReturn?.ruleId == rule.id,
                                 onConnectionFocusRestored = onConnectionFocusRestored,
                             )
-                            if (detail.automations.lastOrNull()?.id != rule.id) WorkflowDivider()
+                            if (detail.automations.lastOrNull()?.id != rule.id) HorizontalDivider()
                         }
                     }
                     WorkflowTab.History -> {
@@ -955,25 +1019,30 @@ private fun WorkflowDetailPane(
                                     )
                                 }
                             item(key = "history_earlier") {
-                                ChatListTextAction(
-                                    if (state.historyRead == WorkflowHistoryRead.Earlier)
-                                        R.string.workflow_history_loading
-                                    else R.string.workflow_history_earlier,
+                                TextButton(
                                     onClick = onEarlierRuns,
                                     enabled = !handoffPending && state.historyRead?.loading != true,
                                     modifier =
                                         Modifier.workspaceSearchFocusOutline(
-                                                RoundedCornerShape(12.dp),
+                                                ButtonDefaults.textShape,
                                             )
                                             .testTag("workflow_earlier_runs"),
-                                )
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            if (state.historyRead == WorkflowHistoryRead.Earlier)
+                                                R.string.workflow_history_loading
+                                            else R.string.workflow_history_earlier,
+                                        ),
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-            Box(Modifier.align(Alignment.BottomCenter)) { feedback() }
-        }
+        },
+    ) {
         WorkflowUseBar(
             wide = wide,
             enabled =
@@ -991,24 +1060,30 @@ private fun WorkflowDetailPane(
 private fun WorkflowPendingDetail(
     wide: Boolean,
     failure: WorkflowReadFailure?,
+    showSkeleton: Boolean,
     feedback: @Composable () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.weight(1f).widthIn(max = 730.dp).fillMaxWidth()) {
+    val listPadding = workflowDetailPadding(wide)
+    WorkflowPaneLayout(
+        minimumBodyHeight = 48.dp + listPadding.calculateBottomPadding(),
+        feedback = feedback,
+        body = {
             when (failure) {
-                null ->
-                    WorkflowDetailSkeleton(
-                        modifier = Modifier.padding(workflowDetailPadding(wide)),
-                    )
+                null -> {
+                    if (showSkeleton) {
+                        WorkflowDetailSkeleton(Modifier.padding(listPadding))
+                    }
+                }
                 WorkflowReadFailure.Unavailable ->
                     WorkflowInitialReadError(R.string.workflow_unavailable)
                 is WorkflowReadFailure.Failed ->
                     WorkflowReadFailureContent(
-                        Modifier.fillMaxSize().padding(horizontal = if (wide) 32.dp else 20.dp),
+                        Modifier.fillMaxSize()
+                            .padding(horizontal = workflowPaneHorizontalInset(wide)),
                     )
             }
-            Box(Modifier.align(Alignment.BottomCenter)) { feedback() }
-        }
+        },
+    ) {
         WorkflowUseBar(wide = wide, enabled = false, onUse = {})
     }
 }
@@ -1023,12 +1098,11 @@ private fun WorkflowUseBar(
     onFocusRestored: () -> Unit = {},
     onUse: (Boolean) -> Unit,
 ) {
-    WorkflowDivider()
+    HorizontalDivider()
     val colors = MaterialTheme.colorScheme
     Column(
-        Modifier.widthIn(max = 730.dp)
-            .fillMaxWidth()
-            .padding(horizontal = if (wide) 32.dp else 20.dp)
+        Modifier.fillMaxWidth()
+            .padding(horizontal = workflowPaneHorizontalInset(wide))
             .padding(top = 8.dp, bottom = 10.dp),
         horizontalAlignment = if (wide) Alignment.End else Alignment.CenterHorizontally,
     ) {
@@ -1040,11 +1114,13 @@ private fun WorkflowUseBar(
                 { onUse(actionFocus.keyboardFocused) },
                 enabled = enabled && !pending,
                 retainDisabledFocus = enabled && pending,
+                useMaterialButtonDefaults = true,
                 modifier =
                     actionFocus.modifier
                         .updateFocusOutline(
                             ButtonDefaults.shape,
                             if (pending) colors.onBackground else colors.onPrimary,
+                            outlineInset = WorkflowFilledActionFocusInset,
                         )
                         .then(if (wide) Modifier else Modifier.fillMaxWidth())
                         .testTag("workflow_use"),
@@ -1060,12 +1136,7 @@ private fun WorkflowDetailHeader(detail: WorkflowDetail, modifier: Modifier = Mo
         Text(
             workflowDisplayTitle(detail.name, detail.displayName),
             Modifier.semantics { heading() }.testTag("workflow_detail_title"),
-            style =
-                MaterialTheme.typography.headlineSmall.copy(
-                    fontSize = 24.sp,
-                    lineHeight = 32.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
         )
         detail.description
             ?.takeIf { it.isNotBlank() }
@@ -1084,8 +1155,7 @@ private fun WorkflowDetailHeader(detail: WorkflowDetail, modifier: Modifier = Mo
                     )
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 color = colors.onTertiaryContainer,
-                style =
-                    MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                style = MaterialTheme.typography.bodySmall,
             )
             WorkflowSecondary(
                 stringResource(
@@ -1127,12 +1197,9 @@ private fun WorkflowTabs(
                 TabRowDefaults.PrimaryIndicator(
                     Modifier.tabIndicatorOffset(current.ordinal, matchContentSize = true),
                     width = Dp.Unspecified,
-                    height = 3.dp,
                     shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
-                    color = colors.primary,
                 )
             },
-            divider = { WorkflowDivider() },
         ) {
             tabs.forEachIndexed { index, tab ->
                 Tab(
@@ -1160,7 +1227,6 @@ private fun WorkflowTabs(
                                 true
                             }
                             .testTag("workflow_tab_${tab.name.lowercase()}"),
-                    selectedContentColor = colors.primary,
                     unselectedContentColor = colors.onSurfaceVariant,
                 ) {
                     Text(
@@ -1188,10 +1254,11 @@ private fun WorkflowSectionHeader(
     modifier: Modifier = Modifier,
     action: (@Composable () -> Unit)? = null,
 ) {
-    Row(
+    FlowRow(
         modifier.fillMaxWidth().padding(bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             stringResource(label),
@@ -1242,7 +1309,6 @@ internal fun WorkflowAction(
 ) =
     WorkflowActionRipple(pendingStatus != null) {
         val colors = MaterialTheme.colorScheme
-        val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
         val pending = pendingStatus != null
         val showProgress = pending && showPendingProgress
         val pendingSemantics =
@@ -1260,7 +1326,6 @@ internal fun WorkflowAction(
         OutlinedButton(
             { if (!pending) onClick() },
             modifier
-                .heightIn(min = 48.dp)
                 .updateFocusOutline(
                     ButtonDefaults.outlinedShape,
                     colors.onBackground,
@@ -1272,7 +1337,6 @@ internal fun WorkflowAction(
                 if (pending) defaults.copy(contentColor = defaults.disabledContentColor)
                 else defaults,
             border = ButtonDefaults.outlinedButtonBorder(enabled && !pending),
-            contentPadding = padding,
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Text(
@@ -1282,11 +1346,14 @@ internal fun WorkflowAction(
                     textAlign = TextAlign.Center,
                 )
                 if (showProgress) {
-                    CircularProgressIndicator(
-                        Modifier.size(16.dp).clearAndSetSemantics {},
-                        color = LocalContentColor.current,
-                        strokeWidth = 2.dp,
-                    )
+                    // Keep button measurement tied to the label while the request is pending.
+                    Box(Modifier.matchParentSize().wrapContentSize(unbounded = true)) {
+                        CircularProgressIndicator(
+                            Modifier.size(16.dp).clearAndSetSemantics {},
+                            color = LocalContentColor.current,
+                            strokeWidth = 2.dp,
+                        )
+                    }
                 }
             }
         }
@@ -1294,7 +1361,7 @@ internal fun WorkflowAction(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WorkflowActionRipple(pending: Boolean, content: @Composable () -> Unit) {
+internal fun WorkflowActionRipple(pending: Boolean, content: @Composable () -> Unit) {
     // Pending actions retain the Material button's focus target and draw their own focus outline.
     CompositionLocalProvider(
         LocalRippleConfiguration provides if (pending) null else LocalRippleConfiguration.current,
@@ -1303,16 +1370,13 @@ private fun WorkflowActionRipple(pending: Boolean, content: @Composable () -> Un
 }
 
 @Composable
-internal fun WorkflowDivider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-@Composable
 internal fun WorkflowSecondary(text: String, small: Boolean = false) {
     Text(
         text,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style =
             if (small) workflowSmallStyle()
-            else workflowBodyStyle().copy(fontSize = 14.sp, lineHeight = 20.sp),
+            else MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp),
     )
 }
 
@@ -1323,7 +1387,7 @@ private fun WorkflowPlaceholder(label: Int) {
             stringResource(label),
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = workflowBodyStyle().copy(fontSize = 14.sp, lineHeight = 20.sp),
+            style = MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp),
         )
     }
 }
@@ -1361,7 +1425,7 @@ internal fun WorkflowNotice(label: Int, padding: PaddingValues = PaddingValues(v
         stringResource(label),
         Modifier.padding(padding).semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = workflowBodyStyle().copy(fontSize = 14.sp, lineHeight = 20.sp),
+        style = MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp),
     )
 }
 
@@ -1378,24 +1442,15 @@ internal fun WorkflowStatus(
         Box(Modifier.size(7.dp).background(color, CircleShape))
         Text(
             label,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+            style = MaterialTheme.typography.bodySmall,
             color = textColor,
         )
     }
 }
 
 @Composable
-internal fun workflowBodyStyle() =
-    MaterialTheme.typography.bodyLarge.copy(
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.sp,
-    )
+internal fun workflowBodyStyle() = MaterialTheme.typography.bodyLarge.copy(letterSpacing = 0.sp)
 
 @Composable
 internal fun workflowSmallStyle() =
-    MaterialTheme.typography.bodySmall.copy(
-        fontSize = 13.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.sp,
-    )
+    MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, letterSpacing = 0.sp)

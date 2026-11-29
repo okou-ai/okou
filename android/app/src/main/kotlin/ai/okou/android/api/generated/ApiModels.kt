@@ -2804,6 +2804,13 @@ data class ArtifactCatalogArtifactsItemVariant1Thumbnail(
 )
 
 @Serializable
+enum class ArtifactCatalogArtifactsItemVariant1Visibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
+
+@Serializable
 enum class ArtifactCatalogArtifactsItemVariant1Category {
     @SerialName("document") DOCUMENT,
     @SerialName("presentation") PRESENTATION,
@@ -2830,7 +2837,7 @@ data class ArtifactCatalogArtifactsItemVariant1(
     val `sourceUrl`: String? = null,
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String,
-    val `videoSourceUrl`: String? = null,
+    val `visibility`: ArtifactCatalogArtifactsItemVariant1Visibility? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `category`: ArtifactCatalogArtifactsItemVariant1Category? = null,
@@ -2842,7 +2849,6 @@ enum class ArtifactCatalogArtifactsItemVariant2Kind {
     @SerialName("file") FILE,
     @SerialName("hosted-site") HOSTED_SITE,
     @SerialName("image") IMAGE,
-    @SerialName("video") VIDEO,
     @SerialName("avatar") AVATAR,
     @SerialName("presentation") PRESENTATION,
 }
@@ -2851,6 +2857,13 @@ enum class ArtifactCatalogArtifactsItemVariant2Kind {
 data class ArtifactCatalogArtifactsItemVariant2Thumbnail(
     val `url`: String,
 )
+
+@Serializable
+enum class ArtifactCatalogArtifactsItemVariant2Visibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
 
 @Serializable
 enum class ArtifactCatalogArtifactsItemVariant2Category {
@@ -2879,7 +2892,7 @@ data class ArtifactCatalogArtifactsItemVariant2(
     val `sourceUrl`: String? = null,
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String? = null,
-    val `videoSourceUrl`: String? = null,
+    val `visibility`: ArtifactCatalogArtifactsItemVariant2Visibility? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `category`: ArtifactCatalogArtifactsItemVariant2Category? = null,
@@ -2907,7 +2920,7 @@ object ArtifactCatalogArtifactsItemSerializer : KSerializer<ArtifactCatalogArtif
                 (value["kind"] as? JsonPrimitive)?.let {
                     it.isString &&
                         it.content in
-                            setOf("file", "hosted-site", "image", "video", "avatar", "presentation")
+                            setOf("file", "hosted-site", "image", "avatar", "presentation")
                 } == true,
             )
         if (matches.count { it } != 1)
@@ -2962,6 +2975,13 @@ enum class ArtifactDetailVariant1Kind {
 data class ArtifactDetailVariant1Thumbnail(
     val `url`: String,
 )
+
+@Serializable
+enum class ArtifactDetailVariant1Visibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
 
 @Serializable(with = ArtifactDetailVariant1GoogleDriveSyncSerializer::class)
 sealed interface ArtifactDetailVariant1GoogleDriveSync
@@ -3239,7 +3259,7 @@ data class ArtifactDetailVariant1(
     val `sourceUrl`: String? = null,
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String? = null,
-    val `videoSourceUrl`: String? = null,
+    val `visibility`: ArtifactDetailVariant1Visibility? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `sourceChatThreadId`: String? = null,
@@ -3257,6 +3277,13 @@ enum class ArtifactDetailVariant2Kind {
 data class ArtifactDetailVariant2Thumbnail(
     val `url`: String,
 )
+
+@Serializable
+enum class ArtifactDetailVariant2Visibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
 
 @Serializable(with = ArtifactDetailVariant2GoogleDriveSyncSerializer::class)
 sealed interface ArtifactDetailVariant2GoogleDriveSync
@@ -3534,7 +3561,7 @@ data class ArtifactDetailVariant2(
     val `sourceUrl`: String? = null,
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String? = null,
-    val `videoSourceUrl`: String? = null,
+    val `visibility`: ArtifactDetailVariant2Visibility? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `sourceChatThreadId`: String? = null,
@@ -3547,13 +3574,20 @@ data class ArtifactDetailVariant2(
 
 @Serializable
 enum class ArtifactDetailVariant3Kind {
-    @SerialName("video") VIDEO,
+    @SerialName("avatar") AVATAR,
 }
 
 @Serializable
 data class ArtifactDetailVariant3Thumbnail(
     val `url`: String,
 )
+
+@Serializable
+enum class ArtifactDetailVariant3Visibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
 
 @Serializable(with = ArtifactDetailVariant3GoogleDriveSyncSerializer::class)
 sealed interface ArtifactDetailVariant3GoogleDriveSync
@@ -3831,7 +3865,7 @@ data class ArtifactDetailVariant3(
     val `sourceUrl`: String? = null,
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String? = null,
-    val `videoSourceUrl`: String? = null,
+    val `visibility`: ArtifactDetailVariant3Visibility? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `sourceChatThreadId`: String? = null,
@@ -3844,13 +3878,20 @@ data class ArtifactDetailVariant3(
 
 @Serializable
 enum class ArtifactDetailVariant4Kind {
-    @SerialName("avatar") AVATAR,
+    @SerialName("hosted-site") HOSTED_SITE,
 }
 
 @Serializable
 data class ArtifactDetailVariant4Thumbnail(
     val `url`: String,
 )
+
+@Serializable
+enum class ArtifactDetailVariant4Visibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
 
 @Serializable(with = ArtifactDetailVariant4GoogleDriveSyncSerializer::class)
 sealed interface ArtifactDetailVariant4GoogleDriveSync
@@ -4110,13 +4151,14 @@ object ArtifactDetailVariant4GoogleDriveSyncSerializer :
 }
 
 @Serializable
-data class ArtifactDetailVariant4File(
+data class ArtifactDetailVariant4Site(
     val `id`: String,
-    val `filename`: String,
-    val `contentType`: String,
-    val `size`: Double,
+    val `slug`: String,
+    val `publicSlug`: String,
     val `url`: String,
-    val `previewImageUrl`: String?,
+    val `deploymentVersion`: Double?,
+    val `entrypoint`: String,
+    val `spaFallback`: Boolean,
 )
 
 @Serializable
@@ -4128,26 +4170,31 @@ data class ArtifactDetailVariant4(
     val `sourceUrl`: String? = null,
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String? = null,
-    val `videoSourceUrl`: String? = null,
+    val `visibility`: ArtifactDetailVariant4Visibility? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `sourceChatThreadId`: String? = null,
     val `googleDriveConnectionId`: String? = null,
     val `googleDriveSync`: ArtifactDetailVariant4GoogleDriveSync? = null,
-    val `file`: ArtifactDetailVariant4File,
-    val `model`: String?,
-    val `durationSeconds`: Double?,
+    val `site`: ArtifactDetailVariant4Site,
 ) : ArtifactDetail
 
 @Serializable
 enum class ArtifactDetailVariant5Kind {
-    @SerialName("hosted-site") HOSTED_SITE,
+    @SerialName("presentation") PRESENTATION,
 }
 
 @Serializable
 data class ArtifactDetailVariant5Thumbnail(
     val `url`: String,
 )
+
+@Serializable
+enum class ArtifactDetailVariant5Visibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
 
 @Serializable(with = ArtifactDetailVariant5GoogleDriveSyncSerializer::class)
 sealed interface ArtifactDetailVariant5GoogleDriveSync
@@ -4426,7 +4473,7 @@ data class ArtifactDetailVariant5(
     val `sourceUrl`: String? = null,
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String? = null,
-    val `videoSourceUrl`: String? = null,
+    val `visibility`: ArtifactDetailVariant5Visibility? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `sourceChatThreadId`: String? = null,
@@ -4437,13 +4484,20 @@ data class ArtifactDetailVariant5(
 
 @Serializable
 enum class ArtifactDetailVariant6Kind {
-    @SerialName("presentation") PRESENTATION,
+    @SerialName("shared-thread") SHARED_THREAD,
 }
 
 @Serializable
 data class ArtifactDetailVariant6Thumbnail(
     val `url`: String,
 )
+
+@Serializable
+enum class ArtifactDetailVariant6Visibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
 
 @Serializable(with = ArtifactDetailVariant6GoogleDriveSyncSerializer::class)
 sealed interface ArtifactDetailVariant6GoogleDriveSync
@@ -4703,14 +4757,8 @@ object ArtifactDetailVariant6GoogleDriveSyncSerializer :
 }
 
 @Serializable
-data class ArtifactDetailVariant6Site(
+data class ArtifactDetailVariant6SharedThread(
     val `id`: String,
-    val `slug`: String,
-    val `publicSlug`: String,
-    val `url`: String,
-    val `deploymentVersion`: Double?,
-    val `entrypoint`: String,
-    val `spaFallback`: Boolean,
 )
 
 @Serializable
@@ -4721,304 +4769,14 @@ data class ArtifactDetailVariant6(
     val `thumbnail`: ArtifactDetailVariant6Thumbnail?,
     val `sourceUrl`: String? = null,
     val `aliasUrl`: String? = null,
-    val `sharedThreadId`: String? = null,
-    val `videoSourceUrl`: String? = null,
+    val `sharedThreadId`: String,
+    val `visibility`: ArtifactDetailVariant6Visibility? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `sourceChatThreadId`: String? = null,
     val `googleDriveConnectionId`: String? = null,
     val `googleDriveSync`: ArtifactDetailVariant6GoogleDriveSync? = null,
-    val `site`: ArtifactDetailVariant6Site,
-) : ArtifactDetail
-
-@Serializable
-enum class ArtifactDetailVariant7Kind {
-    @SerialName("shared-thread") SHARED_THREAD,
-}
-
-@Serializable
-data class ArtifactDetailVariant7Thumbnail(
-    val `url`: String,
-)
-
-@Serializable(with = ArtifactDetailVariant7GoogleDriveSyncSerializer::class)
-sealed interface ArtifactDetailVariant7GoogleDriveSync
-
-@Serializable
-enum class ArtifactDetailVariant7GoogleDriveSyncVariant1Status {
-    @SerialName("synced") SYNCED,
-}
-
-@Serializable
-data class ArtifactDetailVariant7GoogleDriveSyncVariant1(
-    val `status`: ArtifactDetailVariant7GoogleDriveSyncVariant1Status,
-    val `id`: String,
-    val `name`: String,
-    val `webViewLink`: String?,
-    val `mimeType`: String? = null,
-    val `originalUploaded`: Boolean? = null,
-) : ArtifactDetailVariant7GoogleDriveSync
-
-@Serializable
-enum class ArtifactDetailVariant7GoogleDriveSyncVariant2Status {
-    @SerialName("not_synced") NOT_SYNCED,
-}
-
-@Serializable
-data class ArtifactDetailVariant7GoogleDriveSyncVariant2(
-    val `status`: ArtifactDetailVariant7GoogleDriveSyncVariant2Status,
-) : ArtifactDetailVariant7GoogleDriveSync
-
-@Serializable
-enum class ArtifactDetailVariant7GoogleDriveSyncVariant3Status {
-    @SerialName("disconnected") DISCONNECTED,
-}
-
-@Serializable(with = ArtifactDetailVariant7GoogleDriveSyncVariant3RecoverySerializer::class)
-sealed interface ArtifactDetailVariant7GoogleDriveSyncVariant3Recovery
-
-@Serializable
-enum class ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant1Action {
-    @SerialName("connect") CONNECT,
-}
-
-@Serializable
-data class ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant1(
-    val `action`: ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant1Action,
-) : ArtifactDetailVariant7GoogleDriveSyncVariant3Recovery
-
-@Serializable
-enum class ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant2Action {
-    @SerialName("reconnect") RECONNECT,
-}
-
-@Serializable
-data class ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant2(
-    val `action`: ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant2Action,
-    val `connectionId`: String,
-) : ArtifactDetailVariant7GoogleDriveSyncVariant3Recovery
-
-@Serializable
-enum class ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant3Action {
-    @SerialName("unavailable") UNAVAILABLE,
-}
-
-@Serializable
-data class ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant3(
-    val `action`: ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant3Action,
-) : ArtifactDetailVariant7GoogleDriveSyncVariant3Recovery
-
-object ArtifactDetailVariant7GoogleDriveSyncVariant3RecoverySerializer :
-    KSerializer<ArtifactDetailVariant7GoogleDriveSyncVariant3Recovery> {
-    override val descriptor =
-        buildClassSerialDescriptor(
-            "ai.okou.android.api.generated.ArtifactDetailVariant7GoogleDriveSyncVariant3Recovery",
-        )
-
-    override fun deserialize(
-        decoder: Decoder,
-    ): ArtifactDetailVariant7GoogleDriveSyncVariant3Recovery {
-        val input =
-            decoder as? JsonDecoder
-                ?: throw SerializationException(
-                    "Expected JSON object for ArtifactDetailVariant7GoogleDriveSyncVariant3Recovery",
-                )
-        val value =
-            input.decodeJsonElement() as? JsonObject
-                ?: throw SerializationException(
-                    "Expected object for ArtifactDetailVariant7GoogleDriveSyncVariant3Recovery",
-                )
-        val matches =
-            listOf(
-                (value["action"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("connect")
-                } == true,
-                (value["action"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("reconnect")
-                } == true,
-                (value["action"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("unavailable")
-                } == true,
-            )
-        if (matches.count { it } != 1)
-            throw SerializationException(
-                "Unknown or ambiguous ArtifactDetailVariant7GoogleDriveSyncVariant3Recovery variant",
-            )
-        return when (matches.indexOf(true)) {
-            0 ->
-                input.json.decodeFromJsonElement(
-                    ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant1.serializer(),
-                    value,
-                )
-            1 ->
-                input.json.decodeFromJsonElement(
-                    ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant2.serializer(),
-                    value,
-                )
-            2 ->
-                input.json.decodeFromJsonElement(
-                    ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant3.serializer(),
-                    value,
-                )
-            else ->
-                throw SerializationException(
-                    "Unknown ArtifactDetailVariant7GoogleDriveSyncVariant3Recovery variant",
-                )
-        }
-    }
-
-    override fun serialize(
-        encoder: Encoder,
-        value: ArtifactDetailVariant7GoogleDriveSyncVariant3Recovery,
-    ) {
-        when (value) {
-            is ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant1 ->
-                encoder.encodeSerializableValue(
-                    ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant1.serializer(),
-                    value,
-                )
-            is ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant2 ->
-                encoder.encodeSerializableValue(
-                    ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant2.serializer(),
-                    value,
-                )
-            is ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant3 ->
-                encoder.encodeSerializableValue(
-                    ArtifactDetailVariant7GoogleDriveSyncVariant3RecoveryVariant3.serializer(),
-                    value,
-                )
-        }
-    }
-}
-
-@Serializable
-data class ArtifactDetailVariant7GoogleDriveSyncVariant3(
-    val `status`: ArtifactDetailVariant7GoogleDriveSyncVariant3Status,
-    val `recovery`: ArtifactDetailVariant7GoogleDriveSyncVariant3Recovery,
-) : ArtifactDetailVariant7GoogleDriveSync
-
-@Serializable
-enum class ArtifactDetailVariant7GoogleDriveSyncVariant4Status {
-    @SerialName("unknown") UNKNOWN,
-}
-
-@Serializable
-data class ArtifactDetailVariant7GoogleDriveSyncVariant4(
-    val `status`: ArtifactDetailVariant7GoogleDriveSyncVariant4Status,
-) : ArtifactDetailVariant7GoogleDriveSync
-
-object ArtifactDetailVariant7GoogleDriveSyncSerializer :
-    KSerializer<ArtifactDetailVariant7GoogleDriveSync> {
-    override val descriptor =
-        buildClassSerialDescriptor(
-            "ai.okou.android.api.generated.ArtifactDetailVariant7GoogleDriveSync",
-        )
-
-    override fun deserialize(decoder: Decoder): ArtifactDetailVariant7GoogleDriveSync {
-        val input =
-            decoder as? JsonDecoder
-                ?: throw SerializationException(
-                    "Expected JSON object for ArtifactDetailVariant7GoogleDriveSync",
-                )
-        val value =
-            input.decodeJsonElement() as? JsonObject
-                ?: throw SerializationException(
-                    "Expected object for ArtifactDetailVariant7GoogleDriveSync",
-                )
-        val matches =
-            listOf(
-                (value["status"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("synced")
-                } == true,
-                (value["status"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("not_synced")
-                } == true,
-                (value["status"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("disconnected")
-                } == true,
-                (value["status"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("unknown")
-                } == true,
-            )
-        if (matches.count { it } != 1)
-            throw SerializationException(
-                "Unknown or ambiguous ArtifactDetailVariant7GoogleDriveSync variant",
-            )
-        return when (matches.indexOf(true)) {
-            0 ->
-                input.json.decodeFromJsonElement(
-                    ArtifactDetailVariant7GoogleDriveSyncVariant1.serializer(),
-                    value,
-                )
-            1 ->
-                input.json.decodeFromJsonElement(
-                    ArtifactDetailVariant7GoogleDriveSyncVariant2.serializer(),
-                    value,
-                )
-            2 ->
-                input.json.decodeFromJsonElement(
-                    ArtifactDetailVariant7GoogleDriveSyncVariant3.serializer(),
-                    value,
-                )
-            3 ->
-                input.json.decodeFromJsonElement(
-                    ArtifactDetailVariant7GoogleDriveSyncVariant4.serializer(),
-                    value,
-                )
-            else ->
-                throw SerializationException(
-                    "Unknown ArtifactDetailVariant7GoogleDriveSync variant",
-                )
-        }
-    }
-
-    override fun serialize(encoder: Encoder, value: ArtifactDetailVariant7GoogleDriveSync) {
-        when (value) {
-            is ArtifactDetailVariant7GoogleDriveSyncVariant1 ->
-                encoder.encodeSerializableValue(
-                    ArtifactDetailVariant7GoogleDriveSyncVariant1.serializer(),
-                    value,
-                )
-            is ArtifactDetailVariant7GoogleDriveSyncVariant2 ->
-                encoder.encodeSerializableValue(
-                    ArtifactDetailVariant7GoogleDriveSyncVariant2.serializer(),
-                    value,
-                )
-            is ArtifactDetailVariant7GoogleDriveSyncVariant3 ->
-                encoder.encodeSerializableValue(
-                    ArtifactDetailVariant7GoogleDriveSyncVariant3.serializer(),
-                    value,
-                )
-            is ArtifactDetailVariant7GoogleDriveSyncVariant4 ->
-                encoder.encodeSerializableValue(
-                    ArtifactDetailVariant7GoogleDriveSyncVariant4.serializer(),
-                    value,
-                )
-        }
-    }
-}
-
-@Serializable
-data class ArtifactDetailVariant7SharedThread(
-    val `id`: String,
-)
-
-@Serializable
-data class ArtifactDetailVariant7(
-    val `id`: String,
-    val `kind`: ArtifactDetailVariant7Kind,
-    val `title`: String,
-    val `thumbnail`: ArtifactDetailVariant7Thumbnail?,
-    val `sourceUrl`: String? = null,
-    val `aliasUrl`: String? = null,
-    val `sharedThreadId`: String,
-    val `videoSourceUrl`: String? = null,
-    val `createdAt`: String,
-    val `updatedAt`: String,
-    val `sourceChatThreadId`: String? = null,
-    val `googleDriveConnectionId`: String? = null,
-    val `googleDriveSync`: ArtifactDetailVariant7GoogleDriveSync? = null,
-    val `sharedThread`: ArtifactDetailVariant7SharedThread,
+    val `sharedThread`: ArtifactDetailVariant6SharedThread,
 ) : ArtifactDetail
 
 object ArtifactDetailSerializer : KSerializer<ArtifactDetail> {
@@ -5039,9 +4797,6 @@ object ArtifactDetailSerializer : KSerializer<ArtifactDetail> {
                 } == true,
                 (value["kind"] as? JsonPrimitive)?.let {
                     it.isString && it.content in setOf("image")
-                } == true,
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("video")
                 } == true,
                 (value["kind"] as? JsonPrimitive)?.let {
                     it.isString && it.content in setOf("avatar")
@@ -5065,7 +4820,6 @@ object ArtifactDetailSerializer : KSerializer<ArtifactDetail> {
             3 -> input.json.decodeFromJsonElement(ArtifactDetailVariant4.serializer(), value)
             4 -> input.json.decodeFromJsonElement(ArtifactDetailVariant5.serializer(), value)
             5 -> input.json.decodeFromJsonElement(ArtifactDetailVariant6.serializer(), value)
-            6 -> input.json.decodeFromJsonElement(ArtifactDetailVariant7.serializer(), value)
             else -> throw SerializationException("Unknown ArtifactDetail variant")
         }
     }
@@ -5084,8 +4838,6 @@ object ArtifactDetailSerializer : KSerializer<ArtifactDetail> {
                 encoder.encodeSerializableValue(ArtifactDetailVariant5.serializer(), value)
             is ArtifactDetailVariant6 ->
                 encoder.encodeSerializableValue(ArtifactDetailVariant6.serializer(), value)
-            is ArtifactDetailVariant7 ->
-                encoder.encodeSerializableValue(ArtifactDetailVariant7.serializer(), value)
         }
     }
 }
@@ -5132,6 +4884,7 @@ data class ArtifactReference(
     val `filename`: String,
     val `contentType`: String,
     val `previewImageUrl`: String? = null,
+    val `artifactId`: String? = null,
     val `target`: ArtifactReferenceTarget,
 )
 
@@ -5232,309 +4985,60 @@ data class ArtifactSitePreview(
 )
 
 @Serializable
-enum class ArtifactShareStatusAudience {
+enum class ArtifactVisibilityKind {
+    @SerialName("file") FILE,
+    @SerialName("hosted-site") HOSTED_SITE,
+    @SerialName("image") IMAGE,
+    @SerialName("avatar") AVATAR,
+    @SerialName("presentation") PRESENTATION,
+    @SerialName("shared-thread") SHARED_THREAD,
+}
+
+@Serializable
+enum class ArtifactVisibilityVisibility {
     @SerialName("private") PRIVATE,
     @SerialName("organization") ORGANIZATION,
     @SerialName("public") PUBLIC,
 }
 
 @Serializable
-data class ArtifactShareStatusOrganization(
+data class ArtifactVisibilityOrganization(
     val `id`: String,
     val `name`: String,
 )
 
-@Serializable(with = ArtifactShareStatusSelectedTargetSerializer::class)
-sealed interface ArtifactShareStatusSelectedTarget
-
 @Serializable
-enum class ArtifactShareStatusSelectedTargetVariant1Kind {
-    @SerialName("file") FILE,
-}
-
-@Serializable
-data class ArtifactShareStatusSelectedTargetVariant1(
-    val `kind`: ArtifactShareStatusSelectedTargetVariant1Kind,
-    val `id`: String,
-) : ArtifactShareStatusSelectedTarget
-
-@Serializable
-enum class ArtifactShareStatusSelectedTargetVariant2Kind {
-    @SerialName("html") HTML,
-}
-
-@Serializable
-data class ArtifactShareStatusSelectedTargetVariant2(
-    val `kind`: ArtifactShareStatusSelectedTargetVariant2Kind,
-    val `id`: String,
-) : ArtifactShareStatusSelectedTarget
-
-object ArtifactShareStatusSelectedTargetSerializer :
-    KSerializer<ArtifactShareStatusSelectedTarget> {
-    override val descriptor =
-        buildClassSerialDescriptor(
-            "ai.okou.android.api.generated.ArtifactShareStatusSelectedTarget",
-        )
-
-    override fun deserialize(decoder: Decoder): ArtifactShareStatusSelectedTarget {
-        val input =
-            decoder as? JsonDecoder
-                ?: throw SerializationException(
-                    "Expected JSON object for ArtifactShareStatusSelectedTarget",
-                )
-        val value =
-            input.decodeJsonElement() as? JsonObject
-                ?: throw SerializationException(
-                    "Expected object for ArtifactShareStatusSelectedTarget",
-                )
-        val matches =
-            listOf(
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("file")
-                } == true,
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("html")
-                } == true,
-            )
-        if (matches.count { it } != 1)
-            throw SerializationException(
-                "Unknown or ambiguous ArtifactShareStatusSelectedTarget variant",
-            )
-        return when (matches.indexOf(true)) {
-            0 ->
-                input.json.decodeFromJsonElement(
-                    ArtifactShareStatusSelectedTargetVariant1.serializer(),
-                    value,
-                )
-            1 ->
-                input.json.decodeFromJsonElement(
-                    ArtifactShareStatusSelectedTargetVariant2.serializer(),
-                    value,
-                )
-            else ->
-                throw SerializationException("Unknown ArtifactShareStatusSelectedTarget variant")
-        }
-    }
-
-    override fun serialize(encoder: Encoder, value: ArtifactShareStatusSelectedTarget) {
-        when (value) {
-            is ArtifactShareStatusSelectedTargetVariant1 ->
-                encoder.encodeSerializableValue(
-                    ArtifactShareStatusSelectedTargetVariant1.serializer(),
-                    value,
-                )
-            is ArtifactShareStatusSelectedTargetVariant2 ->
-                encoder.encodeSerializableValue(
-                    ArtifactShareStatusSelectedTargetVariant2.serializer(),
-                    value,
-                )
-        }
-    }
-}
-
-@Serializable
-data class ArtifactShareStatus(
+data class ArtifactVisibility(
+    val `artifactId`: String,
+    val `kind`: ArtifactVisibilityKind,
+    val `visibility`: ArtifactVisibilityVisibility,
     val `ownerUrl`: String,
-    val `shareId`: String?,
-    val `audience`: ArtifactShareStatusAudience,
-    val `organization`: ArtifactShareStatusOrganization,
-    val `selectedTarget`: ArtifactShareStatusSelectedTarget?,
-    val `selectedVersion`: Double?,
-    val `candidateVersion`: Double?,
-    val `url`: String?,
+    val `shareUrl`: String?,
     val `shortUrl`: String?,
+    val `deploymentVersion`: Long? = null,
+    val `organization`: ArtifactVisibilityOrganization,
 )
 
-@Serializable(with = ArtifactShareTargetSerializer::class) sealed interface ArtifactShareTarget
-
 @Serializable
-enum class ArtifactShareTargetVariant1Kind {
-    @SerialName("file") FILE,
-}
-
-@Serializable
-data class ArtifactShareTargetVariant1(
-    val `kind`: ArtifactShareTargetVariant1Kind,
-    val `id`: String,
-) : ArtifactShareTarget
-
-@Serializable
-enum class ArtifactShareTargetVariant2Kind {
-    @SerialName("html") HTML,
-}
-
-@Serializable
-data class ArtifactShareTargetVariant2(
-    val `kind`: ArtifactShareTargetVariant2Kind,
-    val `id`: String,
-) : ArtifactShareTarget
-
-object ArtifactShareTargetSerializer : KSerializer<ArtifactShareTarget> {
-    override val descriptor =
-        buildClassSerialDescriptor("ai.okou.android.api.generated.ArtifactShareTarget")
-
-    override fun deserialize(decoder: Decoder): ArtifactShareTarget {
-        val input =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("Expected JSON object for ArtifactShareTarget")
-        val value =
-            input.decodeJsonElement() as? JsonObject
-                ?: throw SerializationException("Expected object for ArtifactShareTarget")
-        val matches =
-            listOf(
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("file")
-                } == true,
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("html")
-                } == true,
-            )
-        if (matches.count { it } != 1)
-            throw SerializationException("Unknown or ambiguous ArtifactShareTarget variant")
-        return when (matches.indexOf(true)) {
-            0 -> input.json.decodeFromJsonElement(ArtifactShareTargetVariant1.serializer(), value)
-            1 -> input.json.decodeFromJsonElement(ArtifactShareTargetVariant2.serializer(), value)
-            else -> throw SerializationException("Unknown ArtifactShareTarget variant")
-        }
-    }
-
-    override fun serialize(encoder: Encoder, value: ArtifactShareTarget) {
-        when (value) {
-            is ArtifactShareTargetVariant1 ->
-                encoder.encodeSerializableValue(ArtifactShareTargetVariant1.serializer(), value)
-            is ArtifactShareTargetVariant2 ->
-                encoder.encodeSerializableValue(ArtifactShareTargetVariant2.serializer(), value)
-        }
-    }
-}
-
-@Serializable(with = ArtifactShareUpdateTargetSerializer::class)
-sealed interface ArtifactShareUpdateTarget
-
-@Serializable
-enum class ArtifactShareUpdateTargetVariant1Kind {
-    @SerialName("file") FILE,
-}
-
-@Serializable
-data class ArtifactShareUpdateTargetVariant1(
-    val `kind`: ArtifactShareUpdateTargetVariant1Kind,
-    val `id`: String,
-) : ArtifactShareUpdateTarget
-
-@Serializable
-enum class ArtifactShareUpdateTargetVariant2Kind {
-    @SerialName("html") HTML,
-}
-
-@Serializable
-data class ArtifactShareUpdateTargetVariant2(
-    val `kind`: ArtifactShareUpdateTargetVariant2Kind,
-    val `id`: String,
-) : ArtifactShareUpdateTarget
-
-object ArtifactShareUpdateTargetSerializer : KSerializer<ArtifactShareUpdateTarget> {
-    override val descriptor =
-        buildClassSerialDescriptor("ai.okou.android.api.generated.ArtifactShareUpdateTarget")
-
-    override fun deserialize(decoder: Decoder): ArtifactShareUpdateTarget {
-        val input =
-            decoder as? JsonDecoder
-                ?: throw SerializationException(
-                    "Expected JSON object for ArtifactShareUpdateTarget",
-                )
-        val value =
-            input.decodeJsonElement() as? JsonObject
-                ?: throw SerializationException("Expected object for ArtifactShareUpdateTarget")
-        val matches =
-            listOf(
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("file")
-                } == true,
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("html")
-                } == true,
-            )
-        if (matches.count { it } != 1)
-            throw SerializationException("Unknown or ambiguous ArtifactShareUpdateTarget variant")
-        return when (matches.indexOf(true)) {
-            0 ->
-                input.json.decodeFromJsonElement(
-                    ArtifactShareUpdateTargetVariant1.serializer(),
-                    value,
-                )
-            1 ->
-                input.json.decodeFromJsonElement(
-                    ArtifactShareUpdateTargetVariant2.serializer(),
-                    value,
-                )
-            else -> throw SerializationException("Unknown ArtifactShareUpdateTarget variant")
-        }
-    }
-
-    override fun serialize(encoder: Encoder, value: ArtifactShareUpdateTarget) {
-        when (value) {
-            is ArtifactShareUpdateTargetVariant1 ->
-                encoder.encodeSerializableValue(
-                    ArtifactShareUpdateTargetVariant1.serializer(),
-                    value,
-                )
-            is ArtifactShareUpdateTargetVariant2 ->
-                encoder.encodeSerializableValue(
-                    ArtifactShareUpdateTargetVariant2.serializer(),
-                    value,
-                )
-        }
-    }
-}
-
-@Serializable
-enum class ArtifactShareUpdateAudience {
+enum class ArtifactVisibilityUpdateVisibility {
     @SerialName("private") PRIVATE,
     @SerialName("organization") ORGANIZATION,
     @SerialName("public") PUBLIC,
 }
 
 @Serializable
-data class ArtifactShareUpdate(
-    val `target`: ArtifactShareUpdateTarget,
-    val `audience`: ArtifactShareUpdateAudience,
+data class ArtifactVisibilityUpdate(
+    val `visibility`: ArtifactVisibilityUpdateVisibility,
 )
 
 @Serializable
 data class ArtifactSiteUrl(
     val `siteId`: String,
+    val `artifactId`: String? = null,
     val `publicSlug`: String,
     val `url`: String,
     val `isActive`: Boolean,
     val `effectiveUrl`: String? = null,
-)
-
-@Serializable
-enum class ArtifactSiteVisibilityVisibility {
-    @SerialName("private") PRIVATE,
-    @SerialName("organization") ORGANIZATION,
-    @SerialName("public") PUBLIC,
-}
-
-@Serializable
-data class ArtifactSiteVisibility(
-    val `siteId`: String,
-    val `visibility`: ArtifactSiteVisibilityVisibility,
-    val `revision`: String?,
-)
-
-@Serializable
-enum class ArtifactSiteVisibilityUpdateVisibility {
-    @SerialName("private") PRIVATE,
-    @SerialName("organization") ORGANIZATION,
-    @SerialName("public") PUBLIC,
-}
-
-@Serializable
-data class ArtifactSiteVisibilityUpdate(
-    val `visibility`: ArtifactSiteVisibilityUpdateVisibility,
-    val `expectedRevision`: String?,
 )
 
 @Serializable
@@ -7533,6 +7037,31 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
 }
 
 typealias Workflows = List<WorkflowSummary>
+
+@Serializable
+data class ComposerWorkflowsItem(
+    val `id`: String,
+    val `name`: String,
+    val `displayName`: String?,
+    val `description`: String?,
+)
+
+typealias ComposerWorkflows = List<ComposerWorkflowsItem>
+
+@Serializable
+data class RecentComposerWorkflows(
+    val `workflowIds`: List<String>?,
+)
+
+@Serializable
+data class RecordComposerWorkflowUseRequest(
+    val `workflowIds`: List<String>,
+)
+
+@Serializable
+data class RecordedComposerWorkflowUse(
+    val `workflowIds`: List<String>,
+)
 
 @Serializable
 enum class WorkflowDetailVisibility {
@@ -17849,10 +17378,10 @@ enum class ArtifactCatalogQueryKind {
     @SerialName("file") FILE,
     @SerialName("hosted-site") HOSTED_SITE,
     @SerialName("image") IMAGE,
-    @SerialName("video") VIDEO,
     @SerialName("avatar") AVATAR,
     @SerialName("presentation") PRESENTATION,
     @SerialName("shared-thread") SHARED_THREAD,
+    @SerialName("video") VIDEO,
 }
 
 @Serializable

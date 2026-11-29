@@ -12,7 +12,6 @@ import uuid
 
 import cleanup_report as cleanup
 import observer_loss_report as loss
-import report
 import report_test
 from progress_report_fixture import foreground_heartbeat, joined_observer
 
@@ -73,8 +72,7 @@ class ObserverLossReportTests(unittest.TestCase):
                 ))
 
     def write(self):
-        report_test.write_report_fixture(self.root, self.collector, self.samples,
-            [(report.PREFIX, self.events), (loss.PREFIX, self.witnesses)])
+        report_test.write_paired_report_fixture(self, loss.PREFIX)
 
     def validate(self):
         self.write()

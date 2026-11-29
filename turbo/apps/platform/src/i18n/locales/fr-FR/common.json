@@ -514,8 +514,6 @@
         "presentationAria": "Afficher les artéfacts de présentations",
         "sharedConversation": "Conversations partagées",
         "sharedConversationAria": "Afficher les artefacts de conversations partagées",
-        "video": "Vidéos",
-        "videoAria": "Afficher les artéfacts vidéo",
         "website": "Sites Web",
         "websiteAria": "Afficher les artéfacts du site web"
       },
@@ -1626,8 +1624,6 @@
       "dismissRecorded": "Suggestion dismissed",
       "done": "Terminé",
       "doneRecorded": "C’est noté, c’est déjà fait",
-      "draftIn": "Brouillon dans {{title}}",
-      "draftInChat": "Brouillon dans la discussion existante",
       "editDraft": "Préparer un brouillon dans la conversation existante",
       "editReason": "Edit reason",
       "feedbackPrompt": "Que pensez-vous de cette suggestion ?",
@@ -5639,11 +5635,10 @@
     "create": "Créer un appareil",
     "createEmpty": "Créer un appareil sans canal",
     "deleteDescription": "L’appareil et tous ses canaux seront définitivement supprimés.",
-    "deleteDevice": "Supprimer l’appareil",
+    "deleteDevice": "Supprimer",
     "deleteTitle": "Supprimer {{device}} ?",
     "empty": "Aucun appareil distant pour le moment.",
     "find": "Rechercher des appareils",
-    "grantScope": "L’accès couvre tous les canaux de cet appareil dans vos chats.",
     "ios": "iOS",
     "lastSeen": "Dernière connexion {{time}}",
     "loadFailed": "Impossible de charger les appareils distants.",
@@ -5655,7 +5650,10 @@
     "noMatches": "Aucun appareil correspondant",
     "off": "Désactivé",
     "policy": "Accès à {{device}}, {{status}}",
+    "rename": "Renommer",
+    "renameDevice": "Renommer l’appareil",
     "retry": "Réessayer",
+    "save": "Enregistrer",
     "saveFailed": "Impossible d’enregistrer la modification de l’appareil.",
     "title": "Appareils distants",
     "unavailable": "Cet appareil est indisponible."
@@ -6194,7 +6192,7 @@
         },
         "indexedDb": {
           "countExplanation": "Le comptage utilise des transactions en lecture seule et ne lit pas le contenu des enregistrements.",
-          "description": "Consultez le nombre d’enregistrements du cache de discussion local géré par le worker partagé.",
+          "description": "Consultez le nombre d’enregistrements dans le cache de chat local IndexedDB.",
           "loading": "Chargement du stockage IndexedDB...",
           "measurementUnavailable": "La mesure du snapshot a échoué.",
           "measureSnapshot": "Mesurer le snapshot",
@@ -6533,10 +6531,6 @@
       "browse": "Parcourir les workflows",
       "description": "Elle a peut-être été déplacée, ou le lien est peut-être ancien. Tout le reste est là où vous l'avez laissé.",
       "title": "Cette page n'est pas ici."
-    },
-    "workerFailure": {
-      "description": "La connexion à cette application a été interrompue.",
-      "title": "Connexion interrompue"
     }
   },
   "sharedThread": {

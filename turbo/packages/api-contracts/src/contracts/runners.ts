@@ -27,9 +27,9 @@ import {
   executionFirewallInlineEntrySchema,
   executionFirewallsSchema,
   firewallApiSchema,
-  firewallSchema,
   networkPoliciesSchema,
   networkPolicySchema,
+  runnerBuiltinFirewallSchema,
 } from "@okouai/connectors/firewall-contracts";
 import { authHeadersSchema, initContract } from "./base";
 import { connectorSlugSchema } from "./connector-identity";
@@ -330,7 +330,7 @@ export const connectorRuntimeCustomAvailableResultSchema =
     state: literal("available"),
     firewall: executionFirewallInlineEntrySchema.extend({
       customConnectorId: uuid(),
-      firewall: firewallSchema.extend({
+      firewall: executionFirewallInlineEntrySchema.shape.firewall.extend({
         apis: array(
           firewallApiSchema.extend({
             id: string().min(1),
@@ -378,7 +378,10 @@ const runnerBuiltinFirewallsResolveBodySchema = object({
 const runnerBuiltinFirewallsResolveResponseSchema = object({
   catalogDigest: string().regex(/^sha256:[a-f0-9]{64}$/),
   catalogVersion: string().min(1),
-  firewalls: record(runnerBuiltinFirewallNameSchema, firewallSchema),
+  firewalls: record(
+    runnerBuiltinFirewallNameSchema,
+    runnerBuiltinFirewallSchema,
+  ),
 });
 
 /**

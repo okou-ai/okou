@@ -59,12 +59,11 @@
     <string name="instructions_title">Persönliche Anweisungen</string>
     <string name="instructions_loading">Anweisungen werden geladen…</string>
     <string name="instructions_refresh_failed">Die Anweisungen konnten nicht aktualisiert werden. Die zuletzt geladenen Anweisungen werden angezeigt.</string>
-    <string name="instructions_uncertain">Das Speicherergebnis ist noch unbestätigt. Ihre Änderungen bleiben erhalten.</string>
     <string name="instructions_load_failed">Vorübergehend nicht verfügbar</string>
     <string name="instructions_unavailable">Persönliche Anweisungen sind hier nicht verfügbar.</string>
     <string name="instructions_unsaved">Du hast ungespeicherte Änderungen.</string>
     <string name="instructions_local_failed">Der lokale Entwurf konnte nicht gespeichert werden. Erneut versuchen.</string>
-    <string name="instructions_save_rejected">Das Speichern wurde abgelehnt. Deine Änderungen bleiben erhalten.</string>
+    <string name="instructions_save_rejected">Speichern nicht möglich. Deine Änderungen bleiben erhalten.</string>
     <string name="instructions_invalid">Der Text enthält ein nicht unterstütztes Zeichen.</string>
     <string name="instructions_checking">Speicherergebnis wird geprüft…</string>
     <string name="instructions_save">Speichern</string>
@@ -131,4 +130,11 @@
     <string name="settings_timezone">Zeitzone</string>
     <string name="settings_timezone_utc">Koordinierte Weltzeit</string>
     <string name="settings_timezone_format">%1$s (UTC%2$s)</string>
+    <string name="composer_skip_attachments_title">Nicht hochgeladene Anhänge überspringen?</string>
+    <string name="composer_skip_attachments_edit">Weiter bearbeiten</string>
+    <string name="composer_skip_attachments_send">Trotzdem senden</string>
+    <plurals name="composer_skip_attachments_message">
+        <item quantity="one">%1$d Anhang wird vor dem Senden aus dem Entwurf entfernt:</item>
+        <item quantity="other">%1$d Anhänge werden vor dem Senden aus dem Entwurf entfernt:</item>
+    </plurals>
 </resources>

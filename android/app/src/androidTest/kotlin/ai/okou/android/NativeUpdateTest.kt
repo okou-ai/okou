@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.AndroidUpdatesRelease
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.UpdateRecord
@@ -12,21 +13,26 @@ import ai.okou.android.updates.UpdateStore
 import ai.okou.android.updates.UpdateTransfer
 import android.app.UiModeManager
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.text.format.Formatter
 import android.view.KeyEvent
+import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.takeScreenshot
 import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.Searchable
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.UiWindow
 import androidx.test.uiautomator.Until
 import java.io.File
 import java.io.IOException
@@ -163,8 +169,9 @@ class NativeUpdateTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as TestOkouApplication
         val device = UiDevice.getInstance(instrumentation)
+        val initialization = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<Unit>()
-        val reopenedCheck = AtomicReference<CompletableDeferred<Unit>?>(null)
+        val heldCheck = AtomicReference<CompletableDeferred<Unit>?>(null)
         val firstProgress = CompletableDeferred<Unit>()
         val download = AtomicReference(CompletableDeferred<File>())
         val release = nativeUpdateRelease()
@@ -174,11 +181,13 @@ class NativeUpdateTest {
         val owner =
             AppUpdates(
                 object : UpdateService {
-                    override suspend fun initialize(retainedRelease: AndroidUpdatesRelease?) = Unit
+                    override suspend fun initialize(retainedRelease: AndroidUpdatesRelease?) {
+                        initialization.await()
+                    }
 
                     override suspend fun check(): AndroidUpdates {
                         gate.await()
-                        reopenedCheck.get()?.await()
+                        heldCheck.get()?.await()
                         if (failNextCheck.getAndSet(false))
                             throw IOException("fixture check failed")
                         return AndroidUpdates(null, candidate.get())
@@ -232,33 +241,62 @@ class NativeUpdateTest {
                 )
             }
             fun captureState(name: String) = captureUpdate(device, name)
-            fun focusReadingRegion() {
-                val reader = By.pkg(app.packageName).scrollable(true).focused(true)
-                repeat(3) {
-                    if (device.hasObject(reader)) return
-                    assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_TAB))
-                    if (device.wait(Until.hasObject(reader), 1_000)) return
+            val focusedAppWindow = By.Window.pkg(app.packageName).focused(true)
+            fun awaitFocusedWindowShowing(label: BySelector): UiWindow {
+                val windowShowingLabel =
+                    Condition<UiDevice, UiWindow?> {
+                        try {
+                            it.findWindow(focusedAppWindow)?.takeIf { window ->
+                                window.hasObject(label)
+                            }
+                        } catch (_: StaleObjectException) {
+                            null
+                        }
+                    }
+                return checkNotNull(device.wait(windowShowingLabel, 10_000)) {
+                    "Expected the focused app window to show $label"
                 }
-                assertNotNull(find(reader))
+            }
+            fun focusReadingRegion(reader: BySelector = By.pkg(app.packageName).scrollable(true)) {
+                val focused = By.copy(reader).focused(true)
+                repeat(3) {
+                    if (device.hasObject(focused)) return
+                    assertTrue(
+                        "Could not send Tab to the update window",
+                        device.pressKeyCode(KeyEvent.KEYCODE_TAB),
+                    )
+                    if (device.wait(Until.hasObject(focused), 1_000)) return
+                }
+                assertNotNull("Expected keyboard focus on $reader", find(focused))
             }
             fun withShortWindowAndLargeText(width: Int, height: Int = 850, block: () -> Unit) {
+                val originalWidth = device.displayWidth
+                val originalHeight = device.displayHeight
+                val originalScale = app.resources.configuration.fontScale
                 val originalSize =
                     device
                         .executeShellCommand("wm size")
                         .substringAfter("Override size: ", "")
                         .trim()
                 val fontScale = device.executeShellCommand("settings get system font_scale").trim()
+                fun awaitWindowConfiguration(width: Int, height: Int, scale: Float) {
+                    val configured =
+                        Condition<UiDevice, Boolean> {
+                            it.displayWidth == width &&
+                                it.displayHeight == height &&
+                                app.resources.configuration.fontScale == scale &&
+                                it.hasWindow(focusedAppWindow)
+                        }
+                    check(device.wait(configured, 10_000)) {
+                        "Expected a focused app window at ${width}x$height with font scale $scale"
+                    }
+                }
                 try {
                     device.executeShellCommand("wm size ${width}x${height}")
+                    // Both overrides can recreate the Activity and its windows.
+                    awaitWindowConfiguration(width, height, originalScale)
                     device.executeShellCommand("settings put system font_scale 2.0")
-                    val resized =
-                        object : Condition<UiDevice, Boolean> {
-                            override fun apply(device: UiDevice) =
-                                device.displayWidth == width &&
-                                    device.displayHeight == height &&
-                                    app.resources.configuration.fontScale >= 2f
-                        }
-                    assertTrue(device.wait(resized, 10_000) == true)
+                    awaitWindowConfiguration(width, height, 2f)
                     block()
                 } finally {
                     if (fontScale.toFloatOrNull() == null)
@@ -266,6 +304,7 @@ class NativeUpdateTest {
                     else device.executeShellCommand("settings put system font_scale $fontScale")
                     device.executeShellCommand("wm size ${originalSize.ifBlank { "reset" }}")
                 }
+                awaitWindowConfiguration(originalWidth, originalHeight, originalScale)
             }
             device.awaitChatList(app)
             val searchLabel = app.getString(R.string.chat_search_workspace)
@@ -308,18 +347,34 @@ class NativeUpdateTest {
             val checking = app.getString(R.string.updates_check_in_progress)
             val checkFailed = app.getString(R.string.updates_status_check_failed)
             val settingsUpdate = By.pkg(app.packageName).text(app.getString(R.string.updates_title))
-            revealSettingsUpdate(checking)
-            captureState("settings-checking")
+            revealSettingsUpdate(app.getString(R.string.updates_title))
             val settingsUpdateBounds = button(settingsUpdate).visibleBounds
             fun assertSettingsRowSize() {
                 val bounds = button(settingsUpdate).visibleBounds
                 assertEquals(settingsUpdateBounds.width(), bounds.width())
                 assertEquals(settingsUpdateBounds.height(), bounds.height())
             }
+            assertFalse(device.hasObject(By.pkg(app.packageName).text(noUpdateNeeded)))
+            captureState("settings-unchecked")
             click(R.string.updates_title)
+            button(By.pkg(app.packageName).text(app.getString(R.string.updates_check)))
+            assertFalse(
+                device.hasObject(
+                    By.pkg(app.packageName).text(app.getString(R.string.updates_current)),
+                ),
+            )
+            captureState("details-unchecked")
+            val initialDetailsBounds = detailsBounds()
+            initialization.complete(Unit)
             exists(R.string.updates_check_in_progress)
             captureState("details-checking")
-            val initialDetailsBounds = detailsBounds()
+            assertEquals(initialDetailsBounds, detailsBounds())
+            closeDetails()
+            revealSettingsUpdate(checking)
+            assertSettingsRowSize()
+            captureState("settings-checking")
+            click(R.string.updates_title)
+            exists(R.string.updates_check_in_progress)
             gate.complete(Unit)
             exists(R.string.updates_error_check)
             button(By.pkg(app.packageName).text(app.getString(R.string.updates_retry_check)))
@@ -330,6 +385,10 @@ class NativeUpdateTest {
             assertSettingsRowSize()
             captureState("settings-check-failed")
             click(R.string.updates_title)
+            exists(R.string.updates_error_check)
+            assertEquals(initialDetailsBounds, detailsBounds())
+            captureState("details-reopened-check-failed")
+            click(R.string.updates_retry_check)
             exists(R.string.updates_current)
             captureState("details-up-to-date")
             assertEquals(initialDetailsBounds, detailsBounds())
@@ -339,11 +398,14 @@ class NativeUpdateTest {
             captureState("settings-current")
             candidate.set(release.copy(minimumSdk = 36))
             val recheck = CompletableDeferred<Unit>()
-            reopenedCheck.set(recheck)
+            heldCheck.set(recheck)
             click(R.string.updates_title)
+            exists(R.string.updates_current)
+            assertEquals(initialDetailsBounds, detailsBounds())
+            click(R.string.updates_check)
             exists(R.string.updates_check_in_progress)
             assertEquals(initialDetailsBounds, detailsBounds())
-            captureState("details-reopened-checking")
+            captureState("details-manual-checking")
             recheck.complete(Unit)
             exists(R.string.updates_android_unsupported)
             assertNotNull(text(updateTarget))
@@ -392,12 +454,38 @@ class NativeUpdateTest {
             assertTrue(device.wait(Until.gone(close), 10_000))
 
             val updateAction = app.getString(R.string.updates_download)
-            val updateBounds = button(By.pkg(app.packageName).desc(updateAction)).visibleBounds
+            val updateSelector = By.pkg(app.packageName).desc(updateAction)
+            val updateBounds = button(updateSelector).visibleBounds
+            fun captureAlignedUpdate(name: String, bounds: Rect, searchField: Rect) {
+                assertGap(48, bounds.width())
+                assertEquals(searchField.top, bounds.top)
+                assertEquals(searchField.bottom, bounds.bottom)
+                val primary =
+                    resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).primary.toArgb()
+                device.waitForIdle()
+                val screenshot = takeScreenshot()
+                try {
+                    // Sample inside the painted container, above the icon or progress label.
+                    assertEquals(primary, screenshot.getPixel(bounds.centerX(), bounds.top + 2))
+                    screenshot.writeToTestStorage("android-update-$name")
+                } finally {
+                    screenshot.recycle()
+                }
+            }
             assertEquals(searchBounds, button(search).visibleBounds)
-            assertGap(48, updateBounds.width())
             assertGap(48, updateBounds.height())
             assertGap(8, updateBounds.left - searchBounds.right)
-            captureState("toolbar-available")
+            captureAlignedUpdate("toolbar-available", updateBounds, searchBounds)
+            withShortWindowAndLargeText(width = 1000, height = 1600) {
+                val scaledSearch = button(search).visibleBounds
+                assertTrue(scaledSearch.height() > searchBounds.height())
+                captureAlignedUpdate(
+                    "toolbar-available-large-text",
+                    button(updateSelector).visibleBounds,
+                    scaledSearch,
+                )
+            }
+            device.enabledUpdateControl(updateSelector, expectedBounds = updateBounds)
             assertTrue(
                 device.wait(Until.gone(By.desc(app.getString(R.string.chat_filter))), 10_000),
             )
@@ -564,7 +652,13 @@ class NativeUpdateTest {
                 focusReadingRegion()
                 assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_UP))
                 captureState("details-extreme-short")
-                assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_DOWN))
+                // A page shows only about one line here. Read down to the error from the title.
+                repeat(6) {
+                    if (!device.hasObject(downloadError)) {
+                        assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_DOWN))
+                        device.wait(Until.hasObject(downloadError), 1_000)
+                    }
+                }
                 exists(R.string.updates_error_download)
                 assertEquals(footer, button(close).visibleBounds to button(retry).visibleBounds)
                 captureState("details-extreme-short-recovery")
@@ -575,37 +669,58 @@ class NativeUpdateTest {
 
             button(search).click()
             val searchQuery = "fixture query"
-            val searchField =
-                requireNotNull(find(By.pkg(app.packageName).clazz("android.widget.EditText")))
+            val searchEditor = By.pkg(app.packageName).clazz("android.widget.EditText")
+            val searchField = requireNotNull(find(searchEditor))
             searchField.setText(searchQuery)
             check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs())
             file.writeText("verified package from the service fixture")
             download.get().complete(file)
             exists(R.string.updates_open_settings)
             captureState("install-permission")
+            val searchWithQuery = By.copy(searchEditor).text(searchQuery)
             withShortWindowAndLargeText(width = 1000, height = 900) {
-                exists(R.string.updates_allow_install)
+                val permissionHeading =
+                    By.pkg(app.packageName).text(app.getString(R.string.updates_allow_install))
+                val dialog = awaitFocusedWindowShowing(permissionHeading)
+                val later = By.pkg(app.packageName).text(app.getString(R.string.updates_later))
+                val settings =
+                    By.pkg(app.packageName).text(app.getString(R.string.updates_open_settings))
                 val minTouchHeight = (48 * density).roundToInt() - 1
-                for (label in listOf(R.string.updates_later, R.string.updates_open_settings)) {
-                    val action = button(By.pkg(app.packageName).text(app.getString(label)))
+                for (label in listOf(later, settings)) {
+                    val action = device.enabledUpdateControl(label, within = dialog)
                     assertTrue(
-                        "Expected a visible 48dp target for ${app.getString(label)}",
+                        "Expected a visible 48dp target for $label",
                         action.visibleBounds.height() >= minTouchHeight,
                     )
                 }
-                focusReadingRegion()
+                // Read keyboard focus from the active accessibility tree. The heading scopes
+                // the search to the permission dialog even if other window roots are retained.
+                val reader =
+                    By.pkg(app.packageName)
+                        .scrollable(true)
+                        .hasAncestor(By.hasDescendant(permissionHeading))
+                instrumentation.setInTouchMode(false)
+                try {
+                    assertNotNull(
+                        "Expected a keyboard-focusable permission reading region",
+                        find(By.copy(reader).focusable(true)),
+                    )
+                    focusReadingRegion(reader)
+                } catch (failure: AssertionError) {
+                    try {
+                        TestStorage()
+                            .openOutputFile("android-update-install-permission-short-hierarchy.xml")
+                            .use { device.dumpWindowHierarchy(it) }
+                    } catch (diagnostic: Throwable) {
+                        failure.addSuppressed(diagnostic)
+                    }
+                    throw failure
+                }
                 captureState("install-permission-short")
+                device.enabledUpdateControl(later, within = dialog).click()
+                awaitFocusedWindowShowing(searchWithQuery)
             }
-            click(R.string.updates_later)
-            assertTrue(
-                device.wait(
-                    Until.gone(
-                        By.pkg(app.packageName).text(app.getString(R.string.updates_allow_install)),
-                    ),
-                    10_000,
-                ),
-            )
-            assertNotNull(text(searchQuery))
+            awaitFocusedWindowShowing(searchWithQuery)
             button(By.pkg(app.packageName).desc(app.getString(R.string.back))).click()
             device.awaitChatList(app)
             button(By.pkg(app.packageName).desc(app.getString(R.string.updates_ready)))
@@ -706,8 +821,9 @@ class NativeUpdateTest {
                 error.addSuppressed(diagnostic)
             }
         } finally {
+            initialization.complete(Unit)
             gate.complete(Unit)
-            reopenedCheck.get()?.complete(Unit)
+            heldCheck.get()?.complete(Unit)
             firstProgress.complete(Unit)
             for (cleanup in
                 listOf<() -> Unit>(
@@ -744,15 +860,22 @@ private object EmptyUpdateStore : UpdateStore {
     override suspend fun save(record: UpdateRecord) = Unit
 }
 
-private fun UiDevice.enabledUpdateControl(label: BySelector): UiObject2 =
+private fun UiDevice.enabledUpdateControl(
+    label: BySelector,
+    expectedBounds: Rect? = null,
+    within: Searchable = this,
+): UiObject2 =
     checkNotNull(
         wait(
             object : Condition<UiDevice, UiObject2?> {
                 override fun apply(device: UiDevice): UiObject2? =
                     try {
-                        generateSequence(device.findObject(label)) { it.parent }
+                        generateSequence(within.findObject(label)) { it.parent }
                             .firstOrNull { it.isClickable }
-                            ?.takeIf { it.isEnabled }
+                            ?.takeIf {
+                                it.isEnabled &&
+                                    (expectedBounds == null || it.visibleBounds == expectedBounds)
+                            }
                     } catch (_: StaleObjectException) {
                         null
                     }
@@ -760,7 +883,8 @@ private fun UiDevice.enabledUpdateControl(label: BySelector): UiObject2 =
             10_000,
         ),
     ) {
-        "Expected enabled update control $label"
+        val bounds = expectedBounds?.let { " with visible bounds $it" }.orEmpty()
+        "Expected enabled update control $label$bounds"
     }
 
 private fun captureUpdate(device: UiDevice, name: String) {

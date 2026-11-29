@@ -30,6 +30,7 @@ function sameShareSource(
 ) {
   return (
     current?.url === source.url &&
+    current.artifactId === source.artifactId &&
     current.fileId === source.fileId &&
     current.artifactShareIdentity$ === source.artifactShareIdentity$
   );
@@ -92,7 +93,14 @@ export const selectArtifactPreviewSessions$ = command(
       siteSession?.sourceUrl !== (managementAvailable ? source.url : "") &&
       (siteSession || (managementAvailable && isHostedSiteUrl(source.url)))
     ) {
-      set(site.select$, managementAvailable ? source.url : "", signal);
+      set(
+        site.select$,
+        {
+          url: managementAvailable ? source.url : "",
+          ...(source.artifactId ? { artifactId: source.artifactId } : {}),
+        },
+        signal,
+      );
     }
     const sharing = getArtifactShareScope(surface);
     const currentShare = get(sharing.session$)?.source;
@@ -106,6 +114,7 @@ export const selectArtifactPreviewSessions$ = command(
           sharing.select$,
           {
             url: source.url,
+            artifactId: source.artifactId,
             fileId: source.fileId,
             artifactShareIdentity$: source.artifactShareIdentity$,
           },

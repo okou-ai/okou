@@ -8,9 +8,7 @@
     <string name="chat_undo_marked_read">Chat ditandai sudah dibaca</string>
     <string name="chat_undo">Urungkan</string>
     <string name="chat_action_connection_failed">Tidak dapat terhubung. Periksa koneksi dan coba lagi.</string>
-    <string name="chat_undo_checking">Memeriksa hasil pengurungan…</string>
     <string name="chat_undo_failed">Perubahan tidak dapat diurungkan.</string>
-    <string name="chat_undo_unconfirmed">Pengurungan perubahan tidak dapat dikonfirmasi.</string>
     <string name="chat_feedback_dismiss">Tutup</string>
     <string name="chat_list_first_load_failed">Untuk sementara tidak dapat dimuat</string>
     <string name="chat_list_title">Chat</string>
@@ -21,13 +19,8 @@
     <string name="chat_metadata_unavailable">Informasi proyek untuk sementara tidak tersedia.</string>
     <string name="chat_inbox">Kotak masuk</string>
     <string name="chat_mark_all_read">Tandai semua sebagai telah dibaca</string>
-    <string name="chat_mark_all_read_unconfirmed">Beberapa chat mungkin masih belum dibaca.</string>
     <string name="chat_mark_all_read_failed">Chat tidak dapat ditandai sudah dibaca.</string>
     <string name="chat_mark_all_read_partial_failed">Ditandai sudah dibaca: %1$d. Gagal: %2$d.</string>
-    <string name="chat_mark_all_read_mixed">Ditandai sudah dibaca: %1$d. Gagal: %2$d. Belum dikonfirmasi: %3$d.</string>
-    <plurals name="chat_mark_all_read_partial">
-        <item quantity="other">%1$d dari %2$d chat ditandai sudah dibaca.</item>
-    </plurals>
     <plurals name="chat_mark_all_read_success">
         <item quantity="other">%1$d chat ditandai telah dibaca.</item>
     </plurals>
@@ -79,12 +72,10 @@
     <string name="chat_project_create">Proyek baru</string>
     <string name="chat_project_create_confirm">Buat</string>
     <string name="chat_project_creating">Sedang membuat…</string>
-    <string name="chat_project_create_close">Tutup</string>
     <string name="chat_project_checking">Sedang memeriksa…</string>
+    <string name="chat_project_create_checking_status">Memeriksa apakah proyek berhasil dibuat</string>
     <string name="chat_project_create_failed">Proyek tidak dapat dibuat. Nama tetap tersimpan.</string>
-    <string name="chat_project_create_unconfirmed">Pembuatan proyek belum dikonfirmasi</string>
     <string name="chat_project_name_too_long">Nama proyek tidak boleh lebih dari %1$d karakter</string>
-    <string name="chat_project_rename_unconfirmed">Nama proyek tidak dapat dikonfirmasi.</string>
     <string name="chat_project_rename_rejected">Nama proyek tidak dapat diubah.</string>
     <string name="chat_project_rename_save">Simpan</string>
     <string name="chat_project_rename_pending">Mengganti nama proyek…</string>
@@ -101,14 +92,11 @@
     <string name="chat_delete_pending">Menghapus…</string>
     <string name="chat_project_deleted">Proyek dihapus dan chatnya dipindahkan ke luar proyek.</string>
     <string name="chat_project_delete_rejected">Proyek tidak dapat dihapus.</string>
-    <string name="chat_project_delete_unconfirmed">Penghapusan proyek tidak dapat dikonfirmasi.</string>
     <string name="chat_row_action_rejected_named">Tidak dapat menyelesaikan “%1$s”.</string>
     <string name="chat_row_action_offline_named">Tidak dapat menyelesaikan “%1$s”. Periksa koneksi dan coba lagi.</string>
     <string name="chat_rename_save_failed">Tidak dapat menyimpan. Perubahan Anda masih tersimpan di formulir.</string>
     <string name="chat_rename_check_result">Periksa hasil</string>
     <string name="chat_rename_required">Masukkan nama.</string>
-    <string name="chat_rename_checking_result">Memeriksa hasil…</string>
-    <string name="chat_rename_save_unconfirmed">Hasil penyimpanan belum dikonfirmasi.</string>
     <string name="chat_title_saved">Judul chat disimpan</string>
     <string name="chat_project_name_saved">Nama proyek disimpan</string>
     <string name="inline_image_loading">Memuat gambar…</string>

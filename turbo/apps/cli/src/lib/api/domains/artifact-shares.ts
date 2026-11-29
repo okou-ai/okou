@@ -1,35 +1,76 @@
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
+  artifactAccessContract,
+  type ArtifactVisibilityResponse,
+  type ArtifactVisibilityValue,
+} from "@okouai/api-contracts/contracts/artifact-access";
+import {
   artifactReferencesContract,
   parseArtifactReference,
 } from "@okouai/api-contracts/contracts/artifact-references";
 import {
-  artifactSharesContract,
   artifactShareTargetSchema,
-  type ArtifactShareStatus,
   type ArtifactShareTarget,
 } from "@okouai/api-contracts/contracts/artifact-shares";
 import { getPlatformOrigin } from "../../platform-url";
 import { getClientConfig, handleError } from "../core/client-factory";
 
-export async function getArtifactSharingAvailability(): Promise<{
-  enabled: boolean;
+export interface ArtifactShareStatus {
+  readonly ownerUrl: string;
+  readonly shareId: string | null;
+  readonly audience: ArtifactVisibilityValue;
+  readonly organization: { readonly id: string; readonly name: string };
+  readonly selectedTarget: ArtifactShareTarget | null;
+  readonly selectedVersion: number | null;
+  readonly candidateVersion: number | null;
+  readonly url: string | null;
+  readonly shortUrl: string | null;
+}
+
+function toShareStatus(
+  target: ArtifactShareTarget,
+  response: ArtifactVisibilityResponse,
+): ArtifactShareStatus {
+  return {
+    ownerUrl: response.ownerUrl,
+    shareId: null,
+    audience: response.visibility,
+    organization: response.organization,
+    selectedTarget: response.visibility === "private" ? null : target,
+    selectedVersion: null,
+    candidateVersion: null,
+    url: response.shareUrl,
+    shortUrl: response.shortUrl,
+  };
+}
+
+export type ResolvedArtifactShareTarget = ArtifactShareTarget & {
+  readonly artifactId?: string;
+};
+
+async function readArtifactVisibility(
+  target: ResolvedArtifactShareTarget,
+): Promise<{
+  readonly artifactId: string;
+  readonly status: ArtifactShareStatus;
 }> {
-  const client = initClient(artifactSharesContract, await getClientConfig());
-  const response = await client.availability();
+  const client = initClient(artifactAccessContract, await getClientConfig());
+  const response = await client.getVisibility({
+    params: { artifactId: target.artifactId ?? target.id },
+  });
   if (response.status !== 200) {
-    handleError(
-      response,
-      "--visibility requires an API that supports private creation. Start a new run.",
-    );
+    handleError(response, "Could not read artifact sharing");
   }
-  return response.body;
+  return {
+    artifactId: response.body.artifactId,
+    status: toShareStatus(target, response.body),
+  };
 }
 
 export async function resolveArtifactShareTarget(
   artifact: string,
   kind: ArtifactShareTarget["kind"] | undefined,
-): Promise<ArtifactShareTarget> {
+): Promise<ResolvedArtifactShareTarget> {
   if (kind) {
     return artifactShareTargetSchema.parse({ kind, id: artifact });
   }
@@ -50,25 +91,25 @@ export async function resolveArtifactShareTarget(
   if (response.status !== 200) {
     handleError(response, "Artifact is not available to its owner");
   }
-  return response.body.target;
+  return {
+    ...response.body.target,
+    ...(response.body.artifactId
+      ? { artifactId: response.body.artifactId }
+      : {}),
+  };
 }
 
 export async function getArtifactShareStatus(
-  target: ArtifactShareTarget,
+  target: ResolvedArtifactShareTarget,
 ): Promise<ArtifactShareStatus> {
-  const client = initClient(artifactSharesContract, await getClientConfig());
-  const response = await client.status({ body: target });
-  if (response.status !== 200) {
-    handleError(response, "Could not read artifact sharing");
-  }
-  return response.body;
+  return (await readArtifactVisibility(target)).status;
 }
 
 export async function setArtifactAudience(
-  target: ArtifactShareTarget,
+  target: ResolvedArtifactShareTarget,
   audience: ArtifactShareStatus["audience"],
 ): Promise<ArtifactShareStatus> {
-  const status = await getArtifactShareStatus(target);
+  const { artifactId, status } = await readArtifactVisibility(target);
   if (audience === "private" && status.audience === "private") {
     return status;
   }
@@ -84,13 +125,16 @@ export async function setArtifactAudience(
   ) {
     return status;
   }
-  const client = initClient(artifactSharesContract, await getClientConfig());
-  const response = await client.update({ body: { target, audience } });
+  const client = initClient(artifactAccessContract, await getClientConfig());
+  const response = await client.updateVisibility({
+    params: { artifactId },
+    body: { visibility: audience },
+  });
   if (response.status !== 200) {
     handleError(
       response,
       "Could not change artifact visibility. Rerun without --visibility before retrying; the change may have applied.",
     );
   }
-  return response.body;
+  return toShareStatus(target, response.body);
 }

@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.21.1](https://github.com/okou-ai/okou/compare/runner-types-v0.21.0...runner-types-v0.21.1) (2026-11-28)
+
+## [0.21.0](https://github.com/okou-ai/okou/compare/runner-types-v0.20.1...runner-types-v0.21.0) (2026-11-28)
+
+
+### Features
+
+* complete credential placeholders in runner firewalls ([#51596](https://github.com/okou-ai/okou/issues/51596)) ([8daaa6e](https://github.com/okou-ai/okou/commit/8daaa6e60c0bec5ebeb47fa5da709339c3ff2a2c))
+
+## [0.20.1](https://github.com/okou-ai/okou/compare/runner-types-v0.20.0...runner-types-v0.20.1) (2026-11-28)
+
+## [0.20.0](https://github.com/okou-ai/okou/compare/runner-types-v0.19.18...runner-types-v0.20.0) (2026-11-27)
+
+
+### Features
+
+* carry builtin firewall placeholders to runner ([#51568](https://github.com/okou-ai/okou/issues/51568)) ([1491876](https://github.com/okou-ai/okou/commit/149187644f73ac84bce660e192eab03ad38c251f))
+
+## [0.19.18](https://github.com/okou-ai/okou/compare/runner-types-v0.19.17...runner-types-v0.19.18) (2026-11-27)
+
+## [0.19.17](https://github.com/okou-ai/okou/compare/runner-types-v0.19.16...runner-types-v0.19.17) (2026-11-27)
+
+
+### Performance Improvements
+
+* **runner:** reuse memory during the instructions check ([#51513](https://github.com/okou-ai/okou/issues/51513)) ([63edb54](https://github.com/okou-ai/okou/commit/63edb54e292ddc275688ac78ee7fb5158e563fa1))
+
+## [0.19.16](https://github.com/okou-ai/okou/compare/runner-types-v0.19.15...runner-types-v0.19.16) (2026-11-27)
+
 ## [0.19.15](https://github.com/okou-ai/okou/compare/runner-types-v0.19.14...runner-types-v0.19.15) (2026-11-27)
 
 ## [0.19.14](https://github.com/okou-ai/okou/compare/runner-types-v0.19.13...runner-types-v0.19.14) (2026-11-27)

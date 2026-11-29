@@ -12,7 +12,6 @@
     <string name="artifact_filter_sites">ウェブサイト</string>
     <string name="artifact_filter_images">画像</string>
     <string name="artifact_filter_presentations">プレゼンテーション</string>
-    <string name="artifact_filter_videos">動画</string>
     <string name="artifact_file">ファイル</string>
     <string name="artifact_site">ウェブサイト</string>
     <string name="artifact_image">画像</string>
@@ -103,4 +102,7 @@
     <string name="artifact_link_who_can_view">閲覧できるユーザー</string>
     <string name="artifact_workspace_link_hint">%1$s のメンバーはこのリンクを開けます。</string>
     <string name="artifact_public_link_hint">リンクを知っていれば誰でも開けます。</string>
+    <string name="artifact_image_page_description">%2$d 枚中 %1$d 枚目</string>
+    <string name="artifact_image_previous_page">前の画像</string>
+    <string name="artifact_image_next_page">次の画像</string>
 </resources>

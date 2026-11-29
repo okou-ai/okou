@@ -1,9 +1,23 @@
 import { object } from "zod";
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
 import { command } from "ccstate";
-import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { chatEvents } from "@okouai/db/schema/chat-event";
+import {
+  chatEventRunlessInputPredicate,
+  chatEvents,
+} from "@okouai/db/schema/chat-event";
 import { chatEventRetentionCursors } from "@okouai/db/schema/chat-event-retention-cursor";
 import { chatEventSearchMessageWatermarks } from "@okouai/db/schema/chat-event-search";
 import { chatEventSnapshots } from "@okouai/db/schema/chat-event-snapshot";
@@ -257,6 +271,16 @@ const deleteEvents$ = command(
     cutoff: string,
   ): Promise<number> => {
     const db = set(writeDb$);
+    const original = alias(chatEvents, "retained_input");
+    const originalInput = new QueryBuilder()
+      .select({ id: original.id })
+      .from(original)
+      .where(
+        and(
+          eq(original.id, chatEvents.revokesEventId),
+          chatEventRunlessInputPredicate(original.runId, original.eventType),
+        ),
+      );
     let deleted = 0;
     for (
       let start = 0;
@@ -272,6 +296,9 @@ const deleteEvents$ = command(
               eventIds.slice(start, start + CHAT_EVENT_RETENTION_DELETE_CHUNK),
             ),
             lt(chatEvents.createdAt, sql`${cutoff}::timestamp`),
+            // A run-less input remains hidden only while its revoker exists.
+            // A later sweep can delete the revoker after deleting the input.
+            or(isNull(chatEvents.revokesEventId), notExists(originalInput)),
           ),
         )
         .returning({ id: chatEvents.id });

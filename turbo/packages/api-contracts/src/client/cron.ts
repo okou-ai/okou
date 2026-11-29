@@ -18,7 +18,6 @@ import type {
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
   cronProjectChatEventSearchContract as OriginalCronProjectChatEventSearchContract,
   cronPruneStoragePresignedUrlsContract as OriginalCronPruneStoragePresignedUrlsContract,
-  cronReconcileArtifactCatalogContract as OriginalCronReconcileArtifactCatalogContract,
   cronReconcileBillingEntitlementsContract as OriginalCronReconcileBillingEntitlementsContract,
   cronReconcileImageGenerationsContract as OriginalCronReconcileImageGenerationsContract,
   cronRenewGmailWatchesContract as OriginalCronRenewGmailWatchesContract,
@@ -181,16 +180,7 @@ export const cronMonitorChatEventQueueContract: ClientDescriptor<
 export const cronProactiveContract: ClientDescriptor<
   typeof OriginalCronProactiveContract
 > = {
-  handoff: {
-    method: "POST",
-    path: "/api/cron/proactive/handoff",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-    },
-  },
-  compare: {
+  dispatch: {
     method: "GET",
     path: "/api/cron/proactive",
     statuses: {
@@ -246,19 +236,6 @@ export const cronPruneStoragePresignedUrlsContract: ClientDescriptor<
   prune: {
     method: "GET",
     path: "/api/cron/prune-storage-presigned-urls",
-    statuses: {
-      200: true,
-      401: true,
-    },
-  },
-};
-
-export const cronReconcileArtifactCatalogContract: ClientDescriptor<
-  typeof OriginalCronReconcileArtifactCatalogContract
-> = {
-  reconcile: {
-    method: "GET",
-    path: "/api/cron/reconcile-artifact-catalog",
     statuses: {
       200: true,
       401: true,

@@ -127,6 +127,30 @@ export type ApiDispatchTimingActionType =
   | "api_dispatch_connector_catalog_validate_compatibility"
   | "api_dispatch_connector_catalog_materialize_accepted_snapshot"
   | "api_dispatch_connector_catalog_materialize_server_firewalls"
+  | "api_dispatch_prepare_launch_pick_snapshot"
+  | "api_dispatch_prepare_launch_initialize"
+  | "api_dispatch_prepare_launch_resources"
+  | "api_dispatch_prepare_launch_run_plan"
+  | "api_dispatch_prepare_launch_runner_resources"
+  | "api_dispatch_prepare_launch_runner_input"
+  | "api_dispatch_prepare_launch_memory"
+  | "api_dispatch_prepare_launch_memory_initialization"
+  | "api_dispatch_prepare_launch_callbacks"
+  | "api_dispatch_prepare_launch_assembly"
+  | "api_dispatch_prepare_prompt_assembly_join"
+  | "api_dispatch_prepare_prompt_model_route"
+  | "api_dispatch_prepare_prompt_dependency_join"
+  | "api_dispatch_prepare_prompt_render"
+  | "api_dispatch_prepare_prompt_templates"
+  | "api_dispatch_prepare_prompt_template_query"
+  | "api_dispatch_prepare_prompt_history_query"
+  | "api_dispatch_prepare_prompt_connectors"
+  | "api_dispatch_prepare_prompt_connector_catalog_query"
+  | "api_dispatch_prepare_launch_resources_join"
+  | "api_dispatch_prepare_launch_connector_sources"
+  | "api_dispatch_prepare_launch_connector_thread_selection"
+  | "api_dispatch_prepare_launch_preparation_join"
+  | "api_dispatch_prepare_launch_queue_observation"
   | "api_dispatch_phase_prepare_launch"
   | "api_dispatch_phase_commit";
 
@@ -178,6 +202,12 @@ export interface ApiDispatchTimingRecord {
   readonly durationMs: number;
   readonly timestamp: string;
   readonly dimensions?: ApiDispatchTimingFields;
+}
+
+/** A source observation that can finish before its Run is selected. */
+export interface ApiDispatchTimingObservation {
+  readonly durationMs: number;
+  readonly finishedAt: number;
 }
 
 export class ApiDispatchTimingCollector {

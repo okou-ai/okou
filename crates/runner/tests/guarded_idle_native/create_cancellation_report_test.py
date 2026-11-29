@@ -71,8 +71,7 @@ class CreateCancellationTests(unittest.TestCase):
                 ))
 
     def write(self):
-        report_test.write_report_fixture(self.root, self.collector, self.samples,
-            [(report.PREFIX, self.events), (create.PREFIX, self.witnesses)])
+        report_test.write_paired_report_fixture(self, create.PREFIX)
 
     def validate(self):
         self.write(); return create.validate(self.root)

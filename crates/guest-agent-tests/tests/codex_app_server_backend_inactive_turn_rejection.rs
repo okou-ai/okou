@@ -91,7 +91,7 @@ async fn assert_rejection_scenario(
         ));
         then.status(200).json_body(json!({ "outcome": "steered" }));
     });
-    let input = ActiveInputRuntime::new_enabled(
+    let input = ActiveInputRuntime::new(
         RUN_ID,
         &runtime.config.prompt,
         HttpClient::with_api_config(server.base_url(), "test-token", RUN_ID, Duration::ZERO)?,
@@ -131,9 +131,7 @@ async fn assert_rejection_scenario(
             if status == "completed" { 0 } else { 1 },
             "{scenario}"
         );
-        let events = common::json_fixture::parse_json_lines(&std::fs::read_to_string(
-            runtime.paths.agent_log_file(),
-        )?)?;
+        let events = common::json_fixture::read_json_lines(runtime.paths.agent_log_file())?;
         let terminal = events
             .iter()
             .find(|event| event.get("type").and_then(Value::as_str) == Some("turn.completed"))

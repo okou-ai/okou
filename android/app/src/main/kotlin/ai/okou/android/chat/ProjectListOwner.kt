@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.nextPaneFeedbackOrder
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -26,7 +27,7 @@ internal enum class ProjectCreatePhase {
         get() = this == Creating || this == Checking
 }
 
-internal data class ProjectCreation(val id: String, val phase: ProjectCreatePhase)
+internal data class ProjectCreation(val id: String, val name: String, val phase: ProjectCreatePhase)
 
 data class ProjectRenameRejection internal constructor(val projectId: String, val eventId: String)
 
@@ -34,15 +35,13 @@ enum class ProjectDeleteStatus {
     Confirmed,
     Rejected,
     ConnectionFailed,
-    Unconfirmed,
 }
 
 @ConsistentCopyVisibility
 data class ProjectDeleteFeedback
 internal constructor(val projectId: String, val eventId: String, val status: ProjectDeleteStatus) {
-    internal val rejected =
-        status == ProjectDeleteStatus.Rejected || status == ProjectDeleteStatus.ConnectionFailed
-    internal val feedbackOrder = nextChatFeedbackOrder()
+    internal val rejected = status != ProjectDeleteStatus.Confirmed
+    internal val feedbackOrder = nextPaneFeedbackOrder()
 }
 
 @ConsistentCopyVisibility
@@ -55,18 +54,18 @@ internal constructor(
     internal val refreshFailureOrder: Long? = null,
     val renamingId: String? = null,
     val deletingId: String? = null,
-    internal val unconfirmedRenameAttempts: Map<String, RenameSubmission> = emptyMap(),
     internal val confirmedRenameIds: Map<String, String> = emptyMap(),
-    internal val connectionFailedRenames: Set<String> = emptySet(),
     internal val renameRejection: ProjectRenameRejection? = null,
     internal val deleteFeedback: List<ProjectDeleteFeedback> = emptyList(),
     internal val creation: ProjectCreation? = null,
 ) {
-    val unconfirmedRenames: Set<String>
-        get() = unconfirmedRenameAttempts.keys
-
     internal val canRename: Boolean
         get() = source != null && renamingId == null && deletingId == null
+
+    // Acknowledged deletes can still be visible until the metadata feed catches up.
+    internal fun isDeleting(id: String): Boolean =
+        deletingId == id ||
+            deleteFeedback.any { it.projectId == id && it.status == ProjectDeleteStatus.Confirmed }
 }
 
 internal fun newProjectOperationId(wallMillis: Long): String {
@@ -87,6 +86,7 @@ internal class ProjectListOwner(
     private val dispatcher: CoroutineDispatcher,
     private val wallMillis: () -> Long,
     private val syncChatsAfterDelete: suspend () -> Unit,
+    private val isListPaneOpen: () -> Boolean,
     private val visibleListFeedbackScope: () -> Any?,
     private val readState: () -> ProjectListUiState,
     private val publish: (ProjectListUiState) -> Unit,
@@ -101,11 +101,8 @@ internal class ProjectListOwner(
     private val createReceipts = mutableMapOf<String, ConfirmedProject>()
     private val renameReceipts = mutableMapOf<String, ProjectRenameReceipt>()
     private var projectRename: ProjectRename? = null
-    private val unresolvedProjectRenames = mutableMapOf<String, ProjectRename>()
-    private val retryableProjectDeletes = mutableMapOf<String, String>()
     private var projectsRestoreJob: Job? = null
     private var projectsJob: Job? = null
-    private var projectsRetry: ChatDependencyRetry? = null
     private val projectSync = ProjectSync(service, dispatcher)
     private val projectInvalidations = Channel<Unit>(Channel.CONFLATED)
     private var projectsInvalidated = false
@@ -117,12 +114,7 @@ internal class ProjectListOwner(
 
     private data class CreateRequest(val id: String, val name: String)
 
-    private data class ProjectRename(
-        val id: String,
-        val name: String,
-        val eventId: String,
-        val connectionFailed: Boolean = false,
-    ) {
+    private data class ProjectRename(val id: String, val name: String, val eventId: String) {
         val submission: RenameSubmission
             get() = RenameSubmission(eventId, name)
     }
@@ -198,16 +190,18 @@ internal class ProjectListOwner(
         val phase = state.creation?.phase
         val name = input.trim()
         if (
-            (phase != null && phase != ProjectCreatePhase.Rejected) ||
+            phase?.inProgress == true ||
+                phase == ProjectCreatePhase.Confirmed ||
                 name.length !in 1..ProjectNameLimit
         )
             return
-        submitCreation(CreateRequest(newProjectOperationId(wallMillis()), name), checking = false)
-    }
-
-    fun checkProjectCreation() {
-        if (!current() || state.creation?.phase != ProjectCreatePhase.Unconfirmed) return
-        createRequest?.let { submitCreation(it, checking = true) }
+        val retry = createRequest?.takeIf {
+            phase == ProjectCreatePhase.Unconfirmed && it.name == name
+        }
+        submitCreation(
+            retry ?: CreateRequest(newProjectOperationId(wallMillis()), name),
+            checking = retry != null,
+        )
     }
 
     fun dismissProjectCreation() {
@@ -219,8 +213,13 @@ internal class ProjectListOwner(
     private fun submitCreation(request: CreateRequest, checking: Boolean) {
         createRequest = request
         val phase = if (checking) ProjectCreatePhase.Checking else ProjectCreatePhase.Creating
-        state = state.copy(creation = ProjectCreation(request.id, phase))
+        state = state.copy(creation = ProjectCreation(request.id, request.name, phase))
         scope.launch {
+            fun showPhase(phase: ProjectCreatePhase) {
+                val creation = checkNotNull(state.creation)
+                if (creation.phase != phase)
+                    state = state.copy(creation = creation.copy(phase = phase))
+            }
             var uncertain = checking
             var retries = 0
             while (true) {
@@ -231,6 +230,7 @@ internal class ProjectListOwner(
                     val project =
                         observed
                             ?: try {
+                                showPhase(ProjectCreatePhase.Creating)
                                 service.createProject(request.id, request.name)
                             } catch (error: Exception) {
                                 if (error is CancellationException) throw error
@@ -250,6 +250,7 @@ internal class ProjectListOwner(
                 } catch (error: Exception) {
                     requireCurrent()
                     if (createRequest !== request) return@launch
+                    if (uncertain) showPhase(ProjectCreatePhase.Checking)
                     val retryDelay = dependencyRetryDelayMillis(error, retries)
                     if (retryDelay != null && retries < ChatDependencyRetryCount) {
                         retries++
@@ -269,7 +270,7 @@ internal class ProjectListOwner(
                             if (uncertain) ProjectCreatePhase.Unconfirmed
                             else ProjectCreatePhase.Rejected
                         if (!uncertain) createRequest = null
-                        state = state.copy(creation = ProjectCreation(request.id, result))
+                        showPhase(result)
                     }
                     return@launch
                 }
@@ -310,7 +311,8 @@ internal class ProjectListOwner(
             createReceipts[id] = project
         }
         createRequest = null
-        publishProjects(state.copy(creation = ProjectCreation(id, ProjectCreatePhase.Confirmed)))
+        val creation = checkNotNull(state.creation)
+        publishProjects(state.copy(creation = creation.copy(phase = ProjectCreatePhase.Confirmed)))
         invalidate()
     }
 
@@ -321,13 +323,8 @@ internal class ProjectListOwner(
                 state.rows.none { it.id == id && it.name.trim() != name }
         )
             return null
-        if (unresolvedProjectRenames[id]?.connectionFailed == false) return null
         val rename = ProjectRename(id, name, newProjectOperationId(wallMillis()))
         return if (submitProjectRename(rename)) rename.submission else null
-    }
-
-    internal fun checkProjectRename(id: String) {
-        if (unresolvedProjectRenames[id]?.connectionFailed == false) refresh(verifyWrite = true)
     }
 
     internal fun dismissProjectRenameRejection(rejection: ProjectRenameRejection) {
@@ -337,13 +334,23 @@ internal class ProjectListOwner(
     }
 
     fun deleteProject(id: String) {
-        if (!current() || !state.canRename || confirmedRows().none { it.id == id }) return
-        val previousAttempt = retryableProjectDeletes[id]
-        val eventId = previousAttempt ?: newProjectOperationId(wallMillis())
+        val snapshot = state
+        if (
+            !current() ||
+                !snapshot.canRename ||
+                snapshot.isDeleting(id) ||
+                snapshot.rows.none { it.id == id }
+        )
+            return
+        val eventId = newProjectOperationId(wallMillis())
         state =
-            state.copy(
+            snapshot.copy(
                 deletingId = id,
-                deleteFeedback = state.deleteFeedback.filter { it.rejected && it.projectId != id },
+                deleteFeedback =
+                    snapshot.deleteFeedback.filter { feedback ->
+                        feedback.projectId != id &&
+                            (feedback.rejected || snapshot.rows.any { it.id == feedback.projectId })
+                    },
             )
         scope.launch {
             try {
@@ -359,52 +366,34 @@ internal class ProjectListOwner(
                         error
                     }
                 requireCurrent()
-                if (
-                    failure is ApiFailure.Network &&
-                        failure.connectionFailed &&
-                        previousAttempt == null
-                ) {
-                    recordDeleteFeedback(id, eventId, ProjectDeleteStatus.ConnectionFailed)
-                    return@launch
-                }
-                val rejected = failure?.rejectsProjectMutation() == true
-                // Reconcile the chats first so the folder can disappear with its contents
-                // already in the outside group. Project and chat feeds are independent.
-                if (!rejected) syncChatsAfterDelete()
-                requireCurrent()
-                val readBack = refreshAfterWrite()
-                val confirmed =
-                    hasProjectReceipt(eventId) || (readBack && confirmedRows().none { it.id == id })
-                if (confirmed && rejected) syncChatsAfterDelete()
-                requireCurrent()
-                val outcome =
+                val status =
                     when {
-                        confirmed || hasProjectReceipt(eventId) -> ProjectDeleteStatus.Confirmed
-                        rejected -> ProjectDeleteStatus.Rejected
-                        else -> ProjectDeleteStatus.Unconfirmed
+                        failure == null ||
+                            hasProjectReceipt(eventId) ||
+                            (state.source == ChatListSource.Network &&
+                                state.rows.none { it.id == id }) -> ProjectDeleteStatus.Confirmed
+                        failure is ApiFailure.Network && failure.connectionFailed ->
+                            ProjectDeleteStatus.ConnectionFailed
+                        else -> ProjectDeleteStatus.Rejected
                     }
-                if (outcome == ProjectDeleteStatus.Unconfirmed)
-                    retryableProjectDeletes[id] = eventId
-                else retryableProjectDeletes.remove(id)
-                recordDeleteFeedback(id, eventId, outcome)
+                val snapshot = state
+                state =
+                    snapshot.copy(
+                        deletingId = id.takeIf { status == ProjectDeleteStatus.Confirmed },
+                        deleteFeedback =
+                            if (status == ProjectDeleteStatus.Confirmed || isListPaneOpen()) {
+                                snapshot.deleteFeedback + ProjectDeleteFeedback(id, eventId, status)
+                            } else snapshot.deleteFeedback,
+                    )
+                if (status == ProjectDeleteStatus.Confirmed) {
+                    // Catch up chats first, then use the normal retrying Project read.
+                    syncChatsAfterDelete()
+                    requireCurrent()
+                    invalidate()
+                }
             } finally {
-                if (current()) state = state.copy(deletingId = null)
+                if (current() && state.deletingId == id) state = state.copy(deletingId = null)
             }
-        }
-    }
-
-    private fun recordDeleteFeedback(id: String, eventId: String, status: ProjectDeleteStatus) {
-        state =
-            state.copy(
-                deleteFeedback = state.deleteFeedback + ProjectDeleteFeedback(id, eventId, status),
-            )
-    }
-
-    fun retryProjectDelete(feedback: ProjectDeleteFeedback) {
-        if (
-            feedback in state.deleteFeedback && feedback.status == ProjectDeleteStatus.Unconfirmed
-        ) {
-            deleteProject(feedback.projectId)
         }
     }
 
@@ -453,30 +442,21 @@ internal class ProjectListOwner(
                             if (receipt == null) row else row.copy(name = receipt.name)
                         },
                 renamingId = pending?.id,
-                unconfirmedRenameAttempts =
-                    unresolvedProjectRenames.mapValues { it.value.submission },
-                connectionFailedRenames =
-                    unresolvedProjectRenames.values
-                        .filter { it.connectionFailed }
-                        .mapTo(hashSetOf()) { it.id },
             )
     }
 
     private fun submitProjectRename(rename: ProjectRename): Boolean {
         val snapshot = state
-        if (!current() || !snapshot.canRename) return false
+        if (!current() || !snapshot.canRename || snapshot.isDeleting(rename.id)) return false
         val baseline = confirmedRows().firstOrNull { it.id == rename.id } ?: return false
         val snapshotCursor = checkNotNull(confirmedProjects).checkpoint.snapshotCursor
         projectRename = rename
-        unresolvedProjectRenames.remove(rename.id)
         val previousRejection = snapshot.renameRejection
         publishProjects(
             if (previousRejection?.projectId == rename.id) snapshot.copy(renameRejection = null)
             else snapshot,
         )
         scope.launch {
-            var rejected = false
-            var confirmedByReadback = false
             try {
                 val receipt =
                     try {
@@ -486,65 +466,32 @@ internal class ProjectListOwner(
                     } catch (error: Exception) {
                         requireCurrent()
                         if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
-                        if (projectRename !== rename) return@launch
-                        rejected = error.rejectsProjectMutation()
-                        if (rejected) return@launch
-                        if (
-                            error is ApiFailure.Network &&
-                                error.connectionFailed &&
-                                !hasProjectReceipt(rename.eventId)
-                        ) {
-                            unresolvedProjectRenames[rename.id] =
-                                rename.copy(connectionFailed = true)
-                            return@launch
+                        requireCurrent()
+                        // A normal sync can settle the write while the response is pending.
+                        if (projectRename === rename) {
+                            projectRename = null
+                            val snapshot = state
+                            val rejection = ProjectRenameRejection(rename.id, rename.eventId)
+                            publishProjects(
+                                snapshot.copy(
+                                    renameRejection =
+                                        if (snapshot.rows.any { it.id == rename.id }) rejection
+                                        else snapshot.renameRejection,
+                                ),
+                            )
                         }
-                        null
+                        return@launch
                     }
                 requireCurrent()
-                if (receipt != null) {
-                    if (projectRename === rename) {
-                        projectRename = null
-                        publishRenameReceipt(rename, receipt, baseline, snapshotCursor)
-                    }
-                    invalidate()
-                    return@launch
+                if (projectRename === rename) {
+                    projectRename = null
+                    publishRenameReceipt(rename, receipt, baseline, snapshotCursor)
                 }
-                val readBack = refreshAfterWrite()
-                if (projectRename !== rename) return@launch
-                val confirmedName = confirmedRows().firstOrNull { it.id == rename.id }?.name
-                // The stream can deliver the receipt before the write response is lost.
-                confirmedByReadback =
-                    state.confirmedRenameIds[rename.id] == rename.eventId ||
-                        hasProjectReceipt(rename.eventId) ||
-                        readBack && confirmedName == rename.name
-                if (!confirmedByReadback && confirmedName != null) {
-                    // An inconclusive read retains the ID needed to match the original event.
-                    unresolvedProjectRenames[rename.id] = rename.copy(connectionFailed = false)
-                }
+                invalidate()
             } finally {
                 if (projectRename === rename) {
                     projectRename = null
-                    if (current()) {
-                        val snapshot = state
-                        val settled =
-                            when {
-                                confirmedByReadback ->
-                                    snapshot.copy(
-                                        confirmedRenameIds =
-                                            snapshot.confirmedRenameIds +
-                                                (rename.id to rename.eventId),
-                                    )
-                                rejected &&
-                                    snapshot.confirmedRenameIds[rename.id] != rename.eventId &&
-                                    !hasProjectReceipt(rename.eventId) ->
-                                    snapshot.copy(
-                                        renameRejection =
-                                            ProjectRenameRejection(rename.id, rename.eventId),
-                                    )
-                                else -> snapshot
-                            }
-                        publishProjects(settled)
-                    }
+                    if (current()) publishProjects(state)
                 }
             }
         }
@@ -593,26 +540,9 @@ internal class ProjectListOwner(
         )
     }
 
-    private suspend fun refreshAfterWrite(): Boolean {
-        // Wait out a read that could have started before the write.
-        while (projectsJob?.isCompleted == false) {
-            projectsRetry?.stopRetrying()
-            projectsJob?.join()
-        }
-        requireCurrent()
-        val previousRead = projectsJob
-        refresh(verifyWrite = true)
-        val readBack = projectsJob
-        readBack?.join()
-        requireCurrent()
-        return readBack !== previousRead && state.phase == ChatReadPhase.Ready
-    }
-
-    fun refresh(verifyWrite: Boolean = false) {
+    fun refresh() {
         if (current() && projectsJob?.isActive != true) {
-            val feedbackScope = visibleListFeedbackScope().takeUnless { verifyWrite }
-            val retry = if (verifyWrite) null else ChatDependencyRetry()
-            projectsRetry = retry
+            val feedbackScope = visibleListFeedbackScope()
             state = state.copy(phase = ChatReadPhase.Loading)
             projectsJob = scope.launch {
                 try {
@@ -627,7 +557,7 @@ internal class ProjectListOwner(
                         projectsInvalidated = false
                         return projectSync.synchronize(checkpoint)
                     }
-                    val result = retry?.read(isCurrent = current, fetch = ::fetch) ?: fetch()
+                    val result = ChatDependencyRetry().read(isCurrent = current, fetch = ::fetch)
                     val candidate =
                         if (result.changed) replayConfirmedProjects(result.checkpoint)
                         else checkNotNull(previous)
@@ -671,58 +601,26 @@ internal class ProjectListOwner(
                                         receipt.snapshotCursor.seqId)
                         }
                     }
-                    if (retryableProjectDeletes.isNotEmpty()) {
-                        val ids = selected.rows.mapTo(hashSetOf()) { it.id }
-                        retryableProjectDeletes.keys.retainAll(ids)
-                    }
                     val snapshot = state
-                    var confirmedRenameIds = snapshot.confirmedRenameIds
-                    fun recordConfirmedRename(id: String, eventId: String) {
-                        if (renameReceipts[id]?.eventId != eventId) {
-                            renameReceipts.remove(id)
-                        }
-                        confirmedRenameIds = confirmedRenameIds + (id to eventId)
+                    val confirmedRename = projectRename?.takeIf { observedProjectEvent(it.eventId) }
+                    if (confirmedRename != null) {
+                        projectRename = null
+                        renameReceipts.remove(confirmedRename.id)
                     }
-                    projectRename?.let {
-                        if (observedProjectEvent(it.eventId)) {
-                            projectRename = null
-                            recordConfirmedRename(it.id, it.eventId)
-                        }
-                    }
-                    if (unresolvedProjectRenames.isNotEmpty()) {
-                        val names = selected.rows.associate { it.id to it.name }
-                        val appliedEvents = selected.checkpoint.events.mapTo(hashSetOf()) { it.id }
-                        selected.checkpoint.archive.latestEventId?.let(appliedEvents::add)
-                        unresolvedProjectRenames.entries.removeAll { (id, rename) ->
-                            val applied =
-                                names[id] == rename.name ||
-                                    rename.eventId in appliedEvents ||
-                                    (selected !== candidate &&
-                                        hasProjectReceipt(rename.eventId, candidate.checkpoint))
-                            if (applied) recordConfirmedRename(id, rename.eventId)
-                            names[id] == null || applied
-                        }
-                    }
-                    val resolvedRejection =
-                        snapshot.renameRejection?.takeIf { observedProjectEvent(it.eventId) }
-                    resolvedRejection?.let { recordConfirmedRename(it.projectId, it.eventId) }
                     publishProjects(
                         snapshot.copy(
                             phase = ChatReadPhase.Ready,
                             source = ChatListSource.Network,
                             refreshFailureOrder = null,
                             renameRejection =
-                                snapshot.renameRejection.takeIf { resolvedRejection == null },
-                            confirmedRenameIds = confirmedRenameIds,
-                            deleteFeedback =
-                                snapshot.deleteFeedback.map { feedback ->
-                                    if (
-                                        feedback.status != ProjectDeleteStatus.Confirmed &&
-                                            selected.rows.none { it.id == feedback.projectId }
-                                    )
-                                        feedback.copy(status = ProjectDeleteStatus.Confirmed)
-                                    else feedback
+                                snapshot.renameRejection?.takeUnless {
+                                    observedProjectEvent(it.eventId)
                                 },
+                            confirmedRenameIds =
+                                if (confirmedRename == null) snapshot.confirmedRenameIds
+                                else
+                                    snapshot.confirmedRenameIds +
+                                        (confirmedRename.id to confirmedRename.eventId),
                         ),
                     )
                 } catch (cancelled: CancellationException) {
@@ -743,14 +641,13 @@ internal class ProjectListOwner(
                                             feedbackScope != null &&
                                                 feedbackScope === visibleListFeedbackScope()
                                         )
-                                            nextChatFeedbackOrder()
+                                            nextPaneFeedbackOrder()
                                         else
                                             snapshot.refreshFailureOrder.takeUnless {
                                                 collectionMissing
                                             },
                                 )
                             if (collectionMissing) {
-                                unresolvedProjectRenames.clear()
                                 // Keep the confirmed checkpoint for catch-up and rename receipts.
                                 publishProjects(failed)
                             } else {
@@ -758,8 +655,6 @@ internal class ProjectListOwner(
                             }
                         }
                     }
-                } finally {
-                    projectsRetry = null
                 }
             }
         }

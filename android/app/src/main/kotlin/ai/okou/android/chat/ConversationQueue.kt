@@ -1,12 +1,13 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CompactPanelTopAppBar
 import ai.okou.android.R
 import ai.okou.android.SettingsModal
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.isShortWindowHeight
 import ai.okou.android.settingsPanelContentPadding
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -144,7 +146,13 @@ internal fun conversationContent(
                 queueSequence = preview.sequence,
             )
         val entry = ConversationMessage(message, preview = preview)
-        if (message.queued) queue += entry else local += entry
+        if (message.queued) {
+            queue += entry
+            // Input status can update the queue before history can replace the accepted bubble.
+            if (preview.keepAcknowledgedBubble) {
+                local += entry.copy(message = message.copy(queued = false, queueSequence = null))
+            }
+        } else local += entry
     }
     val turns = conversationTurns(messages, liveRuns)
     return ConversationContent(
@@ -200,7 +208,7 @@ internal fun ConversationQueueModal(
     onDismiss: () -> Unit,
 ) {
     val window = currentWindowSizeDp()
-    val fullScreen = window.height < 480
+    val fullScreen = isShortWindowHeight(window.height)
     val density = LocalDensity.current
     val titleFocus = remember { FocusRequester() }
     // Restoration can show an empty queue before history loads. Hold the first populated height.
@@ -219,26 +227,28 @@ internal fun ConversationQueueModal(
                 Modifier.fillMaxWidth()
                     .padding(settingsPanelContentPadding(compactHeight = fullScreen)),
             ) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onDismiss, Modifier.size(48.dp)) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_back),
-                            stringResource(R.string.back),
+                val title = stringResource(R.string.conversation_queue_count, entries.size)
+                if (fullScreen) {
+                    CompactPanelTopAppBar(title, back = onDismiss, titleFocus = titleFocus)
+                } else
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onDismiss, Modifier.size(48.dp)) {
+                            Icon(
+                                painterResource(R.drawable.ic_arrow_back),
+                                stringResource(R.string.back),
+                            )
+                        }
+                        Text(
+                            title,
+                            Modifier.weight(1f).focusRequester(titleFocus).focusable().semantics {
+                                heading()
+                            },
+                            style = MaterialTheme.typography.titleLarge,
                         )
                     }
-                    Text(
-                        stringResource(R.string.conversation_queue_count, entries.size),
-                        Modifier.weight(1f).focusRequester(titleFocus).focusable().semantics {
-                            heading()
-                        },
-                        style =
-                            if (fullScreen) MaterialTheme.typography.titleMedium
-                            else MaterialTheme.typography.titleLarge,
-                    )
-                }
                 if (entries.isEmpty()) {
                     Text(
                         stringResource(R.string.conversation_queue_empty),
@@ -377,50 +387,37 @@ private fun QueueRow(
             if (workflow == null) R.string.conversation_revoke
             else R.string.conversation_skip_automation,
         )
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .testTag("message_${message.id}")
-            .padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painterResource(
-                if (workflow == null) R.drawable.ic_chat_bubble else R.drawable.ic_schedule,
-            ),
-            null,
-            Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Column(Modifier.weight(1f)) {
-            Text(
-                summary.ifBlank { metadata },
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyLarge,
+    ListItem(
+        modifier = modifier.fillMaxWidth().testTag("message_${message.id}"),
+        leadingContent = {
+            Icon(
+                painterResource(
+                    if (workflow == null) R.drawable.ic_chat_bubble else R.drawable.ic_schedule,
+                ),
+                null,
+                Modifier.size(24.dp),
             )
+        },
+        supportingContent =
             if (summary.isNotBlank()) {
-                Text(
-                    metadata,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        IconButton(
-            onClick = {
-                beforeAction()
-                revoke?.invoke()
-            },
-            enabled = revoke != null,
-            modifier =
-                Modifier.size(48.dp).semantics {
-                    contentDescription = "$action, ${summary.ifBlank { metadata }}"
+                { Text(metadata) }
+            } else null,
+        trailingContent = {
+            IconButton(
+                onClick = {
+                    beforeAction()
+                    revoke?.invoke()
                 },
-        ) {
-            Icon(painterResource(R.drawable.ic_close), null, Modifier.size(24.dp))
-        }
+                enabled = revoke != null,
+                modifier =
+                    Modifier.size(48.dp).semantics {
+                        contentDescription = "$action, ${summary.ifBlank { metadata }}"
+                    },
+            ) {
+                Icon(painterResource(R.drawable.ic_close), null, Modifier.size(24.dp))
+            }
+        },
+    ) {
+        Text(summary.ifBlank { metadata }, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

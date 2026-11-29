@@ -19,6 +19,7 @@
     <string name="conversation_turn_done">已完成</string>
     <string name="conversation_replies_expanded">已展開</string>
     <string name="conversation_replies_collapsed">已收合</string>
+    <string name="conversation_work_ongoing">正在工作</string>
     <string name="conversation_work_elapsed">已工作 %1$s</string>
     <string name="conversation_work_total">共工作 %1$s</string>
     <string name="conversation_work_seconds">%1$d 秒</string>
@@ -69,6 +70,11 @@
     <string name="conversation_code_copy">複製程式碼</string>
     <string name="conversation_code_copied">已複製程式碼</string>
     <string name="conversation_code_copy_failed">複製失敗</string>
+    <string name="conversation_mermaid_show_source">查看原始碼</string>
+    <string name="conversation_mermaid_hide_source">收起原始碼</string>
+    <string name="conversation_mermaid_unavailable">暫時無法顯示此圖表</string>
+    <string name="conversation_mermaid_diagram">Mermaid 圖表</string>
+    <string name="conversation_mermaid_open">查看 Mermaid 圖表</string>
     <plurals name="conversation_code_lines">
         <item quantity="other">顯示 %1$d / %2$d 行</item>
     </plurals>

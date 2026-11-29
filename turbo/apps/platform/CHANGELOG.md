@@ -13,6 +13,184 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1199.4](https://github.com/okou-ai/okou/compare/app-v0.1199.3...app-v0.1199.4) (2026-11-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.145.3
+    * @okouai/core bumped to 8.889.4
+    * @okouai/ui bumped to 1.22.57
+
+## [0.1199.3](https://github.com/okou-ai/okou/compare/app-v0.1199.2...app-v0.1199.3) (2026-11-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.145.2
+    * @okouai/core bumped to 8.889.3
+    * @okouai/ui bumped to 1.22.56
+
+## [0.1199.2](https://github.com/okou-ai/okou/compare/app-v0.1199.1...app-v0.1199.2) (2026-11-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.145.1
+    * @okouai/connectors bumped to 3.29.0
+    * @okouai/core bumped to 8.889.2
+    * @okouai/ui bumped to 1.22.55
+
+## [0.1199.1](https://github.com/okou-ai/okou/compare/app-v0.1199.0...app-v0.1199.1) (2026-11-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.145.0
+    * @okouai/core bumped to 8.889.1
+    * @okouai/ui bumped to 1.22.54
+
+## [0.1199.0](https://github.com/okou-ai/okou/compare/app-v0.1198.1...app-v0.1199.0) (2026-11-28)
+
+
+### Features
+
+* **artifacts:** cut over to files and unified artifact access and retire legacy routes ([#51627](https://github.com/okou-ai/okou/issues/51627)) ([d5b57bd](https://github.com/okou-ai/okou/commit/d5b57bd1003bbe1aabd0d56b27efa8dbcfa96087))
+
+
+### Refactoring
+
+* **app:** retire browser onboarding draft imports ([#51383](https://github.com/okou-ai/okou/issues/51383)) ([19111bf](https://github.com/okou-ai/okou/commit/19111bf448db2d3153be8c723cb659b4e78d4fd0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.144.0
+    * @okouai/connectors bumped to 3.28.0
+    * @okouai/core bumped to 8.889.0
+    * @okouai/ui bumped to 1.22.53
+
+## [0.1198.1](https://github.com/okou-ai/okou/compare/app-v0.1198.0...app-v0.1198.1) (2026-11-27)
+
+
+### Refactoring
+
+* drop the pre-retirement official workflow list filters ([#51624](https://github.com/okou-ai/okou/issues/51624)) ([890ee9b](https://github.com/okou-ai/okou/commit/890ee9bc4aa296ab682131772bb972da561811e9))
+* **platform:** remove shared worker and move chat database to main thread ([#51617](https://github.com/okou-ai/okou/issues/51617)) ([28b4617](https://github.com/okou-ai/okou/commit/28b46179ab594879c6500dce635118be837fd576))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.143.1
+    * @okouai/core bumped to 8.888.1
+    * @okouai/ui bumped to 1.22.52
+
+## [0.1198.0](https://github.com/okou-ai/okou/compare/app-v0.1197.1...app-v0.1198.0) (2026-11-27)
+
+
+### Features
+
+* **artifacts:** add unified artifact access api, files dual-write, and client migration ([#51416](https://github.com/okou-ai/okou/issues/51416)) ([2980f4b](https://github.com/okou-ai/okou/commit/2980f4b5f176b0fa5cd871b71a1c5a9a90717eb5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.143.0
+    * @okouai/core bumped to 8.888.0
+    * @okouai/ui bumped to 1.22.51
+
+## [0.1197.1](https://github.com/okou-ai/okou/compare/app-v0.1197.0...app-v0.1197.1) (2026-11-27)
+
+
+### Bug Fixes
+
+* **app:** remove the for you option action line ([#51614](https://github.com/okou-ai/okou/issues/51614)) ([ce9866b](https://github.com/okou-ai/okou/commit/ce9866b17e85d98cb6a1710c41e9f2db2fd3da67))
+
+## [0.1197.0](https://github.com/okou-ai/okou/compare/app-v0.1196.3...app-v0.1197.0) (2026-11-27)
+
+
+### Features
+
+* **platform:** allow renaming remote devices ([#51545](https://github.com/okou-ai/okou/issues/51545)) ([da8e9a8](https://github.com/okou-ai/okou/commit/da8e9a8cf879e42a1a402c98d2b891a91703e404))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.142.0
+    * @okouai/connectors bumped to 3.27.0
+    * @okouai/core bumped to 8.887.11
+    * @okouai/ui bumped to 1.22.50
+
+## [0.1196.3](https://github.com/okou-ai/okou/compare/app-v0.1196.2...app-v0.1196.3) (2026-11-27)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.141.2
+    * @okouai/core bumped to 8.887.10
+    * @okouai/ui bumped to 1.22.49
+
+## [0.1196.2](https://github.com/okou-ai/okou/compare/app-v0.1196.1...app-v0.1196.2) (2026-11-27)
+
+
+### Bug Fixes
+
+* **app:** remove chat list hover previews ([#51494](https://github.com/okou-ai/okou/issues/51494)) ([293676f](https://github.com/okou-ai/okou/commit/293676f9ca5cb441474efa709ca299179621c348))
+
+
+### Refactoring
+
+* remove markdown artifact quote feature switch ([#51490](https://github.com/okou-ai/okou/issues/51490)) ([cd97e8b](https://github.com/okou-ai/okou/commit/cd97e8bf30e977bf47f09c2ae2e1ee9cb36dd856))
+* remove markdown-first output feature switch ([#51492](https://github.com/okou-ai/okou/issues/51492)) ([50510b8](https://github.com/okou-ai/okou/commit/50510b8e1d508dadfd4048f6ec16733edacafebb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.141.1
+    * @okouai/core bumped to 8.887.9
+    * @okouai/ui bumped to 1.22.48
+
+## [0.1196.1](https://github.com/okou-ai/okou/compare/app-v0.1196.0...app-v0.1196.1) (2026-11-27)
+
+
+### Bug Fixes
+
+* **platform:** darken the composer follow-up tab keycap ([#51435](https://github.com/okou-ai/okou/issues/51435)) ([e80d58f](https://github.com/okou-ai/okou/commit/e80d58f227210f210934a41163babb1b31ad3ca2))
+
+
+### Performance Improvements
+
+* **artifacts:** batch covers behind the library switch ([#51464](https://github.com/okou-ai/okou/issues/51464)) ([3462fe6](https://github.com/okou-ai/okou/commit/3462fe66da1741d8902e7f846e852ecca1775756))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.141.0
+    * @okouai/core bumped to 8.887.8
+    * @okouai/ui bumped to 1.22.47
+
 ## [0.1196.0](https://github.com/okou-ai/okou/compare/app-v0.1195.2...app-v0.1196.0) (2026-11-27)
 
 

@@ -1,5 +1,67 @@
 # Changelog
 
+## [0.115.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.4...guest-agent-v0.115.5) (2026-11-28)
+
+
+### Refactoring
+
+* **guest-agent:** share native stdio stdout framing ([#51767](https://github.com/okou-ai/okou/issues/51767)) ([df6007b](https://github.com/okou-ai/okou/commit/df6007bc8383a45663704f5f0cd188ff81136e4b))
+* **guest-agent:** share native stdio write state ([#51783](https://github.com/okou-ai/okou/issues/51783)) ([c304f6c](https://github.com/okou-ai/okou/commit/c304f6cfff40c163d2d1bca649fa8856da36b92c))
+
+## [0.115.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.3...guest-agent-v0.115.4) (2026-11-28)
+
+
+### Bug Fixes
+
+* **api:** resolve antigravity credentials at the firewall ([#51398](https://github.com/okou-ai/okou/issues/51398)) ([b7dac37](https://github.com/okou-ai/okou/commit/b7dac378de6ad4a40b5afe77944e86611e6af237))
+
+
+### Refactoring
+
+* **guest-agent:** own heartbeat receiver consumption in the shared wait ([#51743](https://github.com/okou-ai/okou/issues/51743)) ([0a1a86e](https://github.com/okou-ai/okou/commit/0a1a86e3c1aa84bd64867f0e4979f969d7878537))
+* **guest-agent:** share cli heartbeat reception and native failure classification ([#51719](https://github.com/okou-ai/okou/issues/51719)) ([b61fd82](https://github.com/okou-ai/okou/commit/b61fd82508302d40387799de2e4b4551a0fe1e1b))
+
+## [0.115.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.2...guest-agent-v0.115.3) (2026-11-28)
+
+
+### Refactoring
+
+* **guest-agent:** share native execution deadline and cancellation policy ([#51683](https://github.com/okou-ai/okou/issues/51683)) ([00b93d8](https://github.com/okou-ai/okou/commit/00b93d8a02d315fa8ca1325d97cb3506ee54f5ae))
+
+## [0.115.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.1...guest-agent-v0.115.2) (2026-11-28)
+
+
+### Refactoring
+
+* **guest-agent:** share native cli event delivery finalization ([#51665](https://github.com/okou-ai/okou/issues/51665)) ([3a4727d](https://github.com/okou-ai/okou/commit/3a4727d63304437c8e245ed7969bcf34b150c605))
+
+## [0.115.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.0...guest-agent-v0.115.1) (2026-11-28)
+
+## [0.115.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.114.0...guest-agent-v0.115.0) (2026-11-28)
+
+
+### Features
+
+* **antigravity:** enable native acp session resume and native audio voice prompts ([#51626](https://github.com/okou-ai/okou/issues/51626)) ([2d8e12a](https://github.com/okou-ai/okou/commit/2d8e12a11218b0de9be7f18d2b8ed97aa5fcb483))
+
+## [0.114.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.113.16...guest-agent-v0.114.0) (2026-11-27)
+
+
+### Features
+
+* **guest-agent:** switch antigravity to acp mode with mid-turn steer ([#51479](https://github.com/okou-ai/okou/issues/51479)) ([38fa091](https://github.com/okou-ai/okou/commit/38fa09173291da9b5758b08acbba152ee0437d4b))
+
+## [0.113.16](https://github.com/okou-ai/okou/compare/guest-agent-v0.113.15...guest-agent-v0.113.16) (2026-11-27)
+
+## [0.113.15](https://github.com/okou-ai/okou/compare/guest-agent-v0.113.14...guest-agent-v0.113.15) (2026-11-27)
+
+
+### Refactoring
+
+* activate namespaced model-provider placeholders ([#51511](https://github.com/okou-ai/okou/issues/51511)) ([2d9c601](https://github.com/okou-ai/okou/commit/2d9c60194fba31e02e76be1be085822bb9932648))
+
+## [0.113.14](https://github.com/okou-ai/okou/compare/guest-agent-v0.113.13...guest-agent-v0.113.14) (2026-11-27)
+
 ## [0.113.13](https://github.com/okou-ai/okou/compare/guest-agent-v0.113.12...guest-agent-v0.113.13) (2026-11-27)
 
 ## [0.113.12](https://github.com/okou-ai/okou/compare/guest-agent-v0.113.11...guest-agent-v0.113.12) (2026-11-27)

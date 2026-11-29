@@ -12,7 +12,6 @@
     <string name="artifact_filter_sites">Sites</string>
     <string name="artifact_filter_images">Imagens</string>
     <string name="artifact_filter_presentations">Apresentações</string>
-    <string name="artifact_filter_videos">Vídeos</string>
     <string name="artifact_file">Arquivo</string>
     <string name="artifact_site">Site</string>
     <string name="artifact_image">Imagem</string>
@@ -103,4 +102,7 @@
     <string name="artifact_link_who_can_view">Quem pode visualizar</string>
     <string name="artifact_workspace_link_hint">Os membros de %1$s podem abrir este link.</string>
     <string name="artifact_public_link_hint">Qualquer pessoa com este link pode abri-lo.</string>
+    <string name="artifact_image_page_description">Imagem %1$d de %2$d</string>
+    <string name="artifact_image_previous_page">Imagem anterior</string>
+    <string name="artifact_image_next_page">Próxima imagem</string>
 </resources>

@@ -20,10 +20,13 @@ use guest_agent::run_context::GuestRuntime;
 use guest_contracts::diagnostics::{CliTerminationReason, CliTerminationSignal};
 use guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES;
 use raw_http_test_support::clock::advance_timer_phase;
+use rustix::fs::{CWD, Mode, mkfifoat};
 use rustix::process::{Pid, PidfdFlags, Signal};
 use tokio_util::sync::CancellationToken;
 
 type TestError = Box<dyn std::error::Error>;
+
+const SIGKILL_GRACE: Duration = Duration::from_secs(1);
 
 struct OpenRecordFixture {
     runtime: GuestRuntime,
@@ -40,6 +43,13 @@ impl OpenRecordFixture {
         let bin_dir = tmp.path().join("bin");
         std::fs::create_dir_all(&bin_dir)?;
         let ready_path = tmp.path().join("record-written");
+        if mode == "timeout" {
+            mkfifoat(
+                CWD,
+                ready_path.with_extension("fifo"),
+                Mode::RUSR | Mode::WUSR,
+            )?;
+        }
         let child_pid_path = tmp.path().join("child.pid");
         let holder_pid_path = tmp.path().join("stdout-holder.pid");
         let event_path = tmp.path().join("unterminated-agent-end");
@@ -84,6 +94,11 @@ if [ "$PI_DRAIN_MODE" = exit ]; then
   sleep 60 </dev/null 2>/dev/null &
   printf '%s\n' "$!" > "$PI_HOLDER_PID_PATH"
 fi
+if [ "$PI_DRAIN_MODE" = timeout ]; then
+  # Linux opens both FIFO ends here. The same process can park without a helper.
+  exec 3<> "${PI_READY_PATH}.fifo"
+  trap 'printf "%s\n" SIGTERM >> "$PI_READY_PATH"; trap "" TERM' TERM
+fi
 printf '%s\n' ready > "$PI_READY_PATH"
 case "$PI_DRAIN_MODE" in
   cancel)
@@ -93,7 +108,7 @@ case "$PI_DRAIN_MODE" in
       *) exit 23 ;;
     esac
     ;;
-  timeout) exec tail -f /dev/null ;;
+  timeout) while :; do IFS= read -r ignored <&3 || :; done ;;
   exit) exit 0 ;;
   *) exit 24 ;;
 esac
@@ -127,7 +142,7 @@ esac
             } else {
                 String::new()
             },
-            post_result_sigkill_grace_secs: "1".into(),
+            post_result_sigkill_grace_secs: SIGKILL_GRACE.as_secs().to_string(),
             ..Default::default()
         })?;
         config.user_env.extend([
@@ -267,12 +282,24 @@ async fn execution_timeout_escalates_while_discarding_an_open_record() -> Result
     let child_path = fixture.child_process_path()?;
     assert!(child_path.exists());
 
-    // Advance only the already-armed execution timer after real pipe readiness;
-    // process exit and signal delivery are still awaited under a real deadline.
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(3600)).await;
-    tokio::time::resume();
-    let result = tokio::time::timeout(Duration::from_secs(5), execution)
+    // The open record is past the pipe capacity. The supervisor sends SIGTERM
+    // and arms its SIGKILL grace in one poll, so wait for the child's receipt
+    // before advancing that timer.
+    advance_timer_phase(Duration::from_secs(3600)).await;
+    let timeout = Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + timeout;
+    tokio::select! {
+        result = execution.as_mut() => {
+            return Err(format!("execution ended before the child received SIGTERM: {result:?}").into());
+        }
+        received = common::wait_for_file_contains(&fixture.ready_path, "SIGTERM\n", timeout) => {
+            received?;
+        }
+    }
+    assert!(child_path.exists(), "SIGTERM must leave the child alive");
+    advance_timer_phase(SIGKILL_GRACE).await;
+    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+    let result = tokio::time::timeout(remaining, execution)
         .await
         .map_err(|_| {
             std::io::Error::other("execution timeout did not interrupt the discarded record")
@@ -291,6 +318,7 @@ async fn execution_timeout_escalates_while_discarding_an_open_record() -> Result
     assert_eq!(termination.reason, CliTerminationReason::ExecutionTimeout);
     assert_eq!(termination.signal_sent, Some(CliTerminationSignal::Sigkill));
     assert!(termination.escalated);
+    assert_eq!(termination.signal_grace_ms, Some(1000));
     assert!(!child_path.exists(), "timed-out child must be reaped");
     Ok(())
 }

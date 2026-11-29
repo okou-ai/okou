@@ -29,8 +29,15 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
+import { performance } from "node:perf_hooks";
 import { array, object, string, unknown as zUnknown, uuid } from "zod";
 
+import {
+  withPgPoolAcquisitionCapture,
+  withPgQueryExecutionCapture,
+  type PgPoolAcquisitionCapture,
+  type PgQueryExecutionCapture,
+} from "../../lib/db-instrumentation";
 import {
   nullableDriverValueDecoder,
   pgBooleanDecoder,
@@ -406,6 +413,67 @@ function preparationSnapshotQuery(
     .leftJoin(systemStoragePresignedUrlCache, memberMemoryArchiveCondition());
 }
 
+function materializePreparationSnapshot(
+  row: Awaited<ReturnType<typeof preparationSnapshotQuery>>[number],
+  chatThreadId: string,
+  userId: string,
+  requestInput?: EnqueuedChatInputFacts,
+) {
+  const snapshot = {
+    hasCapacity: row.hasCapacity,
+    threadHasActiveRun: row.threadHasActiveRun,
+    memoryHead: {
+      memory: row.memory,
+      revision: row.revision,
+      archiveCache: row.archiveCache,
+    },
+  };
+  const {
+    thread: joinedThread,
+    head: picked,
+    hasCompletedPredecessorHistory,
+  } = row;
+  if (!joinedThread || !picked) {
+    return { ...snapshot, pickedEvent: null };
+  }
+  const thread = {
+    ...joinedThread,
+    // A published lease can retain the casing of the client-supplied UUID.
+    id: chatThreadId.toLowerCase(),
+    userId,
+    titled: row.titled,
+  };
+  // Only this request's actual FIFO head may use its canonical input facts.
+  const owned = requestInput?.id === picked.id ? requestInput : undefined;
+  const pickedEvent: PickedThreadInputEvent = {
+    ...picked,
+    chatThreadId: thread.id,
+    sourceAutonomyBudget:
+      owned?.sourceAutonomyBudget ?? picked.sourceAutonomyBudget,
+    userMessage: owned ? owned.userMessage : picked.userMessage,
+    modelSelection: owned ? owned.modelSelection : picked.modelSelection,
+    requiredOfficialWorkflowIds: owned
+      ? (owned.requiredOfficialWorkflowIds ?? null)
+      : picked.requiredOfficialWorkflowIds,
+    userId: thread.userId,
+    thread,
+    preparation: {
+      hasCompletedPredecessorHistory,
+      isPlatformTaskThread: row.isPlatformTaskThread,
+      captureNetworkBodies: row.captureNetworkBodies,
+      computerUseHostGrant: row.computerUseHostGrant,
+      phoneUseGrant: row.phoneUseGrant,
+      ...pickedProjectFacts(
+        thread.projectId,
+        row.currentProject,
+        row.projectReferences,
+        owned,
+      ),
+    },
+  };
+  return { ...snapshot, pickedEvent };
+}
+
 /** Capture availability and launch facts for the actual FIFO head together. */
 export function createChatRunPreparationSnapshot(
   claim: { readonly orgId: string; readonly chatThreadId: string },
@@ -413,70 +481,62 @@ export function createChatRunPreparationSnapshot(
   requestInput?: EnqueuedChatInputFacts,
 ) {
   return computed(async (get) => {
+    const startedAt = performance.now();
     // The limit belongs to the identity context; occupancy is sampled here.
     const capacity = await get(bootstrap.concurrencyCapacity$);
-    const [row] = await preparationSnapshotQuery(
-      get(db$),
-      claim,
-      bootstrap,
-      capacity,
-      requestInput,
-    );
+    const capacityReadyAt = performance.now();
+    const database = get(db$);
+    const pool: PgPoolAcquisitionCapture = { acquisitions: [] };
+    const client: PgQueryExecutionCapture = { executions: [] };
+    const [row] = await withPgPoolAcquisitionCapture(pool, () => {
+      return withPgQueryExecutionCapture(client, async () => {
+        return await preparationSnapshotQuery(
+          database,
+          claim,
+          bootstrap,
+          capacity,
+          requestInput,
+        );
+      });
+    });
     if (!row) {
       throw new Error("Chat preparation occupancy returned no row");
     }
-    const snapshot = {
-      hasCapacity: row.hasCapacity,
-      threadHasActiveRun: row.threadHasActiveRun,
-      memoryHead: {
-        memory: row.memory,
-        revision: row.revision,
-        archiveCache: row.archiveCache,
+    const snapshot = materializePreparationSnapshot(
+      row,
+      claim.chatThreadId,
+      bootstrap.userId,
+      requestInput,
+    );
+    const remainderMs = performance.now() - capacityReadyAt;
+    const { acquisitions } = pool;
+    const { executions } = client;
+    const checkout = acquisitions.length === 1 ? acquisitions[0] : undefined;
+    const query = executions.length === 1 ? executions[0] : undefined;
+    return {
+      ...snapshot,
+      timing: {
+        capacity_ready_ms: capacityReadyAt - startedAt,
+        db_pool_acquire_count: acquisitions.length,
+        db_client_call_count: executions.length,
+        ...(checkout
+          ? {
+              db_pool_acquire_ms: checkout.durationMs,
+              db_pool_acquire_path: checkout.path,
+            }
+          : {}),
+        ...(query ? { db_client_call_ms: query.durationMs } : {}),
+        ...(checkout && query
+          ? {
+              // The driver call includes network and decoding. The remaining
+              // wall time includes query construction and result assembly.
+              snapshot_api_remainder_ms: Math.max(
+                0,
+                remainderMs - checkout.durationMs - query.durationMs,
+              ),
+            }
+          : {}),
       },
     };
-    const {
-      thread: joinedThread,
-      head: picked,
-      hasCompletedPredecessorHistory,
-    } = row;
-    if (!joinedThread || !picked) {
-      return { ...snapshot, pickedEvent: null };
-    }
-    const thread = {
-      ...joinedThread,
-      // A published lease can retain the casing of the client-supplied UUID.
-      id: claim.chatThreadId.toLowerCase(),
-      userId: bootstrap.userId,
-      titled: row.titled,
-    };
-    // Only this request's actual FIFO head may use its canonical input facts.
-    const owned = requestInput?.id === picked.id ? requestInput : undefined;
-    const pickedEvent: PickedThreadInputEvent = {
-      ...picked,
-      chatThreadId: thread.id,
-      sourceAutonomyBudget:
-        owned?.sourceAutonomyBudget ?? picked.sourceAutonomyBudget,
-      userMessage: owned ? owned.userMessage : picked.userMessage,
-      modelSelection: owned ? owned.modelSelection : picked.modelSelection,
-      requiredOfficialWorkflowIds: owned
-        ? (owned.requiredOfficialWorkflowIds ?? null)
-        : picked.requiredOfficialWorkflowIds,
-      userId: thread.userId,
-      thread,
-      preparation: {
-        hasCompletedPredecessorHistory,
-        isPlatformTaskThread: row.isPlatformTaskThread,
-        captureNetworkBodies: row.captureNetworkBodies,
-        computerUseHostGrant: row.computerUseHostGrant,
-        phoneUseGrant: row.phoneUseGrant,
-        ...pickedProjectFacts(
-          thread.projectId,
-          row.currentProject,
-          row.projectReferences,
-          owned,
-        ),
-      },
-    };
-    return { ...snapshot, pickedEvent };
   });
 }

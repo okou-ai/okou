@@ -498,8 +498,6 @@
         "presentationAria": "프레젠테이션 아티팩트 표시",
         "sharedConversation": "공유된 대화",
         "sharedConversationAria": "공유된 대화 아티팩트 표시",
-        "video": "비디오",
-        "videoAria": "비디오 아티팩트 표시",
         "website": "웹사이트",
         "websiteAria": "웹사이트 아티팩트 표시"
       },
@@ -1597,8 +1595,6 @@
       "dismissRecorded": "Suggestion dismissed",
       "done": "완료",
       "doneRecorded": "이미 마쳤다고 기록했어요",
-      "draftIn": "'{{title}}'에서 초안 작성",
-      "draftInChat": "기존 채팅에서 초안 작성",
       "editDraft": "기존 채팅에 초안 준비",
       "editReason": "Edit reason",
       "feedbackPrompt": "이 제안은 어떤가요?",
@@ -5550,11 +5546,10 @@
     "create": "기기 만들기",
     "createEmpty": "빈 기기 만들기",
     "deleteDescription": "이 기기와 모든 채널이 영구적으로 삭제됩니다.",
-    "deleteDevice": "기기 삭제",
+    "deleteDevice": "삭제",
     "deleteTitle": "{{device}}을(를) 삭제할까요?",
     "empty": "아직 원격 기기가 없습니다.",
     "find": "기기 검색",
-    "grantScope": "이 권한은 모든 채팅에서 이 기기의 모든 채널에 적용됩니다.",
     "ios": "iOS",
     "lastSeen": "마지막 접속 {{time}}",
     "loadFailed": "원격 기기를 불러올 수 없습니다.",
@@ -5566,7 +5561,10 @@
     "noMatches": "일치하는 기기가 없습니다",
     "off": "꺼짐",
     "policy": "{{device}} 액세스, {{status}}",
+    "rename": "이름 변경",
+    "renameDevice": "기기 이름 변경",
     "retry": "다시 시도",
+    "save": "저장",
     "saveFailed": "기기 변경 사항을 저장할 수 없습니다.",
     "title": "원격 기기",
     "unavailable": "이 기기를 사용할 수 없습니다."
@@ -6099,7 +6097,7 @@
         },
         "indexedDb": {
           "countExplanation": "읽기 전용 트랜잭션으로 개수를 집계하며 레코드 본문은 읽지 않습니다.",
-          "description": "Shared Worker가 관리하는 로컬 채팅 캐시의 레코드 수를 확인합니다.",
+          "description": "로컬 IndexedDB 채팅 캐시의 레코드 수를 확인합니다.",
           "loading": "IndexedDB 저장소를 불러오는 중...",
           "measurementUnavailable": "스냅샷 측정에 실패했습니다.",
           "measureSnapshot": "스냅샷 측정",
@@ -6438,10 +6436,6 @@
       "browse": "워크플로 둘러보기",
       "description": "이동되었거나 링크가 오래된 것일 수 있습니다. 나머지는 모두 그대로 있습니다.",
       "title": "해당 페이지는 여기에 없습니다."
-    },
-    "workerFailure": {
-      "description": "이 앱과의 연결이 중단되었습니다.",
-      "title": "연결 중단"
     }
   },
   "sharedThread": {

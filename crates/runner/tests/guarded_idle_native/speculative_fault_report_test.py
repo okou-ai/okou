@@ -8,7 +8,6 @@ import sys
 import unittest
 import uuid
 
-import report
 import report_test
 import speculative_fault_report as fault
 import held_status_report_fixture as fixture
@@ -22,8 +21,7 @@ class SpeculativeFaultReportTests(unittest.TestCase):
         return report_test.witness_for_phase(self.witnesses, phase)
 
     def write(self):
-        report_test.write_report_fixture(self.root, self.collector, self.samples,
-            [(report.PREFIX, self.events), (fault.PREFIX, self.witnesses)])
+        report_test.write_paired_report_fixture(self, fault.PREFIX)
 
     def validate(self):
         self.write()

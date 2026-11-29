@@ -3,7 +3,8 @@ import { androidUpgradeRequiredSchema } from "../contracts/android-client-compat
 import type { RuntimeApiRouteBinding } from "./routes";
 
 export const androidRouteBindings: readonly RuntimeApiRouteBinding[] =
-  kotlinRouteBindings.map(({ name, route, authenticated }) => {
+  kotlinRouteBindings.map(({ name, route, ...rest }) => {
+    const authenticated = "authenticated" in rest ? rest.authenticated : true;
     return {
       id: `android.${name}`,
       owner: "android",

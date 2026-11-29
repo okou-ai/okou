@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
@@ -10,18 +11,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class ProactiveChoice(val enabled: Boolean, val visit: Long)
 
 internal data class ProactiveSettingState(
     val confirmed: ProactivePreference? = null,
     val choice: ProactiveChoice? = null,
-    val checking: Boolean = false,
     val readFailed: Boolean = false,
     val hidden: Boolean = false,
 ) {
@@ -44,8 +44,9 @@ internal class ProactiveSettingsModel(
     authorized: () -> Boolean,
     onSessionFailure: (Exception) -> Unit,
 ) {
-    private val mutableSaveFailures = MutableSharedFlow<ProactiveSetting>(extraBufferCapacity = 4)
-    val saveFailures = mutableSaveFailures.asSharedFlow()
+    private val mutableSaveFailures =
+        MutableStateFlow<List<FeedbackReceipt<ProactiveSetting>>>(emptyList())
+    val saveFailures = mutableSaveFailures.asStateFlow()
 
     private val settings =
         ProactiveSetting.entries.associateWith { setting ->
@@ -58,13 +59,20 @@ internal class ProactiveSettingsModel(
                 authorized,
                 onSessionFailure,
             ) {
-                mutableSaveFailures.tryEmit(setting)
+                mutableSaveFailures.value += FeedbackReceipt(setting)
             }
         }
     val morningBrief = settings.getValue(ProactiveSetting.MorningBrief)
     val suggestions = settings.getValue(ProactiveSetting.Suggestions)
 
-    fun visible(visible: Boolean) = settings.values.forEach { it.visible(visible) }
+    fun visible(visible: Boolean) {
+        settings.values.forEach { it.visible(visible) }
+        if (!visible) mutableSaveFailures.value = emptyList()
+    }
+
+    fun dismissSaveFailure(receipt: FeedbackReceipt<ProactiveSetting>) {
+        mutableSaveFailures.value -= receipt
+    }
 
     fun refresh() = settings.values.forEach { it.refresh() }
 }
@@ -221,21 +229,22 @@ internal class ProactiveSettingOwner(
                 requireCurrent()
                 onSessionFailure(error)
                 requireCurrent()
-                if (error is ApiFailure.Network && error.connectionFailed) {
+                if (error.canRetryRejectedSettingWrite()) {
                     resolve(sent, mutable.value.confirmed, rejected = true)
                     return WriteOutcome.NotApplied
                 }
                 if (
                     error is ApiFailure.Http &&
                         error.status in 400..499 &&
-                        error.status !in setOf(408, 409, 429)
+                        error.status !in setOf(408, 409)
                 ) {
                     if (error.status == 403) discardConfirmation()
                     resolve(sent, mutable.value.confirmed, rejected = true)
                     if (error.code == "MORNING_BRIEF_MISSING_TIMEZONE") readRequested = true
                     return WriteOutcome.NotApplied
                 }
-                return reconcile(sent)
+                resolve(sent, mutable.value.confirmed, rejected = true)
+                return WriteOutcome.Unresolved
             }
         publish(value)
         resolve(sent, value)
@@ -247,42 +256,15 @@ internal class ProactiveSettingOwner(
         while (true) {
             try {
                 return service.update(setting, sent.enabled).also { requireCurrent() }
-            } catch (error: ApiFailure.Network) {
-                if (!error.connectionFailed) throw error
-                val wait = boundedRetryDelayMillis(retries++, error) ?: throw error
-                delay(wait)
+            } catch (error: ApiFailure) {
+                if (!error.canRetryRejectedSettingWrite()) throw error
                 requireCurrent()
-                if (mutable.value.choice != sent) return null
+                val wait = boundedRetryDelayMillis(retries++, error) ?: throw error
+                val superseded = withTimeoutOrNull(wait) { state.first { it.choice != sent } }
+                requireCurrent()
+                if (superseded != null || mutable.value.choice != sent) return null
             }
         }
-    }
-
-    private suspend fun reconcile(sent: ProactiveChoice): WriteOutcome {
-        mutable.value = mutable.value.copy(checking = true)
-        try {
-            if (
-                verifySettingWrite {
-                    val value = readOnce()
-                    if (value != null && !value.matches(sent.enabled)) {
-                        false
-                    } else {
-                        publish(value)
-                        resolve(sent, value, rejected = value == null)
-                        true
-                    }
-                }
-            )
-                return WriteOutcome.Observed
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            requireCurrent()
-            onSessionFailure(error)
-            requireCurrent()
-            if (error is ApiFailure.Http && error.status == 403) discardConfirmation()
-        }
-        resolve(sent, mutable.value.confirmed, rejected = true)
-        return WriteOutcome.Unresolved
     }
 
     private fun publish(value: ProactivePreference?) {
@@ -306,7 +288,6 @@ internal class ProactiveSettingOwner(
             mutable.value.copy(
                 confirmed = null,
                 choice = null,
-                checking = false,
                 readFailed = !hide,
                 hidden = hide,
             )
@@ -320,7 +301,7 @@ internal class ProactiveSettingOwner(
     ) {
         val current = mutable.value.choice == sent
         val remaining = mutable.value.choice.takeUnless { current }
-        mutable.value = mutable.value.copy(choice = remaining, checking = false)
+        mutable.value = mutable.value.copy(choice = remaining)
         if (
             remaining == null &&
                 (rejected || current && value?.matches(sent.enabled) != true) &&

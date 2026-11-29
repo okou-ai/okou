@@ -498,8 +498,6 @@
         "presentationAria": "プレゼンテーションのアーティファクトを表示する",
         "sharedConversation": "共有された会話",
         "sharedConversationAria": "共有された会話のアーティファクトを表示",
-        "video": "動画",
-        "videoAria": "ビデオアーティファクトを表示する",
         "website": "ウェブサイト",
         "websiteAria": "Web サイトのアーティファクトを表示する"
       },
@@ -1597,8 +1595,6 @@
       "dismissRecorded": "Suggestion dismissed",
       "done": "完了",
       "doneRecorded": "すでに完了したと記録しました",
-      "draftIn": "「{{title}}」で下書き",
-      "draftInChat": "既存のチャットで下書き",
       "editDraft": "既存のチャットに下書きを作成",
       "editReason": "Edit reason",
       "feedbackPrompt": "この提案はいかがですか？",
@@ -5550,11 +5546,10 @@
     "create": "デバイスを作成",
     "createEmpty": "空のデバイスを作成",
     "deleteDescription": "このデバイスとすべてのチャンネルが完全に削除されます。",
-    "deleteDevice": "デバイスを削除",
+    "deleteDevice": "削除",
     "deleteTitle": "{{device}} を削除しますか？",
     "empty": "リモートデバイスはまだありません。",
     "find": "デバイスを検索",
-    "grantScope": "この許可は、すべてのチャットでこのデバイスの全チャネルに適用されます。",
     "ios": "iOS",
     "lastSeen": "最終オンライン {{time}}",
     "loadFailed": "リモートデバイスを読み込めませんでした。",
@@ -5566,7 +5561,10 @@
     "noMatches": "一致するデバイスがありません",
     "off": "オフ",
     "policy": "{{device}} へのアクセス、{{status}}",
+    "rename": "名前を変更",
+    "renameDevice": "デバイス名を変更",
     "retry": "再試行",
+    "save": "保存",
     "saveFailed": "デバイスの変更を保存できませんでした。",
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。"
@@ -6099,7 +6097,7 @@
         },
         "indexedDb": {
           "countExplanation": "件数は読み取り専用トランザクションで取得し、レコード本体は読み取りません。",
-          "description": "Shared Worker が管理するローカルチャットキャッシュのレコード件数を確認します。",
+          "description": "ローカルの IndexedDB チャットキャッシュのレコード件数を確認します。",
           "loading": "IndexedDB ストレージを読み込んでいます...",
           "measurementUnavailable": "スナップショットの測定に失敗しました。",
           "measureSnapshot": "スナップショットを測定",
@@ -6438,10 +6436,6 @@
       "browse": "ワークフローを見る",
       "description": "移動されたか、リンクが古い可能性があります。それ以外はすべて元の場所にあります。",
       "title": "そのページはここにありません。"
-    },
-    "workerFailure": {
-      "description": "このアプリへの接続が中断されました。",
-      "title": "接続が中断されました"
     }
   },
   "sharedThread": {

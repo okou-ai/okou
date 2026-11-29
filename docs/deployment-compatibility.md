@@ -23,9 +23,7 @@ not reject a missing or unparseable version. Shared clients show a
 non-dismissible update dialog whose action reloads the page. An idle page does
 not discover the requirement until its next handled API request.
 
-The shared database Worker reports the same force-upgrade requirement to its
-connected tabs. Ordinary Worker transport failures propagate without reloading
-the page. Service-worker code is another browser-resident deployment surface;
+Service-worker code is another browser-resident deployment surface;
 `skipWaiting()` alone does not refresh already-controlled clients.
 
 Raise the client floor only after the replacement App is live. Production
@@ -420,6 +418,20 @@ contract when available. A TestFlight check or floor increase never proves an AP
 public evidence, an unbounded response transform can still preserve compatibility.
 
 [Submit the tested build manually in App Store Connect](../ios/TESTFLIGHT.md#submit-an-existing-build-for-app-review).
+Pin that build in [the submitted iOS build manifest](../turbo/packages/api-contracts/ios-submission/build.json).
+CI compares candidate APIs directly with its frozen iOS contracts even after
+the production schema advances. A success-body transform must cover the pinned
+version and status. The App Store minimum must still admit this build.
+
+Match the submitted version and build to the commit recorded by the TestFlight
+publisher. Use that commit's `runtime-api-schema.json` release artifact to
+save the iOS routes alongside the manifest.
+
+```sh
+jq -c '.routes |= map(select(.owner == "ios"))' runtime-api-schema.json |
+  gzip -n -9 > "$commit.json.gz"
+```
+
 On public release,
 verify availability in every configured storefront before enabling or raising
 the App Store minimum in a separate policy PR. API deployment activates

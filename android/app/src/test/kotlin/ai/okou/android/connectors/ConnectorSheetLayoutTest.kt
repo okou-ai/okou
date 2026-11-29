@@ -1,12 +1,15 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.CONNECTOR_EXAMPLE_DEVICE_CODE
 import ai.okou.android.CONNECTOR_EXAMPLE_EXTERNAL_CODE
 import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +22,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -37,6 +42,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -51,18 +57,212 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class ConnectorSheetLayoutTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun searchSkeletonWaitsForDispatchAndDisappearsWhenTheReadIsRetired() {
+        ConnectorApiFixture().use { fixture ->
+            withConnectors(fixture, snapshotClock = TestTimeSource()) { model ->
+                val row = hasTestTag("connector-$CONNECTOR_CALENDAR")
+                compose.waitUntilAtLeastOneExists(row, 10_000)
+                val search = compose.onNodeWithTag("connector-search")
+                val filter = compose.onNode(hasContentDescription("Filter by service category"))
+                val discover = compose.onNodeWithText("Discover")
+                val connected = compose.onNodeWithText("Connected")
+                val skeletons = compose.onAllNodesWithTag("connector-directory-skeleton-row")
+                val searchBounds = search.getUnclippedBoundsInRoot()
+                val filterBounds = filter.getUnclippedBoundsInRoot()
+                filter.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
+                discover.assertHeightIsAtLeast(48.dp)
+                connected.assertHeightIsAtLeast(48.dp)
+                val discoverBounds = discover.getUnclippedBoundsInRoot()
+                val connectedBounds = connected.getUnclippedBoundsInRoot()
+                assertEquals(
+                    discoverBounds.right - discoverBounds.left,
+                    connectedBounds.right - connectedBounds.left,
+                )
+                assertEquals(8.dp, searchBounds.top - discoverBounds.bottom)
+                assertEquals(8.dp, filterBounds.left - searchBounds.right)
+                val fastReply = CountDownLatch(1)
+                val slowReply = CountDownLatch(1)
+                val mainLooper = shadowOf(Looper.getMainLooper())
+                compose.runOnIdle {
+                    model.pause()
+                    fixture.discoveryGate = fastReply
+                }
+                compose.mainClock.autoAdvance = false
+                try {
+                    search.performTextReplacement("calendar")
+                    compose.mainClock.advanceTimeBy(320)
+                    assertEquals("calendar", model.uiState.value.matches?.filter?.keyword)
+                    skeletons.assertCountEquals(0)
+
+                    compose.runOnUiThread { model.resume() }
+                    mainLooper.idleFor(250, TimeUnit.MILLISECONDS)
+                    checkNotNull(model.uiState.value.matches?.entries?.startedAt)
+                    compose.mainClock.advanceTimeBy(112)
+                    skeletons.assertCountEquals(0)
+                    fastReply.countDown()
+                    compose.waitUntil(10_000) {
+                        mainLooper.idle()
+                        model.uiState.value.matches?.entries?.data != null
+                    }
+                    compose.mainClock.advanceTimeBy(64)
+                    compose.onNode(row).assertIsDisplayed()
+                    skeletons.assertCountEquals(0)
+
+                    fixture.discoveryGate = slowReply
+                    search.performTextReplacement("no matching service")
+                    compose.mainClock.advanceTimeBy(48)
+                    mainLooper.idleFor(250, TimeUnit.MILLISECONDS)
+                    val pending = checkNotNull(model.uiState.value.matches)
+                    assertEquals("no matching service", pending.filter.keyword)
+                    checkNotNull(pending.entries.startedAt)
+                    compose.mainClock.advanceTimeBy(224)
+                    skeletons.assertCountEquals(0)
+                    compose.mainClock.advanceTimeBy(64)
+                    skeletons.assertCountEquals(3)
+                    assertEquals(searchBounds, search.getUnclippedBoundsInRoot())
+                    assertEquals(filterBounds, filter.getUnclippedBoundsInRoot())
+
+                    compose.runOnUiThread { model.pause() }
+                    compose.mainClock.advanceTimeBy(48)
+                    skeletons.assertCountEquals(0)
+                } finally {
+                    fastReply.countDown()
+                    slowReply.countDown()
+                    compose.mainClock.autoAdvance = true
+                }
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun coldConnectedCategoryWaitsForBothReadsAndKeepsItsSkeleton() {
+        ConnectorApiFixture().use { fixture ->
+            val overview = CountDownLatch(1)
+            val category = CountDownLatch(1)
+            fixture.overviewReplyGate = overview
+            val clock = TestTimeSource()
+            withConnectors(fixture, snapshotClock = clock) { model ->
+                val row = hasTestTag("connector-$CONNECTOR_CALENDAR")
+                compose.waitUntilAtLeastOneExists(row, 10_000)
+                clock += 1.seconds
+                compose.onNodeWithText("Connected").performClick()
+                val filter = compose.onNode(hasContentDescription("Filter by service category"))
+                filter.performClick()
+                val meetings = compose.onNodeWithText("Meetings and scheduling").assertIsDisplayed()
+                fixture.discoveryGate = category
+                val skeletons = compose.onAllNodesWithTag("connector-directory-skeleton-row")
+                val mainLooper = shadowOf(Looper.getMainLooper())
+                compose.mainClock.autoAdvance = false
+                try {
+                    meetings.performClick()
+                    compose.mainClock.advanceTimeBy(64)
+                    checkNotNull(model.uiState.value.matches?.entries?.startedAt)
+                    skeletons.assertCountEquals(0)
+                    compose.mainClock.advanceTimeBy(288)
+                    skeletons.assertCountEquals(3)
+
+                    category.countDown()
+                    compose.waitUntil(10_000) {
+                        mainLooper.idle()
+                        model.uiState.value.matches?.entries?.data != null
+                    }
+                    compose.mainClock.advanceTimeBy(64)
+                    skeletons.assertCountEquals(3)
+
+                    overview.countDown()
+                    compose.waitUntil(10_000) {
+                        mainLooper.idle()
+                        model.uiState.value.connected.data != null
+                    }
+                    compose.mainClock.advanceTimeBy(64)
+                    compose.onNode(row).assertIsDisplayed()
+                    skeletons.assertCountEquals(0)
+                } finally {
+                    overview.countDown()
+                    category.countDown()
+                    compose.mainClock.autoAdvance = true
+                }
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun directorySkeletonAndConnectedRowsUseNativeListGeometry() {
+        ConnectorApiFixture().use { fixture ->
+            fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+            val discovery = CountDownLatch(1)
+            fixture.discoveryGate = discovery
+            withConnectors(fixture) {
+                val skeletonTag = "connector-directory-skeleton-row"
+                try {
+                    compose.waitUntilAtLeastOneExists(hasTestTag(skeletonTag), 10_000)
+                    val skeleton = compose.onAllNodesWithTag(skeletonTag)[0]
+                    skeleton.assertHeightIsEqualTo(72.dp)
+                    assertEquals(16.dp, skeleton.getUnclippedBoundsInRoot().left)
+                } finally {
+                    discovery.countDown()
+                }
+
+                val recommendations = compose.onNodeWithText("Recommended")
+                val rowTag = "connector-${CONNECTOR_CALENDAR}"
+                val discoverRow = compose.onNodeWithTag(rowTag)
+                val confirmedRow = hasTestTag(rowTag) and hasText("1 account connected")
+                compose.waitUntilAtLeastOneExists(confirmedRow, 10_000)
+                assertEquals(32.dp, recommendations.getUnclippedBoundsInRoot().left)
+                discoverRow.assertHeightIsAtLeast(88.dp)
+                compose.onNodeWithText("Connected").performClick().assertIsSelected()
+                val categories = compose.onNode(hasContentDescription("Filter by service category"))
+                categories.performClick()
+                compose.onNodeWithText("Meetings and scheduling").performClick()
+                categories.assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.StateDescription,
+                        "Meetings and scheduling",
+                    ),
+                )
+                compose
+                    .onNodeWithTag("connector-search")
+                    .performTextReplacement("calendar@example.com")
+                compose.waitUntilAtLeastOneExists(confirmedRow, 10_000)
+                val connectedRow = compose.onNodeWithTag(rowTag)
+                compose
+                    .onNodeWithText("查看日程、查找空闲时间和创建会议。", useUnmergedTree = true)
+                    .assertDoesNotExist()
+                connectedRow.assertHeightIsAtLeast(72.dp)
+                connectedRow.performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Add account"), 10_000)
+                val touchBounds =
+                    compose.onNodeWithText("Add account").fetchSemanticsNode().touchBoundsInRoot
+                assertTrue(touchBounds.height >= with(compose.density) { 48.dp.toPx() })
+                compose
+                    .onNodeWithText("Permissions this service can request")
+                    .assertHeightIsAtLeast(56.dp)
+            }
+        }
+    }
 
     @Test
     @OptIn(ExperimentalTestApi::class)
@@ -442,30 +642,20 @@ class ConnectorSheetLayoutTest {
     @Test
     @OptIn(ExperimentalTestApi::class)
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun exhaustedVerificationKeepsTheDraftWithTerminalFieldFeedback() {
+    fun aLostRenameResponseKeepsTheDraftWithFieldFeedback() {
         ConnectorApiFixture().use { fixture ->
             fixture.deferRenameCommit = true
-            withConnectors(fixture) { model ->
+            withConnectors(fixture) {
                 openCalendarRename()
                 val input = compose.onNodeWithTag("connector-input").performClick()
                 val draft = "Meeting calendar"
                 val selection = TextRange(0, 7)
                 val save = compose.onNodeWithText("Save")
-                val checking = hasText("The outcome is still unconfirmed.")
                 val message = "Could not save. Your changes are still here."
                 input.performTextReplacement(draft)
                 input.performTextInputSelection(selection)
                 val saveBounds = save.getUnclippedBoundsInRoot()
                 save.performClick()
-                compose.waitUntilAtLeastOneExists(checking, 10_000)
-                repeat(2) {
-                    compose.runOnIdle { model.resume() }
-                    compose.waitUntilAtLeastOneExists(
-                        checking or hasText(message),
-                        10_000,
-                    )
-                }
-
                 compose.waitUntilAtLeastOneExists(hasText(message), 10_000)
                 input
                     .assertTextContains(draft)
@@ -529,6 +719,33 @@ class ConnectorSheetLayoutTest {
 
     @Test
     @OptIn(ExperimentalTestApi::class)
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun cancellingDisconnectDoesNotReplayAccountRefreshFeedback() {
+        ConnectorApiFixture().use { fixture ->
+            withConnectors(fixture) { model ->
+                openCalendarAccount()
+                val disconnect = hasText("Disconnect account") and isEnabled()
+                compose.waitUntilAtLeastOneExists(disconnect, 10_000)
+
+                fixture.accountRetryAfterSeconds = 0
+                fixture.failAccountReads = true
+                compose.runOnIdle { model.resume() }
+                val feedback = hasText("Could not refresh connectors.")
+                compose.waitUntilAtLeastOneExists(feedback, 10_000)
+                compose.onNode(feedback).assertIsDisplayed()
+
+                compose.onNode(disconnect).performClick()
+                compose.onNodeWithText("Disconnect this account?").assertIsDisplayed()
+                compose.onNode(feedback).assertDoesNotExist()
+                compose.onNodeWithText("Cancel").performClick()
+                compose.onNode(disconnect).assertIsDisplayed()
+                compose.onNode(feedback).assertDoesNotExist()
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
     @Config(qualifiers = "en-rUS-w820dp-h440dp")
     fun shortAccountRenameKeepsTheFieldAndFooterReachable() {
         ConnectorApiFixture().use { fixture ->
@@ -578,15 +795,20 @@ class ConnectorSheetLayoutTest {
 
     @OptIn(ExperimentalTestApi::class)
     private fun openCalendarRename() {
+        openCalendarAccount()
+        val rename = hasText("Rename") and isEnabled()
+        compose.waitUntilAtLeastOneExists(rename, 10_000)
+        compose.onNode(rename).performClick()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun openCalendarAccount() {
         val calendar = hasText("Google Calendar")
         compose.waitUntilAtLeastOneExists(calendar, 10_000)
         compose.onNode(calendar).performClick()
         val account = hasTestTag("connector-account-$CONNECTOR_CALENDAR_PRIMARY")
         compose.waitUntilAtLeastOneExists(account, 10_000)
         compose.onNode(account).performClick()
-        val rename = hasText("Rename") and isEnabled()
-        compose.waitUntilAtLeastOneExists(rename, 10_000)
-        compose.onNode(rename).performClick()
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -604,6 +826,7 @@ class ConnectorSheetLayoutTest {
     private fun withConnectors(
         fixture: ConnectorApiFixture,
         restoration: StateRestorationTester? = null,
+        snapshotClock: TimeSource = MemorySnapshotClock,
         exercise: (ConnectorModel) -> Unit,
     ) {
         val store = ViewModelStore()
@@ -613,7 +836,11 @@ class ConnectorSheetLayoutTest {
                         store,
                         viewModelFactory {
                             initializer {
-                                ConnectorModel(fixture.service, { true }) {
+                                ConnectorModel(
+                                    fixture.service,
+                                    { true },
+                                    snapshotClock = snapshotClock,
+                                ) {
                                     throw AssertionError(it)
                                 }
                             }

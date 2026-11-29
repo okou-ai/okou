@@ -117,22 +117,50 @@ fn direct_decoded_dispatch_requires_independent_resolved_targets() {
     let mut pending = (0..16)
         .map(|id| decoded_at(id, &format!("/storage-{id}")))
         .collect::<VecDeque<_>>();
-    assert!(decoded::can_dispatch(&pending));
+    assert!(direct::can_dispatch_decoded(&pending));
 
     let original_path = pending[0].task.effective_mount_path.clone();
     pending[0].task.effective_mount_path = pending[1].task.effective_mount_path.clone();
-    assert!(!decoded::can_dispatch(&pending));
+    assert!(!direct::targets_are_independent(&pending));
     pending[0].task.effective_mount_path = original_path;
 
     let original_task = pending.pop_front().unwrap();
     pending.push_front(decoded_at(0, "/storage-1/child"));
-    assert!(!decoded::can_dispatch(&pending));
+    assert!(!direct::targets_are_independent(&pending));
+    pending[0] = original_task;
+
+    let duplicate = pending_at(0, "/storage-1");
+    let original_task = std::mem::replace(&mut pending[0], duplicate);
+    assert!(!direct::targets_are_independent(&pending));
     pending[0] = original_task;
 
     pending[0].task.task.files = None;
-    assert!(!decoded::can_dispatch(&pending));
+    assert!(!direct::can_dispatch_decoded(&pending));
     pending.pop_front();
-    assert!(!decoded::can_dispatch(&pending));
+    assert!(!direct::can_dispatch_decoded(&pending));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn direct_inline_dispatch_keeps_the_first_wave_priorities() {
+    for (artifact_bytes, expected) in [(1024 * 1024, [1, 3, 0, 2]), (3 * 1024 * 1024, [3, 0, 1, 2])]
+    {
+        let mut pending = (0..4)
+            .map(|id| pending_at(id, &format!("/archive-{id}")))
+            .collect::<VecDeque<_>>();
+        pending[0].estimated_work = 256 * 1024;
+        pending[1].estimated_work = 2 * 1024 * 1024;
+        pending[2].estimated_work = pending[1].estimated_work;
+        pending[3].task.task = DownloadTask::artifact(
+            "artifact".into(),
+            "file:///tmp/artifact.tar.gz".into(),
+            "/archive-3".into(),
+        );
+        pending[3].estimated_work = artifact_bytes;
+
+        direct::prioritize_inline_archives(&mut pending);
+        assert!(pending.iter().map(|download| download.id).eq(expected));
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -219,6 +247,8 @@ fn scheduler_limits_wide_read_ahead_to_the_first_promoted_local_artifact() {
     for (count, local_ready, artifact_is_largest, expected) in [
         (32, true, false, Some(9)),
         (32, true, true, Some(9)),
+        // The last ungated Artifact is the only task in its wave.
+        (33, true, false, Some(9)),
         (31, true, false, None),
         (40, false, false, None),
     ] {
@@ -226,13 +256,17 @@ fn scheduler_limits_wide_read_ahead_to_the_first_promoted_local_artifact() {
             .map(|id| {
                 let path = format!("/independent-{id}");
                 let mut download = pending_at(id, &path);
-                if matches!(id, 9 | 17) {
+                if matches!(id, 9 | 17) || id == count - 1 {
                     download.task.task = DownloadTask::artifact(
                         path.clone(),
                         "file:///tmp/artifact.tar.gz".into(),
                         path,
                     );
-                    download.estimated_work = if id == 9 { 700_000 } else { 500_000 };
+                    download.estimated_work = match id {
+                        9 => 700_000,
+                        17 => 500_000,
+                        _ => 300_000,
+                    };
                 } else if id == 2 {
                     download.estimated_work = if artifact_is_largest {
                         600_000
@@ -323,7 +357,8 @@ fn local_scheduler_starts_one_ready_artifact_alongside_the_largest_archive() {
         ("/artifact", 512 * 1024, true, [3, 5, 0, 1]),
         ("/artifact", 2 * 1024 * 1024, true, [5, 0, 1, 2]),
         ("/artifact", 512 * 1024, false, [3, 0, 1, 2]),
-        ("/ordinary-0/child", 512 * 1024, true, [3, 0, 1, 2]),
+        ("/ordinary-3/child", 512 * 1024, true, [3, 0, 1, 2]),
+        ("/ordinary-0/child", 512 * 1024, true, [3, 5, 1, 2]),
     ] {
         let mut pending = (0..5)
             .map(|id| pending_at(id, &format!("/ordinary-{id}")))
@@ -395,6 +430,62 @@ fn ready_archive_priority_preserves_fifo_ties_and_source_gates() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn gated_artifact_uses_light_read_ahead_only_after_all_peers_finish() {
+    for (peer_active, peer_waiting, expected) in [
+        (false, false, true),
+        (true, false, false),
+        (false, true, false),
+    ] {
+        let memory_ready = Arc::new(AtomicBool::new(false));
+        let mut artifact = pending_at(1, "/memory");
+        artifact.task.task = DownloadTask::artifact(
+            "memory".into(),
+            "file:///tmp/memory.tar.gz".into(),
+            "/memory".into(),
+        );
+        artifact.task.source_ready = Some(Arc::clone(&memory_ready));
+        let mut pending = VecDeque::from([pending_at(0, "/ordinary"), artifact]);
+        if peer_waiting {
+            let mut waiting = pending_at(2, "/waiting");
+            waiting.task.source_ready = Some(Arc::new(AtomicBool::new(false)));
+            pending.push_back(waiting);
+        }
+        let mut telemetry = DownloadRunTelemetry::start(pending.iter().map(|download| {
+            (
+                download.task.task.telemetry,
+                download.task.logical_mount_path(),
+            )
+        }));
+        let mut scheduler = DownloadScheduler::new(pending, LOCAL_CONCURRENT, false);
+        let (send, receive) = mpsc::sync_channel(LOCAL_CONCURRENT);
+        assert!(scheduler.start_ready_attempts(&send, &mut telemetry));
+        let ordinary = receive.try_recv().unwrap();
+        assert_eq!(ordinary.id, 0);
+        assert!(ordinary.inflate_load.is_none());
+        assert!(matches!(receive.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        if !peer_active {
+            scheduler.record_completion(DownloadCompletion {
+                download: ordinary,
+                outcome: AttemptOutcome::Finished(Ok(())),
+            });
+        }
+
+        memory_ready.store(true, Ordering::Release);
+        assert!(scheduler.start_ready_attempts(&send, &mut telemetry));
+        let memory = receive.try_recv().unwrap();
+        assert_eq!(memory.id, 1);
+        assert_eq!(memory.inflate_load.is_some(), expected);
+        if expected {
+            assert!(matches!(
+                memory.inflate_load,
+                Some(archive::inflate::InflateLoad::Light)
+            ));
+        }
+    }
+}
+
 #[test]
 fn large_archive_priority_respects_logical_and_physical_reservations() {
     for physical_alias in [false, true] {
@@ -429,11 +520,11 @@ fn large_archive_priority_respects_logical_and_physical_reservations() {
 }
 
 #[test]
-fn unpublished_predecessor_blocks_conflicting_ready_work_but_not_independent_work() {
+fn ready_work_can_pass_an_unpublished_conflicting_mount() {
     for physical_alias in [false, true] {
         let gate = Arc::new(AtomicBool::new(false));
         let mut first = pending_at(0, "/data/parent");
-        first.task.source_ready = Some(gate.clone());
+        first.task.source_ready = Some(gate);
         let mut child = pending_at(
             1,
             if physical_alias {
@@ -454,17 +545,7 @@ fn unpublished_predecessor_blocks_conflicting_ready_work_but_not_independent_wor
                 DownloadSelection::Largest,
                 &mut |_, _, _, _| {}
             ),
-            Some((2, 2))
-        );
-        gate.store(true, Ordering::Release);
-        assert_eq!(
-            find_startable_download(
-                &pending,
-                &[],
-                DownloadSelection::Largest,
-                &mut |_, _, _, _| {}
-            ),
-            Some((0, 0))
+            Some((1, 1))
         );
     }
 }

@@ -7,6 +7,7 @@ import pytest
 import auth
 import builtin_firewall_cache
 import builtin_host_policy
+import connector_intent
 import connector_runtime_metadata
 import matching
 import registry
@@ -151,10 +152,12 @@ class TestRegistryBuiltinCatalogResolution:
         source_id = "550e8400-e29b-41d4-a716-446655440001"
         sandbox = builtin_sandbox("run-github", "github")
         sandbox["firewalls"][0]["sourceId"] = source_id
+        firewall = github_cache_firewall()
+        firewall["placeholders"] = {"GITHUB_TOKEN": "fixture-github-token"}
         registry_path, cache_path = write_registry_with_cache(
             tmp_path,
             {"10.200.0.1": sandbox},
-            {"github": github_cache_firewall()},
+            {"github": firewall},
         )
 
         with mitm_ctx(
@@ -167,14 +170,15 @@ class TestRegistryBuiltinCatalogResolution:
         sandbox_info, compiled_firewalls, _ = context
         assert compiled_firewalls is not None
         assert sandbox_info["firewalls"][0]["name"] == "github"
+        assert sandbox_info["firewalls"][0]["placeholders"] == {
+            "GITHUB_TOKEN": "fixture-github-token"
+        }
         assert sandbox_info["firewalls"][0]["apis"][0]["base"] == "https://api.github.com"
         assert sandbox_info["firewalls"][0]["apis"][0]["id"] == "run-github:0"
         assert sandbox_info["firewalls"][0]["sourceId"] == source_id
         assert sandbox_info["firewalls"][0]["apis"][0]["sourceId"] == source_id
 
-    def test_registered_custom_candidate_shadows_only_matching_builtin_api(
-        self, tmp_path, mitm_ctx
-    ):
+    def test_custom_intent_selects_only_matching_custom_api(self, tmp_path, mitm_ctx):
         custom_connector_id = "550e8400-e29b-41d4-a716-446655440000"
         builtin_name = "multi-api-service"
         custom_name = "custom_connector_550e8400e29b41d4a716446655440000"
@@ -257,12 +261,14 @@ class TestRegistryBuiltinCatalogResolution:
             "GET",
             compiled_firewalls,
             compiled_policies,
+            intent=connector_intent.ConnectorIntent("present", custom_connector_id),
         )
         unrelated = matching.match_compiled_firewall_request(
             "https://audit.example.test/events/456",
             "GET",
             compiled_firewalls,
             compiled_policies,
+            intent=connector_intent.ConnectorIntent("present", custom_connector_id),
         )
 
         assert isinstance(overlapping, matching.FirewallAllow)
@@ -403,6 +409,7 @@ class TestRegistryBuiltinCatalogResolution:
                 "GET",
                 compiled_firewalls,
                 compiled_policies,
+                intent=connector_intent.ConnectorIntent("present", custom_connector_id),
             )
             assert isinstance(result, matching.FirewallAllow)
             return result.name, auth.is_billable_firewall(result.name, sandbox_info)
@@ -543,6 +550,7 @@ class TestRegistryBuiltinCatalogResolution:
     def test_inline_custom_connector_id_is_preserved_on_firewall_and_apis(self):
         custom_connector_id = "550e8400-e29b-41d4-a716-446655440000"
         source_id = "550e8400-e29b-41d4-a716-446655440001"
+        placeholders = {"CUSTOM_TEST_TOKEN": "fixture-custom-token"}
         resolved = registry_firewalls.resolve_firewall_entries(
             {
                 "runId": "run-custom-id",
@@ -553,6 +561,7 @@ class TestRegistryBuiltinCatalogResolution:
                         "sourceId": source_id,
                         "firewall": {
                             "name": "custom_connector_test",
+                            "placeholders": placeholders,
                             "apis": [
                                 {
                                     "id": "custom-api:0",
@@ -572,6 +581,7 @@ class TestRegistryBuiltinCatalogResolution:
         assert resolved.entries[0].firewall["apis"][0]["customConnectorId"] == custom_connector_id
         assert resolved.entries[0].firewall["sourceId"] == source_id
         assert resolved.entries[0].firewall["apis"][0]["sourceId"] == source_id
+        assert resolved.entries[0].firewall["placeholders"] == placeholders
 
     def test_inline_custom_connector_id_rejects_invalid_identity(self):
         with pytest.raises(registry_firewalls.FirewallEntryResolutionError):

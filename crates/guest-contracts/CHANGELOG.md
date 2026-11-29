@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.34.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.1...guest-contracts-v0.34.2) (2026-11-28)
+
+
+### Performance Improvements
+
+* **runner:** fold home instructions check into guest restore ([#51724](https://github.com/okou-ai/okou/issues/51724)) ([78de785](https://github.com/okou-ai/okou/commit/78de785bbbbf9acb8768a1d5d275a5f1bfd304f2))
+
+## [0.34.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.0...guest-contracts-v0.34.1) (2026-11-28)
+
+## [0.34.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.33.13...guest-contracts-v0.34.0) (2026-11-28)
+
+
+### Features
+
+* **antigravity:** enable native acp session resume and native audio voice prompts ([#51626](https://github.com/okou-ai/okou/issues/51626)) ([2d8e12a](https://github.com/okou-ai/okou/commit/2d8e12a11218b0de9be7f18d2b8ed97aa5fcb483))
+
+## [0.33.13](https://github.com/okou-ai/okou/compare/guest-contracts-v0.33.12...guest-contracts-v0.33.13) (2026-11-27)
+
+
+### Refactoring
+
+* **runner:** retire preserved download checks for instructions ([#51570](https://github.com/okou-ai/okou/issues/51570)) ([8e032d2](https://github.com/okou-ai/okou/commit/8e032d2f6c483b9e12eab92fa68004b42af9f9e3))
+
+
+### Performance Improvements
+
+* **runner-storage:** inline warm archives during mixed storage apply ([#51600](https://github.com/okou-ai/okou/issues/51600)) ([bdb05ea](https://github.com/okou-ai/okou/commit/bdb05eaedd853330ed18649d06ea545e53700cba))
+
+## [0.33.12](https://github.com/okou-ai/okou/compare/guest-contracts-v0.33.11...guest-contracts-v0.33.12) (2026-11-27)
+
+## [0.33.11](https://github.com/okou-ai/okou/compare/guest-contracts-v0.33.10...guest-contracts-v0.33.11) (2026-11-27)
+
+
+### Performance Improvements
+
+* **runner:** reuse memory during the instructions check ([#51513](https://github.com/okou-ai/okou/issues/51513)) ([63edb54](https://github.com/okou-ai/okou/commit/63edb54e292ddc275688ac78ee7fb5158e563fa1))
+
+## [0.33.10](https://github.com/okou-ai/okou/compare/guest-contracts-v0.33.9...guest-contracts-v0.33.10) (2026-11-27)
+
 ## [0.33.9](https://github.com/okou-ai/okou/compare/guest-contracts-v0.33.8...guest-contracts-v0.33.9) (2026-11-27)
 
 ## [0.33.8](https://github.com/okou-ai/okou/compare/guest-contracts-v0.33.7...guest-contracts-v0.33.8) (2026-11-27)

@@ -498,8 +498,6 @@
         "presentationAria": "Tampilkan artefak presentasi",
         "sharedConversation": "Percakapan yang dibagikan",
         "sharedConversationAria": "Tampilkan artefak percakapan yang dibagikan",
-        "video": "Video",
-        "videoAria": "Tampilkan artefak video",
         "website": "Situs web",
         "websiteAria": "Tampilkan artefak situs web"
       },
@@ -1597,8 +1595,6 @@
       "dismissRecorded": "Suggestion dismissed",
       "done": "Selesai",
       "doneRecorded": "Dicatat, ini sudah selesai",
-      "draftIn": "Draf di {{title}}",
-      "draftInChat": "Draf di chat yang ada",
       "editDraft": "Siapkan draf di chat yang ada",
       "editReason": "Edit reason",
       "feedbackPrompt": "Bagaimana saran ini?",
@@ -5550,11 +5546,10 @@
     "create": "Buat perangkat",
     "createEmpty": "Buat perangkat kosong",
     "deleteDescription": "Perangkat ini dan semua salurannya akan dihapus secara permanen.",
-    "deleteDevice": "Hapus perangkat",
+    "deleteDevice": "Hapus",
     "deleteTitle": "Hapus {{device}}?",
     "empty": "Belum ada perangkat jarak jauh.",
     "find": "Cari perangkat",
-    "grantScope": "Akses mencakup semua saluran pada perangkat ini di seluruh chat Anda.",
     "ios": "iOS",
     "lastSeen": "Terakhir aktif {{time}}",
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
@@ -5566,7 +5561,10 @@
     "noMatches": "Tidak ada perangkat yang cocok",
     "off": "Nonaktif",
     "policy": "Akses untuk {{device}}, {{status}}",
+    "rename": "Ganti nama",
+    "renameDevice": "Ubah nama perangkat",
     "retry": "Coba lagi",
+    "save": "Simpan",
     "saveFailed": "Perubahan perangkat tidak dapat disimpan.",
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia."
@@ -6099,7 +6097,7 @@
         },
         "indexedDb": {
           "countExplanation": "Penghitungan menggunakan transaksi hanya-baca dan tidak membaca isi rekaman.",
-          "description": "Periksa jumlah rekaman dalam cache chat lokal yang dikelola shared worker.",
+          "description": "Periksa jumlah rekaman dalam cache chat lokal IndexedDB.",
           "loading": "Memuat penyimpanan IndexedDB...",
           "measurementUnavailable": "Pengukuran snapshot gagal.",
           "measureSnapshot": "Ukur snapshot",
@@ -6438,10 +6436,6 @@
       "browse": "Jelajahi alur kerja",
       "description": "Mungkin sudah dipindahkan, atau tautannya sudah lama. Semua yang lain masih ada di tempatnya.",
       "title": "Halaman itu tidak ada di sini."
-    },
-    "workerFailure": {
-      "description": "Koneksi ke aplikasi ini terputus.",
-      "title": "Koneksi terputus"
     }
   },
   "sharedThread": {

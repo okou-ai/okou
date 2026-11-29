@@ -2,15 +2,18 @@ package ai.okou.android.auth
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.retryAfter
 import android.content.Context
 import com.clerk.api.Clerk
 import com.clerk.api.ClerkConfigurationOptions
 import com.clerk.api.network.serialization.ClerkResult
+import com.clerk.api.organizations.OrganizationMembership
 import com.clerk.api.session.GetTokenOptions
 import com.clerk.api.session.Session
 import com.clerk.api.session.SessionTaskKey
 import com.clerk.api.session.pendingTaskKey
 import com.clerk.api.user.getOrganizationMemberships
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +25,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import okhttp3.Response
 
 /** Application-lifetime SDK adapter. Its encrypted storage is the only credential owner. */
 class ClerkAuthentication(private val context: Context) : Authentication {
@@ -94,19 +98,17 @@ class ClerkAuthentication(private val context: Context) : Authentication {
         }
     }
 
+    private fun matchingSession(expected: NativeSession, session: Session?): Session? =
+        session?.takeIf {
+            it.id == expected.sessionId &&
+                it.user?.id == expected.userId &&
+                it.lastActiveOrganizationId == expected.workspaceId
+        }
+
     private fun requireSession(
         expected: NativeSession,
         session: Session? = Clerk.session,
-    ): Session {
-        if (
-            session?.id != expected.sessionId ||
-                session.user?.id != expected.userId ||
-                session.lastActiveOrganizationId != expected.workspaceId
-        ) {
-            throw ApiFailure.Unauthenticated()
-        }
-        return session
-    }
+    ): Session = matchingSession(expected, session) ?: throw ApiFailure.Unauthenticated()
 
     override suspend fun refresh(expected: NativeSession): MembershipAccess? {
         requireSession(expected)
@@ -127,6 +129,13 @@ class ClerkAuthentication(private val context: Context) : Authentication {
             ?.let { MembershipAccess(it.organization.id, it.role, it.permissions?.sorted()) }
     }
 
+    override fun cachedWorkspaceMembership(expected: NativeSession): WorkspaceMembership? =
+        matchingSession(expected, Clerk.session)
+            ?.user
+            ?.organizationMemberships
+            ?.firstOrNull { it.organization.id == expected.workspaceId }
+            ?.toWorkspaceMembership()
+
     override suspend fun memberships(expected: NativeSession): List<WorkspaceMembership> {
         requireSession(expected)
         val user = checkNotNull(Clerk.user)
@@ -136,10 +145,7 @@ class ClerkAuthentication(private val context: Context) : Authentication {
             val page = user.getOrganizationMemberships(limit = 100, offset = offset).required()
             currentCoroutineContext().ensureActive()
             requireSession(expected)
-            result +=
-                page.data.map {
-                    WorkspaceMembership(it.organization.id, it.organization.name, it.role)
-                }
+            result += page.data.map(OrganizationMembership::toWorkspaceMembership)
             offset += page.data.size
             check(page.data.isNotEmpty() || offset >= page.totalCount) {
                 "Membership pagination made no progress"
@@ -191,17 +197,32 @@ class ClerkAuthentication(private val context: Context) : Authentication {
     }
 }
 
-private fun <T : Any, E : Any> ClerkResult<T, E>.required(): T =
+internal fun OrganizationMembership.toWorkspaceMembership(): WorkspaceMembership =
+    WorkspaceMembership(
+        organization.id,
+        organization.name,
+        role,
+        // Clerk supplies a generated image URL for organizations without an upload.
+        uploadedImageUrl = organization.imageUrl.takeIf { organization.hasImage },
+    )
+
+internal fun <T : Any, E : Any> ClerkResult<T, E>.required(): T =
     when (this) {
         is ClerkResult.Success -> value
         is ClerkResult.Failure -> {
-            if (code == 401 || code == 403) throw ApiFailure.Unauthenticated()
-            val cause = throwable
-            if (cause is java.io.IOException) throw ApiFailure.Network(cause)
             val status = code
-            if (status == 408 || status == 429 || (status != null && status in 500..599)) {
-                throw ApiFailure.Http(checkNotNull(status), null, null, null)
+            if (status == 401 || status == 403) throw ApiFailure.Unauthenticated()
+            if (status != null && (status == 408 || status == 429 || status in 500..599)) {
+                val response = tags[Response::class] as? Response
+                throw ApiFailure.Http(
+                    status,
+                    null,
+                    null,
+                    retryAfter(response?.header("Retry-After")),
+                )
             }
+            val cause = throwable
+            if (cause is IOException) throw ApiFailure.Network(cause)
             // Provider diagnostics may contain identifiers; the UI uses localized generic recovery.
             throw IllegalStateException("Authentication request failed")
         }

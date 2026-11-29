@@ -8,10 +8,7 @@ import {
 import { expect, test, vi } from "vitest";
 import { click, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import {
-  openBrowserChat,
-  remoteBrowserInput,
-} from "./conversation-browser-fixtures.ts";
+import { openBrowserChat } from "./conversation-browser-fixtures.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 const context = testContext();
 function nativeGeometry(budget: number) {
@@ -65,6 +62,17 @@ async function admission(n: number, selected: string) {
   await waitFor(() => {
     expectAdmission(n, selected);
   });
+}
+function readyBrowserInput() {
+  const surface = document.querySelector<HTMLElement>("[data-browser-surface]");
+  if (!surface) {
+    throw new Error("Waiting for the browser viewer surface");
+  }
+  const input = within(surface).getByRole("textbox", {
+    name: "Remote browser input",
+  });
+  expect(input).toBeEnabled();
+  return input;
 }
 async function selectLast() {
   click(await findFastControl("button", "All tabs"));
@@ -125,22 +133,11 @@ test("chat-navigation-browser-016 Resizing during a disconnected viewer takes ef
     },
   });
   const resize = nativeGeometry(800);
-  const readyInput = () => {
-    const surface = document.querySelector<HTMLElement>(
-      "[data-browser-surface]",
-    );
-    if (!surface) {
-      throw new Error("Waiting for the browser viewer surface");
-    }
-    const input = within(surface).getByRole("textbox", {
-      name: "Remote browser input",
-    });
-    expect(input).toBeEnabled();
-    return input;
-  };
   click(open);
-  const field = await waitFor(readyInput);
-  await admission(12, "Example");
+  const field = await waitFor(() => {
+    expectAdmission(12, "Example");
+    return readyBrowserInput();
+  });
   disconnected = true;
   cdp.setAutoOpen(false);
   cdp.disconnect({ code: 1006, reason: "Reconnect the native browser" });
@@ -156,7 +153,7 @@ test("chat-navigation-browser-016 Resizing during a disconnected viewer takes ef
   });
   await waitFor(() => {
     expect(cdp.requests).toContainEqual(resizedViewport);
-    readyInput();
+    readyBrowserInput();
     expectAdmission(3, "Example");
   });
   resize(800);
@@ -169,7 +166,7 @@ test("chat-navigation-browser-012 Narrow Page 12 admission releases after both n
     many: true,
   });
   click(open);
-  await remoteBrowserInput();
+  await waitFor(readyBrowserInput);
   await selectLast();
   await admission(2, "Page 12");
   const hide = await findFastControl("button", "Hide chat list");
@@ -206,7 +203,7 @@ test.each([
       many: true,
     });
     click(open);
-    await remoteBrowserInput();
+    await waitFor(readyBrowserInput);
     await selectLast();
     await admission(2, "Page 12");
     click(await findFastControl("button", "Hide chat list"));
@@ -229,11 +226,13 @@ test.each([
       history.back();
     });
     click(await findFastControl("button", /Open .*browser/i));
-    await remoteBrowserInput();
+    await waitFor(() => {
+      expectAdmission(2, "Example");
+      readyBrowserInput();
+    });
     expect(old).not.toBeInTheDocument();
     expect(list).toBeInTheDocument();
     const restored = owner("panel");
-    await admission(2, "Example");
     const expected = reportsActivePage ? "Page 12" : "Example";
     if (reportsActivePage) {
       cdp.event("BrowserUse.activeTargetChanged", { targetId: "page-12" });
@@ -264,7 +263,7 @@ test.each(["panel", "chat-list"] as const)(
     const setMotion = nativeTransitions();
     const chat = await openBrowserChat(context, "live", false, { many: true });
     click(chat.open);
-    await remoteBrowserInput();
+    await waitFor(readyBrowserInput);
     await selectLast();
     await admission(2, "Page 12");
 
@@ -295,7 +294,7 @@ test.each(["panel", "chat-list"] as const)(
       return history.back();
     });
     click(await findFastControl("button", /Open .*browser/i));
-    await remoteBrowserInput();
+    await waitFor(readyBrowserInput);
     expect(owner("chat-list")).toBe(list);
     const returning = owner("panel");
     expect(returning).not.toBe(leaving);
@@ -323,7 +322,7 @@ test("Native tab activation and a provider active-target report have different s
     many: true,
   });
   click(open);
-  await remoteBrowserInput();
+  await waitFor(readyBrowserInput);
   click(await findFastControl("tab", "Page 12"));
   await admission(12, "Page 12");
   click(await findFastControl("link", "Workflows"));
@@ -334,8 +333,10 @@ test("Native tab activation and a provider active-target report have different s
     return history.back();
   });
   click(await findFastControl("button", /Open .*browser/i));
-  await remoteBrowserInput();
-  await admission(12, "Example");
+  await waitFor(() => {
+    expectAdmission(12, "Example");
+    readyBrowserInput();
+  });
   const target = cdp.targets.find((row) => {
     return row.targetId === "page-12";
   });

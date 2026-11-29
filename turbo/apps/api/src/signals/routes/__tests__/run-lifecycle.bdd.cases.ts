@@ -1003,28 +1003,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         await api.requestCancelRun(actor, run.runId, [200]);
       });
 
-      it("honors Markdown-first output opt-outs in run guidance", async () => {
-        const api = createRunsApi(context);
-        const connectors = createConnectorBddApi(context);
-        const { actor, runnerGroup } = await entitledRunActor();
-        await connectors.updateFeatureSwitches(actor, {
-          [FeatureSwitchKey.MarkdownFirstOutput]: false,
-        });
-        const run = await api.createThreadRun(actor, {
-          prompt: "write a project update",
-        });
-        await api.heartbeatRunner(runnerGroup);
-        const execution = await api.executionInput(run.runId);
-        const appendSystemPrompt = execution.appendSystemPrompt ?? "";
-        expect(appendSystemPrompt).toContain(
-          "choose a suitable format based on the user's preferences and how they will use the result",
-        );
-        expect(appendSystemPrompt).not.toContain(
-          "For Markdown deliverables, use portable Markdown",
-        );
-        await api.requestCancelRun(actor, run.runId, [200]);
-      });
-
       it("advertises the installed Okou CLI in execution input", async () => {
         const api = createRunsApi(context);
         const { actor, runnerGroup } = await entitledRunActor();
@@ -4660,6 +4638,9 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
           permissions: [],
         });
         const mcpSecretKey = `CUSTOM_${mcp.id.replaceAll("-", "")}_S_SECRET`;
+        expect(mcpFirewall.firewall.placeholders).toStrictEqual({
+          [mcpSecretKey]: expect.stringMatching(/^OkouConnector[0-9a-f]{20}$/),
+        });
         expect(mcpApi?.auth.headers?.Authorization).toBe(
           `Bearer \${{ secrets.${mcpSecretKey} }}`,
         );
@@ -4678,10 +4659,45 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         });
 
         const target = mcpTarget;
-        const [initialResult] = await api.syncConnectorRuntime(run.runId, {
-          targets: [target],
+        const httpFirewall = findFirewallEntry(
+          execution.firewalls,
+          `custom_connector_${http.id.replaceAll("-", "")}`,
+        );
+        const httpSecretKey = `CUSTOM_${http.id.replaceAll("-", "")}_S_SECRET`;
+        expect(httpFirewall).toMatchObject({
+          kind: "inline",
+          firewall: {
+            placeholders: {
+              [httpSecretKey]: expect.stringMatching(
+                /^OkouConnector[0-9a-f]{20}$/,
+              ),
+            },
+          },
         });
+        const [initialResult, httpResult] = await api.syncConnectorRuntime(
+          run.runId,
+          {
+            targets: [
+              target,
+              customConnectorRuntimeRegistration(execution, http.id),
+            ],
+          },
+        );
         const initialRuntime = availableCustomConnectorRuntime(initialResult);
+        const httpPlaceholders =
+          availableCustomConnectorRuntime(httpResult).firewall.firewall
+            .placeholders;
+        expect(httpPlaceholders).toStrictEqual(
+          httpFirewall?.kind === "inline"
+            ? httpFirewall.firewall.placeholders
+            : undefined,
+        );
+        expect(httpPlaceholders?.[httpSecretKey]).not.toBe(
+          mcpFirewall.firewall.placeholders?.[mcpSecretKey],
+        );
+        expect(initialRuntime.firewall.firewall.placeholders).toStrictEqual(
+          mcpFirewall.firewall.placeholders,
+        );
         expect(
           initialRuntime.firewall.firewall.apis[0]?.permissions,
         ).toStrictEqual([]);
@@ -8697,7 +8713,7 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
       });
 
       it.each([false, true])(
-        "defaults presentation delivery to HTML and gates explicitly requested PPTX conversion (%s)",
+        "gates presentation conversion CLI capabilities while preserving delivery guidance (%s)",
         async (enabled) => {
           const api = createRunsApi(context);
           const connectors = createConnectorBddApi(context);
@@ -8730,15 +8746,8 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
           );
           if (enabled) {
             expect(capabilities).toContain("presentation-convert:write");
-            expect(prompt).toContain(
-              "okou presentation convert --input <deck.html> --out <deck.pptx> --verify",
-            );
-            expect(prompt).toContain(
-              "Only when the user explicitly requests PowerPoint/PPTX",
-            );
           } else {
             expect(capabilities).not.toContain("presentation-convert:write");
-            expect(prompt).not.toContain("okou presentation convert");
           }
           await api.requestCancelRun(actor, run.runId, [200]);
           await webhooks.requestAgentComplete(

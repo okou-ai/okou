@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
 
@@ -31,10 +32,12 @@ private sealed interface SettingWrite<out T> {
 
     data object Rejected : SettingWrite<Nothing>
 
-    data object NeedsReadback : SettingWrite<Nothing>
+    data object Unresolved : SettingWrite<Nothing>
 }
 
 internal data class PendingToolChoice(val enabled: Boolean, val visit: Long)
+
+internal data class PendingImageChoice(val id: String, val visit: Long)
 
 internal data class BuiltInToolsState(
     val catalog: SettingsRead<List<DataToolFamily>> = SettingsRead(),
@@ -42,18 +45,16 @@ internal data class BuiltInToolsState(
     val preferencesUnavailable: Boolean = false,
     val confirmedImage: String? = null,
     val imageUnavailable: Boolean = false,
-    val draftImage: String? = null,
-    val savingImage: Boolean = false,
-    val imageFailed: Boolean = false,
+    val pendingImage: PendingImageChoice? = null,
     val savingTools: Map<String, PendingToolChoice> = emptyMap(),
 ) {
     val displayedImage: String?
-        get() = draftImage ?: confirmedImage
+        get() = pendingImage?.id ?: confirmedImage
 
     fun enabled(id: String): Boolean? = savingTools[id]?.enabled ?: disabled?.let { id !in it }
 }
 
-/** One authorized workspace, with an image draft that lasts for one Settings visit. */
+/** Owns tool and image model preferences for one authorized workspace. */
 internal class BuiltInToolsSettings(
     private val scope: CoroutineScope,
     private val service: BuiltInToolsService,
@@ -87,7 +88,6 @@ internal class BuiltInToolsSettings(
     fun leaveSettings() {
         hidePage()
         visit++
-        mutable.update { it.copy(draftImage = null, imageFailed = false) }
     }
 
     fun refresh() {
@@ -136,6 +136,14 @@ internal class BuiltInToolsSettings(
         }
     }
 
+    fun dismissCatalogFailure(failure: SettingsRefreshFailure) {
+        mutable.update {
+            if (it.catalog.refreshFailure === failure)
+                it.copy(catalog = it.catalog.copy(refreshFailure = null))
+            else it
+        }
+    }
+
     private suspend fun refreshToolPreferences() {
         if (state.value.disabled == null) {
             val saved = cache?.load(identity, disabledToolsCache, disabledToolsSerializer)
@@ -160,17 +168,14 @@ internal class BuiltInToolsSettings(
             }
         }
         val model =
-            readPreferenceAfterWrites({ it.savingImage }, { imageRevision }) {
+            readPreferenceAfterWrites({ it.pendingImage != null }, { imageRevision }) {
                 service.imageModel() ?: defaultImageToolModel
             }
         if (!authorized()) return
         mutable.update {
-            val draft = it.draftImage.takeUnless { draft -> draft == model }
             it.copy(
                 confirmedImage = model ?: it.confirmedImage,
                 imageUnavailable = model == null && it.confirmedImage == null,
-                draftImage = draft,
-                imageFailed = it.imageFailed && draft != null,
             )
         }
         if (model != null) cacheImage(model)
@@ -202,19 +207,21 @@ internal class BuiltInToolsSettings(
 
     private suspend fun saveTool(id: String, first: Boolean) {
         var attempted = first
+        var hasUnresolvedWrite = false
         while (authorized()) {
-            val write = writeWithRetry { service.setEnabled(id, attempted) } ?: return
-            val confirmed =
-                when (write) {
-                    is SettingWrite.Acknowledged -> write.value
-                    SettingWrite.Rejected -> null
-                    SettingWrite.NeedsReadback -> verifyToolWrite(id, attempted)
-                }
+            val write =
+                writeWithRetry(isCurrent = { it.savingTools[id]?.enabled == attempted }) {
+                    service.setEnabled(id, attempted)
+                } ?: return
+            val confirmed = (write as? SettingWrite.Acknowledged)?.value
+            hasUnresolvedWrite =
+                confirmed == null && (hasUnresolvedWrite || write == SettingWrite.Unresolved)
             currentCoroutineContext().ensureActive()
             if (!authorized()) return
             val latest = state.value.savingTools.getValue(id)
             val followUp =
-                confirmed != null && latest.enabled != attempted && latest.enabled != confirmed
+                latest.enabled != attempted &&
+                    (hasUnresolvedWrite || confirmed != null && latest.enabled != confirmed)
             toolRevision++
             mutable.update { value ->
                 value.copy(
@@ -227,22 +234,16 @@ internal class BuiltInToolsSettings(
                             }
                         },
                     savingTools = if (followUp) value.savingTools else value.savingTools - id,
-                    draftImage =
-                        value.draftImage.takeUnless {
-                            id == imageGenerationTool && confirmed == false && !followUp
-                        },
-                    imageFailed =
-                        value.imageFailed &&
-                            !(id == imageGenerationTool && confirmed == false && !followUp),
                 )
             }
             if (confirmed != null) state.value.disabled?.let(::cacheDisabled)
             if (!followUp) {
                 if (latest.visit == visit) {
                     when {
-                        confirmed == null && write != SettingWrite.Rejected ->
+                        write == SettingWrite.Unresolved ->
                             notice(SettingsNotice.ToolSaveUnconfirmed)
-                        state.value.enabled(id) != latest.enabled ->
+                        write == SettingWrite.Rejected && latest.enabled == attempted ||
+                            state.value.enabled(id) != latest.enabled ->
                             notice(SettingsNotice.ToolSaveFailed)
                     }
                 }
@@ -252,14 +253,6 @@ internal class BuiltInToolsSettings(
         }
     }
 
-    private suspend fun verifyToolWrite(id: String, attempted: Boolean): Boolean? = readResource {
-        val observed = id !in service.disabledTools()
-        val latest = state.value.savingTools.getValue(id).enabled
-        val evidence = settingReadback(attempted, latest) { it == observed }
-        // A stale value cannot settle the write or release another PATCH for the same tool.
-        observed.takeUnless { evidence == SettingReadback.Unconfirmed }
-    }
-
     fun chooseImage(id: String) {
         val current = state.value
         if (
@@ -267,53 +260,61 @@ internal class BuiltInToolsSettings(
                 !authorized() ||
                 current.enabled(imageGenerationTool) != true ||
                 imageGenerationTool in current.savingTools ||
-                current.savingImage ||
-                current.confirmedImage == null
+                current.confirmedImage == null ||
+                current.displayedImage == id
         )
             return
-        if (current.confirmedImage == id && current.draftImage == null) return
+        val choice = PendingImageChoice(id, visit)
         imageRevision++
-        mutable.update { it.copy(draftImage = id, savingImage = true, imageFailed = false) }
-        scope.launch {
+        mutable.update { it.copy(pendingImage = choice) }
+        if (current.pendingImage == null) scope.launch { saveImage(id) }
+    }
+
+    private suspend fun saveImage(first: String) {
+        var attempted = first
+        var hasUnresolvedWrite = false
+        while (authorized()) {
             val write =
-                writeWithRetry { service.selectImageModel(id) ?: defaultImageToolModel }
-                    ?: return@launch
-            val model =
-                when (write) {
-                    is SettingWrite.Acknowledged -> write.value
-                    SettingWrite.Rejected,
-                    SettingWrite.NeedsReadback ->
-                        readResource { service.imageModel() ?: defaultImageToolModel }
-                }
+                writeWithRetry(isCurrent = { it.pendingImage?.id == attempted }) {
+                    service.selectImageModel(attempted) ?: defaultImageToolModel
+                } ?: return
+            val confirmed = (write as? SettingWrite.Acknowledged)?.value
+            hasUnresolvedWrite =
+                confirmed == null && (hasUnresolvedWrite || write == SettingWrite.Unresolved)
             currentCoroutineContext().ensureActive()
-            if (!authorized()) return@launch
+            if (!authorized()) return
+            val current = state.value
+            val latest = checkNotNull(current.pendingImage)
+            val saved = confirmed ?: current.confirmedImage
+            val followUp = latest.id != attempted && (hasUnresolvedWrite || latest.id != saved)
             imageRevision++
             mutable.update {
-                val failed = model != id && it.draftImage == id
                 it.copy(
-                    confirmedImage = model ?: it.confirmedImage,
-                    draftImage = id.takeIf { failed },
-                    savingImage = false,
-                    imageFailed = failed,
+                    confirmedImage = saved,
+                    pendingImage = latest.takeIf { followUp },
                 )
             }
-            if (model != null) state.value.confirmedImage?.let(::cacheImage)
+            if (confirmed != null) cacheImage(confirmed)
+            if (!followUp) {
+                val failed = confirmed == null && latest.id == attempted
+                if (latest.visit == visit && (failed || latest.id != saved)) {
+                    notice(SettingsNotice.ImageModelSaveFailed)
+                }
+                return
+            }
+            attempted = latest.id
         }
     }
 
     private suspend fun <T : Any> readResource(
         reportFailure: Boolean = true,
-        load: suspend () -> T?,
+        load: suspend () -> T,
     ): T? {
         var retries = 0
         while (authorized()) {
             val wait =
                 try {
-                    load()?.let {
-                        return it
-                    }
-                    // A readback can succeed without confirming the attempted value.
-                    boundedRetryDelayMillis(retries)
+                    return load()
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -329,7 +330,10 @@ internal class BuiltInToolsSettings(
         return null
     }
 
-    private suspend fun <T : Any> writeWithRetry(send: suspend () -> T): SettingWrite<T>? {
+    private suspend fun <T : Any> writeWithRetry(
+        isCurrent: (BuiltInToolsState) -> Boolean,
+        send: suspend () -> T,
+    ): SettingWrite<T>? {
         var retries = 0
         while (authorized()) {
             try {
@@ -340,22 +344,21 @@ internal class BuiltInToolsSettings(
                 currentCoroutineContext().ensureActive()
                 if (authorized()) onSessionFailure(error)
                 if (!authorized()) return null
-                val undelivered = error is ApiFailure.Network && error.connectionFailed
-                val throttled = error is ApiFailure.Http && error.status == 429
+                val retryableRejection = error.canRetryRejectedSettingWrite()
                 val wait =
-                    if (undelivered || throttled) boundedRetryDelayMillis(retries++, error)
-                    else null
+                    if (retryableRejection) boundedRetryDelayMillis(retries++, error) else null
                 if (wait == null) {
                     return if (
-                        undelivered ||
+                        retryableRejection ||
                             error.definitivelyRejectedWrite() ||
                             error is ApiFailure.UpdateRequired
                     )
                         SettingWrite.Rejected
-                    else SettingWrite.NeedsReadback
+                    else SettingWrite.Unresolved
                 }
-                delay(wait)
+                val superseded = withTimeoutOrNull(wait) { state.first { !isCurrent(it) } }
                 currentCoroutineContext().ensureActive()
+                if (superseded != null || !isCurrent(state.value)) return SettingWrite.Rejected
             }
         }
         return null

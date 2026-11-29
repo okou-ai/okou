@@ -19,6 +19,7 @@
     <string name="conversation_turn_done">完了</string>
     <string name="conversation_replies_expanded">展開済み</string>
     <string name="conversation_replies_collapsed">折りたたみ</string>
+    <string name="conversation_work_ongoing">作業中</string>
     <string name="conversation_work_elapsed">%1$s作業中</string>
     <string name="conversation_work_total">作業時間 %1$s</string>
     <string name="conversation_work_seconds">%1$d秒</string>
@@ -69,6 +70,11 @@
     <string name="conversation_code_copy">コードをコピー</string>
     <string name="conversation_code_copied">コードをコピーしました</string>
     <string name="conversation_code_copy_failed">コードをコピーできませんでした</string>
+    <string name="conversation_mermaid_show_source">ソースを表示</string>
+    <string name="conversation_mermaid_hide_source">ソースを非表示</string>
+    <string name="conversation_mermaid_unavailable">この図を表示できませんでした</string>
+    <string name="conversation_mermaid_diagram">Mermaid 図</string>
+    <string name="conversation_mermaid_open">Mermaid 図を開く</string>
     <plurals name="conversation_code_lines">
         <item quantity="other">%2$d 行中 %1$d 行を表示</item>
     </plurals>

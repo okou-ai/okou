@@ -10,7 +10,6 @@ import unittest
 import uuid
 
 import held_status_report_fixture as fixture
-import report
 import report_test
 import status_failure_report as failure
 
@@ -20,8 +19,7 @@ class StatusFailureReportTests(unittest.TestCase):
         fixture.prepare_status_failure(self)
 
     def write(self):
-        report_test.write_report_fixture(self.root, self.collector, self.samples,
-            [(report.PREFIX, self.events), (failure.PREFIX, self.witnesses)])
+        report_test.write_paired_report_fixture(self, failure.PREFIX)
 
     def validate(self):
         self.write()

@@ -60,8 +60,7 @@ class ContinuationReportTests(unittest.TestCase):
                 ))
 
     def write(self):
-        report_test.write_report_fixture(self.root, self.collector, self.samples,
-            [(report.PREFIX, self.events), (continuation.PREFIX, self.witnesses)])
+        report_test.write_paired_report_fixture(self, continuation.PREFIX)
 
     def validate(self):
         self.write()

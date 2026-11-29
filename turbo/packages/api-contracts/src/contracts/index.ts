@@ -1410,7 +1410,20 @@ export {
 } from "./integrations-email";
 
 export {
-  artifactSharingContract,
-  artifactSharingResourceSchema,
-  type ArtifactSharingTarget,
-} from "./artifact-sharing";
+  ARTIFACT_ACCESS_KINDS,
+  ARTIFACT_VISIBILITY_VALUES,
+  addArtifactShareBodySchema,
+  artifactAccessContract,
+  artifactAccessKindSchema,
+  artifactShareAccountSchema,
+  artifactShareEmailSchema,
+  artifactUserShareEntrySchema,
+  artifactVisibilityResponseSchema,
+  artifactVisibilityValueSchema,
+  type AddArtifactShareBody,
+  type ArtifactAccessKind,
+  type ArtifactShareAccount,
+  type ArtifactUserShareEntry,
+  type ArtifactVisibilityResponse,
+  type ArtifactVisibilityValue,
+} from "./artifact-access";

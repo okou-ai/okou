@@ -1,5 +1,130 @@
 # Changelog
 
+## [0.254.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.1...runner-rs-v0.254.2) (2026-11-28)
+
+
+### Refactoring
+
+* **runner:** share paired guarded idle report fixtures ([#51759](https://github.com/okou-ai/okou/issues/51759)) ([c0327a9](https://github.com/okou-ai/okou/commit/c0327a9da995ca5df81978326e6f7b96d10d2816))
+* **runner:** share utc millisecond timestamps in the addon ([#51776](https://github.com/okou-ai/okou/issues/51776)) ([f510ad3](https://github.com/okou-ai/okou/commit/f510ad3c7d79d9bb980dfd08f424f93594f0dc3b))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.254.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.0...runner-rs-v0.254.1) (2026-11-28)
+
+
+### Refactoring
+
+* **runner:** share the addon control server lifetime in tests ([#51731](https://github.com/okou-ai/okou/issues/51731)) ([05ee2fa](https://github.com/okou-ai/okou/commit/05ee2fa6c2faa1689b376ca40a5aa4e518e7a599))
+* **runner:** share the addon event loop test checkpoint ([#51681](https://github.com/okou-ai/okou/issues/51681)) ([a55c51b](https://github.com/okou-ai/okou/commit/a55c51bdc0f632da2e5e5d8b87c504a923d13eaa))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.254.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.253.1...runner-rs-v0.254.0) (2026-11-28)
+
+
+### Features
+
+* resolve overlapping firewall sources with intent first ([#51644](https://github.com/okou-ai/okou/issues/51644)) ([6cbb106](https://github.com/okou-ai/okou/commit/6cbb10651e2feae67fd9d23a940eb34107578077))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.253.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.253.0...runner-rs-v0.253.1) (2026-11-28)
+
+
+### Refactoring
+
+* **runner:** share bounded zlib test instrumentation ([#51660](https://github.com/okou-ai/okou/issues/51660)) ([ad5caac](https://github.com/okou-ai/okou/commit/ad5caac248ea8a5a23d7b25070cc15836252a89d))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.253.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.252.3...runner-rs-v0.253.0) (2026-11-28)
+
+
+### Features
+
+* complete credential placeholders in runner firewalls ([#51596](https://github.com/okou-ai/okou/issues/51596)) ([8daaa6e](https://github.com/okou-ai/okou/commit/8daaa6e60c0bec5ebeb47fa5da709339c3ff2a2c))
+
+
+### Refactoring
+
+* **runner:** share strict contract fixture loading ([#51621](https://github.com/okou-ai/okou/issues/51621)) ([34b87f1](https://github.com/okou-ai/okou/commit/34b87f1235b02188425a01f264947e1b55226419))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.252.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.252.2...runner-rs-v0.252.3) (2026-11-28)
+
+## [0.252.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.252.1...runner-rs-v0.252.2) (2026-11-27)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.252.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.252.0...runner-rs-v0.252.1) (2026-11-27)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.252.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.251.42...runner-rs-v0.252.0) (2026-11-27)
+
+
+### Features
+
+* carry builtin firewall placeholders to runner ([#51568](https://github.com/okou-ai/okou/issues/51568)) ([1491876](https://github.com/okou-ai/okou/commit/149187644f73ac84bce660e192eab03ad38c251f))
+
+
+### Refactoring
+
+* **runner:** centralize positive model usage checks ([#51605](https://github.com/okou-ai/okou/issues/51605)) ([6dc29c6](https://github.com/okou-ai/okou/commit/6dc29c6fac405727cdd1c1409bfa3387f2187932))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.251.42](https://github.com/okou-ai/okou/compare/runner-rs-v0.251.41...runner-rs-v0.251.42) (2026-11-27)
+
+
+### Refactoring
+
+* **runner:** use the shared deferred scheduler in websocket tests ([#51551](https://github.com/okou-ai/okou/issues/51551)) ([1fbec5b](https://github.com/okou-ai/okou/commit/1fbec5b491f4f155409b43ac1bec1e5049f27f7d))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.251.41](https://github.com/okou-ai/okou/compare/runner-rs-v0.251.40...runner-rs-v0.251.41) (2026-11-27)
+
+
+### Refactoring
+
+* **runner:** use one model sse test flow constructor ([#51514](https://github.com/okou-ai/okou/issues/51514)) ([23df9b6](https://github.com/okou-ai/okou/commit/23df9b6291f776c24ac72e5f3a9adeda630a8102))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.251.40](https://github.com/okou-ai/okou/compare/runner-rs-v0.251.39...runner-rs-v0.251.40) (2026-11-27)
+
+
+### Refactoring
+
+* **runner:** share model usage test terminal hooks ([#51473](https://github.com/okou-ai/okou/issues/51473)) ([d521866](https://github.com/okou-ai/okou/commit/d521866c6e1f9e1b2ff0a90d553a16abb7049c36))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.251.39](https://github.com/okou-ai/okou/compare/runner-rs-v0.251.38...runner-rs-v0.251.39) (2026-11-27)
 
 ### Release Dependencies

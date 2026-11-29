@@ -5,34 +5,46 @@ use super::super::{
 };
 use super::{format_helper_exec_failure, helper_exec_succeeded, storage_helper_failure};
 use guest_contracts::agent_instructions::{
-    InstructionApplication, InstructionCheck, InstructionOperation, MAX_CHECK_METADATA_BYTES,
+    InstructionApplication, InstructionCheck, InstructionCheckResult, InstructionOperation,
     MAX_METADATA_BYTES, instruction_paths,
 };
+use guest_contracts::env::CliAgentTypeSelection;
 use guest_contracts::home_mount::HOME_DIR;
+use guest_contracts::storage_manifest::member_memory_mount;
 use runner_storage::storage_plan::{StoragePlan, build_storage_plan};
 use runner_types::{storage_fingerprints::StorageFingerprints, types::ExecutionContext};
 use sandbox::{AgentInstructionsRequest, ExecResult, Sandbox};
 use std::{path::Path, time::Instant};
 
 const _: () = assert!(MAX_METADATA_BYTES <= guest_control_proto::MAX_EXEC_STDIN_BYTES);
-const _: () = assert!(MAX_CHECK_METADATA_BYTES <= guest_control_proto::MAX_EXEC_STDIN_BYTES);
 
 pub(in crate::executor) enum InstructionReuse {
     Apply,
-    Reused,
+    Reused {
+        memory_root_present: bool,
+    },
     /// Missing or replaced final files invalidate only this input's prior knowledge.
     Repair(StorageFingerprints),
 }
 
-pub(in crate::executor) async fn check_instruction_reuse(
-    sandbox: &dyn Sandbox,
+pub(in crate::executor) struct CompletedInstructionCheck {
+    pub(in crate::executor) check_memory_root: bool,
+    pub(in crate::executor) result: Result<InstructionCheckResult, Box<RunnerError>>,
+}
+
+pub(in crate::executor) enum InstructionReusePlan {
+    Apply,
+    Repair,
+    Check(InstructionCheck),
+}
+
+pub(in crate::executor) fn plan_instruction_reuse(
     context: &ExecutionContext,
     previous: Option<&StorageFingerprints>,
     prepared_plan: Option<&StoragePlan>,
-    telemetry: &mut JobTelemetry,
-) -> RunnerResult<InstructionReuse> {
+) -> RunnerResult<InstructionReusePlan> {
     let Some(instruction) = &context.instruction_file else {
-        return Ok(InstructionReuse::Apply);
+        return Ok(InstructionReusePlan::Apply);
     };
     let entry = context
         .storage_manifest
@@ -45,7 +57,7 @@ pub(in crate::executor) async fn check_instruction_reuse(
         })
         .ok_or_else(|| RunnerError::Internal("Missing instruction Storage input".into()))?;
     let Some(previous) = previous else {
-        return Ok(InstructionReuse::Apply);
+        return Ok(InstructionReusePlan::Apply);
     };
     if !previous
         .storages
@@ -54,9 +66,10 @@ pub(in crate::executor) async fn check_instruction_reuse(
             fingerprint.matches(&entry.vas_storage_name, &entry.vas_version_id)
         })
     {
-        return Ok(InstructionReuse::Apply);
+        return Ok(InstructionReusePlan::Apply);
     }
-    let framework = super::super::cli_framework::normalized_cli_agent_type(&context.cli_agent_type);
+    let selection = CliAgentTypeSelection::parse(&context.cli_agent_type);
+    let framework = selection.normalized_cli_agent_type();
     let target = instruction_paths(Path::new(HOME_DIR), framework)
         .ok_or_else(|| RunnerError::Internal("Unsupported instruction framework".into()))?
         .target;
@@ -72,93 +85,82 @@ pub(in crate::executor) async fn check_instruction_reuse(
         &owned_plan
     };
     if plan.replaces_existing_file(&target, Path::new(HOME_DIR)) {
-        let mut repaired = previous.clone();
-        repaired.storages.remove(&instruction.storage_mount);
-        return Ok(InstructionReuse::Repair(repaired));
+        return Ok(InstructionReusePlan::Repair);
     }
-    let started = Instant::now();
-    let checked = check_preserved_targets(
-        sandbox,
-        context,
-        framework,
-        plan.preserved_download_mounts(),
-    )
-    .await;
-    telemetry.record(
-        "runner_agent_instructions_check",
-        started.elapsed(),
-        checked.is_ok(),
-        checked
-            .as_ref()
-            .err()
-            .map(|_| "instruction_file_check_failed"),
-    );
-    if checked? {
-        Ok(InstructionReuse::Reused)
-    } else {
-        let mut repaired = previous.clone();
-        repaired.storages.remove(&instruction.storage_mount);
-        Ok(InstructionReuse::Repair(repaired))
-    }
+    let memory_mount = member_memory_mount(selection.framework());
+    Ok(InstructionReusePlan::Check(InstructionCheck {
+        framework: framework.into(),
+        check_memory_root: plan.needs_only_memory_root_check(memory_mount),
+    }))
 }
 
-async fn check_preserved_targets(
+pub(in crate::executor) async fn check_instruction_reuse(
     sandbox: &dyn Sandbox,
     context: &ExecutionContext,
-    framework: &str,
-    mounts: Vec<String>,
-) -> RunnerResult<bool> {
-    let mut batch = InstructionCheck {
-        framework: framework.into(),
-        preserved_download_mounts: Vec::new(),
+    previous: Option<&StorageFingerprints>,
+    prepared_plan: Option<&StoragePlan>,
+    completed_check: Option<CompletedInstructionCheck>,
+    telemetry: &mut JobTelemetry,
+) -> RunnerResult<InstructionReuse> {
+    // The fused check belongs to this attempt and used its accepted Storage plan.
+    let (checked, check_memory_root) = if let Some(completed) = completed_check {
+        (
+            completed.result.map_err(|error| *error)?,
+            completed.check_memory_root,
+        )
+    } else {
+        let input = match plan_instruction_reuse(context, previous, prepared_plan)? {
+            InstructionReusePlan::Apply => return Ok(InstructionReuse::Apply),
+            InstructionReusePlan::Repair => return repair(context, previous),
+            InstructionReusePlan::Check(input) => input,
+        };
+        let started = Instant::now();
+        let checked = check_instruction_target(sandbox, context, &input).await;
+        telemetry.record(
+            "runner_agent_instructions_check",
+            started.elapsed(),
+            checked.is_ok(),
+            checked
+                .as_ref()
+                .err()
+                .map(|_| "instruction_file_check_failed"),
+        );
+        (checked?, input.check_memory_root)
     };
-    let empty_size = serde_json::to_vec(&batch)
-        .map_err(|_| RunnerError::Internal("Instruction metadata encoding failed".into()))?
-        .len();
-    let mut size = empty_size;
-    for mount in mounts {
-        let encoded_size = serde_json::to_vec(&mount)
-            .map_err(|_| RunnerError::Internal("Instruction path encoding failed".into()))?
-            .len();
-        if empty_size + encoded_size > MAX_CHECK_METADATA_BYTES {
-            return Err(RunnerError::Internal(
-                "Instruction check path exceeds bound".into(),
-            ));
-        }
-        let comma = usize::from(!batch.preserved_download_mounts.is_empty());
-        if size + encoded_size + comma > MAX_CHECK_METADATA_BYTES {
-            if !check_batch(sandbox, context, &batch).await? {
-                return Ok(false);
-            }
-            batch.preserved_download_mounts.clear();
-            size = empty_size;
-        }
-        size += encoded_size + usize::from(!batch.preserved_download_mounts.is_empty());
-        batch.preserved_download_mounts.push(mount);
+    if checked.instructions_current {
+        Ok(InstructionReuse::Reused {
+            memory_root_present: check_memory_root && checked.memory_root_present,
+        })
+    } else {
+        repair(context, previous)
     }
-    check_batch(sandbox, context, &batch).await
 }
 
-async fn check_batch(
+fn repair(
+    context: &ExecutionContext,
+    previous: Option<&StorageFingerprints>,
+) -> RunnerResult<InstructionReuse> {
+    let (previous, instruction) = previous
+        .zip(context.instruction_file.as_ref())
+        .ok_or_else(|| RunnerError::Internal("Missing instruction Storage to repair".into()))?;
+    let mut repaired = previous.clone();
+    repaired.storages.remove(&instruction.storage_mount);
+    Ok(InstructionReuse::Repair(repaired))
+}
+
+async fn check_instruction_target(
     sandbox: &dyn Sandbox,
     context: &ExecutionContext,
     input: &InstructionCheck,
-) -> RunnerResult<bool> {
-    let result = exec(
-        sandbox,
-        context,
-        InstructionOperation::Check,
-        input,
-        MAX_CHECK_METADATA_BYTES,
-    )
-    .await?;
+) -> RunnerResult<InstructionCheckResult> {
+    let result = exec(sandbox, context, InstructionOperation::Check, input).await?;
     if !helper_exec_succeeded(&result) {
         return Err(storage_helper_failure(
             format_helper_exec_failure("instruction file check", &result),
             &result,
         ));
     }
-    serde_json::from_slice::<bool>(&result.stdout)
+    serde_json::from_slice(&result.stdout)
         .map_err(|_| RunnerError::Internal("Invalid instruction file check response".into()))
 }
 
@@ -175,14 +177,7 @@ pub(in crate::executor) async fn apply_agent_instructions(
             )
             .into(),
         };
-        let result = exec(
-            sandbox,
-            context,
-            InstructionOperation::Apply,
-            &input,
-            MAX_METADATA_BYTES,
-        )
-        .await?;
+        let result = exec(sandbox, context, InstructionOperation::Apply, &input).await?;
         if !helper_exec_succeeded(&result) {
             return Err(storage_helper_failure(
                 format_helper_exec_failure("Agent instruction application", &result),
@@ -207,12 +202,11 @@ async fn exec(
     context: &ExecutionContext,
     operation: InstructionOperation,
     input: &impl serde::Serialize,
-    metadata_limit: usize,
 ) -> RunnerResult<ExecResult> {
     let runtime = guest_runtime_dir(context.run_id)?;
     let metadata = serde_json::to_vec(input)
         .map_err(|_| RunnerError::Internal("Instruction metadata encoding failed".into()))?;
-    if metadata.len() > metadata_limit {
+    if metadata.len() > MAX_METADATA_BYTES {
         return Err(RunnerError::Internal(
             "Instruction metadata exceeds bound".into(),
         ));

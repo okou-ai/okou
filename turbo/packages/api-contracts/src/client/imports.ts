@@ -18,6 +18,17 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "artifact-access",
+    contracts: ["artifactAccessContract"],
+    bindings: [
+      {
+        name: "artifactShareEmailSchema",
+        source: "validators/artifact-access",
+        imported: "artifactShareEmailSchema",
+      },
+    ],
+  },
+  {
     module: "artifact-catalog",
     contracts: ["artifactCatalogContract"],
     bindings: [
@@ -73,22 +84,6 @@ export const clientContractImportManifest = [
         imported: "parseArtifactReference",
       },
     ],
-  },
-  {
-    module: "artifact-shares",
-    contracts: ["artifactSharesContract"],
-    bindings: [
-      {
-        name: "artifactShareTargetSchema",
-        source: "validators/artifact-shares",
-        imported: "artifactShareTargetSchema",
-      },
-    ],
-  },
-  {
-    module: "artifact-sharing",
-    contracts: ["artifactSharingContract"],
-    bindings: [],
   },
   {
     module: "atom-subscription-grants",
@@ -626,7 +621,6 @@ export const clientContractImportManifest = [
       "cronProcessUsageEventsContract",
       "cronProjectChatEventSearchContract",
       "cronPruneStoragePresignedUrlsContract",
-      "cronReconcileArtifactCatalogContract",
       "cronReconcileBillingEntitlementsContract",
       "cronReconcileImageGenerationsContract",
       "cronRenewGmailWatchesContract",
@@ -981,11 +975,6 @@ export const clientContractImportManifest = [
     ],
   },
   {
-    module: "hosted-site-sharing",
-    contracts: ["hostedSiteSharingContract"],
-    bindings: [],
-  },
-  {
     module: "image-io-generate",
     contracts: ["imageIoGenerateContract"],
     bindings: [],
@@ -1045,7 +1034,6 @@ export const clientContractImportManifest = [
       "integrationsDiscordDownloadFileContract",
       "integrationsDiscordUploadCompleteContract",
       "integrationsDiscordUploadInitContract",
-      "integrationsDiscordUploadMaterializeContract",
     ],
     bindings: [],
   },
@@ -1107,7 +1095,6 @@ export const clientContractImportManifest = [
       "integrationsWechatDownloadFileContract",
       "integrationsWechatUploadCompleteContract",
       "integrationsWechatUploadInitContract",
-      "integrationsWechatUploadMaterializeContract",
     ],
     bindings: [],
   },
