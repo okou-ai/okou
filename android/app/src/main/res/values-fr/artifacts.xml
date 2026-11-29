@@ -39,7 +39,6 @@
     <string name="artifact_preview_unavailable">Impossible de charger l’aperçu pour le moment</string>
     <string name="artifact_preview_source_unavailable">Source indisponible</string>
     <string name="artifact_preview_only">Aperçu uniquement</string>
-    <string name="artifact_source_name">Conversation d’origine · %1$s</string>
     <string name="artifact_view_source">Voir la conversation d’origine</string>
     <string name="artifact_save">Enregistrer le fichier</string>
     <string name="artifact_saving">Enregistrement du fichier…</string>
@@ -105,4 +104,11 @@
     <string name="artifact_image_page_description">Image %1$d sur %2$d</string>
     <string name="artifact_image_previous_page">Image précédente</string>
     <string name="artifact_image_next_page">Image suivante</string>
+    <string name="artifact_item_page_description">Élément %1$d sur %2$d</string>
+    <string name="artifact_current_item">Élément %1$d</string>
+    <string name="artifact_previous_item">Élément précédent</string>
+    <string name="artifact_next_item">Élément suivant</string>
+    <string name="artifact_website_cover_description">Image de couverture du site</string>
+    <string name="artifact_preview_expand">Agrandir l’aperçu</string>
+    <string name="artifact_preview_collapse">Réduire l’aperçu</string>
 </resources>

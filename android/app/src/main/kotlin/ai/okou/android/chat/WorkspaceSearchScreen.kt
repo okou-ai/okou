@@ -9,6 +9,9 @@ import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.WorkspaceSearchToolbar
+import ai.okou.android.artifacts.ArtifactItem
+import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.artifactVisit
 import ai.okou.android.artifacts.label
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
@@ -89,6 +92,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 
 private val searchMatchWeight = FontWeight(650)
 
@@ -118,7 +122,7 @@ internal fun WorkspaceSearchScreen(
     onOpenMessage: (SearchMessageHit) -> Unit = {},
     restoreResultFocus: Boolean = true,
     onOpenWorkflow: ((SearchWorkflowHit) -> Unit)? = null,
-    onOpenArtifact: ((SearchArtifactHit) -> Unit)? = null,
+    onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)? = null,
     onMoreArtifacts: (String, String) -> Unit = { _, _ -> },
     onInputFocusGained: () -> Unit = {},
 ) {
@@ -340,7 +344,7 @@ private fun SearchResults(
     onOpen: (ConfirmedChat) -> Unit,
     onOpenMessage: (SearchMessageHit) -> Unit,
     onOpenWorkflow: ((SearchWorkflowHit) -> Unit)?,
-    onOpenArtifact: ((SearchArtifactHit) -> Unit)?,
+    onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)?,
     onMoreArtifacts: (String, String) -> Unit,
     resolveMessageChats: suspend (Set<String>) -> Set<String>,
     restoreResultFocus: Boolean,
@@ -649,7 +653,23 @@ private fun SearchResults(
         }
         val index = items.indexOfFirst { it.key == request.rowKey }
         if (index < 0 && !waitingForFocus) {
-            if (resultFocus.requestFocus()) search.returnFocus.finish(request)
+            val alternative =
+                request.previousIndex
+                    ?.takeIf { searchResultType(request.rowKey) == WorkspaceSearchType.Artifacts }
+                    ?.let { previous ->
+                        items
+                            .withIndex()
+                            .filter { it.value.isResult }
+                            .minByOrNull { abs(it.index - previous) }
+                            ?.value
+                    }
+            if (alternative != null)
+                search.returnFocus.returningFrom(
+                    alternative.key,
+                    inputMode.inputMode,
+                    keyboardOnly = false,
+                )
+            else if (resultFocus.requestFocus()) search.returnFocus.finish(request)
         } else if (index >= 0 && anchor == null) {
             if (search.position.layoutInfo.visibleItemsInfo.none { it.key == request.rowKey }) {
                 search.position.scrollToItem(index)
@@ -747,7 +767,19 @@ private fun SearchResults(
                             metadata = stringResource(hit.kind.label()),
                         ) {
                             search.returnToResult(row.key, inputMode.inputMode)
-                            onOpenArtifact?.invoke(hit)
+                            val visit =
+                                items
+                                    .filterIsInstance<SearchItem.Artifact>()
+                                    .map {
+                                        ArtifactItem(
+                                            it.artifact.id,
+                                            it.artifact.title,
+                                            it.artifact.kind,
+                                            null,
+                                        )
+                                    }
+                                    .artifactVisit(hit.id)
+                            onOpenArtifact?.invoke(hit.id, visit)
                         }
                     }
                 }

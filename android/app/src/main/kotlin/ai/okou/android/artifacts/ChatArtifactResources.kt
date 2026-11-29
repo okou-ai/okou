@@ -4,6 +4,7 @@ import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
 import ai.okou.android.chat.ChatResourceOrigin
+import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
@@ -28,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
@@ -49,6 +51,8 @@ internal fun ChatArtifactLinkPreview(
     wide: Boolean,
     inlineImage: Boolean,
     onClose: () -> Unit,
+    threads: List<ConfirmedChat> = emptyList(),
+    onSource: ((ConfirmedChat) -> Unit)? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val page = rememberArtifactPageState()
@@ -69,15 +73,10 @@ internal fun ChatArtifactLinkPreview(
             saveLauncher,
             onClose,
             R.string.back,
+            threads = threads,
+            onSource = onSource,
             showArtifactImageViewer = !inlineImage,
-        ) {
-            ArtifactToolbar(
-                R.string.chat_search_artifact_preview,
-                R.string.back,
-                onClose,
-                if (wide) 28.dp else 12.dp,
-            )
-        }
+        )
     }
 }
 
@@ -90,6 +89,8 @@ internal fun ChatArtifactResources(
     history: ConversationUiState,
     resourceFocusKey: String?,
     availableRelatedChats: Map<String, String?>,
+    threads: List<ConfirmedChat>,
+    onSource: (ConfirmedChat) -> Unit,
     onResourceFocusTaken: () -> Unit,
     onOpenLink: (ConversationLink, String) -> Unit,
     onOpenWorkflow: ((String, String) -> Unit)?,
@@ -114,11 +115,14 @@ internal fun ChatArtifactResources(
             else -> null
         }
     val selected = page.selectedId.takeIf { unavailable == null }
+    val gallery = model.previewVisit?.takeIf { it.initialLink == selected }
     val refreshSnackbar =
         rememberArtifactRefreshFeedback(model, query, state.takeIf { unavailable == null })
     LaunchedEffect(unavailable) {
         if (unavailable != null) {
             page.selectedId = null
+            page.selectedRowIndex = null
+            model.showArtifactVisit(null)
         }
     }
     val references = history.transcript?.resources.takeIf { unavailable == null }
@@ -127,7 +131,9 @@ internal fun ChatArtifactResources(
         model.setActive(true, query)
         onStopOrDispose { model.setActive(false) }
     }
-    LaunchedEffect(model, selected) { model.select(selected) }
+    LaunchedEffect(model, selected, gallery) {
+        if (gallery == null) model.select(selected)
+    }
     LaunchedEffect(model, threadId, workflowIds) { model.relatedWorkflowIds(threadId, workflowIds) }
     LaunchedEffect(focusReturn, resourceFocusKey, selected) {
         if (selected == null && resourceFocusKey != null) {
@@ -139,8 +145,15 @@ internal fun ChatArtifactResources(
     fun back() {
         if (selected == null) onClose()
         else {
-            focusReturn.returningFrom(selected, inputMode.inputMode)
+            focusReturn.returningFrom(
+                selected,
+                inputMode.inputMode,
+                keyboardOnly = false,
+                previousIndex = page.selectedRowIndex,
+            )
             page.selectedId = null
+            page.selectedRowIndex = null
+            model.showArtifactVisit(null)
             model.select(null)
         }
     }
@@ -176,14 +189,9 @@ internal fun ChatArtifactResources(
                 saveLauncher,
                 ::back,
                 R.string.chat_resources_back,
-            ) {
-                ArtifactToolbar(
-                    R.string.chat_search_artifact_preview,
-                    R.string.chat_resources_back,
-                    ::back,
-                    toolbarPadding,
-                )
-            }
+                threads = threads,
+                onSource = onSource,
+            )
         }
         return
     }
@@ -264,6 +272,7 @@ internal fun ChatArtifactResources(
                 externalTitle != null && external.sourceLink() != null
             else -> result?.items?.any { it.id == restoreRow } == true
         }
+    val canChooseAlternative = focusReturn.pending?.previousIndex != null && !targetAvailable
     LaunchedEffect(result, reading, failure) {
         if (result?.nextCursor != null && reading == null && failure == null) {
             snapshotFlow {
@@ -283,6 +292,10 @@ internal fun ChatArtifactResources(
                 rowFocus,
                 backFocus,
                 targetAvailable,
+                requestMissingRowAlternative = { request ->
+                    canChooseAlternative &&
+                        focusReturn.requestNearestVisibleRow(position, request.previousIndex)
+                },
             )
             .testTag("chat_artifact_resources"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -354,9 +367,23 @@ internal fun ChatArtifactResources(
                             dates.timestamp(checkNotNull(item.createdAt), showDay = true),
                         ),
                         item.kind.icon(),
-                        returnFocus(item.id),
+                        if (canChooseAlternative)
+                            with(focusReturn) {
+                                PreserveCatalogRowPosition.alternativeRow(item.id)
+                            }
+                        else returnFocus(item.id),
                     ) {
                         focusReturn.cancel()
+                        page.selectedRowIndex =
+                            position.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == item.id }
+                                ?.index
+                        val visit =
+                            result
+                                ?.items
+                                .orEmpty()
+                                .artifactVisit(item.id, query, result?.nextCursor)
+                        model.showArtifactVisit(visit)
                         page.selectedId = item.id
                         model.select(item.id, item)
                     }
@@ -543,7 +570,11 @@ private fun ChatResourceRow(
             .fillMaxWidth()
             .heightIn(min = if (subtitle == null) 56.dp else 72.dp)
             .clip(RoundedCornerShape(12.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null)
+                    Modifier.focusProperties { canFocus = true }.clickable(onClick = onClick)
+                else Modifier,
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,

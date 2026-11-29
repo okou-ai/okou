@@ -39,7 +39,6 @@
     <string name="artifact_preview_unavailable">La vista previa no se puede cargar por el momento</string>
     <string name="artifact_preview_source_unavailable">Fuente no disponible</string>
     <string name="artifact_preview_only">Solo vista previa</string>
-    <string name="artifact_source_name">Conversación de origen · %1$s</string>
     <string name="artifact_view_source">Ver conversación de origen</string>
     <string name="artifact_save">Guardar archivo</string>
     <string name="artifact_saving">Guardando archivo…</string>
@@ -105,4 +104,11 @@
     <string name="artifact_image_page_description">Imagen %1$d de %2$d</string>
     <string name="artifact_image_previous_page">Imagen anterior</string>
     <string name="artifact_image_next_page">Imagen siguiente</string>
+    <string name="artifact_item_page_description">Elemento %1$d de %2$d</string>
+    <string name="artifact_current_item">Elemento %1$d</string>
+    <string name="artifact_previous_item">Elemento anterior</string>
+    <string name="artifact_next_item">Elemento siguiente</string>
+    <string name="artifact_website_cover_description">Portada del sitio web</string>
+    <string name="artifact_preview_expand">Expandir vista previa</string>
+    <string name="artifact_preview_collapse">Contraer vista previa</string>
 </resources>

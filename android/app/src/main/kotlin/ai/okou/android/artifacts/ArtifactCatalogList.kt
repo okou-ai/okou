@@ -62,7 +62,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -74,6 +73,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
@@ -103,7 +103,6 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.TimeZone
-import kotlin.math.abs
 
 private data class ArtifactCatalogListState(
     val page: ArtifactPage?,
@@ -122,7 +121,7 @@ internal fun ArtifactCatalogList(
     position: LazyListState,
     selectedId: String?,
     returnFocus: DirectoryReturnFocus,
-    onSelect: (ArtifactItem) -> Unit,
+    onSelect: (ArtifactItem, ArtifactPreviewVisit?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -163,7 +162,6 @@ internal fun ArtifactCatalogList(
     val hasReturnRow = restoreRow != null && page?.items?.any { it.id == restoreRow } == true
     val canChooseAlternative =
         restoreRow != null && !hasReturnRow && page?.items?.isNotEmpty() == true
-    val alternativeRows = remember { mutableMapOf<Any, FocusRequester>() }
 
     LaunchedEffect(model, page, failure, reading) {
         if (page?.nextCursor != null && failure == null && reading == null) {
@@ -186,12 +184,7 @@ internal fun ArtifactCatalogList(
                 searchFocus,
                 rowEnabled = hasReturnRow,
                 requestMissingRowAlternative = { request ->
-                    val anchor = request.previousIndex ?: position.firstVisibleItemIndex
-                    val nearest =
-                        position.layoutInfo.visibleItemsInfo
-                            .filter { it.key in alternativeRows }
-                            .minByOrNull { abs(it.index - anchor) }
-                    nearest?.let { alternativeRows[it.key]?.requestFocus() } == true
+                    returnFocus.requestNearestVisibleRow(position, request.previousIndex)
                 },
             )
             .testTag("artifact_catalog"),
@@ -273,14 +266,10 @@ internal fun ArtifactCatalogList(
                             when {
                                 item.id == restoreRow ->
                                     PreserveCatalogRowPosition.focusRequester(rowFocus)
-                                canChooseAlternative -> {
-                                    val requester = remember { FocusRequester() }
-                                    DisposableEffect(item.id, requester) {
-                                        alternativeRows[item.id] = requester
-                                        onDispose { alternativeRows.remove(item.id) }
+                                canChooseAlternative ->
+                                    with(returnFocus) {
+                                        PreserveCatalogRowPosition.alternativeRow(item.id)
                                     }
-                                    PreserveCatalogRowPosition.focusRequester(requester)
-                                }
                                 else -> Modifier
                             }
                         ArtifactRow(
@@ -294,7 +283,11 @@ internal fun ArtifactCatalogList(
                             thumbnail = model::thumbnail,
                             modifier = focusModifier,
                         ) {
-                            onSelect(item)
+                            val visit =
+                                groups.values
+                                    .flatten()
+                                    .artifactVisit(item.id, query, page?.nextCursor)
+                            onSelect(item, visit)
                         }
                     }
                 }
@@ -310,13 +303,13 @@ internal fun ArtifactCatalogList(
 }
 
 // Return targets are already visible. Keep their position until the focus request is consumed.
-private data object PreserveCatalogRowPosition : ModifierNodeElement<CatalogRowPositionNode>() {
+internal data object PreserveCatalogRowPosition : ModifierNodeElement<CatalogRowPositionNode>() {
     override fun create() = CatalogRowPositionNode()
 
     override fun update(node: CatalogRowPositionNode) = Unit
 }
 
-private class CatalogRowPositionNode : Modifier.Node(), BringIntoViewModifierNode {
+internal class CatalogRowPositionNode : Modifier.Node(), BringIntoViewModifierNode {
     override suspend fun bringIntoView(
         childCoordinates: LayoutCoordinates,
         boundsProvider: () -> Rect?,
@@ -378,7 +371,7 @@ private fun ArtifactRow(
         title = item.title,
         selected = selected,
         onClick = onClick,
-        modifier = modifier.testTag("artifact_row"),
+        modifier = modifier.focusProperties { canFocus = true }.testTag("artifact_row"),
         leading = { ArtifactThumbnail(item, thumbnail) },
     ) {
         Text(stringResource(R.string.artifact_metadata, stringResource(item.kind.label()), date))

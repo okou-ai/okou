@@ -2212,7 +2212,10 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         query.performTextInput("Product launch")
         waitFor(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
-        waitFor("Artifact preview")
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("artifact_preview_title") and hasText(fixture.summary.title),
+            10_000,
+        )
         compose.onNodeWithContentDescription("Close artifact preview").performClick()
 
         query.assertTextContains("Product launch")

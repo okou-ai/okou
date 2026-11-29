@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -233,6 +234,23 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("The next reply is ready.")
         awaitText("Showing 12 / 81 lines")
         compose.waitUntil(10_000) { preview.horizontalOffset() == previewOffset }
+    }
+
+    @Test
+    fun closingTheMermaidViewerRestoresItsReplyFocus() {
+        startChat(settled("```mermaid\nflowchart LR\n    A[Start] --> B[Done]\n```"))
+        val diagram = hasTestTag("conversation_mermaid_preview")
+        compose.waitUntilExactlyOneExists(diagram, 10_000)
+        compose.onNode(diagram).performClick()
+
+        val viewer =
+            hasTestTag("artifact_image_transform") and hasContentDescription("Mermaid diagram")
+        compose.waitUntilExactlyOneExists(viewer, 8_000)
+        compose.onNode(viewer).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        compose.waitUntilExactlyOneExists(diagram and isFocused(), 8_000)
+        compose.onNode(viewer).assertDoesNotExist()
     }
 
     @Test

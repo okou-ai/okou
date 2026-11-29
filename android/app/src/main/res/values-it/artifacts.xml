@@ -39,7 +39,6 @@
     <string name="artifact_preview_unavailable">Impossibile caricare l’anteprima al momento</string>
     <string name="artifact_preview_source_unavailable">Origine non disponibile</string>
     <string name="artifact_preview_only">Solo anteprima</string>
-    <string name="artifact_source_name">Conversazione di origine · %1$s</string>
     <string name="artifact_view_source">Vedi la conversazione di origine</string>
     <string name="artifact_save">Salva file</string>
     <string name="artifact_saving">Salvataggio del file…</string>
@@ -105,4 +104,11 @@
     <string name="artifact_image_page_description">Immagine %1$d di %2$d</string>
     <string name="artifact_image_previous_page">Immagine precedente</string>
     <string name="artifact_image_next_page">Immagine successiva</string>
+    <string name="artifact_item_page_description">Elemento %1$d di %2$d</string>
+    <string name="artifact_current_item">Elemento %1$d</string>
+    <string name="artifact_previous_item">Elemento precedente</string>
+    <string name="artifact_next_item">Elemento successivo</string>
+    <string name="artifact_website_cover_description">Copertina del sito web</string>
+    <string name="artifact_preview_expand">Espandi anteprima</string>
+    <string name="artifact_preview_collapse">Comprimi anteprima</string>
 </resources>
