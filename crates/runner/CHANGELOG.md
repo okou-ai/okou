@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.254.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.2...runner-rs-v0.254.3) (2026-11-29)
+
+
+### Refactoring
+
+* **python:** give addon control test requests a shared envelope builder ([#51806](https://github.com/okou-ai/okou/issues/51806)) ([7f6e5c1](https://github.com/okou-ai/okou/commit/7f6e5c1026d5b87a8ae6666901f5de4518027793))
+* **python:** share addon fixture body encoding ([#51817](https://github.com/okou-ai/okou/issues/51817)) ([8b8cfe8](https://github.com/okou-ai/okou/commit/8b8cfe82b7b584f076d4553cb1894068d68a5002))
+* **python:** share callable default bindings in the flow metadata linter ([#51786](https://github.com/okou-ai/okou/issues/51786)) ([979a96f](https://github.com/okou-ai/okou/commit/979a96fb7710c4adc24eac779e890bfc8293ccee))
+* **python:** share captured requests in addon http fixtures ([#51800](https://github.com/okou-ai/okou/issues/51800)) ([0e84eef](https://github.com/okou-ai/okou/commit/0e84eef6565a17280565c3fbb535179760ef5835))
+* **runner:** share the blocked append fixture in jsonl writer tests ([#51836](https://github.com/okou-ai/okou/issues/51836)) ([3f6c7a9](https://github.com/okou-ai/okou/commit/3f6c7a91e6f8ca0622ca29da57544e5af380b6a6))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.254.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.1...runner-rs-v0.254.2) (2026-11-28)
 
 
