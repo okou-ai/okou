@@ -66,6 +66,7 @@ class ScreenshotScenario {
             }, 10_000)) { description }
         }
         fun capturePicker(name: String) {
+            device.waitForIdle(5_000)
             val configuration = app.resources.configuration
             val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
             try {
@@ -100,7 +101,7 @@ class ScreenshotScenario {
         )
         val image = DraftChatAttachment(
             "62391eff-72d2-4c18-ac1a-acbb18e471c0",
-            "launch-cover.png",
+            "cover.png",
             "image/png",
             513L * 1024 * 1024,
             failure = AttachmentFailure.TooLarge,
@@ -153,8 +154,9 @@ class ScreenshotScenario {
                     ScreenshotCapture.capture("01-oversized.png")
 
                     item(fileAction).click()
-                    await("Android DocumentsUI opens") {
-                        device.currentPackageName?.endsWith("documentsui") == true
+                    await("Android DocumentsUI renders Recents") {
+                        device.currentPackageName?.endsWith("documentsui") == true &&
+                            device.hasObject(By.text("Recent"))
                     }
                     capturePicker("02-replacement-picker.png")
                     device.pressBack()
@@ -186,8 +188,9 @@ class ScreenshotScenario {
                     }
                     ScreenshotCapture.capture("05-oversized-image.png")
                     item(imageAction).click()
-                    await("Android Photo Picker opens") {
-                        device.currentPackageName?.contains("providers.media") == true
+                    await("Android Photo Picker renders Photos and Albums") {
+                        device.currentPackageName?.contains("providers.media") == true &&
+                            device.hasObject(By.text("Photos")) && device.hasObject(By.text("Albums"))
                     }
                     capturePicker("06-photo-picker.png")
                     device.pressBack()
