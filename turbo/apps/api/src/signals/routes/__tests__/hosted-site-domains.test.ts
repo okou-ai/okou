@@ -257,8 +257,9 @@ async function paidOwnerWithSite() {
   mockEnv("HOSTED_SITE_CUSTOM_DOMAIN_API_TOKEN", `token-${randomUUID()}`);
   mockEnv("HOSTED_SITE_CUSTOM_DOMAIN_WORKER", WORKER);
   const owner = await member();
-  const [, site] = await Promise.all([
-    upgrade(owner),
+  // Publication reads the plan entitlement, so the paid upgrade lands first.
+  await upgrade(owner);
+  const [site] = await Promise.all([
     publishPublicSite(owner),
     enableCustomDomains(owner),
   ]);
