@@ -1,7 +1,5 @@
 package ai.okou.android.instructions
 
-import ai.okou.android.OkouActionButton
-import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
@@ -237,7 +235,7 @@ internal fun PersonalInstructionsSettings(
         fullScreenInShortWindow = true,
         actionSpacing = OkouFormLayout.GroupGap,
         snackbar = snackbar,
-        actions = { InstructionsActions(state, model, ::requestDismiss, ::save) },
+        actions = { InstructionsActions(state, ::requestDismiss, ::save) },
     ) {
         Column(
             Modifier.fillMaxWidth().testTag("personal_instructions"),
@@ -401,30 +399,19 @@ private fun InstructionsReadFailure(modifier: Modifier) {
 @Composable
 private fun InstructionsActions(
     state: PersonalInstructionsState,
-    model: PersonalInstructionsModel,
     cancel: () -> Unit,
     save: () -> Unit,
 ) {
     val saving = state.phase == InstructionsPhase.Saving
     val saveLabel = stringResource(R.string.instructions_save)
     val savingLabel = stringResource(R.string.settings_saving)
-    Column(Modifier.fillMaxWidth()) {
-        OkouFormActions(
-            cancelLabel = stringResource(R.string.settings_cancel),
-            confirmLabel = if (saving) savingLabel else saveLabel,
-            cancel = cancel,
-            confirm = save,
-            cancelEnabled = !state.saveInProgress,
-            confirmEnabled = state.canSave,
-            confirmLayoutLabels = listOf(saveLabel, savingLabel),
-        )
-        if (state.localFailure) {
-            OkouActionButton(
-                label = stringResource(R.string.retry),
-                onClick = model::retryLocalDraft,
-                enabled = !state.busy,
-                treatment = OkouActionTreatment.Text,
-            )
-        }
-    }
+    OkouFormActions(
+        cancelLabel = stringResource(R.string.settings_cancel),
+        confirmLabel = if (saving) savingLabel else saveLabel,
+        cancel = cancel,
+        confirm = save,
+        cancelEnabled = !state.saveInProgress,
+        confirmEnabled = state.canSave,
+        confirmLayoutLabels = listOf(saveLabel, savingLabel),
+    )
 }

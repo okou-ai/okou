@@ -135,11 +135,6 @@ internal class PersonalInstructionsOwner(
         else mutable.value = next.copy(draft = InstructionsDraft(content, base))
     }
 
-    fun retryLocalDraft(connection: Connection) {
-        if (connection.current() && restored && !mutable.value.busy && mutable.value.localFailure)
-            replaceDraft(mutable.value.draft)
-    }
-
     fun discardEdits(connection: Connection, draftRevision: Long): Boolean {
         val state = mutable.value
         if (!connection.current() || state.saveInProgress) return false
