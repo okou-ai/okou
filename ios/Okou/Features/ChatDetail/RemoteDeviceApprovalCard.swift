@@ -163,9 +163,6 @@ private struct RemoteDeviceApprovalCardContent: View {
     ChatActionCard {
       ChatCardHeader(title: title(device), icon: "monitor") {
         Text(verbatim: store.action.reason)
-        if device != nil && value.outcome == .requested {
-          Text("Access covers all channels on this device across your chats.")
-        }
         if value.failed {
           Text(
             value.outcome == .allowed

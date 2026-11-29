@@ -5558,7 +5558,6 @@
     "deleteTitle": "{{device}} löschen?",
     "empty": "Noch keine Remote-Geräte.",
     "find": "Geräte suchen",
-    "grantScope": "Der Zugriff gilt in allen deinen Chats für sämtliche Kanäle dieses Geräts.",
     "ios": "iOS",
     "lastSeen": "Zuletzt gesehen {{time}}",
     "loadFailed": "Remote-Geräte konnten nicht geladen werden.",

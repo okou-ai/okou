@@ -149,13 +149,6 @@ export function RemoteDeviceApprovalCard({
         return $.remoteDevices.approval;
       });
   const canApprove = outcome === "requested" && device !== undefined;
-  const scope = canApprove && (
-    <p className="text-sm text-muted-foreground">
-      {t(($) => {
-        return $.remoteDevices.grantScope;
-      })}
-    </p>
-  );
   const status = (
     <RemoteDeviceApprovalStatus
       granted={outcome === "allowed" || outcome === "continued"}
@@ -192,7 +185,6 @@ export function RemoteDeviceApprovalCard({
           <DialogDescription className="break-words whitespace-pre-line">
             {signals.action.reason}
           </DialogDescription>
-          {scope}
           {status}
         </div>
         {actions && <DialogFooter>{actions}</DialogFooter>}
@@ -225,7 +217,6 @@ export function RemoteDeviceApprovalCard({
           <p className="whitespace-pre-line">{signals.action.reason}</p>
           {status}
         </div>
-        {scope}
         {actions && (
           <div className="flex shrink-0 flex-wrap justify-end gap-2">
             {actions}
