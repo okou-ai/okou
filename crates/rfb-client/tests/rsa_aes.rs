@@ -724,34 +724,11 @@ enum DeadlineCase {
     ReadySecurityResult,
 }
 
-#[tokio::test]
-async fn exchange_deadlines_reject_stalled_or_ready_io_and_close_the_stream() -> TestResult {
-    let _crypto_guard = CRYPTO_TEST_LOCK.lock().await;
-    let private = common_rsa::server_key()?;
-    let pin = RsaServerKeyPin::new(Sha256::digest(wire(&private.to_public_key())).into());
-    // Proof and credential IO share the same deadline path in every mode.
-    // The full mode/credential matrix is covered by the successful exchanges.
-    // SecurityResult needs both encrypted and raw carriers; these also retain
-    // representatives of both record key widths.
-    let modes: &[(RsaAesSecurity, &[DeadlineCase])] = &[
-        (
-            RsaAesSecurity::Ra2,
-            &[
-                DeadlineCase::Proof,
-                DeadlineCase::ReadyProof,
-                DeadlineCase::CredentialWrite,
-                DeadlineCase::SecurityResult,
-                DeadlineCase::ReadySecurityResult,
-            ],
-        ),
-        (
-            RsaAesSecurity::Ra2ne256,
-            &[
-                DeadlineCase::SecurityResult,
-                DeadlineCase::ReadySecurityResult,
-            ],
-        ),
-    ];
+async fn assert_exchange_deadlines(
+    private: &RsaPrivateKey,
+    pin: RsaServerKeyPin,
+    modes: &[(RsaAesSecurity, &[DeadlineCase])],
+) -> TestResult {
     for &(mode, cases) in modes {
         for &case in cases {
             let (client, server) = tokio::io::duplex(64);
@@ -782,7 +759,10 @@ async fn exchange_deadlines_reject_stalled_or_ready_io_and_close_the_stream() ->
             ));
             let (mut peer, proof) = tokio::select! {
                 result = &mut authentication => {
-                    panic!("authentication ended before {mode:?}/{case:?}: {}", result.is_ok());
+                    return Err(std::io::Error::other(format!(
+                        "authentication ended before {mode:?}/{case:?}: {}",
+                        result.is_ok(),
+                    )).into());
                 }
                 ready = ready => ready?,
             };
@@ -796,7 +776,10 @@ async fn exchange_deadlines_reject_stalled_or_ready_io_and_close_the_stream() ->
             if matches!(case, DeadlineCase::CredentialWrite) {
                 let length = tokio::select! {
                     result = &mut authentication => {
-                        panic!("authentication ended before the blocked credential write: {}", result.is_ok());
+                        return Err(std::io::Error::other(format!(
+                            "authentication ended before the blocked credential write: {}",
+                            result.is_ok(),
+                        )).into());
                     }
                     length = peer.io.read_u16() => length?,
                 };
@@ -845,6 +828,49 @@ async fn exchange_deadlines_reject_stalled_or_ready_io_and_close_the_stream() ->
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn exchange_deadlines_reject_stalled_or_ready_io_and_close_the_stream() -> TestResult {
+    let _crypto_guard = CRYPTO_TEST_LOCK.lock().await;
+    let private = common_rsa::server_key()?;
+    let pin = RsaServerKeyPin::new(Sha256::digest(wire(&private.to_public_key())).into());
+    // Proof and credential IO share one deadline path. SecurityResult needs
+    // both encrypted and raw carriers, representing both record key widths.
+    const PROOF_CASES: &[(RsaAesSecurity, &[DeadlineCase])] = &[(
+        RsaAesSecurity::Ra2,
+        &[
+            DeadlineCase::Proof,
+            DeadlineCase::ReadyProof,
+            DeadlineCase::CredentialWrite,
+        ],
+    )];
+    const RESULT_CASES: &[DeadlineCase] = &[
+        DeadlineCase::SecurityResult,
+        DeadlineCase::ReadySecurityResult,
+    ];
+    const SECURITY_RESULT_MODES: &[(RsaAesSecurity, &[DeadlineCase])] = &[
+        (RsaAesSecurity::Ra2, RESULT_CASES),
+        (RsaAesSecurity::Ra2ne256, RESULT_CASES),
+    ];
+
+    // Each group owns its clock and finishes one exchange at a time.
+    let spawn_checks = |private, modes| {
+        tokio::task::spawn_blocking(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .build()?
+                .block_on(assert_exchange_deadlines(&private, pin, modes))
+        })
+    };
+    // Keep the crypto guard until both runtimes have shut down, even on failure.
+    let (proof, result) = tokio::join!(
+        spawn_checks(private.clone(), PROOF_CASES),
+        spawn_checks(private, SECURITY_RESULT_MODES),
+    );
+    proof??;
+    result?
+}
+
 #[tokio::test]
 async fn pinned_but_invalid_rsa_modulus_or_exponent_close_before_client_exchange() -> TestResult {
     let raw = wire(&common_rsa::server_key()?.to_public_key());
