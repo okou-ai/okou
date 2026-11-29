@@ -1,3 +1,9 @@
+use std::os::fd::{AsRawFd, BorrowedFd};
+use std::sync::Arc;
+
+use nix::sys::inotify::InotifyEvent;
+use tokio::sync::Notify;
+
 use super::super::fs::allocated_bytes;
 use super::super::metadata::{HomeCacheMetadata, HomeCacheState, HomeImageFileIdentity, HomeTrust};
 use super::super::{CACHE_FORMAT_VERSION, HOME_DRIVE_LAYOUT, HomeCacheTerminalStatus};
@@ -9,6 +15,56 @@ use runner_types::ids::RunId;
 const TEST_PROFILE_NAME: &str = "vm0/default";
 const TEST_WORKING_DIR: &str = "/home/user/workspace";
 const TEST_ROOTFS: &str = "test-rootfs";
+
+struct ExpectedRootEvent {
+    cache_key: String,
+    drained: Arc<Notify>,
+}
+
+tokio::task_local! {
+    static EXPECTED_ROOT_EVENT: ExpectedRootEvent;
+}
+
+pub(super) fn contains_expected_root_event(events: &[InotifyEvent], root: WatchDescriptor) -> bool {
+    EXPECTED_ROOT_EVENT
+        .try_with(|expected| {
+            events.iter().any(|event| {
+                event.wd == root && event.name.as_deref() == Some(OsStr::new(&expected.cache_key))
+            })
+        })
+        .unwrap_or(false)
+}
+
+pub(super) fn record_quiet_drain(source: &InotifySource) {
+    let _ = EXPECTED_ROOT_EVENT.try_with(|expected| {
+        // Classifying a foreign entry can remove its watch and enqueue another
+        // event. Acknowledge silence after the watcher handles those events too.
+        // SAFETY: the source owns the descriptor for the duration of the ioctl.
+        let fd = unsafe { BorrowedFd::borrow_raw(source.as_raw_fd()) };
+        if rustix::io::ioctl_fionread(fd).expect("inspect remaining inotify events") == 0 {
+            expected.drained.notify_one();
+        }
+    });
+}
+
+async fn expect_ignored_event(watcher: &mut HomeCacheWatcher, cache_key: &str) {
+    let drained = Arc::new(Notify::new());
+    let expected = ExpectedRootEvent {
+        cache_key: cache_key.to_owned(),
+        drained: Arc::clone(&drained),
+    };
+    // The caller has finished a real filesystem mutation. Drive its watcher
+    // through classification and require a quiet drain before the next write.
+    tokio::select! {
+        biased;
+        change = EXPECTED_ROOT_EVENT.scope(expected, watcher.next_change()) => {
+            panic!("unexpected cache change for a foreign filesystem event: {change:?}");
+        }
+        observed = tokio::time::timeout(std::time::Duration::from_secs(2), drained.notified()) => {
+            observed.expect("watcher must drain the expected root event without reporting a change");
+        }
+    }
+}
 
 async fn create_watch_limit_entries(cache: &HomeImageCache) {
     let root = cache.home_image_cache_dir().to_path_buf();
@@ -297,11 +353,7 @@ async fn foreign_scope_commit_and_removal_do_not_report_changes() {
     tokio::fs::remove_dir_all(publisher.home_image_cache_entry_dir(&foreign_cache_key))
         .await
         .unwrap();
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(100), watcher.next_change())
-            .await
-            .is_err()
-    );
+    expect_ignored_event(&mut watcher, &foreign_cache_key).await;
 }
 
 #[tokio::test]
@@ -322,14 +374,9 @@ async fn foreign_scope_commit_does_not_wake_observer() {
 
     let foreign_cache_key = commit_entry(&publisher, "foreign-only-entry").await;
 
-    let mut next_change = Box::pin(watcher.next_change());
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(100), &mut next_change)
-            .await
-            .is_err()
-    );
+    expect_ignored_event(&mut watcher, &foreign_cache_key).await;
     let relevant_cache_key = commit_entry(&observer, "relevant-entry").await;
-    let change = tokio::time::timeout(std::time::Duration::from_secs(2), &mut next_change)
+    let change = tokio::time::timeout(std::time::Duration::from_secs(2), watcher.next_change())
         .await
         .unwrap()
         .unwrap();
@@ -337,7 +384,6 @@ async fn foreign_scope_commit_does_not_wake_observer() {
         change.dirty_cache_keys,
         BTreeSet::from([relevant_cache_key])
     );
-    drop(next_change);
     assert!(!watcher.watch_by_cache_key.contains_key(&foreign_cache_key));
 }
 
@@ -360,15 +406,9 @@ async fn foreign_scope_commit_does_not_request_reconciliation_at_the_watch_limit
     assert_eq!(watcher.watch_by_cache_key.len(), MAX_HELD_HOME_STATES);
     let foreign_cache_key = commit_entry(&publisher, "foreign-at-limit").await;
 
-    let mut next_change = Box::pin(watcher.next_change());
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(100), &mut next_change)
-            .await
-            .is_err(),
-        "a classified foreign entry does not lose relevant tracking completeness"
-    );
+    expect_ignored_event(&mut watcher, &foreign_cache_key).await;
     let relevant_cache_key = commit_entry(&observer, "relevant-at-limit").await;
-    let change = tokio::time::timeout(std::time::Duration::from_secs(2), &mut next_change)
+    let change = tokio::time::timeout(std::time::Duration::from_secs(2), watcher.next_change())
         .await
         .unwrap()
         .unwrap();
@@ -380,7 +420,6 @@ async fn foreign_scope_commit_does_not_request_reconciliation_at_the_watch_limit
         change.requires_full_reconcile,
         "a relevant entry replacing an existing watch still loses completeness"
     );
-    drop(next_change);
     assert_eq!(watcher.watch_by_cache_key.len(), MAX_HELD_HOME_STATES);
     assert!(!watcher.watch_by_cache_key.contains_key(&foreign_cache_key));
 }
