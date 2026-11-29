@@ -20,6 +20,7 @@ import {
   type ChatEventType,
 } from "@okouai/api-contracts/contracts/chat-events";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
+import { presentationPreferencePrompt } from "@okouai/core/presentation-generation-instructions";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { now } from "../../../lib/time";
@@ -65,7 +66,16 @@ function formatIncompleteEvent(event: IncompleteRoundEvent): string {
     if (!document) {
       throw new Error("Incomplete input event is missing userMessage");
     }
-    return `User: ${truncateIncomplete(projectUserMessage(document).agentPrompt) || "[empty message]"}`;
+    const projection = projectUserMessage(document);
+    const userText = `User: ${truncateIncomplete(projection.agentPrompt) || "[empty message]"}`;
+    if (projection.presentationPreference === undefined) {
+      return userText;
+    }
+    return [
+      "The following original input keeps its own saved default when resumed; it is not the new continuation input's default:",
+      presentationPreferencePrompt(projection.presentationPreference.format),
+      userText,
+    ].join("\n");
   }
   if (event.content !== null && event.content !== "") {
     return `Assistant (partial): ${truncateIncomplete(event.content)}`;

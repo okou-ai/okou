@@ -39,6 +39,8 @@ import {
   canonicalChatInputModelSelection,
 } from "./canonical-chat-event-read.service";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
+import type { PresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
+import { presentationPreferencePrompt } from "@okouai/core/presentation-generation-instructions";
 
 type ChatEventContextType = NonNullable<
   (typeof chatEvents.$inferSelect)["contextType"]
@@ -128,6 +130,8 @@ export const materializeActiveInputSource$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly runId: string;
+      readonly previousPresentationPreference:
+        PresentationPreferenceContext | undefined;
     },
     signal: AbortSignal,
   ): Promise<string> => {
@@ -161,6 +165,7 @@ export const materializeActiveInputSource$ = command(
         orgId: auth.orgId,
         userId: auth.userId,
         runId: auth.runId,
+        previousPresentationPreference: auth.previousPresentationPreference,
         featureSwitchContext,
       },
       signal,
@@ -240,6 +245,20 @@ function unreachableActiveInputContextType(contextType: never): never {
   throw new Error(`Unsupported active input context type: ${contextType}`);
 }
 
+/**
+ * The Run's system prompt carries its first input's frozen default. A steered
+ * input restates its own only when it differs from the input consumed last.
+ */
+function changedPresentationPreferencePrompt(
+  current: PresentationPreferenceContext | undefined,
+  previous: PresentationPreferenceContext | undefined,
+): string {
+  if (current === undefined || current.format === (previous?.format ?? null)) {
+    return "";
+  }
+  return presentationPreferencePrompt(current.format);
+}
+
 /** Materialize one pending input prompt into the same text capability as a run prompt. */
 const materializeActiveInputPrompt$ = command(
   async (
@@ -249,6 +268,8 @@ const materializeActiveInputPrompt$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly runId: string;
+      readonly previousPresentationPreference:
+        PresentationPreferenceContext | undefined;
       readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
@@ -317,11 +338,17 @@ const materializeActiveInputPrompt$ = command(
           signal,
         )
       : (integration?.appendSystemPrompt ?? "");
-    const parts = [integrationContext, templatePrompt, prompt].filter(
-      (part) => {
-        return part.length > 0;
-      },
-    );
+    const parts = [
+      integrationContext,
+      templatePrompt,
+      changedPresentationPreferencePrompt(
+        projection.presentationPreference,
+        args.previousPresentationPreference,
+      ),
+      prompt,
+    ].filter((part) => {
+      return part.length > 0;
+    });
     const materialized = parts.join("\n\n");
     if (materialized.length === 0) {
       throw new Error("Active input event materialized to an empty prompt");
