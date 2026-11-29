@@ -126,13 +126,12 @@ internal fun ChatDraftAttachments(
                     restoreFocus = restoreImage == attachment.key,
                     onFocusRestored = onImageFocusRestored,
                     recover = {
-                        when (attachment.failure) {
-                            AttachmentFailure.SourceUnavailable -> reselect(attachment)
-                            AttachmentFailure.UploadFailed ->
-                                if (attachment.staged) model.retryAttachment(attachment.key)
-                                else reselect(attachment)
-                            else -> Unit
-                        }
+                        if (
+                            attachment.failure == AttachmentFailure.UploadFailed &&
+                                attachment.staged
+                        )
+                            model.retryAttachment(attachment.key)
+                        else reselect(attachment)
                     },
                     remove = { model.removeAttachment(attachment.key) },
                 )
@@ -232,13 +231,12 @@ private fun ChatDraftAttachmentCard(
     val retry = stringResource(R.string.retry)
     val retryStatus = "$failed · $retry"
     val reselect = stringResource(R.string.chat_attachment_reselect)
+    val oversized = stringResource(R.string.chat_attachment_too_large)
     val retryable = attachment.failure == AttachmentFailure.UploadFailed && attachment.staged
-    val recoverable =
-        attachment.failure == AttachmentFailure.UploadFailed ||
-            attachment.failure == AttachmentFailure.SourceUnavailable
+    val recoverable = attachment.failure != null
     val status =
         when (attachment.failure) {
-            AttachmentFailure.TooLarge -> stringResource(R.string.chat_attachment_too_large)
+            AttachmentFailure.TooLarge -> oversized
             AttachmentFailure.SourceUnavailable -> reselect
             AttachmentFailure.UploadFailed -> if (retryable) retryStatus else reselect
             null ->
@@ -339,6 +337,7 @@ private fun ChatDraftAttachmentCard(
                 maxOf(
                         measurer.measure(retryStatus, statusStyle, softWrap = false).size.width,
                         measurer.measure(reselect, statusStyle, softWrap = false).size.width,
+                        measurer.measure(oversized, statusStyle, softWrap = false).size.width,
                     )
                     .toDp()
             }
