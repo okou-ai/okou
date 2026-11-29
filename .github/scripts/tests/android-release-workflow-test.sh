@@ -20,8 +20,20 @@ jobs = workflow['jobs']
 release = jobs['release-please']
 job = jobs['publish-android']
 condition = job['if'].removeprefix('${{').removesuffix('}}').strip()
-for value, expected in [('true', True), ('false', False), ('', False)]:
-    expression = condition.replace('needs.release-please.outputs.android_release_created', repr(value))
+assert 'promote-api-production' in job['needs']
+for created, api, cancelled, expected in [
+    ('true', 'success', False, True),
+    ('true', 'failure', False, False),
+    ('true', 'skipped', False, False),
+    ('true', 'success', True, False),
+    ('false', 'success', False, False),
+    ('', 'success', False, False),
+]:
+    expression = (condition.replace('needs.release-please.outputs.android_release_created', repr(created))
+                 .replace('needs.promote-api-production.result', repr(api))
+                 .replace('always()', 'True')
+                 .replace('!cancelled()', repr(not cancelled))
+                 .replace('&&', 'and'))
     assert eval(expression, {'__builtins__': {}}, {}) is expected
 checkout = next(step for step in job['steps'] if step.get('uses', '').startswith('actions/checkout'))
 assert checkout['with']['ref'] == '${{ needs.release-please.outputs.release_target }}'

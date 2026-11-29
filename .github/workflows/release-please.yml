@@ -510,8 +510,12 @@ jobs:
                   text: "*Browser Extension* ❌ Publish failed\n📦 Version: `${{ needs.release-please.outputs.browser_extension_version }}`\n⏱️ `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.browser_extension_tag }}|View Release>\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
 
   publish-android:
-    needs: release-please
-    if: ${{ needs.release-please.outputs.android_release_created == 'true' }}
+    needs: [release-please, promote-api-production]
+    # The installed client can use API behavior introduced by this release.
+    if: >-
+      always() && !cancelled() &&
+      needs.release-please.outputs.android_release_created == 'true' &&
+      needs.promote-api-production.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production
