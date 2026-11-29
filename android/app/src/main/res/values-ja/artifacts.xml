@@ -114,4 +114,6 @@
     <string name="artifact_website_cover_description">ウェブサイトのカバー</string>
     <string name="artifact_preview_expand">プレビューを拡大</string>
     <string name="artifact_preview_collapse">プレビューを縮小</string>
+    <string name="artifact_audio">音声</string>
+    <string name="artifact_pause">一時停止</string>
 </resources>

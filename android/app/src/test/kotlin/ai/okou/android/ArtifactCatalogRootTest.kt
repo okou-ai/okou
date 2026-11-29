@@ -2242,7 +2242,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         awaitText(fixture.image.title)
 
         val surface = compose.onNodeWithTag("artifact_preview_surface")
-        val loading = compose.onNodeWithText("Loading image…")
+        val loading = compose.onNodeWithContentDescription("Loading image…")
         val toolbar = compose.onNodeWithTag("artifact_image_toolbar")
         compose.mainClock.autoAdvance = false
         val pendingFrame =
@@ -2255,6 +2255,20 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 assertEquals(toolbar.getUnclippedBoundsInRoot().bottom, pending.top)
                 compose.mainClock.advanceTimeBy(160)
                 loading.assertIsDisplayed()
+                compose.onNodeWithText("Loading image…").assertDoesNotExist()
+                val skeleton = loading.getUnclippedBoundsInRoot()
+                assertEquals(260.dp, skeleton.width)
+                assertEquals(195.dp, skeleton.height)
+                assertEquals(
+                    pending.left.value + pending.right.value,
+                    skeleton.left.value + skeleton.right.value,
+                    1f,
+                )
+                assertEquals(
+                    pending.top.value + pending.bottom.value,
+                    skeleton.top.value + skeleton.bottom.value,
+                    1f,
+                )
                 assertEquals(pending.height, surface.getUnclippedBoundsInRoot().height)
                 compose.mainClock.autoAdvance = true
                 compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
@@ -2370,7 +2384,6 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             awaitText(fixture.image.title)
             compose.onNodeWithText(fixture.image.title).performClick()
             val image = awaitZoomableImage(fixture.image.title)
-            val fitInset = with(compose.density) { 16.dp.roundToPx() }
             fun actions() = image.fetchSemanticsNode().config[SemanticsActions.CustomActions]
             fun blueAt(x: (Int) -> Int): Boolean {
                 val frame = image.captureToImage()
@@ -2383,12 +2396,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             releaseOriginal.countDown()
 
             compose.waitUntil(10_000) {
-                actions().any { it.label == "Fit image" } && blueAt { fitInset / 2 }
+                actions().any { it.label == "Fit image" } && blueAt { 2 }
             }
             image.performKeyInput { pressKey(Key.Zero) }
             compose.waitUntil(5_000) { actions().none { it.label == "Fit image" } }
-            assertTrue(!blueAt { fitInset / 2 })
-            assertTrue(blueAt { fitInset + 4 })
+            assertTrue(blueAt { 2 })
             assertTrue(fixture.requestedDownloads.isEmpty())
         } finally {
             releaseOriginal.countDown()
@@ -2480,7 +2492,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithTag("artifact_image_toolbar").assertIsDisplayed()
             compose.waitUntil(5_000) { compose.runOnIdle { requestedGrant.count == 0L } }
             compose.waitUntilExactlyOneExists(hasContentDescription(fixture.image.title), 5_000)
-            compose.onNodeWithText("Loading image…").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Loading image…").assertDoesNotExist()
             compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
         } finally {
             releaseGrant.countDown()
@@ -2519,7 +2531,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             val row = hasText(fixture.image.title) and hasClickAction()
             compose.waitUntilExactlyOneExists(row, 10_000)
             compose.onNode(row).performClick()
-            awaitText("Loading image…")
+            compose.waitUntilExactlyOneExists(hasContentDescription("Loading image…"), 10_000)
             release.countDown()
             compose.waitUntilExactlyOneExists(hasContentDescription(fixture.image.title), 10_000)
             assertEquals(1, imageReads.get())

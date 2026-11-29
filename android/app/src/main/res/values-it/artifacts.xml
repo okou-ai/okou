@@ -114,4 +114,6 @@
     <string name="artifact_website_cover_description">Copertina del sito web</string>
     <string name="artifact_preview_expand">Espandi anteprima</string>
     <string name="artifact_preview_collapse">Comprimi anteprima</string>
+    <string name="artifact_audio">Audio</string>
+    <string name="artifact_pause">Metti in pausa</string>
 </resources>

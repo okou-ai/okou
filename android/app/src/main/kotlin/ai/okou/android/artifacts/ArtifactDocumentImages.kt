@@ -1,0 +1,78 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.R
+import ai.okou.android.chat.ChatArtifactActions
+import ai.okou.android.state.rememberArtifactPageHolder
+import ai.okou.android.state.rememberArtifactPageState
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+internal data class ArtifactDocumentImages(
+    val artifactId: String,
+    val openingFocus: String,
+    val visit: ArtifactPreviewVisit?,
+)
+
+internal fun artifactDocumentImageScope(id: String): String = "document:$id"
+
+/** Keep the document's reading position while its bounded image visit owns the pane. */
+@Composable
+internal fun ArtifactDocumentLayers(
+    model: ArtifactCatalogModel,
+    preview: ArtifactPreviewState?,
+    wide: Boolean,
+    expanded: Boolean,
+    onOpenImage: () -> Unit,
+    content: @Composable (ChatArtifactActions?) -> Unit,
+) {
+    val document = (preview?.content as? ArtifactContent.Text)?.markdown
+    val open = model.documentImages?.takeIf { it.artifactId == preview?.id }
+    val visit = open?.visit?.takeIf { document != null }
+    val reading = rememberArtifactPageHolder()
+    if (visit != null) {
+        key(visit) {
+            val opened = checkNotNull(open)
+            val owner = rememberViewModelStoreOwner()
+            val viewer =
+                viewModel<ArtifactCatalogModel>(viewModelStoreOwner = owner) {
+                    model.documentImageModel(visit)
+                }
+            val back = { model.closeDocumentImages(opened) }
+            BackHandler(onBack = back)
+            LifecycleStartEffect(viewer) {
+                viewer.setActive(true, showCatalog = false)
+                onStopOrDispose { viewer.setActive(false) }
+            }
+            val page = rememberArtifactPageState()
+            ArtifactPreviewSequence(
+                viewer,
+                visit,
+                wide,
+                back,
+                R.string.artifact_return_preview,
+                page,
+                rememberArtifactSaveLauncher(viewer, page),
+                initiallyExpanded = expanded,
+            )
+        }
+    } else {
+        val actions =
+            preview
+                ?.id
+                ?.takeIf { document?.images?.isNotEmpty() == true }
+                ?.let { id ->
+                    ChatArtifactActions(
+                    open = { _, focus -> if (model.openDocumentImages(id, focus)) onOpenImage() },
+                        restoreKey = open?.openingFocus,
+                        restored = { model.restoreDocumentImageFocus(open) },
+                        images = model.inlineImages,
+                        threadId = artifactDocumentImageScope(id),
+                    )
+                }
+        reading.SaveableStateProvider("artifact") { content(actions) }
+    }
+}

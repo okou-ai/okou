@@ -114,4 +114,6 @@
     <string name="artifact_website_cover_description">Sampul situs web</string>
     <string name="artifact_preview_expand">Perbesar pratinjau</string>
     <string name="artifact_preview_collapse">Perkecil pratinjau</string>
+    <string name="artifact_audio">Audio</string>
+    <string name="artifact_pause">Jeda</string>
 </resources>

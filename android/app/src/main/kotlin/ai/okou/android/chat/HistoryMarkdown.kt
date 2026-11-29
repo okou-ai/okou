@@ -444,8 +444,9 @@ private fun HistoryMarkdownContent(
 ) {
     val text = content.text
     val inserts =
-        remember(content, artifactTurnKey) {
-            (content.images + content.cards.takeIf { artifactTurnKey != null }.orEmpty()).sortedBy {
+        remember(content, artifactTurnKey, artifacts?.images != null) {
+            val images = content.images.takeIf { artifacts?.images != null }.orEmpty()
+            (images + content.cards.takeIf { artifactTurnKey != null }.orEmpty()).sortedBy {
                 it.start
             }
         }
@@ -1302,10 +1303,61 @@ private class ReplyCopy(val imageLabel: String, val authorizedNames: Map<String,
         toString().takeIf { query == null && !encodedPath.startsWith("/cdn-cgi/image/") }
 }
 
-internal fun renderHistoryMarkdown(source: String, compactLists: Boolean = false): AnnotatedString {
+internal class ArtifactMarkdownDocument
+private constructor(private val content: HistoryMarkdownContent) {
+    val text: AnnotatedString
+        get() = content.text
+
+    val images =
+        content.images.mapNotNull { image ->
+            image.source?.let { source ->
+                image.viewerFocusKey("document", "0") to
+                    ArtifactPreviewEntry(source, image.description)
+            }
+        }
+
+    @Composable
+    fun Content(style: TextStyle, actions: ChatArtifactActions) {
+        val target = actions.restoreKey
+        LaunchedEffect(target, images) {
+            if (target != null && images.none { it.first == target }) actions.restoreReply()
+        }
+        HistoryMarkdownContent(
+            content,
+            style,
+            "document",
+            links = null,
+            modifier = Modifier.fillMaxWidth(),
+            artifacts = actions,
+            imageScope = ImageFocusScope("document", "0", null, null),
+        )
+    }
+
+    companion object {
+        fun parse(source: String): ArtifactMarkdownDocument {
+            val images = mutableListOf<MarkdownImage>()
+            val text = renderHistoryMarkdown(source, compactLists = true, images)
+            return ArtifactMarkdownDocument(
+                HistoryMarkdownContent(text, images.map { it.copy(outerLink = null) }),
+            )
+        }
+    }
+}
+
+internal fun renderHistoryMarkdown(source: String, compactLists: Boolean = false): AnnotatedString =
+    renderHistoryMarkdown(source, compactLists, images = null)
+
+private fun renderHistoryMarkdown(
+    source: String,
+    compactLists: Boolean,
+    images: MutableList<MarkdownImage>?,
+): AnnotatedString {
     val text =
-        renderHistoryMarkdownNode(artifactMarkdownParser.parse(source), styleHeadings = true) {
-            paragraph ->
+        renderHistoryMarkdownNode(
+            artifactMarkdownParser.parse(source),
+            styleHeadings = true,
+            images = images,
+        ) { paragraph ->
             val item = paragraph.parent as? ListItem
             val list = item?.parent as? ListBlock
             val beforeNewBlock = paragraph.next == null && item?.next == null && list?.next != null

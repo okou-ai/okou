@@ -786,8 +786,10 @@ internal fun rememberArtifactMediaPosition(): MutableIntState = rememberSaveable
 }
 
 @Composable
-internal fun rememberImageViewerExpanded(): MutableState<Boolean> = rememberSaveable {
-    mutableStateOf(false)
+internal fun rememberImageViewerExpanded(
+    initiallyExpanded: Boolean = false,
+): MutableState<Boolean> = rememberSaveable {
+    mutableStateOf(initiallyExpanded)
 }
 
 @Composable

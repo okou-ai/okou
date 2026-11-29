@@ -114,4 +114,6 @@
     <string name="artifact_website_cover_description">Website-Vorschaubild</string>
     <string name="artifact_preview_expand">Vorschau erweitern</string>
     <string name="artifact_preview_collapse">Vorschau verkleinern</string>
+    <string name="artifact_audio">Audio</string>
+    <string name="artifact_pause">Pausieren</string>
 </resources>

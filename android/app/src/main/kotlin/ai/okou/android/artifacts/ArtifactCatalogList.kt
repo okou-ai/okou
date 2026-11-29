@@ -673,6 +673,7 @@ internal fun ArtifactKind.label(): Int =
         ArtifactKind.Image -> R.string.artifact_image
         ArtifactKind.Presentation -> R.string.artifact_presentation
         ArtifactKind.Video -> R.string.artifact_video
+        ArtifactKind.Audio -> R.string.artifact_audio
         ArtifactKind.Avatar -> R.string.artifact_avatar
         ArtifactKind.SharedConversation -> R.string.artifact_shared_chat
     }
@@ -686,4 +687,5 @@ internal fun ArtifactKind.icon(): Int =
         ArtifactKind.Video,
         ArtifactKind.Avatar -> R.drawable.ic_videocam
         ArtifactKind.SharedConversation -> R.drawable.ic_chat
+        ArtifactKind.Audio -> R.drawable.ic_audio_file
     }

@@ -114,4 +114,6 @@
     <string name="artifact_website_cover_description">網站封面</string>
     <string name="artifact_preview_expand">展開預覽</string>
     <string name="artifact_preview_collapse">縮回預覽</string>
+    <string name="artifact_audio">音訊</string>
+    <string name="artifact_pause">暫停</string>
 </resources>

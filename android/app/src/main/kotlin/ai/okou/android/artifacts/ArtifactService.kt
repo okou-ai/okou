@@ -20,10 +20,10 @@ import ai.okou.android.api.generated.ArtifactDownloadVariant1
 import ai.okou.android.api.generated.ArtifactReferenceTargetKind
 import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
 import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
+import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.isAttachmentImage
 import ai.okou.android.chat.isAttachmentVideo
-import ai.okou.android.chat.renderHistoryMarkdown
 import ai.okou.android.workflows.workflowDisplayTitle
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -45,6 +45,7 @@ enum class ArtifactKind {
     Image,
     Presentation,
     Video,
+    Audio,
     Avatar,
     SharedConversation,
 }
@@ -112,7 +113,8 @@ internal sealed interface ArtifactResource {
 }
 
 internal sealed interface ArtifactContent {
-    data class Text(val rendered: AnnotatedString) : ArtifactContent
+    data class Text(val rendered: AnnotatedString, val markdown: ArtifactMarkdownDocument? = null) :
+        ArtifactContent
 
     data class Image(val bitmap: Bitmap) : ArtifactContent
 
@@ -245,6 +247,7 @@ internal constructor(
                 when {
                     file.contentType.isAttachmentImage -> ArtifactKind.Image
                     file.contentType.isAttachmentVideo -> ArtifactKind.Video
+                    file.contentType.startsWith("audio/", ignoreCase = true) -> ArtifactKind.Audio
                     else -> ArtifactKind.File
                 }
             val access =
@@ -369,13 +372,11 @@ internal constructor(
                         .toString(Charsets.UTF_8)
                         .removePrefix("\uFEFF")
                 val markdown = type == "text/markdown" || extension in setOf("md", "markdown")
-                val rendered =
+                val document =
                     if (markdown)
-                        withContext(Dispatchers.Default) {
-                            renderHistoryMarkdown(text, compactLists = true)
-                        }
-                    else AnnotatedString(text)
-                ArtifactContent.Text(rendered)
+                        withContext(Dispatchers.Default) { ArtifactMarkdownDocument.parse(text) }
+                    else null
+                ArtifactContent.Text(document?.text ?: AnnotatedString(text), document)
             }
             else ->
                 thumbnail(file.cover, 1440)?.let { ArtifactContent.Image(it) }
@@ -661,7 +662,7 @@ private fun artifactFileType(contentType: String, extension: String): String {
     val type = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
     if (type != "application/octet-stream") return type
     return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)?.takeIf {
-        it.startsWith("image/") || it.startsWith("video/")
+        it.startsWith("image/") || it.startsWith("video/") || it.startsWith("audio/")
     } ?: type
 }
 
@@ -671,6 +672,7 @@ private fun fileArtifactKind(contentType: String, filename: String): ArtifactKin
     return when {
         type.startsWith("image/") -> ArtifactKind.Image
         type.startsWith("video/") -> ArtifactKind.Video
+        type.startsWith("audio/") -> ArtifactKind.Audio
         extension == "pptx" -> ArtifactKind.Presentation
         else -> ArtifactKind.File
     }
