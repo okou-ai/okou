@@ -2919,4 +2919,43 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         assertNull(websiteView())
         assertTrue(fixture.requestedSiteGrants.isEmpty())
     }
+
+    @Test
+    fun failedWebsiteRefreshKeepsTheCoverAndReadingPosition() {
+        val bitmap = Bitmap.createBitmap(240, 680, Bitmap.Config.ARGB_8888)
+        val cover =
+            ByteArrayOutputStream().use {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                bitmap.recycle()
+                it.toByteArray()
+            }
+        val fixture = ArtifactApiFixture(app.fixture, websiteCover = cover)
+        fixture.install()
+        openWebsite(fixture)
+        val website = hasTestTag("artifact_website_cover")
+        compose.waitUntilExactlyOneExists(website, 10_000)
+        val displayedCover = compose.onNode(website)
+        val topBounds = displayedCover.getUnclippedBoundsInRoot()
+        compose
+            .onNode(
+                hasAnyDescendant(website) and
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
+            )
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 180f) }
+        val readingBounds = displayedCover.getUnclippedBoundsInRoot()
+        assertTrue(readingBounds.top < topBounds.top)
+
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.site.id}")
+                MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+            else respond(request)
+        }
+        resumeArtifactRoute()
+
+        // The read has exhausted its retries when the preview reports the failure.
+        compose.waitUntilExactlyOneExists(hasText("Temporarily unable to load preview"), 10_000)
+        displayedCover.assertIsDisplayed()
+        assertEquals(readingBounds, displayedCover.getUnclippedBoundsInRoot())
+    }
 }

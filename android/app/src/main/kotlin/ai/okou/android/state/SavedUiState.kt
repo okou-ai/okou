@@ -17,13 +17,16 @@ import ai.okou.android.hasPendingSearchText
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
@@ -743,6 +746,23 @@ internal fun rememberArtifactPageState(): ArtifactPageState =
 
 @Composable
 internal fun rememberArtifactPageHolder(): SaveableStateHolder = rememberSaveableStateHolder()
+
+internal class ArtifactPreviewPageHistory {
+    private var pages: SaveableStateHolder? = null
+
+    @Composable
+    fun Content(content: @Composable (SaveableStateHolder) -> Unit) {
+        val parentRegistry = LocalSaveableStateRegistry.current
+        // The visit retains reading positions in memory. The Activity saves its own UI metadata.
+        CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+            val holder = pages ?: rememberSaveableStateHolder()
+            SideEffect { pages = holder }
+            CompositionLocalProvider(LocalSaveableStateRegistry provides parentRegistry) {
+                content(holder)
+            }
+        }
+    }
+}
 
 @Composable
 internal fun rememberArtifactBrowserFocusReturn(): MutableState<Boolean> = rememberSaveable {

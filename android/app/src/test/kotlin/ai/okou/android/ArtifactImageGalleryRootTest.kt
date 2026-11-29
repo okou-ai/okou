@@ -19,6 +19,7 @@ import androidx.compose.ui.test.pressKey
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -145,6 +146,26 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         } finally {
             releaseSummary.countDown()
         }
+    }
+
+    @Test
+    fun catalogAccessLossClosesTheOpenPreviewSequence() {
+        val fixture = installGallery()
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        awaitText(fixture.checklist.title)
+        compose.onNodeWithText(fixture.checklist.title).performClick()
+        awaitText("Check the release notes", partial = true)
+
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog")
+                MockResponse().setResponseCode(403)
+            else respond(request)
+        }
+        resumeArtifactRoute()
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_catalog"), 8_000)
+        compose.onNodeWithTag("image_viewer_pager").assertDoesNotExist()
     }
 
     private fun installGallery(): ArtifactApiFixture {
