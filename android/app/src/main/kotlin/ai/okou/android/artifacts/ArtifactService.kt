@@ -10,7 +10,6 @@ import ai.okou.android.api.generated.ArtifactCatalogArtifactsItemVariant2Categor
 import ai.okou.android.api.generated.ArtifactCatalogArtifactsItemVariant2Kind
 import ai.okou.android.api.generated.ArtifactCatalogQuery
 import ai.okou.android.api.generated.ArtifactCatalogQueryCategory
-import ai.okou.android.api.generated.ArtifactCatalogQueryDirection
 import ai.okou.android.api.generated.ArtifactCatalogQueryKind
 import ai.okou.android.api.generated.ArtifactDetail
 import ai.okou.android.api.generated.ArtifactDetailVariant1
@@ -192,25 +191,18 @@ internal constructor(
         cursor: String?,
         limit: Int = 40,
     ): ArtifactPage {
-        // Restored Chat Resources can still have a cursor from before direction was specified.
-        // Remove legacy continuation after older stored snapshots have been migrated or rebuilt.
-        val library = cursor == null || cursor.startsWith(CatalogLibraryCursorPrefix)
-        val wireCursor = cursor?.removePrefix(CatalogLibraryCursorPrefix)
         val page =
             api.artifactCatalog(
                 ArtifactCatalogQuery(
                     limit = limit.toLong(),
                     chatThreadId = query.chatThreadId,
                     kind = query.filter.kind,
-                    category = query.filter.category.takeIf { library },
+                    category = query.filter.category,
                     keyword = query.keyword.ifBlank { null },
-                    cursor = wireCursor,
-                    direction = ArtifactCatalogQueryDirection.DESC.takeIf { library },
+                    cursor = cursor,
                 ),
             )
-        if (
-            page.nextCursor != null && (page.nextCursor == wireCursor || page.artifacts.isEmpty())
-        ) {
+        if (page.nextCursor != null && (page.nextCursor == cursor || page.artifacts.isEmpty())) {
             throw ApiFailure.IncompatibleResponse()
         }
         return withContext(Dispatchers.Default) {
@@ -253,7 +245,7 @@ internal constructor(
                             )
                     }
                 },
-                page.nextCursor?.let { if (library) CatalogLibraryCursorPrefix + it else it },
+                page.nextCursor,
             )
         }
     }
@@ -578,7 +570,6 @@ internal constructor(
     }
 }
 
-private const val CatalogLibraryCursorPrefix = "library:"
 private const val ChatAttachmentPreviewPrefix = "chat-attachment:"
 
 internal fun isChatAttachmentImage(id: String): Boolean =

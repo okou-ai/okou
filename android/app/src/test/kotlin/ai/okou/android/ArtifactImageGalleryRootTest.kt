@@ -76,9 +76,9 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val filter = compose.onNodeWithText("Videos")
         filter.performScrollTo().performClick()
         val result = compose.onNodeWithText(fixture.video.title)
-        compose.waitUntil(8_000) { requests.contains("video" to "desc") }
+        compose.waitUntil(8_000) { requests.contains("video" to null) }
         awaitText(fixture.video.title)
-        assertEquals("video" to "desc", requests.last())
+        assertEquals("video" to null, requests.last())
         compose.onNodeWithText(fixture.checklist.title).assertDoesNotExist()
         result.performClick()
         compose.waitUntilExactlyOneExists(hasText("Video ·", substring = true), 8_000)

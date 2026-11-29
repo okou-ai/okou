@@ -1224,7 +1224,7 @@ internal class ArtifactChatResourcesCatalogCacheRootTest : ArtifactCatalogRootTe
     }
 
     @Test
-    fun previewContinuesFromTheLegacyChatCatalogCursorWhileTheFreshReadIsPending() {
+    fun previewContinuesFromTheCachedChatCatalogCursorWhileTheFreshReadIsPending() {
         val fixture = ArtifactApiFixture(app.fixture)
         val fresh = CountDownLatch(1)
         val continuation = CopyOnWriteArrayList<Pair<String?, String?>>()
@@ -1233,7 +1233,7 @@ internal class ArtifactChatResourcesCatalogCacheRootTest : ArtifactCatalogRootTe
             val cursor = url.queryParameter("cursor")
             val direction = url.queryParameter("direction")
             if (cursor == null) {
-                assertEquals("desc", direction)
+                assertEquals(null, direction)
                 check(fresh.await(15, TimeUnit.SECONDS))
             } else continuation.add(cursor to direction)
         }

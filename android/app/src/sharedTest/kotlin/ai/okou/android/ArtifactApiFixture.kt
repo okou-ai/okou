@@ -295,7 +295,12 @@ internal class ArtifactApiFixture(
         val keyword = url.queryParameter("keyword")
         val kind = url.queryParameter("kind")
         val category = url.queryParameter("category")
-        val includeCategory = url.queryParameter("direction") != null
+        if (
+            url.queryParameter("direction") != null ||
+                category != null && category != "image" && category != "video"
+        ) {
+            return MockResponse().setResponseCode(403)
+        }
         val threadId = url.queryParameter("chatThreadId")
         catalogScopes.add(threadId to url.queryParameter("cursor"))
         val offset = url.queryParameter("cursor")?.toInt() ?: 0
@@ -311,7 +316,7 @@ internal class ArtifactApiFixture(
         val selected = items.drop(offset).take(pageSize)
         return jsonResponse(
             buildJsonObject {
-                put("artifacts", JsonArray(selected.map { wire(it, includeCategory) }))
+                put("artifacts", JsonArray(selected.map { wire(it, includeCategory = true) }))
                 put(
                     "nextCursor",
                     (offset + selected.size)
