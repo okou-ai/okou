@@ -521,6 +521,7 @@ internal fun ChatListScreen(
                     ContentEmpty(
                         state.filter.emptyMessage(),
                         (viewportHeight - bottomSpace).coerceAtLeast(0.dp),
+                        horizontalInset = ChatListContentInset,
                         leadingContent = {
                             Column(Modifier.fillMaxWidth()) {
                                 leadingItems.forEach { (key, content) -> key(key) { content() } }
@@ -719,7 +720,10 @@ internal fun ChatListScreen(
                                 }
                                 if (index == pinTail) {
                                     HorizontalDivider(
-                                        Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        Modifier.padding(
+                                            horizontal = ChatListContentInset,
+                                            vertical = 6.dp,
+                                        ),
                                         thickness = 1.dp,
                                     )
                                 }

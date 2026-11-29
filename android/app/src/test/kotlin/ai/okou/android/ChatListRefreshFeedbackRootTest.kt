@@ -36,15 +36,18 @@ internal class ChatListRefreshFeedbackRootTest : ChatListRootTestFixture() {
         val filter = compose.onNodeWithContentDescription("Filter")
         val newChat = compose.onNodeWithText(app.getString(R.string.composer_new))
         val failure = hasTestTag("content-read-failure-illustration")
+        val sitting = compose.onNodeWithTag("content-empty-illustration")
 
         try {
             app.responseGate.countDown()
             compose.waitUntil(10_000) { currentList()?.confirmedAt != null }
             compose.waitUntilExactlyOneExists(loading, 5_000)
             inboxEmpty.assertDoesNotExist()
+            sitting.assertDoesNotExist()
             filter.performClick()
             compose.onNodeWithText("Archived").performClick()
             compose.onNodeWithText("No archived chats").assertIsDisplayed()
+            sitting.assertIsDisplayed()
             compose.onNodeWithText("Back to Inbox").performClick()
 
             finishProjects.countDown()
@@ -52,6 +55,7 @@ internal class ChatListRefreshFeedbackRootTest : ChatListRootTestFixture() {
             compose.onNode(failure).assertIsDisplayed()
             compose.onNode(loading).assertDoesNotExist()
             inboxEmpty.assertDoesNotExist()
+            sitting.assertDoesNotExist()
             newChat.assertIsDisplayed()
             compose
                 .onNodeWithText(app.getString(R.string.chat_metadata_unavailable))
@@ -64,6 +68,7 @@ internal class ChatListRefreshFeedbackRootTest : ChatListRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasText(app.getString(R.string.chat_empty)), 5_000)
             inboxEmpty.assertIsDisplayed()
             compose.onNode(failure).assertDoesNotExist()
+            sitting.assertIsDisplayed()
         } finally {
             finishProjects.countDown()
         }
