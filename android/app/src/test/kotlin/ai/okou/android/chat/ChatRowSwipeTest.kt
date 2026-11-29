@@ -181,6 +181,17 @@ class ChatRowSwipeTest {
         }
         val row = compose.onNodeWithTag("swipe")
         val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = true)
+        fun assertPixel(location: String, expected: Color, actual: Color) {
+            // Blending equal colors can round by one channel value at the clipped edge.
+            val rounding = 1.01f / 255f
+            assertTrue(
+                "$location expected $expected, saw $actual",
+                abs(actual.red - expected.red) <= rounding &&
+                    abs(actual.green - expected.green) <= rounding &&
+                    abs(actual.blue - expected.blue) <= rounding,
+            )
+        }
+
         for ((selected, height) in
             listOf(false, true).flatMap { selected ->
                 listOf(56, 88).map { selected to it }
@@ -212,22 +223,30 @@ class ChatRowSwipeTest {
                 assertEquals(fill, pixels[x(90), height / 2])
                 assertEquals(if (height == 56) fill else action, pixels[x(104), 4])
                 if (!selected) {
-                    // Blending equal colors can round by one channel value at the clipped edge.
-                    val rounding = 1.01f / 255f
                     for (inset in 0 until height / 2) {
                         val farX = x(pixels.width - 1 - inset)
                         for (y in 0 until 6) {
-                            val pixel = pixels[farX, y]
-                            assertTrue(
-                                "Opposite cap ($farX, $y) expected $backdrop, saw $pixel",
-                                abs(pixel.red - backdrop.red) <= rounding &&
-                                    abs(pixel.green - backdrop.green) <= rounding &&
-                                    abs(pixel.blue - backdrop.blue) <= rounding,
-                            )
+                            assertPixel("Opposite cap ($farX, $y)", backdrop, pixels[farX, y])
                         }
                     }
                 }
-                row.performTouchInput { cancel() }
+                // The row is back at its original pixel position even before the finger lifts.
+                row.performTouchInput { moveTo(center + Offset(sign * 0.25f, 0f)) }
+                val aligned = row.captureToImage().toPixelMap()
+                for (inset in 0 until height / 2) {
+                    val nearX = x(inset)
+                    for (y in 0 until 6) {
+                        assertPixel(
+                            "Aligned cap ($nearX, $y)",
+                            resting[nearX, y],
+                            aligned[nearX, y],
+                        )
+                    }
+                }
+                row.performTouchInput {
+                    moveTo(center + Offset(sign * 88.dp.toPx(), 0f))
+                    cancel()
+                }
                 compose.waitUntil(
                     "Resting row restored after cancellation",
                     3_000,

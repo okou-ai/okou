@@ -66,6 +66,8 @@ private val swipeReturn = tween<Float>(200, easing = ChatListMotionEasing)
 private val swipeFeedback = tween<Float>(150, easing = ChatListMotionEasing)
 
 private data class SwipeReveal(val offset: Float = 0f, val ready: Boolean = false) {
+    val layoutOffset = offset.roundToInt()
+
     val fromStart: Boolean
         get() = offset > 0f
 }
@@ -169,24 +171,24 @@ internal fun ChatRowSwipe(
                     }
                 }
             }
+    val currentReveal = reveal
+    val displaced = currentReveal.layoutOffset != 0
     Box(
         Modifier.graphicsLayer {
                 shape = CircleShape
-                clip = reveal.offset != 0f
+                clip = displaced
             }
             .onGloballyPositioned { windowX = it.positionInWindow().x }
             .then(input),
     ) {
-        val currentReveal = reveal
         val revealed = if (currentReveal.fromStart) readAction else archiveAction
-        val displaced = currentReveal.offset != 0f
         if (displaced && revealed != null) {
             key(currentReveal.fromStart) {
                 ChatSwipeAction(revealed, currentReveal, Modifier.matchParentSize())
             }
         }
         content(
-            Modifier.offset { IntOffset(currentReveal.offset.roundToInt(), 0) }
+            Modifier.offset { IntOffset(currentReveal.layoutOffset, 0) }
                 .then(if (displaced) Modifier.clip(CircleShape) else Modifier),
         )
     }
@@ -230,7 +232,7 @@ private fun ChatSwipeAction(
         modifier
             .drawWithContent {
                 // Use the same physical edge as the row's rounded, layout-relative offset.
-                val width = abs(reveal.offset.roundToInt()).toFloat().coerceAtMost(size.width)
+                val width = abs(reveal.layoutOffset).toFloat().coerceAtMost(size.width)
                 val fromLeft = reveal.fromStart == (layoutDirection == LayoutDirection.Ltr)
                 val left = if (fromLeft) 0f else size.width - width
                 // Paint through the moving cap without tinting the opposite antialiased edge.
