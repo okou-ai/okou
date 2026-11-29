@@ -1,10 +1,13 @@
+use std::future::Future;
+
+use tokio::sync::mpsc;
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use tracing::{Instrument, warn};
 
 use crate::error::{RunnerError, RunnerResult};
-#[cfg(any(test, feature = "test-support"))]
-use crate::network_log_drain::NetworkLogDrainRequest;
-use crate::network_log_drain::{DrainableLineReaderExit, NetworkLogDrainProducer};
+use crate::network_log_drain::{
+    DrainableLineReaderExit, NetworkLogDrainProducer, NetworkLogDrainRequest,
+};
 use runner_host::child_cleanup::kill_and_reap_child_on_drop;
 
 enum ChildCustody {
@@ -34,18 +37,23 @@ pub(crate) struct NetworkLogProcess {
 }
 
 impl NetworkLogProcess {
-    pub(crate) fn new(
+    pub(crate) fn spawn<F>(
         child_label: &'static str,
+        drain_source: &'static str,
+        child: Option<tokio::process::Child>,
         cancel: CancellationToken,
-        task: tokio::task::JoinHandle<DrainableLineReaderExit>,
-        child: tokio::process::Child,
-        drain: NetworkLogDrainProducer,
-    ) -> Self {
+        monitor: impl FnOnce(CancellationToken, mpsc::Receiver<NetworkLogDrainRequest>) -> F,
+    ) -> Self
+    where
+        F: Future<Output = DrainableLineReaderExit> + Send + 'static,
+    {
+        let (drain, receiver) = NetworkLogDrainProducer::channel(drain_source);
+        let task = AbortOnDropHandle::new(tokio::spawn(monitor(cancel.clone(), receiver)));
         Self {
             child_label,
             cancel,
-            task: Some(AbortOnDropHandle::new(task)),
-            child_custody: ChildCustody::Owned(child),
+            task: Some(task),
+            child_custody: child.map_or(ChildCustody::Empty, ChildCustody::Owned),
             #[cfg(any(test, feature = "test-support"))]
             reap_gate: None,
             drain,
@@ -142,19 +150,13 @@ impl NetworkLogProcess {
     /// Create a lifecycle owner without a child process for runner tests.
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn noop(child_label: &'static str, drain_source: &'static str) -> Self {
-        let cancel = CancellationToken::new();
-        let token = cancel.clone();
-        let (drain, drain_rx) = NetworkLogDrainProducer::channel(drain_source);
-        Self {
+        Self::spawn(
             child_label,
-            cancel,
-            task: Some(AbortOnDropHandle::new(tokio::spawn(run_fixture_monitor(
-                token, drain_rx, None,
-            )))),
-            child_custody: ChildCustody::Empty,
-            reap_gate: None,
-            drain,
-        }
+            drain_source,
+            None,
+            CancellationToken::new(),
+            |cancel, drain_rx| run_fixture_monitor(cancel, drain_rx, None),
+        )
     }
 
     #[cfg(any(test, feature = "test-support"))]

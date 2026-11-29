@@ -81,13 +81,14 @@ impl DnsProxy {
             return Err(std::io::Error::other("failed to capture dnsmasq stderr"));
         };
 
-        let cancel = CancellationToken::new();
-        let token = cancel.clone();
-        let (drain, drain_rx) = NetworkLogDrainProducer::channel("dns");
-        let task = tokio::spawn(tail_stderr(stderr, network_log_manager, token, drain_rx));
-
         Ok(Self {
-            process: NetworkLogProcess::new("dnsmasq", cancel, task, child, drain),
+            process: NetworkLogProcess::spawn(
+                "dnsmasq",
+                "dns",
+                Some(child),
+                CancellationToken::new(),
+                |cancel, drain_rx| tail_stderr(stderr, network_log_manager, cancel, drain_rx),
+            ),
             port,
         })
     }

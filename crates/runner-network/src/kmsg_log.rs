@@ -118,8 +118,6 @@ impl KmsgHandle {
             .ok_or_else(|| std::io::Error::other("failed to capture dmesg stdout"))?;
 
         let cancel = CancellationToken::new();
-        let token = cancel.clone();
-        let (drain, drain_rx) = NetworkLogDrainProducer::channel("kmsg");
 
         // Keep diagnostics owned through stop, owner Drop and cancelled stop.
         // The shared token lets normal stop join the reader cooperatively.
@@ -144,9 +142,14 @@ impl KmsgHandle {
             }))
         });
 
-        let task = tokio::spawn(run_loop(network_log_manager, token, stdout, drain_rx));
         Ok(Self {
-            process: NetworkLogProcess::new("dmesg", cancel, task, child, drain),
+            process: NetworkLogProcess::spawn(
+                "dmesg",
+                "kmsg",
+                Some(child),
+                cancel,
+                |cancel, drain_rx| run_loop(network_log_manager, cancel, stdout, drain_rx),
+            ),
             stderr_task,
         })
     }
