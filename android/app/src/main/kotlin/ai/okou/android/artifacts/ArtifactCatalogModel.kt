@@ -1148,7 +1148,10 @@ internal constructor(
                         failedPreview.isImage &&
                         failedPreview.info?.thumbnailUrl != null
                 ) {
-                    updatePreview(id) { copy(access = null) }
+                    updatePreview(id) {
+                        previews.remove(id)
+                        copy(content = content as? ArtifactContent.PreparedImage, access = null)
+                    }
                     val thumbnail =
                         readThumbnailAfterMissingOriginal(id, failedPreview.access?.url?.toString())
                     if (thumbnail != null) {

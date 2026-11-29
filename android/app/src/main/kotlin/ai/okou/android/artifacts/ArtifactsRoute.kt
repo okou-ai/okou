@@ -342,7 +342,8 @@ internal fun ArtifactSelectionPreview(
             } else {
                 var expanded by rememberImageViewerExpanded()
                 val position = rememberScrollState()
-                ArtifactDocumentLayers(model, preview, wide, expanded, export.cancelShare) { documentActions ->
+                ArtifactDocumentLayers(model, preview, wide, expanded, export.cancelShare) {
+                    documentActions ->
                     ImageViewerSurface(
                         wide,
                         expanded,

@@ -66,7 +66,9 @@ internal fun ArtifactDocumentLayers(
                 ?.takeIf { document?.images?.isNotEmpty() == true }
                 ?.let { id ->
                     ChatArtifactActions(
-                    open = { _, focus -> if (model.openDocumentImages(id, focus)) onOpenImage() },
+                        open = { _, focus ->
+                            if (model.openDocumentImages(id, focus)) onOpenImage()
+                        },
                         restoreKey = open?.openingFocus,
                         restored = { model.restoreDocumentImageFocus(open) },
                         images = model.inlineImages,

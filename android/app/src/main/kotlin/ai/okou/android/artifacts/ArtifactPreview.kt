@@ -479,13 +479,15 @@ private fun HostedPreviewContent(
 
 @Composable
 internal fun PreviewLoading(modifier: Modifier, announce: Boolean = true) {
-    val accessibility = if (announce) {
-        val label = stringResource(R.string.artifact_preview_loading)
-        Modifier.semantics {
-            contentDescription = label
-            liveRegion = LiveRegionMode.Polite
-        }.testTag("artifact_preview_loading")
-    } else Modifier
+    val accessibility =
+        if (announce) {
+            val label = stringResource(R.string.artifact_preview_loading)
+            Modifier.semantics {
+                    contentDescription = label
+                    liveRegion = LiveRegionMode.Polite
+                }
+                .testTag("artifact_preview_loading")
+        } else Modifier
     Spacer(
         modifier
             .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
