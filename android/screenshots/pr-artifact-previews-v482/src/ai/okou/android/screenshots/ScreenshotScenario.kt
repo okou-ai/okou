@@ -252,6 +252,15 @@ class ScreenshotScenario {
                 node(By.textContains("Launch review"))
                 val first = By.desc("Launch measurement")
                 val anchor = node(first).visibleBounds
+                await("the document shows both decoded thumbnails") {
+                    val root = instrumentation.uiAutomation.rootInActiveWindow ?: return@await false
+                    listOf("Launch measurement", "Comparison image").all { description ->
+                        findAccessibilityNode(root) { candidate ->
+                            candidate.contentDescription?.toString() == description &&
+                                candidate.stateDescription == null
+                        } != null
+                    }
+                }
                 ScreenshotCapture.capture("document-ready.png")
                 tap(first)
                 perform("Launch measurement", "Next image")
@@ -484,8 +493,11 @@ class ScreenshotScenario {
             device.wait(
                 object : Condition<UiDevice, AccessibilityNodeInfo?> {
                     override fun apply(device: UiDevice) =
-                        instrumentation.uiAutomation.rootInActiveWindow?.let {
-                            findAction(it, description, action)
+                        instrumentation.uiAutomation.rootInActiveWindow?.let { root ->
+                            findAccessibilityNode(root) { candidate ->
+                                candidate.contentDescription?.toString() == description &&
+                                    candidate.actionList.any { it.label?.toString() == action }
+                            }
                         }
                 },
                 WaitMillis,
@@ -494,20 +506,14 @@ class ScreenshotScenario {
             "Missing $description with $action"
         }
 
-    private fun findAction(
+    private fun findAccessibilityNode(
         node: AccessibilityNodeInfo,
-        description: String,
-        action: String,
+        matches: (AccessibilityNodeInfo) -> Boolean,
     ): AccessibilityNodeInfo? {
-        if (
-            node.isVisibleToUser &&
-                node.contentDescription?.toString() == description &&
-                node.actionList.any { it.label?.toString() == action }
-        )
-            return node
+        if (node.isVisibleToUser && matches(node)) return node
         for (index in 0 until node.childCount) {
             val child = node.getChild(index) ?: continue
-            findAction(child, description, action)?.let {
+            findAccessibilityNode(child, matches)?.let {
                 return it
             }
         }
