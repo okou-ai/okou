@@ -3840,7 +3840,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertTrue(waiting.projectDeleteFeedback.isEmpty())
 
             source.chatReadUnavailable = false
-            model.retryList()
+            advanceTimeBy(3_000)
             runCurrent()
             val regrouped = model.uiState.value
             val outside = chatListGroups(regrouped).single { it.projectId == null }

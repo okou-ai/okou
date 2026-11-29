@@ -966,15 +966,27 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 acceptedBody.bottom - acceptedBody.top,
             )
             assertEquals(1L, historyStarted.count)
+            val input = compose.onNodeWithTag("message_input")
+            val send = compose.onNodeWithContentDescription("Send")
+            val firstChatDraft = "Draft for the accepted chat"
+            val newChatDraft = "Draft for a different new chat"
+            val reopenedDraft = "Draft edited after reopening"
+            input.performTextInput(firstChatDraft)
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithText("New chat").performClick()
-            compose.onNodeWithTag("message_input").assertIsDisplayed()
+            input.assertIsDisplayed().performTextInput(newChatDraft)
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithTag("chat_${pending.threadId}").assertIsDisplayed().performClick()
             messageText(pending.eventId, prompt).assertIsDisplayed()
+            input.assertIsDisplayed().assertIsEnabled().assertTextContains(firstChatDraft)
+            send.assertIsNotEnabled()
+            input.performTextReplacement(reopenedDraft)
             list.countDown()
             awaitConversation { historyStarted.count == 0L }
             messageText(pending.eventId, prompt).assertIsDisplayed()
+            input.assertTextContains(reopenedDraft)
+            send.assertIsEnabled()
+            assertEquals(newChatDraft, editor?.uiState?.value?.entry(ComposerTarget())?.text)
             history.countDown()
             val withdrawalLabel = app.getString(R.string.conversation_revoke)
             compose.waitUntilExactlyOneExists(hasTestTag("open_conversation_queue"), 10_000)
