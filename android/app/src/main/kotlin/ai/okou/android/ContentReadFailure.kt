@@ -69,6 +69,7 @@ internal fun ContentEmpty(
     modifier: Modifier = Modifier,
     illustrationLayout: ContentIllustrationLayout = ContentIllustrationLayout.Viewport,
     @StringRes supportingText: Int? = null,
+    horizontalInset: Dp = 0.dp,
     leadingContent: (@Composable () -> Unit)? = null,
     action: (@Composable () -> Unit)? = null,
 ) {
@@ -83,6 +84,7 @@ internal fun ContentEmpty(
         supportingText,
         action,
         textOnlyIfNeeded = true,
+        horizontalInset = horizontalInset,
     )
 }
 
@@ -105,6 +107,7 @@ private fun ContentIllustration(
     @StringRes supportingText: Int? = null,
     action: (@Composable () -> Unit)? = null,
     textOnlyIfNeeded: Boolean = false,
+    horizontalInset: Dp = 0.dp,
 ) {
     val fillsViewport = illustrationLayout == ContentIllustrationLayout.Viewport
     val panel = illustrationLayout == ContentIllustrationLayout.Panel
@@ -135,12 +138,15 @@ private fun ContentIllustration(
         }
         val leadingHeight = leading?.height ?: 0
         val inset = if (panel && textOnlyIfNeeded) 0 else 16.dp.roundToPx()
+        val sideInset = horizontalInset.roundToPx().coerceAtMost(loose.maxWidth / 2)
+        val contentBounds = loose.copy(maxWidth = loose.maxWidth - 2 * sideInset)
         val labelBounds =
             if (constraints.hasBoundedHeight) {
-                loose.copy(
-                    maxHeight = (loose.maxHeight - leadingHeight - 2 * inset).coerceAtLeast(0),
+                contentBounds.copy(
+                    maxHeight =
+                        (contentBounds.maxHeight - leadingHeight - 2 * inset).coerceAtLeast(0),
                 )
-            } else loose
+            } else contentBounds
         fun measureLabel(plain: Boolean) =
             subcompose(IllustrationSlot.Label) {
                     Column(
@@ -175,10 +181,10 @@ private fun ContentIllustration(
                     }
                 }
                 .single()
-                .measure(if (plain) loose else labelBounds)
+                .measure(if (plain) contentBounds else labelBounds)
 
         val button = action?.let {
-            subcompose(IllustrationSlot.Action) { Box { it() } }.single().measure(loose)
+            subcompose(IllustrationSlot.Action) { Box { it() } }.single().measure(contentBounds)
         }
         val buttonGap = 8.dp.roundToPx()
         val buttonSpace = if (button == null) 0 else buttonGap + button.height
@@ -211,7 +217,7 @@ private fun ContentIllustration(
             val width =
                 minOf(
                     maxWidth,
-                    constraints.maxWidth,
+                    contentBounds.maxWidth,
                     (maxHeight.coerceAtLeast(0) * aspectRatio).toInt(),
                 )
             return IntSize(width, (width / aspectRatio).roundToInt())
@@ -256,10 +262,11 @@ private fun ContentIllustration(
         layout(constraints.maxWidth, height) {
             leading?.placeRelative(0, 0)
             art?.placeRelative((constraints.maxWidth - art.width) / 2, top)
-            val textStart = if (plain) 0 else (constraints.maxWidth - text.width) / 2
+            val textStart = if (plain) sideInset else (constraints.maxWidth - text.width) / 2
             text.placeRelative(textStart, top + textOffset)
             if (button != null) {
-                val buttonStart = if (plain) 0 else (constraints.maxWidth - button.width) / 2
+                val buttonStart =
+                    if (plain) sideInset else (constraints.maxWidth - button.width) / 2
                 button.placeRelative(buttonStart, top + textOffset + text.height + buttonGap)
             }
         }
