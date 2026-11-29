@@ -512,18 +512,45 @@ impl ExecWaitCore {
         }
     }
 
-    async fn wait_for_terminal_after_cancel_sent(
+    async fn cancel_and_wait_for_terminal_status(
         &mut self,
-        route_id: RouteId,
-        remaining: Duration,
+        timeout: Duration,
         lifecycle: ExecWaitLifecycle,
+        after_cancel_sent: impl FnOnce(&Self),
     ) -> ExecOperationWaitOutcome<ExecCancelWaitResult> {
-        self.wait_with_timeout(remaining, true, lifecycle)
+        let (outcome, cancel_seq) = match self
+            .send_cancel_before_terminal_with_deadline(timeout, lifecycle)
             .await
-            .map(|result| ExecCancelWaitResult {
-                result,
-                cancel_seq: Some(route_id.wire_seq()),
-            })
+        {
+            Ok(ExecCancelWriteOutcome::Terminal(result)) => {
+                (ExecOperationWaitOutcome::terminal(result), None)
+            }
+            Ok(ExecCancelWriteOutcome::CancelSent {
+                route_id,
+                remaining,
+            }) => {
+                after_cancel_sent(self);
+                let outcome = self.wait_with_timeout(remaining, true, lifecycle).await;
+                (outcome, Some(route_id.wire_seq()))
+            }
+            Err(error) => return ExecOperationWaitOutcome::unproven(error),
+        };
+        outcome.map(|result| ExecCancelWaitResult { result, cancel_seq })
+    }
+
+    fn clear_unclaimed_supervised_output(
+        &self,
+        stream_rx: &mut Option<mpsc::Receiver<ExecOutputEvent>>,
+        process_output_rx: &mut Option<ProcessOutputReceiver>,
+    ) {
+        let Some(route_id) = self.active_route_id() else {
+            return;
+        };
+        let event_stream_unclaimed = stream_rx.take().is_some();
+        let process_output_unclaimed = process_output_rx.take().is_some();
+        if event_stream_unclaimed || process_output_unclaimed {
+            clear_exec_operation_stream_sender(self.shared(), route_id);
+        }
     }
 }
 
@@ -600,28 +627,8 @@ impl ExecOperationHandle {
         mut self,
         timeout: Duration,
     ) -> ExecOperationWaitOutcome<ExecCancelWaitResult> {
-        let (route_id, remaining) = match self
-            .wait_core
-            .send_cancel_before_terminal_with_deadline(timeout, ExecWaitLifecycle::OneShot)
-            .await
-        {
-            Ok(ExecCancelWriteOutcome::Terminal(result)) => {
-                return ExecOperationWaitOutcome::terminal(result).map(|result| {
-                    ExecCancelWaitResult {
-                        result,
-                        cancel_seq: None,
-                    }
-                });
-            }
-            Ok(ExecCancelWriteOutcome::CancelSent {
-                route_id,
-                remaining,
-            }) => (route_id, remaining),
-            Err(error) => return ExecOperationWaitOutcome::unproven(error),
-        };
-
         self.wait_core
-            .wait_for_terminal_after_cancel_sent(route_id, remaining, ExecWaitLifecycle::OneShot)
+            .cancel_and_wait_for_terminal_status(timeout, ExecWaitLifecycle::OneShot, |_| {})
             .await
     }
 }
@@ -764,14 +771,8 @@ impl SupervisedExecHandle {
     }
 
     fn clear_unclaimed_stream_sender(&mut self) {
-        let Some(route_id) = self.wait_core.active_route_id() else {
-            return;
-        };
-        let event_stream_unclaimed = self.stream_rx.take().is_some();
-        let process_output_unclaimed = self.process_output_rx.take().is_some();
-        if event_stream_unclaimed || process_output_unclaimed {
-            clear_exec_operation_stream_sender(self.wait_core.shared(), route_id);
-        }
+        self.wait_core
+            .clear_unclaimed_supervised_output(&mut self.stream_rx, &mut self.process_output_rx);
     }
 
     /// Wait for the terminal exec result.
@@ -836,29 +837,12 @@ impl SupervisedExecHandle {
         mut self,
         timeout: Duration,
     ) -> ExecOperationWaitOutcome<ExecCancelWaitResult> {
-        let (route_id, remaining) = match self
-            .wait_core
-            .send_cancel_before_terminal_with_deadline(timeout, ExecWaitLifecycle::Supervised)
-            .await
-        {
-            Ok(ExecCancelWriteOutcome::Terminal(result)) => {
-                return ExecOperationWaitOutcome::terminal(result).map(|result| {
-                    ExecCancelWaitResult {
-                        result,
-                        cancel_seq: None,
-                    }
-                });
-            }
-            Ok(ExecCancelWriteOutcome::CancelSent {
-                route_id,
-                remaining,
-            }) => (route_id, remaining),
-            Err(error) => return ExecOperationWaitOutcome::unproven(error),
-        };
-
-        self.clear_unclaimed_stream_sender();
+        let stream_rx = &mut self.stream_rx;
+        let process_output_rx = &mut self.process_output_rx;
         self.wait_core
-            .wait_for_terminal_after_cancel_sent(route_id, remaining, ExecWaitLifecycle::Supervised)
+            .cancel_and_wait_for_terminal_status(timeout, ExecWaitLifecycle::Supervised, |core| {
+                core.clear_unclaimed_supervised_output(stream_rx, process_output_rx);
+            })
             .await
     }
 }
