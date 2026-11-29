@@ -499,8 +499,6 @@
         "presentationAria": "Präsentationsartefakte anzeigen",
         "sharedConversation": "Geteilte Unterhaltungen",
         "sharedConversationAria": "Artefakte mit geteilten Unterhaltungen anzeigen",
-        "video": "Videos",
-        "videoAria": "Videoartefakte anzeigen",
         "website": "Websites",
         "websiteAria": "Website-Artefakte anzeigen"
       },
@@ -1586,8 +1584,6 @@
       "dismissRecorded": "Suggestion dismissed",
       "done": "Fertig",
       "doneRecorded": "Notiert – das ist schon erledigt",
-      "draftIn": "Entwurf in {{title}}",
-      "draftInChat": "Entwurf im bestehenden Chat",
       "editDraft": "Entwurf im bestehenden Chat vorbereiten",
       "editReason": "Edit reason",
       "feedbackPrompt": "Wie findest du diesen Vorschlag?",
@@ -5565,11 +5561,10 @@
     "create": "Gerät erstellen",
     "createEmpty": "Leeres Gerät erstellen",
     "deleteDescription": "Das Gerät und alle zugehörigen Kanäle werden dauerhaft gelöscht.",
-    "deleteDevice": "Gerät löschen",
+    "deleteDevice": "Löschen",
     "deleteTitle": "{{device}} löschen?",
     "empty": "Noch keine Remote-Geräte.",
     "find": "Geräte suchen",
-    "grantScope": "Der Zugriff gilt in allen deinen Chats für sämtliche Kanäle dieses Geräts.",
     "ios": "iOS",
     "lastSeen": "Zuletzt gesehen {{time}}",
     "loadFailed": "Remote-Geräte konnten nicht geladen werden.",
@@ -5581,7 +5576,10 @@
     "noMatches": "Keine passenden Geräte",
     "off": "Aus",
     "policy": "Zugriff für {{device}}, {{status}}",
+    "rename": "Umbenennen",
+    "renameDevice": "Gerät umbenennen",
     "retry": "Erneut versuchen",
+    "save": "Speichern",
     "saveFailed": "Die Änderung am Gerät konnte nicht gespeichert werden.",
     "title": "Remote-Geräte",
     "unavailable": "Dieses Gerät ist nicht verfügbar."
@@ -6125,7 +6123,7 @@
         },
         "indexedDb": {
           "countExplanation": "Die Zählung verwendet schreibgeschützte Transaktionen und liest keine Datensatzinhalte.",
-          "description": "Datensatzanzahlen im lokalen Chat-Cache des Shared Workers prüfen.",
+          "description": "Datensatzanzahlen im lokalen IndexedDB-Chat-Cache prüfen.",
           "loading": "IndexedDB-Speicher wird geladen...",
           "measurementUnavailable": "Snapshot-Messung fehlgeschlagen.",
           "measureSnapshot": "Snapshot messen",
@@ -6464,10 +6462,6 @@
       "browse": "Workflows durchsuchen",
       "description": "Sie wurde möglicherweise verschoben oder der Link ist veraltet. Alles andere ist dort, wo Sie es verlassen haben.",
       "title": "Diese Seite ist nicht hier."
-    },
-    "workerFailure": {
-      "description": "Die Verbindung zu dieser App wurde unterbrochen.",
-      "title": "Verbindung unterbrochen"
     }
   },
   "sharedThread": {

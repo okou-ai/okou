@@ -89,14 +89,15 @@ internal data class ConversationMessage(
     val earlier: List<HistoryMessage> = emptyList(),
     val preview: ComposerMessagePreview? = null,
     val summary: ReplySummary? = null,
+    val showFeedbackHeader: Boolean = false,
+    val failureEventIds: List<String> = emptyList(),
 ) : ConversationTimelineRow {
     override val key: String
-        get() = earlier.firstOrNull()?.id ?: message.id
+        get() = failureEventIds.firstOrNull() ?: earlier.firstOrNull()?.id ?: message.id
 
-    fun includes(id: String?) = message.id == id || earlier.any { it.id == id }
+    fun includes(id: String?) =
+        message.id == id || id in failureEventIds || earlier.any { it.id == id }
 }
-
-private fun HistoryMessage.isReply() = role == HistoryRole.Assistant && blocks.isNotEmpty()
 
 @Composable
 internal fun ConversationMessageRow(
@@ -107,12 +108,14 @@ internal fun ConversationMessageRow(
     code: ConversationCodeActions? = null,
     animateAvatarIn: LayoutBoundsHolder? = null,
     beforeEarlierRepliesResize: () -> Unit = {},
+    beforeDiagramResize: () -> Unit = {},
     failureContent: @Composable (HistoryMessage) -> Unit = {
-        AssistantFailureText(it.failureReason)
+        AssistantFailureCard(it.failureReason)
     },
 ) {
     val message = entry.message
     val colors = MaterialTheme.colorScheme
+    val codeActions = code?.copy(beforeDiagramResize = beforeDiagramResize)
     when {
         message.role == HistoryRole.User ->
             Box(
@@ -123,6 +126,13 @@ internal fun ConversationMessageRow(
                 Box(modifier = Modifier.fillMaxWidth(.85f).wrapContentWidth(Alignment.End)) {
                     val delivery = entry.preview?.pendingDelivery
                     val status = delivery?.let { stringResource(it.label()) }
+                    val returnKey = artifactActions?.restoreKey
+                    val missingAttachment =
+                        attachmentFocusMessage(returnKey) == message.id &&
+                            attachments.withIndex().none { (index, attachment) ->
+                                attachment.matchesAttachmentFocus(returnKey, message.id, index)
+                            }
+                    val messageFocus = remember { FocusRequester() }
                     Surface(
                         modifier =
                             (if (attachments.isEmpty()) Modifier
@@ -130,6 +140,16 @@ internal fun ConversationMessageRow(
                                 .then(
                                     if (status == null) Modifier
                                     else Modifier.semantics { stateDescription = status },
+                                )
+                                .then(
+                                    if (missingAttachment)
+                                        Modifier.focusRequester(messageFocus)
+                                            .focusable()
+                                            .onGloballyPositioned {
+                                                if (messageFocus.requestFocus())
+                                                    artifactActions?.restored?.invoke()
+                                            }
+                                    else Modifier,
                                 ),
                         shape = RoundedCornerShape(16.dp),
                         color = colors.surfaceVariant,
@@ -159,7 +179,7 @@ internal fun ConversationMessageRow(
                     }
                 }
             }
-        message.isReply() ->
+        message.hasReplyBody() ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
                 ConversationReplyHeader(message, artifactActions, animateAvatarIn)
                 if (entry.summary != null) {
@@ -197,7 +217,7 @@ internal fun ConversationMessageRow(
                                                 },
                                             links = links,
                                             beforeParsedLayout = beforeEarlierRepliesResize,
-                                            code = code,
+                                            code = codeActions,
                                         )
                                     }
                                 }
@@ -213,7 +233,7 @@ internal fun ConversationMessageRow(
                     artifactTurnKey = entry.key,
                     findHighlight = findHighlight?.takeIf { it.messageId == message.id },
                     links = links,
-                    code = code,
+                    code = codeActions,
                 )
                 if (entry.earlier.isNotEmpty() && artifactActions != null) {
                     EarlierReplyArtifacts(entry, artifactActions, interactiveLinks = links != null)
@@ -221,12 +241,17 @@ internal fun ConversationMessageRow(
             }
         else ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
-                if (message.status == "run.failed") {
-                    MessageBody(message, compact = true)
-                    failureContent(message)
-                } else {
-                    MessageStatus(message)
-                    MessageBody(message, compact = true)
+                if (entry.showFeedbackHeader) {
+                    ConversationReplyHeader()
+                    Spacer(Modifier.height(4.dp))
+                }
+                when (message.status) {
+                    "run.failed" -> failureContent(message)
+                    "output.error" -> LegacyFailureCard(message)
+                    else -> {
+                        MessageStatus(message)
+                        if (message.blocks.isNotEmpty()) MessageBody(message, compact = true)
+                    }
                 }
             }
     }
@@ -299,7 +324,7 @@ internal fun ConversationReplyHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ConversationReplyAvatar(animateAvatarIn.takeIf { copyableReply != null })
+            ConversationReplyAvatar(animateAvatarIn)
             Text(
                 stringResource(R.string.app_name),
                 Modifier.weight(1f),
@@ -490,7 +515,7 @@ private fun MessageBody(
                 restoreCodeReply()
         }
     }
-    val replyArtifacts =
+    val returnActions =
         if (!imageRestore) artifactActions
         else
             artifactActions?.let { actions ->
@@ -503,7 +528,7 @@ private fun MessageBody(
                     },
                 )
             }
-    if (imageRestore && replyArtifacts != null) {
+    if (imageRestore && returnActions != null) {
         LaunchedEffect(sourceFocus, message.blocks) {
             val section =
                 sourceFocus
@@ -511,12 +536,47 @@ private fun MessageBody(
                     ?.substringBefore('/')
                     ?.toIntOrNull()
             if (section == null || message.blocks.getOrNull(section)?.kind != HistoryBlockKind.Text)
-                replyArtifacts.restoreReply()
+                returnActions.restoreReply()
+        }
+    }
+    var requestedImage by remember(message.id) { mutableStateOf<Pair<String, String>?>(null) }
+    val openImages = returnActions?.openImages
+    val images = returnActions?.images
+    val replyArtifacts =
+        if (openImages != null && images != null && message.role == HistoryRole.Assistant)
+            returnActions.copy(openInlineImage = { source, key -> requestedImage = source to key })
+        else returnActions
+    val imageRequest = requestedImage
+    if (imageRequest != null && openImages != null && images != null) {
+        val threadId = returnActions.threadId
+        val interactiveLinks = links != null
+        LaunchedEffect(message, imageRequest, images, threadId, interactiveLinks) {
+            val (source, key) = imageRequest
+            val candidates =
+                withContext(Dispatchers.Default) { message.replyImagePages(interactiveLinks) }
+            val unavailable = images.unavailableSources(threadId)
+            val pages = candidates.filter { (_, page) -> page.source !in unavailable }
+            val start = pages.indexOfFirst { (focus, page) ->
+                focus == key && page.source == source
+            }
+            requestedImage = null
+            if (start >= 0) {
+                val names = images.authorizedNames(threadId)
+                val gallery = pages.map { (_, page) ->
+                    page.copy(
+                        description = page.description.ifBlank { names[page.source].orEmpty() },
+                    )
+                }
+                openImages(ChatImageVisit(threadId, gallery, start), key)
+            }
         }
     }
     val foreground =
-        if (bodyHighlight?.target?.highlighted == true) colors.onSecondaryContainer
-        else colors.onSurface
+        when {
+            bodyHighlight?.target?.highlighted == true -> colors.onSecondaryContainer
+            compact -> colors.onSurfaceVariant
+            else -> colors.onSurface
+        }
     val style =
         when {
             earlierReply ->
@@ -642,34 +702,24 @@ internal fun Modifier.conversationFindHighlight(
 private fun MessageStatus(message: HistoryMessage) {
     if (message.rejected) ConversationMeta(stringResource(R.string.history_rejected))
     when (message.status) {
-        "run.failed" -> AssistantFailureText(message.failureReason)
         "run.cancelled" ->
             ConversationActivity(
                 stringResource(R.string.history_cancelled),
+                modifier = Modifier.testTag("conversation_stopped"),
                 stopped = true,
             )
-        "output.error" -> ConversationMeta(stringResource(R.string.history_run_failed))
     }
 }
 
 @Composable
-internal fun AssistantFailureText(reason: String?) {
-    val copy = assistantRunFailureCopy(reason)
-    Text(
-        stringResource(copy.title),
-        style =
-            MaterialTheme.typography.bodyLarge.copy(
-                fontSize = 16.sp,
-                lineHeight = 24.sp,
-                fontWeight = FontWeight.Medium,
-            ),
-    )
-    Text(
-        stringResource(copy.description),
-        modifier = Modifier.padding(top = 4.dp),
-        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+private fun LegacyFailureCard(message: HistoryMessage) {
+    val copy = message.failureReason?.let(::assistantRunFailureCopy)
+    val description = copy?.description?.takeIf { message.blocks.isEmpty() }
+    FailureFeedbackCard(copy?.title ?: R.string.history_run_failed, description) {
+        if (message.blocks.isNotEmpty()) {
+            Column(Modifier.padding(top = 4.dp)) { MessageBody(message, compact = true) }
+        }
+    }
 }
 
 private fun PendingDelivery.label() =

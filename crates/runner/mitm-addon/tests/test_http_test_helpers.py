@@ -17,19 +17,11 @@ import pytest
 
 from tests.auth_endpoint_helpers import FakeAuthEndpoint
 from tests.thread_helpers import ThreadUnderTest, wait_for_event
-from tests.threaded_http_test_server import ThreadedHttpTestServer
+from tests.threaded_http_test_server import CapturedHttpRequest, ThreadedHttpTestServer
 from tests.usage_helpers import UsageWebhookServer
 
 _THREAD_TIMEOUT_SECONDS = 2.0
 _Response = tuple[int, bytes]
-
-
-@dataclass(frozen=True)
-class _CapturedRequest:
-    method: str
-    path: str
-    headers: dict[str, str]
-    body: bytes
 
 
 @dataclass
@@ -196,7 +188,7 @@ def test_threaded_http_server_closes_listener_after_startup_failure(
     failure_type: type[Exception],
 ) -> None:
     server = ThreadedHttpTestServer(
-        request_factory=_CapturedRequest,
+        request_factory=CapturedHttpRequest,
         default_status=204,
         thread_name="startup-failure-http-test-server",
     )
@@ -250,7 +242,7 @@ def test_threaded_http_server_closes_listener_after_startup_failure(
 
 def test_threaded_http_server_shutdown_wakes_an_idle_selector() -> None:
     server = ThreadedHttpTestServer(
-        request_factory=_CapturedRequest,
+        request_factory=CapturedHttpRequest,
         default_status=204,
         thread_name="idle-http-test-server",
     )
@@ -296,7 +288,7 @@ def test_threaded_http_server_shutdown_aborts_incomplete_requests(
     accepted_handlers: _AcceptedHandlers,
 ) -> None:
     server = ThreadedHttpTestServer(
-        request_factory=_CapturedRequest,
+        request_factory=CapturedHttpRequest,
         default_status=204,
         thread_name="incomplete-http-test-server",
     )
@@ -335,7 +327,7 @@ def test_threaded_http_server_shutdown_releases_a_blocked_response(
     accepted_handlers: _AcceptedHandlers,
 ) -> None:
     server = ThreadedHttpTestServer(
-        request_factory=_CapturedRequest,
+        request_factory=CapturedHttpRequest,
         default_status=503,
         thread_name="blocked-http-test-server",
     )
@@ -373,7 +365,7 @@ def test_threaded_http_server_shutdown_aborts_a_blocked_writer(
     accepted_handlers: _AcceptedHandlers,
 ) -> None:
     server = ThreadedHttpTestServer(
-        request_factory=_CapturedRequest,
+        request_factory=CapturedHttpRequest,
         default_status=204,
         thread_name="blocked-writer-http-test-server",
     )
@@ -407,7 +399,7 @@ def test_threaded_http_server_reports_a_handler_that_cannot_stop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     server = ThreadedHttpTestServer(
-        request_factory=_CapturedRequest,
+        request_factory=CapturedHttpRequest,
         default_status=204,
         thread_name="uncooperative-http-test-server",
     )
@@ -474,7 +466,7 @@ def test_threaded_http_server_closes_connection_after_handler_startup_failure(
     failure_point: str,
 ) -> None:
     server = ThreadedHttpTestServer(
-        request_factory=_CapturedRequest,
+        request_factory=CapturedHttpRequest,
         default_status=204,
         thread_name="handler-startup-failure-http-test-server",
     )
@@ -519,7 +511,7 @@ def test_threaded_http_server_propagates_serving_failure(
     accepted_handlers: _AcceptedHandlers,
 ) -> None:
     server = ThreadedHttpTestServer(
-        request_factory=_CapturedRequest,
+        request_factory=CapturedHttpRequest,
         default_status=204,
         thread_name="failed-http-test-server",
     )
@@ -569,7 +561,7 @@ def test_threaded_http_server_propagates_serving_failure(
 
 def test_threaded_http_server_aligns_responses_with_recorded_order():
     server = ThreadedHttpTestServer(
-        request_factory=_CapturedRequest,
+        request_factory=CapturedHttpRequest,
         default_status=503,
         default_body=b"default",
         thread_name="shared-http-test-server",

@@ -3,7 +3,7 @@
 //! This test lives in its own binary to isolate process environment and current
 //! directory changes required by the mock Claude integration harness.
 
-use cli_test_support::json_fixture::parse_json_lines;
+use cli_test_support::json_fixture::read_json_lines;
 use guest_agent_tests as common;
 
 use std::time::Duration;
@@ -42,7 +42,7 @@ async fn claude_delivers_duplicate_follow_up_and_declares_steered_once()
     });
     let steer_http =
         HttpClient::with_api_config(server.base_url(), "test-token", run_id, Duration::ZERO)?;
-    let active_input = ActiveInputRuntime::new_enabled(run_id, &runtime.config.prompt, steer_http);
+    let active_input = ActiveInputRuntime::new(run_id, &runtime.config.prompt, steer_http);
     let controller = active_input.controller();
     let payload = guest_contracts::active_input::encode_active_input(EVENT_ID, "follow-up prompt")?;
     assert_eq!(
@@ -75,8 +75,7 @@ async fn claude_delivers_duplicate_follow_up_and_declares_steered_once()
         std::path::Path::new(&runtime.config.home_dir),
         session_id.trim(),
     );
-    let history = std::fs::read_to_string(history_path)?;
-    let delivered_user_frames = parse_json_lines(&history)?
+    let delivered_user_frames = read_json_lines(history_path)?
         .into_iter()
         .filter(|event| event.get("type").and_then(Value::as_str) == Some("user"))
         .filter(|event| event.get("uuid").and_then(Value::as_str) == Some(EVENT_ID))

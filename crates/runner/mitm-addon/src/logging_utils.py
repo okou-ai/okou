@@ -8,7 +8,6 @@ import json
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from mitmproxy import http
 
@@ -17,6 +16,7 @@ import flow_metadata
 import flow_metadata_keys as metadata_keys
 import jsonl_writer
 import network_log_sanitization
+from utc_timestamp import utc_millisecond_timestamp
 
 _PROXY_LOG_RESERVED_FIELDS = {"timestamp", "level", "message"}
 
@@ -52,10 +52,6 @@ def elapsed_ms(start_time: float | None) -> int:
     if not start_time:
         return 0
     return max(0, int((time.monotonic() - start_time) * 1000))
-
-
-def _utc_log_timestamp() -> str:
-    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def _encode_jsonl_entry(entry: dict, log_name: str) -> bytes | None:
@@ -127,7 +123,7 @@ def log_network_entry(log_path: str, entry: dict) -> None:
     """Write a network log entry to the per-run JSONL file."""
     if not log_path:
         return
-    log_entry = {**entry, "timestamp": _utc_log_timestamp()}
+    log_entry = {**entry, "timestamp": utc_millisecond_timestamp()}
     _write_jsonl_entry(log_path, log_entry, "network")
 
 
@@ -146,7 +142,7 @@ def log_http_network_entry(log_path: str, entry: dict, raw_url: str) -> None:
         return
 
     original_url_char_count = len(raw_url)
-    log_entry = {**entry, "timestamp": _utc_log_timestamp()}
+    log_entry = {**entry, "timestamp": utc_millisecond_timestamp()}
     if original_url_char_count > URL_LOG_MAX_CHARACTERS:
         _write_jsonl_entry(
             log_path,
@@ -234,7 +230,7 @@ def log_proxy_entry(
     dedicated usage-underbilling helper for that logging contract.
     """
     entry: dict = {
-        "timestamp": _utc_log_timestamp(),
+        "timestamp": utc_millisecond_timestamp(),
         "level": log_level,
         "message": log_message,
     }

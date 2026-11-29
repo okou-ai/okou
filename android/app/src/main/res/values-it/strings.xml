@@ -59,12 +59,11 @@
     <string name="instructions_title">Istruzioni personali</string>
     <string name="instructions_loading">Caricamento istruzioni…</string>
     <string name="instructions_refresh_failed">Impossibile aggiornare le istruzioni. Sono visualizzate le ultime istruzioni caricate.</string>
-    <string name="instructions_uncertain">Il salvataggio non è ancora confermato. Le modifiche sono conservate.</string>
     <string name="instructions_load_failed">Impossibile caricare al momento</string>
     <string name="instructions_unavailable">Le istruzioni personali non sono disponibili in questo contesto.</string>
     <string name="instructions_unsaved">Hai modifiche non salvate.</string>
     <string name="instructions_local_failed">Impossibile salvare la bozza locale. Riprova.</string>
-    <string name="instructions_save_rejected">Salvataggio rifiutato. Le modifiche sono conservate.</string>
+    <string name="instructions_save_rejected">Impossibile salvare. Le modifiche sono conservate.</string>
     <string name="instructions_invalid">Il testo contiene un carattere non supportato.</string>
     <string name="instructions_checking">Verifica del risultato del salvataggio…</string>
     <string name="instructions_save">Salva</string>
@@ -131,4 +130,12 @@
     <string name="settings_timezone">Fuso orario</string>
     <string name="settings_timezone_utc">Tempo coordinato universale</string>
     <string name="settings_timezone_format">%1$s (UTC%2$s)</string>
+    <string name="composer_skip_attachments_title">Saltare gli allegati non caricati?</string>
+    <string name="composer_skip_attachments_edit">Torna alla modifica</string>
+    <string name="composer_skip_attachments_send">Continua a inviare</string>
+    <plurals name="composer_skip_attachments_message">
+        <item quantity="many">Prima dell’invio verranno rimossi %1$d di allegati dalla bozza:</item>
+        <item quantity="one">Prima dell’invio verrà rimosso %1$d allegato dalla bozza:</item>
+        <item quantity="other">Prima dell’invio verranno rimossi %1$d allegati dalla bozza:</item>
+    </plurals>
 </resources>

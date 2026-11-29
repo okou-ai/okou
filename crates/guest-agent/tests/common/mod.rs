@@ -43,7 +43,7 @@ pub use cli_test_support::{
     readiness::{unique_temp_path, wait_for_file_contains, wait_for_path},
 };
 
-use cli_test_support::json_fixture::parse_json_lines;
+use cli_test_support::json_fixture::read_json_lines;
 use nix::sys::resource::{Resource, getrlimit, rlim_t, setrlimit};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -434,7 +434,7 @@ pub fn active_input_payload(text: &str) -> Result<Vec<u8>, serde_json::Error> {
 pub fn active_input_runtime(
     runtime: &guest_agent::run_context::GuestRuntime,
 ) -> Result<guest_agent::active_input::ActiveInputRuntime, guest_agent::error::AgentError> {
-    Ok(guest_agent::active_input::ActiveInputRuntime::new_enabled(
+    Ok(guest_agent::active_input::ActiveInputRuntime::new(
         &runtime.config.run_id,
         &runtime.config.prompt,
         guest_agent::http::HttpClient::new()?,
@@ -473,8 +473,7 @@ pub fn read_codex_session_history_events_for_runtime(
         )
         .into());
     };
-    let history = std::fs::read_to_string(history_path)?;
-    parse_json_lines(&history).map_err(Into::into)
+    read_json_lines(history_path)
 }
 
 pub fn expected_codex_turn_usage() -> Value {
@@ -679,9 +678,10 @@ pub async fn execute_cli_for_runtime(
     masker: &guest_agent::masker::SecretMasker,
     heartbeat: guest_agent::cli::HeartbeatMonitor,
 ) -> Result<guest_agent::cli::CliExecutionResult, guest_agent::error::AgentError> {
-    let active_input = guest_agent::active_input::ActiveInputRuntime::new_disabled(
+    let active_input = guest_agent::active_input::ActiveInputRuntime::new(
         &runtime.config.run_id,
         &runtime.config.prompt,
+        runtime.http.clone(),
     );
     execute_cli_with_active_input_for_runtime(
         runtime,
@@ -715,9 +715,10 @@ pub async fn execute_cli_with_cancellation_for_runtime(
     heartbeat: guest_agent::cli::HeartbeatMonitor,
     cancellation: tokio_util::sync::CancellationToken,
 ) -> Result<guest_agent::cli::CliExecutionResult, guest_agent::error::AgentError> {
-    let active_input = guest_agent::active_input::ActiveInputRuntime::new_disabled(
+    let active_input = guest_agent::active_input::ActiveInputRuntime::new(
         &runtime.config.run_id,
         &runtime.config.prompt,
+        runtime.http.clone(),
     );
     guest_agent::cli::execute_cli_with_controls_for_config_started_at(
         masker,

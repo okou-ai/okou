@@ -498,8 +498,6 @@
         "presentationAria": "显示演示文稿成果",
         "sharedConversation": "分享的对话",
         "sharedConversationAria": "显示分享的对话成果",
-        "video": "视频",
-        "videoAria": "显示视频成果",
         "website": "网站",
         "websiteAria": "显示网站成果"
       },
@@ -1582,8 +1580,6 @@
       "dismissRecorded": "已收起这条建议",
       "done": "完成",
       "doneRecorded": "已记下，这件事已经处理了",
-      "draftIn": "在「{{title}}」中起草",
-      "draftInChat": "在原对话中起草",
       "editDraft": "在原对话中准备草稿",
       "editReason": "修改原因",
       "feedbackPrompt": "这条建议怎么样？",
@@ -5542,11 +5538,10 @@
     "create": "创建设备",
     "createEmpty": "创建空设备",
     "deleteDescription": "此操作将永久删除该设备及其所有通道。",
-    "deleteDevice": "删除设备",
+    "deleteDevice": "删除",
     "deleteTitle": "删除「{{device}}」？",
     "empty": "暂无远程设备。",
     "find": "搜索设备",
-    "grantScope": "此权限适用于你的所有对话，覆盖该设备的全部通道。",
     "ios": "iOS",
     "lastSeen": "上次在线 {{time}}",
     "loadFailed": "无法加载远程设备。",
@@ -5558,7 +5553,10 @@
     "noMatches": "没有匹配的设备",
     "off": "关闭",
     "policy": "{{device}} 的访问权限，{{status}}",
+    "rename": "重命名",
+    "renameDevice": "重命名设备",
     "retry": "重试",
+    "save": "保存",
     "saveFailed": "无法保存设备更改。",
     "title": "远程设备",
     "unavailable": "此设备不可用。"
@@ -6101,7 +6099,7 @@
         },
         "indexedDb": {
           "countExplanation": "计数使用只读事务，不会读取记录内容。",
-          "description": "查看共享 Worker 持有的本地聊天缓存中的记录数。",
+          "description": "查看本地 IndexedDB 聊天缓存中的记录数量。",
           "loading": "正在加载 IndexedDB 存储…",
           "measurementUnavailable": "快照测量失败。",
           "measureSnapshot": "测量快照",
@@ -6440,10 +6438,6 @@
       "browse": "浏览工作流",
       "description": "它可能已经换了位置，也可能是链接太旧了。其他内容都还在原处。",
       "title": "这个页面不在这里。"
-    },
-    "workerFailure": {
-      "description": "与此应用的连接已中断。",
-      "title": "连接已中断"
     }
   },
   "sharedThread": {

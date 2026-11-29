@@ -1,5 +1,5 @@
-//! Exercise framework selection, pipes, event delivery and process cleanup with
-//! an isolated peer for the pinned Antigravity stream-json protocol.
+//! Exercise framework selection, ACP JSON-RPC lifecycle, active-input steer,
+//! event delivery, and process cleanup with a deterministic Antigravity ACP peer.
 
 use std::collections::HashMap;
 use std::fs;
@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
+use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::cli::JsonlResultStatus;
 use guest_agent::env::{Framework, GuestConfig, GuestConfigRaw};
 use guest_agent::http::HttpClient;
@@ -20,6 +21,8 @@ use tokio_util::sync::CancellationToken;
 
 const RUN: &str = "cc8ec675-4a68-4bf1-af0d-a3be79807935";
 const THREAD: &str = "61795dd2-782c-420a-9a17-7fe8773aa34d";
+const RESUMED_SESSION: &str = "ec30d0a7-1690-4e41-9da9-34dbca47bb8a";
+const STEER_EVENT_ID: &str = "6bd71939-58df-48f2-81d4-468da3c788a5";
 const RULE: &str = "Use the run-specific system rule.";
 const PROMPT: &str = "First line\n\"Second\" line.";
 
@@ -30,16 +33,47 @@ fn runtime(
 ) -> Result<GuestRuntime, Box<dyn std::error::Error>> {
     common::ensure_canonical_workspace_for_test()?;
     let dir = root.join(mode);
+    let home = dir.join("home");
+    fs::create_dir_all(&home)?;
+    if matches!(
+        mode,
+        "resume"
+            | "resume-missing"
+            | "resume-mismatch"
+            | "resume-missing-no-recovery"
+            | "resume-missing-empty-recovery"
+    ) {
+        let conversations = home.join(".gemini/antigravity-cli/conversations");
+        fs::create_dir_all(&conversations)?;
+        let mut valid_db = b"SQLite format 3\0".to_vec();
+        valid_db.resize(512, 0);
+        fs::write(
+            conversations.join(format!("{RESUMED_SESSION}.db")),
+            valid_db,
+        )?;
+    }
     let payload = common::write_run_payload_file_for_test(
         &dir,
         &guest_contracts::env::RunPayload {
             prompt: PROMPT.into(),
             append_system_prompt: RULE.into(),
-            native_continuation: if mode == "recovery" {
+            native_continuation: if matches!(
+                mode,
+                "recovery"
+                    | "resume"
+                    | "resume-missing"
+                    | "resume-mismatch"
+                    | "resume-missing-no-recovery"
+                    | "resume-missing-empty-recovery"
+            ) {
                 serde_json::to_string(&guest_contracts::env::NativeContinuation {
-                    session_id: Some("old-provider-session".into()),
+                    session_id: Some(RESUMED_SESSION.into()),
                     generation_run_id: Some(THREAD.into()),
-                    recovery_prompt: Some("Previous chat messages go here.".into()),
+                    recovery_prompt: match mode {
+                        "resume-missing-no-recovery" => None,
+                        "resume-missing-empty-recovery" => Some(String::new()),
+                        _ => Some("Previous chat messages go here.".into()),
+                    },
                 })?
             } else {
                 String::new()
@@ -54,7 +88,7 @@ fn runtime(
         api_token: "fixture-token".into(),
         sandbox_id: THREAD.into(),
         guest_runtime_dir: Some(dir.clone()),
-        home: Some(root.display().to_string()),
+        home: Some(home.display().to_string()),
         run_payload_file: payload.display().to_string(),
         ..Default::default()
     })?;
@@ -95,6 +129,11 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "nonzero",
         "cancel",
         "recovery",
+        "resume",
+        "resume-missing",
+        "resume-mismatch",
+        "resume-missing-no-recovery",
+        "resume-missing-empty-recovery",
     ] {
         let runtime = runtime(root.path(), &server.base_url, mode)?;
         let dir = root.path().join(mode);
@@ -118,14 +157,11 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         .await?;
         cancelled?;
         if mode == "malformed" {
-            match result {
-                Err(err) => assert!(err.to_string().contains("Invalid Antigravity JSON record")),
-                Ok(result) => assert!(
-                    result
-                        .control_error
-                        .is_some_and(|e| e.to_string().contains("Invalid Antigravity JSON record"))
-                ),
-            }
+            let err = result.unwrap_err();
+            assert!(err.to_string().contains("Invalid Antigravity JSON record"));
+        } else if mode == "resume-mismatch" {
+            let err = result.unwrap_err();
+            assert!(err.to_string().contains("different session ID"));
         } else {
             let result = result?;
             assert!(result.stderr_lines.is_empty());
@@ -175,14 +211,13 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                         .iter()
                         .filter(|r| r.path.ends_with("/session-output"))
                         .collect();
-                    // A preview is best effort. The durable message must carry the exact block ID to reconcile it.
                     for req in preview {
                         let body: Value = serde_json::from_str(&req.body)?;
                         assert_eq!(body["runEventId"], events[3]["runEventId"]);
                     }
                 }
                 "auth" => {
-                    assert_ne!(result.exit_code, 0);
+                    assert_eq!(result.exit_code, 1);
                     assert_eq!(
                         result.jsonl_result.unwrap().status,
                         JsonlResultStatus::Error
@@ -195,9 +230,23 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                             .contains("signed-in Google account")
                     );
                 }
-                "recovery" => assert_eq!(result.exit_code, 0),
+                "recovery" | "resume" | "resume-missing" => assert_eq!(result.exit_code, 0),
+                "resume-missing-no-recovery" | "resume-missing-empty-recovery" => {
+                    assert_eq!(result.exit_code, 1);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Error
+                    );
+                    assert!(
+                        result
+                            .failure_diagnostic
+                            .unwrap()
+                            .message
+                            .contains("Antigravity reported an execution error")
+                    );
+                }
                 "missing" => {
-                    assert_ne!(result.exit_code, 0);
+                    assert_eq!(result.exit_code, 1);
                     assert!(
                         result
                             .failure_diagnostic
@@ -223,5 +272,88 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         assert!(!log.contains("configured-secret"));
         assert!(!Path::new(&fs::read_to_string(dir.join("rules-dir"))?).exists());
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn antigravity_acp_steers_active_input_into_active_turn()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let peer = root.path().join("agy-peer");
+    fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
+    fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let masker = SecretMasker::from_raw("");
+
+    let runtime = runtime(root.path(), &server.base_url, "steer")?;
+    let dir = root.path().join("steer");
+
+    let active_input = ActiveInputRuntime::new(
+        &runtime.config.run_id,
+        &runtime.config.prompt,
+        runtime.http.clone(),
+    );
+    let controller = active_input.controller();
+    let payload = guest_contracts::active_input::encode_active_input(
+        STEER_EVENT_ID,
+        "Steer to the new answer.",
+    )?;
+
+    let execute = common::execute_cli_with_active_input_for_runtime(
+        &runtime,
+        &masker,
+        common::spawn_dummy_heartbeat(),
+        active_input.into_writer(),
+    );
+    let steer = async {
+        common::wait_for_path(&dir.join("ready"), Duration::from_secs(5)).await?;
+        assert_eq!(
+            controller.handle_control_payload(&payload),
+            ActiveInputControlOutcome::Accepted
+        );
+        Ok::<_, std::io::Error>(())
+    };
+    let (result, steered) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(execute, steer)
+    })
+    .await?;
+    steered?;
+
+    let result = result?;
+    assert_eq!(result.exit_code, 0);
+    assert_eq!(
+        result.jsonl_result.unwrap().status,
+        JsonlResultStatus::Success
+    );
+    assert!(result.control_error.is_none());
+
+    let requests = server.requests()?;
+    let steered_calls: Vec<_> = requests
+        .iter()
+        .filter(|r| {
+            r.path == format!("/api/runners/runs/{RUN}/steerable-inputs/{STEER_EVENT_ID}/steered")
+        })
+        .collect();
+    assert_eq!(steered_calls.len(), 1);
+
+    let mut events = Vec::new();
+    for req in requests.iter().filter(|r| r.path.ends_with("/events")) {
+        let body: Value = serde_json::from_str(&req.body)?;
+        events.extend_from_slice(body["events"].as_array().unwrap());
+    }
+    assert_eq!(
+        events
+            .iter()
+            .map(|e| e["type"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["system", "assistant", "user", "assistant", "result"]
+    );
+    assert_eq!(events[3]["message"]["content"][0]["text"], "Steered answer");
+    assert_eq!(events[4]["result"], "Steered answer");
+    assert_eq!(events[4]["num_turns"], 2);
+    assert_eq!(events[4]["usage"]["input_tokens"], 32);
+    assert_eq!(events[4]["usage"]["output_tokens"], 10);
+    assert_eq!(events[4]["usage"]["total_tokens"], 42);
+
     Ok(())
 }

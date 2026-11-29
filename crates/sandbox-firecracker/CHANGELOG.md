@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.53.162](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.161...sandbox-firecracker-v0.53.162) (2026-11-28)
+
+
+### Performance Improvements
+
+* **runner:** fold home instructions check into guest restore ([#51724](https://github.com/okou-ai/okou/issues/51724)) ([78de785](https://github.com/okou-ai/okou/commit/78de785bbbbf9acb8768a1d5d275a5f1bfd304f2))
+
+## [0.53.161](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.160...sandbox-firecracker-v0.53.161) (2026-11-28)
+
+## [0.53.160](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.159...sandbox-firecracker-v0.53.160) (2026-11-28)
+
+## [0.53.159](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.158...sandbox-firecracker-v0.53.159) (2026-11-27)
+
+## [0.53.158](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.157...sandbox-firecracker-v0.53.158) (2026-11-27)
+
+## [0.53.157](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.156...sandbox-firecracker-v0.53.157) (2026-11-27)
+
 ## [0.53.156](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.155...sandbox-firecracker-v0.53.156) (2026-11-27)
 
 ## [0.53.155](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.154...sandbox-firecracker-v0.53.155) (2026-11-27)

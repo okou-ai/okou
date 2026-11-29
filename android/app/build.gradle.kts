@@ -249,6 +249,8 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.commonmark)
     implementation(libs.commonmarkTables)
+    implementation(libs.mermaid.compose)
+    implementation(libs.mermaid.layout)
     implementation(libs.ably.device) {
         // This client owns foreground realtime only; FCM adds an unused public receiver/provider.
         exclude(group = "com.google.firebase", module = "firebase-messaging")

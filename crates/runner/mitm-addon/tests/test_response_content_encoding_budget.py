@@ -1,17 +1,15 @@
 """Decoder header work limits through response hooks and observable usage delivery."""
 
 import gzip
-import zlib
 
-import brotli
 import pytest
-import zstandard
 from mitmproxy import http
 
 import billing_body
 import body_decoding
 import flow_metadata_keys as metadata_keys
 import mitm_addon
+from tests.body_decode_helpers import encode_buffered_fixture_body
 from tests.content_encoding_cases import (
     BUDGET_CASES,
     encoding_budget_fields,
@@ -129,14 +127,7 @@ def test_oversized_unrelated_fields_preserve_codecs_and_usage(
     real_flow, tmp_path, usage_webhook_api, encoding
 ):
     body = standard_success_payload(OPENAI_RESPONSES_CASE)
-    if encoding == "gzip":
-        body = gzip.compress(body)
-    elif encoding == "deflate":
-        body = zlib.compress(body)
-    elif encoding == "br":
-        body = brotli.compress(body)
-    elif encoding == "zstd":
-        body = zstandard.ZstdCompressor().compress(body)
+    body = encode_buffered_fixture_body(body, encoding)
     fields = (
         (_UnnormalizedName(b"X" * (1024 * 1024)), _UninspectedValue(b"x" * (1024 * 1024))),
         (b"Content-Type", b"application/json"),

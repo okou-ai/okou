@@ -15,6 +15,7 @@ import response_inspection
 import stream_capture
 from body_limits import LARGE_RESPONSE_DECOMPRESS_LIMIT
 from runtime_url_parsing import runtime_url_path
+from utc_timestamp import utc_millisecond_timestamp
 
 from ...json_selective import (
     JsonExtractionResult,
@@ -23,7 +24,7 @@ from ...json_selective import (
 )
 from .response_parser import ConnectorResponseParser
 from .x_billing import MAX_UNKNOWN_INCLUDE_CATEGORIES, include_billing_category
-from .x_resources import IDENTITY_BODY_LIMIT, inspect_identities, observed_at
+from .x_resources import IDENTITY_BODY_LIMIT, inspect_identities
 
 # HTTP 2xx success range (RFC 9110). Also defined in ``response_streaming.py``
 # and ``x.py``; kept local to avoid a constants module for a simple bound.
@@ -140,7 +141,7 @@ def parse_json_response_fields_from_body(body: bytes) -> dict | None:
         return None
     result = _parse_x_json_response_fields(extracted)
     result["resource_identities"] = inspect_identities(body)
-    result["observed_at"] = observed_at()
+    result["observed_at"] = utc_millisecond_timestamp()
     return result
 
 
@@ -343,7 +344,7 @@ class _NdjsonExtractor:
                     self.state["unknown_includes_overflow_count"] - previous_overflow
                 ),
                 "resource_identities": inspect_identities(line, ndjson=True),
-                "observed_at": observed_at(),
+                "observed_at": utc_millisecond_timestamp(),
             },
             self.state["lines_parsed"],
         )
@@ -400,7 +401,7 @@ class _XJsonResponseExtractor:
         result: dict = {
             "body_parsed": False,
             "body_truncated": False,
-            "observed_at": observed_at(),
+            "observed_at": utc_millisecond_timestamp(),
         }
         extracted = self._extractor.finish()
         if not extracted.complete:

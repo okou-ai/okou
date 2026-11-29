@@ -10,8 +10,10 @@ import { createSuggestionsPrompt } from "./suggestions";
 import { createWechatThreadPrompt } from "./wechat";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { computed, type Computed } from "ccstate";
+import { performance } from "node:perf_hooks";
 import type { AgentRunContextSignals } from "../agent-run-context.signals";
 import { createConnectorsContext } from "../connectors-context.service";
+import { launchFrameworkForProviderType } from "../launch-framework";
 import { createSystemSkills } from "../system-skills-context.service";
 import type { ThreadContext } from "../thread-context.signals";
 import { createAgentPrompt } from "./agent";
@@ -28,6 +30,7 @@ import { createTelegramThreadPrompt } from "./telegram";
 import type { PickedThreadInputEvent } from "./types";
 import { createUserPrompt } from "./user";
 import { createWebThreadPrompt } from "./web";
+import { now } from "../../../lib/time";
 
 export interface PreparedRunPrompt {
   readonly systemPromptVariables: SystemPromptVariables;
@@ -64,11 +67,11 @@ function createIntegrationPrompts(
   threadContext: ThreadContext,
 ) {
   const framework$ = computed(async (get) => {
-    const framework = await get(threadContext.providerFramework$);
-    if (typeof framework !== "string") {
+    const model = await get(threadContext.modelRoute$);
+    if ("status" in model) {
       throw new Error("Runtime prompt requires a valid run model route");
     }
-    return framework;
+    return launchFrameworkForProviderType(model.type);
   });
   const webPrompt$ = createWebThreadPrompt(
     pickedEvent$,
@@ -163,7 +166,9 @@ function createSharedPromptSources(
     return event.contextType;
   });
   const authorizedConnectors$ = computed(async (get) => {
-    const [connectors, selection] = await Promise.all([
+    const timing = get(threadContext.dispatchTiming$);
+    const startedAt = performance.now();
+    const [{ connectors, catalogQuery }, selection] = await Promise.all([
       get(bootstrap.authorizedConnectors$),
       get(threadContext.connectorSelection$),
     ]);
@@ -171,11 +176,34 @@ function createSharedPromptSources(
       throw new Error("Connector prompt requires an available Chat");
     }
     const scope = selection.connectorScope;
-    return connectors.filter((connector) => {
+    const scoped = connectors.filter((connector) => {
       return connector.kind === "builtin"
         ? scope.allowedConnectorSlugs.includes(connector.connectorSlug)
         : scope.allowedCustomConnectorIds.includes(connector.customConnectorId);
     });
+    const finishedAt = now();
+    timing.recordDuration(
+      "api_dispatch_prepare_prompt_connectors",
+      "nested",
+      performance.now() - startedAt,
+      finishedAt,
+    );
+    timing.recordDuration(
+      "api_dispatch_prepare_prompt_connector_catalog_query",
+      "nested",
+      catalogQuery?.durationMs ?? 0,
+      catalogQuery?.finishedAt ?? finishedAt,
+      catalogQuery
+        ? {
+            prompt_connector_catalog_query: "read",
+            prompt_connector_catalog_requested_slugs:
+              catalogQuery.requestedSlugCount,
+            prompt_connector_catalog_returned_entries:
+              catalogQuery.returnedEntryCount,
+          }
+        : { prompt_connector_catalog_query: "none" },
+    );
+    return scoped;
   });
   const connectors$ = createConnectorsContext(authorizedConnectors$);
   const templates$ = computed(async (get) => {
@@ -266,6 +294,8 @@ export function createPromptAndPackageSignals(
   );
   const prompt$ = computed(async (get): Promise<PreparedRunPrompt> => {
     const contextType = await get(contextType$);
+    const timing = get(threadContext.dispatchTiming$);
+    const joinStartedAt = performance.now();
     const [
       integration,
       continuation,
@@ -291,9 +321,16 @@ export function createPromptAndPackageSignals(
       get(runtimePrompt$),
       get(suggestionsPrompt$),
     ]);
+    timing.recordDuration(
+      "api_dispatch_prepare_prompt_dependency_join",
+      "nested",
+      performance.now() - joinStartedAt,
+      now(),
+    );
     if (!integration) {
       throw unavailablePromptContext(contextType);
     }
+    const renderStartedAt = performance.now();
     const combined = mergeRunPrompt([
       agent,
       integration,
@@ -307,6 +344,12 @@ export function createPromptAndPackageSignals(
       suggestions,
     ]);
     const prompts = renderRunPrompts(combined);
+    timing.recordDuration(
+      "api_dispatch_prepare_prompt_render",
+      "nested",
+      performance.now() - renderStartedAt,
+      now(),
+    );
     return {
       systemPromptVariables: combined.systemPromptVariables,
       appendedSystemPrompt: prompts.systemPrompt,

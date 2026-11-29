@@ -9,10 +9,10 @@ from mitmproxy.flow import Error
 
 import mitm_addon
 import usage
+import utc_timestamp
 from tests.flow_helpers import response_stream
 from tests.repeated_bytes_helpers import repeat_bytes
 from tests.x_flow_helpers import make_x_pipeline_flow
-from usage.providers.connectors import x_resources
 
 
 @pytest.fixture(autouse=True)
@@ -184,7 +184,7 @@ def test_rows_crossing_midnight_keep_their_observation_time_after_delayed_comple
             return cls.value
 
     # Observation and expiry checks must share the synthetic UTC timeline.
-    monkeypatch.setattr(x_resources, "datetime", Clock)
+    monkeypatch.setattr(utc_timestamp, "datetime", Clock)
     monkeypatch.setattr(usage.webhook, "datetime", Clock)
     flow = _flow(real_flow, tmp_path, path="/2/tweets/search/stream")
     with usage_webhook_api() as webhook:

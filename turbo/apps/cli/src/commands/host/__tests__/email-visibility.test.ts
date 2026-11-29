@@ -4,14 +4,15 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
-import { hostedSiteSharingContract } from "@okouai/api-contracts/contracts/hosted-site-sharing";
 import type { HostedSiteVisibility } from "@okouai/api-contracts/contracts/hosted-site-access";
 import { server } from "../../../mocks/server";
 import { createHostCommand } from "../index";
 
 const siteId = "00000000-0000-4000-8000-000000000001";
 const deploymentId = "00000000-0000-4000-8000-000000000002";
+const artifactId = "00000000-0000-4000-8000-000000000003";
 const base = "http://localhost:3000/api";
 const siteUrl = "https://demo-site.okou.app";
 
@@ -47,7 +48,7 @@ describe("hosted website email visibility", () => {
         expect(request.headers.get("authorization")).toBe("Bearer test-token");
         return HttpResponse.json({
           switches: {},
-          effectiveSwitches: { hostedSiteEmailSharing: enabled },
+          effectiveSwitches: { artifactUserSharing: enabled },
         });
       }),
     );
@@ -102,37 +103,39 @@ describe("hosted website email visibility", () => {
     acknowledge?: boolean;
     failEmail?: string;
   } = {}) {
-    let status = { siteId, visibility: initial, revision: randomUUID() };
-    const shares: { id: string; email: string }[] = [];
+    let status = {
+      artifactId,
+      kind: "hosted-site" as const,
+      visibility: initial,
+      ownerUrl: siteUrl,
+      shareUrl: null,
+      shortUrl: null,
+      organization: { id: "org_test", name: "Test organization" },
+    };
+    const shares: { userId: string; email: string }[] = [];
     server.use(
-      http.get(`${base}/host/aliases/demo-site`, () => {
+      http.get(`${base}/host/sites/demo-site/url`, ({ request }) => {
         events.push("resolve");
+        expect(request.headers.get("authorization")).toBe("Bearer test-token");
         return HttpResponse.json({
-          pointer: {
-            version: 1,
-            publicBrand: "okou",
-            publicSlug: "demo-site",
-            siteId,
-            deploymentId,
-            prefix: `sites/brands/okou/publications/${deploymentId}`,
-            manifestKey: `sites/brands/okou/publications/${deploymentId}/manifest.json`,
-            spaFallback: false,
-            updatedAt: "2026-11-23T00:00:00Z",
-          },
+          siteId,
+          artifactId,
+          publicSlug: "demo-site",
+          url: siteUrl,
+          isActive: true,
         });
       }),
-      http.get(`${base}/host/sites/${siteId}/visibility`, () => {
+      http.get(`${base}/artifacts/${artifactId}/visibility`, () => {
         events.push("read-visibility");
         return HttpResponse.json(status);
       }),
       http.patch(
-        `${base}/host/sites/${siteId}/visibility`,
+        `${base}/artifacts/${artifactId}/visibility`,
         async ({ request }) => {
-          const body = hostContract.updateSiteVisibility.body.parse(
+          const body = artifactAccessContract.updateVisibility.body.parse(
             await request.json(),
           );
           events.push(`visibility:${body.visibility}`);
-          expect(body.expectedRevision).toBe(status.revision);
           if (conflict) {
             return HttpResponse.json(
               {
@@ -147,28 +150,36 @@ describe("hosted website email visibility", () => {
           status = {
             ...status,
             visibility: acknowledge ? body.visibility : "public",
-            revision: randomUUID(),
           };
           return HttpResponse.json(status);
         },
       ),
-      http.post(`${base}/host/sites/${siteId}/shares`, async ({ request }) => {
-        const { email } = hostedSiteSharingContract.share.body.parse(
-          await request.json(),
-        );
-        events.push(`share:${email}`);
-        expect(status.visibility).toBe("private");
-        expect(request.headers.get("authorization")).toBe("Bearer test-token");
-        if (email === failEmail) {
-          return HttpResponse.json(
-            { error: { code: "RATE_LIMITED", message: "Try again later" } },
-            { status: 429 },
+      http.post(
+        `${base}/artifacts/${artifactId}/shares`,
+        async ({ request }) => {
+          const body = artifactAccessContract.addShare.body.parse(
+            await request.json(),
           );
-        }
-        const share = { id: randomUUID(), email };
-        shares.push(share);
-        return HttpResponse.json({ share });
-      }),
+          if (!("email" in body)) {
+            throw new Error("Expected CLI to send email payload");
+          }
+          const { email } = body;
+          events.push(`share:${email}`);
+          expect(status.visibility).toBe("private");
+          expect(request.headers.get("authorization")).toBe(
+            "Bearer test-token",
+          );
+          if (email === failEmail) {
+            return HttpResponse.json(
+              { error: { code: "RATE_LIMITED", message: "Try again later" } },
+              { status: 429 },
+            );
+          }
+          const share = { userId: `user_${randomUUID().slice(0, 8)}`, email };
+          shares.push(share);
+          return HttpResponse.json({ share });
+        },
+      ),
     );
     return shares;
   }

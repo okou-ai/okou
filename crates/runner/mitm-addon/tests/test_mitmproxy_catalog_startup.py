@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.control_helpers import exchange, registry_status_request, status_request
+from tests.control_helpers import control_request, exchange, status_request
 from tests.registry_builtin_helpers import github_cache_firewall, write_catalog_cache
 
 ADDON = Path(__file__).resolve().parents[1] / "src" / "mitm_addon.py"
@@ -176,7 +176,7 @@ async def test_listener_waits_for_catalog_and_preserves_standalone_options(
                 _, writer = await asyncio.open_connection("127.0.0.1", port)
                 writer.close()
                 await writer.wait_closed()
-                request = registry_status_request() | {"method": "catalog.warm"}
+                request = control_request("catalog.warm")
                 reply = await asyncio.to_thread(exchange, control, request)
                 assert reply["type"] == "result", reply
                 data = reply["data"]

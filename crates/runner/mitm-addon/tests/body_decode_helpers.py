@@ -13,7 +13,7 @@ import body_decoding
 def compress_one_shot_body(encoding: str, body: bytes) -> bytes:
     """Compress one complete fixture body with the supported test encoders."""
     if encoding == "gzip":
-        return gzip.compress(body)
+        return gzip.compress(body, mtime=0)
     if encoding == "deflate":
         return zlib.compress(body)
     if encoding == "br":
@@ -21,6 +21,20 @@ def compress_one_shot_body(encoding: str, body: bytes) -> bytes:
     if encoding == "zstd":
         return zstandard.ZstdCompressor().compress(body)
     raise AssertionError(f"unsupported test encoding: {encoding}")
+
+
+def encode_streaming_fixture_body(body: bytes, encoding: str) -> bytes:
+    """Encode a streaming fixture or preserve its original wire bytes."""
+    if encoding in ("gzip", "deflate", "br"):
+        return compress_one_shot_body(encoding, body)
+    return body
+
+
+def encode_buffered_fixture_body(body: bytes, encoding: str) -> bytes:
+    """Encode a buffered fixture, including the buffered zstd case."""
+    if encoding == "zstd":
+        return compress_one_shot_body(encoding, body)
+    return encode_streaming_fixture_body(body, encoding)
 
 
 def zstd_skippable_frame(data: bytes = b"") -> bytes:

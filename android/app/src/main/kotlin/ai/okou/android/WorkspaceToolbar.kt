@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListRowShape
 import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.icon
 import ai.okou.android.chat.label
 import ai.okou.android.chat.markAllReadTargets
 import ai.okou.android.updates.UpdateToolbarAction
@@ -23,11 +24,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -97,6 +100,7 @@ import androidx.compose.ui.window.PopupProperties
 private val searchFieldEdge = 12.dp
 private val searchIconSize = 20.dp
 private val searchIconGap = 8.dp
+private val menuIconSlot = 24.dp
 
 @Composable internal fun workspaceSearchTextStyle() = MaterialTheme.typography.bodyLarge
 
@@ -121,7 +125,7 @@ internal fun WorkspaceSearchToolbar(
     val inset =
         when {
             listWidth == 320 -> 10.dp
-            listWidth == null && widthDp >= 600 -> 16.dp
+            listWidth == null && isAtLeastMediumWindowWidth(widthDp) -> 16.dp
             widthDp < 360 -> 8.dp
             else -> 12.dp
         }
@@ -158,7 +162,7 @@ internal fun WorkspaceSearchField(
     val colors = MaterialTheme.colorScheme
     Row(
         modifier
-            .heightIn(min = workspaceSearchControlHeight())
+            .height(workspaceSearchControlHeight())
             .clip(shape)
             .background(colors.surfaceContainerHigh)
             .then(
@@ -387,11 +391,6 @@ internal fun WorkspaceToolbarActions(
         }
     val colors = MaterialTheme.colorScheme
     val currentFilter = stringResource(list.filter.label())
-    val filterApplied = showFilter && list.filter != ChatListFilter.Inbox
-    val filterTreatment =
-        if (filterApplied) Modifier.background(colors.secondaryContainer, RoundedCornerShape(12.dp))
-        else Modifier
-    val filterTint = if (filterApplied) colors.onSecondaryContainer else colors.onSurface
 
     fun closeMenu() {
         restoreMenuFocus =
@@ -427,6 +426,7 @@ internal fun WorkspaceToolbarActions(
                                     stringResource(R.string.chat_project_create),
                                     R.drawable.ic_create_new_folder,
                                     enabled = openProjectCreation != null,
+                                    iconSize = 18.dp,
                                 ) {
                                     menu = null
                                     openProjectCreation?.invoke(restoreSettingsAnchor)
@@ -460,6 +460,7 @@ internal fun WorkspaceToolbarActions(
                             add(
                                 WorkspaceMenuItem(
                                     stringResource(choice.label()),
+                                    icon = choice.icon(),
                                     selected = list.filter == choice,
                                 ) {
                                     selectFilter?.invoke(choice)
@@ -485,16 +486,16 @@ internal fun WorkspaceToolbarActions(
     if (update == null) {
         if (showFilter) {
             Box {
-                WithButtonFocusOutline(filterTint) {
+                WithButtonFocusOutline(colors.onSurface) {
                     IconButton(
                         onClick = { menu = WorkspaceMenuPage.Filter },
                         enabled = selectFilter != null,
-                        colors = IconButtonDefaults.iconButtonColors(contentColor = filterTint),
+                        colors =
+                            IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
                         modifier =
-                            Modifier.size(48.dp)
-                                .focusRequester(filterFocus)
-                                .then(filterTreatment)
-                                .semantics { stateDescription = currentFilter },
+                            Modifier.size(48.dp).focusRequester(filterFocus).semantics {
+                                stateDescription = currentFilter
+                            },
                     ) {
                         Icon(
                             painterResource(R.drawable.ic_filter_list),
@@ -506,19 +507,17 @@ internal fun WorkspaceToolbarActions(
             }
         }
     } else {
-        UpdateToolbarButton(update)
+        UpdateToolbarButton(update, height = workspaceSearchControlHeight())
     }
     if (showFilter || hasUpdate) {
         Box {
-            val overflowTint = if (hasUpdate) filterTint else colors.onSurface
-            WithButtonFocusOutline(overflowTint) {
+            WithButtonFocusOutline(colors.onSurface) {
                 IconButton(
                     modifier =
-                        settingsAnchor
-                            .then(if (hasUpdate) filterTreatment else Modifier)
-                            .semantics {
-                                if (hasUpdate && showFilter) stateDescription = currentFilter
-                            },
+                        settingsAnchor.semantics {
+                            if (hasUpdate && showFilter) stateDescription = currentFilter
+                        },
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
                     enabled = hasUpdate || openSettings != null || openProjectCreation != null,
                     onClick = {
                         restoreSettingsAnchor = anchorFocused
@@ -528,7 +527,6 @@ internal fun WorkspaceToolbarActions(
                     Icon(
                         painterResource(R.drawable.ic_more_horiz),
                         stringResource(R.string.chat_more_actions),
-                        tint = overflowTint,
                     )
                 }
             }
@@ -557,6 +555,7 @@ internal data class WorkspaceMenuItem(
     val selected: Boolean? = null,
     val enabled: Boolean = true,
     val destructive: Boolean = false,
+    val iconSize: Dp = menuIconSlot,
     val onClick: () -> Unit,
 )
 
@@ -705,7 +704,7 @@ private fun WorkspacePopupBackHandler(back: () -> Unit) {
 
 @Composable
 private fun WorkspaceMenuRow(item: WorkspaceMenuItem, modifier: Modifier, focused: Boolean) {
-    val (label, icon, selected, enabled, destructive, onClick) = item
+    val (label, icon, selected, enabled, destructive, iconSize, onClick) = item
     val gesture =
         if (selected == null) Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
         else Modifier.selectable(selected, enabled, role = Role.RadioButton, onClick = onClick)
@@ -727,7 +726,10 @@ private fun WorkspaceMenuRow(item: WorkspaceMenuItem, modifier: Modifier, focuse
             Icon(
                 painterResource(icon),
                 null,
-                Modifier.size(24.dp),
+                Modifier.size(menuIconSlot)
+                    .wrapContentSize()
+                    .size(iconSize)
+                    .testTag("workspace_menu_leading_icon"),
                 tint = if (enabled) foreground else disabledColors.disabledLeadingIconColor,
             )
         }

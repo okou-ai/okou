@@ -10,6 +10,7 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.updates.updateFocusOutline
 import androidx.annotation.DrawableRes
@@ -18,11 +19,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,13 +38,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,7 +65,6 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -75,7 +72,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -101,10 +98,10 @@ import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -114,26 +111,23 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 
 private const val ProjectMotionMillis = 250
+private val ChatListContentInset = 16.dp
 private val ChatListLeadingIconSize = 18.dp
 private val ChatListLeadingIconGap = 8.dp
 private val ChatListRowFocusInset = 3.dp
-private const val ChatListRowHoverAlpha = 0.08f
 internal val ChatListMotionEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private val projectPlacement = tween<IntOffset>(ProjectMotionMillis, easing = ChatListMotionEasing)
 private val projectChildFade = tween<Float>(ProjectMotionMillis, easing = ChatListMotionEasing)
 private val immediatePlacement = snap<IntOffset>()
 
 @Composable
-private fun chatListRowBackground(
-    interactions: MutableInteractionSource,
-    selected: Boolean,
-): Color {
-    val colors = MaterialTheme.colorScheme
-    val hovered by interactions.collectIsHoveredAsState()
-    val background = if (selected) colors.secondaryContainer else colors.background
-    val foreground = if (selected) colors.onSecondaryContainer else colors.onBackground
-    return if (hovered) foreground.copy(alpha = ChatListRowHoverAlpha).compositeOver(background)
-    else background
+private fun chatRowShapes(): ListItemShapes {
+    val active = MaterialTheme.shapes.extraLarge
+    return ListItemDefaults.shapes(
+        selectedShape = active,
+        pressedShape = active,
+        focusedShape = active,
+    )
 }
 
 @Composable
@@ -219,15 +213,14 @@ internal fun ChatListScreen(
     val knownProjects = remember(state.projects) { state.projects.mapTo(hashSetOf()) { it.id } }
     val renameRejection =
         state.projectRenameRejection?.takeUnless { it.projectId == renamingProjectId }
-    val unconfirmedRenames =
-        if (renamingProjectId == null) state.unconfirmedProjectRenames
-        else state.unconfirmedProjectRenames - renamingProjectId
     val projectNoticeIds =
-        unconfirmedRenames +
-            listOfNotNull(
-                renameRejection?.projectId,
-                state.projectList.deletingId?.takeUnless { it == confirmingProjectDelete },
-            )
+        setOfNotNull(
+            renameRejection?.projectId,
+            state.projectList.deletingId?.takeUnless { it == confirmingProjectDelete },
+        ) +
+            state.projectList.deleteFeedback.mapNotNull {
+                it.projectId.takeIf { id -> !it.rejected && id != confirmingProjectDelete }
+            }
     val expansion = projectExpansion?.state?.collectAsStateWithLifecycle()?.value
     val savedExpansion = expansion?.expandedIds
     val expandedProjectIds = savedExpansion.orEmpty()
@@ -275,9 +268,14 @@ internal fun ChatListScreen(
             }
         }
     val moveFocusSection = moveFocus?.let { request ->
+        // A conversation can stay open even when the list filter excludes its chat.
         sections.firstOrNull { section ->
-            section.group.projectId == request.projectId &&
-                section.group.threads.any { it.id == request.threadId }
+            section.group.project?.id == request.projectId &&
+                state.threads.any { thread ->
+                    thread.id == request.threadId &&
+                        thread.hidden != true &&
+                        thread.projectId == request.projectId
+                }
         }
     }
     val renameFocusKey =
@@ -310,10 +308,11 @@ internal fun ChatListScreen(
             }
         }
     val runningFrame = rememberRunningWaveFrame(listState, runningKeys)
+    var inboxFocusPending by remember { mutableStateOf(false) }
     val metadataUsable = state.projectsSource != null
     val listLabel = stringResource(R.string.chat_list_title)
     val widthDp = currentWindowSizeDp().width
-    val largeCompact = widthDp >= 600
+    val largeCompact = isAtLeastMediumWindowWidth(widthDp)
     val listInset = if (wide) 12.dp else if (largeCompact) 24.dp else 16.dp
     val outline = MaterialTheme.colorScheme.outlineVariant
     val missingUnread = state.confirmedAt != null && state.waitingForUnreadIndicators
@@ -362,6 +361,7 @@ internal fun ChatListScreen(
         listState,
         contentChangeKey = lastContentKey to knownProjects,
         syncing = syncVisible,
+        filter = state.filter,
         newChatEnabled = newChatEnabled,
         newChat = { newChat(null) },
         feedback = feedback,
@@ -379,20 +379,10 @@ internal fun ChatListScreen(
                 if (startupRecovery != null) row("workspace_recovery", startupRecovery)
                 if (state.filter != ChatListFilter.Inbox) {
                     row("filter_heading") {
-                        Text(
-                            stringResource(state.filter.label()),
-                            Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 4.dp)
-                                .semantics { heading() }
-                                .testTag("chat_filter_heading"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style =
-                                MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 13.sp,
-                                    lineHeight = 20.sp,
-                                    letterSpacing = 0.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                        )
+                        ChatListFilterHeading(state.filter) {
+                            inboxFocusPending = true
+                            showInbox()
+                        }
                     }
                 }
                 // A concurrent removal can leave no Project row to attach the failure to.
@@ -458,6 +448,13 @@ internal fun ChatListScreen(
         val undoRowFocus = remember { FocusRequester() }
         val listFocus = remember { FocusRequester() }
         var listFocused by remember { mutableStateOf(false) }
+        val restoreInboxFocus = inboxFocusPending && state.filter == ChatListFilter.Inbox
+        if (restoreInboxFocus) {
+            LaunchedEffect(listState) {
+                listFocus.requestFocus()
+                inboxFocusPending = false
+            }
+        }
         val undoFocus = undoReturnFocus.pending
         val inputMode = LocalInputModeManager.current
         val restoreUndoFocus =
@@ -477,9 +474,16 @@ internal fun ChatListScreen(
         LazyColumn(
             Modifier.widthIn(max = 720.dp)
                 .fillMaxSize()
-                .focusProperties { canFocus = undoReturnFocus.pending != null || listFocused }
+                .focusProperties {
+                    canFocus = restoreInboxFocus || undoReturnFocus.pending != null || listFocused
+                }
                 .focusRequester(listFocus)
                 .onFocusChanged { listFocused = it.isFocused }
+                .updateFocusOutline(
+                    RectangleShape,
+                    MaterialTheme.colorScheme.onSurface,
+                    keyboardOnly = true,
+                )
                 .focusable()
                 .then(restoreUndoFocus)
                 .testTag("chat_list")
@@ -531,6 +535,7 @@ internal fun ChatListScreen(
                     val project = group.project
                     val pending = section.provisionalChats
                     if (project != null) {
+                        val deleting = state.projectList.isDeleting(project.id)
                         item(key = projectRowKey(project.id)) {
                             ProjectRow(
                                 project.name,
@@ -541,10 +546,11 @@ internal fun ChatListScreen(
                                 toggle = { projectExpansion?.toggle(project.id) },
                                 newChat = if (newChatEnabled) ({ newChat(project.id) }) else null,
                                 rename = { restore -> renameProject(project.id, restore) },
-                                canRename = canRenameProject,
+                                canRename = canRenameProject && !deleting,
                                 renaming = state.renamingProjectId == project.id,
                                 delete = { requestDeleteProject(project.id) },
-                                canDelete = chatActionsEnabled && state.canDeleteProject,
+                                canDelete =
+                                    chatActionsEnabled && state.canDeleteProject && !deleting,
                                 deleteDialogOpen = confirmingProjectDelete == project.id,
                                 renameFocus =
                                     (renameFocus as? WorkspaceRenameTarget.Project)?.takeIf {
@@ -558,10 +564,7 @@ internal fun ChatListScreen(
                                 onMoveFocusFinished = onMoveFocusFinished,
                             )
                         }
-                        if (
-                            project.id == state.projectList.deletingId &&
-                                project.id != confirmingProjectDelete
-                        ) {
+                        if (deleting && project.id != confirmingProjectDelete) {
                             item(key = "project_deleting_${project.id}") {
                                 ChatNotice(
                                     R.string.chat_project_delete_pending,
@@ -579,16 +582,6 @@ internal fun ChatListScreen(
                                 ) {
                                     dismissProjectRenameRejection(renameRejection)
                                 }
-                            }
-                        } else if (project.id in unconfirmedRenames) {
-                            item(key = "project_rename_${project.id}") {
-                                ChatNotice(
-                                    if (project.id in state.projectList.connectionFailedRenames)
-                                        R.string.chat_action_connection_failed
-                                    else R.string.chat_project_rename_unconfirmed,
-                                    Modifier.animateItem(null, placement, null)
-                                        .projectChildIndent(outline),
-                                )
                             }
                         }
                         if (section.showsEmptyProjectAction) {
@@ -608,13 +601,18 @@ internal fun ChatListScreen(
                                         ChatNotice(R.string.chat_project_empty)
                                     }
                                     WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-                                        ChatListTextAction(
-                                            R.string.composer_new_project,
-                                            icon = R.drawable.ic_add,
+                                        TextButton(
+                                            onClick = { newChat(project.id) },
+                                            modifier = Modifier.heightIn(min = 48.dp),
                                             enabled = newChatEnabled,
-                                            colors = ButtonDefaults.textButtonColors(),
                                         ) {
-                                            newChat(project.id)
+                                            Icon(
+                                                painterResource(R.drawable.ic_add),
+                                                null,
+                                                Modifier.size(ButtonDefaults.IconSize),
+                                            )
+                                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                            Text(stringResource(R.string.composer_new_project))
                                         }
                                     }
                                 }
@@ -719,7 +717,7 @@ internal fun ChatListScreen(
                         (state.filter != ChatListFilter.Inbox || metadataUsable) &&
                         (state.filter != ChatListFilter.Unread || unreadAt != null)
                 ) {
-                    item { ChatListEmptyState(state.filter, showInbox) }
+                    item { ChatListEmptyState(state.filter) }
                 }
             }
         }
@@ -727,7 +725,47 @@ internal fun ChatListScreen(
 }
 
 @Composable
-private fun ChatListEmptyState(filter: ChatListFilter, showInbox: () -> Unit) {
+private fun ChatListFilterHeading(filter: ChatListFilter, showInbox: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    // List items inset their content by 16 dp. TextButton already contributes 12 dp at the end.
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(start = ChatListContentInset, top = 4.dp, end = 4.dp),
+    ) {
+        val actionMaxWidth = maxOf(48.dp, maxWidth * 0.55f)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painterResource(filter.icon()),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = colors.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(ChatListLeadingIconGap))
+                Text(
+                    stringResource(filter.label()),
+                    Modifier.semantics { heading() }.testTag("chat_filter_heading"),
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            WithButtonFocusOutline(colors.onSurface) {
+                TextButton(
+                    onClick = showInbox,
+                    modifier = Modifier.widthIn(max = actionMaxWidth).heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.chat_back_to_inbox), textAlign = TextAlign.End)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatListEmptyState(filter: ChatListFilter) {
     val title =
         when (filter) {
             ChatListFilter.Inbox -> R.string.chat_empty
@@ -735,25 +773,14 @@ private fun ChatListEmptyState(filter: ChatListFilter, showInbox: () -> Unit) {
             ChatListFilter.Archived -> R.string.chat_empty_archived
             ChatListFilter.Muted -> R.string.chat_empty_muted
         }
-    Column(Modifier.padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            stringResource(title),
-            Modifier.padding(horizontal = 12.dp).semantics {
-                heading()
-                liveRegion = LiveRegionMode.Polite
-            },
-            style = chatListTitleStyle().copy(fontWeight = FontWeight.SemiBold),
-        )
-        if (filter != ChatListFilter.Inbox) {
-            WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-                ChatListTextAction(
-                    R.string.chat_back_to_inbox,
-                    colors = ButtonDefaults.textButtonColors(),
-                    onClick = showInbox,
-                )
-            }
-        }
-    }
+    Text(
+        stringResource(title),
+        Modifier.padding(horizontal = ChatListContentInset, vertical = 24.dp).semantics {
+            heading()
+            liveRegion = LiveRegionMode.Polite
+        },
+        style = chatListTitleStyle().copy(fontWeight = FontWeight.SemiBold),
+    )
 }
 
 private data class ChatListScrollAnchor(val index: Int, val offset: Int)
@@ -885,7 +912,6 @@ internal fun DeleteProjectDialog(
             when (status) {
                 ProjectDeleteStatus.Rejected -> R.string.chat_project_delete_rejected
                 ProjectDeleteStatus.ConnectionFailed -> R.string.chat_action_connection_failed
-                ProjectDeleteStatus.Unconfirmed -> R.string.chat_project_delete_unconfirmed
                 ProjectDeleteStatus.Confirmed,
                 null -> null
             }
@@ -905,7 +931,6 @@ internal fun DeleteProjectDialog(
                     listOf(
                         R.string.chat_project_delete_rejected,
                         R.string.chat_action_connection_failed,
-                        R.string.chat_project_delete_unconfirmed,
                     )) {
                     if (message != noticeRes) {
                         Text(
@@ -919,10 +944,7 @@ internal fun DeleteProjectDialog(
                     Text(
                         stringResource(noticeRes),
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        color =
-                            if (status == ProjectDeleteStatus.Unconfirmed)
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            else MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.colorScheme.error,
                         style = style,
                     )
                 }
@@ -958,7 +980,6 @@ private fun ProjectRow(
     val collapsed = activity != null
     val status = activity?.status ?: ChatRowStatus.None
     val colors = MaterialTheme.colorScheme
-    val interactions = remember { MutableInteractionSource() }
     val locale = LocalConfiguration.current.locales[0]
     val number = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val unread = stringResource(R.string.chat_unread)
@@ -994,82 +1015,74 @@ private fun ProjectRow(
             rowFocus.requestFocus()
         }
     }
+    val shapes = chatRowShapes()
     Box(modifier) {
-        Row(
-            Modifier.fillMaxWidth()
-                .heightIn(min = ChatListRowHeight)
-                .clip(ChatListRowShape)
-                .background(chatListRowBackground(interactions, selected = false))
-                .contextMenuInput(openMenu)
-                .focusRequester(rowFocus)
-                .focusProperties { canFocus = true }
-                .onFocusChanged { rowFocused = it.isFocused }
-                .updateFocusOutline(
-                    ChatListRowShape,
-                    colors.onBackground,
-                    keyboardOnly = true,
-                    outlineInset = ChatListRowFocusInset,
-                )
-                .combinedClickable(
-                    interactionSource = interactions,
-                    indication = ChatPressRipple,
-                    role = Role.Button,
-                    onClick = toggle,
-                    onLongClick = openMenu,
-                    onLongClickLabel = stringResource(R.string.chat_more_actions),
-                )
-                .semantics {
-                    heading()
-                    if (label.isNotEmpty()) stateDescription = label
-                    if (collapsed) {
-                        expand {
-                            toggle()
-                            true
-                        }
-                    } else {
-                        collapse {
-                            toggle()
-                            true
-                        }
-                    }
-                }
-                .padding(ChatListRowPadding),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painterResource(if (collapsed) R.drawable.ic_folder else R.drawable.ic_folder_open),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(ChatListLeadingIconSize),
-            )
-            Spacer(Modifier.width(ChatListLeadingIconGap))
-            Row(
-                Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        WithButtonFocusOutline(colors.onSurface, inset = ChatListRowFocusInset) {
+            ListItem(
+                onClick = toggle,
+                onLongClick = openMenu,
+                onLongClickLabel = stringResource(R.string.chat_more_actions),
+                shapes = shapes,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .contextMenuInput(openMenu)
+                        .focusRequester(rowFocus)
+                        .focusProperties { canFocus = true }
+                        .onFocusChanged { rowFocused = it.isFocused }
+                        .semantics {
+                            role = Role.Button
+                            heading()
+                            if (label.isNotEmpty()) stateDescription = label
+                            if (collapsed) {
+                                expand {
+                                    toggle()
+                                    true
+                                }
+                            } else {
+                                collapse {
+                                    toggle()
+                                    true
+                                }
+                            }
+                        },
             ) {
-                Text(
-                    name,
-                    Modifier.weight(1f, fill = false),
-                    color = colors.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = chatListTitleStyle(),
-                    fontWeight =
-                        if (status == ChatRowStatus.Unread) FontWeight.SemiBold
-                        else FontWeight.Normal,
-                )
-                Icon(
-                    painterResource(
-                        if (collapsed) R.drawable.ic_chevron_right else R.drawable.ic_expand_more,
-                    ),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        painterResource(
+                            if (collapsed) R.drawable.ic_folder else R.drawable.ic_folder_open,
+                        ),
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(ChatListLeadingIconSize),
+                    )
+                    Spacer(Modifier.width(ChatListLeadingIconGap))
+                    Row(
+                        Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            name,
+                            Modifier.weight(1f, fill = false),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight =
+                                if (status == ChatRowStatus.Unread) FontWeight.SemiBold
+                                else FontWeight.Normal,
+                        )
+                        Icon(
+                            painterResource(
+                                if (collapsed) R.drawable.ic_chevron_right
+                                else R.drawable.ic_expand_more,
+                            ),
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    ChatStatusGlyph(status, runningFrame, row)
+                }
             }
-            Spacer(Modifier.width(8.dp))
-            ChatStatusGlyph(status, runningFrame, row)
         }
         if (menuOpen && openMenu != null) {
             val items = buildList {
@@ -1202,63 +1215,59 @@ private fun ChatRow(
     val archiveAction = actions.firstOrNull {
         it == ChatRowAction.Archive || it == ChatRowAction.Unarchive
     }
-    val interactions = remember { MutableInteractionSource() }
+    val shapes = chatRowShapes()
+    val itemColors = ListItemDefaults.colors()
+    val foreground = if (isSelected) itemColors.selectedContentColor else itemColors.contentColor
     ChatRowSwipe(
         readAction = readAction.takeIf { openMenu != null },
         archiveAction = archiveAction.takeIf { openMenu != null },
         performAction = performAction,
+        selected = isSelected,
     ) { swipeModifier ->
-        Row(
-            swipeModifier
-                .fillMaxWidth()
-                .heightIn(min = ChatListRowHeight)
-                .clip(ChatListRowShape)
-                .background(chatListRowBackground(interactions, isSelected))
-                .contextMenuInput(openMenu)
-                .focusRequester(rowFocus)
-                .onFocusChanged { rowFocused = it.isFocused }
-                .updateFocusOutline(
-                    ChatListRowShape,
-                    colors.onBackground,
-                    keyboardOnly = true,
-                    outlineInset = ChatListRowFocusInset,
-                )
-                .combinedClickable(
-                    interactionSource = interactions,
-                    indication = ChatPressRipple,
-                    enabled = enabled,
-                    onClick = open,
-                    onLongClick = openMenu,
-                    onLongClickLabel = stringResource(R.string.chat_actions),
-                )
-                .testTag("chat_$threadId")
-                .semantics {
-                    if (isSelected) selected = true
-                    if (labels.isNotEmpty()) stateDescription = labels.joinToString()
+        WithButtonFocusOutline(foreground, inset = ChatListRowFocusInset) {
+            ListItem(
+                selected = isSelected,
+                onClick = open,
+                enabled = enabled,
+                onLongClick = openMenu,
+                onLongClickLabel = stringResource(R.string.chat_actions),
+                shapes = shapes,
+                colors = itemColors,
+                modifier =
+                    swipeModifier
+                        .fillMaxWidth()
+                        .contextMenuInput(openMenu)
+                        .focusRequester(rowFocus)
+                        .onFocusChanged { rowFocused = it.isFocused }
+                        .testTag("chat_$threadId")
+                        .semantics {
+                            // A selected chat can still be opened from the list.
+                            role = Role.Button
+                            if (labels.isNotEmpty()) stateDescription = labels.joinToString()
+                        },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (hasDraft) {
+                        Icon(
+                            painterResource(R.drawable.ic_edit_note),
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant,
+                            modifier =
+                                Modifier.size(ChatListLeadingIconSize).testTag("chat_draft_icon"),
+                        )
+                        Spacer(Modifier.width(ChatListLeadingIconGap))
+                    }
+                    Text(
+                        title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled),
+                        Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight =
+                            if (status == ChatRowStatus.Unread) FontWeight.SemiBold else null,
+                    )
+                    ChatStatusGlyph(status, runningFrame, row)
                 }
-                .padding(ChatListRowPadding),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (hasDraft) {
-                Icon(
-                    painterResource(R.drawable.ic_edit_note),
-                    contentDescription = null,
-                    tint = colors.onSurfaceVariant,
-                    modifier = Modifier.size(ChatListLeadingIconSize).testTag("chat_draft_icon"),
-                )
-                Spacer(Modifier.width(ChatListLeadingIconGap))
             }
-            Text(
-                title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled),
-                Modifier.weight(1f),
-                color = if (isSelected) colors.onSecondaryContainer else colors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = chatListTitleStyle(),
-                fontWeight = if (status == ChatRowStatus.Unread) FontWeight.SemiBold else null,
-            )
-            Spacer(Modifier.width(8.dp))
-            ChatStatusGlyph(status, runningFrame, row)
         }
         if (menuOpen && pendingAction == null) {
             WorkspaceMenu(
@@ -1340,7 +1349,7 @@ private fun ChatRowStatus.label(): String? =
 @Composable
 private fun ChatStatusGlyph(status: ChatRowStatus, runningFrame: LongState, row: Int) {
     val color = MaterialTheme.colorScheme.primary
-    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.padding(start = 8.dp).size(16.dp), contentAlignment = Alignment.Center) {
         when (status) {
             ChatRowStatus.Unread -> Canvas(Modifier.size(8.dp)) { drawCircle(color) }
             ChatRowStatus.Running ->
@@ -1366,41 +1375,6 @@ private fun ChatAction(label: Int, action: () -> Unit, enabled: Boolean = true) 
             ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
     ) {
         Text(stringResource(label))
-    }
-}
-
-@Composable
-internal fun ChatListTextAction(
-    @StringRes label: Int,
-    modifier: Modifier = Modifier,
-    @DrawableRes icon: Int? = null,
-    enabled: Boolean = true,
-    colors: ButtonColors =
-        ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-    onClick: () -> Unit,
-) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.heightIn(min = 48.dp),
-        shape = RoundedCornerShape(12.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        colors = colors,
-    ) {
-        if (icon != null) {
-            Icon(painterResource(icon), null, Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(
-            stringResource(label),
-            style =
-                MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    letterSpacing = 0.sp,
-                    fontWeight = FontWeight(550),
-                ),
-        )
     }
 }
 
@@ -1447,4 +1421,13 @@ internal fun ChatListFilter.label() =
         ChatListFilter.Unread -> R.string.chat_unread
         ChatListFilter.Archived -> R.string.chat_archived
         ChatListFilter.Muted -> R.string.chat_muted
+    }
+
+@DrawableRes
+internal fun ChatListFilter.icon() =
+    when (this) {
+        ChatListFilter.Inbox -> R.drawable.ic_inbox
+        ChatListFilter.Unread -> R.drawable.ic_mail
+        ChatListFilter.Archived -> R.drawable.ic_archive
+        ChatListFilter.Muted -> R.drawable.ic_notifications_off
     }

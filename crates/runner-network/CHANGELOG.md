@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.7.1](https://github.com/okou-ai/okou/compare/runner-network-v0.7.0...runner-network-v0.7.1) (2026-11-28)
+
+## [0.7.0](https://github.com/okou-ai/okou/compare/runner-network-v0.6.58...runner-network-v0.7.0) (2026-11-28)
+
+
+### Features
+
+* complete credential placeholders in runner firewalls ([#51596](https://github.com/okou-ai/okou/issues/51596)) ([8daaa6e](https://github.com/okou-ai/okou/commit/8daaa6e60c0bec5ebeb47fa5da709339c3ff2a2c))
+
+## [0.6.58](https://github.com/okou-ai/okou/compare/runner-network-v0.6.57...runner-network-v0.6.58) (2026-11-28)
+
+## [0.6.57](https://github.com/okou-ai/okou/compare/runner-network-v0.6.56...runner-network-v0.6.57) (2026-11-27)
+
+## [0.6.56](https://github.com/okou-ai/okou/compare/runner-network-v0.6.55...runner-network-v0.6.56) (2026-11-27)
+
+## [0.6.55](https://github.com/okou-ai/okou/compare/runner-network-v0.6.54...runner-network-v0.6.55) (2026-11-27)
+
 ## [0.6.54](https://github.com/okou-ai/okou/compare/runner-network-v0.6.53...runner-network-v0.6.54) (2026-11-27)
 
 ## [0.6.53](https://github.com/okou-ai/okou/compare/runner-network-v0.6.52...runner-network-v0.6.53) (2026-11-27)

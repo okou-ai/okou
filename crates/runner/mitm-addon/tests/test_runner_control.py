@@ -16,18 +16,15 @@ from tests.control_helpers import (
     frame,
     read_reply,
     receive,
+    running_control_server,
     status_request,
 )
 
 
 @pytest.fixture
 def control(tmp_path: Path) -> Iterator[runner_control.ControlServer]:
-    server = runner_control.ControlServer(tmp_path, "generation-1")
-    server.start()
-    try:
+    with running_control_server(runner_control.ControlServer(tmp_path, "generation-1")) as server:
         yield server
-    finally:
-        server.stop()
 
 
 def test_status_is_correlated_and_observational(tmp_path, control):
@@ -145,12 +142,9 @@ def test_new_launch_rejects_previous_generation(tmp_path, control):
     replacement_dir = tmp_path / "replacement"
     replacement_dir.mkdir(mode=0o700)
     replacement = runner_control.ControlServer(replacement_dir, "generation-2")
-    replacement.start()
-    try:
+    with running_control_server(replacement):
         assert exchange(replacement_dir)["code"] == "stale_generation"
         assert exchange(replacement_dir, status_request("generation-2"))["type"] == "result"
-    finally:
-        replacement.stop()
 
 
 def test_private_directory_required(tmp_path):
@@ -176,8 +170,5 @@ def test_long_directory_path_remains_usable(tmp_path):
     directory = tmp_path / ("launch-" * 24)
     directory.mkdir(mode=0o700)
     server = runner_control.ControlServer(directory, "generation-1")
-    server.start()
-    try:
+    with running_control_server(server):
         assert exchange(directory)["type"] == "result"
-    finally:
-        server.stop()

@@ -7,6 +7,9 @@ import ai.okou.android.connectors.ChatConnectorOverride
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.settings.DefaultModelOptions
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
@@ -28,6 +31,16 @@ class ChatComposerModel(
         scopeHash(
             listOf(identity.workspaceStorageKey(), identity.sessionId, identity.authorizationScope),
         )
+    internal val workflowCatalog =
+        service.composerWorkflowService?.let {
+            ComposerWorkflowCatalog(
+                it,
+                store.workflowCacheFile(identity),
+                viewModelScope,
+                authorized,
+                onFailure,
+            )
+        }
     private val connection =
         ChatComposerOwner.Connection(
             service,
@@ -39,9 +52,16 @@ class ChatComposerModel(
             history,
             chatList,
             connectors,
+            workflowCatalog,
         )
     private val owner = store.attach(identity, connection)
     val uiState = owner.uiState
+    internal var draftImageVisit by mutableStateOf<ChatDraftImageVisit?>(null)
+        private set
+
+    internal fun showDraftImages(visit: ChatDraftImageVisit?) {
+        draftImageVisit = visit
+    }
 
     init {
         if (history != null)
@@ -97,8 +117,11 @@ class ChatComposerModel(
 
     fun send(target: ComposerTarget) = owner.send(connection, target)
 
-    internal fun send(target: ComposerTarget, options: DefaultModelOptions?) =
-        owner.send(connection, target, options)
+    internal fun send(
+        target: ComposerTarget,
+        options: DefaultModelOptions?,
+        skip: AttachmentSkip? = null,
+    ) = owner.send(connection, target, options, skip)
 
     internal fun editDraftModel(target: ComposerTarget, selection: DraftModelSelection) =
         owner.editDraftModel(connection, target, selection)

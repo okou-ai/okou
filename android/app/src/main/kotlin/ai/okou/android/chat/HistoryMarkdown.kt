@@ -102,6 +102,8 @@ internal data class ChatArtifactActions(
     val images: InlineArtifactImages? = null,
     val threadId: String = "",
     val restoreReply: () -> Unit = restored,
+    val openImages: ((ChatImageVisit, String) -> Unit)? = null,
+    val openInlineImage: ((String, String) -> Unit)? = null,
 )
 
 internal val MessageArtifactCardSpacing = 8.dp
@@ -113,6 +115,24 @@ internal fun imageFocusReply(focusKey: String?): String? =
 
 private fun imageFocusKey(messageBlock: String, path: String, source: String?) =
     "image/$messageBlock/$path/${source.hashCode()}"
+
+internal fun HistoryMessage.replyImagePages(
+    interactiveLinks: Boolean,
+): List<Pair<String, ChatImagePage>> = blocks.flatMapIndexed { index, block ->
+    block
+        .artifactMarkdownBlocks()
+        .indexedImages()
+        .mapNotNull { (path, image) ->
+            val source = image.source ?: return@mapNotNull null
+            if (
+                (interactiveLinks && image.outerLink?.let(::conversationLink) != null) ||
+                    image.outerLink?.let(::messageArtifactLink)?.startsWith("/artifacts/") == true
+            )
+                return@mapNotNull null
+            imageFocusKey("$id/$index", path, source) to ChatImagePage(source, image.description)
+        }
+        .toList()
+}
 
 /** Lay out the first visible reply with formatting and keep it while the next chunk is parsed. */
 @Composable
@@ -152,12 +172,21 @@ internal fun HistoryMarkdown(
             }
         if (restore != null) {
             LaunchedEffect(restore, blocks) {
-                if (
-                    blocks.indexedImages().none { (path, image) ->
-                        imageFocusKey(messageId, path, image.source) == restore
+                val present =
+                    if (restore.endsWith("/mermaid")) {
+                        val path =
+                            restore.removePrefix("image/$messageId/").removeSuffix("/mermaid")
+                        val source = blocks.codeAt(path)?.source
+                        source?.isMermaid == true &&
+                            source.closed &&
+                            code?.reader?.mermaid != null &&
+                            artifacts?.openImages != null
+                    } else {
+                        blocks.indexedImages().any { (path, image) ->
+                            imageFocusKey(messageId, path, image.source) == restore
+                        }
                     }
-                )
-                    artifacts?.restoreReply?.invoke()
+                if (!present) artifacts?.restoreReply?.invoke()
             }
         }
         val returningCode =
@@ -250,6 +279,7 @@ private fun HistoryMarkdownBlocks(
                             code.reader,
                             ConversationCodeTarget(code.messageId, code.index, blockPath),
                             blockModifier,
+                            artifacts,
                         )
                 is HistoryMarkdownBlock.Quote ->
                     Row(blockModifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

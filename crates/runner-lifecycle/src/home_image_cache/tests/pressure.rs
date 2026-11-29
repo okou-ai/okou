@@ -84,6 +84,7 @@ async fn pressure_discovery_rejects_an_intervening_publication() {
 
 #[tokio::test]
 async fn count_only_routine_collection_stops_at_the_independent_entry_cap_below_high_water() {
+    use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     let f = Fixture::new().await;
     // Physical GC deliberately accepts independently produced current commits;
@@ -124,9 +125,8 @@ async fn count_only_routine_collection_stops_at_the_independent_entry_cap_below_
             let generation = uuid::Uuid::new_v4().to_string();
             let image = paths.image(&generation).unwrap();
             // GC consumes real allocated files without a crash/restart boundary.
-            drop(create_image(&image, b"home", SIZE));
-            let identity =
-                metadata::HomeImageFileIdentity::from_metadata(&std::fs::metadata(image).unwrap());
+            let image_metadata = create_image(&image, b"home", SIZE).metadata().unwrap();
+            let identity = metadata::HomeImageFileIdentity::from_metadata(&image_metadata);
             let physical = PhysicalMetadata {
                 image_generation: &generation,
                 current_image: identity,
@@ -135,8 +135,10 @@ async fn count_only_routine_collection_stops_at_the_independent_entry_cap_below_
             };
             metadata_bytes.clear();
             serde_json::to_writer(&mut metadata_bytes, &physical).unwrap();
-            std::fs::write(paths.metadata(), &metadata_bytes).unwrap();
-            std::fs::set_permissions(paths.metadata(), std::fs::Permissions::from_mode(0o600))
+            let mut metadata_file = std::fs::File::create(paths.metadata()).unwrap();
+            metadata_file.write_all(&metadata_bytes).unwrap();
+            metadata_file
+                .set_permissions(std::fs::Permissions::from_mode(0o600))
                 .unwrap();
         }
     })

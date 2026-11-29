@@ -5,6 +5,7 @@ import ai.okou.android.NativeAboveLabelPadding
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormLayout
+import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.R
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceFilterRow
@@ -31,13 +32,11 @@ import ai.okou.android.updates.updateFocusOutline
 import android.app.TimePickerDialog
 import android.text.format.DateFormat as AndroidDateFormat
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,10 +51,8 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -80,7 +77,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -88,6 +84,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.focused
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -373,7 +370,8 @@ internal fun WorkflowEditor(
     onConnectionFocusRestored: () -> Unit,
 ) {
     val editor = editing.draft
-    val horizontalPadding = if (wide) 32.dp else 20.dp
+    val horizontalPadding = workflowPaneHorizontalInset(wide)
+    val colors = MaterialTheme.colorScheme
     val activeRule = editor as? WorkflowEdit.Rule
     val available = !state.writing && detail.canEdit(editor)
     val connectionRequired = activeRule?.blockingConnection(detail, state.connections)
@@ -389,13 +387,11 @@ internal fun WorkflowEditor(
             connectionRequired == null &&
             state.issue?.failure != WorkflowWriteFailure.UncertainCreate
     val saveFocus = remember { FocusRequester() }
+    val saveFocused = remember { mutableStateOf(false) }
     val recoveryFocus = remember { FocusRequester() }
     val cancelFocus = remember { FocusRequester() }
     var connectionFocused by remember { mutableStateOf(false) }
-    var saveFocused by remember { mutableStateOf(false) }
-    var restoreSaveFocusAfterWrite by remember { mutableStateOf(false) }
-    val restoreSaveFocus =
-        !showConnectionAction && saveEnabled && (connectionFocused || restoreSaveFocusAfterWrite)
+    val restoreSaveFocus = !showConnectionAction && saveEnabled && connectionFocused
     val inputGuard =
         remember(model, editing) {
             InputTransformation { if (!model.canEdit(editing)) revertAllChanges() }
@@ -421,18 +417,19 @@ internal fun WorkflowEditor(
                 }
             if (target.requestFocus()) onConnectionFocusRestored()
         } else if (restoreSaveFocus) {
-            restoreSaveFocusAfterWrite = false
             saveFocus.requestFocus()
         }
     }
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.widthIn(max = 730.dp).fillMaxWidth().weight(1f)) {
+    WorkflowPaneLayout(
+        minimumBodyHeight = workflowEditorMinimumFieldHeight(),
+        feedback = feedback,
+        body = {
             Column(
                 Modifier.fillMaxSize()
                     .testTag("workflow_editor_fields")
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = horizontalPadding, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = horizontalPadding, vertical = OkouFormLayout.GroupGap),
+                verticalArrangement = Arrangement.spacedBy(OkouFormLayout.GroupGap),
             ) {
                 val heading =
                     when (editor) {
@@ -485,32 +482,35 @@ internal fun WorkflowEditor(
                             fieldFocus,
                             singleLine = false,
                             validation =
-                                workflowValidation(value.instruction, WORKFLOW_INSTRUCTION_LIMIT),
+                                workflowValidation(
+                                    value.instruction,
+                                    WORKFLOW_INSTRUCTION_LIMIT,
+                                ),
                         )
                     }
                     is WorkflowEditSession.Rule ->
                         WorkflowRuleFields(editing, available, model, inputGuard, fieldFocus)
                 }
             }
-            Box(Modifier.align(Alignment.BottomCenter)) { feedback() }
-        }
-        WorkflowDivider()
+        },
+    ) {
+        HorizontalDivider()
         Column(
-            Modifier.widthIn(max = 730.dp)
-                .fillMaxWidth()
-                .padding(horizontal = horizontalPadding, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 8.dp),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap),
         ) {
             if (connectionFeedback != null) WorkflowNotice(connectionFeedback)
             if (connectionRequired != null && state.connections != null) {
-                WorkflowStatus(
-                    stringResource(
-                        R.string.workflow_connect_to_save,
-                        stringResource(connectionRequired.label),
-                    ),
-                    MaterialTheme.colorScheme.error,
-                )
+                Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                    WorkflowStatus(
+                        stringResource(
+                            R.string.workflow_connect_to_save,
+                            stringResource(connectionRequired.label),
+                        ),
+                        colors.error,
+                    )
+                }
             }
             WorkflowEditorWriteFeedback(editor, issue?.failure)
             FlowRow(
@@ -521,19 +521,24 @@ internal fun WorkflowEditor(
                 OkouActionButton(
                     stringResource(R.string.workflow_cancel),
                     onCancel,
-                    Modifier.focusRequester(cancelFocus),
+                    Modifier.focusRequester(cancelFocus)
+                        .updateFocusOutline(
+                            ButtonDefaults.textShape,
+                            colors.onBackground,
+                            keyboardOnly = true,
+                        ),
                     enabled = !state.writing,
                     treatment = OkouActionTreatment.Text,
+                    useMaterialButtonDefaults = true,
                 )
                 if (showConnectionAction) {
-                    OkouActionButton(
+                    WorkflowAction(
                         stringResource(R.string.workflow_view_connection),
                         { onViewConnection?.invoke(connector) },
                         Modifier.focusRequester(recoveryFocus).onFocusChanged {
                             connectionFocused = it.isFocused
                         },
                         enabled = !state.writing && onViewConnection != null,
-                        treatment = OkouActionTreatment.Outline,
                     )
                 }
                 val saveLabel = stringResource(R.string.workflow_save)
@@ -541,35 +546,54 @@ internal fun WorkflowEditor(
                 val pendingSemantics =
                     if (state.writing)
                         Modifier.clearAndSetSemantics {
+                            // Keep the name and state on the same Android accessibility node.
                             contentDescription = saveLabel
                             stateDescription = savingLabel
                             role = Role.Button
+                            focused = saveFocused.value
                             liveRegion = LiveRegionMode.Polite
                             disabled()
                         }
                     else Modifier
-                OkouActionButton(
-                    if (state.writing) savingLabel else saveLabel,
-                    onClick = {
-                        if (model.canEdit(editing)) {
-                            restoreSaveFocusAfterWrite = saveFocused
-                            model.save(editing.draft)
-                        }
-                    },
-                    enabled = saveEnabled,
-                    layoutLabels = listOf(saveLabel, savingLabel),
-                    modifier =
-                        Modifier.focusRequester(saveFocus)
-                            .onFocusChanged { saveFocused = it.isFocused }
-                            .updateFocusOutline(
-                                ButtonDefaults.shape,
-                                MaterialTheme.colorScheme.onPrimary,
-                            )
-                            .testTag("workflow_save")
-                            .then(pendingSemantics),
-                )
+                WorkflowActionRipple(state.writing) {
+                    OkouActionButton(
+                        if (state.writing) savingLabel else saveLabel,
+                        onClick = { if (model.canEdit(editing)) model.save(editing.draft) },
+                        enabled = saveEnabled,
+                        layoutLabels = listOf(saveLabel, savingLabel),
+                        retainDisabledFocus = state.writing,
+                        useMaterialButtonDefaults = true,
+                        modifier =
+                            Modifier.focusRequester(saveFocus)
+                                .onFocusChanged { saveFocused.value = it.isFocused }
+                                .updateFocusOutline(
+                                    ButtonDefaults.shape,
+                                    if (state.writing) colors.onBackground else colors.onPrimary,
+                                    keyboardOnly = true,
+                                    outlineInset = WorkflowFilledActionFocusInset,
+                                )
+                                .testTag("workflow_save")
+                                .then(pendingSemantics),
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun workflowEditorMinimumFieldHeight(): Dp {
+    val typography = MaterialTheme.typography
+    val fieldPadding = OutlinedTextFieldDefaults.contentPaddingWithoutLabel()
+    return with(LocalDensity.current) {
+        val outlineHeight =
+            maxOf(
+                OutlinedTextFieldDefaults.MinHeight,
+                typography.bodyLarge.lineHeight.toDp() +
+                    fieldPadding.calculateTopPadding() +
+                    fieldPadding.calculateBottomPadding(),
+            )
+        outlineHeight + typography.bodySmall.lineHeight.toDp() + NativeAboveLabelPadding
     }
 }
 
@@ -595,7 +619,7 @@ private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, failure: WorkflowW
             null -> null
         }
     val colors = MaterialTheme.colorScheme
-    val style = workflowBodyStyle().copy(fontSize = 14.sp, lineHeight = 20.sp)
+    val style = MaterialTheme.typography.bodyMedium
     val hidden = Modifier.clearAndSetSemantics {}.alpha(0f)
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) {
         Text(stringResource(R.string.workflow_write_failed), hidden, style = style)
@@ -605,12 +629,8 @@ private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, failure: WorkflowW
                 stringResource(message),
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color =
-                    if (
-                        failure == WorkflowWriteFailure.Conflict ||
-                            failure == WorkflowWriteFailure.Failed
-                    )
-                        colors.error
-                    else colors.onSurfaceVariant,
+                    if (failure == WorkflowWriteFailure.UncertainCreate) colors.onSurfaceVariant
+                    else colors.error,
                 style = style,
             )
         }
@@ -936,7 +956,7 @@ private fun WorkflowChoice(
                 )
             },
         ) { trigger, open ->
-            WorkflowSelection(title, options[selected], enabled, trigger, onClick = open)
+            OkouOutlinedSelectionField(title, options[selected], trigger, enabled, onClick = open)
         }
     }
 }
@@ -949,11 +969,11 @@ private fun WorkflowTimezone(current: String, enabled: Boolean, pick: (String) -
             enabled = enabled,
             content = { dismiss -> TimezoneSelectionSheet(current, title, dismiss, pick) },
         ) { trigger, open ->
-            WorkflowSelection(
+            OkouOutlinedSelectionField(
                 title,
                 timezoneLabel(current),
-                enabled,
                 trigger.testTag("workflow_timezone"),
+                enabled,
                 onClick = open,
             )
         }
@@ -993,64 +1013,11 @@ private fun WorkflowTime(value: String, enabled: Boolean, pick: (String) -> Unit
             }
         }
     }
-    WorkflowSelection(
+    OkouOutlinedSelectionField(
         stringResource(R.string.workflow_time),
         value,
-        enabled,
+        enabled = enabled,
         icon = R.drawable.ic_schedule,
         onClick = { showing = true },
     )
-}
-
-@Composable
-private fun WorkflowSelection(
-    label: String,
-    value: String,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    icon: Int = R.drawable.ic_expand_more,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    var focused by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(NativeAboveLabelPadding)) {
-        Text(
-            label,
-            Modifier.padding(horizontal = NativeAboveLabelPadding),
-            color =
-                when {
-                    !enabled -> colors.onSurface.copy(alpha = 0.38f)
-                    focused -> colors.primary
-                    else -> colors.onSurfaceVariant
-                },
-            style = MaterialTheme.typography.bodySmall,
-        )
-        OutlinedButton(
-            onClick,
-            modifier
-                .fillMaxWidth()
-                .heightIn(min = OutlinedTextFieldDefaults.MinHeight)
-                .onFocusChanged { focused = it.isFocused }
-                .semantics { contentDescription = label },
-            enabled = enabled,
-            shape = OutlinedTextFieldDefaults.shape,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
-            border =
-                when {
-                    !enabled -> BorderStroke(1.dp, colors.onSurface.copy(alpha = 0.12f))
-                    focused -> BorderStroke(2.dp, colors.primary)
-                    else -> BorderStroke(1.dp, colors.outline)
-                },
-            contentPadding = OutlinedTextFieldDefaults.contentPaddingWithoutLabel(),
-        ) {
-            Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.size(8.dp))
-            Icon(
-                painterResource(icon),
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = if (enabled) colors.onSurfaceVariant else LocalContentColor.current,
-            )
-        }
-    }
 }

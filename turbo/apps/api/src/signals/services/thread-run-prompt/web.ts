@@ -1,5 +1,5 @@
 import type { BootstrapFeatureSwitchContext } from "../agent-run-context.signals";
-import type { SupportedFramework } from "@okouai/core/frameworks";
+import type { LaunchFramework } from "../launch-framework";
 import { computed, type Computed } from "ccstate";
 import {
   chatRunSourceAnnotation,
@@ -19,7 +19,7 @@ const CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT =
 export function createWebThreadPrompt(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   featureSwitches$: Computed<Promise<BootstrapFeatureSwitchContext>>,
-  framework$: Computed<Promise<SupportedFramework>>,
+  framework$: Computed<Promise<LaunchFramework>>,
   projectContext$: Computed<Promise<ThreadProjectContext | null>>,
 ): Computed<Promise<RunPrompt | null>> {
   return computed(async (get) => {
@@ -44,7 +44,9 @@ export function createWebThreadPrompt(
     const triggerSource =
       pickedEvent.contextType === "agent_run" ? "agent" : "web";
     return {
-      userPromptVariables: { message: projectUserMessage(message).agentPrompt },
+      userPromptVariables: {
+        message: projectUserMessage(message).agentPrompt,
+      },
       systemPromptVariables: {
         ...(framework === "codex" && pickedEvent.chatThreadId
           ? { codexImageUpload: CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT }

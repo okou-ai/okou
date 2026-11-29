@@ -655,12 +655,7 @@ def prepare_batch_replacement(test, cases):
 
 
 def write_batch_replacement(test):
-    report_test.write_report_fixture(
-        test.root,
-        test.collector,
-        test.samples,
-        [(report.PREFIX, test.events), (replacement.PREFIX, test.witnesses)],
-    )
+    report_test.write_paired_report_fixture(test, replacement.PREFIX)
 
 
 def assert_unpark_witness_refusals(test, changes):

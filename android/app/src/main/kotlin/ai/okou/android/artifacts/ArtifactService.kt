@@ -16,7 +16,6 @@ import ai.okou.android.api.generated.ArtifactDetailVariant3
 import ai.okou.android.api.generated.ArtifactDetailVariant4
 import ai.okou.android.api.generated.ArtifactDetailVariant5
 import ai.okou.android.api.generated.ArtifactDetailVariant6
-import ai.okou.android.api.generated.ArtifactDetailVariant7
 import ai.okou.android.api.generated.ArtifactDownloadVariant1
 import ai.okou.android.api.generated.ArtifactReferenceTargetKind
 import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
@@ -55,7 +54,6 @@ internal enum class ArtifactFilter(val wire: ArtifactCatalogQueryKind?, val kind
     Websites(ArtifactCatalogQueryKind.HOSTED_SITE, ArtifactKind.Website),
     Images(ArtifactCatalogQueryKind.IMAGE, ArtifactKind.Image),
     Presentations(ArtifactCatalogQueryKind.PRESENTATION, ArtifactKind.Presentation),
-    Videos(ArtifactCatalogQueryKind.VIDEO, ArtifactKind.Video),
 }
 
 internal data class ArtifactQuery(
@@ -79,6 +77,8 @@ internal data class ArtifactSave(
     val filename: String,
     val contentType: String,
 )
+
+internal class ChatAttachmentAccessLost(val rejection: ApiFailure.Http) : Exception(rejection)
 
 internal data class ArtifactInfo(
     val item: ArtifactItem,
@@ -219,8 +219,6 @@ internal constructor(
                                         ArtifactKind.Image
                                     ArtifactCatalogArtifactsItemVariant2Kind.PRESENTATION ->
                                         ArtifactKind.Presentation
-                                    ArtifactCatalogArtifactsItemVariant2Kind.VIDEO ->
-                                        ArtifactKind.Video
                                     ArtifactCatalogArtifactsItemVariant2Kind.AVATAR ->
                                         ArtifactKind.Avatar
                                 },
@@ -237,7 +235,7 @@ internal constructor(
     internal suspend fun info(id: String): ArtifactInfo {
         if (id.startsWith(ExternalImagePreviewPrefix)) return externalImageInfo(id)
         chatAttachment(id)?.let { file ->
-            val grant = api.resolveChatUpload(file.id)
+            val grant = resolveChatUpload(file)
             val kind =
                 when {
                     file.contentType.isAttachmentImage -> ArtifactKind.Image
@@ -331,8 +329,8 @@ internal constructor(
                 else ArtifactSave(reference, resolved.filename, resolved.contentType),
             previewOnly = resolved.downloadAllowed == false,
             linkSource =
-                if (resolved.sharedThreadSnapshot == null)
-                    ArtifactLinkSource.File(resolved.target.id)
+                if (resolved.sharedThreadSnapshot == null && resolved.artifactId != null)
+                    ArtifactLinkSource.File(resolved.artifactId)
                 else null,
         )
     }
@@ -421,7 +419,7 @@ internal constructor(
     private suspend fun authorizeInlineImage(source: String): AuthorizedInlineImage {
         chatAttachment(source)?.let { file ->
             if (!file.contentType.isAttachmentImage) throw ApiFailure.IncompatibleResponse()
-            val grant = api.resolveChatUpload(file.id)
+            val grant = resolveChatUpload(file)
             val url = artifactHttpsUrl(grant.url) ?: throw ApiFailure.IncompatibleResponse()
             return AuthorizedInlineImage(InlineImageGrant(source, file.filename, file.id)) { width
                 ->
@@ -503,7 +501,7 @@ internal constructor(
     internal suspend fun save(file: ArtifactSave, destination: () -> OutputStream) {
         val attachment = chatAttachment(file.reference)
         val reference =
-            if (attachment != null) api.resolveChatUpload(attachment.id).downloadUrl
+            if (attachment != null) resolveChatUpload(attachment).downloadUrl
             else {
                 val grant =
                     api.artifactDownload(file.reference) as? ArtifactDownloadVariant1
@@ -513,6 +511,15 @@ internal constructor(
         val url = artifactHttpsUrl(reference) ?: throw ApiFailure.IncompatibleResponse()
         transfers.download(url) { source -> destination().use { output -> source.copyTo(output) } }
     }
+
+    private suspend fun resolveChatUpload(file: ChatAttachmentReference) =
+        try {
+            api.resolveChatUpload(file.id)
+        } catch (error: ApiFailure.Http) {
+            if (file.contentType.isAttachmentImage && (error.status == 403 || error.status == 404))
+                throw ChatAttachmentAccessLost(error)
+            throw error
+        }
 
     private suspend fun readBitmap(url: HttpUrl, edge: Int, limit: Long): Bitmap? {
         val bytes = transfers.download(url, limit)
@@ -545,6 +552,9 @@ private const val ChatAttachmentPreviewPrefix = "chat-attachment:"
 
 internal fun isGeneratedArtifactPreview(id: String): Boolean =
     !id.startsWith(ExternalImagePreviewPrefix) && chatAttachment(id) == null
+
+internal fun isChatAttachmentImage(id: String): Boolean =
+    chatAttachment(id)?.contentType?.isAttachmentImage == true
 
 internal fun ChatAttachmentReference.attachmentPreviewId(): String =
     ChatAttachmentPreviewPrefix +
@@ -684,7 +694,9 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
             source,
             browser?.let { ArtifactResource.Site(it) } ?: ArtifactResource.Unsupported,
             browser,
-            browser?.let { ArtifactLinkSource.Website(it, siteId, version?.toInt()) },
+            browser?.let {
+                ArtifactLinkSource.Website(it, siteId, version?.toInt(), artifactId = id)
+            },
         )
     }
 
@@ -693,8 +705,11 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
             entry(
                 id,
                 title,
-                if (file.filename.endsWith(".pptx", ignoreCase = true)) ArtifactKind.Presentation
-                else ArtifactKind.File,
+                when {
+                    file.filename.endsWith(".pptx", ignoreCase = true) -> ArtifactKind.Presentation
+                    file.contentType.startsWith("video/", ignoreCase = true) -> ArtifactKind.Video
+                    else -> ArtifactKind.File
+                },
                 createdAt,
                 sourceChatThreadId,
                 ArtifactResource.File(
@@ -723,20 +738,6 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
             entry(
                 id,
                 title,
-                ArtifactKind.Video,
-                createdAt,
-                sourceChatThreadId,
-                ArtifactResource.File(
-                    file.url,
-                    file.filename,
-                    file.contentType,
-                    file.previewImageUrl,
-                ),
-            )
-        is ArtifactDetailVariant4 ->
-            entry(
-                id,
-                title,
                 ArtifactKind.Avatar,
                 createdAt,
                 sourceChatThreadId,
@@ -747,7 +748,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                     file.previewImageUrl,
                 ),
             )
-        is ArtifactDetailVariant5 ->
+        is ArtifactDetailVariant4 ->
             site(
                 id,
                 title,
@@ -758,7 +759,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                 site.id,
                 site.deploymentVersion,
             )
-        is ArtifactDetailVariant6 ->
+        is ArtifactDetailVariant5 ->
             site(
                 id,
                 title,
@@ -769,7 +770,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                 site.id,
                 site.deploymentVersion,
             )
-        is ArtifactDetailVariant7 ->
+        is ArtifactDetailVariant6 ->
             entry(
                 id,
                 title,

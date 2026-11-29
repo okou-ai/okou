@@ -1,5 +1,67 @@
 # Changelog
 
+## [0.32.69](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.68...guest-storage-apply-v0.32.69) (2026-11-28)
+
+
+### Performance Improvements
+
+* **guest-storage-apply:** reuse tar parent handles and copy buffers ([#51706](https://github.com/okou-ai/okou/issues/51706)) ([67d399a](https://github.com/okou-ai/okou/commit/67d399a4e63f5859b18da93acce3c5be80eb9130))
+
+## [0.32.68](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.67...guest-storage-apply-v0.32.68) (2026-11-28)
+
+
+### Performance Improvements
+
+* **guest-storage-apply:** reuse verified file creation modes ([#51678](https://github.com/okou-ai/okou/issues/51678)) ([3956802](https://github.com/okou-ai/okou/commit/3956802863977bf8812c10d6f1a6e10fe15f2c6a))
+
+## [0.32.67](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.66...guest-storage-apply-v0.32.67) (2026-11-28)
+
+
+### Performance Improvements
+
+* **guest-storage-apply:** validate retained siblings from directory entries ([#51636](https://github.com/okou-ai/okou/issues/51636)) ([c8037d0](https://github.com/okou-ai/okou/commit/c8037d07d8afe1f92ab8bd693ccef46c3ad9f851))
+
+## [0.32.66](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.65...guest-storage-apply-v0.32.66) (2026-11-28)
+
+
+### Performance Improvements
+
+* **guest-storage:** read ahead when late memory is the last task ([#51610](https://github.com/okou-ai/okou/issues/51610)) ([1f68ced](https://github.com/okou-ai/okou/commit/1f68cedb4fd38d96caf919b93781c5461e849dce))
+
+## [0.32.65](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.64...guest-storage-apply-v0.32.65) (2026-11-28)
+
+## [0.32.64](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.63...guest-storage-apply-v0.32.64) (2026-11-27)
+
+
+### Refactoring
+
+* **runner:** retire preserved download checks for instructions ([#51570](https://github.com/okou-ai/okou/issues/51570)) ([8e032d2](https://github.com/okou-ai/okou/commit/8e032d2f6c483b9e12eab92fa68004b42af9f9e3))
+
+
+### Performance Improvements
+
+* **guest-storage-apply:** dispatch independent inline archives directly ([#51571](https://github.com/okou-ai/okou/issues/51571)) ([4560393](https://github.com/okou-ai/okou/commit/45603939616815b1b83afaa7f56656c4727b5d8a))
+* **runner-storage:** inline warm archives during mixed storage apply ([#51600](https://github.com/okou-ai/okou/issues/51600)) ([bdb05ea](https://github.com/okou-ai/okou/commit/bdb05eaedd853330ed18649d06ea545e53700cba))
+
+## [0.32.63](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.62...guest-storage-apply-v0.32.63) (2026-11-27)
+
+
+### Refactoring
+
+* **guest-storage:** remove pending mount overlay order ([#51538](https://github.com/okou-ai/okou/issues/51538)) ([91cde0d](https://github.com/okou-ai/okou/commit/91cde0dae17860a183e4472082c81986a47b8459))
+
+
+### Performance Improvements
+
+* **guest-storage-apply:** buffer decoded inline archive reads ([#51543](https://github.com/okou-ai/okou/issues/51543)) ([7a1ba32](https://github.com/okou-ai/okou/commit/7a1ba323e59624006ba5496581de7ac7aa5ecbdf))
+
+## [0.32.62](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.61...guest-storage-apply-v0.32.62) (2026-11-27)
+
+
+### Performance Improvements
+
+* **runner:** reuse memory during the instructions check ([#51513](https://github.com/okou-ai/okou/issues/51513)) ([63edb54](https://github.com/okou-ai/okou/commit/63edb54e292ddc275688ac78ee7fb5158e563fa1))
+
 ## [0.32.61](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.60...guest-storage-apply-v0.32.61) (2026-11-27)
 
 ## [0.32.60](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.59...guest-storage-apply-v0.32.60) (2026-11-27)

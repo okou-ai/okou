@@ -1,5 +1,110 @@
 # Changelog
 
+## [1.12.25](https://github.com/okou-ai/okou/compare/app-worker-v1.12.24...app-worker-v1.12.25) (2026-11-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.145.3
+    * @okouai/core bumped to 8.889.4
+
+## [1.12.24](https://github.com/okou-ai/okou/compare/app-worker-v1.12.23...app-worker-v1.12.24) (2026-11-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.145.2
+    * @okouai/core bumped to 8.889.3
+
+## [1.12.23](https://github.com/okou-ai/okou/compare/app-worker-v1.12.22...app-worker-v1.12.23) (2026-11-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.145.1
+    * @okouai/core bumped to 8.889.2
+
+## [1.12.22](https://github.com/okou-ai/okou/compare/app-worker-v1.12.21...app-worker-v1.12.22) (2026-11-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.145.0
+    * @okouai/core bumped to 8.889.1
+
+## [1.12.21](https://github.com/okou-ai/okou/compare/app-worker-v1.12.20...app-worker-v1.12.21) (2026-11-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.144.0
+    * @okouai/core bumped to 8.889.0
+
+## [1.12.20](https://github.com/okou-ai/okou/compare/app-worker-v1.12.19...app-worker-v1.12.20) (2026-11-27)
+
+
+### Refactoring
+
+* **platform:** remove shared worker and move chat database to main thread ([#51617](https://github.com/okou-ai/okou/issues/51617)) ([28b4617](https://github.com/okou-ai/okou/commit/28b46179ab594879c6500dce635118be837fd576))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.143.1
+    * @okouai/core bumped to 8.888.1
+
+## [1.12.19](https://github.com/okou-ai/okou/compare/app-worker-v1.12.18...app-worker-v1.12.19) (2026-11-27)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.143.0
+    * @okouai/core bumped to 8.888.0
+
+## [1.12.18](https://github.com/okou-ai/okou/compare/app-worker-v1.12.17...app-worker-v1.12.18) (2026-11-27)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.142.0
+    * @okouai/core bumped to 8.887.11
+
+## [1.12.17](https://github.com/okou-ai/okou/compare/app-worker-v1.12.16...app-worker-v1.12.17) (2026-11-27)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.141.2
+    * @okouai/core bumped to 8.887.10
+
+## [1.12.16](https://github.com/okou-ai/okou/compare/app-worker-v1.12.15...app-worker-v1.12.16) (2026-11-27)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.141.1
+    * @okouai/core bumped to 8.887.9
+
 ## [1.12.15](https://github.com/okou-ai/okou/compare/app-worker-v1.12.14...app-worker-v1.12.15) (2026-11-27)
 
 

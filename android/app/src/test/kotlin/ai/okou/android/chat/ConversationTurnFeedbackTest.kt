@@ -1,18 +1,29 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_DATE
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.OkouTheme
+import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
+import ai.okou.android.historyEventWire
+import ai.okou.android.showFeedbackFailure
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -23,6 +34,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -54,28 +66,225 @@ class ConversationTurnFeedbackTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun completedSummaryUsesTheAppLanguageAndKeepsMinuteAndSecondUnits() {
+    fun historicalFailureShowsReasonAndGuidanceWithoutRecoveryNetworkReads() {
+        fun history(wire: String): HistoryMessage {
+            val row = HistoryEvent.decode(wire)
+            return projectHistory(
+                    HistoryCheckpoint(CHAT_PERSONAL, listOf(row), HistoryCursor(row.id, row.seqId)),
+                )
+                .messages
+                .single()
+        }
+        fun failure(reason: String) = history(RecoveryApiFixture.failure(reason))
+        val legacy =
+            history(
+                historyEventWire(
+                    "legacy",
+                    1,
+                    type = "output.error",
+                    payload = """{"error":"Legacy error"}""",
+                ),
+            )
+        val displayed = mutableStateOf(listOf(legacy))
+        fun show(vararg messages: HistoryMessage) {
+            compose.runOnIdle { displayed.value = messages.toList() }
+        }
+        compose.setContent {
+            OkouTheme {
+                Column {
+                    for (entry in conversationTurns(displayed.value, emptySet()).messages) {
+                        key(entry.key) { ConversationMessageRow(entry) }
+                    }
+                }
+            }
+        }
+        val header = compose.onNodeWithTag("conversation_reply_header")
+        val avatar = compose.onNodeWithTag("conversation_reply_avatar")
+        val card = compose.onNodeWithTag("conversation_failure_card")
+        val summary = compose.onNodeWithTag("conversation_reply_summary")
+        val legacyTop = card.getUnclippedBoundsInRoot().top
+        compose.onNodeWithText("Legacy error").assertExists()
+        summary.assertDoesNotExist()
+
+        show(legacy, failure("provider_request_timeout"))
+        compose.onNodeWithText("Legacy error").assertDoesNotExist()
+        assertEquals(legacyTop, card.getUnclippedBoundsInRoot().top)
+        val headerBounds = header.getUnclippedBoundsInRoot()
+        val avatarBounds = avatar.getUnclippedBoundsInRoot()
+        assertEquals(48.dp, headerBounds.bottom - headerBounds.top)
+        assertEquals(32.dp, avatarBounds.right - avatarBounds.left)
+        assertEquals(
+            8.dp,
+            card.getUnclippedBoundsInRoot().top - header.getUnclippedBoundsInRoot().bottom,
+        )
+        compose.onNodeWithText("The model response timed out").assertExists()
+        compose
+            .onNodeWithText("Try again in a moment, or choose another model to keep working.")
+            .assertExists()
+
+        show(failure("future_reason"))
+        compose.onNodeWithText("This run couldn't finish").assertExists()
+        compose.onNodeWithText("Open the chat on the Okou website for details.").assertExists()
+
+        show(failure("provider_image_too_large"))
+        compose.onNodeWithText("Image is too large").assertExists()
+        compose.onNodeWithText("Remove the image or replace it with a smaller one.").assertExists()
+
+        show(failure("guest_memory_oom_killed"))
+        compose.onNodeWithText("This run ran out of memory").assertExists()
+        compose.onNodeWithText("The content generated so far is still available.").assertExists()
+
+        show(failure("safety_policy_refusal"))
+        compose.onNodeWithText("Revise your request before sending it again.").assertExists()
+
+        val legacySafety =
+            history(
+                historyEventWire(
+                    "legacy-safety",
+                    1,
+                    type = "output.error",
+                    payload =
+                        """{"content":"Legacy diagnostic","error":"Bad request: {\"error\":{\"code\":\"content_policy_violation\"}}"}""",
+                ),
+            )
+        show(legacySafety)
+        compose.onNodeWithText("Revise your request before sending it again.").assertExists()
+        compose.onNodeWithText("Legacy diagnostic").assertDoesNotExist()
+        compose.onNodeWithText("Bad request", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Continue").assertDoesNotExist()
+
+        show(failure("firewall_auth_failed"))
+        compose.onNodeWithText("This run couldn't finish").assertExists()
+
+        show(history(historyEventWire(type = "run.cancelled", payload = "null")))
+        header.assertExists()
+        compose.onNodeWithText("Stopped").assertExists()
+        card.assertDoesNotExist()
+        summary.assertDoesNotExist()
+        val stopped = compose.onNodeWithTag("conversation_stopped").getUnclippedBoundsInRoot()
+        assertEquals(8.dp, stopped.top - header.getUnclippedBoundsInRoot().bottom)
+        assertEquals(24.dp, stopped.bottom - stopped.top)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun recoveryDetailsStackWhenTheTextSizeOutgrowsTheAvailableWidth() {
+        val account = "fixture@example.test"
+        val data =
+            FailureRecoveryData(
+                RecoverySelection(CHAT_PERSONAL, "failed", "gpt-recovery", false),
+                AssistantFailure.Run("failed", "usage_limit"),
+                FailureClassification(FailureKind.Usage, RecoveryFramework.Codex),
+                account =
+                    RecoverySubscriptionsSubscriptionsItem(
+                        id = "account",
+                        type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
+                        framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                        createdAt = CHAT_DATE,
+                        updatedAt = CHAT_DATE,
+                        accountEmail = account,
+                        subscriptionResetCredits = 2,
+                        needsReconnect = false,
+                        lastRefreshErrorCode = null,
+                    ),
+            )
+        val fontScale = mutableStateOf(1f)
+        compose.setContent {
+            val density = Density(LocalDensity.current.density, fontScale.value)
+            CompositionLocalProvider(LocalDensity provides density) {
+                OkouTheme {
+                    Box(Modifier.width(320.dp)) {
+                        RecoveryInformation(data)
+                    }
+                }
+            }
+        }
+        val label = compose.onNodeWithText("Model account")
+        val value = compose.onNodeWithText(account)
+        val nextLabel = compose.onNodeWithText("Resets available")
+        val regularLabel = label.getUnclippedBoundsInRoot()
+        val regularValue = value.getUnclippedBoundsInRoot()
+        assertEquals(8.dp, regularValue.left - regularLabel.right)
+        assertEquals(regularLabel.top, regularValue.top)
+        val regularBottom = maxOf(regularLabel.bottom, regularValue.bottom)
+        assertEquals(4.dp, nextLabel.getUnclippedBoundsInRoot().top - regularBottom)
+
+        compose.runOnIdle { fontScale.value = 2f }
+        val stackedLabel = label.getUnclippedBoundsInRoot()
+        val stackedValue = value.getUnclippedBoundsInRoot()
+        assertEquals(4.dp, stackedValue.top - stackedLabel.bottom)
+        assertEquals(stackedLabel.left, stackedValue.left)
+        assertEquals(8.dp, nextLabel.getUnclippedBoundsInRoot().top - stackedValue.bottom)
+    }
+
+    @Test
+    fun replySummaryUsesLocalizedCopyAndOnlyDisclosesEarlierReplies() {
         val activity = compose.activity
         val configuration =
             Configuration(activity.resources.configuration).apply {
                 setLocales(LocaleList.forLanguageTags("zh-Hans"))
             }
         val resources = activity.createConfigurationContext(configuration).resources
+        val reply =
+            HistoryMessage(
+                "latest",
+                "run",
+                HistoryRole.Assistant,
+                listOf(HistoryBlock(HistoryBlockKind.Text, "The final checklist")),
+            )
+        val earlier = listOf(reply.copy(id = "first"), reply.copy(id = "second"))
+        val entry = mutableStateOf(ConversationMessage(reply))
+        fun show(phase: ReplyPhase, duration: Long? = null, steps: Int = 0) {
+            compose.runOnIdle {
+                entry.value =
+                    ConversationMessage(
+                        reply,
+                        earlier.take(steps),
+                        summary = ReplySummary(phase, 0L.takeIf { duration != null }, duration),
+                    )
+            }
+        }
         compose.setContent {
             CompositionLocalProvider(
                 LocalConfiguration provides configuration,
                 LocalResources provides resources,
             ) {
-                OkouTheme {
-                    ConversationReplySummary(
-                        ReplySummary(ReplyPhase.Completed, 0, 83_500),
-                        2,
-                        false,
-                    ) {}
-                }
+                OkouTheme { ConversationMessageRow(entry.value) }
             }
         }
 
+        val summary = compose.onNodeWithTag("conversation_reply_summary")
+        for (phase in listOf(ReplyPhase.Replying, ReplyPhase.Unknown)) {
+            show(phase)
+            compose.onNodeWithText("正在工作").assertExists()
+            summary.assertHasNoClickAction()
+        }
+        for (phase in
+            listOf(
+                ReplyPhase.Completed,
+                ReplyPhase.Failed,
+                ReplyPhase.Stopped,
+                ReplyPhase.Continued,
+            )) {
+            show(phase)
+            compose.onNodeWithText("已完成").assertExists()
+            summary.assertHasNoClickAction()
+        }
+        show(ReplyPhase.Completed, duration = 46_000)
+        compose.onNodeWithText("共工作 46 秒").assertExists()
+        summary.assertHasNoClickAction()
+
+        show(ReplyPhase.Completed, steps = 1)
+        compose.onNodeWithText("1 个步骤").assertExists()
+        val earlierReply = compose.onNodeWithTag("message_first")
+        earlierReply.assertDoesNotExist()
+        summary.performClick()
+        earlierReply.assertExists()
+        compose.onNodeWithTag("message_latest").assertExists()
+        summary.performClick()
+        earlierReply.assertDoesNotExist()
+
+        show(ReplyPhase.Completed, duration = 83_500, steps = 2)
         compose.onNodeWithText("共工作 1 分钟 24 秒 · 2 个步骤").assertExists()
     }
 
@@ -200,9 +409,7 @@ class ConversationTurnFeedbackTest {
         var surfaceBounds: Rect? = null
         compose.setContent {
             val host = remember { SnackbarHostState() }
-            LaunchedEffect(host) {
-                host.showSnackbar(message, duration = SnackbarDuration.Indefinite)
-            }
+            LaunchedEffect(host) { host.showFeedbackFailure(message) }
             OkouTheme {
                 WorkspaceFeedbackHost(
                     host,

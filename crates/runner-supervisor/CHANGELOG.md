@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.30.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.3...runner-supervisor-v0.30.4) (2026-11-28)
+
+## [0.30.3](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.2...runner-supervisor-v0.30.3) (2026-11-28)
+
+## [0.30.2](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.1...runner-supervisor-v0.30.2) (2026-11-28)
+
+## [0.30.1](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.0...runner-supervisor-v0.30.1) (2026-11-28)
+
+## [0.30.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.29.17...runner-supervisor-v0.30.0) (2026-11-28)
+
+
+### Features
+
+* **antigravity:** enable native acp session resume and native audio voice prompts ([#51626](https://github.com/okou-ai/okou/issues/51626)) ([2d8e12a](https://github.com/okou-ai/okou/commit/2d8e12a11218b0de9be7f18d2b8ed97aa5fcb483))
+
+## [0.29.17](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.29.16...runner-supervisor-v0.29.17) (2026-11-27)
+
+## [0.29.16](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.29.15...runner-supervisor-v0.29.16) (2026-11-27)
+
+## [0.29.15](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.29.14...runner-supervisor-v0.29.15) (2026-11-27)
+
 ## [0.29.14](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.29.13...runner-supervisor-v0.29.14) (2026-11-27)
 
 ## [0.29.13](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.29.12...runner-supervisor-v0.29.13) (2026-11-27)

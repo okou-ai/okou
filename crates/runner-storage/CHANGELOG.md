@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.12.43](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.42...runner-storage-v0.12.43) (2026-11-28)
+
+## [0.12.42](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.41...runner-storage-v0.12.42) (2026-11-28)
+
+## [0.12.41](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.40...runner-storage-v0.12.41) (2026-11-28)
+
+## [0.12.40](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.39...runner-storage-v0.12.40) (2026-11-28)
+
+## [0.12.39](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.38...runner-storage-v0.12.39) (2026-11-28)
+
+## [0.12.38](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.37...runner-storage-v0.12.38) (2026-11-27)
+
+
+### Refactoring
+
+* **runner:** retire preserved download checks for instructions ([#51570](https://github.com/okou-ai/okou/issues/51570)) ([8e032d2](https://github.com/okou-ai/okou/commit/8e032d2f6c483b9e12eab92fa68004b42af9f9e3))
+
+
+### Performance Improvements
+
+* **runner-storage:** inline warm archives during mixed storage apply ([#51600](https://github.com/okou-ai/okou/issues/51600)) ([bdb05ea](https://github.com/okou-ai/okou/commit/bdb05eaedd853330ed18649d06ea545e53700cba))
+
+## [0.12.37](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.36...runner-storage-v0.12.37) (2026-11-27)
+
+## [0.12.36](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.35...runner-storage-v0.12.36) (2026-11-27)
+
+
+### Performance Improvements
+
+* **runner:** reuse memory during the instructions check ([#51513](https://github.com/okou-ai/okou/issues/51513)) ([63edb54](https://github.com/okou-ai/okou/commit/63edb54e292ddc275688ac78ee7fb5158e563fa1))
+
 ## [0.12.35](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.34...runner-storage-v0.12.35) (2026-11-27)
 
 ## [0.12.34](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.33...runner-storage-v0.12.34) (2026-11-27)

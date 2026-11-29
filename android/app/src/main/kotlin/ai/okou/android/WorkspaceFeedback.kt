@@ -3,28 +3,32 @@ package ai.okou.android
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatMarkAllReadResult
+import ai.okou.android.chat.ChatMoveNotice
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRenameEditor
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ChatRowActionFailure
 import ai.okou.android.chat.ChatRowUndo
 import ai.okou.android.chat.ChatUndoPhase
+import ai.okou.android.chat.ConversationRunControls
 import ai.okou.android.chat.DeleteProjectDialog
 import ai.okou.android.chat.ProjectDeleteFeedback
 import ai.okou.android.chat.ProjectDeleteStatus
 import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.chat.RenameListItemSheet
 import ai.okou.android.chat.RenameStatus
+import ai.okou.android.chat.RunControlIntent
+import ai.okou.android.chat.RunControlKind
 import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.canDeleteProject
 import ai.okou.android.chat.canRenameProject
 import ai.okou.android.chat.hasUsableList
 import ai.okou.android.chat.label
 import ai.okou.android.chat.needsProjectsToConfirmEmptyInbox
-import ai.okou.android.chat.nextChatFeedbackOrder
 import ai.okou.android.chat.recoversInBackground
 import ai.okou.android.chat.rowActions
 import ai.okou.android.updates.updateFocusOutline
+import android.os.SystemClock
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +63,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +91,7 @@ private val feedbackMaxWidth = 480.dp
 private val feedbackStartPadding = 16.dp
 private val feedbackEndPadding = 8.dp
 private val feedbackVerticalPadding = 14.dp
+private const val feedbackDurationMillis = 5_000L
 
 private data class ChatFeedbackContent(
     val message: String,
@@ -94,8 +100,13 @@ private data class ChatFeedbackContent(
     val showDismiss: Boolean,
 )
 
+private class UndoSnackbarTime {
+    var remainingMillis: Long? = null
+}
+
 private class ChatFeedbackSnackbar(
     val content: State<ChatFeedbackContent>,
+    val undoTime: UndoSnackbarTime? = null,
     val onAction: ((keyboardFocused: Boolean) -> Unit)? = null,
 ) : SnackbarVisuals {
     override val duration = SnackbarDuration.Indefinite
@@ -111,17 +122,19 @@ private class ChatFeedbackSnackbar(
 }
 
 @Composable
-private fun ChatUndoFeedback(
+private fun rememberChatUndoFeedback(
     chats: ChatListModel,
-    undo: ChatRowUndo,
-    actionPending: Boolean,
+    undo: ChatRowUndo?,
+    pendingActions: Map<String, ChatRowAction>,
     snackbar: SnackbarHostState,
     onFocusedUndo: (String) -> Unit,
-) {
-    val message =
-        when (undo.phase) {
-            ChatUndoPhase.Applying -> return
-            ChatUndoPhase.Offered ->
+): (@Composable () -> Unit)? {
+    if (undo?.phase != ChatUndoPhase.Offered) return null
+    // The pane retains the time while a higher-priority error presents in its place.
+    val undoTime = retain(chats, undo.sequence) { UndoSnackbarTime() }
+    return {
+        key(chats, undo.sequence) {
+            val message =
                 stringResource(
                     when (undo.action) {
                         ChatRowAction.Archive -> R.string.chat_undo_archived
@@ -129,43 +142,55 @@ private fun ChatUndoFeedback(
                         else -> R.string.chat_undo_marked_read
                     },
                 )
-            ChatUndoPhase.Checking -> stringResource(R.string.chat_undo_checking)
-            ChatUndoPhase.Unconfirmed -> stringResource(R.string.chat_undo_unconfirmed)
-        }
-    val action =
-        stringResource(
-            if (undo.phase == ChatUndoPhase.Offered) R.string.chat_undo else R.string.chat_refresh,
-        )
-    key(chats, undo.sequence) {
-        val currentUndo = rememberUpdatedState(undo)
-        val returnFocus = rememberUpdatedState(onFocusedUndo)
-        val content =
-            rememberUpdatedState(
-                ChatFeedbackContent(
-                    message,
-                    action,
-                    undo.phase != ChatUndoPhase.Checking && !actionPending,
-                    showDismiss = true,
-                ),
-            )
-        LaunchedEffect(snackbar) {
-            snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(
-                ChatFeedbackSnackbar(content) { keyboardFocused ->
-                    val current = currentUndo.value
-                    if (current.phase == ChatUndoPhase.Unconfirmed) chats.checkRowUndo(current)
-                    else if (chats.undoRowAction(current) && keyboardFocused)
-                        returnFocus.value(current.threadId)
-                },
-            )
-            chats.dismissRowUndo(undo)
+            val action = stringResource(R.string.chat_undo)
+            val currentUndo = rememberUpdatedState(undo)
+            val returnFocus = rememberUpdatedState(onFocusedUndo)
+            val content =
+                rememberUpdatedState(
+                    ChatFeedbackContent(
+                        message,
+                        action,
+                        undo.threadId !in pendingActions,
+                        showDismiss = true,
+                    ),
+                )
+            LaunchedEffect(snackbar) {
+                snackbar.showSnackbar(
+                    ChatFeedbackSnackbar(content, undoTime) { keyboardFocused ->
+                        val current = currentUndo.value
+                        if (chats.undoRowAction(current) && keyboardFocused)
+                            returnFocus.value(current.threadId)
+                    },
+                )
+                chats.dismissRowUndo(undo)
+            }
         }
     }
 }
 
 internal class ConversationNavigationError(val threadId: String, val message: String) {
-    val feedbackOrder = nextChatFeedbackOrder()
+    val feedbackOrder = nextPaneFeedbackOrder()
 }
+
+internal class ControlFailureSnackbar(override val message: String, val kind: RunControlKind) :
+    SnackbarVisuals {
+    override val actionLabel: String? = null
+    override val withDismissAction = false
+    override val duration = SnackbarDuration.Indefinite
+}
+
+private fun ConversationRunControls.failureMessage(intent: RunControlIntent): Int? =
+    when (intent.kind) {
+        RunControlKind.Interrupt ->
+            R.string.controls_stop_failed.takeIf { intent.targetId == currentRunId }
+        RunControlKind.Revoke ->
+            presentation.queue
+                .firstOrNull { it.message.id == intent.targetId }
+                ?.let {
+                    if (it.message.queuedWorkflow == null) R.string.conversation_withdraw_failed
+                    else R.string.conversation_skip_failed
+                }
+    }
 
 @Composable
 internal fun WorkspaceChatFeedback(
@@ -174,13 +199,18 @@ internal fun WorkspaceChatFeedback(
     listSnackbar: SnackbarHostState,
     conversationSnackbar: SnackbarHostState,
     showChatList: Boolean,
+    listNavigationError: FeedbackReceipt<String>?,
+    dismissListNavigationError: (FeedbackReceipt<String>) -> Unit,
     onFocusedListUndo: (String) -> Unit,
     onFocusedConversationUndo: () -> Unit,
     provisionalChats: List<ProvisionalChat>,
     visibleConversationId: String?,
     navigationError: ConversationNavigationError?,
     dismissNavigationError: (ConversationNavigationError) -> Unit,
-    showWorkflowFeedback: Boolean,
+    runControls: ConversationRunControls?,
+    codeFeedback: List<FeedbackReceipt<Int>>,
+    dismissCodeFeedback: (FeedbackReceipt<Int>) -> Unit,
+    visibleWorkflowId: String?,
     confirmingProjectDelete: String?,
     dismissProjectDelete: () -> Unit,
     renameEditor: ChatRenameEditor?,
@@ -201,21 +231,26 @@ internal fun WorkspaceChatFeedback(
         val feedback = deleteFeedback.lastOrNull { it.projectId == deleteProject.id }
         DeleteProjectDialog(
             projectName = deleteProject.name,
-            pending = list.projectList.deletingId == deleteProject.id,
+            pending = list.projectList.isDeleting(deleteProject.id),
             status = feedback?.status,
             enabled = list.canDeleteProject,
             dismiss = {
                 dismissProjectDelete()
                 if (feedback?.rejected == true) chats.dismissProjectDeleteFeedback(feedback)
             },
-            confirm = {
-                if (feedback?.status == ProjectDeleteStatus.Unconfirmed)
-                    chats.retryProjectDelete(feedback)
-                else chats.deleteProject(deleteProject.id)
-            },
+            confirm = { chats.deleteProject(deleteProject.id) },
         )
     } else if (confirmingProjectDelete != null && list.projectsPhase == ChatReadPhase.Ready) {
-        LaunchedEffect(confirmingProjectDelete) { dismissProjectDelete() }
+        LaunchedEffect(confirmingProjectDelete) {
+            dismissProjectDelete()
+            if (deleteProject == null) {
+                deleteFeedback
+                    .firstOrNull {
+                        it.projectId == confirmingProjectDelete && it.rejected
+                    }
+                    ?.let(chats::dismissProjectDeleteFeedback)
+            }
+        }
     }
 
     val conversationUndo = list.conversationUndo?.takeIf { it.threadId == visibleConversationId }
@@ -228,14 +263,14 @@ internal fun WorkspaceChatFeedback(
     val failures = list.rowActionFailures
     fun ChatRowActionFailure.isVisible(): Boolean =
         when {
-            deleteFromWorkflow -> showWorkflowFeedback
+            feedbackWorkflowId != null -> feedbackWorkflowId == visibleWorkflowId
             feedbackConversationId != null -> feedbackConversationId == visibleConversationId
             else -> showChatList
         }
-    LaunchedEffect(chats, failures, showChatList, visibleConversationId, showWorkflowFeedback) {
+    LaunchedEffect(chats, failures, showChatList, visibleConversationId, visibleWorkflowId) {
         failures.forEach {
             // A rejected delete can arrive after navigation has already left the deleted chat.
-            val returnsToList = it.action == ChatRowAction.Delete && !it.deleteFromWorkflow
+            val returnsToList = it.action == ChatRowAction.Delete && it.feedbackWorkflowId == null
             if (it.rejected && !it.isVisible() && !returnsToList) chats.dismissRowActionFailure(it)
         }
     }
@@ -246,31 +281,136 @@ internal fun WorkspaceChatFeedback(
             (it.renameThreadId == null || it.renameThreadId != openRenameId)
     }
     val conversationError = conversationFailures.firstOrNull { it.rejected }
-    val conversationNotice = conversationFailures.firstOrNull()
-    when {
-        conversationError != null &&
-            conversationError.feedbackOrder < (navigationError?.feedbackOrder ?: Long.MAX_VALUE) ->
-            ChatRowFailureFeedback(chats, list, conversationError, conversationSnackbar)
-        navigationError != null ->
-            LaunchedEffect(conversationSnackbar, navigationError) {
-                conversationSnackbar.currentSnackbarData?.dismiss()
-                conversationSnackbar.showSnackbar(
-                    navigationError.message,
-                    duration = SnackbarDuration.Indefinite,
-                )
-                dismissNavigationError(navigationError)
+    val conversationNotice = conversationFailures.firstOrNull { !it.rejected }
+    val conversationMoveNotice =
+        list.conversationMoveNotice?.takeIf {
+            it.threadId == visibleConversationId
+        }
+    val listMoveNotice = list.listMoveNotice?.takeIf { showChatList }
+    val hiddenConversationMove =
+        list.conversationMoveNotice?.takeUnless { it === conversationMoveNotice }
+    val hiddenListMove = list.listMoveNotice?.takeUnless { it === listMoveNotice }
+    LaunchedEffect(chats, hiddenConversationMove, hiddenListMove) {
+        hiddenConversationMove?.let(chats::dismissChatMoveNotice)
+        hiddenListMove?.let(chats::dismissChatMoveNotice)
+    }
+    val controlErrors =
+        if (runControls != null && visibleConversationId == runControls.threadId) {
+            runControls.state.actionFailures
+                .filter { it.value.threadId == visibleConversationId }
+                .map { it to runControls.failureMessage(it.value) }
+        } else emptyList()
+    val obsoleteControls = controlErrors.filter { it.second == null }
+    LaunchedEffect(runControls?.model, obsoleteControls) {
+        if (runControls != null)
+            obsoleteControls.forEach { (receipt, _) ->
+                runControls.model.consumeActionFailure(receipt)
             }
-        conversationUndo != null && conversationUndo.phase != ChatUndoPhase.Applying ->
-            ChatUndoFeedback(
+    }
+    val controlError = controlErrors.firstNotNullOfOrNull { (receipt, message) ->
+        message?.let { receipt to it }
+    }
+    val modelError = visibleConversationId?.let { id ->
+        list.conversationModelEdits[id]?.failures?.firstOrNull()?.let { id to it }
+    }
+    val hiddenModelErrors =
+        list.conversationModelEdits.filter { (id, edits) ->
+            id != visibleConversationId && edits.failures.isNotEmpty()
+        }
+    LaunchedEffect(chats, hiddenModelErrors) {
+        hiddenModelErrors.forEach { (id, edits) ->
+            edits.failures.forEach { chats.dismissConversationModelFailure(id, it) }
+        }
+    }
+    val codeError = codeFeedback.firstOrNull { it.value == R.string.conversation_code_copy_failed }
+    val codeResult = codeFeedback.firstOrNull { it.value == R.string.conversation_code_copied }
+    val renameTarget = savedRename
+    val renameOrigin =
+        (renameTarget as? WorkspaceRenameTarget.Chat)?.takeIf { it.fromConversation }?.id
+    val renameVisible =
+        if (renameOrigin == null) showChatList else renameOrigin == visibleConversationId
+    LaunchedEffect(renameTarget, renameVisible) {
+        if (!renameVisible && savedRename == renameTarget) savedRename = null
+    }
+    PaneFeedback(
+        errors =
+            listOf(
+                conversationError?.let { error ->
+                    PaneFeedbackError(error.feedbackOrder) {
+                        ChatRowFailureFeedback(chats, list, error, conversationSnackbar)
+                    }
+                },
+                navigationError?.let { error ->
+                    PaneFeedbackError(error.feedbackOrder) {
+                        PaneFeedbackFailure(conversationSnackbar, error, error.message) {
+                            dismissNavigationError(error)
+                        }
+                    }
+                },
+                controlError?.let { (receipt, messageId) ->
+                    PaneFeedbackError(receipt.order) {
+                        val message = stringResource(messageId)
+                        val model = checkNotNull(runControls).model
+                        LaunchedEffect(model, conversationSnackbar, receipt, message) {
+                            conversationSnackbar.showFeedbackFailure(
+                                ControlFailureSnackbar(message, receipt.value.kind),
+                            )
+                            model.consumeActionFailure(receipt)
+                        }
+                    }
+                },
+                modelError?.let { (id, receipt) ->
+                    PaneFeedbackError(receipt.order) {
+                        PaneFeedbackFailure(
+                            conversationSnackbar,
+                            receipt,
+                            stringResource(receipt.value),
+                        ) {
+                            chats.dismissConversationModelFailure(id, receipt)
+                        }
+                    }
+                },
+                codeError?.let { error ->
+                    PaneFeedbackError(error.order) {
+                        PaneFeedbackFailure(
+                            conversationSnackbar,
+                            error,
+                            stringResource(error.value),
+                        ) {
+                            dismissCodeFeedback(error)
+                        }
+                    }
+                },
+            ),
+        undo =
+            rememberChatUndoFeedback(
                 chats,
                 conversationUndo,
-                conversationUndo.threadId in list.pendingRowActions,
+                list.pendingRowActions,
                 conversationSnackbar,
                 onFocusedUndo = { onFocusedConversationUndo() },
-            )
-        conversationNotice != null ->
-            ChatRowFailureFeedback(chats, list, conversationNotice, conversationSnackbar)
-    }
+            ),
+        result = {
+            when {
+                conversationNotice != null ->
+                    ChatRowFailureFeedback(chats, list, conversationNotice, conversationSnackbar)
+                codeResult != null ->
+                    PaneFeedbackResult(
+                        conversationSnackbar,
+                        codeResult,
+                        stringResource(codeResult.value),
+                    ) {
+                        dismissCodeFeedback(codeResult)
+                    }
+                conversationMoveNotice != null ->
+                    ChatMoveSnackbar(chats, conversationMoveNotice, conversationSnackbar)
+                renameTarget != null && renameOrigin != null && renameVisible ->
+                    RenameSavedSnackbar(renameTarget, conversationSnackbar) {
+                        if (savedRename == renameTarget) savedRename = null
+                    }
+            }
+        },
+    )
 
     val batchResults = list.markAllReadResults
     LaunchedEffect(chats, showChatList, batchResults) {
@@ -278,17 +418,18 @@ internal fun WorkspaceChatFeedback(
     }
     val listFailures = failures.filter {
         it.feedbackConversationId == null &&
+            it.feedbackWorkflowId == null &&
             it.isVisible() &&
             (it.renameThreadId == null || it.renameThreadId != openRenameId)
     }
     val rowError = listFailures.firstOrNull { it.rejected }
     val projectError = deleteFeedback.firstOrNull {
-        it.rejected && it.projectId != deleteProject?.id
+        it.rejected && it.projectId != confirmingProjectDelete
     }
     val projectNotice = deleteFeedback.lastOrNull {
         !it.rejected && it.projectId != deleteProject?.id
     }
-    val batchError = if (showChatList) batchResults.firstOrNull { it.rejected > 0 } else null
+    val batchError = if (showChatList) batchResults.firstOrNull { it.hasFailures } else null
     val refreshError =
         if (showChatList) {
             val hasUsableContent =
@@ -306,113 +447,120 @@ internal fun WorkspaceChatFeedback(
                 )
                 .minByOrNull { it.first }
         } else null
-    val listUndo = list.rowUndo?.takeIf { showChatList && it.phase != ChatUndoPhase.Applying }
-    val firstError =
-        listOfNotNull(
-                rowError?.feedbackOrder,
-                projectError?.feedbackOrder,
-                batchError?.feedbackOrder,
-                refreshError?.first,
-            )
-            .minOrNull()
-    val rowNotice = listFailures.firstOrNull()
-    val batchNotice = batchResults.firstOrNull()?.takeIf { showChatList }
-    val moveNotice = list.chatMoveNotice?.takeIf { showChatList }
-    when {
-        rowError != null && rowError.feedbackOrder == firstError ->
-            ChatRowFailureFeedback(chats, list, rowError, listSnackbar)
-        projectError != null && projectError.feedbackOrder == firstError ->
-            ProjectDeleteSnackbar(chats, projectError, list.canDeleteProject, listSnackbar)
-        batchError != null && batchError.feedbackOrder == firstError ->
-            MarkAllReadSnackbar(chats, batchError, listSnackbar)
-        refreshError != null && refreshError.first == firstError -> {
-            val (order, messageId) = refreshError
-            val message = stringResource(messageId)
-            LaunchedEffect(chats, listSnackbar, order, message) {
-                try {
-                    listSnackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
-                } finally {
-                    chats.dismissListRefreshFailure(order)
-                }
-            }
-        }
-        listUndo != null ->
-            ChatUndoFeedback(
+    val listUndo = list.rowUndo?.takeIf { showChatList }
+    val rowNotice = listFailures.firstOrNull { !it.rejected }
+    val batchNotice = batchResults.firstOrNull { !it.hasFailures }?.takeIf { showChatList }
+    PaneFeedback(
+        errors =
+            listOf(
+                listNavigationError?.let { error ->
+                    PaneFeedbackError(error.order) {
+                        PaneFeedbackFailure(listSnackbar, error, error.value) {
+                            dismissListNavigationError(error)
+                        }
+                    }
+                },
+                rowError?.let { error ->
+                    PaneFeedbackError(error.feedbackOrder) {
+                        ChatRowFailureFeedback(chats, list, error, listSnackbar)
+                    }
+                },
+                projectError?.let { error ->
+                    PaneFeedbackError(error.feedbackOrder) {
+                        ProjectDeleteSnackbar(chats, error, listSnackbar)
+                    }
+                },
+                batchError?.let { error ->
+                    PaneFeedbackError(error.feedbackOrder) {
+                        MarkAllReadSnackbar(chats, error, listSnackbar)
+                    }
+                },
+                refreshError?.let { (order, messageId) ->
+                    PaneFeedbackError(order) {
+                        val message = stringResource(messageId)
+                        LaunchedEffect(chats, listSnackbar, order, message) {
+                            try {
+                                listSnackbar.showFeedbackFailure(message)
+                            } finally {
+                                chats.dismissListRefreshFailure(order)
+                            }
+                        }
+                    }
+                },
+            ),
+        undo =
+            rememberChatUndoFeedback(
                 chats,
                 listUndo,
-                listUndo.threadId in list.pendingRowActions,
+                list.pendingRowActions,
                 listSnackbar,
                 onFocusedUndo = onFocusedListUndo,
-            )
-        rowNotice != null -> ChatRowFailureFeedback(chats, list, rowNotice, listSnackbar)
-        projectNotice != null ->
-            ProjectDeleteSnackbar(chats, projectNotice, list.canDeleteProject, listSnackbar)
-        batchNotice != null -> MarkAllReadSnackbar(chats, batchNotice, listSnackbar)
-        moveNotice != null -> {
-            val message =
-                moveNotice.projectName?.let {
-                    stringResource(R.string.chat_project_moved_named, it)
-                } ?: stringResource(R.string.chat_project_moved_outside)
-            LaunchedEffect(chats, listSnackbar, moveNotice, message) {
-                listSnackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
-                chats.dismissChatMoveNotice(moveNotice)
+            ),
+        result = {
+            when {
+                rowNotice != null -> ChatRowFailureFeedback(chats, list, rowNotice, listSnackbar)
+                projectNotice != null -> ProjectDeleteSnackbar(chats, projectNotice, listSnackbar)
+                batchNotice != null -> MarkAllReadSnackbar(chats, batchNotice, listSnackbar)
+                listMoveNotice != null -> ChatMoveSnackbar(chats, listMoveNotice, listSnackbar)
+                renameTarget != null && renameOrigin == null && renameVisible ->
+                    RenameSavedSnackbar(renameTarget, listSnackbar) {
+                        if (savedRename == renameTarget) savedRename = null
+                    }
             }
-        }
-    }
+        },
+    )
+}
 
-    savedRename?.let { target ->
-        val origin = (target as? WorkspaceRenameTarget.Chat)?.takeIf { it.fromConversation }?.id
-        val visible = if (origin == null) showChatList else origin == visibleConversationId
-        val snackbar = if (origin == null) listSnackbar else conversationSnackbar
-        val pendingUndo = if (origin == null) listUndo else conversationUndo
-        val message =
-            stringResource(
-                when (target) {
-                    is WorkspaceRenameTarget.Chat -> R.string.chat_title_saved
-                    is WorkspaceRenameTarget.Project -> R.string.chat_project_name_saved
-                },
-            )
-        LaunchedEffect(target, visible) {
-            if (visible && pendingUndo == null && snackbar.currentSnackbarData == null)
-                snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
-            if (savedRename == target) savedRename = null
-        }
-    }
+@Composable
+private fun ChatMoveSnackbar(
+    chats: ChatListModel,
+    notice: ChatMoveNotice,
+    snackbar: SnackbarHostState,
+) {
+    val message =
+        notice.projectName?.let { stringResource(R.string.chat_project_moved_named, it) }
+            ?: stringResource(R.string.chat_project_moved_outside)
+    PaneFeedbackResult(snackbar, notice, message) { chats.dismissChatMoveNotice(notice) }
+}
+
+@Composable
+private fun RenameSavedSnackbar(
+    target: WorkspaceRenameTarget,
+    snackbar: SnackbarHostState,
+    onDismissed: () -> Unit,
+) {
+    val message =
+        stringResource(
+            when (target) {
+                is WorkspaceRenameTarget.Chat -> R.string.chat_title_saved
+                is WorkspaceRenameTarget.Project -> R.string.chat_project_name_saved
+            },
+        )
+    PaneFeedbackResult(snackbar, target, message, onDismissed)
 }
 
 @Composable
 private fun ProjectDeleteSnackbar(
     chats: ChatListModel,
     feedback: ProjectDeleteFeedback,
-    canDeleteProject: Boolean,
     snackbar: SnackbarHostState,
 ) {
-    val unconfirmed = feedback.status == ProjectDeleteStatus.Unconfirmed
     val message =
         stringResource(
             when (feedback.status) {
                 ProjectDeleteStatus.Confirmed -> R.string.chat_project_deleted
                 ProjectDeleteStatus.Rejected -> R.string.chat_project_delete_rejected
                 ProjectDeleteStatus.ConnectionFailed -> R.string.chat_action_connection_failed
-                ProjectDeleteStatus.Unconfirmed -> R.string.chat_project_delete_unconfirmed
             },
         )
-    val retry = if (unconfirmed && canDeleteProject) stringResource(R.string.retry) else null
-    LaunchedEffect(chats, snackbar, feedback, message, retry) {
-        if (feedback.rejected) snackbar.currentSnackbarData?.dismiss()
-        val result =
-            try {
-                snackbar.showSnackbar(
-                    message,
-                    actionLabel = retry,
-                    withDismissAction = unconfirmed,
-                    duration = SnackbarDuration.Indefinite,
-                )
-            } finally {
-                if (feedback.rejected) chats.dismissProjectDeleteFeedback(feedback)
-            }
-        if (result == SnackbarResult.ActionPerformed) chats.retryProjectDelete(feedback)
-        else if (!feedback.rejected) chats.dismissProjectDeleteFeedback(feedback)
+    LaunchedEffect(chats, snackbar, feedback, message) {
+        try {
+            if (feedback.rejected) snackbar.showFeedbackFailure(message)
+            else snackbar.showFeedbackResult(message)
+        } finally {
+            if (feedback.rejected) chats.dismissProjectDeleteFeedback(feedback)
+        }
+        if (!feedback.rejected) chats.dismissProjectDeleteFeedback(feedback)
     }
 }
 
@@ -424,39 +572,23 @@ private fun MarkAllReadSnackbar(
 ) {
     val message =
         when {
-            result.rejected == result.requested ->
-                stringResource(R.string.chat_mark_all_read_failed)
+            result.confirmed == 0 -> stringResource(R.string.chat_mark_all_read_failed)
             result.confirmed == result.requested ->
                 pluralStringResource(
                     R.plurals.chat_mark_all_read_success,
                     result.confirmed,
                     result.confirmed,
                 )
-            result.rejected > 0 && result.confirmed + result.rejected == result.requested ->
+            else ->
                 stringResource(
                     R.string.chat_mark_all_read_partial_failed,
                     result.confirmed,
-                    result.rejected,
+                    result.requested - result.confirmed,
                 )
-            result.rejected > 0 ->
-                stringResource(
-                    R.string.chat_mark_all_read_mixed,
-                    result.confirmed,
-                    result.rejected,
-                    result.requested - result.confirmed - result.rejected,
-                )
-            result.confirmed > 0 ->
-                pluralStringResource(
-                    R.plurals.chat_mark_all_read_partial,
-                    result.confirmed,
-                    result.confirmed,
-                    result.requested,
-                )
-            else -> stringResource(R.string.chat_mark_all_read_unconfirmed)
         }
     LaunchedEffect(chats, snackbar, result.feedbackOrder, message) {
-        if (result.rejected > 0) snackbar.currentSnackbarData?.dismiss()
-        snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+        if (result.hasFailures) snackbar.showFeedbackFailure(message)
+        else snackbar.showFeedbackResult(message)
         chats.dismissMarkAllReadResult(result)
     }
 }
@@ -482,9 +614,6 @@ private fun WorkspaceRenameForm(
             val status =
                 when {
                     list.pendingRowActions[id] == ChatRowAction.Rename -> RenameStatus.Saving
-                    id in list.unconfirmedRenames ->
-                        if (list.listPhase == ChatReadPhase.Loading) RenameStatus.Checking
-                        else RenameStatus.Unconfirmed
                     failure?.rejected == true -> RenameStatus.Rejected
                     else -> RenameStatus.Editing
                 }
@@ -499,7 +628,6 @@ private fun WorkspaceRenameForm(
                     ChatRowAction.Rename in list.rowActions(thread) &&
                         id !in list.pendingRowActions,
                 status = status,
-                check = { chats.checkChatRename(id) },
                 dismiss = {
                     if (failure?.rejected == true) chats.dismissRowActionFailure(failure)
                     dismiss()
@@ -515,14 +643,10 @@ private fun WorkspaceRenameForm(
                 return
             }
             val rejection = list.projectRenameRejection?.takeIf { it.projectId == id }
-            val connectionFailed = id in list.projectList.connectionFailedRenames
             val status =
                 when {
                     list.renamingProjectId == id -> RenameStatus.Saving
-                    rejection != null || connectionFailed -> RenameStatus.Rejected
-                    id in list.unconfirmedProjectRenames ->
-                        if (list.projectsPhase == ChatReadPhase.Loading) RenameStatus.Checking
-                        else RenameStatus.Unconfirmed
+                    rejection != null -> RenameStatus.Rejected
                     else -> RenameStatus.Editing
                 }
             RenameListItemSheet(
@@ -534,7 +658,6 @@ private fun WorkspaceRenameForm(
                 projectName = true,
                 enabled = list.canRenameProject,
                 status = status,
-                check = { chats.checkProjectRename(id) },
                 dismiss = {
                     rejection?.let(chats::dismissProjectRenameRejection)
                     dismiss()
@@ -544,6 +667,36 @@ private fun WorkspaceRenameForm(
             )
         }
     }
+}
+
+@Composable
+internal fun WorkspaceWorkflowFeedback(
+    chats: ChatListModel?,
+    listState: State<ChatListUiState>,
+    workflowId: String?,
+    readErrors: List<PaneFeedbackError>,
+    snackbar: SnackbarHostState,
+) {
+    if (chats == null || workflowId == null) {
+        PaneFeedback(readErrors)
+        return
+    }
+    val list = listState.value
+    val failures = list.rowActionFailures.filter { it.feedbackWorkflowId == workflowId }
+    val error = failures.firstOrNull { it.rejected }
+    val result = failures.firstOrNull { !it.rejected }
+    PaneFeedback(
+        errors =
+            readErrors +
+                error?.let {
+                    PaneFeedbackError(it.feedbackOrder) {
+                        ChatRowFailureFeedback(chats, list, it, snackbar)
+                    }
+                },
+        result = {
+            if (result != null) ChatRowFailureFeedback(chats, list, result, snackbar)
+        },
+    )
 }
 
 @Composable
@@ -557,8 +710,11 @@ private fun ChatRowFailureFeedback(
     val message =
         when {
             failure.fromUndo -> stringResource(R.string.chat_undo_failed)
-            action == ChatRowAction.Delete && failure.rejected && !failure.deleteFromWorkflow ->
-                stringResource(R.string.chat_delete_rejected)
+            failure.rejected && !action.updatesChat && !failure.connectionFailed ->
+                stringResource(R.string.chat_read_action_failed)
+            action == ChatRowAction.Delete &&
+                failure.rejected &&
+                failure.feedbackWorkflowId == null -> stringResource(R.string.chat_delete_rejected)
             failure.rejected && action.recoversInBackground ->
                 stringResource(
                     if (failure.connectionFailed) R.string.chat_row_action_offline_named
@@ -570,8 +726,7 @@ private fun ChatRowFailureFeedback(
                     when {
                         failure.connectionFailed -> R.string.chat_action_connection_failed
                         failure.rejected -> R.string.chat_row_action_rejected
-                        action.updatesChat || failure.readIntent != null ->
-                            R.string.chat_row_action_failed
+                        action.updatesChat -> R.string.chat_row_action_failed
                         else -> R.string.chat_read_action_failed
                     },
                 )
@@ -589,11 +744,10 @@ private fun ChatRowFailureFeedback(
             ),
         )
     LaunchedEffect(chats, snackbar, failure) {
-        if (failure.rejected) snackbar.currentSnackbarData?.dismiss()
         try {
             val check = { chats.checkRowActionFailure(failure) }
             val result =
-                snackbar.showSnackbar(
+                snackbar.showFeedbackFailure(
                     ChatFeedbackSnackbar(
                         content,
                         onAction = if (retainOnRefresh) ({ check() }) else null,
@@ -608,20 +762,37 @@ private fun ChatRowFailureFeedback(
 }
 
 @Composable
-internal fun WorkspaceFeedbackTimeout(state: SnackbarHostState) {
+internal fun WorkspaceFeedbackTimeout(
+    state: SnackbarHostState,
+    showDismissAction: Boolean = false,
+) {
     val accessibility = LocalAccessibilityManager.current
     val current = state.currentSnackbarData
-    val timed = current?.visuals?.withDismissAction == false
-    LaunchedEffect(current, timed, accessibility) {
+    val undoTime = (current?.visuals as? ChatFeedbackSnackbar)?.undoTime
+    val timed = undoTime != null || current?.visuals?.withDismissAction == false
+    LaunchedEffect(current, timed, accessibility, showDismissAction) {
         if (current != null && timed) {
             val duration =
-                accessibility?.calculateRecommendedTimeoutMillis(
-                    5_000L,
-                    containsText = true,
-                    containsControls = current.visuals.actionLabel != null,
-                ) ?: 5_000L
-            delay(duration)
-            current.dismiss()
+                undoTime?.remainingMillis
+                    ?: accessibility?.calculateRecommendedTimeoutMillis(
+                        feedbackDurationMillis,
+                        containsText = true,
+                        containsControls =
+                            showDismissAction ||
+                                current.visuals.actionLabel != null ||
+                                current.visuals.withDismissAction,
+                    )
+                    ?: feedbackDurationMillis
+            val shownAt = if (undoTime == null) 0L else SystemClock.uptimeMillis()
+            try {
+                delay(duration)
+                current.dismiss()
+            } finally {
+                if (undoTime != null) {
+                    val shownFor = SystemClock.uptimeMillis() - shownAt
+                    undoTime.remainingMillis = (duration - shownFor).coerceAtLeast(0L)
+                }
+            }
         }
     }
 }
@@ -658,9 +829,10 @@ internal fun WorkspaceFeedbackHost(
     modifier: Modifier,
     manageTimeout: Boolean = true,
     surfaceModifier: Modifier = Modifier,
+    showDismissAction: Boolean = false,
     restorePaneFocus: (() -> Unit)? = null,
 ) {
-    if (manageTimeout) WorkspaceFeedbackTimeout(state)
+    if (manageTimeout) WorkspaceFeedbackTimeout(state, showDismissAction)
     val input = LocalInputModeManager.current
     val focused = remember(state) { mutableStateOf<SnackbarData?>(null) }
     val current = state.currentSnackbarData
@@ -670,12 +842,14 @@ internal fun WorkspaceFeedbackHost(
                 focused.value != null &&
                 focused.value !== current &&
                 !current.visuals.withDismissAction &&
+                !showDismissAction &&
                 input.inputMode == InputMode.Keyboard
         )
             restorePaneFocus?.invoke()
     }
     SnackbarHost(state) { data ->
         val visuals = data.visuals
+        val dismissible = visuals.withDismissAction || showDismissAction
         val style = MaterialTheme.typography.bodyMedium
         Surface(
             modifier =
@@ -694,7 +868,7 @@ internal fun WorkspaceFeedbackHost(
                     Modifier.animateContentSize(alignment = Alignment.BottomCenter)
                         .padding(
                             start = feedbackStartPadding,
-                            end = if (visuals.withDismissAction) 0.dp else feedbackEndPadding,
+                            end = if (dismissible) 0.dp else feedbackEndPadding,
                         ),
                 textSize = style.fontSize,
                 message = {
@@ -706,11 +880,13 @@ internal fun WorkspaceFeedbackHost(
                 },
                 actions = {
                     FeedbackActions(
-                        data,
-                        Modifier.onFocusChanged {
-                            if (it.hasFocus) focused.value = data
-                            else if (focused.value === data) focused.value = null
-                        },
+                        data = data,
+                        dismissible = dismissible,
+                        modifier =
+                            Modifier.onFocusChanged {
+                                if (it.hasFocus) focused.value = data
+                                else if (focused.value === data) focused.value = null
+                            },
                     ) {
                         focused.value === data && input.inputMode == InputMode.Keyboard
                     }
@@ -723,13 +899,13 @@ internal fun WorkspaceFeedbackHost(
 @Composable
 private fun FeedbackActions(
     data: SnackbarData,
+    dismissible: Boolean,
     modifier: Modifier,
     keyboardFocused: () -> Boolean,
 ) {
     val visuals = data.visuals
     val action = visuals as? ChatFeedbackSnackbar
     val label = visuals.actionLabel
-    val dismissible = visuals.withDismissAction
     if (label == null && !dismissible) return
     val accent = SnackbarDefaults.actionContentColor
     Row(
@@ -810,3 +986,20 @@ private fun FeedbackLayout(
         }
     }
 }
+
+internal suspend fun SnackbarHostState.showFeedbackResult(message: String) {
+    showFeedbackMessage(message)
+}
+
+internal suspend fun SnackbarHostState.showFeedbackFailure(message: String) {
+    showFeedbackMessage(message)
+}
+
+// The workspace timeout owns the deadline once the notice is current.
+private suspend fun SnackbarHostState.showFeedbackMessage(message: String) {
+    showSnackbar(message, duration = SnackbarDuration.Indefinite)
+}
+
+private suspend fun SnackbarHostState.showFeedbackFailure(
+    visuals: SnackbarVisuals,
+): SnackbarResult = showSnackbar(visuals)

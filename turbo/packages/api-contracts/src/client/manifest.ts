@@ -15,6 +15,10 @@ export const clientDescriptorManifest = [
     contracts: ["antigravityPersonalSubscriptionContract"],
   },
   {
+    module: "artifact-access",
+    contracts: ["artifactAccessContract"],
+  },
+  {
     module: "artifact-catalog",
     contracts: ["artifactCatalogContract"],
   },
@@ -37,14 +41,6 @@ export const clientDescriptorManifest = [
   {
     module: "artifact-references",
     contracts: ["artifactReferencesContract"],
-  },
-  {
-    module: "artifact-shares",
-    contracts: ["artifactSharesContract"],
-  },
-  {
-    module: "artifact-sharing",
-    contracts: ["artifactSharingContract"],
   },
   {
     module: "atom-subscription-grants",
@@ -251,7 +247,6 @@ export const clientDescriptorManifest = [
       "cronProcessUsageEventsContract",
       "cronProjectChatEventSearchContract",
       "cronPruneStoragePresignedUrlsContract",
-      "cronReconcileArtifactCatalogContract",
       "cronReconcileBillingEntitlementsContract",
       "cronReconcileImageGenerationsContract",
       "cronRenewGmailWatchesContract",
@@ -372,10 +367,6 @@ export const clientDescriptorManifest = [
     contracts: ["hostContract"],
   },
   {
-    module: "hosted-site-sharing",
-    contracts: ["hostedSiteSharingContract"],
-  },
-  {
     module: "image-io-generate",
     contracts: ["imageIoGenerateContract"],
   },
@@ -393,7 +384,6 @@ export const clientDescriptorManifest = [
       "integrationsDiscordDownloadFileContract",
       "integrationsDiscordUploadCompleteContract",
       "integrationsDiscordUploadInitContract",
-      "integrationsDiscordUploadMaterializeContract",
     ],
   },
   {
@@ -434,7 +424,6 @@ export const clientDescriptorManifest = [
       "integrationsWechatDownloadFileContract",
       "integrationsWechatUploadCompleteContract",
       "integrationsWechatUploadInitContract",
-      "integrationsWechatUploadMaterializeContract",
     ],
   },
   {

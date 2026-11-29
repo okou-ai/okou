@@ -59,7 +59,6 @@
     <string name="instructions_title">个人指令</string>
     <string name="instructions_loading">正在加载个人指令…</string>
     <string name="instructions_refresh_failed">暂时无法更新，显示上次读取的个人指令。</string>
-    <string name="instructions_uncertain">保存结果尚未确认，修改已保留。</string>
     <string name="instructions_load_failed">暂时无法加载</string>
     <string name="instructions_unavailable">当前无法使用个人指令。</string>
     <string name="instructions_unsaved">你有未保存的更改。</string>
@@ -131,4 +130,10 @@
     <string name="settings_timezone">时区</string>
     <string name="settings_timezone_utc">协调世界时</string>
     <string name="settings_timezone_format">%1$s（UTC%2$s）</string>
+    <string name="composer_skip_attachments_title">跳过未上传的附件？</string>
+    <string name="composer_skip_attachments_edit">返回编辑</string>
+    <string name="composer_skip_attachments_send">继续发送</string>
+    <plurals name="composer_skip_attachments_message">
+        <item quantity="other">继续发送会从本次草稿移除以下 %1$d 个附件：</item>
+    </plurals>
 </resources>

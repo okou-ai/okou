@@ -60,12 +60,11 @@
     <string name="instructions_title">Personal Instructions</string>
     <string name="instructions_loading">Loading Instructions…</string>
     <string name="instructions_refresh_failed">Could not refresh. Showing the last loaded Instructions.</string>
-    <string name="instructions_uncertain">Save result is still unconfirmed. Your changes are kept.</string>
     <string name="instructions_load_failed">Temporarily unable to load</string>
     <string name="instructions_unavailable">Personal Instructions are unavailable in this context.</string>
     <string name="instructions_unsaved">You have unsaved changes.</string>
     <string name="instructions_local_failed">Could not save the local draft. Try again.</string>
-    <string name="instructions_save_rejected">The save was rejected. Your changes are kept.</string>
+    <string name="instructions_save_rejected">Couldn’t save. Your changes are kept.</string>
     <string name="instructions_invalid">The text contains an unsupported character.</string>
     <string name="instructions_checking">Checking the save result…</string>
     <string name="instructions_save">Save</string>
@@ -132,4 +131,11 @@
     <string name="settings_timezone">Time zone</string>
     <string name="settings_timezone_utc">Coordinated Universal Time</string>
     <string name="settings_timezone_format">%1$s (UTC%2$s)</string>
+    <string name="composer_skip_attachments_title">Skip attachments that didn’t upload?</string>
+    <string name="composer_skip_attachments_edit">Return to editing</string>
+    <string name="composer_skip_attachments_send">Continue sending</string>
+    <plurals name="composer_skip_attachments_message">
+        <item quantity="one">%1$d attachment will be removed from this draft before sending:</item>
+        <item quantity="other">%1$d attachments will be removed from this draft before sending:</item>
+    </plurals>
 </resources>

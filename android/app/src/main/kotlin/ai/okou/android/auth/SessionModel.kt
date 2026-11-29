@@ -54,6 +54,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -327,11 +328,15 @@ class SessionModel(
             session.workspaceId
                 ?.takeIf { snapshot.complete && session.active }
                 ?.let { WorkspaceIdentity(apiOrigin, session.userId, session.sessionId, it) }
+        val cachedMembership = initialIdentity?.let {
+            authentication.cachedWorkspaceMembership(session)
+        }
         publishSessionState(
             checkingFrom?.copy(checkingWorkspace = true)
                 ?: SessionUiState(
                     ticket,
                     SessionStage.LoadingWorkspace,
+                    memberships = listOfNotNull(cachedMembership),
                     working = true,
                     opening =
                         initialIdentity
@@ -438,7 +443,7 @@ class SessionModel(
                     when {
                         initialEntry -> readEntryMemberships(ticket, snapshot, session)
                         fastAccess == null -> authentication.memberships(session)
-                        else -> emptyList()
+                        else -> listOfNotNull(cachedMembership)
                     }
                 requireCurrent(ticket, snapshot)
                 membershipsComplete = fastAccess == null
@@ -448,9 +453,10 @@ class SessionModel(
                 val role = fastAccess?.role ?: membership?.role
                 if (initialIdentity == null || role == null) {
                     entrySelection = null
-                    val browserFailure =
+                    val entryFeedback =
                         mutable.value.entryFailure?.takeIf {
-                            memberships.isEmpty() && it == SessionEntryFailure.Browser
+                            it == SessionEntryFailure.SignOut ||
+                                (memberships.isEmpty() && it == SessionEntryFailure.Browser)
                         }
                     publishSessionState(
                         SessionUiState(
@@ -458,7 +464,7 @@ class SessionModel(
                             SessionStage.ChooseWorkspace,
                             memberships,
                             entryFailure =
-                                selection?.let { SessionEntryFailure.Selection } ?: browserFailure,
+                                selection?.let { SessionEntryFailure.Selection } ?: entryFeedback,
                             entryPageGeneration = checkingFrom?.entryPageGeneration ?: generation,
                         ),
                     )
@@ -621,6 +627,10 @@ class SessionModel(
                             SessionStage.Unavailable,
                             cachedPreferences = state.cachedPreferences,
                             opening = initialIdentity?.let { OpeningWorkspace.CheckingAccess(it) },
+                            entryFailure =
+                                state.entryFailure?.takeIf {
+                                    it == SessionEntryFailure.SignOut
+                                },
                             entryReadFailed = initialIdentity == null,
                         ),
                     )
@@ -720,7 +730,8 @@ class SessionModel(
                         )
                 }
                 delay(retryDelay)
-                foreground.first { it }
+                combine(foreground, mutable) { active, state -> active && !state.signingOut }
+                    .first { it }
             }
         }
     }
@@ -794,8 +805,9 @@ class SessionModel(
                     requireCurrent(ticket, snapshot)
                     val state = mutable.value
                     val memberships =
-                        if (membershipsComplete) state.memberships
-                        else listOf(WorkspaceMembership(resolved.id, resolved.name, opened.role))
+                        state.memberships.ifEmpty {
+                            listOf(WorkspaceMembership(resolved.id, resolved.name, opened.role))
+                        }
                     organization = resolved
                     mutable.value =
                         state.copy(
@@ -1129,9 +1141,11 @@ class SessionModel(
         val previous = mutable.value
         if (previous.signingOut || previous.workspaceSwitch?.failed == false) return
         val session = observed?.session
-        // Preserve workspace presentation and its pending work in case sign-out fails.
+        // Keep the current workspace or scheduled entry retry available if sign-out fails.
+        val readingEntry = previous.entryReadFailed && operation?.isActive == true
         if (
-            previous.ready == null &&
+            !readingEntry &&
+                previous.ready == null &&
                 previous.opening !is OpeningWorkspace.Authorized &&
                 previous.opening !is OpeningWorkspace.Cached
         ) {
@@ -1162,7 +1176,6 @@ class SessionModel(
                         mutable.value =
                             mutable.value.copy(
                                 signingOut = false,
-                                entryReadFailed = false,
                                 entryFailure = SessionEntryFailure.SignOut,
                             )
                     }

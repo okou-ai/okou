@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
+import ai.okou.android.R
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -10,10 +11,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
@@ -27,6 +33,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -37,6 +44,39 @@ class ConversationQueueTest {
     private val size = mutableStateOf(IntSize(400, 800))
 
     @Test
+    fun queueRowGrowsWithItsTextAndKeepsTheSeparateWithdrawButton() {
+        val multiline = "First line\nSecond line\nThird line"
+        val rows =
+            entries(3).mapIndexed { index, entry ->
+                val blocks =
+                    when (index) {
+                        0 -> emptyList()
+                        2 -> listOf(HistoryBlock(HistoryBlockKind.Text, multiline))
+                        else -> entry.message.blocks
+                    }
+                entry.copy(message = entry.message.copy(blocks = blocks))
+            }
+        show(mutableStateOf(rows))
+
+        item(2).assertHasNoClickAction()
+        val (single, supporting, wrapped) =
+            (0..2).map { index ->
+                val bounds = item(index).assertIsDisplayed().getUnclippedBoundsInRoot()
+                bounds.bottom - bounds.top
+            }
+        assertTrue(single < supporting)
+        assertTrue(supporting < wrapped)
+
+        val withdraw = compose.activity.getString(R.string.conversation_revoke)
+        compose
+            .onNodeWithContentDescription("$withdraw, $multiline")
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assertHeightIsEqualTo(48.dp)
+            .assertWidthIsEqualTo(48.dp)
+    }
+
+    @Test
     fun keepsTheFirstVisibleRowWhenTheOpenPanelChangesLayout() {
         show(mutableStateOf(entries(40)))
         compose.runOnIdle { position.requestScrollToItem(16, scrollOffset = 13) }
@@ -45,10 +85,34 @@ class ConversationQueueTest {
         listOf(IntSize(400, 440), IntSize(900, 800), IntSize(400, 800)).forEach { window ->
             compose.runOnIdle { size.value = window }
             item(16).assertIsDisplayed()
+            val header = compose.onNodeWithTag("compact-panel-top-app-bar")
+            if (window.height < 480) header.assertHeightIsEqualTo(64.dp)
+            else header.assertDoesNotExist()
             compose.runOnIdle {
                 assertEquals(16, position.firstVisibleItemIndex)
                 assertEquals(13, position.firstVisibleItemScrollOffset)
             }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h280dp")
+    fun shortQueueKeepsItsBackTargetAndCanScrollAtLargeTextSize() {
+        val originalScale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
+            size.value = IntSize(480, 280)
+            show(mutableStateOf(entries(40)))
+            val back = compose.onNodeWithContentDescription("Back")
+            back.assertHeightIsEqualTo(48.dp)
+            queue().performScrollToIndex(16)
+            item(16).assertIsDisplayed()
+            compose.onNodeWithText("Queue (40)").assertIsDisplayed()
+            back.assertIsDisplayed()
+        } finally {
+            RuntimeEnvironment.setFontScale(originalScale)
         }
     }
 

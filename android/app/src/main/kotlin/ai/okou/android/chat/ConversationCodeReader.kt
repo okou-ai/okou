@@ -1,12 +1,18 @@
 package ai.okou.android.chat
 
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.showFeedbackFailure
+import ai.okou.android.showFeedbackResult
 import ai.okou.android.updates.updateFocusOutline
 import android.content.ClipData
 import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -42,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -51,16 +58,21 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -91,11 +103,35 @@ internal data class ConversationCodeVisit(
 
 internal class ConversationCodeReading(
     private val saved: MutableState<ConversationCodeVisit?>,
-    val previewFeedback: SnackbarHostState,
+    val mermaid: ConversationMermaidRenderer? = null,
 ) {
     val visit by saved
     var returning by mutableStateOf<ConversationCodeVisit?>(null)
         private set
+
+    var previewFeedback by mutableStateOf<List<FeedbackReceipt<Int>>>(emptyList())
+        private set
+
+    private var feedbackThreadId: String? = null
+
+    fun showFeedbackFor(threadId: String?) {
+        if (feedbackThreadId == threadId) return
+        feedbackThreadId = threadId
+        previewFeedback = emptyList()
+    }
+
+    fun reportFeedback(threadId: String, message: Int) {
+        if (feedbackThreadId != threadId) return
+        val pending =
+            if (message == R.string.conversation_code_copied)
+                previewFeedback.filterNot { it.value == message }
+            else previewFeedback
+        previewFeedback = pending + FeedbackReceipt(message)
+    }
+
+    fun dismissFeedback(receipt: FeedbackReceipt<Int>) {
+        previewFeedback = previewFeedback - receipt
+    }
 
     fun open(
         threadId: String,
@@ -130,7 +166,9 @@ internal data class ConversationCodeActions(
     val open: (ConversationCodeTarget, previewOffsetPx: Int) -> Unit,
     val returning: ConversationCodeVisit?,
     val restored: (ConversationCodeVisit) -> Unit,
-    val feedback: SnackbarHostState,
+    val feedback: (Int) -> Unit,
+    val mermaid: ConversationMermaidRenderer? = null,
+    val beforeDiagramResize: () -> Unit = {},
 )
 
 internal data class ConversationCodeBody(
@@ -146,6 +184,7 @@ internal fun ConversationCodeCard(
     reader: ConversationCodeActions,
     target: ConversationCodeTarget,
     modifier: Modifier = Modifier,
+    artifacts: ChatArtifactActions? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val background = colors.surfaceContainerLow
@@ -157,8 +196,52 @@ internal fun ConversationCodeCard(
     val horizontal = rememberScrollState()
     val returning = reader.returning?.takeIf { it.target == target }
     val long = source.lineCount > ConversationCodePreviewLines
+    val renderer = reader.mermaid.takeIf { source.isMermaid && source.closed }
+    val request = renderer?.let {
+        MermaidRenderRequest(
+            source.text,
+            colors.surface.toArgb(),
+            background.toArgb(),
+            colors.onSurface.toArgb(),
+            colors.onSurfaceVariant.toArgb(),
+            colors.secondaryContainer.toArgb(),
+            colors.onSecondaryContainer.toArgb(),
+        )
+    }
+    var sourceExpansion by remember { mutableStateOf<Boolean?>(null) }
+    val sourceExpanded = sourceExpansion == true
+    var result by
+        remember(renderer, request) {
+            val cached = request?.let { renderer.cached(it) }
+            // Keep a scrolled source in place until the effect can publish it with the chart.
+            mutableStateOf(
+                cached?.takeUnless {
+                    it.bitmap != null && sourceExpansion == null && horizontal.value != 0
+                },
+            )
+        }
+    val diagram = result?.bitmap
+    var animateSource by remember(request) { mutableStateOf(false) }
+    val beforeResize by rememberUpdatedState(reader.beforeDiagramResize)
+    val diagramRestore = artifacts?.takeIf {
+        source.isMermaid &&
+            it.restoreKey == mermaidFocusKey("${target.messageId}/${target.bodyIndex}", target.path)
+    }
+    if (renderer != null && request != null) {
+        LaunchedEffect(renderer, request) {
+            if (result != null) return@LaunchedEffect
+            val rendered = renderer.cached(request) ?: renderer.render(request)
+            if (sourceExpansion == null && horizontal.value != 0) sourceExpansion = true
+            beforeResize()
+            result = rendered
+        }
+    }
+    if (diagramRestore != null && result != null && diagram == null) {
+        LaunchedEffect(diagramRestore.restoreKey) { diagramRestore.restoreReply() }
+    }
     LaunchedEffect(returning, long) {
         if (returning != null && long) {
+            if (source.isMermaid) sourceExpansion = true
             horizontal.scrollTo(returning.previewOffsetPx)
             if (focus.requestFocus()) reader.restored(returning)
         }
@@ -188,23 +271,89 @@ internal fun ConversationCodeCard(
                     copy,
                 )
             }
-            CodeText(
-                source.preview,
-                source.language,
-                background,
-                Modifier.fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
-                    .horizontalScroll(horizontal),
-            )
-            if (long) {
-                CodePreviewFooter(source.lineCount, focus) { reader.open(target, horizontal.value) }
+            if (diagram != null) {
+                ConversationMermaidPreview(diagram, target, artifacts)
+                val label =
+                    if (sourceExpanded) R.string.conversation_mermaid_hide_source
+                    else R.string.conversation_mermaid_show_source
+                HorizontalDivider(color = colors.outlineVariant)
+                Box(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .padding(start = 12.dp, end = 4.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    TextButton(
+                        onClick = {
+                            beforeResize()
+                            animateSource = true
+                            sourceExpansion = !sourceExpanded
+                        },
+                        modifier =
+                            Modifier.updateFocusOutline(
+                                CircleShape,
+                                colors.onSurface,
+                                keyboardOnly = true,
+                            ),
+                    ) {
+                        Text(stringResource(label))
+                    }
+                }
+            }
+            val retainSource = { if (source.isMermaid && diagram == null) sourceExpansion = true }
+            Column(
+                if (source.isMermaid)
+                    Modifier.animateContentSize(
+                        animationSpec =
+                            if (animateSource) tween(250, easing = ChatListMotionEasing)
+                            else snap(),
+                    )
+                else Modifier,
+            ) {
+                if (result != null && diagram == null) {
+                    Text(
+                        stringResource(R.string.conversation_mermaid_unavailable),
+                        Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp).semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (diagram == null || sourceExpanded || returning != null) {
+                    CodeText(
+                        source.preview,
+                        source.language,
+                        background,
+                        Modifier.fillMaxWidth()
+                            .padding(
+                                start = 12.dp,
+                                top = if (diagram == null) 0.dp else 8.dp,
+                                end = 12.dp,
+                                bottom = 12.dp,
+                            )
+                            .horizontalScroll(horizontal),
+                        onFocus = retainSource,
+                    )
+                    if (long) {
+                        CodePreviewFooter(source.lineCount, focus, retainSource) {
+                            if (source.isMermaid) sourceExpansion = true
+                            reader.open(target, horizontal.value)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun CodePreviewFooter(lineCount: Int, focus: FocusRequester, open: () -> Unit) {
+private fun CodePreviewFooter(
+    lineCount: Int,
+    focus: FocusRequester,
+    onFocus: () -> Unit,
+    open: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val count =
@@ -235,6 +384,7 @@ private fun CodePreviewFooter(lineCount: Int, focus: FocusRequester, open: () ->
             TextButton(
                 open,
                 Modifier.focusRequester(focus)
+                    .onFocusChanged { if (it.isFocused) onFocus() }
                     .updateFocusOutline(CircleShape, colors.onSurface, keyboardOnly = true),
             ) {
                 Text(action)
@@ -325,7 +475,16 @@ private fun FullCodePage(
 ) {
     val colors = MaterialTheme.colorScheme
     val feedback = remember { SnackbarHostState() }
-    val copy = copyConversationCode(source?.text.orEmpty(), feedback)
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    val copy =
+        copyConversationCode(source?.text.orEmpty()) { message ->
+            scope.launch {
+                val text = resources.getString(message)
+                if (message == R.string.conversation_code_copied) feedback.showFeedbackResult(text)
+                else feedback.showFeedbackFailure(text)
+            }
+        }
     val backFocus = remember { FocusRequester() }
     val input = LocalInputModeManager.current
     var expansionFocused by remember { mutableStateOf(false) }
@@ -503,23 +662,21 @@ private fun CodeIconButton(
 }
 
 @Composable
-private fun copyConversationCode(source: String, feedback: SnackbarHostState): () -> Unit {
+private fun copyConversationCode(source: String, feedback: (Int) -> Unit): () -> Unit {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    val copied = stringResource(R.string.conversation_code_copied)
-    val failed = stringResource(R.string.conversation_code_copy_failed)
     return {
         scope.launch {
             val message =
                 try {
                     clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(null, source)))
-                    copied.takeIf { Build.VERSION.SDK_INT < 33 }
+                    R.string.conversation_code_copied.takeIf { Build.VERSION.SDK_INT < 33 }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: RuntimeException) {
-                    failed
+                    R.string.conversation_code_copy_failed
                 }
-            if (message != null) feedback.showSnackbar(message)
+            message?.let(feedback)
         }
     }
 }

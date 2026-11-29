@@ -514,8 +514,6 @@
         "presentationAria": "Mostrar artefactos de presentación",
         "sharedConversation": "Conversaciones compartidas",
         "sharedConversationAria": "Mostrar artefactos de conversaciones compartidas",
-        "video": "Vídeos",
-        "videoAria": "Mostrar artefactos de vídeo",
         "website": "Sitios web",
         "websiteAria": "Mostrar artefactos de sitios web"
       },
@@ -1611,8 +1609,6 @@
       "dismissRecorded": "Suggestion dismissed",
       "done": "Listo",
       "doneRecorded": "Anotado, ya está hecho",
-      "draftIn": "Borrador en {{title}}",
-      "draftInChat": "Borrador en el chat existente",
       "editDraft": "Preparar un borrador en el chat existente",
       "editReason": "Edit reason",
       "feedbackPrompt": "¿Qué te parece esta sugerencia?",
@@ -5631,11 +5627,10 @@
     "create": "Crear dispositivo",
     "createEmpty": "Crear dispositivo sin canales",
     "deleteDescription": "Se eliminarán permanentemente el dispositivo y todos sus canales.",
-    "deleteDevice": "Eliminar dispositivo",
+    "deleteDevice": "Eliminar",
     "deleteTitle": "¿Eliminar {{device}}?",
     "empty": "Aún no hay dispositivos remotos.",
     "find": "Buscar dispositivos",
-    "grantScope": "El acceso abarca todos los canales de este dispositivo en tus chats.",
     "ios": "iOS",
     "lastSeen": "Última conexión {{time}}",
     "loadFailed": "No se pudieron cargar los dispositivos remotos.",
@@ -5647,7 +5642,10 @@
     "noMatches": "No hay dispositivos que coincidan",
     "off": "Desactivado",
     "policy": "Acceso a {{device}}, {{status}}",
+    "rename": "Cambiar nombre",
+    "renameDevice": "Cambiar nombre del dispositivo",
     "retry": "Reintentar",
+    "save": "Guardar",
     "saveFailed": "No se pudo guardar el cambio del dispositivo.",
     "title": "Dispositivos remotos",
     "unavailable": "Este dispositivo no está disponible."
@@ -6196,7 +6194,7 @@
         },
         "indexedDb": {
           "countExplanation": "El recuento usa transacciones de solo lectura y no lee el contenido de los registros.",
-          "description": "Consulta la cantidad de registros de la caché local de chats administrada por el worker compartido.",
+          "description": "Inspecciona el recuento de registros en la caché local de chat de IndexedDB.",
           "loading": "Cargando almacenamiento de IndexedDB...",
           "measurementUnavailable": "No se pudo medir el snapshot.",
           "measureSnapshot": "Medir snapshot",
@@ -6535,10 +6533,6 @@
       "browse": "Explorar flujos de trabajo",
       "description": "Puede que se haya movido o que el enlace sea antiguo. Todo lo demás sigue donde lo dejaste.",
       "title": "Esta página no está aquí."
-    },
-    "workerFailure": {
-      "description": "Se ha interrumpido la conexión con esta aplicación.",
-      "title": "Conexión interrumpida"
     }
   },
   "sharedThread": {

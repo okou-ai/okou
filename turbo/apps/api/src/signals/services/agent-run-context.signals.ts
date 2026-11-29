@@ -49,13 +49,10 @@ import { and, eq, isNull, isNotNull, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { db$ } from "../external/db";
 
-import { createConnectorRuntimeSelection } from "./connector-catalog-entries.service";
+import { createRunConnectorCatalogCapture } from "./connector-catalog-entries.service";
 import { buildAgentRunVariables } from "./agent-run-variables";
 import type { PaidToolId } from "@okouai/api-contracts/contracts/paid-tools";
-import {
-  createAuthorizedConnectors,
-  type AuthorizedConnectors,
-} from "./authorized-connectors.service";
+import { createAuthorizedConnectors } from "./authorized-connectors.service";
 import type { ConnectorExecutionRuntimeSelection } from "./connector-catalog-runtime.service";
 import type { CustomConnectorExecutionDefinition } from "./custom-connector-definition-selection";
 import { customConnectorPermissionBundleDependencySlug } from "./custom-connector-permission-bundle.service";
@@ -141,7 +138,7 @@ export interface AgentRunContextSignals {
   /** The member's connector permission grants, expanded into firewall policies. */
   readonly permissionPolicies$: Computed<Promise<FirewallPolicies | null>>;
   readonly runVariables$: Computed<Promise<Record<string, string>>>;
-  readonly authorizedConnectors$: Computed<Promise<AuthorizedConnectors>>;
+  readonly authorizedConnectors$: ReturnType<typeof createAuthorizedConnectors>;
   readonly permissionGrants$: Computed<
     Promise<readonly ConnectorPermissionGrant[]>
   >;
@@ -961,10 +958,13 @@ function createConnectorContext(
       metadataConnectorSlugs: catalogMetadataSlugs(selection),
     };
   });
-  const catalog$ = createConnectorRuntimeSelection(requested$);
+  const catalogCapture$ = createRunConnectorCatalogCapture(requested$);
+  const catalog$ = computed(async (get) => {
+    return (await get(catalogCapture$))?.catalog ?? null;
+  });
   const authorizedConnectors$ = createAuthorizedConnectors(
     connectorSelection$,
-    catalog$,
+    catalogCapture$,
   );
   const connectors$ = computed(async (get): Promise<BootstrapConnectorData> => {
     const snapshot = await get(connectorSnapshot$);

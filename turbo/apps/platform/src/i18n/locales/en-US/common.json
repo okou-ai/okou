@@ -499,8 +499,6 @@
         "presentationAria": "Show presentation artifacts",
         "sharedConversation": "Shared chats",
         "sharedConversationAria": "Show shared chat artifacts",
-        "video": "Videos",
-        "videoAria": "Show video artifacts",
         "website": "Websites",
         "websiteAria": "Show website artifacts"
       },
@@ -1586,8 +1584,6 @@
       "dismissRecorded": "Suggestion dismissed",
       "done": "Done",
       "doneRecorded": "Noted — this is already done",
-      "draftIn": "Draft in {{title}}",
-      "draftInChat": "Draft in the existing chat",
       "editDraft": "Prepare a draft in the existing chat",
       "editReason": "Edit reason",
       "feedbackPrompt": "How is this suggestion?",
@@ -5563,11 +5559,10 @@
     "create": "Create device",
     "createEmpty": "Create empty device",
     "deleteDescription": "This permanently deletes the device and all its channels.",
-    "deleteDevice": "Delete device",
+    "deleteDevice": "Delete",
     "deleteTitle": "Delete {{device}}?",
     "empty": "No remote devices yet.",
     "find": "Search devices",
-    "grantScope": "Access covers all channels on this device across your chats.",
     "ios": "iOS",
     "lastSeen": "Last seen {{time}}",
     "loadFailed": "Could not load remote devices.",
@@ -5579,7 +5574,10 @@
     "noMatches": "No matching devices",
     "off": "Off",
     "policy": "Access for {{device}}, {{status}}",
+    "rename": "Rename",
+    "renameDevice": "Rename device",
     "retry": "Retry",
+    "save": "Save",
     "saveFailed": "Could not save the device change.",
     "title": "Remote devices",
     "unavailable": "This device is unavailable."
@@ -6123,7 +6121,7 @@
         },
         "indexedDb": {
           "countExplanation": "Counts use read-only transactions and do not read record bodies.",
-          "description": "Inspect record counts in the local chat cache owned by the shared worker.",
+          "description": "Inspect record counts in the local IndexedDB chat cache.",
           "loading": "Loading IndexedDB storage...",
           "measurementUnavailable": "Snapshot measurement failed.",
           "measureSnapshot": "Measure snapshot",
@@ -6462,10 +6460,6 @@
       "browse": "Browse workflows",
       "description": "It may have moved, or the link may be old. Everything else is where you left it.",
       "title": "That page isn't here."
-    },
-    "workerFailure": {
-      "description": "The connection to this app was interrupted.",
-      "title": "Connection interrupted"
     }
   },
   "sharedThread": {

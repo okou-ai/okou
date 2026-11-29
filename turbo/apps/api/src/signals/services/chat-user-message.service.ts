@@ -360,7 +360,7 @@ function projectAttachment(
     })
     .join(" ");
   return {
-    prompt: `[Voice message] The user spoke this part of their message to you. The command below returns their words in recording order.\nokou transcribe ${VOICE_TRANSCRIPTION_MODEL} ${flags}`,
+    prompt: `[Voice message] The user spoke this part of their message to you. Run the command below before sending any visible reply or progress update to get their message in recording order. Answer the request directly if possible. If further work is needed, make the first update about that work.\nokou transcribe ${VOICE_TRANSCRIPTION_MODEL} ${flags}`,
     label: `[Voice message: ${part.clips.length} clips]`,
   };
 }

@@ -46,18 +46,21 @@ import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
@@ -65,6 +68,7 @@ import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
@@ -217,7 +221,155 @@ internal abstract class WorkflowRootTestFixture {
     qualifiers = "en-rUS-w412dp-h840dp",
     application = WorkflowRootApplication::class,
 )
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
+    @Test
+    fun shortDirectoryKeepsFilteredResultsReachable() {
+        val originalQualifiers = RuntimeEnvironment.getQualifiers()
+        val originalScale = RuntimeEnvironment.getFontScale()
+        try {
+            app.gate.countDown()
+            compose.onNodeWithContentDescription("Workflows").performClick()
+            val rowTag = "workflow_row_$WORKFLOW_RELEASE"
+            waitForTag(rowTag)
+            val query = compose.onNodeWithTag("workflow_query")
+            query.performTextReplacement("release")
+            selectScope("Only me")
+
+            RuntimeEnvironment.setQualifiers("en-rUS-w360dp-h230dp")
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            waitForTag("workflow_directory")
+            query.assertTextContains("release")
+            compose.onNodeWithTag("workflow_scope_Private").assertIsSelected()
+
+            compose.onNodeWithTag("workflow_directory").performTouchInput {
+                swipeUp(startY = height * .9f, endY = height * .45f)
+            }
+            val row = compose.onNodeWithTag(rowTag).assertIsDisplayed()
+            val resultBounds = row.fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Reachable result height: ${resultBounds.height} px",
+                resultBounds.height >= with(compose.density) { 48.dp.toPx() },
+            )
+            row.performTouchInput { click() }
+            waitForTag("workflow_detail_title")
+            compose
+                .onNodeWithTag("workflow_detail_title")
+                .assertTextContains(app.fixture.releaseTitle)
+
+            back()
+            waitForTag(rowTag)
+            assertEquals(resultBounds, row.fetchSemanticsNode().boundsInRoot)
+        } finally {
+            RuntimeEnvironment.setQualifiers(originalQualifiers)
+            RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+
+    @Test
+    fun shortDetailKeepsTheEditActionClearOfTheTabs() {
+        val originalQualifiers = RuntimeEnvironment.getQualifiers()
+        val originalScale = RuntimeEnvironment.getFontScale()
+        try {
+            openWorkflowDetail()
+            RuntimeEnvironment.setQualifiers("en-rUS-w360dp-h210dp")
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            waitForTag("workflow_detail_title")
+
+            val editLabel = "Edit instructions"
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(editLabel))
+            val edit = compose.onNodeWithText(editLabel).performScrollTo().assertIsEnabled()
+            val bounds = edit.fetchSemanticsNode().boundsInRoot
+            val tabsBottom =
+                compose
+                    .onAllNodesWithTag("workflow_tab_history")
+                    .fetchSemanticsNodes()
+                    .singleOrNull()
+                    ?.boundsInRoot
+                    ?.bottom ?: bounds.top
+            val visibleHeight = bounds.bottom - maxOf(bounds.top, tabsBottom)
+            assertTrue(
+                "Edit action unobscured height: ${visibleHeight}px",
+                visibleHeight >= with(compose.density) { 48.dp.toPx() },
+            )
+            edit.performTouchInput { click() }
+            waitForTag("workflow_editor_fields")
+        } finally {
+            RuntimeEnvironment.setQualifiers(originalQualifiers)
+            RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+
+    @Test
+    fun shortAutomationEditorKeepsTheDraftActionsAndRefreshFeedbackReachable() {
+        val originalQualifiers = RuntimeEnvironment.getQualifiers()
+        val originalScale = RuntimeEnvironment.getFontScale()
+        try {
+            openWorkflowDetail(WORKFLOW_SHARED)
+            compose.onNodeWithTag("workflow_tab_automations").performClick()
+            compose.onNodeWithText("Add automation").performClick()
+            selectGmailTrigger()
+            val subject = compose.onNodeWithContentDescription("Subject contains")
+            subject.performScrollTo().performTextReplacement("Release summary")
+            waitFor("View connections")
+
+            RuntimeEnvironment.setQualifiers("en-rUS-w360dp-h230dp")
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            waitForTag("workflow_editor_fields")
+            val fields = compose.onNodeWithTag("workflow_editor_fields").getUnclippedBoundsInRoot()
+            assertTrue(
+                "Editor viewport: ${fields.bottom - fields.top}",
+                fields.bottom - fields.top >= 48.dp,
+            )
+            subject.performScrollTo().assertIsDisplayed().assertTextContains("Release summary")
+            compose
+                .onNodeWithText("View connections")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertIsEnabled()
+            val save = compose.onNodeWithTag("workflow_save")
+            val saveBounds =
+                save
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                    .assertIsNotEnabled()
+                    .getUnclippedBoundsInRoot()
+
+            val fixture = app.fixture
+            val respond = fixture.chats.commandResponse
+            fixture.chats.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/api/connectors/connected")
+                    MockResponse().setResponseCode(400)
+                else respond(request)
+            }
+            compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            val feedback = "Could not refresh. Showing last loaded data."
+            waitFor(feedback)
+            compose.onNodeWithText(feedback).assertIsDisplayed()
+            assertEquals(saveBounds, save.getUnclippedBoundsInRoot())
+            compose.onNodeWithContentDescription("Dismiss").assertIsDisplayed().performClick()
+            compose.onNodeWithText(feedback).assertDoesNotExist()
+            save.assertIsDisplayed().assertIsNotEnabled()
+            assertEquals(saveBounds, save.getUnclippedBoundsInRoot())
+        } finally {
+            RuntimeEnvironment.setQualifiers(originalQualifiers)
+            RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w412dp-h840dp",
+    application = WorkflowRootApplication::class,
+)
 internal class WorkflowRootTest : WorkflowRootTestFixture() {
+
     @Test
     fun blankWorkflowNameUsesTheCommandWithoutRenamingOnPurposeSave() {
         val blankTitle = "   "
@@ -460,6 +612,45 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
+    fun leavingAutomationTabRetiresItsConnectionReadFeedback() {
+        app.gate.countDown()
+        compose.onNodeWithContentDescription("Workflows").performClick()
+        waitFor("Needs connection")
+        compose.onNodeWithTag("workflow_row_$WORKFLOW_RELEASE").performClick()
+        waitForTag("workflow_detail_title")
+
+        val nextRead = CountDownLatch(1)
+        val finishRead = CountDownLatch(1)
+        val firstRefresh = AtomicBoolean(true)
+        val chats = app.fixture.chats
+        val respond = chats.commandResponse
+        chats.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath != "/api/connectors/connected") respond(request)
+            else if (firstRefresh.getAndSet(false)) MockResponse().setResponseCode(400)
+            else {
+                nextRead.countDown()
+                finishRead.await()
+                respond(request)
+            }
+        }
+        try {
+            val automations = compose.onNodeWithTag("workflow_tab_automations")
+            automations.performClick()
+            val message = app.getString(R.string.workflow_refresh_failed)
+            waitFor(message)
+            val feedback = compose.onNodeWithText(message).assertIsDisplayed()
+
+            compose.onNodeWithTag("workflow_tab_instructions").performClick()
+            feedback.assertDoesNotExist()
+            automations.performClick().assertIsSelected()
+            compose.waitUntil(10_000) { nextRead.count == 0L }
+            feedback.assertDoesNotExist()
+        } finally {
+            finishRead.countDown()
+        }
+    }
+
+    @Test
     fun emptyDirectorySearchKeepsTheRecoveryAtTheStartOfTheResults() {
         app.gate.countDown()
         compose.onNodeWithContentDescription("Workflows").performClick()
@@ -486,6 +677,12 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         assertFalse(app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/workflows" })
         compose.onNodeWithContentDescription("Workflows").performClick()
         compose.onNodeWithTag("workflow_query").assertIsDisplayed()
+        val newButton = compose.onNodeWithTag("workflow_create").getUnclippedBoundsInRoot()
+        val newLabel = compose.onNodeWithText("New", useUnmergedTree = true)
+        newLabel.assertLabelLarge()
+        val newTextBounds = newLabel.getUnclippedBoundsInRoot()
+        assertEquals(16.dp, newButton.right - newTextBounds.right)
+        assertEquals(38.dp, newTextBounds.left - newButton.left)
         app.gate.countDown()
         waitFor("Release checklist")
         val row = compose.onNodeWithTag("workflow_row_$WORKFLOW_RELEASE").getUnclippedBoundsInRoot()
@@ -790,7 +987,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         instruction.performTextReplacement("Check the launch owner.")
         instruction.performTextInputSelection(TextRange(4, 8))
 
-        val error = "Could not save your changes."
+        val error = "Could not save. Your changes are still here."
         val save = compose.onNodeWithTag("workflow_save").assertIsEnabled()
         val saveBounds = save.getUnclippedBoundsInRoot()
         val fields = compose.onNodeWithTag("workflow_editor_fields")
@@ -810,7 +1007,9 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             save.performClick()
             save
                 .assertIsNotEnabled()
+                .assertIsFocused()
                 .assertContentDescriptionEquals("Save")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
                 .assert(
                     SemanticsMatcher.expectValue(
                         SemanticsProperties.StateDescription,
@@ -827,6 +1026,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             assertEquals(cancelBounds, cancel.assertIsNotEnabled().getUnclippedBoundsInRoot())
             compose.onNodeWithContentDescription("Back").assertIsNotEnabled()
             assertEquals(fieldsBounds, fields.getUnclippedBoundsInRoot())
+            save.performKeyInput { pressKey(Key.Enter) }
         } finally {
             releaseSave.countDown()
         }
@@ -1039,7 +1239,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
                     ),
                 )
 
-            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Cancel").performScrollTo().assertIsDisplayed().performClick()
             compose.onNodeWithText("Discard").performScrollTo().assertIsDisplayed().performClick()
             waitForTag("workflow_detail_title")
             compose
@@ -1064,6 +1264,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         val filterScroll =
             compose.onNode(
                 hasAnyDescendant(hasTestTag("workflow_scope_Private")) and
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange) and
                     SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy),
             )
         filterScroll.assertExists()
@@ -1126,6 +1327,38 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
             assertEquals(scrolledBounds, scope.assertIsNotEnabled().getUnclippedBoundsInRoot())
             compose.onNodeWithText("Abbrechen").performClick()
             assertEquals(scrolledBounds, scope.assertIsEnabled().getUnclippedBoundsInRoot())
+        } finally {
+            RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "de-rDE-w360dp-h840dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun automationHeadingAndActionStayReadableInANarrowWindowAtLargeText() {
+        val originalScale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            compose.activityRule.scenario.onActivity {
+                assertEquals(360, it.resources.configuration.screenWidthDp)
+                assertEquals(2f, it.resources.configuration.fontScale, 0f)
+            }
+            openWorkflowDetail()
+            compose.onNodeWithTag("workflow_tab_automations").performClick()
+            val title = compose.onNodeWithText("Auslöseregeln", useUnmergedTree = true)
+            val add = compose.onNodeWithText("Automatisierung hinzufügen")
+            val layouts = mutableListOf<TextLayoutResult>()
+            title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals(
+                "Heading ${layout.size} and action ${add.getUnclippedBoundsInRoot()}",
+                1,
+                layout.lineCount,
+            )
+            title.assertIsDisplayed()
+            add.assertIsDisplayed().assertIsEnabled().performClick()
+            compose.onNodeWithTag("workflow_save").assertIsDisplayed()
         } finally {
             RuntimeEnvironment.setFontScale(originalScale)
         }
@@ -1263,10 +1496,17 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         val add = compose.onNodeWithText("Add automation").assertIsEnabled()
         val addBounds = add.getUnclippedBoundsInRoot()
         assertTrue(addBounds.bottom - addBounds.top >= 48.dp)
+        val addLabel = compose.onNodeWithText("Add automation", useUnmergedTree = true)
+        addLabel.assertLabelLarge()
+        val addTextBounds = addLabel.getUnclippedBoundsInRoot()
+        assertEquals(24.dp, addTextBounds.left - addBounds.left)
+        assertEquals(24.dp, addBounds.right - addTextBounds.right)
         add.pressEnter()
 
         val save = compose.onNodeWithTag("workflow_save").assertIsEnabled()
         val saveBounds = save.getUnclippedBoundsInRoot()
+        val mode = compose.onNodeWithText("Schedule").assertIsSelected().assertIsEnabled()
+        val modeBounds = mode.getUnclippedBoundsInRoot()
         assertTrue(saveBounds.bottom - saveBounds.top >= 48.dp)
         assertEquals(useBounds.right, saveBounds.right)
         val time = compose.onNodeWithContentDescription("Time")
@@ -1293,8 +1533,12 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
                     it.method == "POST" && it.requestUrl?.encodedPath == createPath
                 }
             }
-            save.assertIsNotEnabled()
-            time.assertTextContains("09:30")
+            save.assertIsNotEnabled().assertIsFocused()
+            assertEquals(
+                modeBounds,
+                mode.assertIsSelected().assertIsNotEnabled().getUnclippedBoundsInRoot(),
+            )
+            time.assertIsNotEnabled().assertTextContains("09:30")
         } finally {
             releaseCreate.countDown()
         }
@@ -1791,9 +2035,23 @@ internal class WorkflowHistoryRootTest : WorkflowRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h800dp")
     fun sourceChatBackRestoresTheFocusedHistoryRow() = withHardwareKeyboard {
+        val initialPage = app.fixture.firstRunHistory
+        val run = initialPage.runs.last()
+        val earlierRows =
+            List(18) { index ->
+                initialPage.runs.first().copy(id = UUID(0, index.toLong()).toString())
+            }
+        app.fixture.firstRunHistory = initialPage.copy(runs = earlierRows + initialPage.runs)
         openWorkflowDetail()
-        compose.onNodeWithTag("workflow_tab_history").performClick()
-        val run = app.fixture.firstRunHistory.runs.last()
+        val historyTab = compose.onNodeWithTag("workflow_tab_history")
+        historyTab.performClick()
+        waitForTag("workflow_run_${earlierRows.first().id}")
+        val detailList =
+            compose.onNode(
+                hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("workflow_detail")),
+            )
+        detailList.performScrollToKey(run.id)
+        historyTab.assertIsDisplayed().assertIsSelected()
         val source = hasTestTag("workflow_run_${run.id}") and hasClickAction()
         compose.waitUntil(10_000) { compose.onAllNodes(source).fetchSemanticsNodes().isNotEmpty() }
         val row = compose.onNode(source)
@@ -1802,55 +2060,61 @@ internal class WorkflowHistoryRootTest : WorkflowRootTestFixture() {
         waitForTag("conversation")
 
         back()
-        compose.onNodeWithTag("workflow_tab_history").assertIsSelected()
+        historyTab.assertIsDisplayed().assertIsSelected()
         row.assertIsFocused()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h800dp")
-    fun rejectedSourceChatDeletionRestoresTheRunLinkAndShowsFeedbackInHistory() {
+    fun rejectedSourceChatDeletionWaitsForReadFeedbackInHistory() {
         val requested = CountDownLatch(1)
         val releaseDelete = CountDownLatch(1)
+        val failDetailRefresh = AtomicBoolean(false)
         val workflowResponse = app.fixture.chats.commandResponse
         app.fixture.chats.commandResponse = { request ->
-            if (
-                request.method == "DELETE" &&
-                    request.requestUrl?.encodedPath == "/api/chat-threads/$CHAT_PERSONAL"
-            ) {
-                requested.countDown()
-                releaseDelete.await()
-                MockResponse().setResponseCode(400)
-            } else workflowResponse(request)
+            val path = request.requestUrl?.encodedPath
+            when {
+                request.method == "DELETE" && path == "/api/chat-threads/$CHAT_PERSONAL" -> {
+                    requested.countDown()
+                    releaseDelete.await()
+                    MockResponse().setResponseCode(400)
+                }
+                request.method == "GET" &&
+                    path == "/api/workflows/$WORKFLOW_RELEASE" &&
+                    failDetailRefresh.get() -> MockResponse().setResponseCode(400)
+                else -> workflowResponse(request)
+            }
         }
         try {
-            openWorkflowDetail()
-            compose.onNodeWithTag("workflow_tab_history").performClick()
-            val source = hasTestTag("workflow_run_$WORKFLOW_SOURCE_RUN") and hasClickAction()
-            compose.waitUntil(10_000) {
-                compose.onAllNodes(source).fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNode(source).performClick()
-            waitForTag("conversation")
-
-            compose.onNodeWithContentDescription("Chat actions").performClick()
-            compose.onNodeWithText("Delete chat").performClick()
-            compose.onNodeWithText("Delete chat").performClick()
+            val source = openSourceChatForDeletion()
+            failDetailRefresh.set(true)
+            confirmSourceChatDeletion()
 
             compose.waitUntil(10_000) { requested.count == 0L }
             compose.onNodeWithTag("workflow_tab_history").assertIsSelected()
             compose.onNodeWithTag("conversation").assertDoesNotExist()
             compose.onNode(source).assertDoesNotExist()
 
-            releaseDelete.countDown()
-            val rejected = "Could not finish changing the chat."
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithText(rejected).fetchSemanticsNodes().isNotEmpty()
-            }
-            val feedback = compose.onNodeWithText(rejected).assertIsDisplayed()
-            compose.onNode(source).assertIsDisplayed()
+            val readMessage = app.getString(R.string.workflow_refresh_failed)
+            waitFor(readMessage)
+            val readFeedback = compose.onNodeWithText(readMessage).assertIsDisplayed()
+            val feedback = compose.onNodeWithText("Could not finish changing the chat.")
 
             compose.mainClock.autoAdvance = false
             try {
+                releaseDelete.countDown()
+                compose.waitUntil(10_000) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.onAllNodes(source).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNode(source).assertIsDisplayed()
+                readFeedback.assertIsDisplayed()
+                feedback.assertDoesNotExist()
+
+                compose.mainClock.advanceTimeBy(5_300)
+                readFeedback.assertDoesNotExist()
+                feedback.assertIsDisplayed()
+
                 compose.mainClock.advanceTimeBy(3_000)
                 feedback.assertIsDisplayed()
                 val instructions = compose.onNodeWithTag("workflow_tab_instructions")
@@ -1867,6 +2131,61 @@ internal class WorkflowHistoryRootTest : WorkflowRootTestFixture() {
         } finally {
             releaseDelete.countDown()
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h800dp")
+    fun rejectedSourceChatDeletionStaysInItsOriginatingWorkflow() {
+        val requested = CountDownLatch(1)
+        val releaseDelete = CountDownLatch(1)
+        val workflowResponse = app.fixture.chats.commandResponse
+        app.fixture.chats.commandResponse = { request ->
+            if (
+                request.method == "DELETE" &&
+                    request.requestUrl?.encodedPath == "/api/chat-threads/$CHAT_PERSONAL"
+            ) {
+                requested.countDown()
+                releaseDelete.await()
+                MockResponse().setResponseCode(400)
+            } else workflowResponse(request)
+        }
+        try {
+            val source = openSourceChatForDeletion()
+            confirmSourceChatDeletion()
+            compose.waitUntil(10_000) { requested.count == 0L }
+            compose.onNode(source).assertDoesNotExist()
+
+            compose.onNodeWithTag("workflow_row_$WORKFLOW_SHARED").performClick().assertIsSelected()
+            val chats = compose.runOnIdle {
+                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                checkNotNull(session.uiState.value.ready).chats.also {
+                    assertTrue(CHAT_PERSONAL in it.uiState.value.pendingRowActions)
+                }
+            }
+            releaseDelete.countDown()
+            compose.waitUntil(10_000) {
+                compose.runOnIdle { CHAT_PERSONAL !in chats.uiState.value.pendingRowActions }
+            }
+            compose.onNodeWithText("Could not finish changing the chat.").assertDoesNotExist()
+        } finally {
+            releaseDelete.countDown()
+        }
+    }
+
+    private fun openSourceChatForDeletion(): SemanticsMatcher {
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_tab_history").performClick()
+        val source = hasTestTag("workflow_run_$WORKFLOW_SOURCE_RUN") and hasClickAction()
+        compose.waitUntil(10_000) { compose.onAllNodes(source).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(source).performClick()
+        waitForTag("conversation")
+        return source
+    }
+
+    private fun confirmSourceChatDeletion() {
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Delete chat").performClick()
+        compose.onNodeWithText("Delete chat").performClick()
     }
 }
 
@@ -2064,12 +2383,13 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
             assertEquals(rowTop, row.getUnclippedBoundsInRoot().top)
 
             query.performTextReplacement("unmatched query")
-            val empty = compose.onNodeWithText("No matching workflows").assertIsDisplayed()
+            val empty = compose.onNodeWithText("No matching workflows")
+            empty.assertDoesNotExist()
             compose.waitForIdle()
             compose.mainClock.advanceTimeBy(280)
-            compose.onNode(loading and !progressSemantics).assertDoesNotExist()
-            progress.assertIsDisplayed()
-            empty.assertIsDisplayed()
+            compose.onNode(loading and !progressSemantics).assertIsDisplayed()
+            progress.assertDoesNotExist()
+            empty.assertDoesNotExist()
 
             val updatedTitle = "Launch planning"
             app.fixture.releaseTitle = updatedTitle
@@ -2128,8 +2448,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
 
             query.assertTextContains(keyword)
             scope.assertIsSelected()
-            compose.onNodeWithText("No matching workflows").assertIsDisplayed()
-            // The cached empty result can appear while the catalog refresh is still running.
+            waitFor("No matching workflows")
             val focusedResults = hasTestTag("chat_search_results") and isFocused()
             compose.waitUntil(5_000) {
                 compose.onAllNodes(focusedResults).fetchSemanticsNodes().isNotEmpty()

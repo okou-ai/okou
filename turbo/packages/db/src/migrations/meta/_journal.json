@@ -4026,6 +4026,41 @@
       "when": 1795772552297,
       "tag": "1653_archive_proactive_workflow_history",
       "breakpoints": true
+    },
+    {
+      "idx": 1654,
+      "version": "7",
+      "when": 1795806991764,
+      "tag": "1654_expand_files_and_artifact_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 1655,
+      "version": "7",
+      "when": 1795807011218,
+      "tag": "1655_backfill_files_and_artifact_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 1656,
+      "version": "7",
+      "when": 1795815266046,
+      "tag": "1656_normalize_video_and_repoint_file_references",
+      "breakpoints": true
+    },
+    {
+      "idx": 1657,
+      "version": "7",
+      "when": 1795815569624,
+      "tag": "1657_switch_image_artifacts_file_fk",
+      "breakpoints": true
+    },
+    {
+      "idx": 1658,
+      "version": "7",
+      "when": 1795847428692,
+      "tag": "1658_drop_retired_artifact_tables_and_rename_shares",
+      "breakpoints": true
     }
   ]
 }

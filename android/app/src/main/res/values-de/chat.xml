@@ -8,9 +8,7 @@
     <string name="chat_undo_marked_read">Chat als gelesen markiert</string>
     <string name="chat_undo">Rückgängig</string>
     <string name="chat_action_connection_failed">Verbindung fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.</string>
-    <string name="chat_undo_checking">Ergebnis wird geprüft …</string>
     <string name="chat_undo_failed">Die Änderung konnte nicht rückgängig gemacht werden.</string>
-    <string name="chat_undo_unconfirmed">Es konnte nicht bestätigt werden, dass die Änderung rückgängig gemacht wurde.</string>
     <string name="chat_feedback_dismiss">Schließen</string>
     <string name="chat_list_first_load_failed">Vorübergehend nicht verfügbar</string>
     <string name="chat_list_title">Chats</string>
@@ -21,14 +19,8 @@
     <string name="chat_metadata_unavailable">Projektinformationen sind vorübergehend nicht verfügbar.</string>
     <string name="chat_inbox">Posteingang</string>
     <string name="chat_mark_all_read">Alles als gelesen markieren</string>
-    <string name="chat_mark_all_read_unconfirmed">Einige Chats sind möglicherweise noch ungelesen.</string>
     <string name="chat_mark_all_read_failed">Chats konnten nicht als gelesen markiert werden.</string>
     <string name="chat_mark_all_read_partial_failed">Als gelesen markiert: %1$d. Fehlgeschlagen: %2$d.</string>
-    <string name="chat_mark_all_read_mixed">Als gelesen markiert: %1$d. Fehlgeschlagen: %2$d. Unbestätigt: %3$d.</string>
-    <plurals name="chat_mark_all_read_partial">
-        <item quantity="one">%1$d von %2$d Chats wurde als gelesen markiert.</item>
-        <item quantity="other">%1$d von %2$d Chats wurden als gelesen markiert.</item>
-    </plurals>
     <plurals name="chat_mark_all_read_success">
         <item quantity="one">%1$d Chat als gelesen markiert.</item>
         <item quantity="other">%1$d Chats als gelesen markiert.</item>
@@ -81,12 +73,10 @@
     <string name="chat_project_create">Neues Projekt</string>
     <string name="chat_project_create_confirm">Erstellen</string>
     <string name="chat_project_creating">Wird erstellt…</string>
-    <string name="chat_project_create_close">Schließen</string>
     <string name="chat_project_checking">Wird geprüft…</string>
+    <string name="chat_project_create_checking_status">Es wird geprüft, ob das Projekt erstellt wurde</string>
     <string name="chat_project_create_failed">Das Projekt konnte nicht erstellt werden. Der Name wurde beibehalten.</string>
-    <string name="chat_project_create_unconfirmed">Die Projekterstellung wurde noch nicht bestätigt</string>
     <string name="chat_project_name_too_long">Der Projektname darf höchstens %1$d Zeichen lang sein</string>
-    <string name="chat_project_rename_unconfirmed">Der Projektname konnte nicht bestätigt werden.</string>
     <string name="chat_project_rename_rejected">Das Projekt konnte nicht umbenannt werden.</string>
     <string name="chat_project_rename_save">Speichern</string>
     <string name="chat_project_rename_pending">Projekt wird umbenannt…</string>
@@ -103,14 +93,11 @@
     <string name="chat_delete_pending">Wird gelöscht…</string>
     <string name="chat_project_deleted">Das Projekt wurde gelöscht und seine Chats wurden aus den Projekten verschoben.</string>
     <string name="chat_project_delete_rejected">Das Projekt konnte nicht gelöscht werden.</string>
-    <string name="chat_project_delete_unconfirmed">Das Löschen des Projekts konnte nicht bestätigt werden.</string>
     <string name="chat_row_action_rejected_named">„%1$s“ konnte nicht abgeschlossen werden.</string>
     <string name="chat_row_action_offline_named">„%1$s“ konnte nicht abgeschlossen werden. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="chat_rename_save_failed">Speichern fehlgeschlagen. Deine Änderungen sind noch da.</string>
     <string name="chat_rename_check_result">Ergebnis prüfen</string>
     <string name="chat_rename_required">Gib einen Namen ein.</string>
-    <string name="chat_rename_checking_result">Ergebnis wird geprüft…</string>
-    <string name="chat_rename_save_unconfirmed">Das Ergebnis der Speicherung ist noch nicht bestätigt.</string>
     <string name="chat_title_saved">Chattitel gespeichert</string>
     <string name="chat_project_name_saved">Projektname gespeichert</string>
     <string name="inline_image_loading">Bild wird geladen…</string>

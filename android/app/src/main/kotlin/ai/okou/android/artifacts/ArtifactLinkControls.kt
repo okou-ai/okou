@@ -6,6 +6,7 @@ import ai.okou.android.SettingsRadioRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.showFeedbackResult
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
@@ -87,7 +88,7 @@ internal fun ArtifactLinkControls(
     fun copy(link: ArtifactLink) {
         scope.launch {
             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(null, link.address.toString())))
-            snackbar.showSnackbar(
+            snackbar.showFeedbackResult(
                 resources.getString(
                     if (link.audience == ArtifactAudience.PRIVATE)
                         R.string.artifact_private_link_copied
@@ -159,10 +160,7 @@ internal fun ArtifactOverflowMenu(
                 links?.refresh?.invoke()
                 expanded = true
             },
-            modifier =
-                Modifier.size(48.dp).focusRequester(focus).onFocusChanged {
-                    focused = it.isFocused
-                },
+            modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
         ) {
             Icon(
                 painterResource(R.drawable.ic_more_vert),

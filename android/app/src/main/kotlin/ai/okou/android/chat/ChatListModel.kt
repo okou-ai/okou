@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.continuousRetryDelays
@@ -13,12 +14,12 @@ import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.contentReadStaleDelayMillis
+import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.settings.ModelEffort
 import ai.okou.android.settings.isAutoDefaultModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -48,9 +49,6 @@ import kotlinx.coroutines.yield
 
 private const val listRetryProgressThreshold = 3
 private const val unreadSnapshotRenewalMillis = 30_000L
-private val chatFeedbackOrder = AtomicLong()
-
-internal fun nextChatFeedbackOrder(): Long = chatFeedbackOrder.incrementAndGet()
 
 internal fun chatSyncNoticeDelayMillis(confirmedAt: Long, now: Long): Long =
     contentReadStaleDelayMillis(confirmedAt.coerceAtMost(now), now)
@@ -82,9 +80,10 @@ enum class ChatListSource {
 data class ChatMarkAllReadResult(
     val confirmed: Int,
     val requested: Int,
-    internal val rejected: Int = 0,
 ) {
-    internal val feedbackOrder = nextChatFeedbackOrder()
+    internal val feedbackOrder = nextPaneFeedbackOrder()
+    internal val hasFailures: Boolean
+        get() = confirmed < requested
 }
 
 class ChatReadIntent
@@ -152,15 +151,14 @@ class ChatRowActionFailure
 internal constructor(
     val action: ChatRowAction,
     internal val rejected: Boolean = false,
-    internal val edits: List<ChatRowEdit> = emptyList(),
     internal val connectionFailed: Boolean = false,
-    internal val readIntent: ChatReadIntent? = null,
     internal val conversationId: String? = null,
-    internal val deleteFromWorkflow: Boolean = false,
+    internal val feedbackWorkflowId: String? = null,
     internal val renameThreadId: String? = null,
+    internal val renameEventId: String? = null,
     internal val fromUndo: Boolean = false,
 ) {
-    internal val feedbackOrder = nextChatFeedbackOrder()
+    internal val feedbackOrder = nextPaneFeedbackOrder()
     internal val feedbackConversationId: String?
         get() = conversationId.takeUnless { action == ChatRowAction.Delete }
 }
@@ -171,8 +169,6 @@ data class RenameSubmission internal constructor(val eventId: String, val name: 
 internal enum class ChatUndoPhase {
     Offered,
     Applying,
-    Checking,
-    Unconfirmed,
 }
 
 @ConsistentCopyVisibility
@@ -182,7 +178,6 @@ internal constructor(
     val action: ChatRowAction,
     internal val sequence: Long,
     internal val phase: ChatUndoPhase = ChatUndoPhase.Offered,
-    internal val checkEvent: ChatRowEdit? = null,
     internal val fromConversation: Boolean = false,
 ) {
     internal val inverse: ChatRowAction
@@ -206,7 +201,8 @@ data class ChatListUiState(
     val source: ChatListSource? = null,
     val cacheUnavailable: Boolean = false,
     val projectList: ProjectListUiState = ProjectListUiState(),
-    internal val chatMoveNotice: ChatMoveNotice? = null,
+    internal val listMoveNotice: ChatMoveNotice? = null,
+    internal val conversationMoveNotice: ChatMoveNotice? = null,
     val indicators: Indicators? = null,
     internal val draftThreadIds: Set<String>? = null,
     val indicatorsPhase: ChatReadPhase = ChatReadPhase.Idle,
@@ -218,7 +214,6 @@ data class ChatListUiState(
     val filter: ChatListFilter = ChatListFilter.Inbox,
     val pendingRowActions: Map<String, ChatRowAction> = emptyMap(),
     internal val rowActionFailures: List<ChatRowActionFailure> = emptyList(),
-    internal val unconfirmedRenames: Map<String, RenameSubmission> = emptyMap(),
     internal val confirmedRenameIds: Map<String, String> = emptyMap(),
     internal val conversationModelEdits: Map<String, ConversationModelEdits> = emptyMap(),
     val rowUndo: ChatRowUndo? = null,
@@ -246,18 +241,17 @@ data class ChatListUiState(
     val renamingProjectId: String?
         get() = projectList.renamingId
 
-    val unconfirmedProjectRenames: Set<String>
-        get() = projectList.unconfirmedRenames
-
     internal val projectRenameRejection: ProjectRenameRejection?
         get() = projectList.renameRejection
 
-    // Both the confirmed and displayed memberships must have caught up to the Project deletion.
+    // The Project feed and both views of chat membership must have caught up to the deletion.
     internal val projectDeleteFeedback: List<ProjectDeleteFeedback>
         get() =
             projectList.deleteFeedback.filterNot { feedback ->
                 feedback.status == ProjectDeleteStatus.Confirmed &&
-                    (source != ChatListSource.Network ||
+                    (projectsSource != ChatListSource.Network ||
+                        projects.any { it.id == feedback.projectId } ||
+                        source != ChatListSource.Network ||
                         confirmedThreads.any { it.projectId == feedback.projectId } ||
                         (confirmedThreads !== threads &&
                             threads.any { it.projectId == feedback.projectId }))
@@ -270,7 +264,7 @@ private fun ChatListUiState.withRowFailure(failure: ChatRowActionFailure): ChatL
             rowActionFailures.filterNot {
                 !it.rejected &&
                     it.feedbackConversationId == failure.feedbackConversationId &&
-                    it.deleteFromWorkflow == failure.deleteFromWorkflow
+                    it.feedbackWorkflowId == failure.feedbackWorkflowId
             } + failure,
     )
 
@@ -306,7 +300,9 @@ internal fun ChatListUiState.projectDestinations(
 ): List<ChatProjectDestination> = buildList {
     if (thread.projectId != null) add(ChatProjectDestination(null, null))
     projects.forEach { project ->
-        if (project.id != thread.projectId) add(ChatProjectDestination(project.id, project.name))
+        if (project.id != thread.projectId && !projectList.isDeleting(project.id)) {
+            add(ChatProjectDestination(project.id, project.name))
+        }
     }
 }
 
@@ -405,7 +401,7 @@ internal fun ChatListUiState.rowActions(
         if (
             projectsSource != null &&
                 projectList.deletingId == null &&
-                (thread.projectId != null || projects.isNotEmpty())
+                (thread.projectId != null || projects.any { !projectList.isDeleting(it.id) })
         )
             add(ChatRowAction.MoveProject)
         add(if (thread.muted == true) ChatRowAction.Unmute else ChatRowAction.Mute)
@@ -490,6 +486,7 @@ class ChatListModel(
             dispatcher = dispatcher,
             wallMillis = wallMillis,
             syncChatsAfterDelete = { awaitListRead { true } },
+            isListPaneOpen = { listFeedbackScope != null },
             visibleListFeedbackScope = { visibleListFeedbackScope },
             readState = { mutable.value.projectList },
             publish = { reconcileProjectMoves(mutable.value.copy(projectList = it)) },
@@ -765,7 +762,7 @@ class ChatListModel(
                     state.pendingRowActions + targets.keys.associateWith { ChatRowAction.MarkRead },
                 readIntents = state.readIntents + intents,
                 markingAllRead = true,
-                markAllReadResults = state.markAllReadResults.filter { it.rejected > 0 },
+                markAllReadResults = state.markAllReadResults.filter { it.hasFailures },
             )
         viewModelScope.launch {
             var result: ChatMarkAllReadResult? = null
@@ -823,7 +820,6 @@ class ChatListModel(
                     ChatMarkAllReadResult(
                         confirmations.count { it.confirmed },
                         targets.size,
-                        confirmations.count { it.rejected },
                     )
             } finally {
                 batchReadIntents = null
@@ -903,7 +899,7 @@ class ChatListModel(
                     val state = mutable.value
                     val earlier =
                         readConfirmations[threadId]?.projectedIntent?.takeIf {
-                            reportFailure || it === priorProjection
+                            it === priorProjection
                         }
                     val rolledBack = state.discardReadIntent(threadId, intent, earlier)
                     mutable.value =
@@ -944,18 +940,10 @@ class ChatListModel(
                 unconfirmedInverse = unconfirmedInverse,
             )
             .also {
-                val previous = readConfirmations.put(threadId, it)
-                val failures =
-                    if (previous == null) state.rowActionFailures
-                    else state.rowActionFailures.filterNot { it.readIntent === previous.intent }
-                if (publish || failures != state.rowActionFailures) {
+                readConfirmations[threadId] = it
+                if (publish) {
                     mutable.value =
-                        state.copy(
-                            readIntents =
-                                if (publish) state.readIntents + (threadId to intent)
-                                else state.readIntents,
-                            rowActionFailures = failures,
-                        )
+                        state.copy(readIntents = state.readIntents + (threadId to intent))
                 }
             }
     }
@@ -1035,54 +1023,6 @@ class ChatListModel(
                 .copy(rowActionFailures = state.rowActionFailures + failure)
     }
 
-    private fun completeRowUndo(
-        undo: ChatRowUndo,
-        phase: ChatUndoPhase?,
-        checkEvent: ChatRowEdit? = undo.checkEvent,
-    ) {
-        val state = mutable.value
-        if (current() && state.activeUndo(undo.fromConversation)?.sequence == undo.sequence) {
-            val notice =
-                when (phase) {
-                    null -> null
-                    undo.phase -> undo
-                    else -> undo.copy(phase = phase, checkEvent = checkEvent)
-                }
-            mutable.value = state.withUndo(undo.fromConversation, notice)
-        }
-    }
-
-    internal fun checkRowUndo(undo: ChatRowUndo) {
-        val state = mutable.value
-        if (
-            !current() ||
-                state.activeUndo(undo.fromConversation) !== undo ||
-                undo.phase != ChatUndoPhase.Unconfirmed ||
-                undo.threadId in state.pendingRowActions
-        )
-            return
-        completeRowUndo(undo, ChatUndoPhase.Checking)
-        viewModelScope.launch {
-            val event = undo.checkEvent
-            val confirmed =
-                if (event != null) {
-                    val edits = listOf(event)
-                    awaitListRead { projection.hasUnsettledEdits(edits) }
-                    !projection.hasUnsettledEdits(edits)
-                } else {
-                    val confirmation = readConfirmations[undo.threadId]
-                    readIndicatorsAfterWrite { id ->
-                        id == undo.threadId && readConfirmations[id] === confirmation
-                    }
-                    val state = mutable.value
-                    confirmation?.confirmed == true ||
-                        state.indicatorsPhase == ChatReadPhase.Ready &&
-                            state.indicators?.unreadAt?.containsKey(undo.threadId) == true
-                }
-            completeRowUndo(undo, if (confirmed) null else ChatUndoPhase.Unconfirmed)
-        }
-    }
-
     internal fun clearListRowUndo() {
         // Commands from the previous list visit may still finish.
         listUndoClearedThrough = undoSequence
@@ -1142,7 +1082,7 @@ class ChatListModel(
         threadId: String,
         action: ChatRowAction,
         fromConversation: Boolean = false,
-        deleteFromWorkflow: Boolean = false,
+        feedbackWorkflowId: String? = null,
     ): Boolean =
         action != ChatRowAction.MoveProject &&
             performRowAction(
@@ -1150,7 +1090,7 @@ class ChatListModel(
                 action,
                 value = null,
                 fromConversation = fromConversation,
-                deleteFromWorkflow = deleteFromWorkflow,
+                feedbackWorkflowId = feedbackWorkflowId,
             )
 
     internal fun renameThread(
@@ -1188,7 +1128,7 @@ class ChatListModel(
         value: String?,
         undoRequest: ChatRowUndo? = null,
         fromConversation: Boolean = false,
-        deleteFromWorkflow: Boolean = false,
+        feedbackWorkflowId: String? = null,
         renameEventId: String? = null,
     ): Boolean {
         if (!current()) return false
@@ -1198,9 +1138,7 @@ class ChatListModel(
         if (threadId in state.pendingRowActions) return false
         if (
             action == ChatRowAction.Rename &&
-                (value.isNullOrBlank() ||
-                    value == thread.title?.trim() ||
-                    threadId in state.unconfirmedRenames)
+                (value.isNullOrBlank() || value == thread.title?.trim())
         )
             return false
         val movingProject = action == ChatRowAction.MoveProject
@@ -1232,13 +1170,6 @@ class ChatListModel(
             if (!action.updatesChat || action == ChatRowAction.Unmute) {
                 CompletableDeferred<Unit>().also { readWrites[threadId] = it }
             } else null
-        fun ChatRowUndo?.stillApplies(): ChatRowUndo? = takeUnless { previous ->
-            previous != null &&
-                previous.threadId == threadId &&
-                (previous.phase == ChatUndoPhase.Unconfirmed ||
-                    previous.phase == ChatUndoPhase.Checking) &&
-                (action == previous.action || action == previous.inverse)
-        }
         val pending =
             state.copy(
                 pendingRowActions = state.pendingRowActions + (threadId to action),
@@ -1251,15 +1182,16 @@ class ChatListModel(
                         state.projectList.copy(
                             deleteFeedback =
                                 state.projectList.deleteFeedback.filterNot {
-                                    it.status == ProjectDeleteStatus.Confirmed
+                                    it.status == ProjectDeleteStatus.Confirmed &&
+                                        state.projects.none { project ->
+                                            project.id == it.projectId
+                                        }
                                 },
                         )
                     else state.projectList,
                 readIntents =
                     if (intent == null) state.readIntents
                     else state.readIntents + (threadId to intent),
-                rowUndo = state.rowUndo.stillApplies(),
-                conversationUndo = state.conversationUndo.stillApplies(),
             )
         if (renameEventId != null) pendingRenameIds[threadId] = renameEventId
         mutable.value =
@@ -1289,7 +1221,7 @@ class ChatListModel(
                                     action,
                                     rejected = true,
                                     conversationId = conversationId,
-                                    deleteFromWorkflow = deleteFromWorkflow,
+                                    feedbackWorkflowId = feedbackWorkflowId,
                                     renameThreadId =
                                         threadId.takeIf { action == ChatRowAction.Rename },
                                 ),
@@ -1314,7 +1246,7 @@ class ChatListModel(
                         if (beforeInverse.undoTarget(undoRequest) == null) {
                             if (beforeInverse !== latest) mutable.value = beforeInverse
                             if (intent != null && beforeInverse.hasConfirmedUnread(threadId)) {
-                                completeRowUndo(undoRequest, null)
+                                dismissRowUndo(undoRequest)
                             } else failRowUndo(undoRequest)
                             return@launch
                         }
@@ -1380,9 +1312,10 @@ class ChatListModel(
                                     connectionFailed =
                                         rollback == ChatRowMutationOwner.Rollback.ConnectionFailed,
                                     conversationId = conversationId,
-                                    deleteFromWorkflow = deleteFromWorkflow,
+                                    feedbackWorkflowId = feedbackWorkflowId,
                                     renameThreadId =
                                         threadId.takeIf { action == ChatRowAction.Rename },
+                                    renameEventId = renameEventId,
                                 ),
                             ),
                     )
@@ -1399,7 +1332,7 @@ class ChatListModel(
                         confirmedRead == true ||
                             (intent != null && mutable.value.hasConfirmedUnread(threadId))
                     ) {
-                        completeRowUndo(undoRequest, null)
+                        dismissRowUndo(undoRequest)
                     } else failRowUndo(undoRequest)
                     invalidateIndicators()
                     return@launch
@@ -1425,48 +1358,48 @@ class ChatListModel(
                             submission,
                             rollback,
                             conversationId,
-                            deleteFromWorkflow,
+                            feedbackWorkflowId,
                         )
                     val failure = confirmation.failure
                     if (undoRequest == null) {
                         if (failure != null) {
-                            val previous = mutable.value
-                            val state =
-                                previous
-                                    .withRowFailure(failure)
-                                    .copy(
-                                        unconfirmedRenames =
-                                            if (action == ChatRowAction.Rename && !failure.rejected)
-                                                projection.unconfirmedRenames()
-                                            else previous.unconfirmedRenames,
-                                    )
+                            val state = mutable.value.withRowFailure(failure)
                             if (movingProject) reconcileProjectMoves(state, rowsChanged = true)
                             else mutable.value = state
                         } else if (!rolledBack) {
                             if (confirmation.ownWriteConfirmed) recordConfirmedUndo(threadId, undo)
-                            if (movingProject) recordConfirmedProjectMove(edits.single())
+                            if (movingProject) {
+                                // Project metadata can arrive before the chat event readback.
+                                if (!confirmation.ownWriteConfirmed)
+                                    reconcileProjectMoves(mutable.value, rowsChanged = true)
+                                recordConfirmedProjectMove(edits.single(), fromConversation)
+                            }
                         }
                     }
                     failure == null
                 }
                 requireCurrent()
+                val unconfirmedRead =
+                    confirmation?.confirmed == false &&
+                        !confirmation.rejected &&
+                        readConfirmations[threadId] === confirmation &&
+                        mutable.value.readIntents[threadId] === confirmation.intent
+                if (unconfirmedRead) {
+                    mutable.value =
+                        mutable.value.discardReadIntent(threadId, confirmation.intent, null)
+                }
                 when {
                     undoRequest != null -> {
-                        completeRowUndo(
-                            undoRequest,
-                            if (confirmedEdits || confirmation?.confirmed == true) null
-                            else ChatUndoPhase.Unconfirmed,
-                            checkEvent = submission?.edits?.singleOrNull(),
-                        )
+                        if (confirmedEdits || confirmation?.confirmed == true) {
+                            dismissRowUndo(undoRequest)
+                        } else failRowUndo(undoRequest)
                     }
-                    confirmation?.receiptCoversIntent == false &&
-                        readConfirmations[threadId] === confirmation &&
-                        mutable.value.readIntents[threadId] === confirmation.intent ->
+                    unconfirmedRead ->
                         mutable.value =
                             mutable.value.withRowFailure(
                                 ChatRowActionFailure(
                                     action,
-                                    readIntent = confirmation.intent,
+                                    rejected = true,
                                     conversationId = conversationId,
                                 ),
                             )
@@ -1500,7 +1433,7 @@ class ChatListModel(
                 }
             }
         }
-        publishWithCurrentMoveNotice(
+        publishWithCurrentMoveNotices(
             state
                 .copy(
                     threads = rows.threads,
@@ -1508,36 +1441,40 @@ class ChatListModel(
                     threadsByRecency = rows.byRecency,
                     acceptedNewChats = projection.acceptedNewChats,
                     pendingRowActions = pendingRowActions,
-                    rowActionFailures =
-                        if (state.rowActionFailures.isEmpty()) state.rowActionFailures
-                        else
-                            state.rowActionFailures.filter {
-                                it.edits.isEmpty() || projection.hasUnsettledEdits(it.edits)
-                            },
-                    unconfirmedRenames = projection.unconfirmedRenames(),
                     confirmedRenameIds = confirmedRenameIds,
                 )
                 .pruneInvalidUndo { it.threadId !in pendingRowActions },
         )
     }
 
-    private fun publishWithCurrentMoveNotice(state: ChatListUiState) {
-        val notice = state.chatMoveNotice?.resolve(state)
+    private fun publishWithCurrentMoveNotices(state: ChatListUiState) {
+        val listNotice = state.listMoveNotice?.resolve(state)
+        val conversationNotice = state.conversationMoveNotice?.resolve(state)
         mutable.value =
-            if (notice === state.chatMoveNotice) state else state.copy(chatMoveNotice = notice)
+            if (
+                listNotice === state.listMoveNotice &&
+                    conversationNotice === state.conversationMoveNotice
+            )
+                state
+            else
+                state.copy(listMoveNotice = listNotice, conversationMoveNotice = conversationNotice)
     }
 
     private fun reconcileProjectMoves(state: ChatListUiState, rowsChanged: Boolean = false) {
         val discarded =
             state.projectsSource == ChatListSource.Network &&
                 projection.discardUnconfirmedMovesToMissingProjects(state.projects)
-        if (rowsChanged || discarded) publishRows(state) else publishWithCurrentMoveNotice(state)
+        if (rowsChanged || discarded) publishRows(state) else publishWithCurrentMoveNotices(state)
     }
 
-    private fun recordConfirmedProjectMove(edit: ChatRowEdit) {
+    private fun recordConfirmedProjectMove(edit: ChatRowEdit, fromConversation: Boolean) {
         val state = mutable.value
-        val notice = ChatMoveNotice(edit.eventId, edit.threadId, edit.value, projectName = null)
-        notice.resolve(state)?.let { mutable.value = state.copy(chatMoveNotice = it) }
+        val notice =
+            ChatMoveNotice(edit.eventId, edit.threadId, edit.value, projectName = null)
+                .resolve(state) ?: return
+        mutable.value =
+            if (fromConversation) state.copy(conversationMoveNotice = notice)
+            else state.copy(listMoveNotice = notice)
     }
 
     internal fun retainAcceptedNewChats(chats: List<ProvisionalChat>, restored: Boolean = false) {
@@ -1604,25 +1541,12 @@ class ChatListModel(
     }
 
     internal fun reloadAfterRowActionFailure() {
-        val state = mutable.value
-        val events = projection.retryEvents()
-        val undoEvents =
-            listOfNotNull(
-                state.rowUndo?.checkEvent?.eventId,
-                state.conversationUndo?.checkEvent?.eventId,
-            )
-        requestListRead(events - undoEvents.toSet(), userRequested = true)
+        requestListRead(projection.retryEvents(), userRequested = true)
     }
 
     internal fun checkRowActionFailure(failure: ChatRowActionFailure) {
         if (!current() || failure !in mutable.value.rowActionFailures || failure.rejected) return
-        if (failure.renameThreadId != null) checkChatRename(failure.renameThreadId)
-        else if (failure.action.updatesChat) reloadAfterRowActionFailure()
-        else viewModelScope.launch { readIndicatorsAfterWrite { true } }
-    }
-
-    internal fun checkChatRename(threadId: String) {
-        if (threadId in mutable.value.unconfirmedRenames) requestListRead(userRequested = true)
+        reloadAfterRowActionFailure()
     }
 
     internal fun dismissRowActionFailure(failure: ChatRowActionFailure) {
@@ -1632,8 +1556,12 @@ class ChatListModel(
     }
 
     internal fun dismissChatMoveNotice(notice: ChatMoveNotice) {
-        if (current() && mutable.value.chatMoveNotice == notice) {
-            mutable.value = mutable.value.copy(chatMoveNotice = null)
+        if (!current()) return
+        val state = mutable.value
+        when (notice) {
+            state.listMoveNotice -> mutable.value = state.copy(listMoveNotice = null)
+            state.conversationMoveNotice ->
+                mutable.value = state.copy(conversationMoveNotice = null)
         }
     }
 
@@ -1729,7 +1657,10 @@ class ChatListModel(
                 serviceTierEventId = UUID.randomUUID().toString(),
             )
         val edit = ConversationModelEdit(request, expected)
-        publishModelEdits(threadId, edits.copy(pending = edits.pending + edit, failure = null))
+        publishModelEdits(
+            threadId,
+            edits.copy(pending = edits.pending + edit, failures = emptyList()),
+        )
         if (edits.pending.isEmpty()) writeConversationModel(threadId)
     }
 
@@ -1779,6 +1710,14 @@ class ChatListModel(
         viewModelScope.launch { checkConversationModelWrite(threadId) }
     }
 
+    internal fun dismissConversationModelFailure(threadId: String, receipt: FeedbackReceipt<Int>) {
+        if (!current()) return
+        val edits = mutable.value.conversationModelEdits[threadId] ?: return
+        if (receipt in edits.failures) {
+            publishModelEdits(threadId, edits.copy(failures = edits.failures - receipt))
+        }
+    }
+
     private suspend fun checkConversationModelWrite(threadId: String) {
         val read = readListForConfirmation { true }
         requireCurrent()
@@ -1810,15 +1749,19 @@ class ChatListModel(
         val edits = checkNotNull(state.conversationModelEdits[threadId])
         val chat = state.confirmedThreads.firstOrNull { it.id == threadId && it.hidden != true }
         val remaining = chat?.let { edits.pending.drop(1).rebaseOn(it) }.orEmpty()
-        val next = ConversationModelEdits(pending = remaining, failure = failure ?: edits.failure)
-        publishModelEdits(threadId, next.takeIf { remaining.isNotEmpty() || it.failure != null })
+        val failures = edits.failures + listOfNotNull(failure?.let(::FeedbackReceipt))
+        publishModelEdits(
+            threadId,
+            ConversationModelEdits(pending = remaining, failures = failures),
+        )
         if (remaining.isNotEmpty()) writeConversationModel(threadId)
     }
 
-    private fun publishModelEdits(threadId: String, edits: ConversationModelEdits?) {
+    private fun publishModelEdits(threadId: String, edits: ConversationModelEdits) {
         val state = mutable.value
         val updates =
-            if (edits == null) state.conversationModelEdits - threadId
+            if (edits.pending.isEmpty() && edits.failures.isEmpty())
+                state.conversationModelEdits - threadId
             else state.conversationModelEdits + (threadId to edits)
         mutable.value = state.copy(conversationModelEdits = updates)
     }
@@ -1886,7 +1829,17 @@ class ChatListModel(
     internal fun listPaneVisibilityChanged(visible: Boolean) {
         if (visible == (listFeedbackScope != null)) return
         listFeedbackScope = if (visible) Any() else null
-        if (!visible && current()) mutable.value = mutable.value.clearRefreshFailures()
+        if (!visible && current()) {
+            val state = mutable.value.clearRefreshFailures()
+            mutable.value =
+                state.copy(
+                    projectList =
+                        state.projectList.copy(
+                            deleteFeedback =
+                                state.projectList.deleteFeedback.filterNot { it.rejected },
+                        ),
+                )
+        }
     }
 
     private fun endListReadScope() {
@@ -2170,7 +2123,7 @@ class ChatListModel(
                                     feedbackScope === visibleListFeedbackScope &&
                                     state.hasUsableList
                             )
-                                nextChatFeedbackOrder()
+                                nextPaneFeedbackOrder()
                             else state.listRefreshFailureOrder,
                     )
                 } else if (needsListRead && retryScope === listReadScope) {
@@ -2267,12 +2220,17 @@ class ChatListModel(
                 renamesAcknowledgedBeforeRead,
             )
         val previousState = mutable.value
-        fun ChatRowUndo?.retainIfUnsettled() =
-            this?.takeUnless {
-                it.phase == ChatUndoPhase.Unconfirmed &&
-                    it.checkEvent != null &&
-                    !projection.hasUnsettledEdits(listOf(it.checkEvent))
-            }
+        val failures = previousState.rowActionFailures
+        // A late event can retire the notice without completing an editor submission.
+        val remainingFailures =
+            if (failures.none { it.renameEventId != null }) failures
+            else
+                failures.filterNot { failure ->
+                    val eventId = failure.renameEventId ?: return@filterNot false
+                    eventId in result.eventIdsBeforeRebase ||
+                        checkpoint.containsEvent(eventId) ||
+                        (saved.checkpoint !== checkpoint && saved.checkpoint.containsEvent(eventId))
+                }
         val state =
             previousState.copy(
                 confirmedAt = saved.confirmedAt,
@@ -2282,8 +2240,7 @@ class ChatListModel(
                 listReadStartedAt = null,
                 listRetryProgressVisible = false,
                 listRefreshFailureOrder = null,
-                rowUndo = previousState.rowUndo.retainIfUnsettled(),
-                conversationUndo = previousState.conversationUndo.retainIfUnsettled(),
+                rowActionFailures = remainingFailures,
             )
         resetListReadFailures()
         if (projectionChanged) publishRows(state) else mutable.value = state
@@ -2302,21 +2259,13 @@ class ChatListModel(
 
     internal fun createProject(name: String) = projectOwner.createProject(name)
 
-    internal fun checkProjectCreation() = projectOwner.checkProjectCreation()
-
     internal fun dismissProjectCreation() = projectOwner.dismissProjectCreation()
-
-    internal fun checkProjectRename(id: String) = projectOwner.checkProjectRename(id)
 
     internal fun dismissProjectRenameRejection(rejection: ProjectRenameRejection) =
         projectOwner.dismissProjectRenameRejection(rejection)
 
     internal fun deleteProject(id: String) {
         if (mutable.value.canDeleteProject) projectOwner.deleteProject(id)
-    }
-
-    internal fun retryProjectDelete(feedback: ProjectDeleteFeedback) {
-        if (mutable.value.canDeleteProject) projectOwner.retryProjectDelete(feedback)
     }
 
     internal fun dismissProjectDeleteFeedback(feedback: ProjectDeleteFeedback) =
@@ -2499,7 +2448,6 @@ class ChatListModel(
                     }
                 val state = mutable.value
                 val settledVisible = mutableSetOf<String>()
-                var failures = state.rowActionFailures
                 for ((id, confirmation) in eligible) {
                     if (readConfirmations[id] !== confirmation) continue
                     val inverse = confirmation.unconfirmedInverse
@@ -2542,21 +2490,12 @@ class ChatListModel(
                                 batchReadIntents?.get(id) === confirmation.intent)
                     )
                         continue
-                    if (failures.isNotEmpty())
-                        failures = failures.filterNot { it.readIntent === confirmation.intent }
                     val projectedIntent = confirmation.projectedIntent
                     if (projectedIntent != null && state.readIntents[id] === projectedIntent) {
                         settledVisible.add(id)
                     }
                     readConfirmations.remove(id)
                 }
-                fun ChatRowUndo?.retainIfStillRead() =
-                    this?.takeUnless { undo ->
-                        undo.phase == ChatUndoPhase.Unconfirmed &&
-                            !undo.action.updatesChat &&
-                            (undo.threadId in settledVisible ||
-                                undo.threadId in reconciled.unreadAt)
-                    }
                 resetIndicatorReadFailures()
                 mutable.value =
                     state
@@ -2569,9 +2508,6 @@ class ChatListModel(
                             indicatorsRefreshFailureOrder = null,
                             cachedUnread = null,
                             readIntents = state.readIntents - settledVisible,
-                            rowActionFailures = failures,
-                            rowUndo = state.rowUndo.retainIfStillRead(),
-                            conversationUndo = state.conversationUndo.retainIfStillRead(),
                         )
                         .pruneInvalidUndo { it.threadId !in state.pendingRowActions }
                 unreadCacheWrites.trySend(CachedUnread(unreadConfirmedAt, reconciled.unreadAt))
@@ -2606,7 +2542,7 @@ class ChatListModel(
                                     feedbackScope != null &&
                                     feedbackScope === visibleListFeedbackScope
                             )
-                                nextChatFeedbackOrder()
+                                nextPaneFeedbackOrder()
                             else state.indicatorsRefreshFailureOrder,
                     )
                 }
