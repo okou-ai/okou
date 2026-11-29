@@ -17,6 +17,8 @@ import { artifactCatalogContract as OriginalArtifactCatalogContract } from "../c
 import { artifactCatalogContract } from "./artifact-catalog";
 import { artifactDownloadsContract as OriginalArtifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactDownloadsContract } from "./artifact-downloads";
+import { artifactFavoritesContract as OriginalArtifactFavoritesContract } from "../contracts/artifact-favorites";
+import { artifactFavoritesContract } from "./artifact-favorites";
 import { artifactGoogleDriveContract as OriginalArtifactGoogleDriveContract } from "../contracts/artifact-google-drive";
 import { artifactGoogleDriveContract } from "./artifact-google-drive";
 import { artifactLibraryPreviewsContract as OriginalArtifactLibraryPreviewsContract } from "../contracts/artifact-library-previews";
@@ -809,6 +811,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [artifactAccessContract, OriginalArtifactAccessContract],
   [artifactCatalogContract, OriginalArtifactCatalogContract],
   [artifactDownloadsContract, OriginalArtifactDownloadsContract],
+  [artifactFavoritesContract, OriginalArtifactFavoritesContract],
   [artifactGoogleDriveContract, OriginalArtifactGoogleDriveContract],
   [artifactLibraryPreviewsContract, OriginalArtifactLibraryPreviewsContract],
   [artifactOgContract, OriginalArtifactOgContract],
