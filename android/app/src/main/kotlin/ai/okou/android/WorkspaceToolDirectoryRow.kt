@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -42,11 +43,12 @@ internal fun WorkspaceToolDirectoryRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    containerColor: Color = Color.Unspecified,
     leading: @Composable () -> Unit,
     supportingContent: @Composable (() -> Unit)? = null,
 ) {
     val shapes = workspaceToolListItemShapes()
-    val colors = ListItemDefaults.colors()
+    val colors = ListItemDefaults.colors(containerColor = containerColor)
     val foreground = if (selected) colors.selectedContentColor else colors.contentColor
     ListItem(
         selected = selected,
@@ -76,11 +78,13 @@ internal fun WorkspaceToolDirectoryRow(
 @Composable
 internal fun WorkspaceToolDirectoryRowSkeleton(
     modifier: Modifier = Modifier,
+    containerColor: Color = Color.Unspecified,
     supportingContent: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
     ListItem(
         modifier = modifier.fillMaxWidth(),
+        colors = ListItemDefaults.colors(containerColor = containerColor),
         leadingContent = { DirectoryRowMedia {} },
         trailingContent = { Spacer(Modifier.size(trailingSize)) },
         supportingContent = supportingContent,

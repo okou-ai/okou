@@ -469,20 +469,20 @@ private fun ConnectorDirectory(
                                 query.isNotEmpty() ->
                                     ConnectorEmpty(
                                         R.string.connector_no_match,
-                                        R.string.connector_clear,
-                                        clearQuery,
+                                        action = R.string.connector_clear,
+                                        onAction = clearQuery,
                                     )
                                 route.category != null ->
                                     ConnectorEmpty(
                                         R.string.connector_empty_category,
-                                        R.string.connector_clear_category,
+                                        action = R.string.connector_clear_category,
                                     ) {
                                         setCategory(null)
                                     }
                                 route.connected ->
                                     ConnectorEmpty(
                                         R.string.connector_empty_connected,
-                                        R.string.connector_discover_action,
+                                        action = R.string.connector_discover_action,
                                     ) {
                                         route.connected = false
                                     }
@@ -668,28 +668,33 @@ private fun ConnectorFilters(
 }
 
 @Composable
-private fun ConnectorDirectoryRow(
+internal fun ConnectorDirectoryRow(
     entry: ConnectorEntry,
     accounts: List<ConnectorSavedAccount>,
     showDescription: Boolean,
     selected: Boolean,
     modifier: Modifier,
+    accountCount: Int = accounts.size,
+    enabled: Boolean = true,
+    containerColor: Color = Color.Unspecified,
     open: () -> Unit,
 ) {
-    val hasDescription = (showDescription || accounts.isEmpty()) && entry.description.isNotBlank()
+    val hasDescription = (showDescription || accountCount == 0) && entry.description.isNotBlank()
     WorkspaceToolDirectoryRow(
         title = entry.name,
         selected = selected,
         onClick = open,
         modifier = modifier,
+        enabled = enabled,
+        containerColor = containerColor,
         leading = { ConnectorMark(entry.icon, 20.dp) },
         supportingContent =
-            if (hasDescription || accounts.isNotEmpty()) {
+            if (hasDescription || accountCount > 0) {
                 {
                     Column {
                         if (hasDescription)
                             Text(entry.description, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (accounts.isNotEmpty()) ConnectorDirectoryStatus(accounts)
+                        if (accountCount > 0) ConnectorDirectoryStatus(accounts, accountCount)
                     }
                 }
             } else null,
@@ -697,25 +702,25 @@ private fun ConnectorDirectoryRow(
 }
 
 @Composable
-private fun ConnectorDirectoryStatus(accounts: List<ConnectorSavedAccount>) {
+private fun ConnectorDirectoryStatus(accounts: List<ConnectorSavedAccount>, accountCount: Int) {
     val available = accounts.count { it.status == ConnectorAccountStatus.Connected }
     val attention = accounts.any { it.status.needsAttention }
     val message =
         when {
-            attention && accounts.size == 1 -> connectorAccountStatus(accounts.single())
+            attention && accountCount == 1 -> connectorAccountStatus(accounts.single())
             attention && available > 0 ->
                 stringResource(
                     R.string.connector_ready_attention,
                     pluralStringResource(R.plurals.connector_ready_count, available, available),
                 )
             attention -> stringResource(R.string.connector_needs_attention)
-            available == accounts.size ->
+            available == accountCount ->
                 pluralStringResource(R.plurals.connector_connected_count, available, available)
             else ->
                 pluralStringResource(
                     R.plurals.connector_accounts_count,
-                    accounts.size,
-                    accounts.size,
+                    accountCount,
+                    accountCount,
                 )
         }
     val colors = MaterialTheme.colorScheme
@@ -775,7 +780,10 @@ internal fun ConnectorNavigationRow(
 }
 
 @Composable
-private fun ConnectorDirectorySkeleton(recommended: Boolean) {
+internal fun ConnectorDirectorySkeleton(
+    recommended: Boolean,
+    containerColor: Color = Color.Unspecified,
+) {
     val label = stringResource(R.string.connector_loading)
     val (titleSlot, supportingSlot) =
         with(LocalDensity.current) {
@@ -791,6 +799,7 @@ private fun ConnectorDirectorySkeleton(recommended: Boolean) {
         repeat(3) {
             WorkspaceToolDirectoryRowSkeleton(
                 modifier = Modifier.testTag("connector-directory-skeleton-row"),
+                containerColor = containerColor,
                 supportingContent = {
                     Box(Modifier.height(supportingSlot), contentAlignment = Alignment.CenterStart) {
                         ChatSkeletonBlock(Modifier.width(144.dp).height(10.dp))
@@ -847,9 +856,14 @@ internal fun ConnectorSkeleton(label: String, rows: Int) {
 }
 
 @Composable
-private fun ConnectorEmpty(title: Int, action: Int? = null, onAction: () -> Unit = {}) {
+internal fun ConnectorEmpty(
+    title: Int,
+    modifier: Modifier = Modifier,
+    action: Int? = null,
+    onAction: () -> Unit = {},
+) {
     Column(
-        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 24.dp),
+        modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
