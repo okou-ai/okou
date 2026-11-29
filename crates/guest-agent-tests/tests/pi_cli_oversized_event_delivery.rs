@@ -675,7 +675,9 @@ async fn deliver_pi_rpc_with_skips(
                 .into_iter()
                 .max()
                 .ok_or("empty event request")?;
-            request_bodies.push(std::mem::take(&mut request.request.body));
+            // Drop spare socket-read capacity before retaining the body.
+            let body = std::mem::take(&mut request.request.body).into_boxed_str();
+            request_bodies.push(body);
             request.respond(200)?;
             if ends.get(next).is_some_and(|end| last >= *end) {
                 gate.write_all(b"x").await?;
