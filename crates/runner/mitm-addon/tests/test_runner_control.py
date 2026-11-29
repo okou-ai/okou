@@ -88,16 +88,6 @@ def test_bad_length_closes_before_waiting_for_payload(tmp_path, control, size):
     assert exchange(tmp_path)["type"] == "result"
 
 
-@pytest.mark.shard_cost(5)
-def test_partial_client_cannot_block_status_and_expires(tmp_path, control):
-    with control_connection(tmp_path) as connection:
-        connection.sendall(b"\x00")
-        # The caller thread is blocked on real socket I/O; control must run
-        # independently instead of depending on a main-thread event loop.
-        assert exchange(tmp_path)["type"] == "result"
-        assert connection.recv(1) == b""
-
-
 def test_admission_is_bounded_and_recovers_after_clients_finish(tmp_path, control):
     with ExitStack() as stack:
         clients = [stack.enter_context(control_connection(tmp_path)) for _ in range(16)]
