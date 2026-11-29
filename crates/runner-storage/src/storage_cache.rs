@@ -1041,10 +1041,18 @@ impl GuestStageWrite {
     }
 }
 
-#[derive(Default)]
-struct GuestStageBatch {
-    writes: Vec<GuestStageWrite>,
+struct GuestStageBatch<Ownership = ()> {
+    entries: Vec<(GuestStageWrite, Ownership)>,
     content_bytes: usize,
+}
+
+impl<Ownership> Default for GuestStageBatch<Ownership> {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            content_bytes: 0,
+        }
+    }
 }
 
 /// A batch still owned by Blank startup. The caller attaches it to its
@@ -1080,7 +1088,7 @@ impl PendingGuestArchives {
 
     /// Whether the caller has any archive delivery work to settle.
     pub fn is_empty(&self) -> bool {
-        self.batch.writes.is_empty()
+        self.batch.is_empty()
     }
 
     /// Whether this batch owns admission for a published fresh body.
@@ -1096,8 +1104,7 @@ impl PendingGuestArchives {
 
     fn inline_sources(&self) -> impl ExactSizeIterator<Item = (&str, &[u8])> {
         self.batch
-            .writes
-            .iter()
+            .writes()
             .map(|write| (write.guest_path.as_str(), write.bytes.as_ref()))
     }
 
@@ -1145,16 +1152,9 @@ impl PendingGuestArchives {
     }
 }
 
-struct FreshGuestStageEntry {
+struct FreshGuestStageOwnership {
     group: CacheTargetGroup,
-    write: GuestStageWrite,
     permit: FreshArchivePermit,
-}
-
-#[derive(Default)]
-struct FreshGuestStageBatch {
-    entries: Vec<FreshGuestStageEntry>,
-    content_bytes: usize,
 }
 
 /// Aggregates actual guest write time, excluding cache probe/download work.
@@ -1436,55 +1436,42 @@ impl GuestWriteLocks {
     }
 }
 
-fn guest_stage_batch_should_flush_before(
-    file_count: usize,
-    content_bytes: usize,
-    incoming_bytes: usize,
-) -> bool {
-    file_count != 0
-        && (file_count >= GUEST_STAGE_BATCH_MAX_FILES
-            || content_bytes.saturating_add(incoming_bytes) > GUEST_STAGE_BATCH_MAX_BYTES)
-}
-
-fn guest_stage_batch_should_flush_after_push(file_count: usize, content_bytes: usize) -> bool {
-    file_count >= GUEST_STAGE_BATCH_MAX_FILES || content_bytes >= GUEST_STAGE_BATCH_MAX_BYTES
-}
-
-impl GuestStageBatch {
-    fn should_flush_before(&self, write: &GuestStageWrite) -> bool {
-        guest_stage_batch_should_flush_before(
-            self.writes.len(),
-            self.content_bytes,
-            write.bytes.len(),
-        )
+impl<Ownership> GuestStageBatch<Ownership> {
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 
-    fn push(&mut self, write: GuestStageWrite) {
+    fn writes(&self) -> impl ExactSizeIterator<Item = &GuestStageWrite> {
+        self.entries.iter().map(|(write, _)| write)
+    }
+
+    fn should_flush_before(&self, write: &GuestStageWrite) -> bool {
+        !self.is_empty()
+            && (self.entries.len() >= GUEST_STAGE_BATCH_MAX_FILES
+                || self.content_bytes.saturating_add(write.bytes.len())
+                    > GUEST_STAGE_BATCH_MAX_BYTES)
+    }
+
+    fn push(&mut self, write: GuestStageWrite, ownership: Ownership) {
         self.content_bytes += write.bytes.len();
-        self.writes.push(write);
+        self.entries.push((write, ownership));
     }
 
     fn should_flush_after_push(&self) -> bool {
-        guest_stage_batch_should_flush_after_push(self.writes.len(), self.content_bytes)
-    }
-}
-
-impl FreshGuestStageBatch {
-    fn should_flush_before(&self, write: &GuestStageWrite) -> bool {
-        guest_stage_batch_should_flush_before(
-            self.entries.len(),
-            self.content_bytes,
-            write.bytes.len(),
-        )
+        self.entries.len() >= GUEST_STAGE_BATCH_MAX_FILES
+            || self.content_bytes >= GUEST_STAGE_BATCH_MAX_BYTES
     }
 
-    fn push(&mut self, entry: FreshGuestStageEntry) {
-        self.content_bytes += entry.write.bytes.len();
-        self.entries.push(entry);
-    }
-
-    fn should_flush_after_push(&self) -> bool {
-        guest_stage_batch_should_flush_after_push(self.entries.len(), self.content_bytes)
+    /// Yield the written entries for caller-specific settlement after success.
+    async fn flush(
+        &mut self,
+        stage: &mut GuestStageRecorder<'_>,
+    ) -> RunnerResult<std::vec::Drain<'_, (GuestStageWrite, Ownership)>> {
+        if !self.is_empty() {
+            stage.write_batch(self.writes(), self.content_bytes).await?;
+        }
+        self.content_bytes = 0;
+        Ok(self.entries.drain(..))
     }
 }
 
@@ -1531,14 +1518,7 @@ async fn flush_guest_stage_batch(
     batch: &mut GuestStageBatch,
     stage: &mut GuestStageRecorder<'_>,
 ) -> RunnerResult<()> {
-    if batch.writes.is_empty() {
-        return Ok(());
-    }
-    stage
-        .write_batch(batch.writes.iter(), batch.content_bytes)
-        .await?;
-    batch.writes.clear();
-    batch.content_bytes = 0;
+    drop(batch.flush(stage).await?);
     Ok(())
 }
 
@@ -1550,7 +1530,7 @@ async fn push_guest_stage_write(
     if batch.should_flush_before(&write) {
         flush_guest_stage_batch(batch, stage).await?;
     }
-    batch.push(write);
+    batch.push(write, ());
     if batch.should_flush_after_push() {
         flush_guest_stage_batch(batch, stage).await?;
     }
@@ -1558,28 +1538,15 @@ async fn push_guest_stage_write(
 }
 
 async fn flush_fresh_guest_stage_batch(
-    batch: &mut FreshGuestStageBatch,
+    batch: &mut GuestStageBatch<FreshGuestStageOwnership>,
     stage: &mut GuestStageRecorder<'_>,
     outcomes: &mut Vec<(CacheTargetGroup, TargetOutcome)>,
 ) -> RunnerResult<()> {
-    if batch.entries.is_empty() {
-        return Ok(());
-    }
-    stage
-        .write_batch(
-            batch.entries.iter().map(|entry| &entry.write),
-            batch.content_bytes,
-        )
-        .await?;
+    let written = batch.flush(stage).await?;
     // Moving groups into outcomes must not release capacity while other
     // entries in this successful batch still need their bookkeeping.
-    let mut retained_permits = Vec::with_capacity(batch.entries.len());
-    for FreshGuestStageEntry {
-        group,
-        write,
-        permit,
-    } in batch.entries.drain(..)
-    {
+    let mut retained_permits = Vec::with_capacity(written.len());
+    for (write, FreshGuestStageOwnership { group, permit }) in written {
         stage.telemetry.record(
             STORAGE_CACHE_FRESH_DELIVERY_STAGED,
             Duration::ZERO,
@@ -1591,7 +1558,6 @@ async fn flush_fresh_guest_stage_batch(
         retained_permits.push(permit);
     }
     drop(retained_permits);
-    batch.content_bytes = 0;
     Ok(())
 }
 
@@ -1600,7 +1566,7 @@ async fn stage_fresh_archives(
     stage: &mut GuestStageRecorder<'_>,
 ) -> RunnerResult<Vec<(CacheTargetGroup, TargetOutcome)>> {
     let mut outcomes = Vec::with_capacity(resolved.len());
-    let mut batch = FreshGuestStageBatch::default();
+    let mut batch = GuestStageBatch::default();
     for FreshArchiveResolved { group, archive } in resolved {
         let FreshArchivePublished { bytes, permit } = archive;
         let target = &group.representative;
@@ -1611,11 +1577,7 @@ async fn stage_fresh_archives(
         if batch.should_flush_before(&write) {
             flush_fresh_guest_stage_batch(&mut batch, stage, &mut outcomes).await?;
         }
-        batch.push(FreshGuestStageEntry {
-            group,
-            write,
-            permit,
-        });
+        batch.push(write, FreshGuestStageOwnership { group, permit });
         if batch.should_flush_after_push() {
             flush_fresh_guest_stage_batch(&mut batch, stage, &mut outcomes).await?;
         }
