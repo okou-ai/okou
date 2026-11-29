@@ -15,13 +15,13 @@ from .json_selective import (
 )
 from .json_syntax import contains_surrogate
 from .model_tokens import (
-    MODEL_USAGE_CATEGORIES,
     MODEL_USAGE_CATEGORY_CACHE_CREATION,
     MODEL_USAGE_CATEGORY_CACHE_READ,
     MODEL_USAGE_CATEGORY_INPUT,
     MODEL_USAGE_CATEGORY_OUTPUT,
     MODEL_USAGE_IDENTITY_FIELD,
     MODEL_USAGE_QUANTITY_FIELD,
+    has_model_usage_category,
 )
 from .openai_tokens import partition_input_tokens
 from .quantities import is_usage_quantity
@@ -252,7 +252,7 @@ def _usage_snapshot(result: JsonExtractionResult) -> dict | None:
         partition.cache_creation_tokens,
     )
 
-    if not any(category in usage for category in MODEL_USAGE_CATEGORIES):
+    if not has_model_usage_category(usage):
         return {}
 
     model = result.values.get(("model",))
@@ -397,7 +397,4 @@ def model_json_usage_from_result(
 ) -> dict | None:
     """Map one complete shared JSON extraction into Chat Completions usage."""
 
-    usage = _usage_snapshot(result)
-    if usage is None or not any(category in usage for category in MODEL_USAGE_CATEGORIES):
-        return None
-    return usage
+    return _usage_snapshot(result) or None

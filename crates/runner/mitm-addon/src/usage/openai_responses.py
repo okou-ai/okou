@@ -44,6 +44,7 @@ from .model_tokens import (
     MODEL_USAGE_CATEGORY_OUTPUT,
     MODEL_USAGE_IDENTITY_FIELD,
     MODEL_USAGE_QUANTITY_FIELD,
+    has_model_usage_category,
     has_positive_model_provider_usage,
     update_model_usage_quantity,
 )
@@ -324,7 +325,7 @@ def _usage_from_extraction(
         event_name=None,
         data_event_type=data_event_type,
     )
-    if not any(category in extracted_usage for category in MODEL_USAGE_CATEGORIES):
+    if not has_model_usage_category(extracted_usage):
         return None, None
     return extracted_usage, None
 
@@ -839,7 +840,7 @@ def model_json_usage_from_result(
 
     usage: dict = {}
     _store_response_values(result.values, usage)
-    if not any(category in usage for category in MODEL_USAGE_CATEGORIES):
+    if not has_model_usage_category(usage):
         return None
     return usage
 
