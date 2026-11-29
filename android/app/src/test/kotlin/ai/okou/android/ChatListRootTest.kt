@@ -4322,7 +4322,8 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             assertEquals(1, commands.size)
             events.add(24L to checkNotNull(renameEvent.get()))
             refreshWorkspaceChats()
-            compose.waitUntil(10_000) { readback.count == 0L }
+            // Drain Android Main so the list worker can finish a prior read and start this one.
+            compose.waitUntil(10_000) { compose.runOnIdle { readback.count == 0L } }
             row.assert(hasText("Personal chat"))
             release.countDown()
             compose.waitUntil(10_000) {
