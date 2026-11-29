@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
@@ -18,6 +19,7 @@ import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { artifactAccessRoutes } from "../artifact-access";
+import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { hostRoutes } from "../host";
 import { hostedSiteAccessRoutes } from "../hosted-site-access";
@@ -56,6 +58,7 @@ const appClient = setupApp({
   context,
   routes: [
     ...artifactAccessRoutes,
+    ...artifactFavoritesRoutes,
     ...artifactReferenceRoutes,
     ...hostRoutes,
     ...hostedSiteAccessRoutes,
@@ -889,5 +892,66 @@ describe("Slack artifact channel sharing", () => {
 
     await expect(w.fileAudience(file)).resolves.toBe("organization");
     expect(w.unfurledUrls()).toContain(`${CHANNEL}/${MESSAGE_TS}/${file.url}`);
+  });
+
+  it("pf-206 favorites a file through the live grant from a signed channel sharing action and redacts it after the grant is removed", async () => {
+    const w = await workspace();
+    const file = await uploadFile(w.owner, "private");
+    const viewer = await w.connectedMember();
+    const viewerOrgId = viewer.orgId;
+    if (!viewerOrgId) {
+      throw new Error("Expected the viewer workspace");
+    }
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...viewer, orgId: viewerOrgId },
+      {
+        [FeatureSwitchKey.ArtifactLibrary]: true,
+        [FeatureSwitchKey.Star]: true,
+      },
+    );
+    await w.postLink(file.url);
+    await w.click("artifact_share_channel");
+    const created = await accept(
+      client(viewer)(artifactFavoritesContract).create({
+        headers,
+        body: { url: file.url },
+      }),
+      [200],
+    );
+    const shares = await accept(
+      client(w.owner)(artifactAccessContract).listShares({
+        headers,
+        params: { artifactId: file.id },
+      }),
+      [200],
+    );
+    const grant = shares.body.shares.find((share) => {
+      return share.email === viewer.email;
+    });
+    if (!grant) {
+      throw new Error("Expected the channel recipient grant");
+    }
+
+    await accept(
+      client(w.owner)(artifactAccessContract).removeShare({
+        headers,
+        params: { artifactId: created.body.artifactId, userId: grant.userId },
+      }),
+      [200],
+    );
+    const favorites = await accept(
+      client(viewer)(artifactFavoritesContract).list({ headers, query: {} }),
+      [200],
+    );
+
+    expect(created.body.favorited).toBeTruthy();
+    expect(favorites.body.favorites).toStrictEqual([
+      {
+        artifactId: created.body.artifactId,
+        createdAt: expect.any(String),
+        artifact: null,
+      },
+    ]);
   });
 });
