@@ -1,5 +1,12 @@
+import { Readable } from "node:stream";
+
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { browserUserActionsContract } from "@okouai/api-contracts/contracts/browser-user-actions";
+import {
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
 import { HttpResponse, http } from "msw";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { literal, object, string } from "zod";
@@ -11,6 +18,7 @@ import {
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { clearMockNow, mockNow, nowDate } from "../../../lib/time";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { browserRoutes } from "../browser";
@@ -24,7 +32,9 @@ import {
   PROVIDER_URL,
   START,
 } from "./helpers/browser-fixture";
+import { installBrowserWindowContentCommands } from "./helpers/browser-native-window";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
+import { holdSecretKms } from "./helpers/hold-secret-kms";
 
 const context = testContext();
 const runsApi = createRunsApi(context);
@@ -82,6 +92,87 @@ function urlsInWindow(
     .map((entry) => {
       return entry.url;
     });
+}
+
+async function setupClosableWindows(urlA: string, urlB: string) {
+  const { start, provider } = await browserFixtures.fixture();
+  installBrowserWindowContentCommands(provider.native);
+  mockScreenshotStorage();
+  const chatA = await start();
+  const chatB = await start();
+  const windowA = requireActiveWindow(await browserFixtures.open(chatA));
+  const browserB = await browserFixtures.open(chatB);
+  const windowB = requireActiveWindow(browserB);
+  const targetA = findWindowTarget(provider, windowA.primaryWindowId);
+  targetA.url = urlA;
+  findWindowTarget(provider, windowB.primaryWindowId).url = urlB;
+  return { provider, chatA, chatB, windowA, windowB, browserB, targetA };
+}
+
+function mockScreenshotStorage() {
+  const objects = new Map<string, Buffer>();
+  const screenshots: { readonly key: string; readonly body: string }[] = [];
+  const held = deferred();
+  const released = deferred();
+  let holdFirst = false;
+  context.mocks.s3.send.mockImplementation(async (command: unknown) => {
+    if (command instanceof GetObjectCommand) {
+      const stored = objects.get(command.input.Key ?? "");
+      if (!stored) {
+        throw Object.assign(new Error("NoSuchKey"), { name: "NoSuchKey" });
+      }
+      return { ETag: '"etag"', Body: Readable.from([stored]) };
+    }
+    if (command instanceof HeadObjectCommand) {
+      return { ContentLength: 1024 };
+    }
+    if (!(command instanceof PutObjectCommand)) {
+      return {};
+    }
+    const { Key = "", Body } = command.input;
+    const bytes =
+      typeof Body === "string" || Body instanceof Uint8Array
+        ? Buffer.from(Body)
+        : Buffer.alloc(0);
+    if (Key.endsWith(".webp")) {
+      screenshots.push({ key: Key, body: bytes.toString("utf8") });
+      if (holdFirst && screenshots.length === 1) {
+        held.resolve();
+        await released.promise;
+      }
+    }
+    objects.set(Key, bytes);
+    return { ETag: '"etag"' };
+  });
+  return {
+    screenshots,
+    holdFirstScreenshot() {
+      holdFirst = true;
+      return { held: held.promise, release: released.resolve };
+    },
+  };
+}
+
+async function closeBrowser(chat: { readonly threadId: string }) {
+  return await accept(
+    browserClient().close({
+      headers: sessionHeaders,
+      params: { threadId: chat.threadId },
+      body: {},
+    }),
+    [200],
+  );
+}
+
+function closeNativeWindow(
+  provider: ReturnType<typeof browserFixtures.profileProvider>,
+  windowId: number,
+) {
+  for (const target of [...provider.native.targets.values()]) {
+    if (target.windowId === windowId) {
+      provider.native.targets.delete(target.targetId);
+    }
+  }
 }
 
 interface ObservedFile {
@@ -1208,6 +1299,331 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
       expect(readInput.status).toBe(410);
       expect(readB.body.browser.status).toBe("active");
       expect(cdp.writes).toStrictEqual([]);
+    },
+  );
+  it(
+    "browser-lifecycle-032 restores the saved chat URLs before publishing the replacement",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockNow(START);
+      onTestFinished(() => {
+        clearMockNow();
+      });
+      const { provider, chatA, chatB, windowA, windowB } =
+        await setupClosableWindows(
+          "https://a.example.test/saved",
+          "https://b.example.test/kept",
+        );
+      await closeBrowser(chatA);
+      closeNativeWindow(provider, windowA.primaryWindowId);
+
+      const usedA = requireActiveWindow(await browserFixtures.open(chatA));
+      const restoredA = urlsInWindow(provider, usedA.primaryWindowId);
+      const usedB = requireActiveWindow(await browserFixtures.open(chatB));
+
+      expect(usedA.instanceId).toBe(windowA.instanceId);
+      expect(usedA.primaryWindowId).not.toBe(windowA.primaryWindowId);
+      expect(restoredA).toStrictEqual(["https://a.example.test/saved"]);
+      expect(usedB).toStrictEqual(windowB);
+    },
+  );
+  it(
+    "browser-lifecycle-012 distinguishes a closed native window when capturing recovery URLs",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockNow(START);
+      onTestFinished(() => {
+        clearMockNow();
+      });
+      const { provider, chatA, chatB, windowA, windowB, browserB } =
+        await setupClosableWindows(
+          "https://a.example.test/recoverable",
+          "https://b.example.test/kept",
+        );
+      await closeBrowser(chatA);
+      closeNativeWindow(provider, windowA.primaryWindowId);
+
+      await closeBrowser(chatA);
+      const usedA = requireActiveWindow(await browserFixtures.open(chatA));
+      const restoredA = urlsInWindow(provider, usedA.primaryWindowId);
+      const readB = await browserFixtures.view(chatB);
+
+      expect(usedA.primaryWindowId).not.toBe(windowA.primaryWindowId);
+      expect(restoredA).toStrictEqual(["https://a.example.test/recoverable"]);
+      expect(requireActiveWindow(readB)).toStrictEqual(windowB);
+      expect(readB.idleExpiresAt).toBe(browserB.idleExpiresAt);
+    },
+  );
+
+  it(
+    "browser-lifecycle-013 distinguishes a blank native window when capturing recovery URLs",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockNow(START);
+      onTestFinished(() => {
+        clearMockNow();
+      });
+      const { provider, chatA, chatB, windowA, windowB, browserB, targetA } =
+        await setupClosableWindows(
+          "https://a.example.test/recoverable",
+          "https://b.example.test/kept",
+        );
+      await closeBrowser(chatA);
+      targetA.url = "about:blank";
+
+      await closeBrowser(chatA);
+      closeNativeWindow(provider, windowA.primaryWindowId);
+      const usedA = requireActiveWindow(await browserFixtures.open(chatA));
+      const restoredA = urlsInWindow(provider, usedA.primaryWindowId);
+      const readB = await browserFixtures.view(chatB);
+
+      expect(usedA.primaryWindowId).not.toBe(windowA.primaryWindowId);
+      expect(restoredA).toStrictEqual(["about:blank"]);
+      expect(requireActiveWindow(readB)).toStrictEqual(windowB);
+      expect(readB.idleExpiresAt).toBe(browserB.idleExpiresAt);
+    },
+  );
+
+  it(
+    "browser-lifecycle-026 restores newer URLs after a held first save completes",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockNow(START);
+      onTestFinished(() => {
+        clearMockNow();
+      });
+      const { provider, chatA, chatB, windowA, windowB, browserB, targetA } =
+        await setupClosableWindows(
+          "https://a.example.test/older",
+          "https://b.example.test/kept",
+        );
+
+      const kms = holdSecretKms(1, context.signal);
+      const firstClosing = closeBrowser(chatA);
+      await kms.entered;
+      kms.release();
+      const firstClose = await firstClosing;
+      targetA.url = "https://a.example.test/newer";
+      const secondClose = await closeBrowser(chatA);
+      closeNativeWindow(provider, windowA.primaryWindowId);
+      const usedA = requireActiveWindow(await browserFixtures.open(chatA));
+      const restoredA = urlsInWindow(provider, usedA.primaryWindowId);
+      const readB = await browserFixtures.view(chatB);
+
+      expect([firstClose.status, secondClose.status]).toStrictEqual([200, 200]);
+      expect(usedA.instanceId).toBe(windowA.instanceId);
+      expect(usedA.primaryWindowId).not.toBe(windowA.primaryWindowId);
+      expect(restoredA).toStrictEqual(["https://a.example.test/newer"]);
+      expect(requireActiveWindow(readB)).toStrictEqual(windowB);
+      expect(readB.idleExpiresAt).toBe(browserB.idleExpiresAt);
+    },
+  );
+
+  it(
+    "browser-lifecycle-008 captures only the chat URLs and reopens a new window without recreating the live owner instance",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockNow(START);
+      onTestFinished(() => {
+        clearMockNow();
+      });
+      const { provider, chatA, chatB, windowA, windowB } =
+        await setupClosableWindows(
+          "https://a.example.test/saved",
+          "https://b.example.test/private",
+        );
+      await closeBrowser(chatA);
+      closeNativeWindow(provider, windowA.primaryWindowId);
+
+      const reusedA = requireActiveWindow(await browserFixtures.open(chatA));
+      const restoredA = urlsInWindow(provider, reusedA.primaryWindowId);
+      const reusedB = requireActiveWindow(await browserFixtures.open(chatB));
+      const liveSessionRequests = provider.sessionRequests.length;
+      mockNow(START + 11 * MINUTE);
+      const replacedA = requireActiveWindow(await browserFixtures.open(chatA));
+      const readB = await browserFixtures.view(chatB);
+
+      expect(reusedA.instanceId).toBe(windowA.instanceId);
+      expect(reusedA.primaryWindowId).not.toBe(windowA.primaryWindowId);
+      expect(restoredA).toStrictEqual(["https://a.example.test/saved"]);
+      expect(reusedB).toStrictEqual(windowB);
+      expect(liveSessionRequests).toBe(1);
+      expect(replacedA.instanceId).not.toBe(windowA.instanceId);
+      expect(provider.sessionRequests).toHaveLength(2);
+      expect(provider.createdIds).toHaveLength(1);
+      expect(
+        object({ profileId: string(), proxyCountryCode: literal(null) }).parse(
+          provider.sessionRequests[1],
+        ),
+      ).toMatchObject({ profileId: provider.createdIds[0] });
+      expect(
+        [...provider.native.targets.values()].map((entry) => {
+          return entry.url;
+        }),
+      ).toStrictEqual(["https://a.example.test/saved"]);
+      expect(readB.status).toBe("suspended");
+      expect("window" in readB).toBeFalsy();
+    },
+  );
+  it(
+    "browser-lifecycle-009 retains chat metadata and preview while another chat replaces the owner instance",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockNow(START);
+      onTestFinished(() => {
+        clearMockNow();
+      });
+      const { start, provider } = await browserFixtures.fixture();
+      installBrowserWindowContentCommands(provider.native);
+      mockScreenshotStorage();
+      const chatA = await start();
+      const chatB = await start();
+      await browserFixtures.open(chatA);
+      const created = await accept(
+        browserClient().create({
+          headers: {
+            authorization: `Bearer ${okouTokenFromExecution(chatB.execution)}`,
+          },
+          body: { name: "Travel research" },
+        }),
+        [201],
+      );
+      const windowB = requireActiveWindow(created.body.browser);
+      findWindowTarget(provider, windowB.primaryWindowId).url =
+        "https://travel.example.test/saved";
+      await closeBrowser(chatB);
+      await flushWaitUntilForTest();
+
+      const previewB = await browserFixtures.view(chatB);
+      mockNow(START + 11 * MINUTE);
+      const replacedA = requireActiveWindow(await browserFixtures.open(chatA));
+      const suspendedB = await browserFixtures.view(chatB);
+      const reusedB = await browserFixtures.open(chatB);
+      const reusedWindowB = requireActiveWindow(reusedB);
+
+      expect(previewB.screenshotUrl).toBeTruthy();
+      expect(replacedA.instanceId).not.toBe(windowB.instanceId);
+      expect(suspendedB).toMatchObject({
+        status: "suspended",
+        name: "Travel research",
+        createdAt: created.body.browser.createdAt,
+        screenshotUrl: previewB.screenshotUrl,
+      });
+      expect(reusedB).toMatchObject({
+        name: "Travel research",
+        createdAt: created.body.browser.createdAt,
+      });
+      expect(urlsInWindow(provider, reusedWindowB.primaryWindowId)).toStrictEqual(
+        ["https://travel.example.test/saved"],
+      );
+    },
+  );
+  it(
+    "browser-lifecycle-023 preserves the newer same-window preview with sequential completion",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockNow(START);
+      onTestFinished(() => {
+        clearMockNow();
+      });
+      const { start, provider } = await browserFixtures.fixture();
+      installBrowserWindowContentCommands(provider.native);
+      const contentCommand = provider.native.command;
+      let captures = 0;
+      provider.native.command = (command) => {
+        if (command.method === "Page.captureScreenshot") {
+          captures += 1;
+          return {
+            data: Buffer.from(`capture:${String(captures)}`).toString("base64"),
+          };
+        }
+        return contentCommand?.(command);
+      };
+      const storage = mockScreenshotStorage();
+      const upload = storage.holdFirstScreenshot();
+      const chat = await start();
+      const window = requireActiveWindow(await browserFixtures.open(chat));
+
+      const firstClosing = closeBrowser(chat);
+      await upload.held;
+      upload.release();
+      const firstClose = await firstClosing;
+      await flushWaitUntilForTest();
+      const secondClose = await closeBrowser(chat);
+      await flushWaitUntilForTest();
+      const read = await browserFixtures.view(chat);
+      const finalRead = await browserFixtures.view(chat);
+
+      expect([firstClose.status, secondClose.status]).toStrictEqual([200, 200]);
+      expect(requireActiveWindow(read)).toStrictEqual(window);
+      expect(
+        storage.screenshots.map((upload) => {
+          return upload.body;
+        }),
+      ).toStrictEqual(["capture:1", "capture:2"]);
+      const secondFileId = storage.screenshots[1]?.key.split("/")[1] ?? "";
+      expect(secondFileId).not.toBe("");
+      expect(read.screenshotUrl).toContain(secondFileId);
+      expect(finalRead.screenshotUrl).toBe(read.screenshotUrl);
+    },
+  );
+  it(
+    "browser-lifecycle-005 recovers a missing provider instance and preserves provider failures as failures",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockNow(START);
+      onTestFinished(() => {
+        clearMockNow();
+      });
+      const { provider, chatA, chatB, windowA, windowB } =
+        await setupClosableWindows(
+          "https://a.example.test/recovered",
+          "https://b.example.test/recovered",
+        );
+      await closeBrowser(chatA);
+      await closeBrowser(chatB);
+      const [sessionId] = [...provider.sessionIds];
+      server.use(
+        http.get(`${PROVIDER_URL}/browsers/${String(sessionId)}`, () => {
+          return HttpResponse.json({ detail: "Unavailable" }, { status: 503 });
+        }),
+      );
+
+      const failedUse = await accept(
+        browserClient().use({
+          headers: {
+            authorization: `Bearer ${okouTokenFromExecution(chatA.execution)}`,
+          },
+          body: {},
+        }),
+        [502],
+      );
+      const requestsAfterFailure = provider.sessionRequests.length;
+      server.use(
+        http.get(`${PROVIDER_URL}/browsers/${String(sessionId)}`, () => {
+          return HttpResponse.json({ detail: "Not found" }, { status: 404 });
+        }),
+      );
+      provider.native.targets.clear();
+      const recoveredA = requireActiveWindow(await browserFixtures.open(chatA));
+      const urlsAfterA = [...provider.native.targets.values()].map((entry) => {
+        return entry.url;
+      });
+      const readB = await browserFixtures.view(chatB);
+      const recoveredB = requireActiveWindow(await browserFixtures.open(chatB));
+
+      expect(failedUse.status).toBe(502);
+      expect(requestsAfterFailure).toBe(1);
+      expect(recoveredA.instanceId).not.toBe(windowA.instanceId);
+      expect(provider.createdIds).toHaveLength(1);
+      expect(provider.sessionRequests).toHaveLength(2);
+      expect(readB.status).toBe("suspended");
+      expect(urlsAfterA).toStrictEqual(["https://a.example.test/recovered"]);
+      expect(recoveredB.instanceId).toBe(recoveredA.instanceId);
+      expect(recoveredB.primaryWindowId).not.toBe(windowB.primaryWindowId);
+      expect(urlsInWindow(provider, recoveredB.primaryWindowId)).toStrictEqual([
+        "https://b.example.test/recovered",
+      ]);
     },
   );
 });
