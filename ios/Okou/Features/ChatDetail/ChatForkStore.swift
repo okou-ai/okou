@@ -67,6 +67,7 @@ final class ChatForkStore: Identifiable {
     selection: ChatFeedbackSelection, sourceRunID: String, projectID: String?,
     commands: ChatCommands, graph: CCState.Store, models: ChatModelStore,
     workflowSource: ComposerWorkflowSource, lifecycleTasks: LifecycleTasks,
+    voiceCapture: (any VoiceAudioCapture)? = nil,
     didCreate: @escaping @MainActor (ChatThread) -> Void,
     didSend: @escaping @MainActor (ChatThread) -> Void,
     didFail: @escaping @MainActor (Error) -> Void
@@ -83,7 +84,8 @@ final class ChatForkStore: Identifiable {
     self.didFail = didFail
     store = graph
     composer = ComposerDraftStore(
-      target: .unassigned, commands: commands, graph: graph, didFail: didFail,
+      target: .unassigned, commands: commands, graph: graph,
+      voiceStorage: .ephemeral(), didFail: didFail, voiceCapture: voiceCapture,
       lifecycleTasks: lifecycleTasks, preservesFeedbackNotes: true)
     let draftValue = composer.signals.value
     let uploadsValue = composer.attachments.value
@@ -228,7 +230,7 @@ final class ChatForkStore: Identifiable {
     guard !closed else { return }
     closed = true
     sendTask?.cancel()
-    composer.close()
+    composer.close(discardingDraft: true)
     modelSelection.close()
   }
 

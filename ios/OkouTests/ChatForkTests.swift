@@ -39,6 +39,7 @@ final class ChatForkTests: XCTestCase {
         message: message, range: (message.text as NSString).range(of: "selected 🌷 passage")))
     workspace.startFork(selection, from: source)
     let fork = try XCTUnwrap(workspace.fork)
+    XCTAssertNotNil(fork.composer.voice)
     let note = try XCTUnwrap(fork.composer.editorBlocks.first(where: \.isFeedback))
     fork.composer.editBlock(note.id, text: "Explain the risks")
     let accepted = await fork.send()

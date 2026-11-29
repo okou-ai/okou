@@ -67,6 +67,7 @@ final class ComposerVoiceInputStore {
   private let client: VoiceInputClient
   private let storage: VoiceDraftStorage
   private let capture: any VoiceAudioCapture
+  private let allowsVoiceMessages: Bool
   private let didRequireUpgrade: @MainActor (Error) -> Void
   private var session: VoiceDraftSession?
   private var recordingID: UUID? {
@@ -97,11 +98,13 @@ final class ComposerVoiceInputStore {
     client: VoiceInputClient, storage: VoiceDraftStorage,
     capture: any VoiceAudioCapture = NativeVoiceAudioCapture(),
     store: CCState.Store,
+    allowsVoiceMessages: Bool = true,
     didRequireUpgrade: @escaping @MainActor (Error) -> Void
   ) {
     self.client = client
     self.storage = storage
     self.capture = capture
+    self.allowsVoiceMessages = allowsVoiceMessages
     self.didRequireUpgrade = didRequireUpgrade
     self.store = store
     let content = CCState.State(Content())
@@ -141,7 +144,7 @@ final class ComposerVoiceInputStore {
       self.session = session
       update { $0.hasSession = true }
       recordingID = session.restoredRecordingID
-      asVoiceMessage = session.restoredAsVoiceMessage
+      asVoiceMessage = allowsVoiceMessages && session.restoredAsVoiceMessage
       duration = session.restoredDuration
       phase = storage.hasRecording ? .saved : .idle
     } catch {
@@ -210,12 +213,12 @@ final class ComposerVoiceInputStore {
   ) async {
     guard generation == owner, !Task.isCancelled else { return }
     do {
-      let asMessage = try await client.recordAsMessage()
+      let asMessage = allowsVoiceMessages ? try await client.recordAsMessage() : false
       guard await canStartCapture(in: composer, activations: activations, owner: owner) else {
         return
       }
       asVoiceMessage = asMessage
-      quotaTask = asMessage || choosesOutput ? nil : checkQuota()
+      quotaTask = asMessage || (choosesOutput && allowsVoiceMessages) ? nil : checkQuota()
       try await capture.requestPermission()
       // Allow can arrive before the scene becomes active again. Keep the same tap,
       // but wait to open the microphone until the composer is back in the foreground.
@@ -403,7 +406,7 @@ final class ComposerVoiceInputStore {
       return
     }
     let owner = generation
-    let uploadsAudio = asVoiceMessage && asAudio != false
+    let uploadsAudio = allowsVoiceMessages && asVoiceMessage && asAudio != false
     update {
       $0.phase = .processing
       $0.audioUpload = uploadsAudio ? .uploading : nil
