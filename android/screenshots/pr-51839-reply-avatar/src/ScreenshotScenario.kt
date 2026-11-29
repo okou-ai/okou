@@ -169,7 +169,9 @@ class ScreenshotScenario {
 
                 fail(third)
                 awaitSettled(failure, By.text(partial), "failure after retained reply")
-                check(latestFrame().contentEquals(failedFrame))
+                await("the failure face above the retained reply") {
+                    matchesFace(latestFrame(), failedFrame, idleFrame, stoppedFrame)
+                }
                 ScreenshotCapture.capture("06-failed-with-reply.png")
                 setMotion("1")
 
@@ -180,7 +182,9 @@ class ScreenshotScenario {
                 awaitRunning(fourth)
                 append(fourth, "run.cancelled")
                 awaitSettled(stopped, By.text(retained), "stop after retained reply")
-                check(latestFrame().contentEquals(stoppedFrame))
+                await("the surprised face above the retained reply") {
+                    matchesFace(latestFrame(), stoppedFrame, idleFrame, failedFrame)
+                }
                 ScreenshotCapture.capture("07-stopped-with-reply.png")
 
                 val fifth = start("Give me the final handoff.")
@@ -193,7 +197,9 @@ class ScreenshotScenario {
                     device.hasObject(By.text(finalText)) && completions.any { device.hasObject(it) } &&
                         realtime.target.value == null && animatedAvatar(activity) == null
                 }
-                check(latestFrame().contentEquals(idleFrame))
+                await("the ordinary face above the completed reply") {
+                    matchesFace(latestFrame(), idleFrame, failedFrame, stoppedFrame)
+                }
                 ScreenshotCapture.capture("08-completed.png")
 
                 check(device.pressBack())
@@ -206,8 +212,12 @@ class ScreenshotScenario {
                 }
                 val historyStop = checkNotNull(newest(stopped)).visibleBounds
                 val historyFail = checkNotNull(newest(failure)).visibleBounds
-                check(pixels(avatarBounds(nameAbove(historyStop))).contentEquals(stoppedFrame))
-                check(pixels(avatarBounds(nameAbove(historyFail))).contentEquals(failedFrame))
+                check(matchesFace(
+                    pixels(avatarBounds(nameAbove(historyStop))), stoppedFrame, idleFrame, failedFrame,
+                ))
+                check(matchesFace(
+                    pixels(avatarBounds(nameAbove(historyFail))), failedFrame, idleFrame, stoppedFrame,
+                ))
                 ScreenshotCapture.capture("09-history.png")
             }
         }
@@ -251,6 +261,30 @@ class ScreenshotScenario {
             bitmap.recycle()
         }
     }
+
+    private fun matchesFace(
+        actual: IntArray, expected: IntArray, vararg alternatives: IntArray,
+    ): Boolean {
+        // The accessibility bounds are integer-rounded. Compare the face across a one-pixel
+        // translation and require a clear separation from either of the other expressions.
+        val distance = faceDistance(expected, actual)
+        return distance * 2 < alternatives.minOf { faceDistance(expected, it) }
+    }
+
+    private fun faceDistance(reference: IntArray, sample: IntArray): Int =
+        (-1..1).minOf { dy ->
+            (-1..1).minOf { dx ->
+                var distance = 0
+                for (y in 14..26) for (x in 4..27) {
+                    val a = reference[y * 32 + x]
+                    val b = sample[(y + dy) * 32 + x + dx]
+                    for (shift in listOf(16, 8, 0)) {
+                        distance += kotlin.math.abs((a shr shift and 255) - (b shr shift and 255))
+                    }
+                }
+                distance
+            }
+        }
 
     private fun item(selector: BySelector): UiObject2 =
         checkNotNull(device.wait(Until.findObject(selector), 12_000)) { "No node for $selector" }
