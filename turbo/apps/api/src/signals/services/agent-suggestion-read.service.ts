@@ -5,9 +5,8 @@ import {
   suggestionRow,
 } from "./agent-suggestions-lifecycle";
 import { Buffer } from "node:buffer";
-import type { infer as zInfer } from "zod";
 import { command } from "ccstate";
-import { and, asc, desc, eq, gt, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, ne, or, sql } from "drizzle-orm";
 import { feedItems } from "@okouai/db/schema/feed-item";
 import {
   FEED_PAGE_SIZE,
@@ -131,7 +130,6 @@ const feedCursorSchema = suggestionSchema.pick({
   createdAt: true,
   id: true,
 });
-type FeedCursor = zInfer<typeof feedCursorSchema>;
 
 export const readActiveFeedCards$ = command(
   async (
@@ -140,35 +138,17 @@ export const readActiveFeedCards$ = command(
     options: {
       readonly type?: "suggestion" | "event";
       readonly firstOnly?: boolean;
-      readonly after?: FeedCursor;
     },
     signal: AbortSignal,
   ) => {
-    const { after } = options;
     const limit = options.firstOnly ? 1 : FEED_PAGE_SIZE;
     const rows = await get(db$)
-      .select({
-        card: feedItems,
-        // Preserve microseconds at the page boundary; Date truncates to milliseconds.
-        cursorTime:
-          sql`to_char(${feedItems.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.mapWith(
-            pgTextDecoder,
-          ),
-      })
+      .select()
       .from(feedItems)
       .where(
         and(
           eq(feedItems.orgId, owner.orgId),
           eq(feedItems.userId, owner.userId),
-          after
-            ? or(
-                lt(feedItems.priority, after.priority),
-                and(
-                  eq(feedItems.priority, after.priority),
-                  sql`(${feedItems.createdAt}, ${feedItems.id}) > (${after.createdAt}::timestamptz, ${after.id}::uuid)`,
-                ),
-              )
-            : undefined,
           options.type ? eq(feedItems.type, options.type) : undefined,
           or(
             liveSuggestion(nowDate()),
@@ -184,10 +164,9 @@ export const readActiveFeedCards$ = command(
         asc(feedItems.createdAt),
         asc(feedItems.id),
       )
-      .limit(options.firstOnly ? 1 : limit + 1);
+      .limit(limit);
     signal.throwIfAborted();
-    const page = rows.slice(0, limit);
-    const items = page.map(({ card: row }) => {
+    const items = rows.map((row) => {
       if (row.type === "event") {
         return platformEventSchema.parse({
           ...row,
@@ -223,18 +202,7 @@ export const readActiveFeedCards$ = command(
           }
         : item;
     });
-    const tail = page.at(-1);
-    const nextCursor =
-      rows.length > limit && tail
-        ? Buffer.from(
-            JSON.stringify({
-              priority: tail.card.priority,
-              createdAt: tail.cursorTime,
-              id: tail.card.id,
-            }),
-          ).toString("base64url")
-        : undefined;
-    return { items: cards, nextCursor };
+    return { items: cards };
   },
 );
 
@@ -254,11 +222,15 @@ export const readFeedItems$ = command(
     if (after && !after.success) {
       return badRequestMessage("Invalid feed cursor");
     }
+    if (cursor) {
+      return {
+        status: 200 as const,
+        body: { items: [], receipts: [] },
+      };
+    }
     const [page, receipts] = await Promise.all([
-      set(readActiveFeedCards$, owner, { type, after: after?.data }, signal),
-      cursor || type === "event"
-        ? []
-        : set(recentSuggestionReceipts$, owner, signal),
+      set(readActiveFeedCards$, owner, { type }, signal),
+      type === "event" ? [] : set(recentSuggestionReceipts$, owner, signal),
     ]);
     signal.throwIfAborted();
     return {

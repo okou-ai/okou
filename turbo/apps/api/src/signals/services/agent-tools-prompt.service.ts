@@ -17,7 +17,7 @@ const wechatToolsGuidance = Object.freeze([
 ]);
 
 const suggestionsFeedbackGuidance =
-  "- Before maintaining or publishing Suggestions, apply the Suggestions feedback context injected into this Run. If it is missing, unavailable or incomplete, skip Suggestions maintenance. Do not read or write feedback in personal Memory. Inspect all active cards with `okou feed list --type suggestion --all --json` and follow nextAfter with --after; the homepage displays at most ten cards. Selected options are direction signals, never proof of completion.";
+  "- Before maintaining or publishing Suggestions, apply the Suggestions feedback context injected into this Run. If it is missing, unavailable or incomplete, skip Suggestions maintenance. Do not read or write feedback in personal Memory. Inspect all active cards with `okou feed list --type suggestion --all --json` and follow nextAfter with --after; the homepage displays at most five cards. Selected options are direction signals, never proof of completion.";
 
 /**
  * Delivery context that holds for every trigger source. The surface-specific

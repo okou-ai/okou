@@ -1,8 +1,11 @@
 import { command, computed } from "ccstate";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { feedPreferences } from "@okouai/db/schema/feed-preference";
 import { feedItems } from "@okouai/db/schema/feed-item";
-import type { FeedSources } from "@okouai/api-contracts/contracts/feed";
+import {
+  FEED_PAGE_SIZE,
+  type FeedSources,
+} from "@okouai/api-contracts/contracts/feed";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { db$, writeDb$ } from "../external/db";
 import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
@@ -89,18 +92,36 @@ export const feedHasUnread$ = computed(async (get) => {
   if (!sources.suggestions && !sources.systemUpdates) {
     return false;
   }
-  // The first card can already be read while another enabled card is unread.
-  const [row] = await get(db$)
-    .select({ id: feedItems.id })
+  // Unread state tracks the visible For you cards so reading every visible card clears it.
+  const visible = get(db$)
+    .select({
+      type: feedItems.type,
+      readAt: feedItems.readAt,
+    })
     .from(feedItems)
     .where(
       and(
         feedOwner(owner),
+        or(liveSuggestion(nowDate()), activePlatformEvent()),
+      ),
+    )
+    .orderBy(
+      sql`${desc(feedItems.priority)} NULLS LAST`,
+      asc(feedItems.createdAt),
+      asc(feedItems.id),
+    )
+    .limit(FEED_PAGE_SIZE)
+    .as("visible_feed_items");
+  const [row] = await get(db$)
+    .select({ type: visible.type })
+    .from(visible)
+    .where(
+      and(
+        isNull(visible.readAt),
         or(
-          sources.suggestions ? liveSuggestion(nowDate()) : undefined,
-          sources.systemUpdates ? activePlatformEvent() : undefined,
+          sources.suggestions ? eq(visible.type, "suggestion") : undefined,
+          sources.systemUpdates ? eq(visible.type, "event") : undefined,
         ),
-        isNull(feedItems.readAt),
       ),
     )
     .limit(1);

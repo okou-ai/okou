@@ -1699,28 +1699,28 @@ test("Retrying a failed list preserves feedback and Undo from the preview", asyn
   expect(attempts).toBe(2);
 });
 
-async function openDirectLinkPastFirstPage() {
+async function openDirectLinkInCappedFeed() {
   const preview = proposal("Review the eastern breakwater");
   const target = proposal("Review the western breakwater", 1);
-  const firstPage = [
+  const cards = [
     preview,
-    ...Array.from({ length: 9 }, (_, index) => {
+    ...Array.from({ length: 3 }, (_, index) => {
       return proposal("Review berth " + String(index + 1), 5);
     }),
+    target,
   ];
   const release = context.mocks.deferred<void>();
-  const nextPage = context.mocks.deferred<void>();
+  const listRequested = context.mocks.deferred<void>();
   const reads: string[] = [];
+  let listCalls = 0;
   context.mocks.api(feedContract.summary, ({ respond }) => {
     return respond(200, { hasUnread: true, firstItem: preview });
   });
-  context.mocks.api(feedContract.list, async ({ query, respond }) => {
-    if (!query.cursor) {
-      return respond(200, { items: firstPage, nextCursor: "second-page" });
-    }
-    nextPage.resolve();
+  context.mocks.api(feedContract.list, async ({ respond }) => {
+    listCalls += 1;
+    listRequested.resolve();
     await release.promise;
-    return respond(200, { items: [target] });
+    return respond(200, { items: cards, nextCursor: "ignored-second-page" });
   });
   context.mocks.api(feedContract.markRead, ({ params, respond }) => {
     reads.push(params.id);
@@ -1728,7 +1728,7 @@ async function openDirectLinkPastFirstPage() {
   });
   try {
     await openDeck("/for-you?suggestion=" + target.id);
-    await nextPage.promise;
+    await listRequested.promise;
     expect(reads).toHaveLength(0);
     expect(screen.queryByRole("progressbar", { name: "For you" })).toBeNull();
     expect(
@@ -1738,21 +1738,21 @@ async function openDirectLinkPastFirstPage() {
     release.resolve();
   }
   await expect(activeCard(target)).resolves.toBeVisible();
-  return { reads, target };
+  return { reads, target, listCalls };
 }
 
-test("A direct link reads its card on the next page without displaying the summary card", async () => {
-  const { reads, target } = await openDirectLinkPastFirstPage();
+test("A direct link reads its card within the five-card cap without fetching additional pages", async () => {
+  const { reads, target, listCalls } = await openDirectLinkInCappedFeed();
   const progress = await screen.findByRole("progressbar", {
     name: "For you",
   });
-  expect(progress).toHaveAttribute("aria-valuenow", "11");
-  expect(progress).toHaveAttribute("aria-valuemax", "11");
-  // The bar draws a seven-step window around the current card.
-  expect(progress.children).toHaveLength(7);
+  expect(progress).toHaveAttribute("aria-valuenow", "5");
+  expect(progress).toHaveAttribute("aria-valuemax", "5");
+  expect(progress.children).toHaveLength(5);
   expect(
     document.querySelectorAll('[data-slot="suggestion-stack-layer"]'),
   ).toHaveLength(2);
+  expect(listCalls).toBe(1);
   await waitFor(() => {
     expect(reads).toStrictEqual([target.id]);
   });

@@ -125,7 +125,7 @@ async function primaryRun() {
   };
 }
 describe("Agent suggestions", () => {
-  it("persists read receipts without consuming cards and finds unread cards beyond the displayed snapshot", async () => {
+  it("persists read receipts without consuming cards and scopes unread state to the five visible cards", async () => {
     const fixture = await primaryRun();
     createRouteMocks(context).clerk.session(
       fixture.actor.userId,
@@ -138,65 +138,93 @@ describe("Agent suggestions", () => {
       hasUnread: false,
       firstItem: null,
     });
-    const cards = Array.from({ length: 11 }, (_, priority) => {
+    const cards = Array.from({ length: 6 }, (_, priority) => {
       return input(Math.max(0, priority - 1));
     });
     for (const body of cards) {
       await accept(api.create({ headers: fixture.headers, body }), [200]);
     }
     const displayed = await accept(api.list({ headers: humanHeaders }), [200]);
-    expect(displayed.body.items).toHaveLength(10);
+    expect(displayed.body.items).toHaveLength(5);
+    expect(displayed.body.nextCursor).toBeUndefined();
     expect(
       (await accept(api.summary({ headers: humanHeaders }), [200])).body,
     ).toStrictEqual({
       hasUnread: true,
       firstItem: displayed.body.items[0],
     });
-    const last = cards.find((card) => {
+    const overflow = cards.find((card) => {
       return !displayed.body.items.some((item) => {
         return item.id === card.id;
       });
     });
-    if (!last) {
+    if (!overflow) {
       throw new Error("Expected the overflow card");
     }
-    const next = await accept(
-      api.list({
+    const [firstDisplayed] = displayed.body.items;
+    if (!firstDisplayed) {
+      throw new Error("Expected a displayed card");
+    }
+    const receipt = await accept(
+      api.markRead({
         headers: humanHeaders,
-        query: { cursor: displayed.body.nextCursor },
+        params: { id: firstDisplayed.id },
       }),
       [200],
     );
-    expect(next.body.items).toMatchObject([{ id: last.id }]);
-    expect(next.body.nextCursor).toBeUndefined();
-    for (const card of displayed.body.items) {
+    const repeated = await accept(
+      client().markRead({
+        headers: humanHeaders,
+        params: { id: firstDisplayed.id },
+      }),
+      [200],
+    );
+    expect(repeated.body.readAt).toBe(receipt.body.readAt);
+    for (const card of displayed.body.items.slice(1)) {
       await accept(
         api.markRead({ headers: humanHeaders, params: { id: card.id } }),
         [200],
       );
     }
     expect(
-      (await accept(api.summary({ headers: humanHeaders }), [200])).body,
+      (await accept(client().summary({ headers: humanHeaders }), [200])).body,
     ).toStrictEqual({
-      hasUnread: true,
+      hasUnread: false,
       firstItem: displayed.body.items[0],
     });
-    const receipt = await accept(
-      api.markRead({ headers: humanHeaders, params: { id: last.id } }),
+    expect(
+      (await accept(api.list({ headers: humanHeaders }), [200])).body,
+    ).toStrictEqual(displayed.body);
+    await accept(
+      api.consume({
+        headers: humanHeaders,
+        params: { id: firstDisplayed.id },
+        body: { optionId: "review" },
+      }),
       [200],
     );
-    const repeated = await accept(
-      client().markRead({ headers: humanHeaders, params: { id: last.id } }),
+    const afterConsume = await accept(
+      api.list({ headers: humanHeaders }),
       [200],
     );
-    expect(repeated.body.readAt).toBe(receipt.body.readAt);
+    expect(afterConsume.body.items).toHaveLength(5);
+    expect(
+      afterConsume.body.items.some((item) => {
+        return item.id === overflow.id;
+      }),
+    ).toBeTruthy();
+    expect(
+      (await accept(api.summary({ headers: humanHeaders }), [200])).body
+        .hasUnread,
+    ).toBeTruthy();
+    await accept(
+      api.markRead({ headers: humanHeaders, params: { id: overflow.id } }),
+      [200],
+    );
     expect(
       (await accept(client().summary({ headers: humanHeaders }), [200])).body
         .hasUnread,
     ).toBeFalsy();
-    expect(
-      (await accept(api.list({ headers: humanHeaders }), [200])).body,
-    ).toStrictEqual(displayed.body);
     await accept(
       api.create({ headers: fixture.headers, body: input(12) }),
       [200],
@@ -360,7 +388,7 @@ describe("Agent suggestions", () => {
       homepage.body.items.map((item) => {
         return item.priority;
       }),
-    ).toStrictEqual([104, 103, 102, 101, 100, 99, 98, 97, 96, 95]);
+    ).toStrictEqual([104, 103, 102, 101, 100]);
     const [one, two] = homepage.body.items.filter((item) => {
       return item.type === "suggestion";
     });
@@ -389,7 +417,7 @@ describe("Agent suggestions", () => {
       client().list({ headers: humanHeaders }),
       [200],
     );
-    expect(remaining.body.items).toHaveLength(10);
+    expect(remaining.body.items).toHaveLength(5);
     expect(remaining.body.receipts).toStrictEqual(
       expect.arrayContaining(
         [one, two].map((item) => {
@@ -762,7 +790,7 @@ describe("Agent suggestions", () => {
     expect(managed.body.items).toHaveLength(16);
     await accept(client().manage({ headers: humanHeaders, query: {} }), [403]);
     const pool = await accept(client().list({ headers: humanHeaders }), [200]);
-    expect(pool.body.items).toHaveLength(10);
+    expect(pool.body.items).toHaveLength(5);
     expect(
       pool.body.items.map((item) => {
         return item.priority;
