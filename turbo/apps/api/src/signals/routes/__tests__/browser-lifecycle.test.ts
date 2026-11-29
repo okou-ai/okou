@@ -168,7 +168,7 @@ function closeNativeWindow(
   provider: ReturnType<typeof browserFixtures.profileProvider>,
   windowId: number,
 ) {
-  for (const target of [...provider.native.targets.values()]) {
+  for (const target of provider.native.targets.values()) {
     if (target.windowId === windowId) {
       provider.native.targets.delete(target.targetId);
     }
