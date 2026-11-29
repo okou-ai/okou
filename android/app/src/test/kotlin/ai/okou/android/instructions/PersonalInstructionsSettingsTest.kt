@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -221,7 +222,7 @@ class PersonalInstructionsSettingsTest {
         compose.openChatListSettings()
         compose.onNodeWithText("Display mode").assertExists()
         compose.onNodeWithText("Personal Instructions").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Loading Instructions…").assertExists()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Loading Instructions…"), 5_000)
         val model = compose.runOnIdle {
             checkNotNull(
                     ViewModelProvider(compose.activity)[SessionModel::class.java]
@@ -430,7 +431,7 @@ class PersonalInstructionsSettingsTest {
         val placeholder = compose.onNodeWithContentDescription("Loading Instructions…")
         val save = compose.onNodeWithText("Save")
         val cancel = compose.onNodeWithText("Cancel")
-        placeholder.assertExists()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Loading Instructions…"), 5_000)
         val initialSave = save.getUnclippedBoundsInRoot()
         val initialCancel = cancel.getUnclippedBoundsInRoot()
         val model = compose.runOnIdle {

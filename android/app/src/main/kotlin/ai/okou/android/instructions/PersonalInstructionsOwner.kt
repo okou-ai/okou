@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -180,11 +181,13 @@ internal class PersonalInstructionsOwner(
             before.saved != null &&
                 (before.read == InstructionsRead.Ready ||
                     before.read == InstructionsRead.RefreshFailed)
+        val initialReadStartedAt = if (background) null else TimeSource.Monotonic.markNow()
         mutable.value =
             before.copy(
                 request =
                     if (background) InstructionsRequest.Refreshing else InstructionsRequest.Reading,
                 read = if (background) InstructionsRead.Ready else before.read,
+                initialReadStartedAt = initialReadStartedAt,
             )
         op.job =
             connection.scope.launch {
@@ -211,6 +214,8 @@ internal class PersonalInstructionsOwner(
                                     if (local.durable) InstructionsPersistence.Durable
                                     else InstructionsPersistence.Failed,
                                 saveRejected = refreshBeforeSave,
+                                initialReadStartedAt =
+                                    initialReadStartedAt.takeIf { cached == null },
                             )
                     }
                     read(op)
@@ -383,6 +388,7 @@ internal class PersonalInstructionsOwner(
         val next =
             state.copy(
                 request = InstructionsRequest.None,
+                initialReadStartedAt = null,
                 read =
                     if (interrupted && reading && state.read != InstructionsRead.Unavailable)
                         InstructionsRead.Failed

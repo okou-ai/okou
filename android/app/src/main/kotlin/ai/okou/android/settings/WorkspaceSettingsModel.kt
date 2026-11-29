@@ -14,6 +14,8 @@ import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.state.SettingsDestination
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -54,6 +56,7 @@ internal data class SettingsRead<T>(
     val readAt: Long? = null,
     val refreshing: Boolean = false,
     val refreshFailure: SettingsRefreshFailure? = null,
+    val initialReadStartedAt: TimeMark? = null,
 ) {
     val initialFailure: Boolean
         get() = value == null && unavailable
@@ -424,8 +427,13 @@ internal constructor(
         refreshTokens[resource] = token
         try {
             val before = state()
-            if (before.initialFailure) publish(SettingsRead())
-            showProgress(resource, before.isStale(nowMillis()))
+            publish(
+                (if (before.initialFailure) SettingsRead() else before).copy(
+                    refreshing = before.isStale(nowMillis()),
+                    initialReadStartedAt =
+                        if (before.value == null) TimeSource.Monotonic.markNow() else null,
+                ),
+            )
             var checkAccess = beforeFetch
             var retries = 0
             while (canRead()) {
@@ -476,7 +484,7 @@ internal constructor(
         } finally {
             if (refreshTokens[resource] === token) {
                 refreshTokens.remove(resource)
-                showProgress(resource, false)
+                publish(state().copy(refreshing = false, initialReadStartedAt = null))
             }
         }
     }
@@ -485,19 +493,6 @@ internal constructor(
         if (visible != SettingsDestination.CreditBalance || creditFailureReported) return
         creditFailureReported = true
         mutable.update { it.copy(creditRefreshFailure = SettingsRefreshFailure()) }
-    }
-
-    private fun showProgress(resource: WorkspaceSettingsResource, refreshing: Boolean) {
-        mutable.update {
-            when (resource) {
-                WorkspaceSettingsResource.Accounts ->
-                    it.copy(accounts = it.accounts.copy(refreshing = refreshing))
-                WorkspaceSettingsResource.UsagePack ->
-                    it.copy(usagePack = it.usagePack.copy(refreshing = refreshing))
-                WorkspaceSettingsResource.WorkspaceCredits ->
-                    it.copy(workspaceCredits = it.workspaceCredits.copy(refreshing = refreshing))
-            }
-        }
     }
 
     private fun reportSessionFailure(error: Exception) {

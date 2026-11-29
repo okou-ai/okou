@@ -324,9 +324,9 @@ internal fun SettingsReadError(
 @Composable
 internal fun SettingsPlaceholder(
     loadingLabel: String? = null,
+    visible: Boolean = rememberContentReadSkeleton(),
     layoutReference: (@Composable () -> Unit)? = null,
 ) {
-    val visible = rememberContentReadSkeleton()
     val semantics =
         if (visible && loadingLabel != null)
             Modifier.semantics { contentDescription = loadingLabel }
@@ -382,10 +382,12 @@ internal fun ModelAccounts(
     SettingsDetailStatus(stringResource(R.string.settings_accounts_scope, workspace))
     when {
         accounts == null && state.accounts.unavailable -> SettingsReadError()
-        accounts == null ->
+        accounts == null -> {
+            val showSkeleton = rememberContentReadSkeleton(state.accounts.initialReadStartedAt)
             ModelAccountProvider.entries.forEach { provider ->
-                SettingsSection(provider.name) { SettingsPlaceholder() }
+                SettingsSection(provider.name) { SettingsPlaceholder(visible = showSkeleton) }
             }
+        }
         else -> {
             for (provider in ModelAccountProvider.entries) {
                 val group = accounts.filter { it.provider == provider }
@@ -651,7 +653,7 @@ private fun CreditBalance(
 private fun CreditReadState(state: SettingsRead<*>) {
     if (state.initialFailure) {
         SettingsReadError()
-    } else SettingsPlaceholder()
+    } else SettingsPlaceholder(visible = rememberContentReadSkeleton(state.initialReadStartedAt))
 }
 
 @Composable

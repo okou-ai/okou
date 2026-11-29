@@ -1,6 +1,7 @@
 package ai.okou.android.instructions
 
 import ai.okou.android.api.generated.PersonalInstructions
+import kotlin.time.TimeMark
 
 enum class InstructionsPhase {
     Idle,
@@ -43,6 +44,7 @@ data class PersonalInstructionsState(
     val persistence: InstructionsPersistence = InstructionsPersistence.Durable,
     val saveRejected: Boolean = false,
     val saveConfirmed: Boolean = false,
+    internal val initialReadStartedAt: TimeMark? = null,
 ) {
     val content: String
         get() = draft?.content ?: saved?.content.orEmpty()

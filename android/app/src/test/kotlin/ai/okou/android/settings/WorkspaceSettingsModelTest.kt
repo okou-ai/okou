@@ -342,14 +342,31 @@ class WorkspaceSettingsModelTest {
             ChatListApiFixture().use { api ->
                 val fixture = SettingsApiFixture(api)
                 fixture.billingStatus = 403
-                val model = settings(store, api, admin = true)
+                val releaseRoleCheck = CompletableDeferred<Unit>()
+                val model =
+                    settings(
+                        store,
+                        api,
+                        admin = true,
+                        readWorkspaceAdmin = {
+                            releaseRoleCheck.await()
+                            true
+                        },
+                    )
                 model.visible(SettingsDestination.CreditBalance)
+                val memberReady = model.uiState.first { it.usagePack.value != null }
+                assertNull(memberReady.usagePack.initialReadStartedAt)
+                assertTrue(memberReady.workspaceCredits.initialReadStartedAt != null)
+                assertNull(memberReady.workspaceCredits.value)
+                assertEquals(0, fixture.billingReads.get())
+                releaseRoleCheck.complete(Unit)
                 val initial =
                     model.uiState.first {
                         it.usagePack.value != null && it.workspaceCredits.unavailable
                     }
                 assertEquals(860L, initial.usagePack.value!!.totalCredits)
                 assertNull(initial.workspaceCredits.value)
+                assertNull(initial.workspaceCredits.initialReadStartedAt)
                 model.visible(null)
                 runCurrent()
                 assertEquals(860L, model.uiState.value.usagePack.value!!.totalCredits)
@@ -669,11 +686,14 @@ class WorkspaceSettingsModelTest {
                 model.visible(SettingsDestination.CreditBalance)
                 runCurrent()
                 assertEquals(listOf(0L), attempts)
+                val initialRead = checkNotNull(model.uiState.value.usagePack.initialReadStartedAt)
                 advanceTimeBy(500L)
+                assertSame(initialRead, model.uiState.value.usagePack.initialReadStartedAt)
                 model.visible(null)
                 advanceTimeBy(10_000L)
                 runCurrent()
                 assertEquals(listOf(0L), attempts)
+                assertNull(model.uiState.value.usagePack.initialReadStartedAt)
             }
         } finally {
             closeOwners(store)
