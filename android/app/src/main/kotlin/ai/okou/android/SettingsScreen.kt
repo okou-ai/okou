@@ -31,6 +31,7 @@ internal fun SettingsPage(
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             val topPadding = if (wide) 24.dp else 12.dp
             val bottomPadding = 32.dp
+            val viewportHeight = (maxHeight - topPadding - bottomPadding).coerceAtLeast(0.dp)
             Column(
                 Modifier.verticalScroll(scroll)
                     .padding(
@@ -43,7 +44,7 @@ internal fun SettingsPage(
                     .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
-                content((maxHeight - topPadding - bottomPadding).coerceAtLeast(0.dp))
+                content(viewportHeight)
             }
             progress()
         }
