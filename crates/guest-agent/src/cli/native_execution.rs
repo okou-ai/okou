@@ -1,27 +1,253 @@
-//! Native CLI deadline and active-input settlement policy.
+//! Native CLI deadline and terminal outcome settlement policy.
 
+use std::fmt::{self, Display};
 use std::future::Future;
 use std::time::Duration;
 
+use guest_contracts::diagnostics::{
+    AGENT_EXECUTION_TIMEOUT_EXIT_CODE, CliTerminationDiagnostic, CliTerminationReason,
+};
+use guest_telemetry::log_warn;
 use tokio_util::sync::CancellationToken;
 
 use crate::active_input::ActiveInputController;
 use crate::constants::ACTIVE_INPUT_SINK_QUIESCENCE_TIMEOUT_SECS;
+use crate::error::AgentError;
+use crate::masker::SecretMasker;
 
-use super::{AgentExecutionDeadline, CliExecutionResult};
+use super::heartbeat_monitor::{NativeHeartbeatFailure, NativeHeartbeatOutcome};
+use super::{AgentExecutionDeadline, CliExecutionResult, CliFailureDiagnostic, LOG_TAG};
 
-pub(super) enum NativeRunOutcome<E> {
-    Completed(Box<Result<CliExecutionResult, E>>),
+pub(super) const CODEX_APP_SERVER_LABEL: &str = "codex app-server";
+pub(super) const ANTIGRAVITY_ACP_LABEL: &str = "antigravity acp";
+
+pub(super) enum NativeRunError {
+    Execution(AgentError),
+    Heartbeat(NativeHeartbeatFailure),
+}
+
+impl NativeRunError {
+    pub(super) fn from_heartbeat(outcome: NativeHeartbeatOutcome, backend: &str) -> Self {
+        match outcome {
+            NativeHeartbeatOutcome::Failed(failure) => Self::Heartbeat(failure),
+            NativeHeartbeatOutcome::Stopped => Self::Execution(AgentError::Execution(format!(
+                "heartbeat stopped before {backend} completed"
+            ))),
+        }
+    }
+}
+
+impl From<AgentError> for NativeRunError {
+    fn from(error: AgentError) -> Self {
+        Self::Execution(error)
+    }
+}
+
+impl Display for NativeRunError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Execution(error) => error.fmt(formatter),
+            Self::Heartbeat(failure) => failure.error.fmt(formatter),
+        }
+    }
+}
+
+pub(super) enum NativeRunOutcome {
+    Completed(Box<Result<CliExecutionResult, NativeRunError>>),
     ExecutionTimedOut { timeout_secs: u64 },
     UserCancelled,
 }
 
-pub(super) async fn run_with_execution_deadline<E>(
-    run: impl Future<Output = Result<CliExecutionResult, E>>,
+pub(super) enum NativeRunOutput {
+    CodexAppServer { masked_stderr: Vec<String> },
+    AntigravityAcp,
+}
+
+impl NativeRunOutcome {
+    pub(super) fn is_timeout_or_cancellation(&self) -> bool {
+        matches!(self, Self::ExecutionTimedOut { .. } | Self::UserCancelled)
+    }
+
+    pub(super) async fn finalize_active_input_after_shutdown(
+        &self,
+        active_input: &ActiveInputController,
+        shutdown_succeeded: bool,
+    ) -> Result<(), AgentError> {
+        if shutdown_succeeded && self.is_timeout_or_cancellation() && active_input.sink_in_flight()
+        {
+            active_input.mark_sink_stopped_after_consumer_exit();
+        }
+        active_input.finalize_steered_declarations().await
+    }
+
+    /// Resolve the terminal result after declaration finalization and the agent log flush.
+    pub(super) fn finish(
+        self,
+        shutdown_result: Result<(), impl Display>,
+        active_input_result: Result<(), AgentError>,
+        output: NativeRunOutput,
+        masker: &SecretMasker,
+        failure_diagnostic: impl FnOnce() -> Option<CliFailureDiagnostic>,
+    ) -> Result<CliExecutionResult, AgentError> {
+        let (backend, active_input_backend, stderr_lines) = match output {
+            NativeRunOutput::CodexAppServer { masked_stderr } => {
+                (CODEX_APP_SERVER_LABEL, "Codex", Some(masked_stderr))
+            }
+            NativeRunOutput::AntigravityAcp => (ANTIGRAVITY_ACP_LABEL, "Antigravity", None),
+        };
+        if let Err(active_input_error) = active_input_result {
+            if matches!(&self, Self::Completed(result) if matches!(result.as_ref(), Err(NativeRunError::Heartbeat(_))))
+            {
+                log_warn!(
+                    LOG_TAG,
+                    "{active_input_backend} active-input cleanup failed after heartbeat failure: {}",
+                    masker.mask_string(&active_input_error.to_string())
+                );
+            } else if let Err(shutdown_error) = &shutdown_result {
+                return Err(AgentError::Execution(format!(
+                    "{backend} cleanup failed before active-input quiescence: {}",
+                    masker.mask_string(&shutdown_error.to_string())
+                )));
+            } else {
+                return Err(active_input_error);
+            }
+        }
+
+        let (exit_code, heartbeat, control_error, termination_reason, failure_context) = match self
+        {
+            Self::Completed(result) => match *result {
+                Ok(mut result) => {
+                    shutdown_result.map_err(|error| {
+                        AgentError::Execution(format!(
+                            "{backend} shutdown failed: {}",
+                            masker.mask_string(&error.to_string())
+                        ))
+                    })?;
+                    if let Some(stderr_lines) = stderr_lines {
+                        result.stderr_lines = stderr_lines;
+                    }
+                    return Ok(result);
+                }
+                Err(NativeRunError::Execution(error)) => {
+                    if let Err(shutdown_error) = shutdown_result {
+                        log_warn!(
+                            LOG_TAG,
+                            "{backend} shutdown failed after run error: {}",
+                            masker.mask_string(&shutdown_error.to_string())
+                        );
+                    }
+                    return Err(match stderr_lines {
+                        Some(lines) => with_stderr_tail(error, &lines),
+                        None => error,
+                    });
+                }
+                Err(NativeRunError::Heartbeat(failure)) => (
+                    1,
+                    failure.diagnostic,
+                    failure.error,
+                    failure.termination_reason,
+                    "heartbeat failure",
+                ),
+            },
+            Self::ExecutionTimedOut { timeout_secs } => (
+                AGENT_EXECUTION_TIMEOUT_EXIT_CODE,
+                None,
+                AgentError::Execution(format!(
+                    "Agent execution timed out after {timeout_secs} seconds"
+                )),
+                CliTerminationReason::ExecutionTimeout,
+                "execution timeout",
+            ),
+            Self::UserCancelled => (
+                1,
+                None,
+                AgentError::Execution("Run cancelled by user".to_string()),
+                CliTerminationReason::UserCancellation,
+                "user cancellation",
+            ),
+        };
+
+        if let Err(shutdown_error) = shutdown_result {
+            log_warn!(
+                LOG_TAG,
+                "{backend} termination failed after {failure_context}: {}",
+                masker.mask_string(&shutdown_error.to_string())
+            );
+        }
+        Ok(CliExecutionResult {
+            stderr_lines: stderr_lines.unwrap_or_default(),
+            heartbeat,
+            control_error: Some(control_error),
+            cli_termination: Some(CliTerminationDiagnostic::new(termination_reason)),
+            ..native_execution_result(exit_code, failure_diagnostic())
+        })
+    }
+}
+
+pub(super) fn native_execution_result(
+    exit_code: i32,
+    failure_diagnostic: Option<CliFailureDiagnostic>,
+) -> CliExecutionResult {
+    CliExecutionResult {
+        exit_code,
+        cli_observed_exit: None,
+        stderr_lines: Vec::new(),
+        last_event_sequence: None,
+        event_delivery: None,
+        heartbeat: None,
+        jsonl_result: None,
+        post_result_cleanup_jsonl_result: None,
+        failure_diagnostic,
+        control_error: None,
+        cli_termination: None,
+    }
+}
+
+/// Retain stderr on the existing execution-error path without replacing typed
+/// failures or changing heartbeat/cancellation precedence. Call only after
+/// masking the collected lines together, before this additional output bound.
+pub(super) fn with_stderr_tail(error: AgentError, masked_stderr: &[String]) -> AgentError {
+    const MAX_TAIL_BYTES: usize = 4096;
+    const TRUNCATED: &str = "[truncated] ";
+
+    let (mut message, status) = match error {
+        AgentError::Execution(message) => (message, None),
+        AgentError::CliProcessExited { message, status } => (message, Some(status)),
+        other => return other,
+    };
+    let stderr = masked_stderr.join("\n");
+
+    // Keep whole escaped characters from the end, bounding the rendered bytes
+    // (not just the raw input) and preventing stderr from injecting log lines.
+    let mut tail = std::collections::VecDeque::new();
+    let mut bytes = 0;
+    for character in stderr.chars().rev() {
+        let escaped = character.escape_debug().to_string();
+        if bytes + escaped.len() > MAX_TAIL_BYTES - TRUNCATED.len() {
+            tail.push_front(TRUNCATED.to_string());
+            break;
+        }
+        bytes += escaped.len();
+        tail.push_front(escaped);
+    }
+    if !stderr.is_empty() {
+        message.push_str("; stderr tail: ");
+    }
+    for fragment in tail {
+        message.push_str(&fragment);
+    }
+    match status {
+        Some(status) => AgentError::CliProcessExited { message, status },
+        None => AgentError::Execution(message),
+    }
+}
+
+pub(super) async fn run_with_execution_deadline(
+    run: impl Future<Output = Result<CliExecutionResult, NativeRunError>>,
     deadline: Option<AgentExecutionDeadline>,
     user_cancellation: &CancellationToken,
     active_input: &ActiveInputController,
-) -> NativeRunOutcome<E> {
+) -> NativeRunOutcome {
     tokio::pin!(run);
 
     let deadline = deadline.map(|deadline| {

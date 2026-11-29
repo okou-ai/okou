@@ -5,20 +5,18 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use guest_contracts::diagnostics::{
-    AGENT_EXECUTION_TIMEOUT_EXIT_CODE, CliObservedExitDiagnostic, CliTerminationDiagnostic,
-    CliTerminationReason, FailureDetailSource,
-};
+use guest_contracts::diagnostics::{CliObservedExitDiagnostic, FailureDetailSource};
 use guest_telemetry::{log_info, log_warn};
 use serde_json::{Value, json};
 
 use crate::active_input::{ActiveInputFrame, ActiveInputWriter};
 use crate::cli::event_delivery::{EventDeliveryRuntime, EventDeliverySender};
-use crate::cli::heartbeat_monitor::{
-    NativeHeartbeatFailure, NativeHeartbeatOutcome, wait_for_native_heartbeat,
-};
+use crate::cli::heartbeat_monitor::wait_for_native_heartbeat;
 use crate::cli::jsonl_result::JsonlResultSummary;
-use crate::cli::native_execution::{NativeRunOutcome, run_with_execution_deadline};
+use crate::cli::native_execution::{
+    ANTIGRAVITY_ACP_LABEL, NativeRunError, NativeRunOutcome, NativeRunOutput,
+    native_execution_result, run_with_execution_deadline,
+};
 use crate::cli::{
     BestEffortAgentLog, CliEventIngestor, CliExecutionControls, CliExecutionResult,
     CliFailureDiagnostic, CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG,
@@ -42,17 +40,6 @@ const CANCEL_GRACE: Duration = Duration::from_secs(5);
 enum AcpRunEvent {
     Incoming(Result<AcpIncoming, AntigravityAcpError>),
     ActiveInput(Option<ActiveInputFrame>),
-}
-
-enum AcpRunError {
-    Execution(AgentError),
-    Heartbeat(NativeHeartbeatFailure),
-}
-
-impl From<AgentError> for AcpRunError {
-    fn from(error: AgentError) -> Self {
-        Self::Execution(error)
-    }
 }
 
 struct EventSink<'a, 'startup> {
@@ -380,10 +367,8 @@ async fn run_antigravity_acp(
     .await;
     active_input.close_terminal();
 
-    let cancelled_cleanly = if matches!(
-        &run_outcome,
-        NativeRunOutcome::ExecutionTimedOut { .. } | NativeRunOutcome::UserCancelled
-    ) && let Some(session_id) = active_session_id.as_deref()
+    let cancelled_cleanly = if run_outcome.is_timeout_or_cancellation()
+        && let Some(session_id) = active_session_id.as_deref()
         && !in_flight_prompts.is_empty()
     {
         match tokio::time::timeout(
@@ -444,115 +429,18 @@ async fn run_antigravity_acp(
     // Keep the temporary hooks directory alive until the child has exited.
     drop(launch);
 
-    if shutdown_result.is_ok()
-        && matches!(
-            &run_outcome,
-            NativeRunOutcome::ExecutionTimedOut { .. } | NativeRunOutcome::UserCancelled
-        )
-        && active_input_controller.sink_in_flight()
-    {
-        active_input_controller.mark_sink_stopped_after_consumer_exit();
-    }
-    let active_input_finalized = active_input_controller
-        .finalize_steered_declarations()
+    let active_input_result = run_outcome
+        .finalize_active_input_after_shutdown(&active_input_controller, shutdown_result.is_ok())
         .await;
     agent_log.flush().await;
 
-    match active_input_finalized {
-        Ok(()) => {}
-        Err(active_input_error) if matches!(&run_outcome, NativeRunOutcome::Completed(result) if matches!(result.as_ref(), Err(AcpRunError::Heartbeat(_)))) =>
-        {
-            log_warn!(
-                LOG_TAG,
-                "Antigravity active-input cleanup failed after heartbeat failure: {}",
-                masker.mask_string(&active_input_error.to_string())
-            );
-        }
-        Err(active_input_error) => {
-            if let Err(shutdown_error) = &shutdown_result {
-                return Err(AgentError::Execution(format!(
-                    "antigravity acp cleanup failed before active-input quiescence: {}",
-                    masker.mask_string(&shutdown_error.to_string())
-                )));
-            }
-            return Err(active_input_error);
-        }
-    }
-
-    match run_outcome {
-        NativeRunOutcome::Completed(run_result) => match (*run_result, shutdown_result) {
-            (Ok(result), Ok(())) => Ok(result),
-            (Ok(_), Err(error)) => Err(AgentError::Execution(format!(
-                "antigravity acp shutdown failed: {}",
-                masker.mask_string(&error.to_string())
-            ))),
-            (Err(AcpRunError::Execution(error)), Ok(())) => Err(error),
-            (Err(AcpRunError::Execution(error)), Err(shutdown_error)) => {
-                log_warn!(
-                    LOG_TAG,
-                    "antigravity acp shutdown failed after run error: {}",
-                    masker.mask_string(&shutdown_error.to_string())
-                );
-                Err(error)
-            }
-            (Err(AcpRunError::Heartbeat(failure)), shutdown_result) => {
-                if let Err(shutdown_error) = shutdown_result {
-                    log_warn!(
-                        LOG_TAG,
-                        "antigravity acp termination failed after heartbeat failure: {}",
-                        masker.mask_string(&shutdown_error.to_string())
-                    );
-                }
-                Ok(CliExecutionResult {
-                    heartbeat: failure.diagnostic,
-                    control_error: Some(failure.error),
-                    cli_termination: Some(CliTerminationDiagnostic::new(
-                        failure.termination_reason,
-                    )),
-                    ..acp_execution_result(1, None, None, ingestor.failure_diagnostic())
-                })
-            }
-        },
-        NativeRunOutcome::ExecutionTimedOut { timeout_secs } => {
-            if let Err(shutdown_error) = shutdown_result {
-                log_warn!(
-                    LOG_TAG,
-                    "antigravity acp termination failed after execution timeout: {}",
-                    masker.mask_string(&shutdown_error.to_string())
-                );
-            }
-            Ok(CliExecutionResult {
-                control_error: Some(AgentError::Execution(format!(
-                    "Agent execution timed out after {timeout_secs} seconds"
-                ))),
-                cli_termination: Some(CliTerminationDiagnostic::new(
-                    CliTerminationReason::ExecutionTimeout,
-                )),
-                ..acp_execution_result(
-                    AGENT_EXECUTION_TIMEOUT_EXIT_CODE,
-                    None,
-                    None,
-                    ingestor.failure_diagnostic(),
-                )
-            })
-        }
-        NativeRunOutcome::UserCancelled => {
-            if let Err(shutdown_error) = shutdown_result {
-                log_warn!(
-                    LOG_TAG,
-                    "antigravity acp termination failed after user cancellation: {}",
-                    masker.mask_string(&shutdown_error.to_string())
-                );
-            }
-            Ok(CliExecutionResult {
-                control_error: Some(AgentError::Execution("Run cancelled by user".to_string())),
-                cli_termination: Some(CliTerminationDiagnostic::new(
-                    CliTerminationReason::UserCancellation,
-                )),
-                ..acp_execution_result(1, None, None, ingestor.failure_diagnostic())
-            })
-        }
-    }
+    run_outcome.finish(
+        shutdown_result,
+        active_input_result,
+        NativeRunOutput::AntigravityAcp,
+        masker,
+        || ingestor.failure_diagnostic(),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -565,7 +453,7 @@ async fn send_steered_prompt(
     projector: &mut EventProjector<'_>,
     sink: &mut EventSink<'_, '_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
-) -> Result<Option<CliExecutionResult>, AcpRunError> {
+) -> Result<Option<CliExecutionResult>, NativeRunError> {
     log_info!(
         LOG_TAG,
         "Antigravity ACP active input steer: session_id={session_id} input_uuid={} in_flight={}",
@@ -636,7 +524,7 @@ async fn handle_acp_transport_or_rpc_error(
     error: AntigravityAcpError,
     projector: &mut EventProjector<'_>,
     sink: &mut EventSink<'_, '_>,
-) -> Result<CliExecutionResult, AcpRunError> {
+) -> Result<CliExecutionResult, NativeRunError> {
     match error {
         AntigravityAcpError::Rpc { error, .. } => {
             finish_rpc_error_result(*error, projector, sink).await
@@ -666,7 +554,7 @@ async fn handle_acp_transport_or_rpc_error(
             };
             Ok(acp_execution_result(1, None, None, Some(diagnostic)))
         }
-        other => Err(AcpRunError::Execution(acp_error(sink.masker, other))),
+        other => Err(NativeRunError::Execution(acp_error(sink.masker, other))),
     }
 }
 
@@ -674,7 +562,7 @@ async fn finish_rpc_error_result(
     rpc_error: JsonRpcError,
     projector: &mut EventProjector<'_>,
     sink: &mut EventSink<'_, '_>,
-) -> Result<CliExecutionResult, AcpRunError> {
+) -> Result<CliExecutionResult, NativeRunError> {
     let (events, diagnostic) = projector.finish_rpc_error(&rpc_error);
     sink.ingestor.replace_failure_diagnostic(diagnostic.clone());
     let jsonl_result = sink.emit_terminal_events(events).await?;
@@ -691,7 +579,7 @@ async fn next_acp_run_event(
     active_input: &mut ActiveInputWriter,
     active_input_open: bool,
     heartbeat_monitor: &mut HeartbeatMonitor,
-) -> Result<AcpRunEvent, AcpRunError> {
+) -> Result<AcpRunEvent, NativeRunError> {
     if active_input_open && let Some(frame) = active_input.try_next_frame() {
         return Ok(AcpRunEvent::ActiveInput(Some(frame)));
     }
@@ -710,7 +598,7 @@ async fn next_acp_run_event(
             Ok(AcpRunEvent::Incoming(incoming))
         }
         heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
-            Err(heartbeat_error(heartbeat_result))
+            Err(NativeRunError::from_heartbeat(heartbeat_result, ANTIGRAVITY_ACP_LABEL))
         }
     }
 }
@@ -744,7 +632,7 @@ async fn start_or_resume_session(
     client: &mut AntigravityAcpClient,
     runtime: &CliRuntimeConfig<'_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
-) -> Result<Result<(Value, bool), AntigravityAcpError>, AcpRunError> {
+) -> Result<Result<(Value, bool), AntigravityAcpError>, NativeRunError> {
     let resume_session_id = runtime.resume_session_id.as_ref();
     if resume_session_id.is_empty() {
         return Ok(race_with_heartbeat(
@@ -886,39 +774,22 @@ fn acp_execution_result(
     failure_diagnostic: Option<CliFailureDiagnostic>,
 ) -> CliExecutionResult {
     CliExecutionResult {
-        exit_code,
         cli_observed_exit,
-        stderr_lines: Vec::new(),
-        last_event_sequence: None,
-        event_delivery: None,
-        heartbeat: None,
         jsonl_result,
-        post_result_cleanup_jsonl_result: None,
-        failure_diagnostic,
-        control_error: None,
-        cli_termination: None,
+        ..native_execution_result(exit_code, failure_diagnostic)
     }
 }
 
 async fn race_with_heartbeat<T>(
     fut: impl Future<Output = Result<T, AntigravityAcpError>>,
     heartbeat_monitor: &mut HeartbeatMonitor,
-) -> Result<Result<T, AntigravityAcpError>, AcpRunError> {
+) -> Result<Result<T, AntigravityAcpError>, NativeRunError> {
     tokio::select! {
         biased;
         result = fut => Ok(result),
         heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
-            Err(heartbeat_error(heartbeat_result))
+            Err(NativeRunError::from_heartbeat(heartbeat_result, ANTIGRAVITY_ACP_LABEL))
         }
-    }
-}
-
-fn heartbeat_error(result: NativeHeartbeatOutcome) -> AcpRunError {
-    match result {
-        NativeHeartbeatOutcome::Failed(failure) => AcpRunError::Heartbeat(failure),
-        NativeHeartbeatOutcome::Stopped => AcpRunError::Execution(AgentError::Execution(
-            "heartbeat stopped before antigravity acp completed".to_string(),
-        )),
     }
 }
 
