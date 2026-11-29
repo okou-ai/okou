@@ -20,6 +20,7 @@ import ai.okou.android.awaitChatList
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
+import ai.okou.android.openChatListSettings
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
 import android.app.UiModeManager
@@ -208,7 +209,7 @@ class ScreenshotScenario {
             }
             ActivityScenario.launch(MainActivity::class.java).use {
                 device.awaitChatList(app)
-                description(R.string.settings).click()
+                device.openChatListSettings(app)
                 text(R.string.settings_model_accounts).click()
                 text(R.string.settings_accounts_empty)
                 text(R.string.settings_accounts_web_connect)
