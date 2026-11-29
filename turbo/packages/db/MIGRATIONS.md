@@ -150,6 +150,50 @@ the current table shapes. The validator asserted only the one-time route
 consolidation and installation rebinding; the resulting canonical DM route keys
 are enforced by the integration ingress tests.
 
+### Retired artifact storage transition validators (2026-11-29)
+
+The RunArtifact retirement removes the transition validators for migrations
+`1655_backfill_files_and_artifact_access` (#51416),
+`1656_normalize_video_and_repoint_file_references` and
+`1657_switch_image_artifacts_file_fk` (#51627), and
+`1658_drop_retired_artifact_tables_and_rename_shares` (#51679):
+`scripts/test-files-and-artifact-access-backfill.ts`,
+`scripts/test-r2-file-fk-and-video-normalization.ts` and
+`scripts/test-artifact-storage-retirement.ts`. Migration 1658 shipped in release
+#51659 (API 2.144.1): the
+[production API promotion job](https://github.com/okou-ai/okou/actions/runs/46124882999/job/140920814096)
+completed its migration smoke test and then completed 1658 against production
+at 2026-11-28 08:31:09 UTC. This is execution evidence, not a direct production
+journal SELECT. The release rollback resolver rejects every target that does not
+contain the 1658 commit, so no API that rollback can select predates these
+migrations.
+
+`test-files-and-artifact-access-permanent.ts` retains every surviving schema
+invariant on both replayed and freshly generated schemas: absence of the nine
+retired tables, the three dropped `artifacts` columns and
+`artifacts_projection_file_org_idx`; the `files` origin and nonempty
+organization checks; the validated `artifacts_visibility_check` and
+`artifacts_author_category_created_idx`; the canonical `artifact_shares`
+primary key, cascading foreign key, index and required email; and the sole,
+validated and cascading `image_artifacts_file_id_files_id_fk`. No invariant
+needed promotion. The remaining assertions covered only the transition:
+backfill and repoint mappings, duplicate merges preserving shares and
+favorites, video normalization (the current schema has no `kind` or
+`display_kind` constraint for it), batch replay idempotency, `NOT VALID`
+pre-states, row survival across the rename, and the 1658 `RESTRICT` rollback
+that left the journal unadvanced.
+
+The 1483 web-upload thread repair validator,
+`scripts/test-web-upload-artifact-threads.ts`, and its CI step are also
+retired: migration `1483_repair_web_upload_artifact_threads` repaired
+`run_uploaded_files` thread associations, and 1658 dropped that table. The
+one-time #35240 hosted publication preflight,
+`scripts/audit-hosted-publication-history.sql`, is deleted because it reads the
+dropped `run_uploaded_files` and fails against the current schema. Recover
+these sources from the
+[pre-retirement revision](https://github.com/okou-ai/okou/tree/04d2ff311343ba3e095b5c5c8886caa821297257/turbo/packages/db/scripts).
+Shipped SQL, snapshots, journal and the 1658 rollback floor are unchanged.
+
 ### Former transition validator inventory
 
 - `scripts/test-artifact-thread-catalog-migration.ts` replays the actual additive
