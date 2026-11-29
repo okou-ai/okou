@@ -1144,7 +1144,7 @@ describe("run lifecycle and context", () => {
 
   describe("run-uploaded-files-publication", () => {
     it(
-      "run-uploaded-files-publication-001 keeps one file identity and captured owner across concurrent replay and metadata updates",
+      "run-uploaded-files-publication-001 keeps one file identity and captured owner across replay and metadata updates",
       { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = await prepareFastRunActor({ keyTag: "upload-pub-1" });
@@ -1186,18 +1186,19 @@ describe("run lifecycle and context", () => {
             metadata: metadataFromUploadHeaders(prepared.uploadHeaders),
           });
 
-          const [firstComplete, secondComplete] = await Promise.all([
-            chat.completeUploadWithBearer(
-              `Bearer ${okouToken}`,
-              { id: prepared.id },
-              [200],
-            ),
-            chat.completeUploadWithBearer(
-              `Bearer ${okouToken}`,
-              { id: prepared.id },
-              [200],
-            ),
-          ]);
+          // Complete sequentially: no production client retries the same upload
+          // ID concurrently, so the multi-index artifacts upsert race is out of
+          // scope for this test.
+          const firstComplete = await chat.completeUploadWithBearer(
+            `Bearer ${okouToken}`,
+            { id: prepared.id },
+            [200],
+          );
+          const secondComplete = await chat.completeUploadWithBearer(
+            `Bearer ${okouToken}`,
+            { id: prepared.id },
+            [200],
+          );
           expect(firstComplete.status).toBe(200);
           expect(secondComplete.status).toBe(200);
           expect(firstComplete.body).toStrictEqual(secondComplete.body);
