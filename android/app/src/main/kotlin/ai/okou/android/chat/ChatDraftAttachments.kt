@@ -261,6 +261,7 @@ private fun ChatDraftAttachmentCard(
             }
     if (image) {
         val showFilename = attachment.failure == AttachmentFailure.TooLarge
+        val removeBadgeSize = 24.dp
         val focus = remember { FocusRequester() }
         val imageFocus =
             if (restoreFocus)
@@ -309,6 +310,7 @@ private fun ChatDraftAttachmentCard(
                         if (showFilename)
                             Text(
                                 text = attachment.filename,
+                                modifier = Modifier.padding(end = removeBadgeSize + 4.dp),
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -326,10 +328,12 @@ private fun ChatDraftAttachmentCard(
             IconButton(
                 onClick = remove,
                 modifier =
-                    Modifier.align(Alignment.TopEnd).minimumInteractiveComponentSize().size(24.dp),
+                    Modifier.align(Alignment.TopEnd)
+                        .minimumInteractiveComponentSize()
+                        .size(removeBadgeSize),
             ) {
                 Box(
-                    Modifier.size(24.dp)
+                    Modifier.size(removeBadgeSize)
                         .background(colors.surfaceContainerLow, CircleShape)
                         .border(1.dp, colors.outlineVariant, CircleShape),
                     contentAlignment = Alignment.Center,
