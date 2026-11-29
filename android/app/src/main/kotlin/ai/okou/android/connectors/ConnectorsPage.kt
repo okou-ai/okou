@@ -469,20 +469,20 @@ private fun ConnectorDirectory(
                                 query.isNotEmpty() ->
                                     ConnectorEmpty(
                                         R.string.connector_no_match,
-                                        R.string.connector_clear,
+                                        action = R.string.connector_clear,
                                         onAction = clearQuery,
                                     )
                                 route.category != null ->
                                     ConnectorEmpty(
                                         R.string.connector_empty_category,
-                                        R.string.connector_clear_category,
+                                        action = R.string.connector_clear_category,
                                     ) {
                                         setCategory(null)
                                     }
                                 route.connected ->
                                     ConnectorEmpty(
                                         R.string.connector_empty_connected,
-                                        R.string.connector_discover_action,
+                                        action = R.string.connector_discover_action,
                                     ) {
                                         route.connected = false
                                     }
@@ -858,17 +858,16 @@ internal fun ConnectorSkeleton(label: String, rows: Int) {
 @Composable
 internal fun ConnectorEmpty(
     title: Int,
+    modifier: Modifier = Modifier,
     action: Int? = null,
-    titleModifier: Modifier = Modifier,
     onAction: () -> Unit = {},
 ) {
     Column(
-        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 24.dp),
+        modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             stringResource(title),
-            modifier = titleModifier,
             style = connectorBodyType().copy(fontWeight = FontWeight.SemiBold),
         )
         if (action != null)

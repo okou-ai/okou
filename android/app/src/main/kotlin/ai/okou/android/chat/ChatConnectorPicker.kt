@@ -594,8 +594,10 @@ internal fun ChatConnectorOptionsButton(
                     overviewData.isEmpty() ->
                         ConnectorEmpty(
                             R.string.connector_empty_connected,
-                            titleModifier =
-                                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            modifier =
+                                Modifier.semantics(mergeDescendants = true) {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
                         )
                     else ->
                         Column {
