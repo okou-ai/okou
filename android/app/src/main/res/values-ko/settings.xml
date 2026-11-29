@@ -94,7 +94,6 @@
     <string name="settings_proactive_refresh_failed">동기화하지 못했습니다. 마지막으로 확인한 설정을 표시합니다.</string>
     <string name="settings_proactive_preparing">일정을 준비하는 중…</string>
     <string name="settings_proactive_schedule_failed">선택한 설정을 저장했습니다. 일정을 확인하세요.</string>
-    <string name="settings_proactive_save_unconfirmed">저장 결과를 아직 확인할 수 없습니다.</string>
     <string name="settings_morning_brief">아침 브리핑</string>
     <string name="settings_morning_brief_detail">선택한 시간대 기준 오전 7시 전에 전달됩니다</string>
     <string name="settings_morning_brief_save_failed">아침 브리핑을 저장하지 못했습니다. 이전 설정을 복원했습니다.</string>

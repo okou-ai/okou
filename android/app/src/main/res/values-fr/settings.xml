@@ -94,7 +94,6 @@
     <string name="settings_proactive_refresh_failed">Échec de la synchronisation. Le dernier paramètre confirmé est affiché.</string>
     <string name="settings_proactive_preparing">Préparation de la planification…</string>
     <string name="settings_proactive_schedule_failed">Votre choix a été enregistré. Vérifiez la planification.</string>
-    <string name="settings_proactive_save_unconfirmed">L’enregistrement n’est pas encore confirmé.</string>
     <string name="settings_morning_brief">Résumé matinal</string>
     <string name="settings_morning_brief_detail">Livré avant 7 h dans le fuseau horaire choisi</string>
     <string name="settings_morning_brief_save_failed">Impossible d’enregistrer le résumé matinal. Le paramètre précédent a été rétabli.</string>

@@ -3,6 +3,8 @@ package ai.okou.android.preferences
 import ai.okou.android.TestChatService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.UpdatePreferencesRequest
+import ai.okou.android.api.generated.UpdatePreferencesRequestColorTheme
+import ai.okou.android.api.generated.UpdatePreferencesRequestLocale
 import ai.okou.android.api.generated.UpdatePreferencesRequestTheme
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.api.generated.UserPreferencesColorTheme
@@ -271,6 +273,11 @@ class MemberPreferencesModelTest {
         model.selectTimezone("Asia/Shanghai")
         runCurrent()
 
+        assertTrue(model.uiState.value.timezoneScheduleUpdatePending)
+        assertEquals(2, api.requests.size)
+        model.retry()
+        runCurrent()
+
         assertEquals(
             listOf("Asia/Tokyo", "Asia/Shanghai", "Asia/Tokyo"),
             api.requests.map { it.timezone },
@@ -324,147 +331,52 @@ class MemberPreferencesModelTest {
     }
 
     @Test
-    fun failureRetainsIntentAndAnExplicitSecondFieldMergesWithoutWritingAppearance() {
-        val service = Service().apply { write = { throw IOException("offline") } }
-        check(service) { model, api, _ ->
+    fun ambiguousAppearanceSaveKeepsTheLocalValueAndOnlySavesTheNextEdit() =
+        check { model, api, _ ->
+            val commit = api.write
+            var reads = 0
+            api.load = { api.stored.also { reads++ } }
+            api.write = { throw ApiFailure.IncompatibleResponse() }
             model.selectColorTheme(UserPreferencesColorTheme.BERRY_BLUSH)
             runCurrent()
-            assertEquals(PreferenceStatus.SaveFailed, model.uiState.value.status)
-            assertEquals(UserPreferencesColorTheme.BERRY_BLUSH, model.uiState.value.colorTheme)
+
+            assertEquals(PreferenceStatus.Ready, model.uiState.value.status)
+            assertEquals(
+                UserPreferencesColorTheme.BERRY_BLUSH,
+                model.uiState.value.localSnapshot.colorTheme,
+            )
             assertEquals(
                 UserPreferencesColorTheme.DEFAULT,
                 model.uiState.value.confirmed.colorTheme,
             )
-            model.foreground(true)
-            runCurrent()
-            assertEquals(PreferenceStatus.SaveFailed, model.uiState.value.status)
-            assertEquals(UserPreferencesColorTheme.BERRY_BLUSH, model.uiState.value.colorTheme)
-            api.write = { request ->
-                api.stored
-                    .copy(
-                        colorTheme =
-                            UserPreferencesColorTheme.valueOf(
-                                checkNotNull(request.colorTheme).name,
-                            ),
-                        locale = UserPreferencesLocale.valueOf(checkNotNull(request.locale).name),
-                    )
-                    .also { api.stored = it }
-            }
+            assertNull(model.uiState.value.pending)
+            assertTrue(model.notices.value.single().keptAppearance)
+            assertFalse(model.notices.value.single().rolledBack)
+            assertEquals(0, reads)
+
+            api.write = commit
             model.selectLocale(UserPreferencesLocale.JA_JP)
             runCurrent()
-            assertEquals(PreferenceStatus.Ready, model.uiState.value.status)
-            assertEquals(UserPreferencesLocale.JA_JP, model.uiState.value.locale)
+            assertEquals(
+                listOf(
+                    UpdatePreferencesRequest(
+                        colorTheme = UpdatePreferencesRequestColorTheme.BERRY_BLUSH,
+                    ),
+                    UpdatePreferencesRequest(locale = UpdatePreferencesRequestLocale.JA_JP),
+                ),
+                api.requests,
+            )
             assertEquals(
                 UserPreferencesColorTheme.BERRY_BLUSH,
-                model.uiState.value.confirmed.colorTheme,
+                model.uiState.value.localSnapshot.colorTheme,
             )
-            assertNull(api.requests.last().theme)
-            assertNull(model.uiState.value.pending)
-        }
-    }
-
-    @Test
-    fun retryOrCanonicalReadbackResolvesAWriteWhoseResponseWasLost() {
-        val service =
-            Service().apply {
-                write = { request ->
-                    stored =
-                        stored.copy(
-                            colorTheme =
-                                UserPreferencesColorTheme.valueOf(
-                                    checkNotNull(request.colorTheme).name,
-                                ),
-                        )
-                    throw IOException("response lost")
-                }
-            }
-        check(service) { model, api, _ ->
-            val reads = mutableListOf<Long>()
-            api.load = {
-                reads += currentTime
-                if (reads.size == 1) throw ApiFailure.Http(429, null, null, 1L)
-                api.stored
-            }
-            model.selectColorTheme(UserPreferencesColorTheme.DEEP_LAGOON)
-            runCurrent()
-            assertEquals(PreferenceStatus.SaveFailed, model.uiState.value.status)
-            advanceTimeBy(3_000)
-            runCurrent()
-            assertEquals(listOf(3_000L), reads)
-            val enabled = !api.stored.cloudBrowserEnabledByDefault
-            api.write = { request ->
-                api.stored
-                    .copy(
-                        cloudBrowserEnabledByDefault =
-                            checkNotNull(request.cloudBrowserEnabledByDefault),
-                    )
-                    .also { api.stored = it }
-            }
-            advanceTimeBy(400)
-            model.setCloudBrowser(enabled)
-            model.retry()
-            advanceTimeBy(599)
-            runCurrent()
-            assertEquals(listOf(3_000L), reads)
-            assertEquals(1, api.requests.size)
-            assertEquals(enabled, model.uiState.value.cloudBrowser)
-
-            advanceTimeBy(1)
-            runCurrent()
-            assertEquals(listOf(3_000L, 4_000L), reads)
-            assertEquals(PreferenceStatus.Ready, model.uiState.value.status)
-            assertEquals(
-                UserPreferencesColorTheme.DEEP_LAGOON,
-                model.uiState.value.confirmed.colorTheme,
-            )
-            assertNull(model.uiState.value.pending)
-            assertEquals(2, api.requests.size)
-            assertNull(api.requests.last().colorTheme)
-            assertEquals(enabled, model.uiState.value.confirmed.cloudBrowserEnabledByDefault)
-            api.write = { throw IOException("offline") }
-            model.selectLocale(UserPreferencesLocale.JA_JP)
-            runCurrent()
-            api.write = {
-                api.stored.copy(locale = UserPreferencesLocale.JA_JP).also { api.stored = it }
-            }
-            model.retry()
-            runCurrent()
             assertEquals(UserPreferencesLocale.JA_JP, model.uiState.value.confirmed.locale)
-            assertEquals(PreferenceStatus.Ready, model.uiState.value.status)
+            assertEquals(0, reads)
+            assertEquals(1, model.notices.value.size)
         }
-    }
 
     @Test
-    fun retryReadsTheCanonicalPreferenceWhenTheSaveResponseCannotBeDecoded() {
-        val service =
-            Service().apply {
-                val commit = write
-                write = { request ->
-                    commit(request)
-                    throw ApiFailure.IncompatibleResponse()
-                }
-            }
-        check(service) { model, api, _ ->
-            model.selectColorTheme(UserPreferencesColorTheme.DEEP_LAGOON)
-            runCurrent()
-            assertEquals(PreferenceStatus.SaveFailed, model.uiState.value.status)
-            assertEquals(UserPreferencesColorTheme.DEEP_LAGOON, model.uiState.value.colorTheme)
-
-            model.retry()
-            runCurrent()
-
-            assertEquals(PreferenceStatus.Ready, model.uiState.value.status)
-            assertEquals(
-                UserPreferencesColorTheme.DEEP_LAGOON,
-                model.uiState.value.confirmed.colorTheme,
-            )
-            assertNull(model.uiState.value.pending)
-            assertEquals(1, api.requests.size)
-        }
-    }
-
-    @Test
-    fun timezoneConflictRetriesAndPreservesLaterAppearanceChanges() {
+    fun timezoneConflictAcknowledgesEverySavedFieldAndRetriesOnlyTheSchedule() {
         val service = Service()
         val save = service.write
         service.write = { request ->
@@ -503,8 +415,13 @@ class MemberPreferencesModelTest {
                 api.requests,
             )
             assertEquals(PreferenceStatus.Ready, model.uiState.value.status)
-            assertEquals(UserPreferencesTheme.LIGHT, model.uiState.value.confirmed.theme)
+            assertEquals(UserPreferencesTheme.DARK, model.uiState.value.confirmed.theme)
+            assertEquals(UserPreferencesTheme.LIGHT, api.stored.theme)
             assertNull(model.uiState.value.pending)
+
+            model.refresh()
+            runCurrent()
+            assertEquals(UserPreferencesTheme.LIGHT, model.uiState.value.confirmed.theme)
         }
     }
 
@@ -537,14 +454,11 @@ class MemberPreferencesModelTest {
     }
 
     @Test
-    fun queuedAppearanceSavesWithoutRepeatingAnObsoleteTimezone() {
+    fun queuedAppearanceSavesIndependentlyOfTheAcknowledgedScheduleRepair() =
         check { model, api, _ ->
             val release = CompletableDeferred<Unit>()
-            val readback = CompletableDeferred<Unit>()
-            api.load = {
-                readback.await()
-                api.stored
-            }
+            var reads = 0
+            api.load = { api.stored.also { reads++ } }
             val save = api.write
             api.write = { update ->
                 if (update.timezone == "Asia/Tokyo") {
@@ -559,12 +473,6 @@ class MemberPreferencesModelTest {
             model.selectTheme(UserPreferencesTheme.DARK)
             release.complete(Unit)
             runCurrent()
-            assertEquals(1, api.requests.size)
-            assertEquals("Asia/Tokyo", model.uiState.value.confirmed.timezone)
-
-            api.stored = api.stored.copy(timezone = "Asia/Shanghai")
-            readback.complete(Unit)
-            runCurrent()
 
             assertEquals(
                 listOf(
@@ -573,10 +481,52 @@ class MemberPreferencesModelTest {
                 ),
                 api.requests,
             )
-            assertEquals("Asia/Shanghai", model.uiState.value.timezone)
+            assertTrue(model.uiState.value.timezoneScheduleUpdatePending)
+            assertEquals("Asia/Tokyo", model.uiState.value.confirmed.timezone)
             assertEquals(UserPreferencesTheme.DARK, api.stored.theme)
+            assertEquals(0, reads)
+
+            api.stored = api.stored.copy(timezone = "Asia/Shanghai")
+            model.refresh()
+            runCurrent()
+            assertEquals(1, reads)
+            assertEquals("Asia/Shanghai", model.uiState.value.timezone)
             assertNull(model.uiState.value.pending)
         }
+
+    @Test
+    fun appearanceEditCanProceedAfterAnOlderScheduleRepairIsThrottled() = check { model, api, _ ->
+        val save = api.write
+        api.write = { update ->
+            save(update)
+            throw ApiFailure.Http(409, "CONFLICT", null, null)
+        }
+        model.selectTimezone("Asia/Tokyo")
+        runCurrent()
+        val throttle = CompletableDeferred<Unit>()
+        api.write = { update ->
+            if (update.timezone != null) {
+                throttle.await()
+                throw ApiFailure.Http(429, null, null, 10)
+            }
+            save(update)
+        }
+        model.retry()
+        runCurrent()
+        model.selectTheme(UserPreferencesTheme.DARK)
+        throttle.complete(Unit)
+        runCurrent()
+
+        assertEquals(3, api.requests.size)
+        assertEquals(
+            UpdatePreferencesRequest(theme = UpdatePreferencesRequestTheme.DARK),
+            api.requests.last(),
+        )
+        assertEquals(UserPreferencesTheme.DARK, model.uiState.value.confirmed.theme)
+        assertTrue(model.uiState.value.timezoneScheduleUpdatePending)
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(3, api.requests.size)
     }
 
     @Test
@@ -605,29 +555,31 @@ class MemberPreferencesModelTest {
     }
 
     @Test
-    fun lostTimezoneWriteResponseRetriesTheScheduleAfterReadingTheSavedValue() {
-        val service = Service()
-        val save = service.write
-        service.write = { request ->
-            save(request)
-            throw IOException("response lost before schedule confirmation")
-        }
-        check(service) { model, api, _ ->
+    fun lostTimezoneWriteResponseRollsBackAndNormalRefreshAdoptsTheServerValue() =
+        check { model, api, _ ->
+            val original = model.uiState.value.timezone
+            val commit = api.write
+            var reads = 0
+            api.load = { api.stored.also { reads++ } }
+            api.write = { request ->
+                commit(request)
+                throw IOException("response lost")
+            }
             model.selectTimezone("Asia/Tokyo")
             runCurrent()
-            assertEquals(PreferenceStatus.SaveFailed, model.uiState.value.status)
-            assertEquals("Asia/Tokyo", api.stored.timezone)
-
-            api.write = save
-            model.retry()
+            assertEquals(PreferenceStatus.Ready, model.uiState.value.status)
+            assertEquals(original, model.uiState.value.timezone)
+            assertFalse(model.uiState.value.timezoneScheduleUpdatePending)
+            assertNull(model.uiState.value.pending)
+            assertTrue(model.notices.value.single().timezoneOnly)
+            assertEquals(0, reads)
+            model.refresh()
             runCurrent()
 
-            val update = UpdatePreferencesRequest(timezone = "Asia/Tokyo")
-            assertEquals(listOf(update, update), api.requests)
-            assertEquals(PreferenceStatus.Ready, model.uiState.value.status)
-            assertNull(model.uiState.value.pending)
+            assertEquals("Asia/Tokyo", model.uiState.value.timezone)
+            assertEquals(1, reads)
+            assertEquals(listOf(UpdatePreferencesRequest(timezone = "Asia/Tokyo")), api.requests)
         }
-    }
 
     @Test
     fun choicesQueuedDuringAReadOnlySendTheLastValue() {
@@ -659,75 +611,85 @@ class MemberPreferencesModelTest {
     }
 
     @Test
-    fun exhaustedLocaleSaveUsesTwoThreeSecondRetriesAndRestoresConfirmedLocale() =
+    fun throttledLocaleSaveHonorsRetryAfterThenRollsBack() = check { model, api, _ ->
+        val confirmed = model.uiState.value.locale
+        val writes = mutableListOf<Long>()
+        var reads = 0
+        api.load = { api.stored.also { reads++ } }
+        api.write = {
+            writes += currentTime
+            throw ApiFailure.Http(429, null, null, 2L)
+        }
+        model.selectLocale(UserPreferencesLocale.JA_JP)
+        advanceTimeBy(3_999)
+        runCurrent()
+        assertEquals(UserPreferencesLocale.JA_JP, model.uiState.value.locale)
+        assertEquals(listOf(0L, 2_000L), writes)
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf(0L, 2_000L, 4_000L), writes)
+        assertEquals(confirmed, model.uiState.value.locale)
+        assertNull(model.uiState.value.pending)
+        assertTrue(model.notices.value.single().rolledBack)
+        assertEquals(0, reads)
+    }
+
+    @Test
+    fun anIndependentEditKeepsTheServerDelayForAStillPendingThrottledField() =
         check { model, api, _ ->
-            val confirmed = model.uiState.value.locale
-            val events = mutableListOf<Pair<String, Long>>()
-            api.load = {
-                events += "read" to currentTime
-                api.stored
-            }
-            api.write = {
-                events += "write" to currentTime
-                throw IOException("request outcome unknown")
+            val save = api.write
+            val writes = mutableListOf<Long>()
+            api.write = { update ->
+                writes += currentTime
+                if (writes.size == 1) throw ApiFailure.Http(429, null, null, 10)
+                save(update)
             }
             model.selectLocale(UserPreferencesLocale.JA_JP)
             runCurrent()
-            advanceTimeBy(5_999)
+            model.selectTheme(UserPreferencesTheme.DARK)
+            advanceTimeBy(9_999)
             runCurrent()
-            assertEquals(UserPreferencesLocale.JA_JP, model.uiState.value.locale)
-            assertEquals(listOf("write" to 0L, "read" to 3_000L, "write" to 3_000L), events)
+            assertEquals(listOf(0L), writes)
+            assertEquals(UserPreferencesTheme.DARK, model.uiState.value.theme)
 
             advanceTimeBy(1)
             runCurrent()
+            assertEquals(listOf(0L, 10_000L), writes)
             assertEquals(
-                listOf(
-                    "write" to 0L,
-                    "read" to 3_000L,
-                    "write" to 3_000L,
-                    "read" to 6_000L,
-                    "write" to 6_000L,
-                    "read" to 6_000L,
+                UpdatePreferencesRequest(
+                    locale = UpdatePreferencesRequestLocale.JA_JP,
+                    theme = UpdatePreferencesRequestTheme.DARK,
                 ),
-                events,
+                api.requests.last(),
             )
-            assertEquals(confirmed, model.uiState.value.locale)
             assertNull(model.uiState.value.pending)
-            val notice = model.notices.value.single() as PreferenceSaveNotice.Rejected
-            assertTrue(notice.rolledBack)
-            assertFalse(notice.keptAppearance)
-            advanceTimeBy(60_000)
-            runCurrent()
-            assertEquals(3, api.requests.size)
         }
 
     @Test
-    fun unconfirmedSaveWaitsForAuthoritativeReadWithoutReplayingTheWrite() =
-        check { model, api, _ ->
-            val save = api.write
-            api.write = { request ->
-                save(request)
-                throw IOException("response lost")
-            }
-            api.load = { throw IOException("cannot confirm") }
-            model.setCloudBrowser(true)
-            runCurrent()
-            advanceTimeBy(6_000)
-            runCurrent()
-            assertEquals(PreferenceStatus.SaveUnconfirmed, model.uiState.value.status)
-            assertTrue(model.uiState.value.cloudBrowser)
-            assertNull(model.pendingForWorkspaceRestore())
-            assertTrue(model.notices.value.single() is PreferenceSaveNotice.Unconfirmed)
-
-            api.load = { api.stored }
-            model.foreground(true)
-            runCurrent()
-            assertEquals(PreferenceStatus.Ready, model.uiState.value.status)
-            assertTrue(model.uiState.value.confirmed.cloudBrowserEnabledByDefault)
-            assertNull(model.uiState.value.pending)
-            assertTrue(model.notices.value.isEmpty())
-            assertEquals(1, api.requests.size)
+    fun anIndependentEditDuringARetryDoesNotResetTheCurrentSaveBudget() = check { model, api, _ ->
+        val secondWrite = CompletableDeferred<Unit>()
+        val writes = mutableListOf<Long>()
+        api.write = {
+            writes += currentTime
+            if (writes.size == 2) secondWrite.await()
+            throw ApiFailure.Http(429, null, null, 2L)
         }
+        val confirmed = model.uiState.value.locale
+        model.selectLocale(UserPreferencesLocale.JA_JP)
+        advanceTimeBy(2_000)
+        runCurrent()
+        model.selectTheme(UserPreferencesTheme.DARK)
+        secondWrite.complete(Unit)
+        runCurrent()
+
+        advanceTimeBy(4_000)
+        runCurrent()
+        assertEquals(listOf(0L, 2_000L, 4_000L), writes)
+        assertEquals(confirmed, model.uiState.value.locale)
+        assertEquals(UserPreferencesTheme.DARK, model.uiState.value.localSnapshot.theme)
+        assertNull(model.uiState.value.pending)
+    }
 
     @Test
     fun sharedAppearanceReadsCanonicalModeAndKeepsLocalModeOnRejection() =
@@ -748,7 +710,7 @@ class MemberPreferencesModelTest {
             assertEquals(UserPreferencesTheme.LIGHT, model.uiState.value.localSnapshot.theme)
             assertEquals(UserPreferencesTheme.DARK, model.uiState.value.confirmed.theme)
             assertNull(model.uiState.value.pending)
-            val notice = model.notices.value.single() as PreferenceSaveNotice.Rejected
+            val notice = model.notices.value.single()
             assertFalse(notice.rolledBack)
             assertTrue(notice.keptAppearance)
             assertEquals(
@@ -795,69 +757,75 @@ class MemberPreferencesModelTest {
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MemberPreferencesRefreshTest {
     @Test
-    fun lostScheduleRepairResponseDoesNotRestoreAnObsoleteTimezone() = check { model, service, _ ->
-        val commit = service.write
-        service.write = { request ->
-            commit(request)
-            throw ApiFailure.Http(409, "CONFLICT", null, null)
+    fun ambiguousScheduleRepairKeepsTheAcknowledgedTimezoneAndRequiresAnotherExplicitRetry() =
+        check { model, service, _ ->
+            val commit = service.write
+            service.write = { request ->
+                commit(request)
+                throw ApiFailure.Http(409, "CONFLICT", null, null)
+            }
+            model.selectTimezone("Asia/Tokyo")
+            runCurrent()
+            assertTrue(model.uiState.value.timezoneScheduleUpdatePending)
+
+            service.write = { throw IOException("repair response lost") }
+            model.retry()
+            runCurrent()
+            assertEquals(2, service.requests.size)
+
+            service.stored = service.stored.copy(timezone = "Asia/Shanghai")
+            service.write = commit
+            advanceTimeBy(10_000)
+            runCurrent()
+            assertEquals("Asia/Tokyo", model.uiState.value.timezone)
+            assertTrue(model.uiState.value.timezoneScheduleUpdatePending)
+            assertEquals(2, service.requests.size)
+
+            model.retry()
+            runCurrent()
+            assertEquals(2, service.requests.size)
+            assertEquals("Asia/Shanghai", service.stored.timezone)
+            assertEquals("Asia/Shanghai", model.uiState.value.timezone)
+            assertNull(model.uiState.value.pending)
         }
-        model.selectTimezone("Asia/Tokyo")
-        runCurrent()
-        assertTrue(model.uiState.value.timezoneScheduleUpdatePending)
-
-        service.write = { throw IOException("repair response lost") }
-        model.retry()
-        runCurrent()
-        assertEquals(2, service.requests.size)
-
-        service.stored = service.stored.copy(timezone = "Asia/Shanghai")
-        service.write = commit
-        advanceTimeBy(3_000)
-        runCurrent()
-
-        assertEquals(2, service.requests.size)
-        assertEquals("Asia/Shanghai", service.stored.timezone)
-        assertEquals("Asia/Shanghai", model.uiState.value.timezone)
-        assertNull(model.uiState.value.pending)
-    }
 
     @Test
-    fun staleReadbackKeepsTheLatestSwitchChoice() = check { model, service, _ ->
-        service.stored = service.stored.copy(cloudBrowserEnabledByDefault = false)
-        model.refresh()
-        runCurrent()
-        val firstWrite = CompletableDeferred<Unit>()
-        val commit = service.write
-        var delayed: UpdatePreferencesRequest? = null
-        service.write = { request ->
-            if (request.cloudBrowserEnabledByDefault == true) {
-                firstWrite.await()
-                delayed = request
-                throw IOException("response lost")
+    fun aNewerSwitchChoiceFollowsTheAmbiguousAttemptWithoutAnotherRead() =
+        check { model, service, _ ->
+            service.stored = service.stored.copy(cloudBrowserEnabledByDefault = false)
+            model.refresh()
+            runCurrent()
+            val firstWrite = CompletableDeferred<Unit>()
+            val commit = service.write
+            var reads = 0
+            service.write = { request ->
+                if (request.cloudBrowserEnabledByDefault == true) {
+                    firstWrite.await()
+                    commit(request)
+                    throw IOException("response lost")
+                }
+                commit(request)
             }
-            commit(request)
-        }
-        service.load = {
-            val before = service.stored
-            // The first write commits after the read takes its snapshot.
-            delayed?.let { commit(it) }
-            before
-        }
+            service.load = { service.stored.also { reads++ } }
 
-        model.setCloudBrowser(true)
-        runCurrent()
-        model.setCloudBrowser(false)
-        assertFalse(model.uiState.value.cloudBrowser)
-        firstWrite.complete(Unit)
-        runCurrent()
-        advanceTimeBy(3_000)
-        runCurrent()
+            model.setCloudBrowser(true)
+            runCurrent()
+            assertNull(model.pendingForWorkspaceRestore())
+            model.setCloudBrowser(false)
+            assertEquals(false, model.pendingForWorkspaceRestore()?.cloudBrowser)
+            assertFalse(model.uiState.value.cloudBrowser)
+            firstWrite.complete(Unit)
+            runCurrent()
+            assertEquals(0, reads)
 
-        assertEquals(listOf(true, false), service.requests.map { it.cloudBrowserEnabledByDefault })
-        assertFalse(service.stored.cloudBrowserEnabledByDefault)
-        assertFalse(model.uiState.value.confirmed.cloudBrowserEnabledByDefault)
-        assertNull(model.uiState.value.pending)
-    }
+            assertEquals(
+                listOf(true, false),
+                service.requests.map { it.cloudBrowserEnabledByDefault },
+            )
+            assertFalse(service.stored.cloudBrowserEnabledByDefault)
+            assertFalse(model.uiState.value.confirmed.cloudBrowserEnabledByDefault)
+            assertNull(model.uiState.value.pending)
+        }
 
     @Test
     fun overdueRefreshRunsOnResumeAndWaitsUntilTheSettingsVisitEnds() = check { model, service, _ ->
@@ -1012,7 +980,7 @@ class MemberPreferencesRefreshTest {
     }
 
     @Test
-    fun dueForegroundRefreshVerifiesAnUnconfirmedWriteWithoutResubmittingIt() =
+    fun foregroundRefreshAppliesAnAmbiguousSwitchWriteAfterSettingsCloses() =
         check { model, service, _ ->
             val save = service.write
             service.write = {
@@ -1020,34 +988,25 @@ class MemberPreferencesRefreshTest {
                 throw IOException("response lost")
             }
             var reads = 0
-            service.load = {
-                reads++
-                throw IOException("cannot confirm")
-            }
+            service.load = { service.stored.also { reads++ } }
             model.foreground(true)
             model.showSettings(true)
             model.setCloudBrowser(true)
             runCurrent()
-            advanceTimeBy(6_000)
-            runCurrent()
-            assertEquals(PreferenceStatus.SaveUnconfirmed, model.uiState.value.status)
-            val readsBeforeExit = reads
+            assertEquals(PreferenceStatus.Ready, model.uiState.value.status)
+            assertFalse(model.uiState.value.cloudBrowser)
+            assertTrue(model.notices.value.single().rolledBack)
+            assertNull(model.pendingForWorkspaceRestore())
+            assertEquals(0, reads)
 
             model.showSettings(false)
             advanceTimeBy(599_999)
             runCurrent()
-            assertEquals(readsBeforeExit, reads)
+            assertEquals(0, reads)
             advanceTimeBy(1)
             runCurrent()
-            assertEquals(readsBeforeExit + 1, reads)
-            assertEquals(PreferenceStatus.SaveUnconfirmed, model.uiState.value.status)
-
-            service.load = { service.stored.also { reads++ } }
-            advanceTimeBy(600_000)
-            runCurrent()
-            assertEquals(readsBeforeExit + 2, reads)
+            assertEquals(1, reads)
             assertEquals(1, service.requests.size)
-            assertEquals(PreferenceStatus.Ready, model.uiState.value.status)
             assertTrue(model.uiState.value.confirmed.cloudBrowserEnabledByDefault)
             assertNull(model.uiState.value.pending)
         }
@@ -1091,6 +1050,42 @@ class MemberPreferencesRefreshTest {
             assertNull(model.uiState.value.pending)
             assertEquals(1, service.requests.size)
         }
+
+    @Test
+    fun retryingAScheduleLeavesOtherSettingsAndLocalAppearanceInPlace() = check { model, api, _ ->
+        val save = api.write
+        api.write = { throw IOException("response lost") }
+        model.foreground(true)
+        model.showSettings(true)
+        model.selectTheme(UserPreferencesTheme.DARK)
+        runCurrent()
+
+        api.write = { update ->
+            save(update)
+            throw ApiFailure.Http(409, "CONFLICT", null, null)
+        }
+        model.selectTimezone("Asia/Tokyo")
+        runCurrent()
+
+        val verifyTimezone = CompletableDeferred<Unit>()
+        api.stored = api.stored.copy(cloudBrowserEnabledByDefault = true)
+        api.load = {
+            verifyTimezone.await()
+            api.stored
+        }
+        api.write = save
+        model.retry()
+        runCurrent()
+        model.foreground(false)
+        verifyTimezone.complete(Unit)
+        runCurrent()
+
+        assertEquals(3, api.requests.size)
+        assertEquals(UpdatePreferencesRequest(timezone = "Asia/Tokyo"), api.requests.last())
+        assertEquals(UserPreferencesTheme.DARK, model.uiState.value.localSnapshot.theme)
+        assertFalse(model.uiState.value.cloudBrowser)
+        assertFalse(model.uiState.value.timezoneScheduleUpdatePending)
+    }
 
     @Test
     fun cancelledRefreshKeepsTimezoneScheduleRepairAvailableToRetry() = check { model, service, _ ->

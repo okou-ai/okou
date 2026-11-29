@@ -94,7 +94,6 @@
     <string name="settings_proactive_refresh_failed">Sincronizzazione non riuscita. Viene mostrata l’ultima impostazione confermata.</string>
     <string name="settings_proactive_preparing">Preparazione della pianificazione…</string>
     <string name="settings_proactive_schedule_failed">La scelta è stata salvata. Controlla la pianificazione.</string>
-    <string name="settings_proactive_save_unconfirmed">Il salvataggio non è ancora confermato.</string>
     <string name="settings_morning_brief">Riepilogo del mattino</string>
     <string name="settings_morning_brief_detail">Inviato prima delle 7:00 nel fuso orario scelto</string>
     <string name="settings_morning_brief_save_failed">Impossibile salvare il riepilogo del mattino. È stata ripristinata l’impostazione precedente.</string>

@@ -213,25 +213,17 @@ internal fun memberPreferenceSaveError(
 ): PaneFeedbackError? {
     val notice = model.notices.collectAsStateWithLifecycle().value.firstOrNull() ?: return null
     return PaneFeedbackError(notice.order) {
-        val message =
-            when (notice) {
-                is PreferenceSaveNotice.Unconfirmed ->
-                    stringResource(R.string.settings_proactive_save_unconfirmed)
-                is PreferenceSaveNotice.Rejected ->
-                    buildList {
-                            if (notice.rolledBack)
-                                add(
-                                    stringResource(
-                                        if (notice.timezoneOnly)
-                                            R.string.settings_timezone_save_rejected
-                                        else R.string.settings_preferences_save_rolled_back,
-                                    ),
-                                )
-                            if (notice.keptAppearance)
-                                add(stringResource(R.string.settings_appearance_sync_failed))
-                        }
-                        .joinToString(" ")
-            }
+        val message = buildList {
+            if (notice.rolledBack)
+                add(
+                    stringResource(
+                        if (notice.timezoneOnly) R.string.settings_timezone_save_rejected
+                        else R.string.settings_preferences_save_rolled_back,
+                    ),
+                )
+            if (notice.keptAppearance) add(stringResource(R.string.settings_appearance_sync_failed))
+        }
+            .joinToString(" ")
         PaneFeedbackFailure(snackbar, notice.order, message) { model.dismissNotice(notice.order) }
     }
 }
