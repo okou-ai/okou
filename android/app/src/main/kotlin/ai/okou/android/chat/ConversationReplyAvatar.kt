@@ -30,7 +30,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 
 @Composable
-internal fun ConversationReplyAvatar(animateIn: LayoutBoundsHolder?) {
+internal fun ConversationReplyAvatar(phase: ReplyPhase?, animateIn: LayoutBoundsHolder?) {
     var inViewport by remember(animateIn) { mutableStateOf(false) }
     var playing by remember(animateIn) { mutableStateOf(false) }
     if (animateIn != null) {
@@ -87,8 +87,14 @@ internal fun ConversationReplyAvatar(animateIn: LayoutBoundsHolder?) {
                 onRelease = { view -> (view.drawable as Animatable).stop() },
             )
         } else {
+            val frame =
+                when (phase) {
+                    ReplyPhase.Failed -> R.drawable.ic_okou_reply_failed
+                    ReplyPhase.Stopped -> R.drawable.ic_okou_reply_stopped
+                    else -> R.drawable.ic_okou_idle_avatar
+                }
             Image(
-                painterResource(R.drawable.ic_okou_idle_avatar),
+                painterResource(frame),
                 null,
                 Modifier.matchParentSize(),
             )

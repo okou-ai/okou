@@ -90,7 +90,7 @@ internal data class ConversationMessage(
     val earlier: List<HistoryMessage> = emptyList(),
     val preview: ComposerMessagePreview? = null,
     val summary: ReplySummary? = null,
-    val showFeedbackHeader: Boolean = false,
+    val feedbackHeaderPhase: ReplyPhase? = null,
     val failureEventIds: List<String> = emptyList(),
 ) : ConversationTimelineRow {
     override val key: String
@@ -182,7 +182,12 @@ internal fun ConversationMessageRow(
             }
         message.hasReplyBody() ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
-                ConversationReplyHeader(message, artifactActions, animateAvatarIn)
+                ConversationReplyHeader(
+                    message,
+                    artifactActions,
+                    animateAvatarIn,
+                    phase = entry.summary?.phase,
+                )
                 if (entry.summary != null) {
                     var expanded by rememberEarlierRepliesExpanded()
                     if (findHighlight?.reveal != null) {
@@ -242,8 +247,8 @@ internal fun ConversationMessageRow(
             }
         else ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
-                if (entry.showFeedbackHeader) {
-                    ConversationReplyHeader()
+                if (entry.feedbackHeaderPhase != null) {
+                    ConversationReplyHeader(phase = entry.feedbackHeaderPhase)
                     Spacer(Modifier.height(4.dp))
                 }
                 when (message.status) {
@@ -293,6 +298,7 @@ internal fun ConversationReplyHeader(
     message: HistoryMessage? = null,
     artifacts: ChatArtifactActions? = null,
     animateAvatarIn: LayoutBoundsHolder? = null,
+    phase: ReplyPhase? = null,
 ) {
     var menuMessage by remember { mutableStateOf<HistoryMessage?>(null) }
     val focus = remember { FocusRequester() }
@@ -325,7 +331,7 @@ internal fun ConversationReplyHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ConversationReplyAvatar(animateAvatarIn)
+            ConversationReplyAvatar(phase, animateAvatarIn)
             Text(
                 stringResource(R.string.app_name),
                 Modifier.weight(1f),

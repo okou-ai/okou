@@ -21,18 +21,21 @@ class ConversationTurnsTest {
         val failed = row(5, "run.failed")
         val stopped = row(6, "run.cancelled")
         fun headers(vararg rows: HistoryEvent) =
-            content(*rows).messages.filter { it.showFeedbackHeader }.map { it.message.id }
+            content(*rows).messages.mapNotNull { entry ->
+                entry.feedbackHeaderPhase?.let { entry.message.id to it }
+            }
 
-        assertEquals(listOf(failed.id), headers(input, failed))
-        assertEquals(listOf(failed.id), headers(input, blank, failed))
+        assertEquals(listOf(failed.id to ReplyPhase.Failed), headers(input, failed))
+        assertEquals(listOf(failed.id to ReplyPhase.Failed), headers(input, blank, failed))
+        assertEquals(listOf(stopped.id to ReplyPhase.Stopped), headers(input, blank, stopped))
         assertEquals(
-            listOf(input.id, stopped.id),
-            content(input, blank, stopped).messages.map { it.message.id },
+            listOf(stopped.id to ReplyPhase.Stopped),
+            headers(input, reply, steer, stopped),
         )
-        assertEquals(listOf(stopped.id), headers(input, reply, steer, stopped))
-        assertEquals(listOf(failed.id), headers(input, legacy, failed))
-        assertEquals(emptyList<String>(), headers(input, reply, legacy, failed))
-        assertEquals(emptyList<String>(), headers(input, reply, stopped))
+        assertEquals(listOf(failed.id to ReplyPhase.Failed), headers(input, legacy, failed))
+        assertEquals(listOf(legacy.id to ReplyPhase.Stopped), headers(input, legacy, stopped))
+        assertTrue(headers(input, reply, legacy, failed).isEmpty())
+        assertTrue(headers(input, reply, stopped).isEmpty())
     }
 
     @Test
@@ -53,7 +56,8 @@ class ConversationTurnsTest {
         assertEquals(listOf(input.id, preview.id, legacy.id), before.map { it.message.id })
         assertEquals(listOf(input.id, preview.id, failure.id), after.map { it.message.id })
         assertEquals(legacy.id, after.last().key)
-        assertTrue(after.none { it.showFeedbackHeader })
+        assertEquals(ReplyPhase.Failed, after[1].summary?.phase)
+        assertTrue(after.none { it.feedbackHeaderPhase != null })
     }
 
     @Test

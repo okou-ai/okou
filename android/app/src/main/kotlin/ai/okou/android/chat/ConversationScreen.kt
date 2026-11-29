@@ -234,7 +234,7 @@ internal fun ConversationRoute(
                         ConversationActivityRow(
                             activity,
                             !replying &&
-                                messages.getOrNull(anchorIndex)?.showFeedbackHeader != true,
+                                messages.getOrNull(anchorIndex)?.feedbackHeaderPhase == null,
                             activeRun,
                         ),
                     )
@@ -777,7 +777,7 @@ internal fun ConversationRoute(
                                         }
                                 val previous = timeline.getOrNull(index + 1) as? ConversationMessage
                                 val statusWithReply =
-                                    !entry.showFeedbackHeader &&
+                                    entry.feedbackHeaderPhase == null &&
                                         entry.message.runId != null &&
                                         entry.message.runId == previous?.message?.runId &&
                                         previous.message.hasReplyBody() &&
