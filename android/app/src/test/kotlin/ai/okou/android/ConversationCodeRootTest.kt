@@ -11,6 +11,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -170,37 +171,11 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     @Config(qualifiers = "en-rUS-w412dp-h780dp")
     fun openSourceReceivesMoreChunksAndFollowsOnlyThePreviousUnselectedEnd() {
         startChat(listOf(input()))
-        val realtime = app.realtimeService as TestRealtimeService
-        awaitText("Show the release code.")
-        try {
-            compose.waitUntil(10_000) { realtime.target.value?.runId == HISTORY_RUN }
-        } catch (error: ComposeTimeoutException) {
-            val diagnosis = compose.runOnIdle {
-                val history = ready.chats.history
-                val snapshot = history.uiState.value
-                "history=${snapshot.phase}, liveRuns=${snapshot.transcript?.liveRunIds}, " +
-                    "visiting=${history.readSessionFor(CHAT_PERSONAL) != null}, " +
-                    "target=${history.output.target.value}, connectionCount=${realtime.opened.get()}"
-            }
-            throw AssertionError(diagnosis, error)
-        }
+        val realtime = awaitCodeRealtime()
         val subscription = realtime.target.value
         val at = Instant.now().toString()
-        fun emit(index: Long, chunk: String, replyId: String = ReplyId) {
-            realtime.output(
-                RunOutputSignal.Delta(
-                    SessionOutputDelta(
-                        CHAT_PERSONAL,
-                        HISTORY_RUN,
-                        replyId,
-                        "reply-code",
-                        at,
-                        index,
-                        chunk,
-                    ),
-                ),
-            )
-        }
+        fun emit(index: Long, chunk: String, replyId: String = ReplyId) =
+            realtime.emitCode(at, index, chunk, replyId)
         val lines =
             "val item1 = 1 // " +
                 "original checkpoint ".repeat(10) +
@@ -258,6 +233,70 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("The next reply is ready.")
         awaitText("Showing 12 / 81 lines")
         compose.waitUntil(10_000) { preview.horizontalOffset() == previewOffset }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    fun aCachedDiagramKeepsTheSourceAlreadyScrolledByTheReader() {
+        startChat(listOf(input()))
+        val realtime = awaitCodeRealtime()
+        val at = Instant.now().toString()
+        val source =
+            "flowchart LR\n    A[Start] --> B[Done]\n    %% ${"release check ".repeat(20)}\n"
+        val fence = "```mermaid\n$source"
+        realtime.emitCode(at, 0, "$fence```\n\n$fence")
+        val diagram = hasTestTag("conversation_mermaid_preview")
+        compose.waitUntilExactlyOneExists(diagram, 10_000)
+        val preview = horizontalCodeScroll("conversation_code_card")
+        val offset = scrollCodeHorizontally(preview)
+        compose.onNodeWithTag("conversation_code_source").assertIsNotFocused()
+
+        realtime.emitCode(at, 1, "```")
+        compose.waitUntilNodeCount(diagram, 2, 10_000)
+        val hide = compose.onNodeWithText("Hide source").assertExists()
+        assertEquals(offset, preview.horizontalOffset(), 1f)
+
+        hide.performClick()
+        compose.onNodeWithTag("conversation_code_source").assertDoesNotExist()
+    }
+
+    private fun awaitCodeRealtime(): TestRealtimeService {
+        val realtime = app.realtimeService as TestRealtimeService
+        awaitText("Show the release code.")
+        try {
+            compose.waitUntil(10_000) { realtime.target.value?.runId == HISTORY_RUN }
+        } catch (error: ComposeTimeoutException) {
+            val diagnosis = compose.runOnIdle {
+                val history = ready.chats.history
+                val snapshot = history.uiState.value
+                "history=${snapshot.phase}, liveRuns=${snapshot.transcript?.liveRunIds}, " +
+                    "visiting=${history.readSessionFor(CHAT_PERSONAL) != null}, " +
+                    "target=${history.output.target.value}, connectionCount=${realtime.opened.get()}"
+            }
+            throw AssertionError(diagnosis, error)
+        }
+        return realtime
+    }
+
+    private fun TestRealtimeService.emitCode(
+        at: String,
+        index: Long,
+        chunk: String,
+        replyId: String = ReplyId,
+    ) {
+        output(
+            RunOutputSignal.Delta(
+                SessionOutputDelta(
+                    CHAT_PERSONAL,
+                    HISTORY_RUN,
+                    replyId,
+                    "reply-code",
+                    at,
+                    index,
+                    chunk,
+                ),
+            ),
+        )
     }
 
     private fun horizontalCodeScroll(containerTag: String) =

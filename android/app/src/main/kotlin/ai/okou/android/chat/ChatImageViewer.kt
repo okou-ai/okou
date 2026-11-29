@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactPreviewState
 import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
@@ -10,6 +11,7 @@ import ai.okou.android.artifacts.isImageUnavailable
 import ai.okou.android.artifacts.rememberArtifactExportControls
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.state.rememberArtifactPageState
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -25,6 +27,7 @@ internal data class ChatImagePage(
     val source: String,
     val description: String,
     val localFile: File? = null,
+    val localBitmap: Bitmap? = null,
 )
 
 internal data class ChatImageVisit(
@@ -42,6 +45,12 @@ internal fun ChatImageViewer(
     wide: Boolean,
     onBack: () -> Unit,
 ) {
+    BackHandler(onBack = onBack)
+    val diagram = visit.images.singleOrNull()?.takeIf { it.localBitmap != null }
+    if (diagram != null) {
+        ChatDiagramViewer(diagram, wide, onBack)
+        return
+    }
     val ids = remember(visit) { visit.images.map { it.source } }
     val pager = rememberPagerState(visit.start) { ids.size }
     val selected = ids[pager.settledPage]
@@ -59,7 +68,6 @@ internal fun ChatImageViewer(
         onStopOrDispose { model.setActive(false) }
     }
     LaunchedEffect(model, selected) { model.select(selected) }
-    BackHandler(onBack = onBack)
     ImageViewerGroup(
         pager,
         wide,
@@ -108,5 +116,38 @@ internal fun ChatImageViewer(
             saveResult = export.result.takeIf { active },
             shareSnackbar = export.snackbar.takeIf { active },
         )
+    }
+}
+
+@Composable
+private fun ChatDiagramViewer(page: ChatImagePage, wide: Boolean, onBack: () -> Unit) {
+    val preview =
+        remember(page) {
+            page.localBitmap?.let {
+                ArtifactPreviewState(page.source, item = null, content = ArtifactContent.Image(it))
+            }
+        }
+    ImageViewerGroup(
+        rememberPagerState { 1 },
+        wide,
+        onBack,
+        activeUnavailable = false,
+        toolbar = { _, expanded, toggle ->
+            ImageViewerToolbar(
+                R.string.back,
+                onBack,
+                wide,
+                expanded,
+                toggle,
+                saveEnabled = false,
+                onSave = null,
+                onShare = null,
+                sharing = false,
+                onSource = null,
+                links = null,
+            )
+        },
+    ) { _, zoom, viewer, modifier ->
+        ImageViewerPage(preview, null, page.description, zoom, viewer, modifier)
     }
 }
