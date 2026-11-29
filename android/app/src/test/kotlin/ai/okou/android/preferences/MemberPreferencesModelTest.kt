@@ -275,7 +275,7 @@ class MemberPreferencesModelTest {
 
         assertTrue(model.uiState.value.timezoneScheduleUpdatePending)
         assertEquals(2, api.requests.size)
-        model.retry()
+        model.selectTimezone(model.uiState.value.timezone)
         runCurrent()
 
         assertEquals(
@@ -401,7 +401,7 @@ class MemberPreferencesModelTest {
 
             api.stored = api.stored.copy(theme = UserPreferencesTheme.LIGHT)
             api.write = save
-            model.retry()
+            model.selectTimezone(model.uiState.value.timezone)
             runCurrent()
 
             assertEquals(
@@ -511,7 +511,7 @@ class MemberPreferencesModelTest {
             }
             save(update)
         }
-        model.retry()
+        model.selectTimezone(model.uiState.value.timezone)
         runCurrent()
         model.selectTheme(UserPreferencesTheme.DARK)
         throttle.complete(Unit)
@@ -544,7 +544,7 @@ class MemberPreferencesModelTest {
 
             api.stored = api.stored.copy(timezone = "Asia/Shanghai")
             api.write = save
-            model.retry()
+            model.selectTimezone(model.uiState.value.timezone)
             runCurrent()
 
             assertEquals(listOf(UpdatePreferencesRequest(timezone = "Asia/Tokyo")), api.requests)
@@ -747,7 +747,7 @@ class MemberPreferencesModelTest {
             assertEquals(UserPreferencesLocale.EN_US, model.uiState.value.confirmed.locale)
             model.selectColorTheme(UserPreferencesColorTheme.GOLDEN_HOUR)
             model.selectTheme(UserPreferencesTheme.DARK)
-            model.retry()
+            model.selectTimezone(model.uiState.value.timezone)
             runCurrent()
             assertTrue(api.requests.isEmpty())
         }
@@ -769,7 +769,7 @@ class MemberPreferencesRefreshTest {
             assertTrue(model.uiState.value.timezoneScheduleUpdatePending)
 
             service.write = { throw IOException("repair response lost") }
-            model.retry()
+            model.selectTimezone(model.uiState.value.timezone)
             runCurrent()
             assertEquals(2, service.requests.size)
 
@@ -781,7 +781,7 @@ class MemberPreferencesRefreshTest {
             assertTrue(model.uiState.value.timezoneScheduleUpdatePending)
             assertEquals(2, service.requests.size)
 
-            model.retry()
+            model.selectTimezone(model.uiState.value.timezone)
             runCurrent()
             assertEquals(2, service.requests.size)
             assertEquals("Asia/Shanghai", service.stored.timezone)
@@ -1074,7 +1074,7 @@ class MemberPreferencesRefreshTest {
             api.stored
         }
         api.write = save
-        model.retry()
+        model.selectTimezone(model.uiState.value.timezone)
         runCurrent()
         model.foreground(false)
         verifyTimezone.complete(Unit)
@@ -1116,7 +1116,7 @@ class MemberPreferencesRefreshTest {
         assertEquals(PreferenceStatus.SaveFailed, model.uiState.value.status)
         assertTrue(model.uiState.value.timezoneScheduleUpdatePending)
         service.write = save
-        model.retry()
+        model.selectTimezone(model.uiState.value.timezone)
         assertEquals(1, service.requests.size)
         lateRead.complete(Unit)
         runCurrent()

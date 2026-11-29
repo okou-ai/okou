@@ -300,11 +300,16 @@ class MemberPreferencesModel(
     fun selectTimezone(value: String, missingOnServer: Boolean = false) {
         if (!current()) return
         val state = mutable.value
-        if (state.pending?.timezoneToWrite != value && (state.timezone != value || missingOnServer))
+        if (value == state.timezone && state.timezoneScheduleUpdatePending) {
+            reconcileTimezoneSchedule()
+        } else if (
+            state.pending?.timezoneToWrite != value && (state.timezone != value || missingOnServer)
+        ) {
             select(
                 (state.pending ?: PreferenceChange()).copy(timezone = value),
                 PreferenceField.Timezone,
             )
+        }
     }
 
     fun setCloudBrowser(enabled: Boolean) {
@@ -423,11 +428,8 @@ class MemberPreferencesModel(
         finishRequest(job, continueSync = readRequested || !waitingForRepair)
     }
 
-    fun retry() {
-        if (!current()) return
-        val state = mutable.value
-        if (!state.timezoneScheduleUpdatePending || state.status != PreferenceStatus.SaveFailed)
-            return
+    private fun reconcileTimezoneSchedule() {
+        if (mutable.value.status != PreferenceStatus.SaveFailed) return
         clearRecovery()
         readFailures = 0
         repairRequested = true
