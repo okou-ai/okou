@@ -126,13 +126,12 @@ internal fun ChatDraftAttachments(
                     restoreFocus = restoreImage == attachment.key,
                     onFocusRestored = onImageFocusRestored,
                     recover = {
-                        when (attachment.failure) {
-                            AttachmentFailure.SourceUnavailable -> reselect(attachment)
-                            AttachmentFailure.UploadFailed ->
-                                if (attachment.staged) model.retryAttachment(attachment.key)
-                                else reselect(attachment)
-                            else -> Unit
-                        }
+                        if (
+                            attachment.failure == AttachmentFailure.UploadFailed &&
+                                attachment.staged
+                        )
+                            model.retryAttachment(attachment.key)
+                        else reselect(attachment)
                     },
                     remove = { model.removeAttachment(attachment.key) },
                 )
@@ -232,13 +231,12 @@ private fun ChatDraftAttachmentCard(
     val retry = stringResource(R.string.retry)
     val retryStatus = "$failed · $retry"
     val reselect = stringResource(R.string.chat_attachment_reselect)
+    val oversized = stringResource(R.string.chat_attachment_too_large)
     val retryable = attachment.failure == AttachmentFailure.UploadFailed && attachment.staged
-    val recoverable =
-        attachment.failure == AttachmentFailure.UploadFailed ||
-            attachment.failure == AttachmentFailure.SourceUnavailable
+    val recoverable = attachment.failure != null
     val status =
         when (attachment.failure) {
-            AttachmentFailure.TooLarge -> stringResource(R.string.chat_attachment_too_large)
+            AttachmentFailure.TooLarge -> oversized
             AttachmentFailure.SourceUnavailable -> reselect
             AttachmentFailure.UploadFailed -> if (retryable) retryStatus else reselect
             null ->
@@ -262,6 +260,10 @@ private fun ChatDraftAttachmentCard(
                 stateDescription = if (retryable) failed else status
             }
     if (image) {
+        val showFilename = attachment.failure == AttachmentFailure.TooLarge
+        val removeBadgeSize = 24.dp
+        val thumbnailInset = 4.dp
+        val statusInset = 4.dp
         val focus = remember { FocusRequester() }
         val imageFocus =
             if (restoreFocus)
@@ -269,10 +271,11 @@ private fun ChatDraftAttachmentCard(
                     if (focus.requestFocus()) onFocusRestored()
                 }
             else Modifier
-        Box(card.height(maxOf(72.dp, base * 2 + 32.dp) + 8.dp)) {
+        Box(card) {
             Box(
-                Modifier.matchParentSize()
-                    .padding(4.dp)
+                Modifier.fillMaxWidth()
+                    .padding(thumbnailInset)
+                    .heightIn(min = maxOf(72.dp, base * 2 + 32.dp))
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.surfaceVariant)
                     .then(imageFocus)
@@ -296,31 +299,54 @@ private fun ChatDraftAttachmentCard(
                         modifier = Modifier.matchParentSize(),
                         contentScale = ContentScale.Fit,
                     )
-                else
+                else if (!showFilename)
                     Icon(painterResource(R.drawable.ic_image), null, tint = colors.onSurfaceVariant)
-                if (attachment.reference == null)
-                    Text(
-                        text = status,
-                        modifier =
-                            Modifier.align(Alignment.BottomCenter)
-                                .padding(4.dp)
-                                .fillMaxWidth()
-                                .background(colors.surfaceContainerLow, RoundedCornerShape(4.dp))
-                                .padding(2.dp)
-                                .clearAndSetSemantics {},
-                        color = summaryColor,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                if (reference == null) {
+                    Column(
+                        Modifier.align(Alignment.BottomCenter)
+                            .padding(statusInset)
+                            .fillMaxWidth()
+                            .clearAndSetSemantics {},
+                    ) {
+                        if (showFilename)
+                            Text(
+                                text = attachment.filename,
+                                modifier =
+                                    Modifier.padding(
+                                        start = 2.dp,
+                                        end = 48.dp - thumbnailInset - statusInset,
+                                    ),
+                                color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        Text(
+                            text = status,
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .background(
+                                        colors.surfaceContainerLow,
+                                        RoundedCornerShape(4.dp),
+                                    )
+                                    .padding(2.dp),
+                            color = summaryColor,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
             IconButton(
                 onClick = remove,
                 modifier =
-                    Modifier.align(Alignment.TopEnd).minimumInteractiveComponentSize().size(24.dp),
+                    Modifier.align(Alignment.TopEnd)
+                        .minimumInteractiveComponentSize()
+                        .size(removeBadgeSize),
             ) {
                 Box(
-                    Modifier.size(24.dp)
+                    Modifier.size(removeBadgeSize)
                         .background(colors.surfaceContainerLow, CircleShape)
                         .border(1.dp, colors.outlineVariant, CircleShape),
                     contentAlignment = Alignment.Center,
@@ -339,6 +365,7 @@ private fun ChatDraftAttachmentCard(
                 maxOf(
                         measurer.measure(retryStatus, statusStyle, softWrap = false).size.width,
                         measurer.measure(reselect, statusStyle, softWrap = false).size.width,
+                        measurer.measure(oversized, statusStyle, softWrap = false).size.width,
                     )
                     .toDp()
             }

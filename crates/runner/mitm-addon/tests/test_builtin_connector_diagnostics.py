@@ -7,6 +7,7 @@ import pytest
 
 import builtin_connector_diagnostics
 import builtin_firewall_cache
+from tests.contract_cases import contract_case_name
 
 _TEMPLATE_CONTRACT_PATH = (
     Path(__file__).resolve().parents[4]
@@ -17,12 +18,6 @@ _TEMPLATE_CONTRACT_PATH = (
     / "__tests__"
     / "firewall-template-reference-contract.json"
 )
-
-
-def _contract_case_name(case: dict[str, object]) -> str:
-    name = case["name"]
-    assert isinstance(name, str)
-    return name
 
 
 def _load_basic_template_cases() -> list[dict[str, object]]:
@@ -301,7 +296,7 @@ def test_diagnostic_simple_references_use_ecmascript_whitespace():
     assert candidate.env_names == ("ECMA_TOKEN",)
 
 
-@pytest.mark.parametrize("case", _BASIC_TEMPLATE_CASES, ids=_contract_case_name)
+@pytest.mark.parametrize("case", _BASIC_TEMPLATE_CASES, ids=contract_case_name)
 def test_diagnostic_basic_templates_match_connector_contract(case: dict[str, object]) -> None:
     template = case["template"]
     expected_names = case["expectedDiagnosticNames"]
