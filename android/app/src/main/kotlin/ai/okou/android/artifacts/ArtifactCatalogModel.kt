@@ -648,9 +648,15 @@ internal constructor(
     }
 
     private suspend fun readWorkflows(threadId: String, ids: Set<String>) = coroutineScope {
-        val baseline = mutable.value.workflows.confirmed ?: restoreWorkflows(threadId)
+        val previous = mutable.value.workflows
+        val baseline = previous.confirmed ?: restoreWorkflows(threadId)
         currentCoroutineContext().ensureActive()
-        val state = WorkflowResourcesState(confirmed = baseline, checking = true)
+        val state =
+            WorkflowResourcesState(
+                confirmed = baseline,
+                checking = true,
+                confirmedIds = previous.confirmedIds.takeIf { it == ids },
+            )
         mutable.update { it.copy(workflows = state) }
         val progress =
             baseline?.confirmedAt?.let { confirmedAt ->
@@ -662,14 +668,20 @@ internal constructor(
         val result =
             try {
                 val items = retryArtifactOperation { service.relatedWorkflows(ids) }
-                WorkflowResourcesState(ConfirmedWorkflowResources(items, wallMillis()))
+                WorkflowResourcesState(
+                    ConfirmedWorkflowResources(items, wallMillis()),
+                    confirmedIds = ids,
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 val status = (error as? ApiFailure.Http)?.status
                 if (status == 401) sessionFailure(error) else handleSessionFailure(error)
                 if (status == 403)
-                    WorkflowResourcesState(ConfirmedWorkflowResources(emptyList(), wallMillis()))
+                    WorkflowResourcesState(
+                        ConfirmedWorkflowResources(emptyList(), wallMillis()),
+                        confirmedIds = ids,
+                    )
                 else WorkflowResourcesState(confirmed = baseline, failed = true)
             } finally {
                 progress?.cancelAndJoin()

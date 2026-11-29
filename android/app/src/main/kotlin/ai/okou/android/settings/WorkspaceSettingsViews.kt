@@ -1,8 +1,9 @@
 package ai.okou.android.settings
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.ContentEmpty
+import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.ContentReadFailureLayout
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -64,6 +65,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -234,10 +236,12 @@ internal fun WorkspaceSettingsDataPage(
     destination: SettingsDestination,
     workspace: String,
     model: WorkspaceSettingsModel,
+    viewportHeight: Dp,
 ) {
     val state by model.uiState.collectAsStateWithLifecycle()
     when (destination) {
-        SettingsDestination.ModelAccounts -> ModelAccounts(workspace, state, model::activate)
+        SettingsDestination.ModelAccounts ->
+            ModelAccounts(workspace, state, viewportHeight, model::activate)
         SettingsDestination.CreditBalance -> CreditBalance(workspace, state)
         else -> Unit
     }
@@ -308,7 +312,7 @@ internal fun SettingsWriteStatus(
 
 @Composable
 internal fun SettingsReadError(
-    failureLayout: ContentReadFailureLayout = ContentReadFailureLayout.Section,
+    failureLayout: ContentIllustrationLayout = ContentIllustrationLayout.Section,
 ) {
     ContentReadFailure(
         R.string.chat_list_first_load_failed,
@@ -356,36 +360,32 @@ internal fun SettingsPlaceholder(
 internal fun ModelAccounts(
     workspace: String,
     state: WorkspaceSettingsState,
+    viewportHeight: Dp,
     activateAccount: (String) -> Unit,
 ) {
     val accounts = state.accounts.value
-    val scope =
-        if (accounts?.isEmpty() == true) R.string.settings_accounts_scope_empty
-        else R.string.settings_accounts_scope
-    SettingsDetailStatus(stringResource(scope, workspace))
+    if (accounts?.isEmpty() == true) {
+        ContentEmpty(
+            R.string.settings_accounts_empty,
+            viewportHeight,
+            supportingText = R.string.settings_accounts_empty_help,
+            leadingContent = {
+                SettingsDetailStatus(
+                    stringResource(R.string.settings_accounts_scope_empty, workspace),
+                )
+            },
+        ) {
+            SettingsWebAction(stringResource(R.string.settings_accounts_web_connect), "model")
+        }
+        return
+    }
+    SettingsDetailStatus(stringResource(R.string.settings_accounts_scope, workspace))
     when {
         accounts == null && state.accounts.unavailable -> SettingsReadError()
         accounts == null ->
             ModelAccountProvider.entries.forEach { provider ->
                 SettingsSection(provider.name) { SettingsPlaceholder() }
             }
-        accounts.isEmpty() -> {
-            SettingsGroup {
-                Column(
-                    Modifier.fillMaxWidth()
-                        .heightIn(min = 72.dp)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                ) {
-                    Text(
-                        stringResource(R.string.settings_accounts_empty),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    SettingsDetailStatus(stringResource(R.string.settings_accounts_empty_help))
-                }
-            }
-            SettingsWebAction(stringResource(R.string.settings_accounts_web_connect), "model")
-        }
         else -> {
             for (provider in ModelAccountProvider.entries) {
                 val group = accounts.filter { it.provider == provider }

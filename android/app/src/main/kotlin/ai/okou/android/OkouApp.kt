@@ -174,6 +174,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -200,7 +201,12 @@ internal fun OkouApp(
     projectExpansion: ProjectExpansionModel?,
     settingsContent:
         @Composable
-        (SettingsDestination, open: (SettingsDestination) -> Unit, close: () -> Unit) -> Unit,
+        (
+            SettingsDestination,
+            viewportHeight: Dp,
+            open: (SettingsDestination) -> Unit,
+            close: () -> Unit,
+        ) -> Unit,
     recovery: AssistantRecoveryModel? = null,
     artifacts: ArtifactCatalogModel? = null,
     chatArtifacts: ArtifactCatalogModel? = null,
@@ -1949,9 +1955,11 @@ internal fun OkouApp(
     ) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)) {
             if (settings != null) {
-                SettingsPage(subpagePosition, progress = { settingsProgress(settings) }) {
+                SettingsPage(subpagePosition, progress = { settingsProgress(settings) }) { viewport
+                    ->
                     settingsContent(
                         settings,
+                        viewport,
                         { destination -> navigation = navigation.copy(settings = destination) },
                         ::back,
                     )

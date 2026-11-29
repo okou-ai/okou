@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">No chat resources yet</string>
     <string name="chat_resources">Chat resources</string>
     <string name="chat_resources_back">Back to chat resources</string>
     <string name="artifact_title">Artifacts</string>

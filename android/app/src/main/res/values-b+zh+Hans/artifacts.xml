@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">还没有对话资料</string>
     <string name="chat_resources">对话资料</string>
     <string name="chat_resources_back">返回对话资料</string>
     <string name="artifact_title">成果</string>

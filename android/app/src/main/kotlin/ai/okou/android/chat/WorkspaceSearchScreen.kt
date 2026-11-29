@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.ContentReadProgress
@@ -77,11 +78,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -91,6 +89,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
@@ -831,7 +830,11 @@ private fun SearchResults(
                             style = workspaceSearchSecondaryStyle(),
                         )
                     } else {
-                        SearchEmpty(type, onSelectType)
+                        SearchEmpty(
+                            type,
+                            (viewportHeight - 28.dp).coerceAtLeast(0.dp),
+                            onSelectType,
+                        )
                     }
                 }
             }
@@ -958,32 +961,24 @@ private fun SearchResultSkeleton(@StringRes loadingLabel: Int, supporting: Boole
 @Composable
 private fun SearchEmpty(
     type: WorkspaceSearchType,
+    viewportHeight: Dp,
     onSelectType: (WorkspaceSearchType) -> Unit,
 ) {
-    Column(
-        Modifier.padding(top = 24.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            stringResource(type.emptyLabel),
-            Modifier.padding(horizontal = 16.dp).semantics {
-                heading()
-                liveRegion = LiveRegionMode.Polite
-            },
-            style = chatListTitleStyle().copy(fontWeight = FontWeight.SemiBold),
-        )
-        if (type != WorkspaceSearchType.All) {
-            TextButton(
-                onClick = { onSelectType(WorkspaceSearchType.All) },
-                modifier =
-                    Modifier.padding(start = 4.dp)
-                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .workspaceSearchFocusOutline(ButtonDefaults.textShape),
-            ) {
-                Text(stringResource(R.string.chat_search_all_types))
+    val recovery: (@Composable () -> Unit)? =
+        if (type == WorkspaceSearchType.All) null
+        else {
+            {
+                TextButton(
+                    onClick = { onSelectType(WorkspaceSearchType.All) },
+                    modifier =
+                        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .workspaceSearchFocusOutline(ButtonDefaults.textShape),
+                ) {
+                    Text(stringResource(R.string.chat_search_all_types))
+                }
             }
         }
-    }
+    ContentEmpty(type.emptyLabel, viewportHeight, action = recovery)
 }
 
 @get:StringRes

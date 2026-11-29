@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.ControlFailureSnackbar
 import ai.okou.android.R
@@ -16,6 +17,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -692,7 +694,11 @@ internal fun ConversationRoute(
         }
         val paneFeedbackVisible = currentFeedback != null && queueFeedback == null
         Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            BoxWithConstraints(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                val emptyViewport = (maxHeight - 24.dp - TimelineEndPadding).coerceAtLeast(0.dp)
                 LazyColumn(
                     contentWidth
                         .fillMaxSize()
@@ -830,8 +836,13 @@ internal fun ConversationRoute(
                                 missing -> ContentReadFeedback(R.string.history_missing)
                                 waitingForTimeline -> if (showSkeleton) ConversationSkeleton()
                                 firstReadFailed -> ContentReadFeedback(R.string.history_failed)
-                                transcript != null && queue.isEmpty() ->
-                                    Text(stringResource(R.string.history_empty))
+                                transcript != null && queue.isEmpty() -> {
+                                    if (transcript.pendingInputIds.isEmpty()) {
+                                        ContentEmpty(R.string.history_empty, emptyViewport)
+                                    } else {
+                                        Text(stringResource(R.string.history_empty))
+                                    }
+                                }
                             }
                         }
                     } else {
