@@ -2449,14 +2449,17 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithText(fixture.image.title).performClick()
             val actions = compose.onNodeWithContentDescription("Image actions")
             compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
-            compose.waitUntilExactlyOneExists(hasContentDescription(fixture.image.title), 10_000)
+            val thumbnail =
+                hasTestTag("artifact_image_transform") and
+                    hasContentDescription(fixture.image.title)
+            compose.waitUntilExactlyOneExists(thumbnail, 10_000)
 
             releaseOriginal.countDown()
             compose.waitUntilDoesNotExist(hasContentDescription("Image actions"), 10_000)
-            compose.waitUntilDoesNotExist(hasTestTag("artifact_image_transform"), 10_000)
+            compose.waitUntil(10_000) { authorityRead.count == 0L }
+            compose.onNode(thumbnail).assertIsDisplayed()
             releaseAuthority.countDown()
             awaitText("Original image unavailable")
-            assertEquals(0L, authorityRead.count)
             compose.onNodeWithContentDescription(fixture.image.title).assertIsDisplayed()
             actions.assertDoesNotExist()
             compose.onNodeWithText("Image unavailable").assertDoesNotExist()

@@ -441,6 +441,7 @@ private fun HistoryMarkdownContent(
     artifactTurnKey: String? = null,
     alignment: TextAlign? = null,
     imageScope: ImageFocusScope,
+    trimImageBreaks: Boolean = false,
 ) {
     val text = content.text
     val inserts =
@@ -458,7 +459,10 @@ private fun HistoryMarkdownContent(
         var start = 0
         var previous: MarkdownInsert? = null
         for (insert in inserts) {
-            val before = text.subSequence(start, insert.start)
+            val before =
+                text.subSequence(start, insert.start).let {
+                    if (trimImageBreaks) it.withoutOuterLineBreaks() else it
+                }
             if (before.isNotBlank()) {
                 if (previous != null) Spacer(Modifier.height(HistoryMarkdownBlockSpacing))
                 ConversationLinkText(
@@ -505,12 +509,20 @@ private fun HistoryMarkdownContent(
             start = insert.end
             previous = insert
         }
-        val after = text.subSequence(start, text.length)
+        val after =
+            text.subSequence(start, text.length).let {
+                if (trimImageBreaks) it.withoutOuterLineBreaks() else it
+            }
         if (after.isNotBlank()) {
             Spacer(Modifier.height(HistoryMarkdownBlockSpacing))
             ConversationLinkText(after, style, "$focusPrefix/$start", links, alignment = alignment)
         }
     }
+}
+
+private fun AnnotatedString.withoutOuterLineBreaks(): AnnotatedString {
+    val start = length - text.trimStart('\n').length
+    return subSequence(start, text.trimEnd('\n').length.coerceAtLeast(start))
 }
 
 @Composable
@@ -1330,6 +1342,7 @@ private constructor(private val content: HistoryMarkdownContent) {
             modifier = Modifier.fillMaxWidth(),
             artifacts = actions,
             imageScope = ImageFocusScope("document", "0", null, null),
+            trimImageBreaks = true,
         )
     }
 

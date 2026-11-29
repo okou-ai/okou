@@ -65,7 +65,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -767,7 +766,6 @@ private fun VideoArtifactPreview(content: ArtifactContent.Media, active: Boolean
     } else {
         var player by remember { mutableStateOf<VideoView?>(null) }
         var prepared by remember { mutableStateOf(false) }
-        val selected by rememberUpdatedState(active)
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         fun pause() {
             player?.let {
@@ -794,15 +792,14 @@ private fun VideoArtifactPreview(content: ArtifactContent.Media, active: Boolean
                         setOnPreparedListener {
                             prepared = true
                             if (position > 0) seekTo(position)
-                            if (
-                                startRequested &&
-                                    selected &&
-                                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-                            )
-                                start()
-                            startRequested = false
                         }
                         setVideoURI(content.url.toString().toUri())
+                        if (
+                            startRequested &&
+                                active &&
+                                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                        )
+                            start()
                         player = this
                     }
                 },
