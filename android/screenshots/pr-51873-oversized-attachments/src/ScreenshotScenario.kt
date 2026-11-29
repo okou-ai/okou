@@ -18,9 +18,13 @@ import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.EditableComposerDraft
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.os.Build
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
@@ -28,6 +32,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -59,6 +64,31 @@ class ScreenshotScenario {
             check(device.wait(object : Condition<UiDevice, Boolean> {
                 override fun apply(device: UiDevice) = predicate()
             }, 10_000)) { description }
+        }
+        fun capturePicker(name: String) {
+            val configuration = app.resources.configuration
+            val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+            try {
+                val storage = TestStorage()
+                storage.openOutputFile(name).use {
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+                val metadata = JSONObject()
+                    .put("runId", checkNotNull(InstrumentationRegistry.getArguments().getString("okouScreenshotRun")))
+                    .put("api", Build.VERSION.SDK_INT)
+                    .put("device", Build.MODEL)
+                    .put("locale", configuration.locales.toLanguageTags())
+                    .put("densityDpi", configuration.densityDpi)
+                    .put("fontScale", configuration.fontScale)
+                    .put("nightMode", configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+                    .put("width", bitmap.width)
+                    .put("height", bitmap.height)
+                storage.openOutputFile("$name.json").use {
+                    it.write(metadata.toString().toByteArray(Charsets.UTF_8))
+                }
+            } finally {
+                bitmap.recycle()
+            }
         }
 
         val file = DraftChatAttachment(
@@ -119,7 +149,7 @@ class ScreenshotScenario {
                     await("Android DocumentsUI opens") {
                         device.currentPackageName?.endsWith("documentsui") == true
                     }
-                    ScreenshotCapture.capture("02-replacement-picker.png")
+                    capturePicker("02-replacement-picker.png")
                     device.pressBack()
                     await("the same attachment returns after cancellation") {
                         device.currentPackageName == app.packageName &&
