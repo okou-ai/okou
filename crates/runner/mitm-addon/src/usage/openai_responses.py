@@ -48,7 +48,7 @@ from .model_tokens import (
     has_positive_model_provider_usage,
     update_model_usage_quantity,
 )
-from .openai_tokens import partition_input_tokens
+from .openai_tokens import partition_input_tokens, update_openai_usage_metadata
 from .quantities import MAX_USAGE_QUANTITY
 from .quantities import is_usage_quantity as _is_usage_quantity
 from .sse import SseUsageScanner, resolve_event_name
@@ -507,17 +507,12 @@ def _store_response_values(values: dict, target: dict, prefix: tuple[str, ...] =
     )
     if partition.overlaps:
         target["input_partition_incomplete"] = True
-    model = values.get((*prefix, "model"))
-    if isinstance(model, str) and model:
-        target["model"] = model
-
-    message_id = values.get((*prefix, "id"))
-    if isinstance(message_id, str) and message_id:
-        target["message_id"] = message_id
-
-    service_tier = values.get((*prefix, "service_tier"))
-    if isinstance(service_tier, str) and service_tier:
-        target["service_tier"] = service_tier
+    update_openai_usage_metadata(
+        target,
+        model=values.get((*prefix, "model")),
+        message_id=values.get((*prefix, "id")),
+        service_tier=values.get((*prefix, "service_tier")),
+    )
 
     update_model_usage_quantity(
         target,
@@ -575,17 +570,12 @@ def merge_openai_responses_usage_result(target: dict, source: dict) -> None:
     if target_has_positive_quantity and not source_has_positive_quantity:
         return
 
-    model = source.get("model")
-    if isinstance(model, str) and model:
-        target["model"] = model
-
-    message_id = source.get("message_id")
-    if isinstance(message_id, str) and message_id:
-        target["message_id"] = message_id
-
-    service_tier = source.get("service_tier")
-    if isinstance(service_tier, str) and service_tier:
-        target["service_tier"] = service_tier
+    update_openai_usage_metadata(
+        target,
+        model=source.get("model"),
+        message_id=source.get("message_id"),
+        service_tier=source.get("service_tier"),
+    )
 
 
 def _has_response_wrapper_values(values: dict) -> bool:

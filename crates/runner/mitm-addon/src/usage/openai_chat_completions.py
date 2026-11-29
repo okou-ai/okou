@@ -23,7 +23,7 @@ from .model_tokens import (
     MODEL_USAGE_QUANTITY_FIELD,
     has_model_usage_category,
 )
-from .openai_tokens import partition_input_tokens
+from .openai_tokens import partition_input_tokens, update_openai_usage_metadata
 from .quantities import is_usage_quantity
 from .sse import SseUsageScanner
 
@@ -255,15 +255,12 @@ def _usage_snapshot(result: JsonExtractionResult) -> dict | None:
     if not has_model_usage_category(usage):
         return {}
 
-    model = result.values.get(("model",))
-    if isinstance(model, str) and model:
-        usage["model"] = model
-    message_id = result.values.get(("id",))
-    if isinstance(message_id, str) and message_id:
-        usage["message_id"] = message_id
-    service_tier = result.values.get(("service_tier",))
-    if isinstance(service_tier, str) and service_tier:
-        usage["service_tier"] = service_tier
+    update_openai_usage_metadata(
+        usage,
+        model=result.values.get(("model",)),
+        message_id=result.values.get(("id",)),
+        service_tier=result.values.get(("service_tier",)),
+    )
     return usage
 
 
