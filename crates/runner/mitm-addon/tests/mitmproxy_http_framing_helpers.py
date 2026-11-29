@@ -2,10 +2,10 @@
 
 from h2.config import H2Configuration
 from h2.connection import H2Connection
-from mitmproxy import connection
+from mitmproxy import connection, http
 from mitmproxy.proxy import events
 from mitmproxy.proxy.context import Context
-from mitmproxy.proxy.layers.http import HttpLayer, HTTPMode
+from mitmproxy.proxy.layers.http import HttpLayer, HTTPMode, HttpStream
 from mitmproxy.proxy.layers.http._hooks import HttpRequestHeadersHook
 from mitmproxy.test import taddons
 
@@ -37,6 +37,25 @@ def start_http_layer(
     http_layer = HttpLayer(context, mode)
     list(http_layer.handle_event(events.Start()))
     return client, http_layer
+
+
+def start_response_body_stream(
+    addon_context: taddons.context,
+    flow: http.HTTPFlow,
+    *,
+    server_state: connection.ConnectionState | None = None,
+) -> tuple[Context, HttpStream]:
+    """Return the handler context and a native stream ready for the response body."""
+    context = Context(flow.client_conn, addon_context.options)
+    context.server = flow.server_conn
+    if server_state is not None:
+        context.server.state = server_state
+    stream = HttpStream(context.fork(), 1)
+    list(stream.handle_event(events.Start()))
+    stream.flow = flow
+    stream.client_state = stream.state_done
+    stream.server_state = stream.state_stream_response_body
+    return context, stream
 
 
 def start_http2_request(

@@ -9,8 +9,7 @@ from mitmproxy import http
 from mitmproxy.addons.proxyserver import Proxyserver
 from mitmproxy.flow import Error
 from mitmproxy.proxy import events
-from mitmproxy.proxy.context import Context
-from mitmproxy.proxy.layers.http import HttpStream, SendHttp
+from mitmproxy.proxy.layers.http import SendHttp
 from mitmproxy.proxy.layers.http._events import ResponseData, ResponseEndOfMessage
 from mitmproxy.proxy.layers.http._hooks import HttpResponseHook
 from mitmproxy.test import taddons
@@ -25,6 +24,7 @@ import usage
 from tests.body_decode_helpers import encode_buffered_fixture_body
 from tests.control_helpers import control_request, exchange, running_control_server
 from tests.flow_helpers import response_stream
+from tests.mitmproxy_http_framing_helpers import start_response_body_stream
 from tests.model_json_cooperative_helpers import model_json_body
 from tests.request_handler_helpers import _single_firewall_sandbox, _write_registry
 
@@ -145,13 +145,7 @@ async def test_native_terminal_hook_owns_inspection_until_completion_or_cancella
         usage_webhook_api() as webhook,
     ):
         mitm_addon.responseheaders(flow)
-        context = Context(flow.client_conn, addon_context.options)
-        context.server = flow.server_conn
-        stream = HttpStream(context.fork(), 1)
-        list(stream.handle_event(events.Start()))
-        stream.flow = flow
-        stream.client_state = stream.state_done
-        stream.server_state = stream.state_stream_response_body
+        _, stream = start_response_body_stream(addon_context, flow)
         forwarded = list(stream.handle_event(ResponseData(1, wire)))
         assert (
             b"".join(
