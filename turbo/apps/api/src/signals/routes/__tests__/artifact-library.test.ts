@@ -110,58 +110,6 @@ beforeEach(() => {
 });
 
 describe("artifact library list queries", () => {
-  it("lists and pages image and video categories with the Library disabled", async () => {
-    await upload("notes.txt", "text/plain");
-    await upload("portrait.png");
-    await upload("launch.jpg", "image/jpeg");
-    await upload("clip.mp4", "video/mp4");
-
-    const ordinary = await list();
-    expect(ordinary.artifacts).toStrictEqual([
-      expect.objectContaining({
-        kind: "file",
-        title: "clip.mp4",
-        category: "video",
-      }),
-      expect.objectContaining({
-        kind: "file",
-        title: "launch.jpg",
-        category: "image",
-      }),
-      expect.objectContaining({
-        kind: "file",
-        title: "portrait.png",
-        category: "image",
-      }),
-      expect.objectContaining({ kind: "file", title: "notes.txt" }),
-    ]);
-    expect(ordinary.artifacts[3]).not.toHaveProperty("category");
-
-    const first = await list({ category: "image", limit: 1 });
-    expect(first.artifacts).toStrictEqual([ordinary.artifacts[1]]);
-    expect(first.nextCursor).toStrictEqual(expect.any(String));
-    const second = await list({
-      category: "image",
-      limit: 1,
-      cursor: first.nextCursor!,
-    });
-    expect(second).toStrictEqual({
-      artifacts: [ordinary.artifacts[2]],
-      nextCursor: null,
-    });
-    await expect(list({ category: "video" })).resolves.toStrictEqual({
-      artifacts: [ordinary.artifacts[0]],
-      nextCursor: null,
-    });
-    await accept(
-      client()(artifactCatalogContract).list({
-        headers,
-        query: { category: "image", direction: "desc" },
-      }),
-      [403],
-    );
-  });
-
   it("honors per-user opt-in and opt-out while legacy requests and cursors stay available", async () => {
     await upload("first.txt");
     await upload("second.txt");

@@ -82,7 +82,7 @@ interface ArtifactSummaryBase {
 }
 
 export type ArtifactSummary = ArtifactSummaryBase & {
-  /** Visual media category, or any category when listing the Artifact Library. */
+  /** Display category supplied by the gated Library list. */
   category?: ArtifactCatalogCategory;
   /** Current, authorized original conversation for the Library list. */
   sourceChatThread?: { id: string; title: string };

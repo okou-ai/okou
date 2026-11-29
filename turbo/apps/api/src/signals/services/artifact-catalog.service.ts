@@ -744,7 +744,7 @@ function toArtifactSummary(row: {
 
 type ArtifactCatalogListRow = Parameters<typeof toArtifactSummary>[0] & {
   readonly cursorCreatedAt: string;
-  readonly category: ArtifactCatalogCategory;
+  readonly category?: ArtifactCatalogCategory;
   readonly sourceChatThread?: {
     readonly id: string;
     readonly title: string | null;
@@ -858,7 +858,6 @@ function artifactCatalogSelection() {
     title: artifacts.title,
     thumbnail: artifacts.thumbnail,
     visibility: artifacts.visibility,
-    category: persistedArtifactCategory(),
     createdAt: artifacts.createdAt,
     updatedAt: artifacts.updatedAt,
     // Preserve PostgreSQL microseconds in new keyset cursors; Date truncates
@@ -874,12 +873,6 @@ function persistedArtifactCategory() {
   return sql`coalesce(${artifacts.category}, 'other')`.mapWith(
     zodEnumDriverValueDecoder(zEnum(ARTIFACT_CATALOG_CATEGORIES)),
   );
-}
-
-export function isPublicArtifactMediaCategory(
-  category: ArtifactCatalogCategory,
-) {
-  return category === "image" || category === "video";
 }
 
 export const listArtifactCatalog$ = command(
@@ -929,6 +922,7 @@ export const listArtifactCatalog$ = command(
           // UNION ordering uses output names; distinguish this from the joined
           // source thread's id without changing the response field.
           id: sql`${artifacts.id}`.mapWith(artifacts.id).as("artifact_id"),
+          category: persistedArtifactCategory(),
           sourceChatThread: {
             id: chatThreads.id,
             title: chatThreads.title,
@@ -971,18 +965,13 @@ export const listArtifactCatalog$ = command(
     return {
       artifacts: pageRows.map((row) => {
         const summary = toArtifactSummary(row);
-        if (
-          !includeLibraryMetadata &&
-          !isPublicArtifactMediaCategory(row.category)
-        ) {
+        if (!includeLibraryMetadata || row.category === undefined) {
           return summary;
         }
         return {
           ...summary,
           category: row.category,
-          ...(includeLibraryMetadata &&
-          row.sourceChatThread &&
-          row.sourceChatThread.title !== null
+          ...(row.sourceChatThread && row.sourceChatThread.title !== null
             ? {
                 sourceChatThread: {
                   id: row.sourceChatThread.id,

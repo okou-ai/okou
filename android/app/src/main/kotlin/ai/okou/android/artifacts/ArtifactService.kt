@@ -6,10 +6,8 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.generated.ArtifactCatalogArtifactsItemVariant1
 import ai.okou.android.api.generated.ArtifactCatalogArtifactsItemVariant2
-import ai.okou.android.api.generated.ArtifactCatalogArtifactsItemVariant2Category
 import ai.okou.android.api.generated.ArtifactCatalogArtifactsItemVariant2Kind
 import ai.okou.android.api.generated.ArtifactCatalogQuery
-import ai.okou.android.api.generated.ArtifactCatalogQueryCategory
 import ai.okou.android.api.generated.ArtifactCatalogQueryKind
 import ai.okou.android.api.generated.ArtifactDetail
 import ai.okou.android.api.generated.ArtifactDetailVariant1
@@ -51,16 +49,12 @@ enum class ArtifactKind {
     SharedConversation,
 }
 
-internal enum class ArtifactFilter(
-    val kind: ArtifactCatalogQueryKind? = null,
-    val category: ArtifactCatalogQueryCategory? = null,
-) {
-    All,
+internal enum class ArtifactFilter(val kind: ArtifactCatalogQueryKind?) {
+    All(null),
     Files(kind = ArtifactCatalogQueryKind.FILE),
     Websites(kind = ArtifactCatalogQueryKind.HOSTED_SITE),
-    Images(category = ArtifactCatalogQueryCategory.IMAGE),
+    Images(kind = ArtifactCatalogQueryKind.IMAGE),
     Presentations(kind = ArtifactCatalogQueryKind.PRESENTATION),
-    Videos(category = ArtifactCatalogQueryCategory.VIDEO),
 }
 
 internal data class ArtifactQuery(
@@ -197,7 +191,6 @@ internal constructor(
                     limit = limit.toLong(),
                     chatThreadId = query.chatThreadId,
                     kind = query.filter.kind,
-                    category = query.filter.category,
                     keyword = query.keyword.ifBlank { null },
                     cursor = cursor,
                 ),
@@ -224,13 +217,7 @@ internal constructor(
                                 item.title,
                                 when (item.kind) {
                                     ArtifactCatalogArtifactsItemVariant2Kind.FILE ->
-                                        when (item.category) {
-                                            ArtifactCatalogArtifactsItemVariant2Category.IMAGE ->
-                                                ArtifactKind.Image
-                                            ArtifactCatalogArtifactsItemVariant2Category.VIDEO ->
-                                                ArtifactKind.Video
-                                            else -> ArtifactKind.File
-                                        }
+                                        ArtifactKind.File
                                     ArtifactCatalogArtifactsItemVariant2Kind.HOSTED_SITE ->
                                         ArtifactKind.Website
                                     ArtifactCatalogArtifactsItemVariant2Kind.IMAGE ->

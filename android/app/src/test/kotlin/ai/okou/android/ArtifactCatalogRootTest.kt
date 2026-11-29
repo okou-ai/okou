@@ -1705,10 +1705,6 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun wideFiltersKeepThePreviewAndDownloadRechecksTheGrant() {
         val fixture = ArtifactApiFixture(app.fixture)
-        val requestedImages = AtomicBoolean()
-        fixture.beforeCatalog = { request ->
-            if (request.requestUrl?.queryParameter("category") == "image") requestedImages.set(true)
-        }
         fixture.pageSize = 2
         fixture.install()
         app.responseGate.countDown()
@@ -1722,7 +1718,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val previewScope = compose.onNodeWithTag("artifact_preview_scope_title")
         previewScope.assertTextEquals("Artifacts")
         compose.onNodeWithText("Images").performClick()
-        compose.waitUntil(10_000) { requestedImages.get() }
+        compose.waitUntil(10_000) { fixture.catalogQueries.contains("image" to null) }
         previewScope.assertTextEquals("Artifacts")
         compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
         awaitFileAction("Save file")

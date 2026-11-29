@@ -10,13 +10,11 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
@@ -38,16 +36,14 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun catalogStartsAtTheTappedImageAndReturnsThereAfterPaging() {
         val fixture = installGallery()
-        val fileBacked = fixture.galleryImages.first()
         compose.onNodeWithContentDescription("Artifacts").performClick()
         compose.onNodeWithText("Images").performClick()
-        awaitText(fileBacked.title)
-        compose.onNodeWithText(fileBacked.title).performClick()
+        awaitText(fixture.image.title)
+        compose.onNodeWithText(fixture.galleryImages.first().title).assertDoesNotExist()
+        compose.onNodeWithText(fixture.image.title).performClick()
         val heading = compose.onNodeWithTag("artifact_preview_scope_title")
-        awaitImage(fileBacked.title)
-        heading.assertTextEquals("Images")
-        pageRight()
         awaitImage(fixture.image.title)
+        heading.assertTextEquals("Images")
         pageRight()
         awaitImage(fixture.galleryImages.last().title)
         heading.assertTextEquals("Images")
@@ -58,30 +54,21 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         awaitImage(fixture.galleryImages.last().title)
         heading.assertTextEquals("Images")
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
-        compose.onNodeWithText(fileBacked.title).assertIsDisplayed()
+        compose.onNodeWithText(fixture.image.title).assertIsDisplayed()
     }
 
     @Test
-    fun videosFilterUsesTheCatalogCategoryAndReturnsToItsResult() {
-        val fixture = ArtifactApiFixture(app.fixture, includeVideo = true)
-        val requests = CopyOnWriteArrayList<Pair<String?, String?>>()
-        fixture.beforeCatalog = { request ->
-            val url = checkNotNull(request.requestUrl)
-            requests.add(url.queryParameter("category") to url.queryParameter("direction"))
-        }
-        fixture.install()
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+    fun filesFilterOpensFileBackedPhotosInTheImageViewer() {
+        val fixture = installGallery()
+        val fileBackedImage = fixture.galleryImages.first()
         compose.onNodeWithContentDescription("Artifacts").performClick()
-        val filter = compose.onNodeWithText("Videos")
-        filter.performScrollTo().performClick()
-        val result = compose.onNodeWithText(fixture.video.title)
-        compose.waitUntil(8_000) { requests.contains("video" to null) }
-        awaitText(fixture.video.title)
-        assertEquals("video" to null, requests.last())
-        compose.onNodeWithText(fixture.checklist.title).assertDoesNotExist()
+        val filter = compose.onNodeWithText("Files")
+        filter.performClick()
+        val result = compose.onNodeWithText(fileBackedImage.title)
+        awaitText(fileBackedImage.title)
         result.performClick()
-        compose.waitUntilExactlyOneExists(hasText("Video ·", substring = true), 8_000)
+        awaitImage(fileBackedImage.title)
+        compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Files")
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
         filter.assertIsSelected()
         result.assertIsDisplayed()

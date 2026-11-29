@@ -12,7 +12,6 @@ import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import {
   getArtifactCatalogEntry$,
-  isPublicArtifactMediaCategory,
   listArtifactCatalog$,
 } from "../services/artifact-catalog.service";
 import { ownedGoogleDriveThreadContext$ } from "../services/artifact-google-drive-authorization.service";
@@ -25,11 +24,7 @@ const listArtifactCatalogInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
     const query = get(queryOf(artifactCatalogContract.list));
-    if (
-      query.direction !== undefined ||
-      (query.category !== undefined &&
-        !isPublicArtifactMediaCategory(query.category))
-    ) {
+    if (query.direction !== undefined || query.category !== undefined) {
       const featureContext = await set(
         loadUserFeatureSwitchContext$,
         auth.orgId,
