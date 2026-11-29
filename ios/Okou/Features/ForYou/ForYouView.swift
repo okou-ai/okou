@@ -20,8 +20,8 @@ struct ForYouView: View {
   @State private var pendingOptionID: String?
   /// Where the card in front sits on screen, so a tap around it can put the input away.
   @State private var frontPlacement: ForYouCardPlacement?
-  /// The room between the header and the dock, where the card and the deck stand.
-  @State private var roomFrame: CGRect = .zero
+  /// The height between the header and the dock, where the card and the deck stand.
+  @State private var roomHeight: CGFloat = 0
   /// The visit's deck, kept in the workspace session's Store.
   @ResolvedValue private var resolvedDeck: ForYouStore.Deck?
   private var store: ForYouStore { workspace.forYou }
@@ -80,6 +80,11 @@ struct ForYouView: View {
       ForYouHeader(isBusy: visit.busy, back: goBack)
       content
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) {
+          $0.size.height
+        } action: {
+          roomHeight = $0
+        }
         .overlay { if isComposing { aroundCard } }
         .overlay(alignment: .top) { notices }
       dock
@@ -234,11 +239,6 @@ struct ForYouView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background { deck }
-    .onGeometryChange(for: CGRect.self) {
-      $0.frame(in: .global)
-    } action: {
-      roomFrame = $0
-    }
     // A card that scrolls up under the header, as it does above the keyboard, fades out
     // there instead of being cut.
     .mask {
@@ -291,7 +291,6 @@ struct ForYouView: View {
   private static let exitDuration: Double = 0.14
 
   /// A standalone panel: the caught-up card, or loading and its failure.
-  /// It measures the same room the card does, so a skeleton can take a card's exact height.
   private func standalone<Content: View>(
     foot: CGFloat = OkouSpace.sm, @ViewBuilder _ content: () -> Content
   ) -> some View {
@@ -304,11 +303,6 @@ struct ForYouView: View {
     .defaultScrollAnchor(.bottom, for: .alignment)
     .scrollIndicators(.hidden)
     .refreshable { await store.load() }
-    .onGeometryChange(for: CGRect.self) {
-      $0.frame(in: .global)
-    } action: {
-      roomFrame = $0
-    }
   }
 
   /// The one surface of the page. The card in front reports where it sits, so a tap around it
@@ -346,14 +340,13 @@ struct ForYouView: View {
   /// card a direction is written for keeps only its heading, as tall as it is within the room
   /// above the input.
   private func cardRoom(asContext: Bool) -> CGFloat? {
-    guard roomFrame.height > 0 else { return nil }
-    let bottom = roomFrame.maxY - deckFoot(asContext: asContext)
-    let top = roomFrame.minY + OkouSpace.xxl
+    guard roomHeight > 0 else { return nil }
+    let available = roomHeight - OkouSpace.xxl - deckFoot(asContext: asContext)
     if asContext {
       let padding = ForYouCardInset.top + ForYouCardInset.textBottom
-      return max(bottom - top - padding, OkouControl.minimumTarget)
+      return max(available - padding, OkouControl.minimumTarget)
     }
-    let room = max(bottom - top, roomFrame.height * Self.minimumRoomShare)
+    let room = max(available, roomHeight * Self.minimumRoomShare)
     return room - Self.cardPadding
   }
 
