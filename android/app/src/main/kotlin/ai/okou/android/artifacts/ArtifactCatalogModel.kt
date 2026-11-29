@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.api.finiteReadRetryDelays
@@ -18,6 +19,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import java.io.OutputStream
+import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -96,13 +98,15 @@ internal data class ConfirmedArtifactCatalog(val page: ArtifactPage, val confirm
 
 internal class ArtifactRefreshFailure
 
+internal class ArtifactCatalogReadRound(val startedAt: TimeMark)
+
 internal data class ArtifactCatalogState(
     val query: ArtifactQuery = ArtifactQuery(),
     val catalog: ConfirmedArtifactCatalog? = null,
     val failedRead: ArtifactCatalogFailure? = null,
     val refreshFailure: ArtifactRefreshFailure? = null,
     val reading: ArtifactCatalogRead? = null,
-    val initialReadRound: Any? = null,
+    val initialReadRound: ArtifactCatalogReadRound? = null,
     val relatedChats: RelatedChatResourcesState = RelatedChatResourcesState(),
     val workflows: WorkflowResourcesState = WorkflowResourcesState(),
     val preview: ArtifactPreviewState? = null,
@@ -712,7 +716,9 @@ internal constructor(
             return
         }
         catalogJob?.cancel()
-        val initialReadRound = if (current.catalog == null) Any() else null
+        val initialReadRound =
+            if (current.catalog == null) ArtifactCatalogReadRound(MemorySnapshotClock.markNow())
+            else null
         mutable.update {
             it.copy(
                 failedRead = null,
