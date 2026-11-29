@@ -70,28 +70,34 @@ impl BlockedWriter {
             .spawn()
             .unwrap();
         let stderr = child.stderr.take().unwrap();
-        let cancel = CancellationToken::new();
-        let (drain, drain_rx) = NetworkLogDrainProducer::channel("blocked-monitor");
         let entered = Arc::new(Notify::new());
         let callback_entered = entered.clone();
         let callback_manager = manager.clone();
-        let task = tokio::spawn(run_drainable_line_reader(
-            tokio::io::BufReader::new(stderr),
-            cancel.clone(),
-            drain_rx,
-            move |line| {
-                let entered = callback_entered.clone();
-                let manager = callback_manager.clone();
-                async move {
-                    entered.notify_one();
-                    manager
-                        .append_for_ip(SOURCE_IP, json!({"observed": line}))
-                        .await;
-                }
+        let process = NetworkLogProcess::spawn(
+            "blocked-monitor",
+            "blocked-monitor",
+            Some(child),
+            CancellationToken::new(),
+            |cancel, drain_rx| {
+                run_drainable_line_reader(
+                    tokio::io::BufReader::new(stderr),
+                    cancel,
+                    drain_rx,
+                    move |line| {
+                        let entered = callback_entered.clone();
+                        let manager = callback_manager.clone();
+                        async move {
+                            entered.notify_one();
+                            manager
+                                .append_for_ip(SOURCE_IP, json!({"observed": line}))
+                                .await;
+                        }
+                    },
+                )
             },
-        ));
-        let monitor = task.abort_handle();
-        let process = NetworkLogProcess::new("blocked-monitor", cancel, task, child, drain.clone());
+        );
+        let monitor = process.task.as_ref().unwrap().abort_handle();
+        let drain = process.drain_producer();
         // The callback has no yield between this notification and its full-queue
         // reservation, so the monitor is pending in the real append boundary.
         tokio::time::timeout(TEST_WAIT, entered.notified())
@@ -248,14 +254,17 @@ async fn drop_reaps_owned_child() {
         .unwrap();
     let pid = child.id().unwrap();
     let starttime = read_process_stat(pid).await.unwrap().starttime;
-    let cancel = CancellationToken::new();
-    let task_cancel = cancel.clone();
-    let task = tokio::spawn(async move {
-        task_cancel.cancelled().await;
-        DrainableLineReaderExit::Cancelled
-    });
-    let (drain, _drain_rx) = NetworkLogDrainProducer::channel("drop-test");
-    let process = NetworkLogProcess::new("drop-test", cancel, task, child, drain);
+    let process = NetworkLogProcess::spawn(
+        "drop-test",
+        "drop-test",
+        Some(child),
+        CancellationToken::new(),
+        |cancel, drain_rx| async move {
+            cancel.cancelled().await;
+            drop(drain_rx);
+            DrainableLineReaderExit::Cancelled
+        },
+    );
 
     drop(process);
 
