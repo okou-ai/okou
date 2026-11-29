@@ -15,6 +15,7 @@ export const PRESENTATION_DELIVERY_INSTRUCTION = [
   "- Presentation delivery: use a selected native PPTX package's native authoring and verification workflow, not HTML conversion. Author HTML-only templates as HTML; if a new presentation's resolved output is PPTX, use conversion only when the platform supports it. Report unavailable or failed output instead of silently changing format or style. An existing HTML deck requires an explicit conversion request; a default alone does not request its conversion. Deliver one format unless the user requests multiple formats.",
 ].join("\n");
 
+/** One input's frozen default; an active input restates it only when it changes. */
 export function presentationPreferencePrompt(
   format: PresentationOutputFormat | null,
 ): string {
@@ -25,6 +26,13 @@ export function presentationPreferencePrompt(
         ? "PPTX (PowerPoint)"
         : "HTML (web slides)";
   return `# Presentation Output Preference\nThis input's saved default: ${label}.`;
+}
+
+/** The Run input's frozen default, supplied once as system-side context. */
+export function presentationPreferenceSystemPrompt(
+  format: PresentationOutputFormat | null,
+): string {
+  return `${presentationPreferencePrompt(format)} Later inputs in this Run restate it only when it changes.`;
 }
 
 export function presentationImageInstructions(

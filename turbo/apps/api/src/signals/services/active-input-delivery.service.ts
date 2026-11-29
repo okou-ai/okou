@@ -5,6 +5,10 @@ import {
   runStatusSchema,
   type RunStatus,
 } from "@okouai/api-contracts/contracts/runs";
+import {
+  readPresentationPreferenceContext,
+  type PresentationPreferenceContext,
+} from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
@@ -32,6 +36,7 @@ import {
   revokedChatEventIdsFromRows,
 } from "./chat-event-queue.service";
 import { projectUserMessage } from "./chat-user-message.service";
+import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
 
 /*
  * Steering a pending input into a running sandbox run.
@@ -149,19 +154,26 @@ function replacementTarget(source: ActiveInputSourceRow) {
   };
 }
 
+interface SteeringAnchor {
+  readonly seqId: number;
+  /** The frozen default of the input the run consumed last. */
+  readonly presentationPreference: PresentationPreferenceContext | undefined;
+}
+
 /**
  * The thread position of the queue input the run consumed last. Its latest
  * replacement is appended when it consumes the input, after prompts queued in
  * the meantime, so the anchor is the position of the input it revoked. Two
  * bounded reads: the run's latest replacement, then its source by primary key.
  */
-const steeringAnchorSeqId$ = command(
-  async ({ get }, scope: ActiveInputRunThread): Promise<number> => {
+const steeringAnchor$ = command(
+  async ({ get }, scope: ActiveInputRunThread): Promise<SteeringAnchor> => {
     const db = get(db$);
     const [ownInput] = await db
       .select({
         seqId: chatEvents.seqId,
         revokesEventId: chatEvents.revokesEventId,
+        userMessage: canonicalChatEventUserMessage(),
       })
       .from(chatEvents)
       .where(
@@ -174,10 +186,13 @@ const steeringAnchorSeqId$ = command(
       .orderBy(desc(chatEvents.seqId))
       .limit(1);
     if (!ownInput) {
-      return 0;
+      return { seqId: 0, presentationPreference: undefined };
     }
+    const presentationPreference = ownInput.userMessage
+      ? readPresentationPreferenceContext(ownInput.userMessage)
+      : undefined;
     if (ownInput.revokesEventId === null) {
-      return ownInput.seqId;
+      return { seqId: ownInput.seqId, presentationPreference };
     }
     const [source] = await db
       .select({ seqId: chatEvents.seqId })
@@ -192,7 +207,7 @@ const steeringAnchorSeqId$ = command(
     if (!source) {
       throw new Error("Consumed run input source is missing from its thread");
     }
-    return source.seqId;
+    return { seqId: source.seqId, presentationPreference };
   },
 );
 
@@ -223,13 +238,13 @@ export const loadNextSteerableInput$ = command(
     if (scope.status !== "running") {
       return { outcome: "found", input: null };
     }
-    const afterSeqId = await set(steeringAnchorSeqId$, scope);
+    const anchor = await set(steeringAnchor$, scope);
     signal.throwIfAborted();
     const pendingInputArgs: Parameters<typeof pendingChatInputsReadPlan>[0] = {
       chatThreadId: scope.chatThreadId,
       eventTypes: ["input.prompt"],
       budgetForRunId: scope.runId,
-      afterSeqId,
+      afterSeqId: anchor.seqId,
     };
     const [next] = await (async () => {
       const read = pendingChatInputsReadPlan(pendingInputArgs);
@@ -273,7 +288,15 @@ export const loadNextSteerableInput$ = command(
       throw new Error("Pending steerable input disappeared from its thread");
     }
     const prompt = await settle(
-      set(materializeActiveInputSource$, source, scope, signal),
+      set(
+        materializeActiveInputSource$,
+        source,
+        {
+          ...scope,
+          previousPresentationPreference: anchor.presentationPreference,
+        },
+        signal,
+      ),
       signal,
     );
     if (!prompt.ok) {

@@ -12,7 +12,10 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { chatEventDisplayText } from "./helpers/chat-event";
-import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import {
+  createChatEventsFixture,
+  type RunnerExecutionInput,
+} from "./helpers/chat-events-fixture";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -90,10 +93,30 @@ async function acceptedInput(
   return event;
 }
 
-function expectExecutionPreference(prompt: string, format: PresentationFormat) {
-  expect(prompt).toContain("# Presentation Output Preference");
-  expect(prompt).toContain(format.toUpperCase());
-  expect(prompt).not.toContain("Okou presentation preference v1:");
+const PREFERENCE_HEADING = "# Presentation Output Preference";
+
+function savedDefault(format: PresentationFormat | null) {
+  const label =
+    format === null
+      ? "unset"
+      : format === "pptx"
+        ? "PPTX (PowerPoint)"
+        : "HTML (web slides)";
+  return `${PREFERENCE_HEADING}\nThis input's saved default: ${label}.`;
+}
+
+/** A Run states its input's frozen default once, system-side, never as user text. */
+function expectRunPreference(
+  execution: RunnerExecutionInput,
+  format: PresentationFormat | null,
+) {
+  expect(execution.prompt).not.toContain(PREFERENCE_HEADING);
+  expect(execution.appendSystemPrompt).toContain(
+    `${savedDefault(format)} Later inputs in this Run restate it only when it changes.`,
+  );
+  expect(execution.appendSystemPrompt).not.toContain(
+    "Okou presentation preference v1:",
+  );
 }
 
 describe("accepted chat input presentation preference snapshots", () => {
@@ -109,8 +132,8 @@ describe("accepted chat input presentation preference snapshots", () => {
     });
     expect(chatEventDisplayText(input)).toBe(prompt);
     const execution = await api.executionInput(run.runId);
-    expectExecutionPreference(execution.prompt, "pptx");
-    expect(execution.prompt).toContain(prompt);
+    expectRunPreference(execution, "pptx");
+    expect(execution.prompt).toBe(prompt);
     await cancelAndCompleteChatRun(actor, run.runId);
   });
 
@@ -160,7 +183,7 @@ describe("accepted chat input presentation preference snapshots", () => {
     const input = await acceptedInput(actor, run.threadId, clientEventId);
     expect(input.userMessage.parts).toContainEqual(styleOnly);
     const execution = await api.executionInput(run.runId);
-    expectExecutionPreference(execution.prompt, "pptx");
+    expectRunPreference(execution, "pptx");
     expect(execution.prompt).toContain(
       "Template #2 format selected in this message: HTML.",
     );
@@ -190,7 +213,7 @@ describe("accepted chat input presentation preference snapshots", () => {
     await setPresentationPreferenceEnabled(actor, false);
     const launched = await queued.launch();
     const { execution, sandboxHeaders } = await runExecution(launched.runId);
-    expectExecutionPreference(execution.prompt, "html");
+    expectRunPreference(execution, "html");
     expect(
       readPresentationPreferenceContext(
         (await acceptedInput(actor, launched.threadId, clientEventId))
@@ -213,10 +236,7 @@ describe("accepted chat input presentation preference snapshots", () => {
     ).toStrictEqual({
       format: "pptx",
     });
-    expectExecutionPreference(
-      (await api.executionInput(next.runId)).prompt,
-      "pptx",
-    );
+    expectRunPreference(await api.executionInput(next.runId), "pptx");
     await cancelAndCompleteChatRun(actor, next.runId);
   });
 
@@ -238,9 +258,9 @@ describe("accepted chat input presentation preference snapshots", () => {
     await savePresentationPreference(actor, "pptx");
     const launched = await queued.launch();
     const execution = await api.executionInput(launched.runId);
-    expect(execution.prompt).toContain(prompt);
-    expect(execution.prompt).toContain("This input's saved default: unset.");
-    expect(execution.prompt).not.toContain("PPTX");
+    expect(execution.prompt).toBe(prompt);
+    expectRunPreference(execution, null);
+    expect(execution.appendSystemPrompt).not.toContain(savedDefault("pptx"));
     await cancelAndCompleteChatRun(actor, launched.runId);
   });
 
@@ -248,6 +268,7 @@ describe("accepted chat input presentation preference snapshots", () => {
     const actor = await presentationActor("html");
     const active = await sendChatRun(actor, { prompt: "Start the active run" });
     const { execution } = await runExecution(active.runId);
+    expectRunPreference(execution, "html");
     const clientEventId = randomUUID();
     const firstTexts = ["First incoming copy", "Second incoming copy"];
     await Promise.all(
@@ -286,8 +307,8 @@ describe("accepted chat input presentation preference snapshots", () => {
       active.runId,
     );
     expect(steered.input?.eventId).toBe(clientEventId);
-    expectExecutionPreference(steered.input?.prompt ?? "", "html");
-    expect(steered.input?.prompt).toContain(chatEventDisplayText(first));
+    // The Run already states this HTML default, so steering carries only text.
+    expect(steered.input?.prompt).toBe(chatEventDisplayText(first));
     await expect(
       api.nextSteerableInput(execution.sandboxToken, active.runId),
     ).resolves.toStrictEqual(steered);
@@ -297,26 +318,37 @@ describe("accepted chat input presentation preference snapshots", () => {
       clientEventId,
     );
 
-    const nextEventId = randomUUID();
-    await chat.requestSendEvent(
-      actor,
-      {
-        threadId: active.threadId,
-        clientEventId: nextEventId,
-        prompt: "A new input sees the changed preference",
-      },
-      [201],
+    const steerNewInput = async (prompt: string) => {
+      const eventId = randomUUID();
+      await chat.requestSendEvent(
+        actor,
+        { threadId: active.threadId, clientEventId: eventId, prompt },
+        [201],
+      );
+      const { input } = await api.nextSteerableInput(
+        execution.sandboxToken,
+        active.runId,
+      );
+      expect(input?.eventId).toBe(eventId);
+      await api.declareSteeredInput(
+        execution.sandboxToken,
+        active.runId,
+        eventId,
+      );
+      return input?.prompt;
+    };
+    await expect(
+      steerNewInput("A new input sees the changed preference"),
+    ).resolves.toBe(
+      `${savedDefault("pptx")}\n\nA new input sees the changed preference`,
     );
-    const next = await api.nextSteerableInput(
-      execution.sandboxToken,
-      active.runId,
-    );
-    expect(next.input?.eventId).toBe(nextEventId);
-    expectExecutionPreference(next.input?.prompt ?? "", "pptx");
-    await api.declareSteeredInput(
-      execution.sandboxToken,
-      active.runId,
-      nextEventId,
+    await expect(
+      steerNewInput("An unchanged default is not repeated"),
+    ).resolves.toBe("An unchanged default is not repeated");
+    // Compared with the input consumed last, not the Run's first input.
+    await savePresentationPreference(actor, "html");
+    await expect(steerNewInput("A reverted default is restated")).resolves.toBe(
+      `${savedDefault("html")}\n\nA reverted default is restated`,
     );
     await cancelAndCompleteChatRun(actor, active.runId);
   });
@@ -376,8 +408,8 @@ describe("accepted chat input presentation preference snapshots", () => {
     });
     expect(chatEventDisplayText(input)).toBe(prompt);
     const execution = await api.executionInput(run.runId);
-    expectExecutionPreference(execution.prompt, "html");
-    expect(execution.prompt).toContain(taskContext);
+    expectRunPreference(execution, "html");
+    expect(execution.prompt).toBe(`${taskContext}\n\n${prompt}`);
     await cancelAndCompleteChatRun(actor, run.runId);
   });
 
@@ -403,7 +435,9 @@ describe("accepted chat input presentation preference snapshots", () => {
       readPresentationPreferenceContext(input.userMessage),
     ).toBeUndefined();
     expect(chatEventDisplayText(input)).toBe(prompt);
-    expect((await api.executionInput(run.runId)).prompt).toBe(prompt);
+    const execution = await api.executionInput(run.runId);
+    expect(execution.prompt).toBe(prompt);
+    expect(execution.appendSystemPrompt).not.toContain(PREFERENCE_HEADING);
     await cancelAndCompleteChatRun(actor, run.runId);
   });
 });
