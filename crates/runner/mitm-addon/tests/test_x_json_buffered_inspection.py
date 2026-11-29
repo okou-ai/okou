@@ -10,8 +10,7 @@ from mitmproxy import http
 from mitmproxy.addons.proxyserver import Proxyserver
 from mitmproxy.flow import Error
 from mitmproxy.proxy import events
-from mitmproxy.proxy.context import Context
-from mitmproxy.proxy.layers.http import HttpStream, SendHttp
+from mitmproxy.proxy.layers.http import SendHttp
 from mitmproxy.proxy.layers.http._events import ResponseData, ResponseEndOfMessage
 from mitmproxy.proxy.layers.http._hooks import HttpResponseHook
 from mitmproxy.test import taddons
@@ -26,6 +25,7 @@ import usage
 from body_limits import LARGE_RESPONSE_DECOMPRESS_LIMIT, STREAM_BUFFER_LIMIT
 from tests.flow_helpers import response_stream
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
+from tests.mitmproxy_http_framing_helpers import start_response_body_stream
 from tests.request_handler_helpers import _single_firewall_sandbox, _write_registry
 from tests.x_flow_helpers import make_x_pipeline_flow, x_json_user_page
 from usage.json_selective import JsonSelectiveExtractor
@@ -368,13 +368,7 @@ async def test_native_response_hook_waits_for_buffered_inspection(
         usage_webhook_api() as webhook,
     ):
         mitm_addon.responseheaders(flow)
-        context = Context(flow.client_conn, addon_context.options)
-        context.server = flow.server_conn
-        stream = HttpStream(context.fork(), 1)
-        list(stream.handle_event(events.Start()))
-        stream.flow = flow
-        stream.client_state = stream.state_done
-        stream.server_state = stream.state_stream_response_body
+        _, stream = start_response_body_stream(addon_context, flow)
         forwarded = list(stream.handle_event(ResponseData(1, wire)))
         assert (
             b"".join(
