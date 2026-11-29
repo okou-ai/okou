@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.254.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.5...runner-rs-v0.254.6) (2026-11-29)
+
+
+### Refactoring
+
+* remove remaining ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN references ([#51899](https://github.com/okou-ai/okou/issues/51899)) ([cb2ea51](https://github.com/okou-ai/okou/commit/cb2ea515562ae243d59b5385504a536cec7ed70d))
+* **runner:** share deferred inspection cancellation in tests ([#51924](https://github.com/okou-ai/okou/issues/51924)) ([94890c6](https://github.com/okou-ai/okou/commit/94890c65ca5ce628f0819d91b65088322d1cb16e))
+* **runner:** share native response-body stream setup ([#51918](https://github.com/okou-ai/okou/issues/51918)) ([4dadcb4](https://github.com/okou-ai/okou/commit/4dadcb49161da56311f62a1a117587a1e88ae38d))
+* **runner:** share openai usage metadata updates ([#51912](https://github.com/okou-ai/okou/issues/51912)) ([1d920af](https://github.com/okou-ai/okou/commit/1d920af14b9ebfdec4426fdde359576f0ad9b62c))
+* **runner:** share strict contract case ids ([#51888](https://github.com/okou-ai/okou/issues/51888)) ([4eef790](https://github.com/okou-ai/okou/commit/4eef790c02c2b7e787bedd17546b727b7424b8a5))
+* **runner:** share usage event fixtures in lifecycle tests ([#51907](https://github.com/okou-ai/okou/issues/51907)) ([42a8e13](https://github.com/okou-ai/okou/commit/42a8e13d3a5831566b48069e75c071e6ec2063d5))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.254.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.4...runner-rs-v0.254.5) (2026-11-29)
 
 

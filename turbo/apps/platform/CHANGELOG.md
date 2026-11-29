@@ -13,6 +13,32 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1201.0](https://github.com/okou-ai/okou/compare/app-v0.1200.1...app-v0.1201.0) (2026-11-29)
+
+
+### Features
+
+* limit for you feed to five cards ([#51925](https://github.com/okou-ai/okou/issues/51925)) ([6acb020](https://github.com/okou-ai/okou/commit/6acb0207af137d9027380242f4d8fb727c23ea4c))
+
+
+### Bug Fixes
+
+* **app:** simplify artifact source action and avoid catalog reloads ([#51856](https://github.com/okou-ai/okou/issues/51856)) ([7f03bfa](https://github.com/okou-ai/okou/commit/7f03bfa88824f8007ff05ce080612324ecb30d7d))
+
+
+### Refactoring
+
+* remove remaining ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN references ([#51899](https://github.com/okou-ai/okou/issues/51899)) ([cb2ea51](https://github.com/okou-ai/okou/commit/cb2ea515562ae243d59b5385504a536cec7ed70d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.147.0
+    * @okouai/core bumped to 8.890.2
+    * @okouai/ui bumped to 1.22.60
+
 ## [0.1200.1](https://github.com/okou-ai/okou/compare/app-v0.1200.0...app-v0.1200.1) (2026-11-29)
 
 

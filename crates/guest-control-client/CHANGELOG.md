@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.148](https://github.com/okou-ai/okou/compare/guest-control-client-v0.23.147...guest-control-client-v0.23.148) (2026-11-29)
+
+
+### Refactoring
+
+* **guest-control-client:** share exec cancel-and-wait completion ([#51902](https://github.com/okou-ai/okou/issues/51902)) ([200cbdd](https://github.com/okou-ai/okou/commit/200cbdded1785c2bed881f69b54b888adeff5f58))
+
 ## [0.23.147](https://github.com/okou-ai/okou/compare/guest-control-client-v0.23.146...guest-control-client-v0.23.147) (2026-11-28)
 
 
