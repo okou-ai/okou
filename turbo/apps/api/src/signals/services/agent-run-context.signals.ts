@@ -49,7 +49,7 @@ import { and, eq, isNull, isNotNull, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { db$ } from "../external/db";
 
-import { createConnectorRuntimeSelection } from "./connector-catalog-entries.service";
+import { createRunConnectorCatalogCapture } from "./connector-catalog-entries.service";
 import { buildAgentRunVariables } from "./agent-run-variables";
 import type { PaidToolId } from "@okouai/api-contracts/contracts/paid-tools";
 import { createAuthorizedConnectors } from "./authorized-connectors.service";
@@ -958,10 +958,13 @@ function createConnectorContext(
       metadataConnectorSlugs: catalogMetadataSlugs(selection),
     };
   });
-  const catalog$ = createConnectorRuntimeSelection(requested$);
+  const catalogCapture$ = createRunConnectorCatalogCapture(requested$);
+  const catalog$ = computed(async (get) => {
+    return (await get(catalogCapture$))?.catalog ?? null;
+  });
   const authorizedConnectors$ = createAuthorizedConnectors(
     connectorSelection$,
-    catalog$,
+    catalogCapture$,
   );
   const connectors$ = computed(async (get): Promise<BootstrapConnectorData> => {
     const snapshot = await get(connectorSnapshot$);

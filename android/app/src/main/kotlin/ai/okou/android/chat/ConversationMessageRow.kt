@@ -109,12 +109,14 @@ internal fun ConversationMessageRow(
     code: ConversationCodeActions? = null,
     animateAvatarIn: LayoutBoundsHolder? = null,
     beforeEarlierRepliesResize: () -> Unit = {},
+    beforeDiagramResize: () -> Unit = {},
     failureContent: @Composable (HistoryMessage) -> Unit = {
         AssistantFailureCard(it.failureReason)
     },
 ) {
     val message = entry.message
     val colors = MaterialTheme.colorScheme
+    val codeActions = code?.copy(beforeDiagramResize = beforeDiagramResize)
     when {
         message.role == HistoryRole.User ->
             Box(
@@ -216,7 +218,7 @@ internal fun ConversationMessageRow(
                                                 },
                                             links = links,
                                             beforeParsedLayout = beforeEarlierRepliesResize,
-                                            code = code,
+                                            code = codeActions,
                                         )
                                     }
                                 }
@@ -232,7 +234,7 @@ internal fun ConversationMessageRow(
                     artifactTurnKey = entry.key,
                     findHighlight = findHighlight?.takeIf { it.messageId == message.id },
                     links = links,
-                    code = code,
+                    code = codeActions,
                 )
                 if (entry.earlier.isNotEmpty() && artifactActions != null) {
                     EarlierReplyArtifacts(entry, artifactActions, interactiveLinks = links != null)

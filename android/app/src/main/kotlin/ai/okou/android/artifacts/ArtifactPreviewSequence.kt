@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.R
+import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ArtifactPreviewPageHistory
@@ -48,6 +49,7 @@ internal data class ArtifactPreviewEntry(
     val description: String,
     val localFile: File? = null,
     val item: ArtifactItem? = null,
+    val localBitmap: Bitmap? = null,
 ) {
     val isImage: Boolean
         get() = item == null || item.kind == ArtifactKind.Image
@@ -151,13 +153,19 @@ internal fun ChatArtifactSequence(
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ConfirmedChat) -> Unit)? = null,
 ) {
+    BackHandler(onBack = onBack)
+    val diagram = visit.entries.singleOrNull()
+    val bitmap = diagram?.localBitmap
+    if (bitmap != null) {
+        ChatDiagramViewer(bitmap, diagram.description, wide, onBack)
+        return
+    }
     val page = rememberArtifactPageState()
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
     LifecycleStartEffect(model, visit) {
         model.setActive(true, showCatalog = false)
         onStopOrDispose { model.setActive(false) }
     }
-    BackHandler(onBack = onBack)
     ArtifactPreviewSequence(
         model,
         visit,
@@ -194,11 +202,7 @@ internal fun ArtifactPreviewSequence(
     val original = current?.access?.save.takeIf { revoked == null }
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
-    val currentStarted =
-        current?.access != null ||
-            current?.content != null ||
-            current?.problem != null ||
-            revoked != null
+    val currentStarted = current?.hasReadResult == true || revoked != null
     LaunchedEffect(model, visit, selectedEntry, pager.settledPage) {
         visit.selectedIndex = pager.settledPage
         model.select(selected, selectedEntry.item)

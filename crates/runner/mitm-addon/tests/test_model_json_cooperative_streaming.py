@@ -11,10 +11,10 @@ import mitm_addon
 import response_streaming
 import stream_capture
 import usage
+from tests.body_decode_helpers import encode_buffered_fixture_body
 from tests.flow_helpers import response_stream
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.model_json_cooperative_helpers import (
-    encode_model_json,
     make_model_json_pipeline_flow,
     model_json_body,
 )
@@ -36,7 +36,7 @@ async def test_small_wire_callback_yields_before_complete_document_usage(
         real_flow, tmp_path, protocol=protocol, encoding=encoding, billable=billable
     )
     body = model_json_body(protocol)
-    wire = encode_model_json(body, encoding)
+    wire = encode_buffered_fixture_body(body, encoding)
     assert len(body) > 64 * 1024
     assert len(wire) < 65_535
     mitm_addon.responseheaders(flow)
@@ -100,7 +100,7 @@ async def test_partitions_preserve_usage_and_lexical_state(
 ):
     flow = make_model_json_pipeline_flow(real_flow, tmp_path, protocol=protocol, encoding=encoding)
     body = model_json_body(protocol, characters=6_000, ensure_ascii=ensure_ascii)
-    wire = encode_model_json(body, encoding)
+    wire = encode_buffered_fixture_body(body, encoding)
     mitm_addon.responseheaders(flow)
     forwarded_size = 0
     size = chunk_size or len(wire)
@@ -129,7 +129,7 @@ async def test_document_budget_survives_parser_steps_and_decoder_deliveries(
     # This document uses ten units, plus one for each trailing whitespace byte.
     body = b'{"usage":{"input_tokens":1}}' + b" " * (65_526 + extra_space)
     flow = make_model_json_pipeline_flow(real_flow, tmp_path, encoding=encoding, billable=True)
-    wire = encode_model_json(body, encoding)
+    wire = encode_buffered_fixture_body(body, encoding)
     mitm_addon.responseheaders(flow)
     with usage_webhook_api() as webhook:
         assert response_stream(flow)(wire) == wire
@@ -158,7 +158,7 @@ async def test_terminal_join_rejects_invalid_suffix_after_selected_usage(
     body = model_json_body()
     if failure == "trailing-json":
         body += b"!"
-    wire = encode_model_json(body, encoding)
+    wire = encode_buffered_fixture_body(body, encoding)
     if failure == "incomplete":
         wire = wire[:-1]
     elif failure == "checksum":
@@ -200,7 +200,7 @@ async def test_abandonment_never_finalizes_an_already_valid_prefix(
     # The initial quantum contains a valid complete JSON root. An uninspected
     # trailing suffix must not be silently ignored by finishing that prefix.
     body = standard_success_payload(CLAUDE_CODE_JSON_CASE) + b" " * 40_000 + b"!"
-    wire = encode_model_json(body, "gzip")
+    wire = encode_buffered_fixture_body(body, "gzip")
     mitm_addon.responseheaders(flow)
     with usage_webhook_api() as webhook:
         assert response_stream(flow)(wire) == wire
@@ -248,7 +248,7 @@ async def test_error_hook_joins_pending_document_and_cleans_up(
     flow = make_model_json_pipeline_flow(real_flow, tmp_path, billable=True)
     mitm_addon.responseheaders(flow)
     with usage_webhook_api() as webhook:
-        wire = encode_model_json(model_json_body(), "gzip")
+        wire = encode_buffered_fixture_body(model_json_body(), "gzip")
         assert response_stream(flow)(wire) == wire
         assert response_streaming.has_pending_response_inspection(flow)
         flow.error = Error("synthetic connection error")

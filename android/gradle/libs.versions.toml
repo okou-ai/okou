@@ -28,6 +28,7 @@ datastore = "1.3.0"
 ksp = "2.3.14"
 sqlite = "2.7.1"
 commonmark = "0.33.0"
+mermaid-native = "0.1.21"
 ably = "2.2.0"
 sentry-android = "8.66.0"
 sentry-gradle = "6.28.0"
@@ -76,6 +77,8 @@ sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sql
 sqlite-host = { module = "androidx.sqlite:sqlite-bundled-jvm", version.ref = "sqlite" }
 commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
 commonmarkTables = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }
+mermaid-compose = { module = "build.raft.mermaid:mermaid-compose", version.ref = "mermaid-native" }
+mermaid-layout = { module = "build.raft.mermaid:mermaid-layout-simple", version.ref = "mermaid-native" }
 ably-device = { module = "io.ably.pubsub:device", version.ref = "ably" }
 sentry-android-core = { module = "io.sentry:sentry-android-core", version.ref = "sentry-android" }
 

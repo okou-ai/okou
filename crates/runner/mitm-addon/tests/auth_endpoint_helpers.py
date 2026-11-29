@@ -4,23 +4,8 @@ import contextlib
 import json
 import threading
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
 
-from tests.threaded_http_test_server import ThreadedHttpTestServer
-
-
-@dataclass(frozen=True)
-class AuthEndpointRequest:
-    method: str
-    path: str
-    headers: dict[str, str]
-    body: bytes
-
-    def json_body(self) -> dict[str, object]:
-        """Decode the raw body and assert it is a JSON object."""
-        body = json.loads(self.body)
-        assert isinstance(body, dict)
-        return body
+from tests.threaded_http_test_server import CapturedHttpRequest, ThreadedHttpTestServer
 
 
 def firewall_auth_success_response(
@@ -57,7 +42,7 @@ class FakeAuthEndpoint:
 
     def __init__(self) -> None:
         self._http = ThreadedHttpTestServer(
-            request_factory=AuthEndpointRequest,
+            request_factory=CapturedHttpRequest,
             default_status=500,
             default_body=b"unexpected auth request",
             thread_name="auth-endpoint-test-server",
@@ -68,7 +53,7 @@ class FakeAuthEndpoint:
         return self._http.api_url
 
     @property
-    def requests(self) -> tuple[AuthEndpointRequest, ...]:
+    def requests(self) -> tuple[CapturedHttpRequest, ...]:
         return self._http.requests
 
     @property

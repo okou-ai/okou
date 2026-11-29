@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import selectors
 import socket
 import sys
@@ -12,10 +13,30 @@ from collections import deque
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
 from tests.thread_helpers import ThreadUnderTest
 
 _HANDLER_SHUTDOWN_TIMEOUT_SECONDS = 2.0
+
+
+@dataclass(frozen=True)
+class CapturedHttpRequest:
+    """Record a full request observed by the loopback test server."""
+
+    method: str
+    path: str
+    headers: dict[str, str]
+    body: bytes
+
+    def header(self, name: str) -> str | None:
+        return self.headers.get(name.lower())
+
+    def json_body(self) -> dict[str, Any]:
+        """Decode the raw body and assert it is a JSON object."""
+        body = json.loads(self.body)
+        assert isinstance(body, dict)
+        return body
 
 
 class _OwnedThreadingHTTPServer(ThreadingHTTPServer):

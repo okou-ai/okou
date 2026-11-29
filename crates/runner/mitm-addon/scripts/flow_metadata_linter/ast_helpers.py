@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 _STATIC_ITERABLE_WRAPPER_CALLS = {
@@ -65,6 +65,17 @@ def _argument_names(args: ast.arguments) -> set[str]:
     if args.kwarg is not None:
         names.add(args.kwarg.arg)
     return names
+
+
+def _argument_default_bindings(args: ast.arguments) -> Iterator[tuple[str, ast.expr]]:
+    """Yield parameter names and their present defaults in definition-time order."""
+    positional_args = [*args.posonlyargs, *args.args]
+    default_offset = len(positional_args) - len(args.defaults)
+    for arg, default in zip(positional_args[default_offset:], args.defaults, strict=True):
+        yield arg.arg, default
+    for arg, default in zip(args.kwonlyargs, args.kw_defaults, strict=True):
+        if default is not None:
+            yield arg.arg, default
 
 
 def _argument_annotations(args: ast.arguments) -> list[ast.expr]:
@@ -675,9 +686,7 @@ class _ScopeBoundNameVisitor(ast.NodeVisitor):
         self.bound_names.update(_type_alias_target_names(node))
 
     def visit_Lambda(self, node: ast.Lambda) -> None:
-        for default in [*node.args.defaults, *node.args.kw_defaults]:
-            if default is not None:
-                self.visit(default)
+        self._visit_argument_defaults(node.args)
 
     def visit_Assign(self, node: ast.Assign) -> None:
         self.visit(node.value)
@@ -782,13 +791,15 @@ class _ScopeBoundNameVisitor(ast.NodeVisitor):
             self.visit(decorator)
         for type_param in _type_params(node):
             self.visit(type_param)
-        for default in [*node.args.defaults, *node.args.kw_defaults]:
-            if default is not None:
-                self.visit(default)
+        self._visit_argument_defaults(node.args)
         for annotation in _argument_annotations(node.args):
             self.visit(annotation)
         if node.returns is not None:
             self.visit(node.returns)
+
+    def _visit_argument_defaults(self, args: ast.arguments) -> None:
+        for _, default in _argument_default_bindings(args):
+            self.visit(default)
 
     def _visit_comprehension_expressions(
         self, generators: list[ast.comprehension], body_expressions: list[ast.AST]

@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatMarkAllReadResult
+import ai.okou.android.chat.ChatMoveNotice
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRenameEditor
 import ai.okou.android.chat.ChatRowAction
@@ -281,6 +282,18 @@ internal fun WorkspaceChatFeedback(
     }
     val conversationError = conversationFailures.firstOrNull { it.rejected }
     val conversationNotice = conversationFailures.firstOrNull { !it.rejected }
+    val conversationMoveNotice =
+        list.conversationMoveNotice?.takeIf {
+            it.threadId == visibleConversationId
+        }
+    val listMoveNotice = list.listMoveNotice?.takeIf { showChatList }
+    val hiddenConversationMove =
+        list.conversationMoveNotice?.takeUnless { it === conversationMoveNotice }
+    val hiddenListMove = list.listMoveNotice?.takeUnless { it === listMoveNotice }
+    LaunchedEffect(chats, hiddenConversationMove, hiddenListMove) {
+        hiddenConversationMove?.let(chats::dismissChatMoveNotice)
+        hiddenListMove?.let(chats::dismissChatMoveNotice)
+    }
     val controlErrors =
         if (runControls != null && visibleConversationId == runControls.threadId) {
             runControls.state.actionFailures
@@ -389,6 +402,8 @@ internal fun WorkspaceChatFeedback(
                     ) {
                         dismissCodeFeedback(codeResult)
                     }
+                conversationMoveNotice != null ->
+                    ChatMoveSnackbar(chats, conversationMoveNotice, conversationSnackbar)
                 renameTarget != null && renameOrigin != null && renameVisible ->
                     RenameSavedSnackbar(renameTarget, conversationSnackbar) {
                         if (savedRename == renameTarget) savedRename = null
@@ -435,7 +450,6 @@ internal fun WorkspaceChatFeedback(
     val listUndo = list.rowUndo?.takeIf { showChatList }
     val rowNotice = listFailures.firstOrNull { !it.rejected }
     val batchNotice = batchResults.firstOrNull { !it.hasFailures }?.takeIf { showChatList }
-    val moveNotice = list.chatMoveNotice?.takeIf { showChatList }
     PaneFeedback(
         errors =
             listOf(
@@ -487,15 +501,7 @@ internal fun WorkspaceChatFeedback(
                 rowNotice != null -> ChatRowFailureFeedback(chats, list, rowNotice, listSnackbar)
                 projectNotice != null -> ProjectDeleteSnackbar(chats, projectNotice, listSnackbar)
                 batchNotice != null -> MarkAllReadSnackbar(chats, batchNotice, listSnackbar)
-                moveNotice != null -> {
-                    val message =
-                        moveNotice.projectName?.let {
-                            stringResource(R.string.chat_project_moved_named, it)
-                        } ?: stringResource(R.string.chat_project_moved_outside)
-                    PaneFeedbackResult(listSnackbar, moveNotice, message) {
-                        chats.dismissChatMoveNotice(moveNotice)
-                    }
-                }
+                listMoveNotice != null -> ChatMoveSnackbar(chats, listMoveNotice, listSnackbar)
                 renameTarget != null && renameOrigin == null && renameVisible ->
                     RenameSavedSnackbar(renameTarget, listSnackbar) {
                         if (savedRename == renameTarget) savedRename = null
@@ -503,6 +509,18 @@ internal fun WorkspaceChatFeedback(
             }
         },
     )
+}
+
+@Composable
+private fun ChatMoveSnackbar(
+    chats: ChatListModel,
+    notice: ChatMoveNotice,
+    snackbar: SnackbarHostState,
+) {
+    val message =
+        notice.projectName?.let { stringResource(R.string.chat_project_moved_named, it) }
+            ?: stringResource(R.string.chat_project_moved_outside)
+    PaneFeedbackResult(snackbar, notice, message) { chats.dismissChatMoveNotice(notice) }
 }
 
 @Composable

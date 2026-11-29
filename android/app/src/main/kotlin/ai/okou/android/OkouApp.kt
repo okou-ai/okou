@@ -37,6 +37,7 @@ import ai.okou.android.chat.ConversationFullCode
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationModelControls
 import ai.okou.android.chat.ConversationQueueButton
 import ai.okou.android.chat.ConversationRoute
@@ -46,6 +47,7 @@ import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.CreateProjectSheet
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.NewConversationWelcome
 import ai.okou.android.chat.ProjectCreatePhase
 import ai.okou.android.chat.ProjectExpansionModel
@@ -393,6 +395,8 @@ internal fun OkouApp(
     val inlineArtifactLink =
         when (val link = navigation.chatArtifactLink) {
             RetainedExternalImagePreview -> chatArtifacts?.retainedExternalImageId()
+            MermaidChatImageSource ->
+                chatArtifacts?.previewVisit?.initialLink?.takeIf { it == link }
             else -> link
         }.takeIf {
             val composerPreview =
@@ -411,7 +415,11 @@ internal fun OkouApp(
     val conversationSnackbar = remember(chats) { SnackbarHostState() }
     var conversationFeedbackInOptions by remember(chats, target) { mutableStateOf(false) }
     val savedCodeVisit = rememberConversationCodeVisit()
-    val codeReading = remember(savedCodeVisit) { ConversationCodeReading(savedCodeVisit) }
+    val renderContext = LocalContext.current.applicationContext
+    val codeReading =
+        remember(chats, savedCodeVisit, renderContext) {
+            ConversationCodeReading(savedCodeVisit, ConversationMermaidRenderer(renderContext))
+        }
     val codeThread = (target as? WorkspaceTarget.Chat)?.id
     LaunchedEffect(chats, target) {
         if (chats != null) codeReading.retainChat(codeThread)
@@ -1625,7 +1633,7 @@ internal fun OkouApp(
                 destination,
                 fromConversation = !from.fromList,
             ) == true &&
-                from.fromList &&
+                showChatList &&
                 destination != null &&
                 inputMode.inputMode == InputMode.Keyboard
         ) {

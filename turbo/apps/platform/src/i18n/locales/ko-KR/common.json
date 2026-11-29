@@ -5535,7 +5535,6 @@
     "deleteTitle": "{{device}}을(를) 삭제할까요?",
     "empty": "아직 원격 기기가 없습니다.",
     "find": "기기 검색",
-    "grantScope": "이 권한은 모든 채팅에서 이 기기의 모든 채널에 적용됩니다.",
     "ios": "iOS",
     "lastSeen": "마지막 접속 {{time}}",
     "loadFailed": "원격 기기를 불러올 수 없습니다.",

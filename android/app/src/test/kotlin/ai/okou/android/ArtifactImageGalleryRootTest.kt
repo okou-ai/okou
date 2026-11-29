@@ -4,6 +4,7 @@ import ai.okou.android.artifacts.ArtifactContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.pressKey
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -67,6 +69,30 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         awaitPage(6, 6, last.title, "Item")
         compose.onNodeWithContentDescription("Back to chat resources").performClick()
         compose.onNodeWithText(first.title).assertIsDisplayed()
+    }
+
+    @Test
+    fun chatResourcesRestoresFocusToTheNextArtifactWhenTheOpeningRowWasRemoved() {
+        val fixture = installGallery()
+        compose.onNodeWithText(fixture.sourceTitle).performClick()
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        awaitText("Chat resources")
+        compose.onNodeWithText("Chat resources").performClick()
+        val opened = fixture.galleryImages.first()
+        awaitText(opened.title)
+        compose.onNodeWithText(opened.title).performClick()
+        awaitPage(4, 6, opened.title, "Item")
+
+        fixture.removedCatalogIds = setOf(opened.id)
+        resumeArtifactRoute()
+        val model = ready.chatArtifacts
+        compose.waitUntil(8_000) {
+            compose.runOnIdle { model.state.value.page?.items?.none { it.id == opened.id } == true }
+        }
+        compose.onNodeWithContentDescription("Back to chat resources").performClick()
+
+        compose.onNodeWithText(opened.title).assertDoesNotExist()
+        compose.onNodeWithText(fixture.slides.title).assertIsDisplayed().assertIsFocused()
     }
 
     @Test
@@ -145,6 +171,52 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             assertEquals(1, requests.count { it == "/artifact-bytes/summary" })
         } finally {
             releaseSummary.countDown()
+        }
+    }
+
+    @Test
+    fun returningToAnAuthorizedPreviewResumesPreparingItsNeighbor() {
+        val fixture = installGallery()
+        val releaseChecklist = CountDownLatch(1)
+        val releaseFirstSummary = CountDownLatch(1)
+        val checklistReads = AtomicInteger()
+        val summaryReads = AtomicInteger()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/artifact-bytes/checklist" -> {
+                    checklistReads.incrementAndGet()
+                    check(releaseChecklist.await(10, TimeUnit.SECONDS))
+                }
+                "/artifact-bytes/summary" ->
+                    if (summaryReads.incrementAndGet() == 1) {
+                        check(releaseFirstSummary.await(10, TimeUnit.SECONDS))
+                    }
+            }
+            respond(request)
+        }
+        try {
+            compose.onNodeWithContentDescription("Artifacts").performClick()
+            awaitText(fixture.checklist.title)
+            compose.onNodeWithText(fixture.checklist.title).performClick()
+            compose.waitUntil(8_000) {
+                compose.runOnIdle { checklistReads.get() >= 1 && summaryReads.get() >= 1 }
+            }
+
+            resumeArtifactRoute()
+            compose.waitUntil(8_000) { compose.runOnIdle { checklistReads.get() >= 2 } }
+            val model = artifactModel
+            compose.waitUntil(4_000) {
+                compose.runOnIdle {
+                    model.state.value.preview(fixture.summary.id)?.content is ArtifactContent.Text
+                }
+            }
+            pageRight()
+            awaitText("help teams move ongoing work forward", partial = true)
+            assertEquals(2, summaryReads.get())
+        } finally {
+            releaseChecklist.countDown()
+            releaseFirstSummary.countDown()
         }
     }
 

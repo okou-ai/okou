@@ -13,8 +13,7 @@ use std::time::Duration;
 
 use guest_telemetry::log_warn;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
-use tokio::process::{Child, ChildStdin, ChildStdout};
+use tokio::io::BufReader;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
@@ -25,16 +24,20 @@ use crate::cli::{
     },
     exec_boundary,
     line_reader::{UnboundedLineError, read_unbounded_utf8_line},
-    process_group::ChildProcessGroup,
+    native_child::NativeChild,
+    native_json_rpc::{
+        IncomingMessage, JsonRpcId, ParseError, ServerRequest, bounded_method_name, parse_message,
+    },
+    native_stdio::{NativeStdio, encode_json_line},
 };
 use crate::error::AgentError;
+
+pub(super) use crate::cli::native_json_rpc::{JsonRpcError, ServerNotification as AcpNotification};
 
 const METHOD_NOT_FOUND: i64 = -32601;
 const SHUTDOWN_EOF_GRACE: Duration = Duration::from_secs(2);
 const SHUTDOWN_SIGKILL_GRACE: Duration = Duration::from_secs(2);
 const EOF_EXIT_OBSERVATION_GRACE: Duration = Duration::from_secs(1);
-const MAX_METHOD_CHARS: usize = 120;
-const MAX_ERROR_MESSAGE_CHARS: usize = 240;
 
 #[derive(Debug, Clone)]
 pub(super) struct AntigravityAcpConfig {
@@ -43,53 +46,6 @@ pub(super) struct AntigravityAcpConfig {
     pub(super) child_env_values: Vec<(String, String)>,
     pub(super) current_dir: PathBuf,
     pub(super) workload_containment: Option<crate::workload_containment::WorkloadContainment>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum JsonRpcId {
-    Number(i64),
-    String(String),
-    Null,
-}
-
-impl JsonRpcId {
-    fn to_json(&self) -> Value {
-        match self {
-            Self::Number(n) => json!(n),
-            Self::String(s) => json!(s),
-            Self::Null => Value::Null,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct JsonRpcError {
-    pub(super) code: i64,
-    pub(super) message: String,
-    pub(super) data: Option<Value>,
-}
-
-impl std::fmt::Display for JsonRpcError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "code={} message={}",
-            self.code,
-            bounded_text(&self.message, MAX_ERROR_MESSAGE_CHARS)
-        )
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct AcpNotification {
-    pub(super) method: String,
-    pub(super) params: Option<Value>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct AcpServerRequest {
-    id: JsonRpcId,
-    method: String,
 }
 
 #[derive(Debug)]
@@ -137,23 +93,12 @@ impl From<AntigravityAcpError> for AgentError {
     }
 }
 
-enum RawIncoming {
-    Success { id: JsonRpcId, result: Value },
-    Error { id: JsonRpcId, error: JsonRpcError },
-    Notification(AcpNotification),
-    Request(AcpServerRequest),
-}
-
 pub(super) struct AntigravityAcpClient {
-    stdin: Option<ChildStdin>,
-    stdout_lines: Option<Lines<BufReader<ChildStdout>>>,
-    child: Option<Child>,
-    exit_notifier: Option<ChildExitNotifier>,
+    stdio: NativeStdio,
+    child: NativeChild,
     stderr_handle: Option<JoinHandle<()>>,
     next_request_id: i64,
     in_flight_requests: HashMap<i64, String>,
-    outbound_write_in_progress: bool,
-    stream_unusable_reason: Option<String>,
     notifications: VecDeque<AcpNotification>,
     closed: bool,
 }
@@ -218,15 +163,11 @@ impl AntigravityAcpClient {
         };
 
         Ok(Self {
-            stdin: Some(stdin),
-            stdout_lines: Some(BufReader::new(stdout).lines()),
-            child: Some(child),
-            exit_notifier,
+            stdio: NativeStdio::new(stdin, stdout),
+            child: NativeChild::new(child, exit_notifier),
             stderr_handle: Some(stderr_handle),
             next_request_id: 1,
             in_flight_requests: HashMap::new(),
-            outbound_write_in_progress: false,
-            stream_unusable_reason: None,
             notifications: VecDeque::new(),
             closed: false,
         })
@@ -334,13 +275,14 @@ impl AntigravityAcpClient {
     ) -> Result<AcpIncoming, AntigravityAcpError> {
         loop {
             match self.read_raw_message(pending_label).await? {
-                RawIncoming::Notification(notification) => {
+                IncomingMessage::Notification(notification) => {
                     return Ok(AcpIncoming::Notification(notification));
                 }
-                RawIncoming::Request(request) => {
-                    self.handle_server_request(&request).await?;
+                IncomingMessage::Request(ServerRequest { id, method, params }) => {
+                    drop(params);
+                    self.handle_server_request(id, &method).await?;
                 }
-                RawIncoming::Success { id, result } => {
+                IncomingMessage::Success { id, result } => {
                     let (numeric_id, method) = self.take_in_flight_request(&id, pending_label)?;
                     return Ok(AcpIncoming::Response {
                         id: numeric_id,
@@ -348,7 +290,7 @@ impl AntigravityAcpClient {
                         outcome: Ok(result),
                     });
                 }
-                RawIncoming::Error { id, error } => {
+                IncomingMessage::Error { id, error } => {
                     let (numeric_id, method) = self.take_in_flight_request(&id, pending_label)?;
                     return Ok(AcpIncoming::Response {
                         id: numeric_id,
@@ -377,13 +319,14 @@ impl AntigravityAcpClient {
 
     async fn handle_server_request(
         &mut self,
-        request: &AcpServerRequest,
+        id: JsonRpcId,
+        method: &str,
     ) -> Result<(), AntigravityAcpError> {
-        let reply = if request.method == "session/request_permission" {
+        let reply = if method == "session/request_permission" {
             // Headless runs cannot prompt a user; reply with ACP's cancelled outcome.
             json!({
                 "jsonrpc": "2.0",
-                "id": request.id.to_json(),
+                "id": id,
                 "result": {
                     "outcome": {
                         "outcome": "cancelled"
@@ -391,10 +334,10 @@ impl AntigravityAcpClient {
                 }
             })
         } else {
-            let method = bounded_text(&request.method, MAX_METHOD_CHARS);
+            let method = bounded_method_name(method);
             json!({
                 "jsonrpc": "2.0",
-                "id": request.id.to_json(),
+                "id": id,
                 "error": {
                     "code": METHOD_NOT_FOUND,
                     "message": format!("unsupported server request method {method}")
@@ -408,12 +351,10 @@ impl AntigravityAcpClient {
         if self.closed {
             return Ok(());
         }
-        let had_stdin = self.stdin.is_some();
-        self.close_io_handles();
-        if had_stdin && self.child.is_some() {
+        if self.stdio.close() && self.child.is_owned() {
             // Allow `agy acp` to observe stdin EOF, cleanly checkpoint its
             // SQLite conversation database, and exit before forcing teardown.
-            let _ = self.wait_for_child(SHUTDOWN_EOF_GRACE).await?;
+            let _ = self.child.wait_with_timeout(SHUTDOWN_EOF_GRACE).await?;
         }
         self.finish_close().await
     }
@@ -422,17 +363,13 @@ impl AntigravityAcpClient {
         if self.closed {
             return Ok(());
         }
-        self.close_io_handles();
+        self.stdio.close();
         self.finish_close().await
     }
 
     async fn finish_close(&mut self) -> Result<(), AntigravityAcpError> {
-        if self.child.is_some() {
-            self.sigterm_process_group();
-            self.sigkill_process_group();
-            if !self.wait_for_child(SHUTDOWN_SIGKILL_GRACE).await? {
-                return Err(AntigravityAcpError::ShutdownTimeout);
-            }
+        if !self.child.terminate(SHUTDOWN_SIGKILL_GRACE).await? {
+            return Err(AntigravityAcpError::ShutdownTimeout);
         }
         if let Some(handle) = self.stderr_handle.take() {
             handle.abort();
@@ -442,49 +379,17 @@ impl AntigravityAcpClient {
         Ok(())
     }
 
-    async fn wait_for_child(&mut self, timeout: Duration) -> Result<bool, AntigravityAcpError> {
-        let Some(child) = self.child.as_mut() else {
-            return Ok(true);
-        };
-        match tokio::time::timeout(timeout, child.wait()).await {
-            Ok(result) => {
-                self.finish_child_wait(result)?;
-                Ok(true)
-            }
-            Err(_) => Ok(false),
-        }
-    }
-
-    fn finish_child_wait(
-        &mut self,
-        result: std::io::Result<ExitStatus>,
-    ) -> Result<ExitStatus, AntigravityAcpError> {
-        match result {
-            Ok(status) => {
-                self.exit_notifier = None;
-                self.child = None;
-                Ok(status)
-            }
-            Err(error) => {
-                self.sigkill_process_group();
-                self.exit_notifier = None;
-                self.child = None;
-                Err(AntigravityAcpError::Io(error))
-            }
-        }
-    }
-
     async fn read_raw_message(
         &mut self,
         pending_label: &str,
-    ) -> Result<RawIncoming, AntigravityAcpError> {
+    ) -> Result<IncomingMessage, AntigravityAcpError> {
         loop {
-            let has_exit_notifier = self.exit_notifier.is_some();
-            let child_id = self.child.as_ref().and_then(Child::id);
+            let has_exit_notifier = self.child.exit_notifier().is_some();
+            let child_id = self.child.id();
             tokio::select! {
                 biased;
                 line = {
-                    let Some(stdout_lines) = self.stdout_lines.as_mut() else {
+                    let Some(stdout_lines) = self.stdio.stdout_lines() else {
                         return Err(self.poison_stream("antigravity acp stdout is closed"));
                     };
                     read_unbounded_utf8_line(stdout_lines)
@@ -507,11 +412,11 @@ impl AntigravityAcpClient {
                     return parse_raw_incoming(&line).map_err(|error| self.poison_error(error));
                 }
                 exit = async {
-                    match self.exit_notifier.as_ref() {
+                    match self.child.exit_notifier() {
                         Some(notifier) => Some(notifier.wait_for_exit().await),
                         None => None,
                     }
-                }, if has_exit_notifier && self.child.is_some() => {
+                }, if has_exit_notifier && self.child.is_owned() => {
                     let Some(exit) = exit else {
                         return Err(self.poison_stream("antigravity acp exit notifier disappeared"));
                     };
@@ -520,7 +425,7 @@ impl AntigravityAcpClient {
                             LOG_TAG,
                             "Antigravity ACP pidfd exit notification failed: {error}"
                         );
-                        self.exit_notifier = None;
+                        self.child.disable_exit_notifier();
                         continue;
                     }
                     return Err(self.finish_observed_child_exit(pending_label).await);
@@ -530,7 +435,7 @@ impl AntigravityAcpClient {
                         Some(child_id) => Some(wait_for_child_exit_without_reaping(child_id).await),
                         None => None,
                     }
-                }, if !has_exit_notifier && self.child.is_some() => {
+                }, if !has_exit_notifier && self.child.is_owned() => {
                     let Some(exit) = exit else {
                         return Err(self.poison_stream("antigravity acp child PID disappeared"));
                     };
@@ -548,14 +453,14 @@ impl AntigravityAcpClient {
         // (or after a runtime closes stdout during exit). Wait briefly for the
         // child to enter the exited state so we preserve its real exit status
         // instead of racing ahead with SIGKILL and reporting Disconnected.
-        if let Some(child_id) = self.child.as_ref().and_then(Child::id) {
+        if let Some(child_id) = self.child.id() {
             match child_exited_without_reaping(child_id) {
                 Ok(true) => return self.finish_observed_child_exit(pending_label).await,
                 Ok(false) => {}
                 Err(error) => return self.poison_error(AntigravityAcpError::Io(error)),
             }
 
-            let exited = if let Some(notifier) = self.exit_notifier.as_ref() {
+            let exited = if let Some(notifier) = self.child.exit_notifier() {
                 match tokio::time::timeout(EOF_EXIT_OBSERVATION_GRACE, notifier.wait_for_exit())
                     .await
                 {
@@ -565,7 +470,7 @@ impl AntigravityAcpClient {
                             LOG_TAG,
                             "Antigravity ACP pidfd exit notification failed after stdout EOF: {error}"
                         );
-                        self.exit_notifier = None;
+                        self.child.disable_exit_notifier();
                         match tokio::time::timeout(
                             EOF_EXIT_OBSERVATION_GRACE,
                             wait_for_child_exit_without_reaping(child_id),
@@ -605,14 +510,10 @@ impl AntigravityAcpClient {
     }
 
     async fn finish_observed_child_exit(&mut self, pending_label: &str) -> AntigravityAcpError {
-        self.sigkill_process_group();
-        let Some(child) = self.child.as_mut() else {
-            return self.poison_stream("antigravity acp child disappeared");
-        };
-        let result = child.wait().await;
-        let status = match self.finish_child_wait(result) {
-            Ok(status) => status,
-            Err(error) => return self.poison_error(error),
+        let status = match self.child.reap_observed_exit().await {
+            Ok(Some(status)) => status,
+            Ok(None) => return self.poison_stream("antigravity acp child disappeared"),
+            Err(error) => return self.poison_error(AntigravityAcpError::Io(error)),
         };
         self.poison_error(AntigravityAcpError::ChildExited {
             label: pending_label.to_string(),
@@ -622,42 +523,31 @@ impl AntigravityAcpClient {
 
     async fn write_message(&mut self, message: &Value) -> Result<(), AntigravityAcpError> {
         self.ensure_outbound_stream_usable()?;
-        let mut bytes = serde_json::to_vec(message)?;
-        bytes.push(b'\n');
-        self.outbound_write_in_progress = true;
-        let result = async {
-            let stdin = self.stdin.as_mut().ok_or_else(|| {
-                AntigravityAcpError::Protocol("antigravity acp stdin is closed".to_string())
-            })?;
-            stdin.write_all(&bytes).await?;
-            stdin.flush().await?;
-            Ok(())
-        }
-        .await;
-        self.outbound_write_in_progress = false;
-        result.map_err(|error| self.poison_error(error))
+        let bytes = encode_json_line(message)?;
+        let Some(writer) = self.stdio.writer() else {
+            return Err(self.poison_stream("antigravity acp stdin is closed"));
+        };
+        writer
+            .write(&bytes)
+            .await
+            .map_err(|error| self.poison_error(AntigravityAcpError::Io(error)))
     }
 
     fn ensure_stream_usable(&mut self) -> Result<(), AntigravityAcpError> {
         self.ensure_outbound_stream_usable()?;
-        if self.stdin.is_none() {
+        if !self.stdio.is_open() {
             return Err(self.poison_stream("antigravity acp stdin is closed"));
-        }
-        if self.stdout_lines.is_none() {
-            return Err(self.poison_stream("antigravity acp stdout is closed"));
         }
         Ok(())
     }
 
     fn ensure_outbound_stream_usable(&mut self) -> Result<(), AntigravityAcpError> {
-        if let Some(message) = self.stream_unusable_reason.clone() {
-            self.sigkill_process_group();
-            return Err(AntigravityAcpError::Protocol(message));
-        }
-        if self.outbound_write_in_progress {
-            return Err(self.poison_stream("previous antigravity acp write did not complete"));
-        }
-        Ok(())
+        self.stdio
+            .check_outbound(
+                &self.child,
+                "previous antigravity acp write did not complete",
+            )
+            .map_err(AntigravityAcpError::Protocol)
     }
 
     fn poison_error(&mut self, error: AntigravityAcpError) -> AntigravityAcpError {
@@ -665,47 +555,19 @@ impl AntigravityAcpClient {
             AntigravityAcpError::Protocol(message) => message.clone(),
             _ => error.to_string(),
         };
-        if self.stream_unusable_reason.is_none() {
-            self.stream_unusable_reason = Some(message);
-        }
-        self.close_io_handles();
-        self.sigkill_process_group();
+        self.stdio.poison(&self.child, message);
         error
     }
 
     fn poison_stream(&mut self, message: impl Into<String>) -> AntigravityAcpError {
         self.poison_error(AntigravityAcpError::Protocol(message.into()))
     }
-
-    fn sigterm_process_group(&self) {
-        if let Some(group) = self.child_process_group() {
-            group.sigterm();
-        }
-    }
-
-    fn sigkill_process_group(&self) {
-        if let Some(group) = self.child_process_group() {
-            group.sigkill();
-        }
-    }
-
-    fn child_process_group(&self) -> Option<ChildProcessGroup> {
-        self.child
-            .as_ref()
-            .and_then(ChildProcessGroup::from_group_leader_child)
-    }
-
-    fn close_io_handles(&mut self) {
-        self.stdin.take();
-        self.stdout_lines.take();
-    }
 }
 
 impl Drop for AntigravityAcpClient {
     fn drop(&mut self) {
         if !self.closed {
-            self.close_io_handles();
-            self.sigkill_process_group();
+            self.stdio.close_and_kill(&self.child);
         }
         if let Some(handle) = self.stderr_handle.take() {
             handle.abort();
@@ -713,107 +575,18 @@ impl Drop for AntigravityAcpClient {
     }
 }
 
-fn parse_raw_incoming(line: &str) -> Result<RawIncoming, AntigravityAcpError> {
-    let value: Value = serde_json::from_str(line).map_err(|error| {
-        AntigravityAcpError::Protocol(format!(
-            "Invalid Antigravity JSON record: {error}; line_bytes={}",
-            line.len()
-        ))
-    })?;
-    let Value::Object(mut fields) = value else {
-        return Err(AntigravityAcpError::Protocol(
-            "Invalid Antigravity JSON record: expected object".to_string(),
-        ));
-    };
-
-    if fields.contains_key("method") {
-        if fields.contains_key("result") || fields.contains_key("error") {
-            return Err(AntigravityAcpError::Protocol(
-                "request or notification contains response fields".to_string(),
-            ));
-        }
-        let Some(Value::String(method)) = fields.remove("method") else {
-            return Err(AntigravityAcpError::Protocol(
-                "method must be a string".to_string(),
-            ));
-        };
-        let params = fields.remove("params");
-        if let Some(id_value) = fields.remove("id") {
-            return Ok(RawIncoming::Request(AcpServerRequest {
-                id: parse_id(id_value)?,
-                method,
-            }));
-        }
-        return Ok(RawIncoming::Notification(AcpNotification {
-            method,
-            params,
-        }));
-    }
-
-    let Some(id_value) = fields.remove("id") else {
-        return Err(AntigravityAcpError::Protocol(
-            "message has neither id nor method".to_string(),
-        ));
-    };
-    let id = parse_id(id_value)?;
-    match (fields.remove("result"), fields.remove("error")) {
-        (Some(result), None) => Ok(RawIncoming::Success { id, result }),
-        (None, Some(error)) => Ok(RawIncoming::Error {
-            id,
-            error: parse_error_object(error)?,
-        }),
-        (Some(_), Some(_)) => Err(AntigravityAcpError::Protocol(
-            "response contains both result and error".to_string(),
-        )),
-        (None, None) => Err(AntigravityAcpError::Protocol(
-            "response contains neither result nor error".to_string(),
-        )),
-    }
-}
-
-fn parse_id(value: Value) -> Result<JsonRpcId, AntigravityAcpError> {
-    match value {
-        Value::Number(number) => number.as_i64().map(JsonRpcId::Number).ok_or_else(|| {
-            AntigravityAcpError::Protocol("message id must be an integer, string, or null".into())
-        }),
-        Value::String(s) => Ok(JsonRpcId::String(s)),
-        Value::Null => Ok(JsonRpcId::Null),
-        _ => Err(AntigravityAcpError::Protocol(
-            "message id must be an integer, string, or null".into(),
-        )),
-    }
-}
-
-fn parse_error_object(value: Value) -> Result<JsonRpcError, AntigravityAcpError> {
-    let Value::Object(mut fields) = value else {
-        return Err(AntigravityAcpError::Protocol(
-            "error response must be an object".into(),
-        ));
-    };
-    let code = fields
-        .remove("code")
-        .and_then(|v| v.as_i64())
-        .ok_or_else(|| {
-            AntigravityAcpError::Protocol("error response must contain an integer code".into())
-        })?;
-    let Some(Value::String(message)) = fields.remove("message") else {
-        return Err(AntigravityAcpError::Protocol(
-            "error response must contain a string message".into(),
-        ));
-    };
-    Ok(JsonRpcError {
-        code,
-        message,
-        data: fields.remove("data"),
+fn parse_raw_incoming(line: &str) -> Result<IncomingMessage, AntigravityAcpError> {
+    parse_message(line).map_err(|error| {
+        AntigravityAcpError::Protocol(match error {
+            ParseError::Malformed(error) => {
+                format!(
+                    "Invalid Antigravity JSON record: {error}; line_bytes={}",
+                    line.len()
+                )
+            }
+            ParseError::NonObject => "Invalid Antigravity JSON record: expected object".into(),
+            ParseError::InvalidId => "message id must be an integer, string, or null".into(),
+            ParseError::Envelope(reason) => reason.into(),
+        })
     })
-}
-
-fn bounded_text(text: &str, max_chars: usize) -> String {
-    let mut chars = text.chars();
-    let bounded = chars.by_ref().take(max_chars).collect::<String>();
-    if chars.next().is_some() {
-        format!("{bounded}...")
-    } else {
-        bounded
-    }
 }

@@ -379,7 +379,13 @@ internal class ChatSearchState(
     fun returnToResult(key: String, inputMode: InputMode) {
         query = committed
         pendingAnchor = savedAnchor()
-        returnFocus.returningFrom(key, inputMode, keyboardOnly = false)
+        returnFocus.returningFrom(
+            key,
+            inputMode,
+            keyboardOnly = false,
+            previousIndex =
+                position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.index,
+        )
     }
 
     fun savedQuery(): TextFieldValue = committed

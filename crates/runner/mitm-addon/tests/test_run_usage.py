@@ -13,7 +13,7 @@ import mitm_addon
 import registry
 import run_usage
 import usage
-from tests.control_helpers import control_connection, exchange, status_request
+from tests.control_helpers import control_connection, control_request, exchange
 from tests.deferred_callback_helpers import (
     capture_deferred_callbacks,
     run_deferred_callbacks,
@@ -340,7 +340,7 @@ async def test_response_capacity_never_forgets_duplicate_identity(
 
 def test_socket_reads_are_strict_concurrent_and_survive_disconnected_peer(control):
     for params in [{}, {"runId": "run-1", "extra": True}, {"runId": 1}]:
-        reply = exchange(control, status_request() | {"method": "usage.snapshot", "params": params})
+        reply = exchange(control, control_request("usage.snapshot", params=params))
         assert reply["code"] == "invalid_request"
     with control_connection(control) as abandoned:
         abandoned.sendall(b"\x00")

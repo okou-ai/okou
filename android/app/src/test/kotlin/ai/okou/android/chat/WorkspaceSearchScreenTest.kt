@@ -277,6 +277,45 @@ class WorkspaceSearchScreenTest {
     }
 
     @Test
+    fun returningFromARemovedArtifactFocusesTheNearestArtifactResult() {
+        val search =
+            ChatSearchState(TextFieldValue("Release"), type = WorkspaceSearchType.Artifacts)
+        val first = SearchArtifactHit("plan", "Release plan", ArtifactKind.File)
+        val opened = SearchArtifactHit("report", "Release report", ArtifactKind.File)
+        val next = SearchArtifactHit("website", "Release website", ArtifactKind.Website)
+        var artifacts by mutableStateOf(listOf(first, opened, next))
+        var previewOpen by mutableStateOf(false)
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceSearchScreen(
+                    state = ChatListUiState(confirmedAt = 1),
+                    search = search,
+                    widthDp = 400,
+                    listWidth = null,
+                    focusOnEntry = false,
+                    onFocused = {},
+                    onClose = {},
+                    onOpen = {},
+                    remote =
+                        WorkspaceSearchResults("Release", artifacts = SearchRead.Ready(artifacts)),
+                    restoreResultFocus = !previewOpen,
+                    onOpenArtifact = { _, _ -> previewOpen = true },
+                )
+            }
+        }
+
+        compose.onNodeWithText(opened.title).performClick()
+        compose.runOnIdle {
+            artifacts = listOf(first, next)
+            previewOpen = false
+        }
+
+        compose.onNodeWithText(opened.title).assertDoesNotExist()
+        compose.onNodeWithText(next.title).assertIsDisplayed().assertIsFocused()
+        compose.onNodeWithTag("chat_search_query").assertTextContains("Release")
+    }
+
+    @Test
     fun artifactPageFailureScrollsWithTheResultsAndDoesNotMoveRowsDuringRetry() {
         val search =
             ChatSearchState(TextFieldValue("Release"), type = WorkspaceSearchType.Artifacts)

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.71.3](https://github.com/okou-ai/okou/compare/android-v0.71.2...android-v0.71.3) (2026-11-28)
+
+
+### Bug Fixes
+
+* **android:** align chat list empty states and project actions ([#51772](https://github.com/okou-ai/okou/issues/51772)) ([4ffb00a](https://github.com/okou-ai/okou/commit/4ffb00a3807a09e7870de7ab25f6e1476809406c))
+* **android:** align draft attachment cards and recovery ([#51756](https://github.com/okou-ai/okou/issues/51756)) ([812c217](https://github.com/okou-ai/okou/commit/812c217082886e95c6989010f73d5829d0e08829))
+* **android:** align reply summaries with design v462 ([#51770](https://github.com/okou-ai/okou/issues/51770)) ([553a613](https://github.com/okou-ai/okou/commit/553a6132ba0f44a94ce71dbfb4c3ee9349369838))
+* **android:** keep back to inbox in the chat filter heading ([#51749](https://github.com/okou-ai/okou/issues/51749)) ([8ee57ca](https://github.com/okou-ai/okou/commit/8ee57ca200bcc218457199fe4adb72b84137520c))
+* **android:** keep workflow panes accessible in short windows ([#51655](https://github.com/okou-ai/okou/issues/51655)) ([ee029e5](https://github.com/okou-ai/okou/commit/ee029e553aa1a641bc986f0c9e2450b5589bbea3))
+
 ## [0.71.2](https://github.com/okou-ai/okou/compare/android-v0.71.1...android-v0.71.2) (2026-11-28)
 
 

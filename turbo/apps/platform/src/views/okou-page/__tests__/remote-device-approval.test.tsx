@@ -439,11 +439,10 @@ test("the exact approval link opens an owner confirmation without a transcript c
   const dialog = await screen.findByRole("dialog", {
     name: "Allow access to Build Mac?",
   });
-  expect(
-    within(dialog).getByText(
-      "Access covers all channels on this device across your chats.",
-    ),
-  ).toBeInTheDocument();
+  expect(within(dialog).getByText("Read the build log.")).toBeInTheDocument();
+  await expect(
+    findFastControl("button", "Allow for 1 hour", dialog),
+  ).resolves.toBeEnabled();
   click(await findFastControl("button", "Cancel", dialog));
   expect(dialog).not.toBeInTheDocument();
   expect(window.location.search).toBe("");

@@ -679,6 +679,7 @@ internal fun ConversationRoute(
                 returning = returningCode.takeIf { readingReady },
                 restored = reading::restored,
                 feedback = { reading.reportFeedback(threadId, it) },
+                mermaid = reading.mermaid,
             )
         }
         val contentWidth = Modifier.widthIn(max = ConversationContentMaxWidth)
@@ -805,6 +806,14 @@ internal fun ConversationRoute(
                                         beforeEarlierRepliesResize = {
                                             if (
                                                 !awaitingFindPosition &&
+                                                    !position.isScrollInProgress
+                                            )
+                                                position.keepReplyTop(entry.key)
+                                        },
+                                        beforeDiagramResize = {
+                                            if (
+                                                !awaitingFindPosition &&
+                                                    position.canScrollBackward &&
                                                     !position.isScrollInProgress
                                             )
                                                 position.keepReplyTop(entry.key)

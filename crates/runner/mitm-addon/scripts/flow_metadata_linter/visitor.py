@@ -11,6 +11,7 @@ from typing import overload
 
 from flow_metadata_linter.ast_helpers import (
     _argument_annotations,
+    _argument_default_bindings,
     _argument_names,
     _comparison_operator_may_raise,
     _expression_bound_names,
@@ -394,16 +395,14 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         if self._is_metadata_alias_value(node.value):
             self._add_violations(_metadata_key_expression_violations(self.path, node.slice))
 
-    def _metadata_default_argument_names(self, args: ast.arguments) -> set[str]:
-        metadata_defaults: set[str] = set()
-        positional_args = [*args.posonlyargs, *args.args]
-        default_offset = len(positional_args) - len(args.defaults)
-        for arg, default in zip(positional_args[default_offset:], args.defaults, strict=True):
-            if self._is_metadata_alias_value(default):
-                metadata_defaults.add(arg.arg)
-        for arg, default in zip(args.kwonlyargs, args.kw_defaults, strict=True):
-            if default is not None and self._is_metadata_alias_value(default):
-                metadata_defaults.add(arg.arg)
+    def _visit_argument_defaults(self, args: ast.arguments) -> set[str]:
+        bindings = list(_argument_default_bindings(args))
+        # Visiting a default can rebind an enclosing name. Classify all aliases first.
+        metadata_defaults = {
+            name for name, default in bindings if self._is_metadata_alias_value(default)
+        }
+        for _, default in bindings:
+            self.visit(default)
         return metadata_defaults
 
     def _replace_current_aliases(self, aliases: set[str]) -> None:
@@ -632,10 +631,7 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         type_param_names = _type_param_names(node)
         for type_param in _type_params(node):
             self._visit_deferred_expression(type_param, type_param_names)
-        metadata_defaults = self._metadata_default_argument_names(node.args)
-        for default in [*node.args.defaults, *node.args.kw_defaults]:
-            if default is not None:
-                self.visit(default)
+        metadata_defaults = self._visit_argument_defaults(node.args)
         for annotation in _argument_annotations(node.args):
             self._visit_deferred_expression(annotation, type_param_names)
         if node.returns is not None:
@@ -672,10 +668,7 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         return self._visit_function_definition(node)
 
     def visit_Lambda(self, node: ast.Lambda) -> None:
-        metadata_defaults = self._metadata_default_argument_names(node.args)
-        for default in [*node.args.defaults, *node.args.kw_defaults]:
-            if default is not None:
-                self.visit(default)
+        metadata_defaults = self._visit_argument_defaults(node.args)
         if not _contains_registered_key([node.body]):
             return
         self._exception_alias_scopes.append(None)
