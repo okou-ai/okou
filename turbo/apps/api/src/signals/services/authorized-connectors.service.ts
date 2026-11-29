@@ -8,14 +8,9 @@ import {
   type CustomConnectorSlug,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
-import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
 import { computed, type Computed } from "ccstate";
-import { and, eq, inArray } from "drizzle-orm";
-import { performance } from "node:perf_hooks";
 import { logger } from "../../lib/log";
-import { now } from "../../lib/time";
-import { db$ } from "../external/db";
-import type { ApiDispatchTimingObservation } from "./api-dispatch-timing.service";
+import type { RunConnectorCatalogCapture } from "./connector-catalog-entries.service";
 import {
   connectorScopeForRuntimeSnapshot,
   getConnectorRuntimeConnector,
@@ -66,77 +61,41 @@ export type AuthorizedConnectors = readonly AuthorizedConnector[];
 
 interface AuthorizedConnectorSources {
   readonly connectors: AuthorizedConnectors;
-  readonly skillQuery: ApiDispatchTimingObservation | null;
+  readonly catalogQuery: RunConnectorCatalogCapture["query"] | null;
 }
 
 /** Build authorized connector skill bundles from member selection and catalog metadata. */
 export function createAuthorizedConnectors(
   selection$: Computed<Promise<ExecutionConnectorSelection>>,
-  catalog$: Computed<Promise<ConnectorExecutionRuntimeSelection | null>>,
+  catalogCapture$: Computed<Promise<RunConnectorCatalogCapture | null>>,
 ): Computed<Promise<AuthorizedConnectorSources>> {
   return computed(async (get) => {
-    const [{ scope, customConnectors }, catalog] = await Promise.all([
+    const [{ scope, customConnectors }, capture] = await Promise.all([
       get(selection$),
-      get(catalog$),
+      get(catalogCapture$),
     ]);
     if (
       scope.allowedConnectorSlugs.length === 0 &&
       scope.allowedCustomConnectorIds.length === 0
     ) {
-      return { connectors: [], skillQuery: null };
+      return { connectors: [], catalogQuery: null };
     }
-    if (!catalog) {
+    if (!capture) {
       throw new Error("Scoped connector catalog is missing from bootstrap");
     }
+    const { catalog, skillPublications, query } = capture;
     const builtinSlugs = connectorScopeForRuntimeSnapshot(
       scope,
       catalog,
     ).allowedConnectorSlugs;
-    const bundledSlugs = builtinSlugs.filter((slug) => {
-      const connector = getConnectorRuntimeConnector(catalog, slug);
-      return connector !== undefined && connector.skillSourceVersionId !== null;
-    });
-    const db = get(db$);
-    // Built-in generations are immutable. Custom references already belong to
-    // the same authorized row snapshot as their selected source version.
-    const startedAt = bundledSlugs.length === 0 ? undefined : performance.now();
-    const builtinRows =
-      startedAt === undefined
-        ? []
-        : await db
-            .select({
-              slug: connectorCatalogEntries.slug,
-              bundle: connectorCatalogEntries.skillContentBundle,
-              sourceVersionId:
-                connectorCatalogEntries.skillContentBundleSourceVersionId,
-            })
-            .from(connectorCatalogEntries)
-            .where(
-              and(
-                eq(
-                  connectorCatalogEntries.hash,
-                  catalog.catalogIdentity.catalogDigest,
-                ),
-                inArray(connectorCatalogEntries.slug, bundledSlugs),
-              ),
-            );
-    const skillQuery =
-      startedAt === undefined
-        ? null
-        : { durationMs: performance.now() - startedAt, finishedAt: now() };
-    const builtinBundles = new Map(
-      builtinRows.map((row) => {
-        return [row.slug, row];
-      }),
-    );
     return {
       connectors: authorizedConnectorsFromBundles({
         builtinSlugs,
         customConnectors,
         catalog,
-        builtinBundles,
+        skillPublications,
       }),
-      skillQuery,
+      catalogQuery: query,
     };
   });
 }
@@ -145,18 +104,12 @@ function authorizedConnectorsFromBundles({
   builtinSlugs,
   customConnectors,
   catalog,
-  builtinBundles,
+  skillPublications,
 }: {
   readonly builtinSlugs: readonly ConnectorSlug[];
   readonly customConnectors: ExecutionConnectorSelection["customConnectors"];
   readonly catalog: ConnectorExecutionRuntimeSelection;
-  readonly builtinBundles: ReadonlyMap<
-    string,
-    {
-      readonly bundle: ContentBundle | null;
-      readonly sourceVersionId: string | null;
-    }
-  >;
+  readonly skillPublications: RunConnectorCatalogCapture["skillPublications"];
 }): AuthorizedConnectors {
   const authorized: AuthorizedConnector[] = builtinSlugs.map(
     (connectorSlug) => {
@@ -166,7 +119,7 @@ function authorizedConnectorsFromBundles({
           "Authorized connector is missing from captured catalog",
         );
       }
-      const publication = builtinBundles.get(connectorSlug);
+      const publication = skillPublications.get(connectorSlug);
       return {
         kind: "builtin",
         connectorSlug,

@@ -145,7 +145,7 @@ export type ApiDispatchTimingActionType =
   | "api_dispatch_prepare_prompt_template_query"
   | "api_dispatch_prepare_prompt_history_query"
   | "api_dispatch_prepare_prompt_connectors"
-  | "api_dispatch_prepare_prompt_connector_skill_query"
+  | "api_dispatch_prepare_prompt_connector_catalog_query"
   | "api_dispatch_prepare_launch_resources_join"
   | "api_dispatch_prepare_launch_connector_sources"
   | "api_dispatch_prepare_launch_connector_thread_selection"
