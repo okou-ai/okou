@@ -23,6 +23,8 @@ import {
   isNull,
   lt,
   ne,
+  not,
+  notExists,
   notInArray,
   or,
   sql,
@@ -32,11 +34,13 @@ import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { performance } from "node:perf_hooks";
 import {
   array,
+  boolean,
   enum as zEnum,
   object,
   string,
   unknown as zUnknown,
   uuid,
+  type infer as zInfer,
 } from "zod";
 
 import {
@@ -45,6 +49,7 @@ import {
   type PgPoolAcquisitionCapture,
   type PgQueryExecutionCapture,
 } from "../../lib/db-instrumentation";
+import { pgInt8ToSafeIntegerSchema } from "../../lib/db-raw-rows";
 import {
   nullableDriverValueDecoder,
   pgBooleanDecoder,
@@ -60,7 +65,11 @@ import {
 import { queuedThreadInputCondition } from "./chat-queued-event.service";
 import { runOwnedChatEventCondition } from "./chat-event-type.service";
 import { visibleChatEventCondition } from "./chat-event-visibility.service";
-import { contextJsonRows } from "./context-rowset";
+import {
+  contextJsonProjection,
+  contextJsonRows,
+  contextProjectionSchema,
+} from "./context-rowset";
 import {
   pickedThreadColumns,
   type EnqueuedChatInputFacts,
@@ -74,6 +83,18 @@ import {
   memberMemoryRevisionCondition,
 } from "./member-memory-head.service";
 import type { PickedThreadInputEvent } from "./thread-run-prompt/types";
+
+/** The final publication can check a finite limit without reading a row back. */
+export function chatRunBelowCapacity(orgId: string, capacity: number) {
+  return notExists(
+    new QueryBuilder()
+      .select({ runId: activeAgentRuns.runId })
+      .from(activeAgentRuns)
+      .where(eq(activeAgentRuns.orgId, orgId))
+      .offset(capacity - 1)
+      .limit(1),
+  );
+}
 
 function buildPreparationTables(
   claim: { readonly orgId: string; readonly chatThreadId: string },
@@ -269,26 +290,49 @@ function pickedProjectJoin(
   hasCapacity: SQL,
   requestInput: EnqueuedChatInputFacts | undefined,
 ) {
-  const needsCurrentProject = requestInput?.projectReferences?.length
-    ? or(
-        ne(head.id, requestInput.id),
-        notInArray(
-          chatThreads.projectId,
-          requestInput.projectReferences.map(({ id }) => {
-            return id;
-          }),
-        ),
-      )
-    : undefined;
+  const uncaptured = currentProjectNotCaptured(requestInput?.projectReferences);
+  const needsCurrentProject =
+    requestInput && uncaptured
+      ? or(ne(head.id, requestInput.id), uncaptured)
+      : undefined;
   return and(
     hasCapacity,
     inArray(head.contextType, ["web", "agent_run"]),
-    eq(projects.id, chatThreads.projectId),
-    eq(projects.userId, chatThreads.userId),
-    eq(projects.orgId, chatThreads.orgId),
+    currentProjectOwner(),
     needsCurrentProject,
   );
 }
+
+function currentProjectNotCaptured(
+  references: EnqueuedChatInputFacts["projectReferences"],
+) {
+  return references?.length
+    ? notInArray(
+        chatThreads.projectId,
+        references.map(({ id }) => {
+          return id;
+        }),
+      )
+    : undefined;
+}
+
+function currentProjectOwner(needed?: SQL) {
+  return and(
+    eq(projects.id, chatThreads.projectId),
+    eq(projects.userId, chatThreads.userId),
+    eq(projects.orgId, chatThreads.orgId),
+    needed,
+  );
+}
+
+const currentProjectColumns = Object.freeze({
+  id: projects.id,
+  name: projects.name,
+});
+const threadTitled =
+  sql`CASE WHEN ${isNotNull(chatThreads.title)} THEN true ELSE ${isNotNull(chatThreads.renamedAt)} END`.mapWith(
+    pgBooleanDecoder,
+  );
 
 function pickedProjectFacts(
   projectId: string | null,
@@ -380,10 +424,7 @@ function preparationSnapshotQuery(
       revision: memberMemoryHeadFields.revision,
       archiveCache: memberMemoryHeadFields.archiveCache,
       thread: pickedThreadColumns,
-      titled:
-        sql`CASE WHEN ${isNotNull(chatThreads.title)} THEN true ELSE ${isNotNull(chatThreads.renamedAt)} END`.mapWith(
-          pgBooleanDecoder,
-        ),
+      titled: threadTitled,
       computerUseHostGrant: {
         hostId: computerUseHosts.id,
         displayName: computerUseHosts.displayName,
@@ -392,7 +433,7 @@ function preparationSnapshotQuery(
         deviceId: phoneGrant.deviceId,
         grantId: phoneGrant.grantId,
       },
-      currentProject: { id: projects.id, name: projects.name },
+      currentProject: currentProjectColumns,
       projectReferences: pickedProjectReferences(head, hasCapacity),
       head: headFields,
       ...pickedPromptColumns(
@@ -497,17 +538,171 @@ function materializePreparationSnapshot(
   return { ...snapshot, pickedEvent };
 }
 
+const memoryRevisionColumns = Object.freeze({
+  versionId: memberMemoryHeadFields.revision.versionId,
+  s3Key: memberMemoryHeadFields.revision.s3Key,
+  archiveSize: memberMemoryHeadFields.revision.archiveSize,
+});
+
+export const firstEnqueuedChatPreparationSchema = object({
+  activeCount: pgInt8ToSafeIntegerSchema,
+  thread: contextProjectionSchema(pickedThreadColumns),
+  titled: boolean(),
+  currentProject: contextProjectionSchema(currentProjectColumns).nullable(),
+  memory: object({ storageId: uuid(), hasHead: boolean() }).nullable(),
+  revision: contextProjectionSchema(memoryRevisionColumns)
+    .and(object({ isEmpty: boolean() }))
+    .nullable(),
+  archiveCache: contextProjectionSchema(
+    memberMemoryHeadFields.archiveCache,
+  ).nullable(),
+});
+
+/** Scalar read owned by normal input publication, whose CTEs share one snapshot. */
+export function firstEnqueuedChatPreparationSql(
+  input: EnqueuedChatInputFacts,
+  claimId: string,
+) {
+  const query = new QueryBuilder();
+  const activeCount = query
+    .select({ count: count() })
+    .from(activeAgentRuns)
+    .where(eq(activeAgentRuns.orgId, input.orgId));
+  const earlierEvents = query
+    .select({ id: chatEvents.id })
+    .from(chatEvents)
+    .where(eq(chatEvents.chatThreadId, input.chatThreadId));
+  const phoneGrants = query
+    .select({ id: phoneUseGrants.id })
+    .from(phoneUseGrants)
+    .where(
+      and(
+        eq(phoneUseGrants.orgId, input.orgId),
+        eq(phoneUseGrants.userId, input.userId),
+        eq(phoneUseGrants.threadId, input.chatThreadId),
+      ),
+    );
+  const { memory, revision, archiveCache } = memberMemoryHeadFields;
+  const facts = query
+    .select({
+      preparation: sql`jsonb_build_object(
+        'activeCount', (${activeCount})::text,
+        'thread', ${contextJsonProjection(pickedThreadColumns)},
+        'titled', ${threadTitled},
+        'currentProject', CASE WHEN ${isNotNull(projects.id)} THEN ${contextJsonProjection(currentProjectColumns)} END,
+        'memory', CASE WHEN ${isNotNull(memory.storageId)} THEN jsonb_build_object(
+          'storageId', ${memory.storageId}, 'hasHead', ${memory.hasHead}) END,
+        'revision', CASE WHEN ${isNotNull(revision.versionId)} THEN
+          ${contextJsonProjection(memoryRevisionColumns)} || jsonb_build_object('isEmpty', ${revision.isEmpty}) END,
+        'archiveCache', CASE WHEN ${isNotNull(archiveCache.cacheKey)} THEN
+          ${contextJsonProjection(archiveCache)} END
+      )`.mapWith(zodDriverValueDecoder(firstEnqueuedChatPreparationSchema)),
+    })
+    .from(chatThreads)
+    .leftJoin(
+      projects,
+      currentProjectOwner(currentProjectNotCaptured(input.projectReferences)),
+    )
+    .leftJoin(memberMemories, memberMemoryOwnerCondition(input))
+    .leftJoin(memoryVersions, memberMemoryRevisionCondition)
+    .leftJoin(systemStoragePresignedUrlCache, memberMemoryArchiveCondition())
+    .where(
+      and(
+        eq(chatThreads.id, input.chatThreadId),
+        eq(chatThreads.orgId, input.orgId),
+        eq(chatThreads.userId, input.userId),
+        notExists(earlierEvents),
+        isNull(chatThreads.computerUseHostId),
+        notExists(phoneGrants),
+        not(
+          platformTaskThreadCondition({
+            ...input,
+            threadId: input.chatThreadId,
+          }),
+        ),
+      ),
+    );
+  // The reservation observes concurrent appends even if this statement's
+  // snapshot cannot see them. The first position and winning idle lease prove
+  // there was no earlier queue head or launch hidden by that snapshot.
+  return sql`CASE WHEN (SELECT seq_id FROM inserted) = 1
+    AND (SELECT claim_id FROM normal_send_queue) = ${claimId}::uuid
+    THEN (${facts}) END`;
+}
+
+export type EnqueuedChatPreparation = ReturnType<
+  typeof materializeEnqueuedChatPreparation
+>;
+
+export function materializeEnqueuedChatPreparation(
+  row: zInfer<typeof firstEnqueuedChatPreparationSchema>,
+  input: EnqueuedChatInputFacts,
+  event: {
+    readonly contextType: "web" | "agent_run";
+    readonly contextId: string | null;
+    readonly createdAt: Date;
+  },
+) {
+  const { activeCount, ...facts } = row;
+  return {
+    activeCount,
+    snapshot: materializePreparationSnapshot(
+      {
+        ...facts,
+        hasCapacity: true,
+        threadHasActiveRun: false,
+        head: {
+          ...event,
+          id: input.id,
+          eventType: "input.prompt",
+          sourceAutonomyBudget: null,
+          userMessage: null,
+          modelSelection: null,
+          requiredOfficialWorkflowIds: null,
+        },
+        captureNetworkBodies: input.captureNetworkBodies,
+        isPlatformTaskThread: false,
+        phoneUseGrant: null,
+        computerUseHostGrant: null,
+        projectReferences: [],
+        promptHistory: "no_run_events",
+      },
+      input.chatThreadId,
+      input.userId,
+      input,
+    ),
+  };
+}
+
 /** Capture availability and launch facts for the actual FIFO head together. */
 export function createChatRunPreparationSnapshot(
   claim: { readonly orgId: string; readonly chatThreadId: string },
   bootstrap: AgentRunContextSignals,
   requestInput?: EnqueuedChatInputFacts,
+  enqueued?: EnqueuedChatPreparation,
 ) {
   return computed(async (get) => {
     const startedAt = performance.now();
-    // The limit belongs to the identity context; occupancy is sampled here.
+    // The identity context supplies the limit for either occupancy snapshot.
     const capacity = await get(bootstrap.concurrencyCapacity$);
     const capacityReadyAt = performance.now();
+    if (
+      enqueued &&
+      requestInput &&
+      enqueued.snapshot.pickedEvent?.id === requestInput.id &&
+      (capacity === 0 || enqueued.activeCount < capacity)
+    ) {
+      return {
+        ...enqueued.snapshot,
+        enqueueCapacityLimit: capacity === 0 ? null : capacity,
+        timing: {
+          snapshot_source: "enqueue_receipt",
+          capacity_ready_ms: capacityReadyAt - startedAt,
+          db_pool_acquire_count: 0,
+          db_client_call_count: 0,
+        },
+      };
+    }
     const database = get(db$);
     const pool: PgPoolAcquisitionCapture = { acquisitions: [] };
     const client: PgQueryExecutionCapture = { executions: [] };
@@ -538,7 +733,9 @@ export function createChatRunPreparationSnapshot(
     const query = executions.length === 1 ? executions[0] : undefined;
     return {
       ...snapshot,
+      enqueueCapacityLimit: null,
       timing: {
+        snapshot_source: "query",
         capacity_ready_ms: capacityReadyAt - startedAt,
         db_pool_acquire_count: acquisitions.length,
         db_client_call_count: executions.length,

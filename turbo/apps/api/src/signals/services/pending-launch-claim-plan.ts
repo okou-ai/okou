@@ -12,6 +12,7 @@ export interface PendingLaunchClaim {
   readonly chatThreadId: string;
   readonly claimId: string;
   readonly queuedAt: Date;
+  readonly enqueueCapacityLimit?: number;
   readonly proactive?: {
     readonly id: string;
     readonly userId: string;

@@ -28,6 +28,11 @@ import {
 } from "../../lib/db-raw-rows";
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
+import {
+  firstEnqueuedChatPreparationSchema,
+  firstEnqueuedChatPreparationSql,
+  materializeEnqueuedChatPreparation,
+} from "./chat-run-preparation-snapshot.signals";
 
 import type { ChatInputModelSelection } from "@okouai/api-contracts/contracts/chat-input-model";
 import {
@@ -1076,7 +1081,9 @@ interface ExistingSendThread {
   readonly threadId: string;
   readonly runSettings: ThreadRunSettings;
   readonly computerAccess: ThreadComputerAccess;
-  readonly current: ThreadRunSettings & ThreadComputerAccess;
+  readonly current: ThreadRunSettings &
+    ThreadComputerAccess &
+    Pick<ExistingSendThreadRow, "frameworkSessionRunId">;
   /** The replaced model the input's captured successor rewrites. */
   readonly replacedModel?: string;
 }
@@ -1670,6 +1677,7 @@ const normalSendPublicationRowSchema = object({
   claimId: uuid().nullable(),
   claimExpiresAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
   queuedAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
+  preparation: firstEnqueuedChatPreparationSchema.nullable(),
   atomicGuard: literal(0),
 });
 interface NormalSendPublicationFailure {
@@ -2076,6 +2084,7 @@ function normalSendPreparedPublication(
   input: NormalInputPlan,
   target: readonly zInfer<typeof chatEventReplacementTargetSchema>[] | null,
   claimId: string,
+  requestInput: EnqueuedChatInputFacts,
 ) {
   const thread = input.thread;
   const base = normalSendBasePublication(args, input, target);
@@ -2092,13 +2101,28 @@ function normalSendPreparedPublication(
           createsThread: thread.kind === "new",
         }
       : undefined;
+  const prompt = base.prepared.ok ? base.prepared.value.row : undefined;
+  const contextType = prompt?.contextType;
+  const firstInput =
+    thread.kind === "existing" &&
+    thread.current.frameworkSessionRunId === null &&
+    thread.current.computerUseHostId === null &&
+    !base.threadPublication &&
+    target === null &&
+    prompt !== undefined &&
+    (contextType === "web" ||
+      (contextType === "agent_run" &&
+        requestInput.sourceAutonomyBudget !== undefined))
+      ? ({ contextType, contextId: prompt.contextId ?? null } as const)
+      : null;
   return {
     createdPlan: base.createdPlan,
+    firstInput,
     failures: [...base.failures, ...assets.failures],
     plan: {
       orgId: args.orgId,
       userId: args.userId,
-      row: base.prepared.ok ? base.prepared.value.row : undefined,
+      row: prompt,
       conflict: target === null ? ("id" as const) : ("any" as const),
       relation,
       context: base.context ?? undefined,
@@ -2119,6 +2143,7 @@ const appendNormalSendInput$ = command(
     { set },
     args: NormalSendArgs,
     input: NormalInputPlan,
+    requestInput: EnqueuedChatInputFacts,
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
@@ -2142,10 +2167,14 @@ const appendNormalSendInput$ = command(
       input,
       target,
       claimId,
+      requestInput,
     );
-    const created = prepared.createdPlan;
+    const { createdPlan: created, firstInput } = prepared;
     const query = normalChatInputPublicationSql({
       ...prepared.plan,
+      preparation: firstInput
+        ? firstEnqueuedChatPreparationSql(requestInput, claimId)
+        : undefined,
       newThread: created
         ? normalChatInputInsertSql(
             chatThreads,
@@ -2186,12 +2215,20 @@ const appendNormalSendInput$ = command(
       if (row.claimExpiresAt === null || row.queuedAt === null) {
         throw new Error("Normal chat publication lease receipt is incomplete");
       }
+      const preparation =
+        firstInput && row.preparation && row.id === requestInput.id
+          ? materializeEnqueuedChatPreparation(row.preparation, requestInput, {
+              ...firstInput,
+              createdAt: row.createdAt,
+            })
+          : undefined;
       publishedLease = {
         ...input.queueInput,
         userId: args.userId,
         claimId: row.claimId,
         claimExpiresAt: row.claimExpiresAt,
         queuedAt: row.queuedAt,
+        ...(preparation ? { preparation } : {}),
       };
     }
     return {
@@ -2970,10 +3007,19 @@ const publishPreparedNormalSend$ = command(
   ) => {
     const { thread, event } = publication.input;
     const { context } = publication;
+    const requestInput = normalSendInputFacts(
+      args,
+      thread.threadId,
+      event,
+      event.agentRunContext === undefined
+        ? null
+        : publication.input.sourceAutonomyBudget,
+    );
     const committed = await set(
       appendNormalSendInput$,
       args,
       normalSendInputPlan(args, publication.input),
+      requestInput,
       signal,
     );
     if (committed === null) {
@@ -2993,14 +3039,7 @@ const publishPreparedNormalSend$ = command(
           ...(enqueueCommit ? { enqueueCommit } : {}),
           ...(publishedLease ? { publishedLease } : {}),
           context,
-          requestInput: normalSendInputFacts(
-            args,
-            thread.threadId,
-            event,
-            event.agentRunContext === undefined
-              ? null
-              : publication.input.sourceAutonomyBudget,
-          ),
+          requestInput,
         },
         signal,
       ),

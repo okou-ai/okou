@@ -5,6 +5,7 @@ import { asc, eq, gt, isNull, lte, notExists, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
+import type { EnqueuedChatPreparation } from "./chat-run-preparation-snapshot.signals";
 
 /** Fixed chat thread lease; neither publication nor the picker renews it. */
 export const CHAT_THREAD_LEASE_MS = 10_000;
@@ -17,6 +18,7 @@ export interface PublishedChatThreadLease {
   readonly claimId: string;
   readonly claimExpiresAt: Date;
   readonly queuedAt: Date;
+  readonly preparation?: EnqueuedChatPreparation;
 }
 
 /**
@@ -49,8 +51,8 @@ export function queuedChatThreadPublicationPlan(args: {
   const queue = queuedChatThreadEnqueuePlan(args);
   const at = queue.values.queuedAt;
   const expiresAt = new Date(at.getTime() + CHAT_THREAD_LEASE_MS);
-  // This is statement-snapshot eligibility. The picker reobserves active Runs
-  // in its existing preparation query after publication has committed.
+  // Unless first-input preparation proves this lease had no competing launch,
+  // the picker reobserves active Runs after publication has committed.
   const idle = notExists(
     new QueryBuilder()
       .select({ runId: activeAgentRuns.runId })
