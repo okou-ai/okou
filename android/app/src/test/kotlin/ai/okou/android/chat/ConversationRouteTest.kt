@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -462,7 +463,7 @@ class ConversationRouteTest {
         compose.onNodeWithText("The release is ready.").assertIsDisplayed()
         compose.onNode(jump).assertDoesNotExist()
         compose.waitUntil("reading the latest reply is acknowledged", 5_000) {
-            fixture.readRequests.get() > 0
+            compose.runOnIdle { fixture.readRequests.get() > 0 }
         }
     }
 
@@ -945,9 +946,7 @@ class ConversationRouteTest {
         assertEquals(readCount, fixture.readRequests.get())
         compose.onNodeWithTag("conversation_jump").performClick()
         compose.onNodeWithText("The first reply").assertIsDisplayed()
-        compose.waitUntil(10_000) {
-            compose.runOnIdle { fixture.readRequests.get() == readCount + 1 }
-        }
+        awaitReadAcknowledgment(model, readCount + 1)
         compose.onNodeWithTag("conversation_jump").assertDoesNotExist()
     }
 
@@ -981,7 +980,7 @@ class ConversationRouteTest {
         compose.waitUntilExactlyOneExists(hasText("The first reply"), 10_000)
         compose.onNodeWithText("The first reply").assertIsDisplayed()
         compose.onNodeWithTag("conversation_jump").assertDoesNotExist()
-        compose.waitUntil(10_000) { fixture.readRequests.get() > readCount }
+        awaitReadAcknowledgment(model, readCount + 1)
     }
 
     @Test
@@ -1003,7 +1002,7 @@ class ConversationRouteTest {
         compose.runOnIdle { model.history.refresh() }
         compose.waitUntilExactlyOneExists(hasText("The first reply"), 10_000)
         compose.onNodeWithText("The first reply").assertIsDisplayed()
-        compose.waitUntil(10_000) { fixture.readRequests.get() == readCountBeforeReply + 1 }
+        awaitReadAcknowledgment(model, readCountBeforeReply + 1)
 
         val conversation = compose.onNodeWithTag("conversation")
         val jump = hasTestTag("conversation_jump")
@@ -1101,7 +1100,7 @@ class ConversationRouteTest {
         assertEquals(readCount, fixture.readRequests.get())
         compose.onNodeWithTag("conversation_jump").performClick()
         compose.onNodeWithText("The first reply").assertIsDisplayed()
-        compose.waitUntil(10_000) { fixture.readRequests.get() == readCount + 1 }
+        awaitReadAcknowledgment(model, readCount + 1)
     }
 
     @Test
@@ -1237,10 +1236,30 @@ class ConversationRouteTest {
         }
         assertEquals(HistoryPhase.Ready, model.history.uiState.value.phase)
         compose.onNodeWithText("Prompt number 12").assertIsDisplayed()
-        compose.waitUntil("the visible latest history is acknowledged", 10_000) {
-            compose.runOnIdle { fixture.readRequests.get() > 0 }
-        }
+        awaitReadAcknowledgment(model, 1)
         return model
+    }
+
+    private fun awaitReadAcknowledgment(model: ChatListModel, expectedRequests: Int) {
+        var requests = 0
+        var readState: HistoryReadState? = null
+        try {
+            compose.waitUntil("mark-read request $expectedRequests is acknowledged", 10_000) {
+                // Advancing the Compose clock alone does not drain Robolectric's main looper.
+                compose.runOnIdle {
+                    requests = fixture.readRequests.get()
+                    readState = model.history.readSessionFor(CHAT_IN_PROJECT)?.readState?.value
+                    requests >= expectedRequests && readState == HistoryReadState.Confirmed
+                }
+            }
+        } catch (error: ComposeTimeoutException) {
+            throw AssertionError(
+                "Expected $expectedRequests mark-read requests and a confirmed receipt, " +
+                    "observed $requests requests and receipt state $readState.",
+                error,
+            )
+        }
+        assertEquals(expectedRequests, requests)
     }
 
     private fun receiveFirstReply(model: ChatListModel, received: AtomicInteger) {

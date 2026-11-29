@@ -324,12 +324,10 @@ internal class CatalogRowPositionNode : Modifier.Node(), BringIntoViewModifierNo
 }
 
 @Composable
-internal fun rememberArtifactCatalogSkeleton(state: ArtifactCatalogState?): Boolean =
-    rememberContentReadSkeleton(
-        hasContent = state?.catalog != null,
-        awaitingRead = state?.initialReadRound != null,
-        readScope = state?.initialReadRound,
-    )
+internal fun rememberArtifactCatalogSkeleton(state: ArtifactCatalogState?): Boolean {
+    val round = state?.initialReadRound?.takeIf { state.catalog == null }
+    return key(round) { rememberContentReadSkeleton(round?.startedAt) }
+}
 
 @Composable
 internal fun ArtifactToolbar(

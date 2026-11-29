@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -65,6 +66,8 @@ private val swipeReturn = tween<Float>(200, easing = ChatListMotionEasing)
 private val swipeFeedback = tween<Float>(150, easing = ChatListMotionEasing)
 
 private data class SwipeReveal(val offset: Float = 0f, val ready: Boolean = false) {
+    val layoutOffset = offset.roundToInt()
+
     val fromStart: Boolean
         get() = offset > 0f
 }
@@ -77,7 +80,6 @@ internal fun ChatRowSwipe(
     readAction: ChatRowAction?,
     archiveAction: ChatRowAction?,
     performAction: (ChatRowAction) -> Unit,
-    selected: Boolean,
     content: @Composable (Modifier) -> Unit,
 ) {
     val action by rememberUpdatedState(performAction)
@@ -169,21 +171,26 @@ internal fun ChatRowSwipe(
                     }
                 }
             }
+    val currentReveal = reveal
+    val displaced = currentReveal.layoutOffset != 0
     Box(
         Modifier.graphicsLayer {
                 shape = CircleShape
-                clip = reveal.offset != 0f
+                clip = displaced
             }
             .onGloballyPositioned { windowX = it.positionInWindow().x }
             .then(input),
     ) {
-        val revealed = if (reveal.fromStart) readAction else archiveAction
-        if (reveal.offset != 0f && revealed != null) {
-            key(reveal.fromStart) {
-                ChatSwipeAction(revealed, reveal, selected, Modifier.matchParentSize())
+        val revealed = if (currentReveal.fromStart) readAction else archiveAction
+        if (displaced && revealed != null) {
+            key(currentReveal.fromStart) {
+                ChatSwipeAction(revealed, currentReveal, Modifier.matchParentSize())
             }
         }
-        content(Modifier.offset { IntOffset(reveal.offset.roundToInt(), 0) })
+        content(
+            Modifier.offset { IntOffset(currentReveal.layoutOffset, 0) }
+                .then(if (displaced) Modifier.clip(CircleShape) else Modifier),
+        )
     }
 }
 
@@ -191,7 +198,6 @@ internal fun ChatRowSwipe(
 private fun ChatSwipeAction(
     action: ChatRowAction,
     reveal: SwipeReveal,
-    selected: Boolean,
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -226,13 +232,16 @@ private fun ChatSwipeAction(
         modifier
             .drawWithContent {
                 // Use the same physical edge as the row's rounded, layout-relative offset.
-                val width = abs(reveal.offset.roundToInt()).toFloat().coerceAtMost(size.width)
+                val width = abs(reveal.layoutOffset).toFloat().coerceAtMost(size.width)
                 val fromLeft = reveal.fromStart == (layoutDirection == LayoutDirection.Ltr)
                 val left = if (fromLeft) 0f else size.width - width
-                val background = lerp(colors.secondaryContainer, colors.primary, feedback.value)
-                // The opaque selected row covers the track except at its moving rounded edge.
-                if (selected) drawRect(background)
-                else drawRect(background, Offset(left, 0f), Size(width, size.height))
+                // Paint through the moving cap without tinting the opposite antialiased edge.
+                val fillWidth = (width + size.minDimension / 2f).coerceAtMost(size.width)
+                drawRect(
+                    color = lerp(colors.secondaryContainer, colors.primary, feedback.value),
+                    topLeft = Offset(if (fromLeft) 0f else size.width - fillWidth, 0f),
+                    size = Size(fillWidth, size.height),
+                )
                 clipRect(left = left, right = left + width) { this@drawWithContent.drawContent() }
             }
             .padding(horizontal = swipeActionInset)

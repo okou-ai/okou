@@ -78,13 +78,6 @@ internal data class WorkspaceCreditSummary(
     val creditBreakdown: List<RecoveryBillingCreditBreakdownItem>,
 )
 
-internal enum class AccountSwitchPhase {
-    Submitting,
-    Confirming,
-}
-
-internal data class AccountSwitch(val accountId: String, val phase: AccountSwitchPhase)
-
 internal enum class SettingsNotice {
     ModelAccountSwitchFailed,
     EmailSubscriptionFailed,
@@ -99,7 +92,7 @@ internal data class WorkspaceSettingsState(
     val workspaceCredits: SettingsRead<WorkspaceCreditSummary> = SettingsRead(),
     val creditRefreshFailure: SettingsRefreshFailure? = null,
     val showWorkspaceCredits: Boolean = false,
-    val switching: Map<ModelAccountProvider, AccountSwitch> = emptyMap(),
+    val switching: Map<ModelAccountProvider, String> = emptyMap(),
     val actionFailures: List<FeedbackReceipt<SettingsNotice>> = emptyList(),
 )
 
@@ -162,6 +155,7 @@ internal constructor(
     private var restore: Job? = null
     private var restored = cache == null
     private var accountsRead: Job? = null
+    private var accountsRefreshRequested = false
     private var usagePackRead: Job? = null
     private var workspaceCreditsRead: Job? = null
     private var creditFailureReported = false
@@ -172,11 +166,10 @@ internal constructor(
         visible = destination
         if (destination == null) mutable.update { it.copy(actionFailures = emptyList()) }
         if (destination != SettingsDestination.ModelAccounts) clearAccountRefreshFailure()
-        if (
-            destination != SettingsDestination.ModelAccounts &&
-                mutable.value.switching.values.none { it.phase == AccountSwitchPhase.Confirming }
-        )
+        if (destination != SettingsDestination.ModelAccounts) {
+            accountsRefreshRequested = false
             accountsRead?.cancel()
+        }
         if (destination != SettingsDestination.CreditBalance) {
             creditFailureReported = false
             mutable.update { it.copy(creditRefreshFailure = null) }
@@ -307,13 +300,11 @@ internal constructor(
     }
 
     private fun refreshAccounts() {
-        val switching = mutable.value.switching.values
-        if (switching.any { it.phase == AccountSwitchPhase.Submitting }) return
-        if (
-            visible != SettingsDestination.ModelAccounts &&
-                switching.none { it.phase == AccountSwitchPhase.Confirming }
-        )
+        if (visible != SettingsDestination.ModelAccounts) return
+        if (mutable.value.switching.isNotEmpty()) {
+            accountsRefreshRequested = true
             return
+        }
         if (accountsRead?.isActive == true) return
         accountsRead = viewModelScope.launch {
             clearAccountRefreshFailure()
@@ -335,45 +326,15 @@ internal constructor(
                 },
                 { mutable.value.accounts },
             ) { result ->
-                val state = mutable.value
-                val incoming = result.value
-                val confirming =
-                    state.switching.filterValues { it.phase == AccountSwitchPhase.Confirming }
-                if (result.unavailable) {
-                    mutable.value =
-                        state.copy(
-                            accounts =
-                                result.copy(
-                                    refreshFailure =
-                                        if (
-                                            confirming.isEmpty() &&
-                                                incoming != null &&
-                                                visible == SettingsDestination.ModelAccounts
-                                        )
-                                            SettingsRefreshFailure()
-                                        else null,
-                                ),
-                            switching = state.switching - confirming.keys,
-                        )
-                    repeat(confirming.size) {
-                        reportActionFailure(SettingsNotice.ModelAccountSwitchFailed)
-                    }
-                } else if (incoming == null) {
-                    mutable.update { it.copy(accounts = result) }
-                } else {
-                    val rejected =
-                        confirming.values.count { intent ->
-                            incoming.none { it.id == intent.accountId && it.isActive == true }
-                        }
-                    mutable.value =
-                        state.copy(
-                            accounts = result,
-                            switching = state.switching - confirming.keys,
-                        )
-                    repeat(rejected) {
-                        reportActionFailure(SettingsNotice.ModelAccountSwitchFailed)
-                    }
-                }
+                val failure =
+                    if (
+                        result.unavailable &&
+                            result.value != null &&
+                            visible == SettingsDestination.ModelAccounts
+                    )
+                        SettingsRefreshFailure()
+                    else null
+                mutable.update { it.copy(accounts = result.copy(refreshFailure = failure)) }
             }
         }
     }
@@ -394,47 +355,45 @@ internal constructor(
         )
             return
 
-        accountsRead?.cancel()
+        val refresh = accountsRead
+        if (refresh?.isActive == true) {
+            accountsRefreshRequested = true
+            refresh.cancel()
+        }
         mutable.update { latest ->
-            latest.copy(
-                switching =
-                    latest.switching +
-                        (provider to AccountSwitch(accountId, AccountSwitchPhase.Submitting)),
-            )
+            latest.copy(switching = latest.switching + (provider to accountId))
         }
         viewModelScope.launch {
             try {
                 val reply = service.activateModelAccount(accountId)
                 currentCoroutineContext().ensureActive()
                 if (!authorized()) return@launch
-                if (reply.id != accountId || reply.isActive != true) {
-                    confirmSwitchByReading(provider, accountId)
-                } else {
-                    mutable.update { latest ->
-                        latest.copy(
-                            accounts =
-                                latest.accounts.copy(
-                                    value =
-                                        latest.accounts.value?.map {
-                                            if (it.provider == provider)
-                                                it.copy(isActive = it.id == accountId)
-                                            else it
-                                        },
-                                ),
-                            switching = latest.switching - provider,
-                        )
-                    }
-                    val accounts = mutable.value.accounts
-                    val values = accounts.value
-                    val readAt = accounts.readAt
-                    if (values != null && readAt != null) {
-                        cache?.save(
-                            identity,
-                            WorkspaceSettingsResource.Accounts.cacheKey,
-                            accountsSerializer,
-                            ConfirmedSetting(values, readAt),
-                        )
-                    }
+                if (reply.id != accountId || reply.isActive != true)
+                    throw ApiFailure.IncompatibleResponse()
+                mutable.update { latest ->
+                    latest.copy(
+                        accounts =
+                            latest.accounts.copy(
+                                value =
+                                    latest.accounts.value?.map {
+                                        if (it.provider == provider)
+                                            it.copy(isActive = it.id == accountId)
+                                        else it
+                                    },
+                            ),
+                        switching = latest.switching - provider,
+                    )
+                }
+                val accounts = mutable.value.accounts
+                val values = accounts.value
+                val readAt = accounts.readAt
+                if (values != null && readAt != null) {
+                    cache?.save(
+                        identity,
+                        WorkspaceSettingsResource.Accounts.cacheKey,
+                        accountsSerializer,
+                        ConfirmedSetting(values, readAt),
+                    )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -442,28 +401,13 @@ internal constructor(
                 currentCoroutineContext().ensureActive()
                 reportSessionFailure(error)
                 if (!authorized()) return@launch
-                if (
-                    error is ApiFailure.Http &&
-                        error.status in 400..499 &&
-                        error.status !in setOf(404, 408, 409)
-                ) {
-                    mutable.update { it.copy(switching = it.switching - provider) }
-                    reportActionFailure(SettingsNotice.ModelAccountSwitchFailed)
-                } else {
-                    confirmSwitchByReading(provider, accountId)
-                }
+                mutable.update { it.copy(switching = it.switching - provider) }
+                reportActionFailure(SettingsNotice.ModelAccountSwitchFailed)
             }
-            refreshAccounts()
-        }
-    }
-
-    private fun confirmSwitchByReading(provider: ModelAccountProvider, accountId: String) {
-        mutable.update {
-            it.copy(
-                switching =
-                    it.switching +
-                        (provider to AccountSwitch(accountId, AccountSwitchPhase.Confirming)),
-            )
+            if (accountsRefreshRequested && mutable.value.switching.isEmpty()) {
+                accountsRefreshRequested = false
+                refreshAccounts()
+            }
         }
     }
 

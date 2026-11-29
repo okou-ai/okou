@@ -65,7 +65,7 @@ class SettingsFeedbackRootTest {
     }
 
     @Test
-    fun rejectedAccountSwitchIsShownBeforeTheFailedRefresh() {
+    fun rejectedAccountSwitchShowsOneNoticeUntilAnOrdinaryRefresh() {
         val app = compose.activity.application as SettingsFeedbackApplication
         compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
         compose.openChatListSettings()
@@ -84,8 +84,8 @@ class SettingsFeedbackRootTest {
         app.settings.activationStatus = 400
         app.failAccounts.set(true)
         compose.onNode(account).assertIsEnabled().performClick()
-        compose.waitUntil("Both account failures reach the pane", 10_000) {
-            compose.runOnIdle { settings.uiState.value.accounts.refreshFailure != null }
+        compose.waitUntil("Account switch failure reaches the pane", 10_000) {
+            compose.runOnIdle { settings.uiState.value.actionFailures.isNotEmpty() }
         }
 
         val rejected =
@@ -96,6 +96,13 @@ class SettingsFeedbackRootTest {
         refresh.assertDoesNotExist()
         compose.mainClock.advanceTimeBy(5_000)
         rejected.assertDoesNotExist()
+        refresh.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Model accounts").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(
+            hasText(app.getString(R.string.settings_accounts_update_failed)),
+            10_000,
+        )
         refresh.assertIsDisplayed()
         compose.mainClock.advanceTimeBy(5_000)
         refresh.assertDoesNotExist()
