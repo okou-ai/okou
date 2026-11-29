@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.73.0](https://github.com/okou-ai/okou/compare/android-v0.72.0...android-v0.73.0) (2026-11-29)
+
+
+### Features
+
+* **android:** illustrate confirmed content empty states ([#51851](https://github.com/okou-ai/okou/issues/51851)) ([9099b9e](https://github.com/okou-ai/okou/commit/9099b9e14704a4be8c311e27bdd6317b31a9a586))
+
+
+### Bug Fixes
+
+* **android:** align chat list empty states and row feedback ([#51850](https://github.com/okou-ai/okou/issues/51850)) ([b424951](https://github.com/okou-ai/okou/commit/b4249518a0f940a479d273b6cdf291b61ba3c004))
+* **android:** settle ambiguous member preference saves ([#51849](https://github.com/okou-ai/okou/issues/51849)) ([3f050f0](https://github.com/okou-ai/okou/commit/3f050f029b650a4265466924329edda05b255676))
+
 ## [0.72.0](https://github.com/okou-ai/okou/compare/android-v0.71.3...android-v0.72.0) (2026-11-29)
 
 

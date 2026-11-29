@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.890.1](https://github.com/okou-ai/okou/compare/core-v8.890.0...core-v8.890.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **api:** supply presentation defaults as system context ([#51857](https://github.com/okou-ai/okou/issues/51857)) ([67b1e5b](https://github.com/okou-ai/okou/commit/67b1e5b5932fe7b7cc1e171a5f0277d59df470bb))
+
 ## [8.890.0](https://github.com/okou-ai/okou/compare/core-v8.889.4...core-v8.890.0) (2026-11-29)
 
 
