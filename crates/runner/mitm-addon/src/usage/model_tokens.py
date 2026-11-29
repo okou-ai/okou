@@ -25,6 +25,11 @@ MODEL_USAGE_CATEGORIES = (
 )
 
 
+def has_model_usage_category(source_usage: dict) -> bool:
+    """Return whether normalized usage includes a token category, including zero."""
+    return any(category in source_usage for category in MODEL_USAGE_CATEGORIES)
+
+
 def has_positive_model_provider_usage(source_usage: dict) -> bool:
     """Return whether a normalized model usage source has a positive token count."""
     for category in MODEL_USAGE_CATEGORIES:

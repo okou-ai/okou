@@ -2,7 +2,7 @@ package ai.okou.android
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,32 +15,36 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun SettingsPage(
     scroll: ScrollState,
     progress: @Composable () -> Unit = {},
-    content: @Composable () -> Unit,
+    content: @Composable (viewportHeight: Dp) -> Unit,
 ) {
     val window = currentWindowSizeDp()
     val wide = supportsWorkspacePanes(window.width, window.height)
     Column(Modifier.fillMaxSize().imePadding()) {
         if (wide) HorizontalDivider()
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            val topPadding = if (wide) 24.dp else 12.dp
+            val bottomPadding = 32.dp
+            val viewportHeight = (maxHeight - topPadding - bottomPadding).coerceAtLeast(0.dp)
             Column(
                 Modifier.verticalScroll(scroll)
                     .padding(
                         start = 24.dp,
                         end = 24.dp,
-                        top = if (wide) 24.dp else 12.dp,
-                        bottom = 32.dp,
+                        top = topPadding,
+                        bottom = bottomPadding,
                     )
                     .widthIn(max = 720.dp)
                     .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
-                content()
+                content(viewportHeight)
             }
             progress()
         }

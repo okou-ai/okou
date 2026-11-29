@@ -201,7 +201,8 @@ data class ChatListUiState(
     val source: ChatListSource? = null,
     val cacheUnavailable: Boolean = false,
     val projectList: ProjectListUiState = ProjectListUiState(),
-    internal val chatMoveNotice: ChatMoveNotice? = null,
+    internal val listMoveNotice: ChatMoveNotice? = null,
+    internal val conversationMoveNotice: ChatMoveNotice? = null,
     val indicators: Indicators? = null,
     internal val draftThreadIds: Set<String>? = null,
     val indicatorsPhase: ChatReadPhase = ChatReadPhase.Idle,
@@ -1371,7 +1372,7 @@ class ChatListModel(
                                 // Project metadata can arrive before the chat event readback.
                                 if (!confirmation.ownWriteConfirmed)
                                     reconcileProjectMoves(mutable.value, rowsChanged = true)
-                                recordConfirmedProjectMove(edits.single())
+                                recordConfirmedProjectMove(edits.single(), fromConversation)
                             }
                         }
                     }
@@ -1432,7 +1433,7 @@ class ChatListModel(
                 }
             }
         }
-        publishWithCurrentMoveNotice(
+        publishWithCurrentMoveNotices(
             state
                 .copy(
                     threads = rows.threads,
@@ -1446,23 +1447,34 @@ class ChatListModel(
         )
     }
 
-    private fun publishWithCurrentMoveNotice(state: ChatListUiState) {
-        val notice = state.chatMoveNotice?.resolve(state)
+    private fun publishWithCurrentMoveNotices(state: ChatListUiState) {
+        val listNotice = state.listMoveNotice?.resolve(state)
+        val conversationNotice = state.conversationMoveNotice?.resolve(state)
         mutable.value =
-            if (notice === state.chatMoveNotice) state else state.copy(chatMoveNotice = notice)
+            if (
+                listNotice === state.listMoveNotice &&
+                    conversationNotice === state.conversationMoveNotice
+            )
+                state
+            else
+                state.copy(listMoveNotice = listNotice, conversationMoveNotice = conversationNotice)
     }
 
     private fun reconcileProjectMoves(state: ChatListUiState, rowsChanged: Boolean = false) {
         val discarded =
             state.projectsSource == ChatListSource.Network &&
                 projection.discardUnconfirmedMovesToMissingProjects(state.projects)
-        if (rowsChanged || discarded) publishRows(state) else publishWithCurrentMoveNotice(state)
+        if (rowsChanged || discarded) publishRows(state) else publishWithCurrentMoveNotices(state)
     }
 
-    private fun recordConfirmedProjectMove(edit: ChatRowEdit) {
+    private fun recordConfirmedProjectMove(edit: ChatRowEdit, fromConversation: Boolean) {
         val state = mutable.value
-        val notice = ChatMoveNotice(edit.eventId, edit.threadId, edit.value, projectName = null)
-        notice.resolve(state)?.let { mutable.value = state.copy(chatMoveNotice = it) }
+        val notice =
+            ChatMoveNotice(edit.eventId, edit.threadId, edit.value, projectName = null)
+                .resolve(state) ?: return
+        mutable.value =
+            if (fromConversation) state.copy(conversationMoveNotice = notice)
+            else state.copy(listMoveNotice = notice)
     }
 
     internal fun retainAcceptedNewChats(chats: List<ProvisionalChat>, restored: Boolean = false) {
@@ -1544,8 +1556,12 @@ class ChatListModel(
     }
 
     internal fun dismissChatMoveNotice(notice: ChatMoveNotice) {
-        if (current() && mutable.value.chatMoveNotice == notice) {
-            mutable.value = mutable.value.copy(chatMoveNotice = null)
+        if (!current()) return
+        val state = mutable.value
+        when (notice) {
+            state.listMoveNotice -> mutable.value = state.copy(listMoveNotice = null)
+            state.conversationMoveNotice ->
+                mutable.value = state.copy(conversationMoveNotice = null)
         }
     }
 

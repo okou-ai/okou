@@ -26,12 +26,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -224,7 +226,7 @@ class SavedUiStateTest {
                     onClose = {},
                     onOpen = {},
                     remote = remote,
-                    onOpenArtifact = {},
+                    onOpenArtifact = { _, _ -> },
                 )
             }
         }
@@ -416,7 +418,7 @@ class SavedUiStateTest {
                             messages = SearchRead.Ready(emptyList()),
                             artifacts = artifactRead,
                         ),
-                    onOpenArtifact = {},
+                    onOpenArtifact = { _, _ -> },
                 )
             }
         }
@@ -461,7 +463,7 @@ class SavedUiStateTest {
                     onClose = {},
                     onOpen = {},
                     remote = remote,
-                    onOpenArtifact = {},
+                    onOpenArtifact = { _, _ -> },
                 )
             }
         }
@@ -941,6 +943,50 @@ class SavedUiStateTest {
         compose.onNodeWithText("History row 70").assertIsDisplayed()
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("History row 70").assertIsDisplayed()
+        compose.runOnIdle {
+            val saved = Bundle()
+            InstrumentationRegistry.getInstrumentation()
+                .callActivityOnSaveInstanceState(compose.activity, saved)
+            SavedStatePolicy.verify(saved)
+        }
+    }
+
+    @Test
+    fun artifactReadingHistoryStaysWithTheVisitWithoutGrowingTheActivityBundle() {
+        val history = ArtifactPreviewPageHistory()
+        var displayedPages by mutableStateOf(0 until 600)
+        var showPreview by mutableStateOf(true)
+        compose.setContent {
+            if (showPreview) {
+                history.Content { holder ->
+                    for (page in displayedPages) {
+                        key(page) {
+                            holder.SaveableStateProvider(page) {
+                                rememberScrollState()
+                                var restoreBrowserFocus by rememberArtifactBrowserFocusReturn()
+                                if (page == 0) {
+                                    Button(onClick = { restoreBrowserFocus = true }) {
+                                        Text(
+                                            if (restoreBrowserFocus) "Restore browser focus"
+                                            else "Open browser",
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Open browser").performClick()
+        compose.runOnIdle { displayedPages = 599..599 }
+        compose.runOnIdle { showPreview = false }
+        compose.runOnIdle {
+            displayedPages = 0..0
+            showPreview = true
+        }
+        compose.onNodeWithText("Restore browser focus").assertIsDisplayed()
+
         compose.runOnIdle {
             val saved = Bundle()
             InstrumentationRegistry.getInstrumentation()

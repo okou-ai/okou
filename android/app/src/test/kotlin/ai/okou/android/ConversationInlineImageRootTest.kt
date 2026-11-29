@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.ChatChanges
 import android.content.ClipboardManager
+import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
@@ -35,6 +36,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -91,7 +93,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
             hasTestTag("artifact_image_transform") and hasContentDescription(fixture.readyAlt),
             8_000,
         )
-        compose.waitUntil(8_000) { fixture.originals.isNotEmpty() }
+        awaitOriginalRequest(fixture)
     }
 
     @Test
@@ -157,12 +159,19 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
         assertTrue(fixture.originals.isEmpty())
 
-        compose.onNode(image).assertIsDisplayed().performClick()
-        compose.waitUntilExactlyOneExists(
-            hasTestTag("artifact_image_transform") and hasContentDescription(fixture.readyAlt),
-            8_000,
-        )
-        compose.waitUntil(8_000) { fixture.originals.isNotEmpty() }
+        // The cached thumbnail can be displayed before the viewer's fresh grant returns.
+        val releaseViewerGrant = CountDownLatch(1)
+        fixture.beforeReadyReference = { check(releaseViewerGrant.await(10, TimeUnit.SECONDS)) }
+        val viewerImage = hasTestTag("artifact_image_transform") and image
+        try {
+            compose.onNode(image).assertIsDisplayed().performClick()
+            compose.waitUntilExactlyOneExists(viewerImage, 8_000)
+            compose.onNode(viewerImage).assertIsDisplayed()
+            assertTrue(fixture.originals.isEmpty())
+        } finally {
+            releaseViewerGrant.countDown()
+        }
+        awaitOriginalRequest(fixture)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntil(8_000) {
             compose.onAllNodes(image and isFocused()).fetchSemanticsNodes().isNotEmpty()
@@ -187,7 +196,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
                 """
                 ![First chart]($ready)
 
-                - ![List chart]($second)
+                - [List chart]($second)
                 - [![Linked chart]($ready)](https://example.com/rollout)
 
                 | Chart |
@@ -202,20 +211,44 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         compose.waitUntilExactlyOneExists(first, 8_000)
         compose.onNode(first).performClick()
         val pager = compose.onNodeWithTag("image_viewer_pager")
-        fun page(n: Int, name: String) {
-            compose.waitUntilExactlyOneExists(hasContentDescription("Image $n of 3"), 8_000)
+        fun awaitImage(name: String) {
             compose.waitUntilExactlyOneExists(
                 hasTestTag("artifact_image_transform") and hasContentDescription(name),
                 8_000,
             )
         }
-        page(1, "First chart")
+        awaitImage("First chart")
         pager.performTouchInput { swipeLeft() }
-        page(2, "List chart")
+        awaitImage("List chart")
         pager.performTouchInput { swipeLeft() }
-        page(3, "Table chart")
+        awaitImage("Table chart")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntilExactlyOneExists(first and isFocused(), 8_000)
+
+        val card = hasText("List chart") and hasClickAction()
+        compose.onNode(card).performScrollTo().performClick()
+        awaitImage("List chart")
+        val actions =
+            compose
+                .onNode(
+                    hasTestTag("artifact_image_transform") and hasContentDescription("List chart"),
+                )
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+        assertTrue(
+            actions.map { it.label }.containsAll(listOf("Previous image", "Next image", "Zoom in")),
+        )
+        val previousAction = actions.single { it.label == "Previous image" }
+        compose.runOnIdle { assertTrue(previousAction.action()) }
+        awaitImage("First chart")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilExactlyOneExists(card and isFocused(), 8_000)
+
+        val last = hasContentDescription("Table chart") and hasClickAction()
+        compose.onNode(last).performScrollTo().performClick()
+        awaitImage("Table chart")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilExactlyOneExists(last and isFocused(), 8_000)
     }
 
     @Test
@@ -599,6 +632,30 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
     }
 
     @Test
+    fun linkedInlineImageOpensTheTargetInTheImageViewerAndReturnsToTheLink() {
+        val fixture = InlineImageFixture(app.fixture)
+        fixture.install(
+            latest =
+                "[![Open comparison](/artifacts/${fixture.readyReference})]" +
+                    "(/artifacts/${fixture.earlierReference})",
+            earlier = false,
+        )
+        openConversation()
+        val link = hasContentDescription("Open comparison") and hasClickAction()
+        compose.waitUntilExactlyOneExists(link, 8_000)
+        compose.onNode(link).performClick()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("artifact_image_transform") and
+                hasContentDescription("staging-baseline.png"),
+            8_000,
+        )
+        compose.waitUntil(8_000) { fixture.earlierReference in fixture.originals }
+        assertEquals(listOf(fixture.earlierReference), fixture.originals.toList())
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilExactlyOneExists(link and isFocused(), 8_000)
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w1400dp-h1460dp")
     fun keepsAllVisibleTableImagesWhenTheResultCacheIsFull() {
         val fixture = InlineImageFixture(app.fixture)
@@ -624,6 +681,14 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
             compose.onAllNodes(loaded).fetchSemanticsNodes().size == names.size
         }
         assertEquals(names.sorted(), fixture.thumbnails.sorted())
+    }
+
+    private fun awaitOriginalRequest(fixture: InlineImageFixture) {
+        compose.waitUntil("original image request", 8_000) {
+            // The authorization response resumes on Android Main, outside the Compose clock.
+            shadowOf(Looper.getMainLooper()).idle()
+            fixture.originals.isNotEmpty()
+        }
     }
 
     private fun openConversation() {

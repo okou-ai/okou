@@ -39,6 +39,7 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -51,9 +52,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -83,6 +86,7 @@ import com.github.panpf.zoomimage.zoom.ContentScaleCompat
 import com.github.panpf.zoomimage.zoom.GestureType
 import com.github.panpf.zoomimage.zoom.ScalesCalculator
 import java.io.File
+import java.text.NumberFormat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -106,6 +110,7 @@ internal fun ArtifactImageViewer(
     onSource: (() -> Unit)?,
     restoreSourceFocus: Boolean,
     onSourceFocusRestored: () -> Unit,
+    scopeTitle: String?,
 ) {
     val zoom = rememberZoomState()
     val viewer = rememberArtifactImageViewerState(zoom.zoomable::viewpoint)
@@ -124,11 +129,11 @@ internal fun ArtifactImageViewer(
                 saveEnabled,
                 onSave,
                 onShare,
-                sharing,
                 onSource,
                 links,
                 restoreSourceFocus,
                 onSourceFocusRestored,
+                scopeTitle = scopeTitle,
             )
         },
     ) { modifier ->
@@ -141,6 +146,7 @@ internal fun ArtifactImageViewer(
             modifier,
             saveResult = saveResult,
             shareSnackbar = shareSnackbar,
+            sharing = sharing,
         )
     }
 }
@@ -199,9 +205,10 @@ internal fun ImageViewerPage(
     localFile: File? = null,
     thumbnail: Bitmap? = null,
     unavailableLocal: Boolean = false,
-    keyboardPaging: Boolean = false,
+    pagingActions: List<CustomAccessibilityAction> = emptyList(),
     saveResult: ArtifactSaveResult? = null,
     shareSnackbar: SnackbarHostState? = null,
+    sharing: Boolean = false,
 ) {
     val imageSize = rememberConstraintsSizeResolver()
     val adjacent = zoom == null
@@ -209,9 +216,11 @@ internal fun ImageViewerPage(
     val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
     val originalUnavailable = preview?.problem == ArtifactProblem.OriginalUnavailable
     val source = (preview?.content as? ArtifactContent.EncodedImage).takeUnless { unavailable }
-    val bitmap = (preview?.content as? ArtifactContent.Image)?.bitmap ?: source?.fallback
-    val data =
-        (source?.bytes ?: localFile).takeUnless { adjacent || unavailable || originalUnavailable }
+    val bitmap =
+        (preview?.content as? ArtifactContent.Image)?.bitmap
+            ?: (preview?.content as? ArtifactContent.PreparedImage)?.bitmap
+            ?: source?.fallback
+    val data = (source?.bytes ?: localFile).takeUnless { unavailable || originalUnavailable }
     val decoded = data?.let { rememberDecodedViewerImage(it, imageSize) }
     val original = decoded as? AsyncImagePainter.State.Success
     val independentThumbnail =
@@ -221,6 +230,7 @@ internal fun ImageViewerPage(
             bitmap == null &&
                 thumbnail == null &&
                 original == null &&
+                !adjacent &&
                 !unavailable &&
                 !originalUnavailable
         ) {
@@ -246,10 +256,16 @@ internal fun ImageViewerPage(
     val fallbackPainter = remember(fallback) { fallback?.let { BitmapPainter(it.asImageBitmap()) } }
     val image = original?.painter ?: fallbackPainter
     val emptyPageFocus =
-        if (keyboardPaging && !adjacent && image == null) {
+        if (image == null && pagingActions.isNotEmpty()) {
             val focus = remember { FocusRequester() }
+            val label =
+                if (unavailable) stringResource(R.string.artifact_image_unavailable)
+                else description
             LaunchedEffect(focus) { focus.requestFocus() }
-            Modifier.focusRequester(focus).focusable()
+            Modifier.focusRequester(focus).focusable().semantics {
+                if (label != null) contentDescription = label
+                customActions = pagingActions
+            }
         } else Modifier
 
     val tileSource =
@@ -290,6 +306,7 @@ internal fun ImageViewerPage(
         previewOnly = preview?.access?.previewOnly == true,
         saveResult = saveResult,
         shareSnackbar = shareSnackbar,
+        sharing = sharing,
         modifier = modifier.then(emptyPageFocus),
     ) {
         val viewport = IntSize(constraints.maxWidth, constraints.maxHeight)
@@ -301,6 +318,7 @@ internal fun ImageViewerPage(
                     zoom,
                     viewport,
                     viewer,
+                    pagingActions,
                 )
             } else if (image != null) {
                 FittedViewerImage(image, Modifier.fillMaxSize())
@@ -320,8 +338,6 @@ internal val ArtifactProblem?.isImageUnavailable: Boolean
             this == ArtifactProblem.Missing ||
             this == ArtifactProblem.Unavailable
 
-internal data class ImageViewerPageNumber(val page: Int, val count: Int)
-
 @Composable
 internal fun ImageViewerToolbar(
     @StringRes backLabel: Int,
@@ -332,16 +348,18 @@ internal fun ImageViewerToolbar(
     saveEnabled: Boolean,
     onSave: (() -> Unit)?,
     onShare: (() -> Unit)?,
-    sharing: Boolean,
     onSource: (() -> Unit)?,
     links: ArtifactLinkActions?,
     restoreSourceFocus: Boolean = false,
     onSourceFocusRestored: () -> Unit = {},
-    pageNumber: ImageViewerPageNumber? = null,
+    scopeTitle: String? = null,
+    imageActions: Boolean = true,
+    wideDetailInset: Boolean = false,
 ) {
     val actionsFocus = remember { FocusRequester() }
     val hasActions = onSave != null || onSource != null || links != null
     val colors = MaterialTheme.colorScheme
+    val horizontalInset = if (wide && !expanded && wideDetailInset) 28.dp else 12.dp
     LaunchedEffect(restoreSourceFocus, hasActions) {
         if (restoreSourceFocus && hasActions) {
             actionsFocus.requestFocus()
@@ -351,48 +369,23 @@ internal fun ImageViewerToolbar(
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 64.dp)
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = horizontalInset)
             .testTag("artifact_image_toolbar"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(if (pageNumber != null && wide) 100.dp else 48.dp)) {
+        Box(Modifier.width(if (wide) 100.dp else 48.dp)) {
             ImageViewerButton(R.drawable.ic_arrow_back, backLabel, onBack)
         }
-        Box(
-            Modifier.weight(1f),
-            contentAlignment = if (pageNumber != null) Alignment.Center else Alignment.CenterEnd,
-        ) {
-            if (pageNumber != null) {
-                val spoken =
-                    stringResource(
-                        R.string.artifact_image_page_description,
-                        pageNumber.page,
-                        pageNumber.count,
-                    )
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            if (scopeTitle != null) {
                 Text(
-                    stringResource(
-                        R.string.artifact_image_page_number,
-                        pageNumber.page,
-                        pageNumber.count,
-                    ),
+                    scopeTitle,
                     Modifier.padding(horizontal = 4.dp)
-                        .clearAndSetSemantics {
-                            contentDescription = spoken
-                            liveRegion = LiveRegionMode.Polite
-                        }
-                        .testTag("image_viewer_page_number"),
-                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        .semantics { heading() }
+                        .testTag("artifact_preview_scope_title"),
+                    style = MaterialTheme.typography.labelLarge,
                     color = colors.onSurface,
                     textAlign = TextAlign.Center,
-                )
-            } else if (sharing) {
-                Text(
-                    stringResource(R.string.artifact_share_preparing),
-                    Modifier.padding(horizontal = 8.dp).semantics {
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -401,7 +394,12 @@ internal fun ImageViewerToolbar(
         if (wide) {
             ImageViewerButton(
                 if (expanded) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen,
-                if (expanded) R.string.artifact_image_collapse else R.string.artifact_image_expand,
+                when {
+                    imageActions && expanded -> R.string.artifact_image_collapse
+                    imageActions -> R.string.artifact_image_expand
+                    expanded -> R.string.artifact_preview_collapse
+                    else -> R.string.artifact_preview_expand
+                },
                 onExpand,
                 tint = colors.onSurfaceVariant,
             )
@@ -412,7 +410,10 @@ internal fun ImageViewerToolbar(
                 if (onShare != null)
                     add(
                         WorkspaceMenuItem(
-                            stringResource(R.string.artifact_share_image),
+                            stringResource(
+                                if (imageActions) R.string.artifact_share_image
+                                else R.string.artifact_share_file,
+                            ),
                             R.drawable.ic_share,
                             enabled = saveEnabled,
                             onClick = onShare,
@@ -421,7 +422,10 @@ internal fun ImageViewerToolbar(
                 if (onSave != null)
                     add(
                         WorkspaceMenuItem(
-                            stringResource(R.string.artifact_save_image),
+                            stringResource(
+                                if (imageActions) R.string.artifact_save_image
+                                else R.string.artifact_save,
+                            ),
                             R.drawable.ic_download,
                             enabled = saveEnabled,
                             onClick = onSave,
@@ -437,7 +441,8 @@ internal fun ImageViewerToolbar(
                     )
             }
             ArtifactOverflowMenu(
-                R.string.artifact_image_actions,
+                if (imageActions) R.string.artifact_image_actions
+                else R.string.artifact_more_actions,
                 links,
                 focus = actionsFocus,
                 previewItems = previewItems,
@@ -548,6 +553,7 @@ private fun ImageViewport(
     previewOnly: Boolean,
     saveResult: ArtifactSaveResult?,
     shareSnackbar: SnackbarHostState?,
+    sharing: Boolean,
     modifier: Modifier,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
@@ -588,16 +594,18 @@ private fun ImageViewport(
             }
         }
         val feedback =
-            when (saveResult) {
-                ArtifactSaveResult.Saving -> R.string.artifact_saving
-                ArtifactSaveResult.Saved -> R.string.artifact_saved
-                ArtifactSaveResult.Denied -> R.string.artifact_save_denied
-                ArtifactSaveResult.Failed -> R.string.artifact_save_failed
-                null ->
-                    if (hasImage) {
-                        problem ?: R.string.artifact_preview_only.takeIf { previewOnly }
-                    } else null
-            }
+            if (sharing) R.string.artifact_share_preparing
+            else
+                when (saveResult) {
+                    ArtifactSaveResult.Saving -> R.string.artifact_saving
+                    ArtifactSaveResult.Saved -> R.string.artifact_saved
+                    ArtifactSaveResult.Denied -> R.string.artifact_save_denied
+                    ArtifactSaveResult.Failed -> R.string.artifact_save_failed
+                    null ->
+                        if (hasImage) {
+                            problem ?: R.string.artifact_preview_only.takeIf { previewOnly }
+                        } else null
+                }
         Column(
             Modifier.align(Alignment.BottomCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -631,15 +639,25 @@ private fun BoxScope.ZoomableArtifactImage(
     zoom: ZoomState,
     viewport: IntSize,
     viewer: ArtifactImageViewerState,
+    pagingActions: List<CustomAccessibilityAction>,
 ) {
     val zoomIn = stringResource(R.string.artifact_image_zoom_in)
     val zoomOut = stringResource(R.string.artifact_image_zoom_out)
     val reset = stringResource(R.string.artifact_image_fit)
+    val panLeft = stringResource(R.string.artifact_image_pan_left)
+    val panRight = stringResource(R.string.artifact_image_pan_right)
+    val panUp = stringResource(R.string.artifact_image_pan_up)
+    val panDown = stringResource(R.string.artifact_image_pan_down)
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val zoomable = zoom.zoomable
     val reducedMotion = scope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
     val zoomed = zoomable.isZoomed
+    val locale = LocalConfiguration.current.locales[0]
+    val percentFormat = remember(locale) { NumberFormat.getPercentInstance(locale) }
+    val scaleDescription =
+        if (zoomed) percentFormat.format((zoomable.transform.scaleX / zoomable.minScale).toDouble())
+        else stringResource(R.string.artifact_image_fitted)
     val inset = with(LocalDensity.current) { ImageViewerFitInset.roundToPx() }
     val fitScales = remember(inset) { InsetFitImageScales(inset) }
     val imageDimensions =
@@ -676,6 +694,14 @@ private fun BoxScope.ZoomableArtifactImage(
             if (zoomable.transform.scaleX > zoomable.mediumScale) zoomable.mediumScale
             else zoomable.minScale,
         )
+    fun pan(horizontal: Boolean, direction: Int): Boolean {
+        if (!zoomable.isZoomed || !zoomable.canScroll(horizontal, direction)) return false
+        val offset =
+            if (horizontal) Offset(-direction * viewport.width / 2f, 0f)
+            else Offset(0f, -direction * viewport.height / 2f)
+        scope.launch { zoomable.offsetBy(offset, animated = !reducedMotion) }
+        return true
+    }
     LaunchedEffect(focus) { focus.requestFocus() }
     // Keep the zoom surface laid out while showing the fitted image until its transform is ready.
     val showFittedImage = previousPoint == null && !fitApplied
@@ -708,7 +734,9 @@ private fun BoxScope.ZoomableArtifactImage(
                 .semantics {
                     role = Role.Image
                     if (description != null) contentDescription = description
+                    stateDescription = scaleDescription
                     customActions = buildList {
+                        addAll(pagingActions)
                         if (zoomable.transform.scaleX < zoomable.maxScale) {
                             add(
                                 CustomAccessibilityAction(zoomIn) {
@@ -730,6 +758,14 @@ private fun BoxScope.ZoomableArtifactImage(
                                     true
                                 },
                             )
+                            if (zoomable.canScroll(true, -1))
+                                add(CustomAccessibilityAction(panLeft) { pan(true, -1) })
+                            if (zoomable.canScroll(true, 1))
+                                add(CustomAccessibilityAction(panRight) { pan(true, 1) })
+                            if (zoomable.canScroll(false, -1))
+                                add(CustomAccessibilityAction(panUp) { pan(false, -1) })
+                            if (zoomable.canScroll(false, 1))
+                                add(CustomAccessibilityAction(panDown) { pan(false, 1) })
                         }
                     }
                 },

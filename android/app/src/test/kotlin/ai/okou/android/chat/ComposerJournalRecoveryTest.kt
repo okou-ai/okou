@@ -7,6 +7,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
@@ -14,16 +15,21 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -43,38 +49,49 @@ class ComposerJournalRecoveryTest {
     @get:Rule val temporary = TemporaryFolder()
     private val target = ComposerTarget(threadId = CHAT_PERSONAL)
 
-    private class Fixture(val root: File, private val dispatcher: CoroutineDispatcher) {
+    private class Fixture(val root: File, private val dispatcher: TestDispatcher) {
         val api = ComposerApiFixture()
         val releaseSend = CountDownLatch(1)
         private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         var store = ComposerJournalStore(context, root, dispatcher)
             private set
 
-        private val owners = mutableListOf<ViewModelStore>()
+        private val owners = mutableMapOf<ViewModelStore, Job>()
 
         fun model(identity: WorkspaceIdentity = api.identity): ChatComposerModel {
-            val owner = ViewModelStore().also { owners += it }
-            return ViewModelProvider(
-                owner,
-                viewModelFactory {
-                    initializer {
-                        ChatComposerModel(api.service, store, identity, { true }, {}, {})
-                    }
-                },
-            )[ChatComposerModel::class.java]
+            val owner = ViewModelStore()
+            val model =
+                ViewModelProvider(
+                    owner,
+                    viewModelFactory {
+                        initializer {
+                            ChatComposerModel(api.service, store, identity, { true }, {}, {})
+                        }
+                    },
+                )[ChatComposerModel::class.java]
+            owners[owner] = model.viewModelScope.coroutineContext.job
+            return model
+        }
+
+        private suspend fun clearModels() {
+            owners.keys.forEach { it.clear() }
+            // Clearing the store cancels the scope. Its HTTP work can still resume from IO.
+            owners.values.joinAll()
+            owners.clear()
+            // The detached journal editors finish cancellation on the fixture scheduler.
+            dispatcher.scheduler.runCurrent()
         }
 
         suspend fun reopen() {
-            owners.forEach { it.clear() }
-            owners.clear()
+            clearModels()
             store.close()
             store = ComposerJournalStore(context, root, dispatcher)
         }
 
         suspend fun close() {
             releaseSend.countDown()
-            owners.forEach { it.clear() }
             try {
+                clearModels()
                 store.close()
             } finally {
                 api.close()
@@ -89,15 +106,15 @@ class ComposerJournalRecoveryTest {
     private fun check(action: suspend TestScope.(Fixture) -> Unit) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
-        val fixture = Fixture(temporary.newFolder(), dispatcher)
         try {
-            action(fixture)
-        } finally {
+            val fixture = Fixture(temporary.newFolder(), dispatcher)
             try {
-                fixture.close()
+                action(fixture)
             } finally {
-                Dispatchers.resetMain()
+                withContext(NonCancellable) { fixture.close() }
             }
+        } finally {
+            Dispatchers.resetMain()
         }
     }
 

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.ContentReadProgress
@@ -9,6 +10,9 @@ import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.WorkspaceSearchToolbar
+import ai.okou.android.artifacts.ArtifactItem
+import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.artifactVisit
 import ai.okou.android.artifacts.label
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
@@ -74,11 +78,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -88,7 +89,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 
 private val searchMatchWeight = FontWeight(650)
 
@@ -118,7 +121,7 @@ internal fun WorkspaceSearchScreen(
     onOpenMessage: (SearchMessageHit) -> Unit = {},
     restoreResultFocus: Boolean = true,
     onOpenWorkflow: ((SearchWorkflowHit) -> Unit)? = null,
-    onOpenArtifact: ((SearchArtifactHit) -> Unit)? = null,
+    onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)? = null,
     onMoreArtifacts: (String, String) -> Unit = { _, _ -> },
     onInputFocusGained: () -> Unit = {},
 ) {
@@ -340,7 +343,7 @@ private fun SearchResults(
     onOpen: (ConfirmedChat) -> Unit,
     onOpenMessage: (SearchMessageHit) -> Unit,
     onOpenWorkflow: ((SearchWorkflowHit) -> Unit)?,
-    onOpenArtifact: ((SearchArtifactHit) -> Unit)?,
+    onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)?,
     onMoreArtifacts: (String, String) -> Unit,
     resolveMessageChats: suspend (Set<String>) -> Set<String>,
     restoreResultFocus: Boolean,
@@ -649,7 +652,23 @@ private fun SearchResults(
         }
         val index = items.indexOfFirst { it.key == request.rowKey }
         if (index < 0 && !waitingForFocus) {
-            if (resultFocus.requestFocus()) search.returnFocus.finish(request)
+            val alternative =
+                request.previousIndex
+                    ?.takeIf { searchResultType(request.rowKey) == WorkspaceSearchType.Artifacts }
+                    ?.let { previous ->
+                        items
+                            .withIndex()
+                            .filter { it.value.isResult }
+                            .minByOrNull { abs(it.index - previous) }
+                            ?.value
+                    }
+            if (alternative != null)
+                search.returnFocus.returningFrom(
+                    alternative.key,
+                    inputMode.inputMode,
+                    keyboardOnly = false,
+                )
+            else if (resultFocus.requestFocus()) search.returnFocus.finish(request)
         } else if (index >= 0 && anchor == null) {
             if (search.position.layoutInfo.visibleItemsInfo.none { it.key == request.rowKey }) {
                 search.position.scrollToItem(index)
@@ -747,7 +766,20 @@ private fun SearchResults(
                             metadata = stringResource(hit.kind.label()),
                         ) {
                             search.returnToResult(row.key, inputMode.inputMode)
-                            onOpenArtifact?.invoke(hit)
+                            val visit =
+                                items
+                                    .filterIsInstance<SearchItem.Artifact>()
+                                    .map {
+                                        ArtifactItem(
+                                            it.artifact.id,
+                                            it.artifact.title,
+                                            it.artifact.kind,
+                                            null,
+                                            it.artifact.thumbnail,
+                                        )
+                                    }
+                                    .artifactVisit(hit.id)
+                            onOpenArtifact?.invoke(hit.id, visit)
                         }
                     }
                 }
@@ -799,7 +831,11 @@ private fun SearchResults(
                             style = workspaceSearchSecondaryStyle(),
                         )
                     } else {
-                        SearchEmpty(type, onSelectType)
+                        SearchEmpty(
+                            type,
+                            (viewportHeight - 28.dp).coerceAtLeast(0.dp),
+                            onSelectType,
+                        )
                     }
                 }
             }
@@ -926,32 +962,24 @@ private fun SearchResultSkeleton(@StringRes loadingLabel: Int, supporting: Boole
 @Composable
 private fun SearchEmpty(
     type: WorkspaceSearchType,
+    viewportHeight: Dp,
     onSelectType: (WorkspaceSearchType) -> Unit,
 ) {
-    Column(
-        Modifier.padding(top = 24.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            stringResource(type.emptyLabel),
-            Modifier.padding(horizontal = 16.dp).semantics {
-                heading()
-                liveRegion = LiveRegionMode.Polite
-            },
-            style = chatListTitleStyle().copy(fontWeight = FontWeight.SemiBold),
-        )
-        if (type != WorkspaceSearchType.All) {
-            TextButton(
-                onClick = { onSelectType(WorkspaceSearchType.All) },
-                modifier =
-                    Modifier.padding(start = 4.dp)
-                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .workspaceSearchFocusOutline(ButtonDefaults.textShape),
-            ) {
-                Text(stringResource(R.string.chat_search_all_types))
+    val recovery: (@Composable () -> Unit)? =
+        if (type == WorkspaceSearchType.All) null
+        else {
+            {
+                TextButton(
+                    onClick = { onSelectType(WorkspaceSearchType.All) },
+                    modifier =
+                        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .workspaceSearchFocusOutline(ButtonDefaults.textShape),
+                ) {
+                    Text(stringResource(R.string.chat_search_all_types))
+                }
             }
         }
-    }
+    ContentEmpty(type.emptyLabel, viewportHeight, action = recovery)
 }
 
 @get:StringRes

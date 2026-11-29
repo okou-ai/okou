@@ -182,6 +182,7 @@ import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-thre
 import { OFFICIAL_TELEGRAM_BOT_ID } from "@okouai/api-contracts/contracts/integrations-telegram";
 import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
 import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
+import { isPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
@@ -1252,7 +1253,9 @@ export function createThreadClaimRunObjects(
       const { triggerSource, delivery } = material.launch;
       const parts = (await get(queuedInput$))?.userMessage.parts.filter(
         (part) => {
-          return part.type !== "model";
+          return (
+            part.type !== "model" && !isPresentationPreferenceContext(part)
+          );
         },
       );
       const voiceClipFileIds =
@@ -3884,12 +3887,15 @@ function pendingLaunchPublicationCtes({
   // Queue eligibility is decided with the write. The event body comes from
   // the picked input used to prepare this Run.
   const currentHead = new QueryBuilder()
-    .select({ id: chatEvents.id })
+    .select({ id: chatEvents.id, seqId: chatEvents.seqId })
     .from(chatEvents)
     .where(queuedThreadInputCondition(claim.chatThreadId))
     .orderBy(asc(chatEvents.seqId))
     .limit(1);
-  const headMatches = eq(sql`(${currentHead})`, claimedInput.revokesEventId);
+  const headMatches = eq(
+    sql`(SELECT id FROM launch_queue_head)`,
+    claimedInput.revokesEventId,
+  );
   const eligibility = claim.proactive
     ? sql`${headMatches} AND EXISTS (${proactiveInputSql({ ...claim, ...claim.proactive }, claim.proactive)})`
     : headMatches;
@@ -3911,7 +3917,7 @@ function pendingLaunchPublicationCtes({
               AND (SELECT ${count()} FROM launch_claim_relations) >= 0`;
   const deleted = sql`, deleted_pending_token AS (${pendingLaunchEmptyQueueDeleteSql(
     claim,
-    claimedInput.revokesEventId,
+    sql`(SELECT seq_id FROM launch_queue_head)`,
     fencePrerequisite,
   )})`;
   const released = sql`, released_pending_token AS (${pendingLaunchClaimFenceSql(
@@ -3924,7 +3930,8 @@ function pendingLaunchPublicationCtes({
     UPDATE proactive_occurrences SET run_id=${claimedInput.runId}::uuid,suggestions_enabled=${claim.proactive.suggestionsEnabled},card_delivery_enabled=${claim.proactive.cardDeliveryEnabled}
     WHERE id=${claim.proactive.id}::uuid AND EXISTS (SELECT 1 FROM inserted) RETURNING id)`
     : sql.empty();
-  return sql`${claimCtes}${receipt}${deleted}${released}`;
+  return sql`launch_queue_head AS MATERIALIZED (${currentHead}),
+    ${claimCtes}${receipt}${deleted}${released}`;
 }
 
 function pendingLaunchGuardedRunId(

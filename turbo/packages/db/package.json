@@ -1,6 +1,6 @@
 {
   "name": "@okouai/db",
-  "version": "2.74.4",
+  "version": "2.74.6",
   "private": true,
   "type": "module",
   "exports": {
@@ -69,7 +69,6 @@
     "test:pi-memory-stage1-cost": "tsx scripts/test-pi-memory-stage1-cost.ts",
     "test:migration-smoke-diagnostics": "tsx scripts/test-migration-smoke-diagnostics.ts",
     "test:thread-predecessor-backfill": "tsx scripts/test-thread-predecessor-backfill.ts",
-    "test:web-upload-artifact-threads": "tsx scripts/test-web-upload-artifact-threads.ts",
     "test:pi-memory-retirement": "tsx scripts/test-pi-memory-retirement.ts",
     "test:run-output-memory-citation-retirement": "tsx scripts/test-run-output-memory-citation-retirement.ts",
     "test:registry-resource-publication": "node scripts/test-registry-publication.mjs"
@@ -82,7 +81,7 @@
     "postgres": "^3.4.9"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "^3.1172.0",
+    "@aws-sdk/client-s3": "^3.1178.0",
     "@okouai/eslint-config": "workspace:*",
     "@okouai/eslint-rules": "workspace:*",
     "@okouai/typescript-config": "workspace:*",
@@ -97,7 +96,7 @@
     "tar": "^7.5.19",
     "tsx": "^4.23.15",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vitest": "^5.1.1",
+    "vitest": "^5.1.2",
     "zod": "^4.5.4"
   }
 }

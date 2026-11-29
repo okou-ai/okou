@@ -3,6 +3,7 @@ package ai.okou.android.state
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.artifacts.ArtifactFilter
+import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ExternalImagePreviewPrefix
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationCodeTarget
@@ -16,13 +17,16 @@ import ai.okou.android.hasPendingSearchText
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
@@ -375,7 +379,13 @@ internal class ChatSearchState(
     fun returnToResult(key: String, inputMode: InputMode) {
         query = committed
         pendingAnchor = savedAnchor()
-        returnFocus.returningFrom(key, inputMode, keyboardOnly = false)
+        returnFocus.returningFrom(
+            key,
+            inputMode,
+            keyboardOnly = false,
+            previousIndex =
+                position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.index,
+        )
     }
 
     fun savedQuery(): TextFieldValue = committed
@@ -501,6 +511,8 @@ internal data class ConversationLinkReturn(
     val navigation: WorkspaceNavigation,
     val threadId: String,
     val source: ConversationLinkSource,
+    val fromPreview: Boolean = false,
+    val preview: ArtifactPreviewVisit? = null,
 )
 
 @Composable
@@ -592,6 +604,7 @@ internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLi
                             entry.source.key,
                             entry.source.anchor?.eventId.orEmpty(),
                             entry.source.anchor?.offsetDp ?: 0f,
+                            entry.fromPreview,
                         )
                     }
                 },
@@ -607,6 +620,7 @@ internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLi
                                     ConversationAnchor(it, offset as Float)
                                 },
                             ),
+                            fromPreview = saved.getOrNull(5) as? Boolean ?: false,
                         )
                     }
                 },
@@ -738,6 +752,38 @@ internal fun rememberArtifactPageState(): ArtifactPageState =
 
 @Composable
 internal fun rememberArtifactPageHolder(): SaveableStateHolder = rememberSaveableStateHolder()
+
+internal class ArtifactPreviewPageHistory {
+    private var pages: SaveableStateHolder? = null
+
+    @Composable
+    fun Content(content: @Composable (SaveableStateHolder) -> Unit) {
+        val parentRegistry = LocalSaveableStateRegistry.current
+        // The visit retains reading positions in memory. The Activity saves its own UI metadata.
+        CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+            val holder = pages ?: rememberSaveableStateHolder()
+            SideEffect { pages = holder }
+            CompositionLocalProvider(LocalSaveableStateRegistry provides parentRegistry) {
+                content(holder)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun rememberArtifactBrowserFocusReturn(): MutableState<Boolean> = rememberSaveable {
+    mutableStateOf(false)
+}
+
+@Composable
+internal fun rememberArtifactMediaOpened(): MutableState<Boolean> = rememberSaveable {
+    mutableStateOf(false)
+}
+
+@Composable
+internal fun rememberArtifactMediaPosition(): MutableIntState = rememberSaveable {
+    mutableIntStateOf(0)
+}
 
 @Composable
 internal fun rememberImageViewerExpanded(): MutableState<Boolean> = rememberSaveable {

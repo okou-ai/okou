@@ -70,6 +70,11 @@
     <string name="conversation_code_copy">複製程式碼</string>
     <string name="conversation_code_copied">已複製程式碼</string>
     <string name="conversation_code_copy_failed">複製失敗</string>
+    <string name="conversation_mermaid_show_source">查看原始碼</string>
+    <string name="conversation_mermaid_hide_source">收起原始碼</string>
+    <string name="conversation_mermaid_unavailable">暫時無法顯示此圖表</string>
+    <string name="conversation_mermaid_diagram">Mermaid 圖表</string>
+    <string name="conversation_mermaid_open">查看 Mermaid 圖表</string>
     <plurals name="conversation_code_lines">
         <item quantity="other">顯示 %1$d / %2$d 行</item>
     </plurals>

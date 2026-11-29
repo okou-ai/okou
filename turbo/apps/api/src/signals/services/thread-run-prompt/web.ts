@@ -1,3 +1,4 @@
+import { presentationPreferenceSystemPrompt } from "@okouai/core/presentation-generation-instructions";
 import type { BootstrapFeatureSwitchContext } from "../agent-run-context.signals";
 import type { LaunchFramework } from "../launch-framework";
 import { computed, type Computed } from "ccstate";
@@ -43,13 +44,21 @@ export function createWebThreadPrompt(
     );
     const triggerSource =
       pickedEvent.contextType === "agent_run" ? "agent" : "web";
+    const projection = projectUserMessage(message);
     return {
       userPromptVariables: {
-        message: projectUserMessage(message).agentPrompt,
+        message: projection.agentPrompt,
       },
       systemPromptVariables: {
         ...(framework === "codex" && pickedEvent.chatThreadId
           ? { codexImageUpload: CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT }
+          : {}),
+        ...(projection.presentationPreference
+          ? {
+              presentationPreference: presentationPreferenceSystemPrompt(
+                projection.presentationPreference.format,
+              ),
+            }
           : {}),
         integrationContext: buildWebChatAppendSystemPrompt({
           threadId: pickedEvent.chatThreadId,

@@ -47,7 +47,7 @@ mod message_event_delivery;
 mod native_child;
 mod native_execution;
 mod native_json_rpc;
-mod native_stdio_write;
+mod native_stdio;
 mod pi_preparation_timing;
 mod pi_rpc;
 mod pi_startup;

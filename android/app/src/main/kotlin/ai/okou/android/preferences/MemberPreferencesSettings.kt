@@ -23,7 +23,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -32,12 +31,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -145,9 +142,7 @@ internal fun MemberPreferencesSettings(
                 model?.let { owner -> { owner.selectTimezone(it) } },
             )
         }
-        if (model != null && state != null) {
-            TimezoneScheduleFeedback(state, model::retry)
-        }
+        if (state != null) TimezoneScheduleFeedback(state)
     }
 }
 
@@ -213,25 +208,17 @@ internal fun memberPreferenceSaveError(
 ): PaneFeedbackError? {
     val notice = model.notices.collectAsStateWithLifecycle().value.firstOrNull() ?: return null
     return PaneFeedbackError(notice.order) {
-        val message =
-            when (notice) {
-                is PreferenceSaveNotice.Unconfirmed ->
-                    stringResource(R.string.settings_proactive_save_unconfirmed)
-                is PreferenceSaveNotice.Rejected ->
-                    buildList {
-                            if (notice.rolledBack)
-                                add(
-                                    stringResource(
-                                        if (notice.timezoneOnly)
-                                            R.string.settings_timezone_save_rejected
-                                        else R.string.settings_preferences_save_rolled_back,
-                                    ),
-                                )
-                            if (notice.keptAppearance)
-                                add(stringResource(R.string.settings_appearance_sync_failed))
-                        }
-                        .joinToString(" ")
-            }
+        val message = buildList {
+            if (notice.rolledBack)
+                add(
+                    stringResource(
+                        if (notice.timezoneOnly) R.string.settings_timezone_save_rejected
+                        else R.string.settings_preferences_save_rolled_back,
+                    ),
+                )
+            if (notice.keptAppearance) add(stringResource(R.string.settings_appearance_sync_failed))
+        }
+            .joinToString(" ")
         PaneFeedbackFailure(snackbar, notice.order, message) { model.dismissNotice(notice.order) }
     }
 }
@@ -239,7 +226,6 @@ internal fun memberPreferenceSaveError(
 @Composable
 internal fun TimezoneScheduleFeedback(
     state: MemberPreferencesState,
-    retry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (
@@ -248,20 +234,12 @@ internal fun TimezoneScheduleFeedback(
             !state.timezoneScheduleUpdatePending
     )
         return
-    val colors = MaterialTheme.colorScheme
-    Column(modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
-        Text(
-            stringResource(R.string.settings_timezone_schedule_update_failed),
-            color = colors.error,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        TextButton(
-            onClick = retry,
-            colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurface),
-        ) {
-            Text(stringResource(R.string.retry))
-        }
-    }
+    Text(
+        stringResource(R.string.settings_timezone_schedule_update_failed),
+        modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodyMedium,
+    )
 }
 
 @Composable

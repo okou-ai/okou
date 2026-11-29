@@ -1,8 +1,8 @@
 package ai.okou.android.preferences
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
-import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequestColorTheme
 import ai.okou.android.api.generated.UpdatePreferencesRequestLocale
@@ -13,6 +13,7 @@ import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.nextPaneFeedbackOrder
+import ai.okou.android.settings.canRetryRejectedSettingWrite
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -34,7 +35,6 @@ enum class PreferenceStatus {
     Saving,
     Refreshing,
     SaveFailed,
-    SaveUnconfirmed,
     RefreshFailed,
 }
 
@@ -46,23 +46,19 @@ internal enum class PreferenceField(val retainsLocalValue: Boolean = false) {
     CloudBrowser,
 }
 
-internal sealed class PreferenceSaveNotice(val order: Long = nextPaneFeedbackOrder()) {
-    class Unconfirmed : PreferenceSaveNotice()
+internal class PreferenceSaveNotice(
+    private val fields: Set<PreferenceField>,
+    val order: Long = nextPaneFeedbackOrder(),
+) {
+    val timezoneOnly =
+        PreferenceField.Timezone in fields && fields.count { !it.retainsLocalValue } == 1
+    val rolledBack = fields.any { !it.retainsLocalValue }
+    val keptAppearance = fields.any { it.retainsLocalValue }
 
-    class Rejected(
-        private val fields: Set<PreferenceField>,
-        order: Long = nextPaneFeedbackOrder(),
-    ) : PreferenceSaveNotice(order) {
-        val timezoneOnly =
-            PreferenceField.Timezone in fields && fields.count { !it.retainsLocalValue } == 1
-        val rolledBack = fields.any { !it.retainsLocalValue }
-        val keptAppearance = fields.any { it.retainsLocalValue }
-
-        fun without(field: PreferenceField): Rejected? {
-            if (field !in fields) return this
-            val remaining = fields - field
-            return if (remaining.isEmpty()) null else Rejected(remaining, order)
-        }
+    fun without(field: PreferenceField): PreferenceSaveNotice? {
+        if (field !in fields) return this
+        val remaining = fields - field
+        return if (remaining.isEmpty()) null else PreferenceSaveNotice(remaining, order)
     }
 }
 
@@ -99,28 +95,10 @@ data class PreferenceChange(
             .takeUnless { it == PreferenceChange() }
     }
 
-    fun afterReadback(
-        confirmed: UserPreferences,
-        attempted: PreferenceChange? = null,
-    ): PreferenceChange? {
-        // A read may still reflect the value from before the write.
-        fun <T> T?.confirmedAfter(written: T?): T? = takeIf { written == null || it == written }
-
-        val evidence = confirmed.asChoice()
-        val confirmedFields =
-            evidence.copy(
-                colorTheme = evidence.colorTheme.confirmedAfter(attempted?.colorTheme),
-                locale = evidence.locale.confirmedAfter(attempted?.locale),
-                theme = evidence.theme.confirmedAfter(attempted?.theme),
-                timezone = evidence.timezone.confirmedAfter(attempted?.timezoneToWrite),
-                cloudBrowser = evidence.cloudBrowser.confirmedAfter(attempted?.cloudBrowser),
-            )
-        val remaining = copy(timezoneToReconcile = null).after(confirmedFields)
-        // Reading preferences confirms the stored value, but only the write confirms its schedules.
-        val timezone =
-            timezoneToReconcile?.takeIf { confirmed.timezone == null || it == confirmed.timezone }
-                ?: return remaining
-        return (remaining ?: PreferenceChange()).copy(timezoneToReconcile = timezone)
+    internal fun withCurrentScheduleRepair(confirmedTimezone: String?): PreferenceChange? {
+        // A repair refers to an acknowledged save of this timezone.
+        val repair = timezoneToReconcile?.takeIf { it == confirmedTimezone }
+        return copy(timezoneToReconcile = repair).takeUnless { it == PreferenceChange() }
     }
 
     internal fun includesAnyOf(sent: PreferenceChange): Boolean =
@@ -155,6 +133,10 @@ private val PreferenceChange.isScheduleRepairOnly: Boolean
     get() =
         timezoneToReconcile != null &&
             this == PreferenceChange(timezoneToReconcile = timezoneToReconcile)
+
+private fun PreferenceChange?.withKnownRepair(timezone: String?): PreferenceChange? =
+    if (timezone == null) this
+    else (this ?: PreferenceChange()).copy(timezoneToReconcile = timezone)
 
 data class MemberPreferencesState(
     val confirmed: UserPreferences,
@@ -244,10 +226,20 @@ class MemberPreferencesModel(
     initialPending: PreferenceChange? = null,
     private val monotonicMillis: () -> Long = SystemClock::elapsedRealtime,
 ) : ViewModel() {
-    private class Recovery(val job: Job, val protectsReadback: Boolean)
+    private class Recovery(val job: Job, val write: PreferenceChange?)
 
     private val mutable =
-        MutableStateFlow(MemberPreferencesState(initial, initialPending?.afterReadback(initial)))
+        MutableStateFlow(
+            MemberPreferencesState(
+                initial,
+                initialPending
+                    ?.copy(timezoneToReconcile = null)
+                    ?.after(initial.asChoice())
+                    .withKnownRepair(
+                        initialPending?.timezoneToReconcile?.takeIf { it == initial.timezone },
+                    ),
+            ),
+        )
     val uiState = mutable.asStateFlow()
     private val saveNotices = MutableStateFlow<List<PreferenceSaveNotice>>(emptyList())
     internal val notices = saveNotices.asStateFlow()
@@ -257,23 +249,25 @@ class MemberPreferencesModel(
     private var saveFailures = 0
     private var readFailures = 0
     private var readRequested = false
-    private var needsWriteReadback = false
-    private var failedWrite: PreferenceChange? = null
+    private var repairRequested = false
+    private var inFlightWrite: PreferenceChange? = null
     private var foreground = false
     private var settingsOpen = false
     private var nextRefreshAt = monotonicMillis() + preferenceRefreshMillis
     private var refreshTimer: Job? = null
 
     init {
-        if (mutable.value.pending != null) synchronize()
+        if (mutable.value.pending?.isScheduleRepairOnly == true) {
+            mutable.value = mutable.value.copy(status = PreferenceStatus.SaveFailed)
+        } else {
+            synchronize()
+        }
     }
 
     private fun current() = !retired && authorized()
 
     private fun MemberPreferencesState.canRefresh() =
-        pending == null ||
-            status == PreferenceStatus.SaveUnconfirmed ||
-            pending.isScheduleRepairOnly
+        pending == null || pending.isScheduleRepairOnly
 
     internal fun dismissNotice(order: Long) {
         saveNotices.value = saveNotices.value.filterNot { it.order == order }
@@ -306,11 +300,16 @@ class MemberPreferencesModel(
     fun selectTimezone(value: String, missingOnServer: Boolean = false) {
         if (!current()) return
         val state = mutable.value
-        if (state.pending?.timezoneToWrite != value && (state.timezone != value || missingOnServer))
+        if (value == state.timezone && state.timezoneScheduleUpdatePending) {
+            reconcileTimezoneSchedule()
+        } else if (
+            state.pending?.timezoneToWrite != value && (state.timezone != value || missingOnServer)
+        ) {
             select(
                 (state.pending ?: PreferenceChange()).copy(timezone = value),
                 PreferenceField.Timezone,
             )
+        }
     }
 
     fun setCloudBrowser(enabled: Boolean) {
@@ -325,19 +324,18 @@ class MemberPreferencesModel(
 
     private fun select(change: PreferenceChange, field: PreferenceField) {
         if (!current()) return
-        saveNotices.value =
-            saveNotices.value.mapNotNull { notice ->
-                when (notice) {
-                    is PreferenceSaveNotice.Rejected -> notice.without(field)
-                    is PreferenceSaveNotice.Unconfirmed -> null
-                }
-            }
-        if (recovery?.protectsReadback == true) {
+        saveNotices.value = saveNotices.value.mapNotNull { it.without(field) }
+        val activeWrite = recovery?.write ?: inFlightWrite
+        val continuesSave =
+            activeWrite != null &&
+                !activeWrite.isScheduleRepairOnly &&
+                change.includesAnyOf(activeWrite)
+        if (continuesSave && recovery != null) {
             mutable.value = mutable.value.copy(pending = change)
             return
         }
-        if ((!needsWriteReadback || request == null) && saveFailures <= finiteReadRetryDelays.size)
-            saveFailures = 0
+        if (!continuesSave) saveFailures = 0
+        repairRequested = false
         mutable.value = mutable.value.copy(pending = change, recovering = false)
         readRequested = false
         clearRecovery()
@@ -348,7 +346,7 @@ class MemberPreferencesModel(
         if (!current() || request != null || recovery != null) return
         val state = mutable.value
         if (!state.canRefresh()) return
-        if (state.status != PreferenceStatus.SaveUnconfirmed) readRequested = true
+        readRequested = true
         synchronize()
     }
 
@@ -356,7 +354,6 @@ class MemberPreferencesModel(
         if (foreground == active) return
         foreground = active
         if (active) {
-            if (mutable.value.status == PreferenceStatus.SaveUnconfirmed) refresh()
             scheduleRefresh()
         } else {
             pauseRefresh()
@@ -369,7 +366,6 @@ class MemberPreferencesModel(
         saveNotices.value = emptyList()
         if (visible) {
             pauseRefresh()
-            if (mutable.value.status == PreferenceStatus.SaveUnconfirmed) refresh()
         } else {
             scheduleRefresh()
         }
@@ -401,7 +397,7 @@ class MemberPreferencesModel(
         refreshTimer?.cancel()
         refreshTimer = null
         val state = mutable.value
-        if (state.status != PreferenceStatus.Refreshing) return
+        if (state.status != PreferenceStatus.Refreshing || repairRequested) return
         readRequested = false
         clearRecovery()
         val status =
@@ -429,148 +425,112 @@ class MemberPreferencesModel(
         val waitingForRepair =
             state.status == PreferenceStatus.SaveFailed &&
                 state.pending?.isScheduleRepairOnly == true
-        finishRequest(job, continueSync = !waitingForRepair)
+        finishRequest(job, continueSync = readRequested || !waitingForRepair)
     }
 
-    fun retry() {
-        if (!current() || recovery?.protectsReadback == true) return
+    private fun reconcileTimezoneSchedule() {
+        if (mutable.value.status != PreferenceStatus.SaveFailed) return
         clearRecovery()
-        val state = mutable.value
-        readRequested = state.pending == null
-        if (
-            state.status == PreferenceStatus.SaveFailed &&
-                state.pending?.isScheduleRepairOnly == true
-        ) {
-            mutable.value = state.copy(status = PreferenceStatus.Ready)
-        }
+        readFailures = 0
+        repairRequested = true
+        readRequested = true
         synchronize()
     }
 
     internal fun pendingForWorkspaceRestore(): PreferenceChange? {
         val pending = mutable.value.pending
-        val sent = failedWrite
-        if (saveFailures <= finiteReadRetryDelays.size || sent == null) return pending
-        return pending?.after(sent)
+        val sent = inFlightWrite ?: return pending
+        return pending
+            ?.after(sent.copy(timezoneToReconcile = null))
+            .withKnownRepair(pending?.timezoneToReconcile)
     }
 
     private fun synchronize() {
         if (!current() || request != null || recovery != null) return
         val initial = mutable.value
-        // A scheduled read can run while the timezone repair waits for Retry.
-        val change = initial.pending.takeUnless { readRequested }
+        val readingRepairTimezone = readRequested && repairRequested
+        val change =
+            if (readRequested) null
+            else if (repairRequested) initial.pending
+            else
+                initial.pending?.copy(timezoneToReconcile = null)?.takeUnless {
+                    it == PreferenceChange()
+                }
         if (change == null && !readRequested) return
-        val readingWithPendingRepair =
-            change == null && initial.pending?.isScheduleRepairOnly == true
         refreshTimer?.cancel()
         refreshTimer = null
         readRequested = false
         val saving = change != null
-        val verifying = saving && needsWriteReadback
-        val finalReadback = verifying && saveFailures > finiteReadRetryDelays.size
-        val wasUnconfirmed = initial.status == PreferenceStatus.SaveUnconfirmed
-        val pendingForWrite =
-            if (change != null && !verifying && change.timezoneToWrite != null)
-                change.copy(timezoneToReconcile = change.timezoneToWrite)
-            else initial.pending
         mutable.value =
             initial.copy(
-                pending = pendingForWrite,
-                status =
-                    when {
-                        wasUnconfirmed -> PreferenceStatus.SaveUnconfirmed
-                        saving -> PreferenceStatus.Saving
-                        else -> PreferenceStatus.Refreshing
-                    },
+                status = if (saving) PreferenceStatus.Saving else PreferenceStatus.Refreshing,
                 recovering = false,
             )
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 var continueSync = false
                 try {
+                    if (!current()) return@launch
                     val response =
-                        if (change == null || verifying) service.preferences()
+                        if (change == null) service.preferences()
                         else {
-                            // A failed or unreadable reply can follow a committed write.
-                            needsWriteReadback = true
+                            inFlightWrite = change
                             service.updatePreferences(change.request())
                         }
                     currentCoroutineContext().ensureActive()
                     if (current()) {
-                        if (change == null || verifying) {
-                            readFailures = 0
-                            nextRefreshAt = monotonicMillis() + preferenceRefreshMillis
-                        }
                         val state = mutable.value
                         val confirmed =
-                            if (change != null && !verifying)
-                                state.confirmed.withSavedFields(change, response)
-                            else response
-                        val failed = failedWrite
-                        val latest = state.pending
-                        val pending =
                             when {
-                                verifying -> latest?.afterReadback(confirmed, failed)
-                                readingWithPendingRepair -> latest?.afterReadback(confirmed)
-                                change != null -> latest?.after(change)
-                                else -> latest
+                                change != null -> state.confirmed.withSavedFields(change, response)
+                                readingRepairTimezone ->
+                                    state.confirmed.copy(timezone = response.timezone)
+                                else -> response
                             }
-                        val waitingForRepair =
-                            readingWithPendingRepair &&
-                                latest?.isScheduleRepairOnly == true &&
-                                pending != null
-                        needsWriteReadback = waitingForRepair
+                        val pending =
+                            if (change == null)
+                                state.pending?.withCurrentScheduleRepair(confirmed.timezone)
+                            else state.pending?.after(change)
+                        if (change == null) {
+                            readFailures = 0
+                            if (!readingRepairTimezone)
+                                nextRefreshAt = monotonicMillis() + preferenceRefreshMillis
+                            if (pending?.timezoneToReconcile == null) repairRequested = false
+                        } else {
+                            saveFailures = 0
+                            repairRequested = false
+                        }
                         val timezoneSaved =
                             change?.timezoneToWrite?.let { it == confirmed.timezone } == true
-                        val updated =
+                        mutable.value =
                             state.copy(
                                 confirmed = confirmed,
                                 pending = pending,
                                 status =
-                                    if (waitingForRepair) PreferenceStatus.SaveFailed
+                                    if (pending?.isScheduleRepairOnly == true && !repairRequested)
+                                        PreferenceStatus.SaveFailed
                                     else PreferenceStatus.Ready,
-                                recovering = false,
                                 timezoneConfirmation =
                                     if (timezoneSaved) state.timezoneConfirmation + 1
                                     else state.timezoneConfirmation,
                                 localTheme =
                                     state.localTheme.takeIf {
-                                        change != null &&
-                                            (change.theme == null ||
-                                                verifying && change.theme != confirmed.theme)
+                                        readingRepairTimezone || saving && change.theme == null
                                     },
                                 localColorTheme =
                                     state.localColorTheme.takeIf {
-                                        change != null &&
-                                            (change.colorTheme == null ||
-                                                verifying &&
-                                                    change.colorTheme != confirmed.colorTheme)
+                                        readingRepairTimezone || saving && change.colorTheme == null
                                     },
                             )
-                        val rejected = failed.takeIf { finalReadback }
-                        failedWrite = null
-                        if (
-                            !verifying ||
-                                finalReadback ||
-                                failed == null ||
-                                pending?.includesAnyOf(failed) != true
-                        )
-                            saveFailures = 0
-                        if (finalReadback)
-                            saveNotices.value =
-                                saveNotices.value.filterNot {
-                                    it is PreferenceSaveNotice.Unconfirmed
-                                }
-                        val settled =
-                            if (rejected == null) updated else finishRejected(updated, rejected)
-                        mutable.value = settled
-                        continueSync = settled.status == PreferenceStatus.Ready
+                        continueSync = true
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     currentCoroutineContext().ensureActive()
-                    continueSync = fail(error, saving, sent = change.takeUnless { verifying })
+                    continueSync = fail(error, change, readingRepairTimezone)
                 } finally {
+                    inFlightWrite = null
                     val job = checkNotNull(currentCoroutineContext()[Job])
                     if (change == null && job.isCancelled) finishCancelledRead(job)
                     else finishRequest(job, continueSync)
@@ -585,102 +545,84 @@ class MemberPreferencesModel(
         recovery = null
     }
 
-    private fun fail(error: Exception, saving: Boolean, sent: PreferenceChange?): Boolean {
+    private fun fail(
+        error: Exception,
+        sent: PreferenceChange?,
+        readingRepairTimezone: Boolean,
+    ): Boolean {
         if (!current()) return false
-        // Authorization/update failures retire the parent workspace before another publication.
         onFailure(error)
         if (!current()) return false
-        // The preferences endpoint rejects invalid input before committing any fields.
+        val state = mutable.value
+        if (sent == null) return failRead(state, error, readingRepairTimezone)
+
+        // This response acknowledges the preference fields and reports a failed schedule repair.
         if (
             error is ApiFailure.Http &&
-                error.status == 400 &&
-                error.code == "BAD_REQUEST" &&
-                sent?.timezone != null
+                error.status == 409 &&
+                error.code == "CONFLICT" &&
+                sent.timezoneToWrite != null
         ) {
-            val state = mutable.value
-            val restored = state.pending?.copy(timezoneToReconcile = sent.timezoneToReconcile)
-            val settled =
-                finishRejected(
-                    state.copy(pending = restored),
-                    PreferenceChange(timezone = sent.timezone),
-                )
-            mutable.value = settled
             saveFailures = 0
-            failedWrite = null
-            needsWriteReadback = restored?.timezoneToReconcile != null
-            return settled.status == PreferenceStatus.Ready || needsWriteReadback
+            repairRequested = false
+            mutable.value = state.afterTimezoneConflict(sent)
+            return true
         }
-        val conflict = error is ApiFailure.Http && error.status == 409 && error.code == "CONFLICT"
-        if (conflict && sent?.timezoneToWrite != null) {
-            saveFailures = 0
-            failedWrite = null
-            val state = mutable.value.afterTimezoneConflict(sent)
-            mutable.value = state
-            // New selections can proceed after readback. A schedule repair alone waits for Retry.
-            return state.status == PreferenceStatus.Ready
+
+        val wait =
+            if (
+                (!sent.isScheduleRepairOnly || repairRequested) &&
+                    state.pending?.includesAnyOf(sent) == true &&
+                    error.canRetryRejectedSettingWrite()
+            )
+                boundedRetryDelayMillis(saveFailures, error)
+            else null
+        if (wait != null) {
+            saveFailures++
+            mutable.value = state.copy(status = PreferenceStatus.Saving, recovering = true)
+            scheduleRecovery(wait, sent)
+            return false
         }
-        val state = mutable.value
-        val pending = state.pending != null
-        val recoverable =
-            when (error) {
-                is ApiFailure.Network,
-                is ApiFailure.IncompatibleResponse,
-                is IOException -> true
-                is ApiFailure.Http ->
-                    error.status == 408 || error.status == 429 || error.status in 500..599
-                else -> false
-            }
-        if (!saving) {
-            val waitingForRepair = state.pending?.isScheduleRepairOnly == true
-            if (pending && !waitingForRepair) return true
-            val wait = if (recoverable) boundedRetryDelayMillis(readFailures, error) else null
-            val retry = wait != null
-            readFailures = if (retry) readFailures + 1 else 0
-            // A pause can cancel the retry job before the next attempt is due.
+
+        saveFailures = 0
+        repairRequested = false
+        mutable.value = finishRejected(state, sent)
+        return true
+    }
+
+    private fun failRead(
+        state: MemberPreferencesState,
+        error: Exception,
+        readingRepairTimezone: Boolean,
+    ): Boolean {
+        val waitingForRepair = state.pending?.isScheduleRepairOnly == true
+        if (state.pending != null && !waitingForRepair) {
+            repairRequested = false
+            return true
+        }
+        val wait =
+            if (error is IOException || error is ApiFailure.IncompatibleResponse)
+                boundedRetryDelayMillis(readFailures, error)
+            else error.boundedApiRetryDelayMillis(readFailures)
+        readFailures = if (wait == null) 0 else readFailures + 1
+        if (!readingRepairTimezone) {
             val now = monotonicMillis()
             nextRefreshAt =
                 now + (wait ?: preferenceRefreshMillis).coerceAtMost(Long.MAX_VALUE - now)
-            mutable.value =
-                state.copy(
-                    status =
-                        when {
-                            retry -> PreferenceStatus.Refreshing
-                            waitingForRepair -> PreferenceStatus.SaveFailed
-                            else -> PreferenceStatus.RefreshFailed
-                        },
-                    recovering = retry,
-                )
-            readRequested = retry
-            if (wait != null) scheduleRecovery(wait)
-            return false
         }
-        if (
-            sent != null &&
-                error is ApiFailure.Http &&
-                error.status == 400 &&
-                error.code == "BAD_REQUEST"
-        ) {
-            saveFailures = 0
-            failedWrite = null
-            needsWriteReadback = false
-            val settled = finishRejected(state, sent)
-            mutable.value = settled
-            return settled.status == PreferenceStatus.Ready
-        }
-        if (sent != null) failedWrite = sent
-        val wait = if (recoverable) boundedRetryDelayMillis(saveFailures, error) else null
-        saveFailures = if (wait != null) saveFailures + 1 else finiteReadRetryDelays.size + 1
-        if (wait != null) {
-            mutable.value = state.copy(status = PreferenceStatus.SaveFailed, recovering = true)
-            val serverDelay = (error as? ApiFailure.Http)?.retryAfterSeconds ?: 0L
-            scheduleRecovery(wait, protectsReadback = needsWriteReadback && serverDelay > 0)
-            return false
-        }
-        if (sent != null) return true // Last write still needs authoritative readback.
-        nextRefreshAt = monotonicMillis() + preferenceRefreshMillis
-        if (state.status != PreferenceStatus.SaveUnconfirmed)
-            saveNotices.value += PreferenceSaveNotice.Unconfirmed()
-        mutable.value = state.copy(status = PreferenceStatus.SaveUnconfirmed, recovering = false)
+        if (wait == null) repairRequested = false
+        mutable.value =
+            state.copy(
+                status =
+                    when {
+                        wait != null -> PreferenceStatus.Refreshing
+                        waitingForRepair -> PreferenceStatus.SaveFailed
+                        else -> PreferenceStatus.RefreshFailed
+                    },
+                recovering = wait != null,
+            )
+        readRequested = wait != null
+        if (wait != null) scheduleRecovery(wait)
         return false
     }
 
@@ -700,7 +642,7 @@ class MemberPreferencesModel(
             if (sent.cloudBrowser != null && sent.cloudBrowser == latest?.cloudBrowser)
                 add(PreferenceField.CloudBrowser)
         }
-        if (fields.isNotEmpty()) saveNotices.value += PreferenceSaveNotice.Rejected(fields)
+        if (fields.isNotEmpty()) saveNotices.value += PreferenceSaveNotice(fields)
         val remaining =
             latest?.copy(timezoneToReconcile = null)?.after(sent.copy(timezoneToReconcile = null))
         val repair = latest?.timezoneToReconcile?.takeIf { it == state.confirmed.timezone }
@@ -717,7 +659,7 @@ class MemberPreferencesModel(
         )
     }
 
-    private fun scheduleRecovery(wait: Long, protectsReadback: Boolean = false) {
+    private fun scheduleRecovery(wait: Long, write: PreferenceChange? = null) {
         val failedRequest = checkNotNull(request)
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
@@ -727,7 +669,7 @@ class MemberPreferencesModel(
                 recovery = null
                 synchronize()
             }
-        recovery = Recovery(job, protectsReadback)
+        recovery = Recovery(job, write)
         job.start()
     }
 

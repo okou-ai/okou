@@ -125,7 +125,7 @@ export function messageArtifactAddress(value: string) {
       urls.add(url.origin + "/");
     }
   }
-  return { url, reference, fileId, urls: [...urls], siteSlug };
+  return { url, local, reference, fileId, urls: [...urls], siteSlug };
 }
 
 function fileById(db: ReadonlyDb, owner: Owner, id: string) {

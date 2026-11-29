@@ -569,6 +569,21 @@
       "success": "作品を削除しました",
       "title": "{{title}}を削除しますか？"
     },
+    "favorites": {
+      "add": "お気に入りに追加",
+      "added": "お気に入りに追加しました",
+      "collections": "アーティファクトのコレクション",
+      "continueBrowsing": "お気に入りを引き続き閲覧するには、さらに読み込んでください。",
+      "emptyDescription": "アーティファクトのその他の操作メニューからお気に入りに追加すると、ここに表示されます。",
+      "emptyTitle": "お気に入りはまだありません",
+      "favorited": "お気に入りに追加済み",
+      "remove": "お気に入りから削除",
+      "removed": "お気に入りから削除しました",
+      "title": "お気に入り",
+      "unavailable": "利用できないアーティファクト",
+      "view": "お気に入りを表示",
+      "yourArtifacts": "あなたのアーティファクト"
+    },
     "fileBadges": {
       "artwork": "アート",
       "audio": "オーストラリアドル",
@@ -648,7 +663,7 @@
       "listView": "リスト表示",
       "loadMore": "さらに読み込む",
       "name": "名前",
-      "openSourceChat": "元のチャットを開く：{{title}}",
+      "openSourceChat": "ソースを開く",
       "retry": "再試行",
       "search": "アーティファクトを検索",
       "sortAscending": "昇順で並べ替え",
@@ -1959,6 +1974,18 @@
       "message": "メッセージ",
       "modelForThisChat": "このチャットのモデル",
       "placeholder": "ワークフローの自動化、タスクの管理を依頼してください...",
+      "presentationFormatSetup": {
+        "htmlDescription": "既定として保存して送信",
+        "htmlLabel": "Webスライド",
+        "openSettings": "設定を開く",
+        "pptxDescription": "既定として保存して送信",
+        "pptxLabel": "PowerPoint",
+        "savedDefault": "プレゼンテーションの既定の形式を保存しました。",
+        "saveFailed": "既定の形式を保存できませんでした。もう一度お試しください。",
+        "saving": "保存中…",
+        "settingsHint": "このワークスペースであなたの既定として保存されます。「設定 → チャット」で変更できます。",
+        "title": "プレゼンテーションの既定の形式を選択"
+      },
       "selectedModelUnavailable": "選択されたモデルは使用できません。送信する前に設定してください。",
       "selectedModelUnavailableToast": "選択したモデルは利用できません",
       "selectModel": "モデルを選択してください",
@@ -2629,11 +2656,6 @@
       "unsupported": "手動リセットには対応していません。使用量は自動的に回復します。"
     },
     "taskChips": {
-      "presentationFormat": "プレゼンテーション形式",
-      "presentationFormats": {
-        "html": "HTML",
-        "pptx": "PPTX"
-      },
       "presentationTemplates": "プレゼンテンプレート",
       "removeTask": "{{task}}を削除",
       "shelf": {
@@ -5535,7 +5557,6 @@
     "deleteTitle": "{{device}} を削除しますか？",
     "empty": "リモートデバイスはまだありません。",
     "find": "デバイスを検索",
-    "grantScope": "この許可は、すべてのチャットでこのデバイスの全チャネルに適用されます。",
     "ios": "iOS",
     "lastSeen": "最終オンライン {{time}}",
     "loadFailed": "リモートデバイスを読み込めませんでした。",
@@ -6072,6 +6093,16 @@
           "title": "デフォルトモデル"
         },
         "description": "新しいチャットの初期設定とメッセージの送信方法を選択します。",
+        "presentationFormat": {
+          "html": "Webスライド",
+          "htmlDescription": "別の形式を指定しない限り、Webスライドを使用します。",
+          "pptx": "PowerPoint",
+          "pptxDescription": "別の形式を指定しない限り、PowerPointを使用します。",
+          "saveFailed": "既定の形式を保存できませんでした。もう一度お試しください。",
+          "title": "プレゼンテーションの既定の形式",
+          "unavailable": "プレゼンテーション形式の設定を取得できません。",
+          "unsetDescription": "このワークスペースであなたが使うプレゼンテーションの既定の形式を選択します。"
+        },
         "sectionTitle": "チャット"
       },
       "debug": {

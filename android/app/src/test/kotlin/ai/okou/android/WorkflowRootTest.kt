@@ -651,7 +651,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
-    fun emptyDirectorySearchKeepsTheRecoveryAtTheStartOfTheResults() {
+    fun emptyDirectorySearchCentersTheIllustrationAndKeepsTheRecoveryAvailable() {
         app.gate.countDown()
         compose.onNodeWithContentDescription("Workflows").performClick()
         val rowTag = "workflow_row_$WORKFLOW_RELEASE"
@@ -663,8 +663,14 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val all = compose.onNodeWithTag("workflow_scope_All").getUnclippedBoundsInRoot()
         val titleBounds = title.getUnclippedBoundsInRoot()
         val clearBounds = clear.getUnclippedBoundsInRoot()
-        assertEquals(24.dp, titleBounds.top - all.bottom - 8.dp)
-        assertEquals(12.dp, titleBounds.left - all.left)
+        val art =
+            compose
+                .onNodeWithTag("content-empty-illustration")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertTrue(art.top > all.bottom)
+        assertEquals((art.left + art.right).value, (titleBounds.left + titleBounds.right).value, 2f)
+        assertEquals(16f, (titleBounds.top - art.bottom).value, 1f)
         assertEquals(8.dp, clearBounds.top - titleBounds.bottom)
         assertTrue(clearBounds.bottom - clearBounds.top >= 48.dp)
 
@@ -2212,7 +2218,10 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         query.performTextInput("Product launch")
         waitFor(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
-        waitFor("Artifact preview")
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("artifact_preview_title") and hasText(fixture.summary.title),
+            10_000,
+        )
         compose.onNodeWithContentDescription("Close artifact preview").performClick()
 
         query.assertTextContains("Product launch")

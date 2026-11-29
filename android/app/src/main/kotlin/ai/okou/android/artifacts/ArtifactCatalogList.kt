@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
@@ -62,7 +63,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -74,6 +74,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
@@ -103,7 +104,6 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.TimeZone
-import kotlin.math.abs
 
 private data class ArtifactCatalogListState(
     val page: ArtifactPage?,
@@ -122,7 +122,7 @@ internal fun ArtifactCatalogList(
     position: LazyListState,
     selectedId: String?,
     returnFocus: DirectoryReturnFocus,
-    onSelect: (ArtifactItem) -> Unit,
+    onSelect: (ArtifactItem, ArtifactPreviewVisit?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -163,7 +163,6 @@ internal fun ArtifactCatalogList(
     val hasReturnRow = restoreRow != null && page?.items?.any { it.id == restoreRow } == true
     val canChooseAlternative =
         restoreRow != null && !hasReturnRow && page?.items?.isNotEmpty() == true
-    val alternativeRows = remember { mutableMapOf<Any, FocusRequester>() }
 
     LaunchedEffect(model, page, failure, reading) {
         if (page?.nextCursor != null && failure == null && reading == null) {
@@ -186,12 +185,7 @@ internal fun ArtifactCatalogList(
                 searchFocus,
                 rowEnabled = hasReturnRow,
                 requestMissingRowAlternative = { request ->
-                    val anchor = request.previousIndex ?: position.firstVisibleItemIndex
-                    val nearest =
-                        position.layoutInfo.visibleItemsInfo
-                            .filter { it.key in alternativeRows }
-                            .minByOrNull { abs(it.index - anchor) }
-                    nearest?.let { alternativeRows[it.key]?.requestFocus() } == true
+                    returnFocus.requestNearestVisibleRow(position, request.previousIndex)
                 },
             )
             .testTag("artifact_catalog"),
@@ -233,7 +227,8 @@ internal fun ArtifactCatalogList(
             return@Column
         }
         val showSkeleton = rememberArtifactCatalogSkeleton(current)
-        Box(Modifier.fillMaxWidth().weight(1f)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val viewport = (maxHeight - 20.dp).coerceAtLeast(0.dp)
             LazyColumn(
                 modifier =
                     Modifier.widthIn(max = 730.dp)
@@ -245,9 +240,10 @@ internal fun ArtifactCatalogList(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
             ) {
                 if (showSkeleton) items(4) { ArtifactRowPlaceholder() }
-                if (page?.items?.isEmpty() == true) {
+                if (page?.items?.isEmpty() == true && page.nextCursor == null) {
                     item {
                         ArtifactEmpty(
+                            viewport,
                             hasKeyword = query.keyword.isNotBlank(),
                             filtered = filter != ArtifactFilter.All,
                             onClear = clearQuery,
@@ -273,14 +269,10 @@ internal fun ArtifactCatalogList(
                             when {
                                 item.id == restoreRow ->
                                     PreserveCatalogRowPosition.focusRequester(rowFocus)
-                                canChooseAlternative -> {
-                                    val requester = remember { FocusRequester() }
-                                    DisposableEffect(item.id, requester) {
-                                        alternativeRows[item.id] = requester
-                                        onDispose { alternativeRows.remove(item.id) }
+                                canChooseAlternative ->
+                                    with(returnFocus) {
+                                        PreserveCatalogRowPosition.alternativeRow(item.id)
                                     }
-                                    PreserveCatalogRowPosition.focusRequester(requester)
-                                }
                                 else -> Modifier
                             }
                         ArtifactRow(
@@ -294,11 +286,19 @@ internal fun ArtifactCatalogList(
                             thumbnail = model::thumbnail,
                             modifier = focusModifier,
                         ) {
-                            onSelect(item)
+                            val visit =
+                                groups.values
+                                    .flatten()
+                                    .artifactVisit(item.id, query, page?.nextCursor)
+                            onSelect(item, visit)
                         }
                     }
                 }
-                if (failure == ArtifactCatalogFailure.More || reading == ArtifactCatalogRead.More) {
+                if (
+                    failure == ArtifactCatalogFailure.More ||
+                        reading == ArtifactCatalogRead.More ||
+                        page?.items?.isEmpty() == true && page.nextCursor != null
+                ) {
                     item(key = "catalog-page-feedback") {
                         ArtifactRowPlaceholder(pageFailed = failure == ArtifactCatalogFailure.More)
                     }
@@ -310,13 +310,13 @@ internal fun ArtifactCatalogList(
 }
 
 // Return targets are already visible. Keep their position until the focus request is consumed.
-private data object PreserveCatalogRowPosition : ModifierNodeElement<CatalogRowPositionNode>() {
+internal data object PreserveCatalogRowPosition : ModifierNodeElement<CatalogRowPositionNode>() {
     override fun create() = CatalogRowPositionNode()
 
     override fun update(node: CatalogRowPositionNode) = Unit
 }
 
-private class CatalogRowPositionNode : Modifier.Node(), BringIntoViewModifierNode {
+internal class CatalogRowPositionNode : Modifier.Node(), BringIntoViewModifierNode {
     override suspend fun bringIntoView(
         childCoordinates: LayoutCoordinates,
         boundsProvider: () -> Rect?,
@@ -378,7 +378,7 @@ private fun ArtifactRow(
         title = item.title,
         selected = selected,
         onClick = onClick,
-        modifier = modifier.testTag("artifact_row"),
+        modifier = modifier.focusProperties { canFocus = true }.testTag("artifact_row"),
         leading = { ArtifactThumbnail(item, thumbnail) },
     ) {
         Text(stringResource(R.string.artifact_metadata, stringResource(item.kind.label()), date))
@@ -467,6 +467,7 @@ internal fun ArtifactRowPlaceholder(
 
 @Composable
 private fun ArtifactEmpty(
+    viewportHeight: Dp,
     hasKeyword: Boolean,
     filtered: Boolean,
     onClear: () -> Unit,
@@ -478,35 +479,26 @@ private fun ArtifactEmpty(
             filtered -> R.string.artifact_empty_type
             else -> R.string.artifact_empty
         }
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            stringResource(label),
-            Modifier.padding(horizontal = 12.dp).semantics {
-                heading()
-                liveRegion = LiveRegionMode.Polite
-            },
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        if (hasKeyword || filtered) {
-            TextButton(
-                onClick = if (hasKeyword) onClear else onShowAll,
-                modifier =
-                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .workspaceSearchFocusOutline(ButtonDefaults.textShape),
-            ) {
-                Text(
-                    stringResource(
-                        if (hasKeyword) R.string.artifact_clear_keyword
-                        else R.string.artifact_show_all,
-                    ),
-                )
+    val recovery: (@Composable () -> Unit)? =
+        if (!hasKeyword && !filtered) null
+        else {
+            {
+                TextButton(
+                    onClick = if (hasKeyword) onClear else onShowAll,
+                    modifier =
+                        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .workspaceSearchFocusOutline(ButtonDefaults.textShape),
+                ) {
+                    Text(
+                        stringResource(
+                            if (hasKeyword) R.string.artifact_clear_keyword
+                            else R.string.artifact_show_all,
+                        ),
+                    )
+                }
             }
         }
-    }
+    ContentEmpty(label, viewportHeight, action = recovery)
 }
 
 @Composable
@@ -667,7 +659,7 @@ private fun Calendar.startOfDayMillis(localDay: Int): Long {
     return timeInMillis
 }
 
-private fun ArtifactFilter.label(): Int =
+internal fun ArtifactFilter.label(): Int =
     when (this) {
         ArtifactFilter.All -> R.string.artifact_all
         ArtifactFilter.Files -> R.string.artifact_filter_files

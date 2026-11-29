@@ -570,6 +570,21 @@
       "success": "Artefakt gelöscht",
       "title": "{{title}} löschen?"
     },
+    "favorites": {
+      "add": "Zu den Favoriten hinzufügen",
+      "added": "Zu den Favoriten hinzugefügt",
+      "collections": "Artefaktsammlungen",
+      "continueBrowsing": "Lade weitere Einträge, um deine Favoriten weiter zu durchsuchen.",
+      "emptyDescription": "Füge Artefakte über das Menü für weitere Aktionen zu den Favoriten hinzu, um sie hier wiederzufinden.",
+      "emptyTitle": "Noch keine Favoriten",
+      "favorited": "Als Favorit gespeichert",
+      "remove": "Aus den Favoriten entfernen",
+      "removed": "Aus den Favoriten entfernt",
+      "title": "Favoriten",
+      "unavailable": "Nicht verfügbares Artefakt",
+      "view": "Favoriten anzeigen",
+      "yourArtifacts": "Deine Artefakte"
+    },
     "fileBadges": {
       "artwork": "ART",
       "audio": "AUD",
@@ -649,7 +664,7 @@
       "listView": "Listenansicht",
       "loadMore": "Mehr laden",
       "name": "Name",
-      "openSourceChat": "Quellchat öffnen: {{title}}",
+      "openSourceChat": "Quelle öffnen",
       "retry": "Erneut versuchen",
       "search": "Artefakte suchen",
       "sortAscending": "Aufsteigend sortieren",
@@ -1965,6 +1980,18 @@
       "message": "Nachricht",
       "modelForThisChat": "Modell für diesen Chat",
       "placeholder": "Bitten Sie mich, Workflows zu automatisieren und Aufgaben zu verwalten...",
+      "presentationFormatSetup": {
+        "htmlDescription": "Als Standard speichern und senden",
+        "htmlLabel": "Web-Folien",
+        "openSettings": "Einstellungen öffnen",
+        "pptxDescription": "Als Standard speichern und senden",
+        "pptxLabel": "PowerPoint",
+        "savedDefault": "Standardformat für Präsentationen gespeichert.",
+        "saveFailed": "Das Standardformat konnte nicht gespeichert werden. Versuche es erneut.",
+        "saving": "Wird gespeichert…",
+        "settingsHint": "Wird für dich in diesem Arbeitsbereich gespeichert. Änderbar unter Einstellungen → Chat.",
+        "title": "Wähle dein Standardformat für Präsentationen"
+      },
       "selectedModelUnavailable": "Das ausgewählte Modell ist nicht verfügbar. Konfigurieren Sie es vor dem Senden.",
       "selectedModelUnavailableToast": "Das ausgewählte Modell ist nicht verfügbar",
       "selectModel": "Modell auswählen",
@@ -2644,11 +2671,6 @@
       "unsupported": "Manuelles Zurücksetzen wird nicht unterstützt; die Nutzung erholt sich automatisch."
     },
     "taskChips": {
-      "presentationFormat": "Präsentationsformat",
-      "presentationFormats": {
-        "html": "HTML",
-        "pptx": "PPTX"
-      },
       "presentationTemplates": "Präsentationsvorlagen",
       "removeTask": "{{task}} entfernen",
       "shelf": {
@@ -5558,7 +5580,6 @@
     "deleteTitle": "{{device}} löschen?",
     "empty": "Noch keine Remote-Geräte.",
     "find": "Geräte suchen",
-    "grantScope": "Der Zugriff gilt in allen deinen Chats für sämtliche Kanäle dieses Geräts.",
     "ios": "iOS",
     "lastSeen": "Zuletzt gesehen {{time}}",
     "loadFailed": "Remote-Geräte konnten nicht geladen werden.",
@@ -6096,6 +6117,16 @@
           "title": "Standardmodell"
         },
         "description": "Lege Standardeinstellungen für neue Chats und die Art des Nachrichtenversands fest.",
+        "presentationFormat": {
+          "html": "Web-Folien",
+          "htmlDescription": "Web-Folien verwenden, sofern du kein anderes Format anforderst.",
+          "pptx": "PowerPoint",
+          "pptxDescription": "PowerPoint verwenden, sofern du kein anderes Format anforderst.",
+          "saveFailed": "Das Standardformat konnte nicht gespeichert werden. Versuche es erneut.",
+          "title": "Standardformat für Präsentationen",
+          "unavailable": "Deine Einstellung für das Präsentationsformat ist nicht verfügbar.",
+          "unsetDescription": "Wähle ein Standardformat für deine Präsentationen in diesem Arbeitsbereich."
+        },
         "sectionTitle": "Chat"
       },
       "debug": {

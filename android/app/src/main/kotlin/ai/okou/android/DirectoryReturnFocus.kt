@@ -3,20 +3,26 @@ package ai.okou.android
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalInputModeManager
+import kotlin.math.abs
 
 /** Owns one transient keyboard return for the current directory visit. */
 internal class DirectoryReturnFocus {
     class Request(val rowKey: String, val inputMode: InputMode, val previousIndex: Int?)
+
+    private val alternativeRows = mutableMapOf<Any, FocusRequester>()
 
     var pending by mutableStateOf<Request?>(null)
         private set
@@ -45,6 +51,25 @@ internal class DirectoryReturnFocus {
 
     fun isCurrent(request: Request, inputMode: InputMode): Boolean =
         pending === request && request.inputMode == inputMode
+
+    @Composable
+    fun Modifier.alternativeRow(key: Any): Modifier {
+        val requester = remember { FocusRequester() }
+        DisposableEffect(this@DirectoryReturnFocus, key, requester) {
+            alternativeRows[key] = requester
+            onDispose { alternativeRows.remove(key) }
+        }
+        return focusRequester(requester)
+    }
+
+    fun requestNearestVisibleRow(position: LazyListState, previousIndex: Int?): Boolean {
+        val anchor = previousIndex ?: position.firstVisibleItemIndex
+        val nearest =
+            position.layoutInfo.visibleItemsInfo
+                .filter { it.key in alternativeRows }
+                .minByOrNull { abs(it.index - anchor) }
+        return nearest?.let { alternativeRows[it.key]?.requestFocus() } == true
+    }
 }
 
 @Composable

@@ -168,7 +168,7 @@ function createSharedPromptSources(
   const authorizedConnectors$ = computed(async (get) => {
     const timing = get(threadContext.dispatchTiming$);
     const startedAt = performance.now();
-    const [{ connectors, skillQuery }, selection] = await Promise.all([
+    const [{ connectors, catalogQuery }, selection] = await Promise.all([
       get(bootstrap.authorizedConnectors$),
       get(threadContext.connectorSelection$),
     ]);
@@ -189,11 +189,19 @@ function createSharedPromptSources(
       finishedAt,
     );
     timing.recordDuration(
-      "api_dispatch_prepare_prompt_connector_skill_query",
+      "api_dispatch_prepare_prompt_connector_catalog_query",
       "nested",
-      skillQuery?.durationMs ?? 0,
-      skillQuery?.finishedAt ?? finishedAt,
-      { prompt_connector_skill_query: skillQuery ? "read" : "none" },
+      catalogQuery?.durationMs ?? 0,
+      catalogQuery?.finishedAt ?? finishedAt,
+      catalogQuery
+        ? {
+            prompt_connector_catalog_query: "read",
+            prompt_connector_catalog_requested_slugs:
+              catalogQuery.requestedSlugCount,
+            prompt_connector_catalog_returned_entries:
+              catalogQuery.returnedEntryCount,
+          }
+        : { prompt_connector_catalog_query: "none" },
     );
     return scoped;
   });

@@ -94,7 +94,6 @@
     <string name="settings_proactive_refresh_failed">同步失敗，正在顯示上次確認的設定。</string>
     <string name="settings_proactive_preparing">正在準備排程…</string>
     <string name="settings_proactive_schedule_failed">設定已儲存，排程需要處理。</string>
-    <string name="settings_proactive_save_unconfirmed">儲存結果尚未確認。</string>
     <string name="settings_morning_brief">晨報</string>
     <string name="settings_morning_brief_detail">每天早上 7:00 前按所選時區送達</string>
     <string name="settings_morning_brief_save_failed">無法儲存晨報設定，已還原原值。</string>

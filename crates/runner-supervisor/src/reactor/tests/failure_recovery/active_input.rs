@@ -4,11 +4,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::FutureExt;
+use runner_executor::test_fixtures::active_input_shutdown::{
+    advance_armed_shutdown_grace, observe_shutdown_grace,
+};
 use runner_executor::test_fixtures::guest_control::GuestControlFixture;
 use runner_provider::local_queue::{self, ActiveInputEntry, LocalQueue};
 use runner_provider::{ActiveInputSource, JobCandidate, local_active_input_event_id};
 use runner_types::ids::RunId;
 use sandbox_mock::{MockLifecycleGate, MockSandboxOverrides};
+use tokio::sync::mpsc;
 
 use super::super::super::run;
 use super::super::support::{
@@ -82,7 +86,9 @@ async fn assert_active_input_completion(path: CompletionPath) {
             format!("{run_id}.job").into(),
         ))
         .unwrap();
-    let run_task = tokio::spawn(run(config));
+    let (observer, mut armed) = mpsc::channel(1);
+    let observer = (!matches!(path, CompletionPath::Delivered)).then_some(observer);
+    let run_task = tokio::spawn(observe_shutdown_grace(observer, run(config)));
 
     // Always close real I/O and reap the reactor, even when a regression causes
     // an assertion/deadline to fail. Closing the fixture also unblocks old code.
@@ -127,6 +133,11 @@ async fn assert_active_input_completion(path: CompletionPath) {
             }
         }
 
+        if remaining.is_some() {
+            // The blocked frame and the real cancel/wait result have both
+            // been observed. Advance only the forwarder's separate grace.
+            advance_armed_shutdown_grace(&mut armed, TEST_TIMEOUT).await;
+        }
         let completion = env
             .handle
             .wait_completion(run_id, TEST_TIMEOUT)

@@ -569,6 +569,21 @@
       "success": "作品已刪除",
       "title": "刪除{{title}}？"
     },
+    "favorites": {
+      "add": "收藏",
+      "added": "已收藏",
+      "collections": "成果集合",
+      "continueBrowsing": "載入更多，繼續瀏覽收藏。",
+      "emptyDescription": "在成果的「⋯」選單中收藏，即可在這裡找到。",
+      "emptyTitle": "暫無收藏",
+      "favorited": "已收藏",
+      "remove": "取消收藏",
+      "removed": "已取消收藏",
+      "title": "已收藏",
+      "unavailable": "已失效",
+      "view": "查看收藏",
+      "yourArtifacts": "我的成果"
+    },
     "fileBadges": {
       "artwork": "美術",
       "audio": "音訊",
@@ -648,7 +663,7 @@
       "listView": "清單檢視",
       "loadMore": "載入更多",
       "name": "名稱",
-      "openSourceChat": "開啟來源對話：{{title}}",
+      "openSourceChat": "開啟來源",
       "retry": "重試",
       "search": "搜尋成果",
       "sortAscending": "升冪排序",
@@ -1959,6 +1974,18 @@
       "message": "訊息",
       "modelForThisChat": "本次對話使用的模型",
       "placeholder": "讓我自動化工作流、管理任務…",
+      "presentationFormatSetup": {
+        "htmlDescription": "儲存為預設格式並傳送",
+        "htmlLabel": "網頁簡報",
+        "openSettings": "開啟設定",
+        "pptxDescription": "儲存為預設格式並傳送",
+        "pptxLabel": "PowerPoint",
+        "savedDefault": "已儲存預設簡報格式。",
+        "saveFailed": "無法儲存預設格式，請重試。",
+        "saving": "正在儲存…",
+        "settingsHint": "僅儲存為你在此工作區的預設設定，可在「設定 → 聊天」中變更。",
+        "title": "選擇你的預設簡報格式"
+      },
       "selectedModelUnavailable": "所選模型當前不可用。配置好之後再傳送。",
       "selectedModelUnavailableToast": "所選模型當前不可用",
       "selectModel": "選擇模型",
@@ -2629,11 +2656,6 @@
       "unsupported": "不支援手動重設；用量將自然恢復。"
     },
     "taskChips": {
-      "presentationFormat": "簡報格式",
-      "presentationFormats": {
-        "html": "HTML",
-        "pptx": "PPTX"
-      },
       "presentationTemplates": "簡報模板",
       "removeTask": "移除{{task}}",
       "shelf": {
@@ -5535,7 +5557,6 @@
     "deleteTitle": "刪除「{{device}}」？",
     "empty": "目前沒有遠端裝置。",
     "find": "搜尋裝置",
-    "grantScope": "此權限適用於你的所有對話，涵蓋此裝置的所有通道。",
     "ios": "iOS",
     "lastSeen": "上次上線 {{time}}",
     "loadFailed": "無法載入遠端裝置。",
@@ -6072,6 +6093,16 @@
           "title": "預設模型"
         },
         "description": "設定新聊天的預設項和訊息傳送方式。",
+        "presentationFormat": {
+          "html": "網頁簡報",
+          "htmlDescription": "除非你要求其他格式，否則使用網頁簡報。",
+          "pptx": "PowerPoint",
+          "pptxDescription": "除非你要求其他格式，否則使用 PowerPoint。",
+          "saveFailed": "無法儲存預設格式，請重試。",
+          "title": "預設簡報格式",
+          "unavailable": "暫時無法讀取你的簡報格式偏好。",
+          "unsetDescription": "選擇你在此工作區的預設簡報格式。"
+        },
         "sectionTitle": "聊天"
       },
       "debug": {

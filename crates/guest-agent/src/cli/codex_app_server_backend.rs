@@ -21,19 +21,17 @@ use super::codex_app_server_events::{
     notification_to_codex_event,
 };
 use super::event_delivery::{EventDeliveryRuntime, EventDeliverySender};
-use super::heartbeat_monitor::{
-    NativeHeartbeatFailure, NativeHeartbeatOutcome, wait_for_native_heartbeat,
+use super::heartbeat_monitor::wait_for_native_heartbeat;
+use super::native_execution::{
+    CODEX_APP_SERVER_LABEL, NativeRunError, NativeRunOutcome, NativeRunOutput,
+    native_execution_result, run_with_execution_deadline,
 };
-use super::native_execution::{NativeRunOutcome, run_with_execution_deadline};
 use super::{
     BestEffortAgentLog, CliEventIngestor, CliExecutionControls, CliExecutionResult,
-    CliFailureDiagnostic, CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG,
-    ParsedEventAction, codex_runtime_config,
+    CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG, ParsedEventAction,
+    codex_runtime_config,
 };
 use crate::active_input::{ActiveInputFrame, ActiveInputWriter};
-use guest_contracts::diagnostics::{
-    AGENT_EXECUTION_TIMEOUT_EXIT_CODE, CliTerminationDiagnostic, CliTerminationReason,
-};
 use guest_telemetry::{log_info, log_warn};
 
 const TURN_NOTIFICATION_LABEL: &str = "turn notification";
@@ -125,26 +123,6 @@ enum CodexRunEvent {
 enum CodexSteerOutcome {
     Accepted,
     RejectedInactiveTurn(AgentError),
-}
-
-enum CodexRunError {
-    Execution(AgentError),
-    Heartbeat(NativeHeartbeatFailure),
-}
-
-impl From<AgentError> for CodexRunError {
-    fn from(error: AgentError) -> Self {
-        Self::Execution(error)
-    }
-}
-
-impl std::fmt::Display for CodexRunError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Execution(error) => error.fmt(formatter),
-            Self::Heartbeat(failure) => failure.error.fmt(formatter),
-        }
-    }
 }
 
 async fn interrupt_active_turn(
@@ -426,7 +404,7 @@ async fn run_codex_app_server(
             }
         };
 
-        Ok::<CliExecutionResult, CodexRunError>(app_server_execution_result(
+        Ok::<CliExecutionResult, NativeRunError>(native_execution_result(
             exit_code,
             sink.ingestor.failure_diagnostic(),
         ))
@@ -440,10 +418,8 @@ async fn run_codex_app_server(
     .await;
     active_input.close_terminal();
 
-    let interrupted_terminal = if matches!(
-        &run_outcome,
-        NativeRunOutcome::ExecutionTimedOut { .. } | NativeRunOutcome::UserCancelled
-    ) && let Some(active_turn) = active_turn.as_ref()
+    let interrupted_terminal = if run_outcome.is_timeout_or_cancellation()
+        && let Some(active_turn) = active_turn.as_ref()
     {
         match tokio::time::timeout(
             TURN_INTERRUPT_GRACE,
@@ -499,143 +475,21 @@ async fn run_codex_app_server(
         | NativeRunOutcome::ExecutionTimedOut { .. }
         | NativeRunOutcome::UserCancelled => client.terminate().await,
     };
-    if shutdown_result.is_ok()
-        && matches!(
-            &run_outcome,
-            NativeRunOutcome::ExecutionTimedOut { .. } | NativeRunOutcome::UserCancelled
-        )
-        && active_input_controller.sink_in_flight()
-    {
-        active_input_controller.mark_sink_stopped_after_consumer_exit();
-    }
-    let active_input_finalized = active_input_controller
-        .finalize_steered_declarations()
+    let active_input_result = run_outcome
+        .finalize_active_input_after_shutdown(&active_input_controller, shutdown_result.is_ok())
         .await;
-    let stderr_lines = masker.mask_diagnostic_lines(client.stderr_tail().to_vec());
+    let masked_stderr = masker.mask_diagnostic_lines(client.stderr_tail().to_vec());
     // Publish buffered event-log bytes after the child is stopped and before
     // callers observe the finished app-server execution.
     agent_log.flush().await;
-    match active_input_finalized {
-        Ok(()) => {}
-        Err(active_input_error) if matches!(&run_outcome, NativeRunOutcome::Completed(result) if matches!(result.as_ref(), Err(CodexRunError::Heartbeat(_)))) =>
-        {
-            log_warn!(
-                LOG_TAG,
-                "Codex active-input cleanup failed after heartbeat failure: {}",
-                masker.mask_string(&active_input_error.to_string())
-            );
-        }
-        Err(active_input_error) => {
-            if let Err(shutdown_error) = &shutdown_result {
-                return Err(AgentError::Execution(format!(
-                    "codex app-server cleanup failed before active-input quiescence: {}",
-                    masker.mask_string(&shutdown_error.to_string())
-                )));
-            }
-            return Err(active_input_error);
-        }
-    }
 
-    match run_outcome {
-        NativeRunOutcome::Completed(run_result) => match (*run_result, shutdown_result) {
-            (Ok(mut result), Ok(())) => {
-                result.stderr_lines = stderr_lines;
-                Ok(result)
-            }
-            (Ok(_result), Err(error)) => Err(AgentError::Execution(format!(
-                "codex app-server shutdown failed: {}",
-                masker.mask_string(&error.to_string())
-            ))),
-            (Err(CodexRunError::Execution(error)), Ok(())) => {
-                Err(with_stderr_tail(error, &stderr_lines))
-            }
-            (Err(CodexRunError::Execution(error)), Err(shutdown_error)) => {
-                let shutdown_error = masker.mask_string(&shutdown_error.to_string());
-                log_warn!(
-                    LOG_TAG,
-                    "codex app-server shutdown failed after run error: {shutdown_error}"
-                );
-                Err(with_stderr_tail(error, &stderr_lines))
-            }
-            (Err(CodexRunError::Heartbeat(failure)), shutdown_result) => {
-                if let Err(shutdown_error) = shutdown_result {
-                    let shutdown_error = masker.mask_string(&shutdown_error.to_string());
-                    log_warn!(
-                        LOG_TAG,
-                        "codex app-server termination failed after heartbeat failure: {shutdown_error}"
-                    );
-                }
-                Ok(CliExecutionResult {
-                    stderr_lines,
-                    heartbeat: failure.diagnostic,
-                    control_error: Some(failure.error),
-                    cli_termination: Some(CliTerminationDiagnostic::new(
-                        failure.termination_reason,
-                    )),
-                    ..app_server_execution_result(1, ingestor.failure_diagnostic())
-                })
-            }
-        },
-        NativeRunOutcome::ExecutionTimedOut { timeout_secs } => {
-            if let Err(shutdown_error) = shutdown_result {
-                let shutdown_error = masker.mask_string(&shutdown_error.to_string());
-                log_warn!(
-                    LOG_TAG,
-                    "codex app-server termination failed after execution timeout: {shutdown_error}"
-                );
-            }
-            Ok(CliExecutionResult {
-                stderr_lines,
-                control_error: Some(AgentError::Execution(format!(
-                    "Agent execution timed out after {timeout_secs} seconds"
-                ))),
-                cli_termination: Some(CliTerminationDiagnostic::new(
-                    CliTerminationReason::ExecutionTimeout,
-                )),
-                ..app_server_execution_result(
-                    AGENT_EXECUTION_TIMEOUT_EXIT_CODE,
-                    ingestor.failure_diagnostic(),
-                )
-            })
-        }
-        NativeRunOutcome::UserCancelled => {
-            if let Err(shutdown_error) = shutdown_result {
-                let shutdown_error = masker.mask_string(&shutdown_error.to_string());
-                log_warn!(
-                    LOG_TAG,
-                    "codex app-server termination failed after user cancellation: {shutdown_error}"
-                );
-            }
-            Ok(CliExecutionResult {
-                stderr_lines,
-                control_error: Some(AgentError::Execution("Run cancelled by user".to_string())),
-                cli_termination: Some(CliTerminationDiagnostic::new(
-                    CliTerminationReason::UserCancellation,
-                )),
-                ..app_server_execution_result(1, ingestor.failure_diagnostic())
-            })
-        }
-    }
-}
-
-fn app_server_execution_result(
-    exit_code: i32,
-    failure_diagnostic: Option<CliFailureDiagnostic>,
-) -> CliExecutionResult {
-    CliExecutionResult {
-        exit_code,
-        // App-server outcomes do not carry a child process wait status.
-        cli_observed_exit: None,
-        stderr_lines: Vec::new(),
-        last_event_sequence: None,
-        event_delivery: None,
-        heartbeat: None,
-        jsonl_result: None,
-        post_result_cleanup_jsonl_result: None,
-        failure_diagnostic,
-        control_error: None,
-        cli_termination: None,
-    }
+    run_outcome.finish(
+        shutdown_result,
+        active_input_result,
+        NativeRunOutput::CodexAppServer { masked_stderr },
+        masker,
+        || ingestor.failure_diagnostic(),
+    )
 }
 
 fn codex_app_server_config(
@@ -817,7 +671,7 @@ async fn next_codex_run_event(
     active_input_ready: bool,
     heartbeat_monitor: &mut HeartbeatMonitor,
     masker: &SecretMasker,
-) -> Result<CodexRunEvent, CodexRunError> {
+) -> Result<CodexRunEvent, NativeRunError> {
     let active_input_can_be_read = can_read_active_input(active_input_open, active_input_ready);
     // Do not let buffered terminal notifications overtake input the control
     // path already accepted.
@@ -836,10 +690,10 @@ async fn next_codex_run_event(
         notification = client.next_notification(TURN_NOTIFICATION_LABEL) => {
             notification
                 .map(CodexRunEvent::Notification)
-                .map_err(|error| CodexRunError::Execution(app_server_error(masker, error)))
+                .map_err(|error| NativeRunError::Execution(app_server_error(masker, error)))
         }
         heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
-            Err(heartbeat_error(heartbeat_result))
+            Err(NativeRunError::from_heartbeat(heartbeat_result, CODEX_APP_SERVER_LABEL))
         }
     }
 }
@@ -855,7 +709,7 @@ async fn steer_active_input(
     target: &CodexTurnScope<'_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
     masker: &SecretMasker,
-) -> Result<CodexSteerOutcome, CodexRunError> {
+) -> Result<CodexSteerOutcome, NativeRunError> {
     let thread_id = target.thread_id;
     let turn_id = target.turn_id;
     let params = turn_steer_params(thread_id, turn_id, &frame);
@@ -909,7 +763,7 @@ async fn steer_active_input(
                 frame.uuid
             );
             match error {
-                CodexRunError::Execution(error) => {
+                NativeRunError::Execution(error) => {
                     let message = format!(
                         "codex app-server active input steer failed for input {}: {error}",
                         frame.uuid
@@ -920,9 +774,9 @@ async fn steer_active_input(
                         }
                         _ => AgentError::Execution(message),
                     };
-                    Err(CodexRunError::Execution(error))
+                    Err(NativeRunError::Execution(error))
                 }
-                CodexRunError::Heartbeat(failure) => Err(CodexRunError::Heartbeat(failure)),
+                NativeRunError::Heartbeat(failure) => Err(NativeRunError::Heartbeat(failure)),
             }
         }
     }
@@ -944,7 +798,7 @@ async fn wait_for_rejected_steer_completion(
     scope: &CodexTurnScope<'_>,
     notification_state: &mut CodexNotificationState,
     heartbeat_monitor: &mut HeartbeatMonitor,
-) -> Result<i32, CodexRunError> {
+) -> Result<i32, NativeRunError> {
     loop {
         let notification = race_with_heartbeat(
             client.next_notification(TURN_NOTIFICATION_LABEL),
@@ -984,16 +838,16 @@ async fn race_with_heartbeat<T>(
     app_server_wait: impl Future<Output = Result<T, CodexAppServerError>>,
     heartbeat_monitor: &mut HeartbeatMonitor,
     masker: &SecretMasker,
-) -> Result<T, CodexRunError> {
+) -> Result<T, NativeRunError> {
     // If heartbeat wins, the caller exits the run and shuts the app-server
     // down. We intentionally do not try to reuse a possibly half-read JSON-RPC
     // stream after cancelling `app_server_wait`.
     tokio::select! {
         biased;
         result = app_server_wait => result
-            .map_err(|error| CodexRunError::Execution(app_server_error(masker, error))),
+            .map_err(|error| NativeRunError::Execution(app_server_error(masker, error))),
         heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
-            Err(heartbeat_error(heartbeat_result))
+            Err(NativeRunError::from_heartbeat(heartbeat_result, CODEX_APP_SERVER_LABEL))
         }
     }
 }
@@ -1068,15 +922,6 @@ fn codex_input_too_large_counts(error: &CodexAppServerError) -> Option<(u64, u64
     let actual_chars = data.get("actual_chars")?.as_u64()?;
     let max_chars = data.get("max_chars")?.as_u64()?;
     (max_chars > 0 && actual_chars > max_chars).then_some((actual_chars, max_chars))
-}
-
-fn heartbeat_error(result: NativeHeartbeatOutcome) -> CodexRunError {
-    match result {
-        NativeHeartbeatOutcome::Failed(failure) => CodexRunError::Heartbeat(failure),
-        NativeHeartbeatOutcome::Stopped => CodexRunError::Execution(AgentError::Execution(
-            "heartbeat stopped before codex app-server completed".to_string(),
-        )),
-    }
 }
 
 impl PreparedNotificationIngest {
@@ -1479,45 +1324,6 @@ fn non_empty_string_at(
         .filter(|value| !value.is_empty())
         .map(ToString::to_string)
         .ok_or_else(|| AgentError::Execution(message.to_string()))
-}
-
-/// Retain stderr on the existing execution-error path without replacing typed
-/// failures or changing heartbeat/cancellation precedence. Call only after
-/// masking the collected lines together, before this additional output bound.
-fn with_stderr_tail(error: AgentError, masked_stderr: &[String]) -> AgentError {
-    const MAX_TAIL_BYTES: usize = 4096;
-    const TRUNCATED: &str = "[truncated] ";
-
-    let (mut message, status) = match error {
-        AgentError::Execution(message) => (message, None),
-        AgentError::CliProcessExited { message, status } => (message, Some(status)),
-        other => return other,
-    };
-    let stderr = masked_stderr.join("\n");
-
-    // Keep whole escaped characters from the end, bounding the rendered bytes
-    // (not just the raw input) and preventing stderr from injecting log lines.
-    let mut tail = std::collections::VecDeque::new();
-    let mut bytes = 0;
-    for character in stderr.chars().rev() {
-        let escaped = character.escape_debug().to_string();
-        if bytes + escaped.len() > MAX_TAIL_BYTES - TRUNCATED.len() {
-            tail.push_front(TRUNCATED.to_string());
-            break;
-        }
-        bytes += escaped.len();
-        tail.push_front(escaped);
-    }
-    if !stderr.is_empty() {
-        message.push_str("; stderr tail: ");
-    }
-    for fragment in tail {
-        message.push_str(&fragment);
-    }
-    match status {
-        Some(status) => AgentError::CliProcessExited { message, status },
-        None => AgentError::Execution(message),
-    }
 }
 
 #[cfg(test)]

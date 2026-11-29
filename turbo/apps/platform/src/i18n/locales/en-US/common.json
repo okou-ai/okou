@@ -570,6 +570,21 @@
       "success": "Artifact deleted",
       "title": "Delete {{title}}?"
     },
+    "favorites": {
+      "add": "Add to favorites",
+      "added": "Added to favorites",
+      "collections": "Artifact collections",
+      "continueBrowsing": "Load more to keep browsing your favorites.",
+      "emptyDescription": "Save artifacts from their more menu to find them here.",
+      "emptyTitle": "No favorites yet",
+      "favorited": "Favorited",
+      "remove": "Remove from favorites",
+      "removed": "Removed from favorites",
+      "title": "Favorites",
+      "unavailable": "Unavailable artifact",
+      "view": "View favorites",
+      "yourArtifacts": "Your artifacts"
+    },
     "fileBadges": {
       "artwork": "ART",
       "audio": "AUD",
@@ -649,7 +664,7 @@
       "listView": "List view",
       "loadMore": "Load more",
       "name": "Name",
-      "openSourceChat": "Open source chat: {{title}}",
+      "openSourceChat": "Open source",
       "retry": "Try again",
       "search": "Search artifacts",
       "sortAscending": "Sort ascending",
@@ -1965,6 +1980,18 @@
       "message": "Message",
       "modelForThisChat": "Model for this chat",
       "placeholder": "Ask me to automate workflows, manage tasks...",
+      "presentationFormatSetup": {
+        "htmlDescription": "Save as default and send",
+        "htmlLabel": "Web slides",
+        "openSettings": "Open settings",
+        "pptxDescription": "Save as default and send",
+        "pptxLabel": "PowerPoint",
+        "savedDefault": "Default presentation format saved.",
+        "saveFailed": "Could not save your default format. Try again.",
+        "saving": "Saving…",
+        "settingsHint": "Saved for you in this workspace. Change it in Settings → Chat.",
+        "title": "Choose your default presentation format"
+      },
       "selectedModelUnavailable": "The selected model is not available. Configure it before sending.",
       "selectedModelUnavailableToast": "The selected model is not available",
       "selectModel": "Select model",
@@ -2644,11 +2671,6 @@
       "unsupported": "Manual reset is not supported; usage recovers naturally."
     },
     "taskChips": {
-      "presentationFormat": "Presentation format",
-      "presentationFormats": {
-        "html": "HTML",
-        "pptx": "PPTX"
-      },
       "presentationTemplates": "Presentation templates",
       "removeTask": "Remove {{task}}",
       "shelf": {
@@ -5556,7 +5578,6 @@
     "deleteTitle": "Delete {{device}}?",
     "empty": "No remote devices yet.",
     "find": "Search devices",
-    "grantScope": "Access covers all channels on this device across your chats.",
     "ios": "iOS",
     "lastSeen": "Last seen {{time}}",
     "loadFailed": "Could not load remote devices.",
@@ -6094,6 +6115,16 @@
           "title": "Default model"
         },
         "description": "Choose defaults for new chats and how messages are sent.",
+        "presentationFormat": {
+          "html": "Web slides",
+          "htmlDescription": "Use Web slides unless you request another format.",
+          "pptx": "PowerPoint",
+          "pptxDescription": "Use PowerPoint unless you request another format.",
+          "saveFailed": "Could not save your default format. Try again.",
+          "title": "Default presentation format",
+          "unavailable": "Your presentation format preference is unavailable.",
+          "unsetDescription": "Choose a default for your presentations in this workspace."
+        },
         "sectionTitle": "Chat"
       },
       "debug": {

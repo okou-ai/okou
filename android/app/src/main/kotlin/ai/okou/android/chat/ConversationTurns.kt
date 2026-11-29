@@ -171,7 +171,9 @@ internal fun conversationTurns(
                     add(
                         ConversationMessage(
                             display,
-                            showFeedbackHeader = message === feedbackHeader,
+                            feedbackHeaderPhase =
+                                if (message !== feedbackHeader) null
+                                else if (terminal == null) ReplyPhase.Failed else phase,
                             failureEventIds =
                                 if (display === failure && failureEvents.size > 1)
                                     failureEvents.map { it.id }

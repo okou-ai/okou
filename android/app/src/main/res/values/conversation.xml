@@ -74,6 +74,11 @@
     <string name="conversation_code_copy">Copy code</string>
     <string name="conversation_code_copied">Code copied</string>
     <string name="conversation_code_copy_failed">Couldn’t copy code</string>
+    <string name="conversation_mermaid_show_source">Show source</string>
+    <string name="conversation_mermaid_hide_source">Hide source</string>
+    <string name="conversation_mermaid_unavailable">Couldn’t render this diagram</string>
+    <string name="conversation_mermaid_diagram">Mermaid diagram</string>
+    <string name="conversation_mermaid_open">Open Mermaid diagram</string>
     <plurals name="conversation_code_lines">
         <item quantity="one">Showing %1$d / %2$d line</item>
         <item quantity="other">Showing %1$d / %2$d lines</item>

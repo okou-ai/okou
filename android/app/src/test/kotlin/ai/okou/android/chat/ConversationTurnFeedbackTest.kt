@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.OkouTheme
+import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceFeedbackHost
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -36,6 +38,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -50,6 +53,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -164,6 +168,63 @@ class ConversationTurnFeedbackTest {
         val stopped = compose.onNodeWithTag("conversation_stopped").getUnclippedBoundsInRoot()
         assertEquals(8.dp, stopped.top - header.getUnclippedBoundsInRoot().bottom)
         assertEquals(24.dp, stopped.bottom - stopped.top)
+    }
+
+    @Test
+    fun terminalExpressionsAreTheSameWithOrWithoutAReplyBody() {
+        val reply =
+            HistoryMessage(
+                "reply",
+                "run",
+                HistoryRole.Assistant,
+                listOf(HistoryBlock(HistoryBlockKind.Text, "The reply so far")),
+            )
+        val completed =
+            HistoryMessage(
+                "complete",
+                "run",
+                HistoryRole.Assistant,
+                emptyList(),
+                status = "run.completed",
+            )
+        val failed = completed.copy(id = "failed", role = HistoryRole.System, status = "run.failed")
+        val stopped = completed.copy(id = "stopped", status = "run.cancelled")
+        val messages = mutableStateOf(listOf(reply, completed))
+        compose.setContent {
+            OkouTheme {
+                Column {
+                    for (entry in conversationTurns(messages.value, emptySet()).messages) {
+                        key(entry.key) { ConversationMessageRow(entry) }
+                    }
+                }
+            }
+        }
+        val avatar = compose.onNodeWithTag("conversation_reply_avatar")
+        val header = compose.onNodeWithTag("conversation_reply_header")
+        val bounds = avatar.getUnclippedBoundsInRoot()
+        val headerBounds = header.getUnclippedBoundsInRoot()
+        val idle = avatar.captureToImage().asAndroidBitmap()
+        fun show(vararg rows: HistoryMessage) {
+            compose.runOnIdle { messages.value = rows.toList() }
+            assertEquals(bounds, avatar.getUnclippedBoundsInRoot())
+            assertEquals(headerBounds, header.getUnclippedBoundsInRoot())
+            compose.onNodeWithText(compose.activity.getString(R.string.app_name)).assertExists()
+        }
+
+        show(reply, failed)
+        val failure = avatar.captureToImage().asAndroidBitmap()
+        assertFalse(idle.sameAs(failure))
+        compose.onNodeWithTag("message_reply").assertExists()
+        show(failed)
+        assertTrue(failure.sameAs(avatar.captureToImage().asAndroidBitmap()))
+
+        show(reply, stopped)
+        val surprise = avatar.captureToImage().asAndroidBitmap()
+        assertFalse(idle.sameAs(surprise))
+        assertFalse(failure.sameAs(surprise))
+        compose.onNodeWithTag("message_reply").assertExists()
+        show(stopped)
+        assertTrue(surprise.sameAs(avatar.captureToImage().asAndroidBitmap()))
     }
 
     @Test

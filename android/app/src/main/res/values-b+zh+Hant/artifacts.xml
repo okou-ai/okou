@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">還沒有對話資料</string>
     <string name="chat_resources">對話資料</string>
     <string name="chat_resources_back">返回對話資料</string>
     <string name="artifact_title">成果</string>
@@ -39,7 +40,6 @@
     <string name="artifact_preview_unavailable">暫時無法載入預覽</string>
     <string name="artifact_preview_source_unavailable">來源無法使用</string>
     <string name="artifact_preview_only">僅供預覽</string>
-    <string name="artifact_source_name">來源對話 · %1$s</string>
     <string name="artifact_view_source">查看來源對話</string>
     <string name="artifact_save">儲存檔案</string>
     <string name="artifact_saving">正在儲存檔案…</string>
@@ -72,6 +72,11 @@
     <string name="artifact_image_zoom_in">放大</string>
     <string name="artifact_image_zoom_out">縮小</string>
     <string name="artifact_image_fit">符合螢幕</string>
+    <string name="artifact_image_fitted">已符合螢幕</string>
+    <string name="artifact_image_pan_left">向左平移</string>
+    <string name="artifact_image_pan_right">向右平移</string>
+    <string name="artifact_image_pan_up">向上平移</string>
+    <string name="artifact_image_pan_down">向下平移</string>
     <string name="artifact_share_file">分享檔案</string>
     <string name="artifact_share_image">分享圖片</string>
     <string name="artifact_save_image">儲存圖片</string>
@@ -102,7 +107,11 @@
     <string name="artifact_link_who_can_view">誰可以查看</string>
     <string name="artifact_workspace_link_hint">「%1$s」的成員可以開啟</string>
     <string name="artifact_public_link_hint">知道連結的任何人都可以開啟</string>
-    <string name="artifact_image_page_description">第 %1$d 張，共 %2$d 張</string>
     <string name="artifact_image_previous_page">上一張圖片</string>
     <string name="artifact_image_next_page">下一張圖片</string>
+    <string name="artifact_previous_item">上一項</string>
+    <string name="artifact_next_item">下一項</string>
+    <string name="artifact_website_cover_description">網站封面</string>
+    <string name="artifact_preview_expand">展開預覽</string>
+    <string name="artifact_preview_collapse">縮回預覽</string>
 </resources>

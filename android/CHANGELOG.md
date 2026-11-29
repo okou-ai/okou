@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.73.1](https://github.com/okou-ai/okou/compare/android-v0.73.0...android-v0.73.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **android:** align artifact image previews with the existing catalog ([#51858](https://github.com/okou-ai/okou/issues/51858)) ([48dff24](https://github.com/okou-ai/okou/commit/48dff24f1f41531b2bbe57186854cb681f43671c))
+
+## [0.73.0](https://github.com/okou-ai/okou/compare/android-v0.72.0...android-v0.73.0) (2026-11-29)
+
+
+### Features
+
+* **android:** illustrate confirmed content empty states ([#51851](https://github.com/okou-ai/okou/issues/51851)) ([9099b9e](https://github.com/okou-ai/okou/commit/9099b9e14704a4be8c311e27bdd6317b31a9a586))
+
+
+### Bug Fixes
+
+* **android:** align chat list empty states and row feedback ([#51850](https://github.com/okou-ai/okou/issues/51850)) ([b424951](https://github.com/okou-ai/okou/commit/b4249518a0f940a479d273b6cdf291b61ba3c004))
+* **android:** settle ambiguous member preference saves ([#51849](https://github.com/okou-ai/okou/issues/51849)) ([3f050f0](https://github.com/okou-ai/okou/commit/3f050f029b650a4265466924329edda05b255676))
+
+## [0.72.0](https://github.com/okou-ai/okou/compare/android-v0.71.3...android-v0.72.0) (2026-11-29)
+
+
+### Features
+
+* **android:** align artifact previews with design v468 ([#51766](https://github.com/okou-ai/okou/issues/51766)) ([b6fdd8e](https://github.com/okou-ai/okou/commit/b6fdd8e607dd84e23824959e8f03e87234f48744))
+* **android:** render mermaid diagrams in chat ([#51777](https://github.com/okou-ai/okou/issues/51777)) ([42b4de9](https://github.com/okou-ai/okou/commit/42b4de93cdfc4c201c4bf956384c3b233faacb75))
+
+
+### Bug Fixes
+
+* **android:** align chat connector overview with the connected tab ([#51822](https://github.com/okou-ai/okou/issues/51822)) ([2ed6b5f](https://github.com/okou-ai/okou/commit/2ed6b5f0b68212497c02e4f35322d102c4466248))
+* **android:** align chat list feedback with the row capsule ([#51832](https://github.com/okou-ai/okou/issues/51832)) ([6ce95c5](https://github.com/okou-ai/okou/commit/6ce95c5b8acfa28ccb1fc6fe59e4a7e4d7294df3))
+* **android:** align project move focus and feedback ([#51782](https://github.com/okou-ai/okou/issues/51782)) ([2a286ab](https://github.com/okou-ai/okou/commit/2a286ab02c044d2c8822be469fe6885269a99b06))
+* **android:** show terminal reply avatar expressions ([#51839](https://github.com/okou-ai/okou/issues/51839)) ([6c29d6e](https://github.com/okou-ai/okou/commit/6c29d6e81ba43e7700eb043d8d2a0be13176f89c))
+
 ## [0.71.3](https://github.com/okou-ai/okou/compare/android-v0.71.2...android-v0.71.3) (2026-11-28)
 
 

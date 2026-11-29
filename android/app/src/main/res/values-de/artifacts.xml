@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">Noch keine Chat-Ressourcen</string>
     <string name="chat_resources">Chatressourcen</string>
     <string name="chat_resources_back">Zurück zu den Chatressourcen</string>
     <string name="artifact_title">Artefakte</string>
@@ -39,7 +40,6 @@
     <string name="artifact_preview_unavailable">Vorschau kann vorübergehend nicht geladen werden</string>
     <string name="artifact_preview_source_unavailable">Quelle nicht verfügbar</string>
     <string name="artifact_preview_only">Nur Vorschau</string>
-    <string name="artifact_source_name">Ursprüngliche Unterhaltung · %1$s</string>
     <string name="artifact_view_source">Ursprüngliche Unterhaltung ansehen</string>
     <string name="artifact_save">Datei speichern</string>
     <string name="artifact_saving">Datei wird gespeichert…</string>
@@ -72,6 +72,11 @@
     <string name="artifact_image_zoom_in">Vergrößern</string>
     <string name="artifact_image_zoom_out">Verkleinern</string>
     <string name="artifact_image_fit">Bild einpassen</string>
+    <string name="artifact_image_fitted">An Bildschirm angepasst</string>
+    <string name="artifact_image_pan_left">Nach links verschieben</string>
+    <string name="artifact_image_pan_right">Nach rechts verschieben</string>
+    <string name="artifact_image_pan_up">Nach oben verschieben</string>
+    <string name="artifact_image_pan_down">Nach unten verschieben</string>
     <string name="artifact_share_file">Datei teilen</string>
     <string name="artifact_share_image">Bild teilen</string>
     <string name="artifact_save_image">Bild speichern</string>
@@ -102,7 +107,11 @@
     <string name="artifact_link_who_can_view">Wer kann den Link öffnen?</string>
     <string name="artifact_workspace_link_hint">Mitglieder von %1$s können diesen Link öffnen.</string>
     <string name="artifact_public_link_hint">Alle mit dem Link können ihn öffnen.</string>
-    <string name="artifact_image_page_description">Bild %1$d von %2$d</string>
     <string name="artifact_image_previous_page">Vorheriges Bild</string>
     <string name="artifact_image_next_page">Nächstes Bild</string>
+    <string name="artifact_previous_item">Vorheriger Eintrag</string>
+    <string name="artifact_next_item">Nächster Eintrag</string>
+    <string name="artifact_website_cover_description">Website-Vorschaubild</string>
+    <string name="artifact_preview_expand">Vorschau erweitern</string>
+    <string name="artifact_preview_collapse">Vorschau verkleinern</string>
 </resources>

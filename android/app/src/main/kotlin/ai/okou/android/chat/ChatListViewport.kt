@@ -75,7 +75,9 @@ internal fun ChatListViewport(
     newChatEnabled: Boolean,
     newChat: () -> Unit,
     feedback: @Composable () -> Unit,
-    content: @Composable (Dp, (@Composable () -> Unit)?) -> Unit,
+    content:
+        @Composable
+        (viewportHeight: Dp, bottomSpace: Dp, inlineControls: (@Composable () -> Unit)?) -> Unit,
 ) {
     SubcomposeLayout(modifier) { bounds ->
         val height = bounds.maxHeight
@@ -119,7 +121,7 @@ internal fun ChatListViewport(
         val rows =
             subcompose(ListLayer.Rows) {
                     KeepLazyListEndInView(listState, reserve, height, short, contentChangeKey)
-                    content(reserve, inline)
+                    content(height.toDp(), reserve, inline)
                 }
                 .single()
                 .measure(loose)

@@ -1,9 +1,7 @@
 //! Typed finalizing custody over the shared required saving engine.
 
 use super::*;
-use crate::idle_pool::entry::{
-    IdleSandboxResources, ImmediateHandoffCandidate, ParkedIdleCandidate,
-};
+use crate::idle_pool::entry::{ImmediateHandoffCandidate, ParkedIdleCandidate};
 use crate::idle_pool::{FinalizingHandoffCandidate, IdleParkCandidate};
 use sandbox::SandboxFinalExecParkHandoffPoint;
 
@@ -182,30 +180,27 @@ impl GuardedFinalizingHandoffOwner {
             return Err(MemoryOperationError::OwnershipInvariant);
         }
         self.capture_backing()?;
-        let current = self.owner.as_ref().ok_or(MemoryOperationError::Consumed)?;
-        if current.sandbox.is_none() || current.lease.is_none() {
-            return Err(MemoryOperationError::Consumed);
-        }
-        let mut owner = self.owner.take().ok_or(MemoryOperationError::Consumed)?;
-        let resources = IdleSandboxResources {
-            sandbox: owner.sandbox.take().ok_or(MemoryOperationError::Consumed)?,
-            factory: owner.factory,
-            home_promotion: owner.promotion,
-        };
+        let ActivationTransfer {
+            resources,
+            metadata,
+            budget_lease,
+            retirement_backing,
+        } = IdleActivationOwner::take_for_transfer(&mut self.owner)
+            .map_err(|_| MemoryOperationError::Consumed)?;
         let candidate = match self.state {
             FinalizingHandoffState::Parked => IdleParkCandidate::Ordinary(ParkedIdleCandidate {
                 resources,
-                metadata: owner.metadata,
-                budget_lease: owner.lease.take().ok_or(MemoryOperationError::Consumed)?,
-                retirement_backing: owner.original_backing,
+                metadata,
+                budget_lease,
+                retirement_backing,
             }),
             FinalizingHandoffState::Running(point) => {
                 IdleParkCandidate::Immediate(ImmediateHandoffCandidate {
                     resources,
-                    metadata: owner.metadata,
-                    budget_lease: owner.lease.take().ok_or(MemoryOperationError::Consumed)?,
+                    metadata,
+                    budget_lease,
                     handoff_point: point,
-                    retirement_backing: owner.original_backing,
+                    retirement_backing,
                 })
             }
             _ => return Err(MemoryOperationError::OwnershipInvariant),

@@ -50,7 +50,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
         openFile(fixture.checklist.title)
-        awaitText("Share file")
+        awaitFileAction("Share file")
         compose.onNodeWithText("Share file").performClick()
 
         var launched: Intent? = null
@@ -104,7 +104,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             else prior(request)
         }
         openFile(fixture.checklist.title)
-        awaitText("Share file")
+        awaitFileAction("Share file")
         compose.onNodeWithText("Share file").performClick()
         awaitText("Unable to share this file")
         val pane = compose.onNodeWithTag("artifact_preview").getUnclippedBoundsInRoot()
@@ -112,8 +112,10 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(12.dp, feedback.left - pane.left)
         assertEquals(12.dp, pane.right - feedback.right)
         assertEquals(8.dp, pane.bottom - feedback.bottom)
+        openArtifactActions()
         compose.onNodeWithText("Share file").assertDoesNotExist()
         compose.onNodeWithText("Save file").assertDoesNotExist()
+        closeArtifactActions()
         awaitText(fixture.checklist.title)
         assertNull(shadowOf(compose.activity).nextStartedActivity)
     }
@@ -125,7 +127,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         fixture.beforeDownload = { check(release.await(10, TimeUnit.SECONDS)) }
         fixture.install()
         openFile(fixture.checklist.title)
-        awaitText("Share file")
+        awaitFileAction("Share file")
         val cache = File(compose.activity.cacheDir, "artifact-shares")
         val prior = cache.list()?.toSet().orEmpty()
         try {
@@ -161,8 +163,8 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             } else priorResponse(request)
         }
         openFile(fixture.summary.title)
-        awaitText("View source conversation")
-        awaitText("Share file")
+        awaitSource()
+        awaitFileAction("Share file")
         val activity = compose.activity
         val cache = File(activity.cacheDir, "artifact-shares")
         val priorCopies = cache.list()?.toSet().orEmpty()
@@ -172,7 +174,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             // Run the source action while the clock holds the old preview in composition.
             compose.mainClock.autoAdvance = false
             compose
-                .onNodeWithText("View source conversation")
+                .onNodeWithTag("artifact_source_conversation")
                 .performSemanticsAction(SemanticsActions.OnClick)
             release.countDown()
             var launched: Intent? = null
@@ -269,7 +271,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         awaitText(fixture.filename)
         compose.onNodeWithText(fixture.filename).performClick()
         awaitText(fixture.preview)
-        awaitText("Share file")
+        awaitFileAction("Share file")
     }
 
     private fun openFile(title: String) {

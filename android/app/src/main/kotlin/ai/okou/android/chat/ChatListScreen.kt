@@ -1,7 +1,8 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ContentEmpty
+import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.ContentReadFailureLayout
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
@@ -37,8 +38,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,7 +56,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -83,6 +82,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -103,6 +103,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -121,14 +122,12 @@ private val projectChildFade = tween<Float>(ProjectMotionMillis, easing = ChatLi
 private val immediatePlacement = snap<IntOffset>()
 
 @Composable
-private fun chatRowShapes(): ListItemShapes {
-    val active = MaterialTheme.shapes.extraLarge
-    return ListItemDefaults.shapes(
-        selectedShape = active,
-        pressedShape = active,
-        focusedShape = active,
+internal fun chatRowShapes(): ListItemShapes =
+    ListItemDefaults.shapes(
+        selectedShape = CircleShape,
+        pressedShape = CircleShape,
+        focusedShape = CircleShape,
     )
-}
 
 @Composable
 internal fun ChatListScreen(
@@ -268,9 +267,14 @@ internal fun ChatListScreen(
             }
         }
     val moveFocusSection = moveFocus?.let { request ->
+        // A conversation can stay open even when the list filter excludes its chat.
         sections.firstOrNull { section ->
-            section.group.projectId == request.projectId &&
-                section.group.threads.any { it.id == request.threadId }
+            section.group.project?.id == request.projectId &&
+                state.threads.any { thread ->
+                    thread.id == request.threadId &&
+                        thread.hidden != true &&
+                        thread.projectId == request.projectId
+                }
         }
     }
     val renameFocusKey =
@@ -360,52 +364,19 @@ internal fun ChatListScreen(
         newChatEnabled = newChatEnabled,
         newChat = { newChat(null) },
         feedback = feedback,
-    ) { bottomSpace, inlineControls ->
-        val leadingItems =
-            buildList<Pair<String, @Composable () -> Unit>> {
-                fun row(key: String, content: @Composable () -> Unit) {
-                    add(key to content)
-                }
-                if (inlineControls != null) row("list_controls", inlineControls)
-                else if (state.filter == ChatListFilter.Inbox) {
-                    // Keep the top inset keyed so a new notice is visible from the top.
-                    row("list_top_inset") { Spacer(Modifier.height(4.dp)) }
-                }
-                if (startupRecovery != null) row("workspace_recovery", startupRecovery)
-                if (state.filter != ChatListFilter.Inbox) {
-                    row("filter_heading") {
-                        ChatListFilterHeading(state.filter) {
-                            inboxFocusPending = true
-                            showInbox()
-                        }
-                    }
-                }
-                // A concurrent removal can leave no Project row to attach the failure to.
-                if (renameRejection != null && renameRejection.projectId !in knownProjects) {
-                    row("project_rename_${renameRejection.projectId}") {
-                        ProjectRenameRejectionNotice(Modifier.padding(start = 12.dp)) {
-                            dismissProjectRenameRejection(renameRejection)
-                        }
-                    }
-                }
-                if (!hasUsableList && skeletonVisible) {
-                    row("list_first_read") { ChatListSkeleton() }
-                }
-                if (state.cacheUnavailable || state.projectCacheUnavailable)
-                    row("list_cache_unavailable") { ChatNotice(R.string.chat_cache_unavailable) }
-            }
+    ) { viewportHeight, bottomSpace, inlineControls ->
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
-            sections.findScrollAnchor(key, offset, leadingItems.size, projectNoticeIds)
+            sections.findScrollAnchor(key, offset, projectNoticeIds)
         }
         if (moveFocus != null) {
             val pending = state.pendingRowActions[moveFocus.threadId] == ChatRowAction.MoveProject
-            LaunchedEffect(moveFocus, moveFocusSection, pending, leadingItems.size) {
+            LaunchedEffect(moveFocus, moveFocusSection, pending) {
                 if (moveFocusSection?.collapsed == true) {
                     val key = projectRowKey(moveFocus.projectId)
                     if (listState.layoutInfo.visibleItemsInfo.none { it.key == key }) {
-                        sections
-                            .findScrollAnchor(key, 0, leadingItems.size, projectNoticeIds)
-                            ?.let { listState.requestScrollToItem(it.index) }
+                        sections.findScrollAnchor(key, 0, projectNoticeIds)?.let {
+                            listState.requestScrollToItem(it.index)
+                        }
                     }
                 } else if (moveFocusSection != null || !pending) {
                     onMoveFocusFinished(moveFocus)
@@ -413,12 +384,11 @@ internal fun ChatListScreen(
             }
         }
         if (renameFocus != null && renameFocusKey != null) {
-            LaunchedEffect(renameFocus, sections, leadingItems.size, projectNoticeIds) {
+            LaunchedEffect(renameFocus, sections, projectNoticeIds) {
                 val anchor =
                     sections.findScrollAnchor(
                         renameFocusKey,
                         0,
-                        leadingItems.size,
                         projectNoticeIds,
                         allowCollapsedChat = false,
                     )
@@ -436,10 +406,15 @@ internal fun ChatListScreen(
                 }
             }
         }
-        val fillFailureViewport =
-            firstLoadFailed &&
-                pendingByProject.isEmpty() &&
+        val noRows =
+            pendingByProject.isEmpty() &&
                 groups.none { it.project != null || it.threads.isNotEmpty() }
+        val fillFailureViewport = firstLoadFailed && noRows
+        val showEmpty =
+            hasConfirmedChatList &&
+                noRows &&
+                (state.filter != ChatListFilter.Inbox || metadataUsable) &&
+                (state.filter != ChatListFilter.Unread || unreadAt != null)
         val undoRowFocus = remember { FocusRequester() }
         val listFocus = remember { FocusRequester() }
         var listFocused by remember { mutableStateOf(false) }
@@ -491,32 +466,49 @@ internal fun ChatListScreen(
                 ),
             state = listState,
         ) {
-            if (fillFailureViewport) {
-                item(key = "list_first_read") {
-                    Column(Modifier.fillParentMaxHeight().fillMaxWidth()) {
-                        leadingItems.forEach { (key, content) -> key(key) { content() } }
-                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            item(key = "list_header") {
+                ChatListHeader(
+                    resultViewportHeight =
+                        if (fillFailureViewport || showEmpty) viewportHeight - bottomSpace
+                        else 0.dp,
+                    controls = {
+                        if (inlineControls != null) inlineControls()
+                        else if (state.filter == ChatListFilter.Inbox) Spacer(Modifier.height(4.dp))
+                        startupRecovery?.invoke()
+                        if (state.filter != ChatListFilter.Inbox) {
+                            ChatListFilterHeading(state.filter) {
+                                inboxFocusPending = true
+                                showInbox()
+                            }
+                        }
+                        // A concurrent removal can leave no Project row to attach the failure to.
+                        if (
+                            renameRejection != null && renameRejection.projectId !in knownProjects
+                        ) {
+                            ProjectRenameRejectionNotice(Modifier.padding(start = 12.dp)) {
+                                dismissProjectRenameRejection(renameRejection)
+                            }
+                        }
+                        if (!hasUsableList && skeletonVisible) ChatListSkeleton()
+                        if (state.cacheUnavailable || state.projectCacheUnavailable)
+                            ChatNotice(R.string.chat_cache_unavailable)
+                    },
+                ) {
+                    when {
+                        firstLoadFailed ->
                             ContentReadFailure(
                                 R.string.chat_list_first_load_failed,
-                                Modifier.fillMaxWidth()
-                                    .verticalScroll(rememberScrollState())
-                                    .heightIn(min = maxHeight)
-                                    .testTag("chat_list_first_read_status"),
+                                Modifier.testTag("chat_list_first_read_status"),
+                                failureLayout =
+                                    if (fillFailureViewport) ContentIllustrationLayout.Viewport
+                                    else ContentIllustrationLayout.Section,
                             )
-                        }
-                    }
-                }
-            } else {
-                items(leadingItems.size, key = { leadingItems[it].first }) {
-                    leadingItems[it].second()
-                }
-                if (firstLoadFailed) {
-                    item(key = "list_first_read") {
-                        ContentReadFailure(
-                            R.string.chat_list_first_load_failed,
-                            Modifier.fillMaxWidth().testTag("chat_list_first_read_status"),
-                            failureLayout = ContentReadFailureLayout.Section,
-                        )
+                        showEmpty ->
+                            ContentEmpty(
+                                state.filter.emptyMessage(),
+                                viewportHeight = Dp.Unspecified,
+                                horizontalInset = ChatListContentInset,
+                            )
                     }
                 }
             }
@@ -697,7 +689,10 @@ internal fun ChatListScreen(
                                 }
                                 if (index == pinTail) {
                                     HorizontalDivider(
-                                        Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        Modifier.padding(
+                                            horizontal = ChatListContentInset,
+                                            vertical = 6.dp,
+                                        ),
                                         thickness = 1.dp,
                                     )
                                 }
@@ -705,16 +700,32 @@ internal fun ChatListScreen(
                         }
                     }
                 }
-                if (
-                    hasConfirmedChatList &&
-                        groups.all { it.project == null && it.threads.isEmpty() } &&
-                        pendingByProject.isEmpty() &&
-                        (state.filter != ChatListFilter.Inbox || metadataUsable) &&
-                        (state.filter != ChatListFilter.Unread || unreadAt != null)
-                ) {
-                    item { ChatListEmptyState(state.filter) }
-                }
             }
+        }
+    }
+}
+
+@Composable
+private fun ChatListHeader(
+    resultViewportHeight: Dp,
+    controls: @Composable () -> Unit,
+    result: @Composable () -> Unit,
+) {
+    // Keep the controls in the same lazy item and composition as results change.
+    Layout(
+        content = {
+            Column { controls() }
+            result()
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val leading = measurables.first().measure(constraints)
+        val remaining = (resultViewportHeight.roundToPx() - leading.height).coerceAtLeast(0)
+        // The shared renderer uses minHeight for its viewport. The list can scroll any overflow.
+        val status = measurables.getOrNull(1)?.measure(constraints.copy(minHeight = remaining))
+        layout(leading.width, leading.height + (status?.height ?: 0)) {
+            leading.placeRelative(0, 0)
+            status?.placeRelative(0, leading.height)
         }
     }
 }
@@ -759,24 +770,13 @@ private fun ChatListFilterHeading(filter: ChatListFilter, showInbox: () -> Unit)
     }
 }
 
-@Composable
-private fun ChatListEmptyState(filter: ChatListFilter) {
-    val title =
-        when (filter) {
-            ChatListFilter.Inbox -> R.string.chat_empty
-            ChatListFilter.Unread -> R.string.chat_empty_unread
-            ChatListFilter.Archived -> R.string.chat_empty_archived
-            ChatListFilter.Muted -> R.string.chat_empty_muted
-        }
-    Text(
-        stringResource(title),
-        Modifier.padding(horizontal = ChatListContentInset, vertical = 24.dp).semantics {
-            heading()
-            liveRegion = LiveRegionMode.Polite
-        },
-        style = chatListTitleStyle().copy(fontWeight = FontWeight.SemiBold),
-    )
-}
+private fun ChatListFilter.emptyMessage(): Int =
+    when (this) {
+        ChatListFilter.Inbox -> R.string.chat_empty
+        ChatListFilter.Unread -> R.string.chat_empty_unread
+        ChatListFilter.Archived -> R.string.chat_empty_archived
+        ChatListFilter.Muted -> R.string.chat_empty_muted
+    }
 
 private data class ChatListScrollAnchor(val index: Int, val offset: Int)
 
@@ -826,11 +826,10 @@ private fun KeepChatListProjectAnchor(
 private fun List<ChatListSection>.findScrollAnchor(
     key: Any,
     offset: Int,
-    leadingItemCount: Int,
     projectNoticeIds: Set<String>,
     allowCollapsedChat: Boolean = true,
 ): ChatListScrollAnchor? {
-    var row = leadingItemCount
+    var row = 1 // The stable list header occupies the first lazy item.
     for (section in this) {
         val project = section.group.project
         val header = row

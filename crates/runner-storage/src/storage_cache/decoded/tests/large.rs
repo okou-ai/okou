@@ -8,6 +8,7 @@ pub(super) fn fixture_files(
     random_bytes: usize,
     long_paths: bool,
 ) -> Vec<StorageFile> {
+    let random_bytes = random_bytes.min(bytes);
     let directory = if long_paths {
         "a".repeat(110)
     } else {
@@ -17,7 +18,7 @@ pub(super) fn fixture_files(
         .map(|index| {
             let mut content = vec![b'x'; bytes];
             let mut state = index as u64 + 1;
-            for byte in content.iter_mut().take(random_bytes) {
+            for byte in &mut content[..random_bytes] {
                 state ^= state << 13;
                 state ^= state >> 7;
                 state ^= state << 17;
@@ -223,21 +224,8 @@ async fn production_warming_enforces_activated_count_content_and_longname_admiss
     let root = tempfile::tempdir().unwrap();
     let home = HomePaths::with_root(root.path().to_owned());
     let cache = DecodedCache::new(home.clone());
-    for (name, count, bytes, random_bytes, long_paths, admitted) in [
-        ("small", MAX_ADMITTED_FILES, 64, 32, false, true),
-        ("count", MAX_ADMITTED_FILES + 1, 64, 32, false, false),
-        (
-            "content",
-            MAX_ADMITTED_STORAGE_BYTES / storage_files::MAX_FILE_BYTES + 1,
-            storage_files::MAX_FILE_BYTES,
-            storage_files::MAX_FILE_BYTES / 3,
-            false,
-            false,
-        ),
-        ("longnames", 1, 256, 128, true, true),
-    ] {
-        let files = fixture_files(count, bytes, random_bytes, long_paths);
-        let gzip = archive_files(&files);
+    let check = async |name: &str, files: &[StorageFile], admitted: bool| {
+        let gzip = archive_files(files);
         assert!(gzip.len() <= MAX_ADMITTED_COMPRESSED_BYTES);
         let source = home.storage_cache_dir(name, "v1");
         fs::create_dir_all(&source).unwrap();
@@ -254,10 +242,27 @@ async fn production_warming_enforces_activated_count_content_and_longname_admiss
                 .unwrap()
                 .as_ref()
                 .map(|ready| ready.files.as_slice()),
-            admitted.then_some(files.as_slice())
+            admitted.then_some(files)
         );
         assert_eq!(fs::read(source.join("archive.tar.gz")).unwrap(), gzip);
+    };
+    {
+        let files = fixture_files(MAX_ADMITTED_FILES + 1, 64, 32, false);
+        check("small", &files[..MAX_ADMITTED_FILES], true).await;
+        check("count", &files, false).await;
     }
+    check(
+        "content",
+        &fixture_files(
+            MAX_ADMITTED_STORAGE_BYTES / storage_files::MAX_FILE_BYTES + 1,
+            storage_files::MAX_FILE_BYTES,
+            storage_files::MAX_FILE_BYTES / 3,
+            false,
+        ),
+        false,
+    )
+    .await;
+    check("longnames", &fixture_files(1, 256, 128, true), true).await;
     cache.shutdown().await;
     assert_eq!(cache.0.memory.available_permits(), CAPACITY);
 }

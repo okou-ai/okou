@@ -50,6 +50,8 @@ use crate::sandbox_finalization::finalize_execution_run_with_test_hooks;
 use crate::status::StatusTracker;
 use crate::storage_fingerprints::StorageFingerprints;
 use crate::telemetry::JobTelemetry;
+#[cfg(test)]
+use runner_executor::test_fixtures::active_input_shutdown::inherit_shutdown_grace_observer;
 use runner_lifecycle::active_runs::{ActiveRunGuard, ActiveRunReusePublisher, ActiveRuns};
 use runner_lifecycle::home_image_cache::snapshot::HomeCacheStateSnapshot;
 use runner_provider::{ExecutionJob, JobProvider};
@@ -172,7 +174,7 @@ impl ExecutorInvocation {
 
         // Inner spawn isolates panics: if execute_job panics, the outer task
         // still reports completion and releases budget.
-        let inner = tokio::spawn(async move {
+        let inner = async move {
             if let Some(idle_entry) = reuse_entry {
                 executor::execute_job_reuse_with_hooks(
                     executor::ReusedSandboxDispatch {
@@ -212,9 +214,11 @@ impl ExecutorInvocation {
                 )
                 .await
             }
-        });
+        };
+        #[cfg(test)]
+        let inner = inherit_shutdown_grace_observer(inner);
 
-        match inner.await {
+        match tokio::spawn(inner).await {
             Ok((mut outcome, telemetry)) => {
                 if cancel_for_outcome.is_cancelled() {
                     outcome.mark_cancelled();
@@ -558,7 +562,10 @@ pub(super) fn spawn_job(
 ) {
     request.pre_spawn_timing.mark_task_enqueued();
     let ctx = ctx.clone();
-    jobs.spawn(async move { Ok(run_job(request, home_image_prepare_policy, ctx).await) });
+    let job = async move { Ok(run_job(request, home_image_prepare_policy, ctx).await) };
+    #[cfg(test)]
+    let job = inherit_shutdown_grace_observer(job);
+    jobs.spawn(job);
 }
 
 pub(super) async fn run_job(

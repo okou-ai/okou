@@ -585,6 +585,21 @@
       "success": "Artefacto eliminado",
       "title": "¿Eliminar {{title}}?"
     },
+    "favorites": {
+      "add": "Añadir a favoritos",
+      "added": "Añadido a favoritos",
+      "collections": "Colecciones de artefactos",
+      "continueBrowsing": "Carga más para seguir explorando tus favoritos.",
+      "emptyDescription": "Guarda artefactos en favoritos desde su menú de más opciones para encontrarlos aquí.",
+      "emptyTitle": "Aún no hay favoritos",
+      "favorited": "Marcado como favorito",
+      "remove": "Quitar de favoritos",
+      "removed": "Quitado de favoritos",
+      "title": "Favoritos",
+      "unavailable": "Artefacto no disponible",
+      "view": "Ver favoritos",
+      "yourArtifacts": "Tus artefactos"
+    },
     "fileBadges": {
       "artwork": "ARTE",
       "audio": "AUD",
@@ -665,7 +680,7 @@
       "listView": "Vista de lista",
       "loadMore": "Cargar más",
       "name": "Nombre",
-      "openSourceChat": "Abrir chat de origen: {{title}}",
+      "openSourceChat": "Abrir origen",
       "retry": "Intentar de nuevo",
       "search": "Buscar artefactos",
       "sortAscending": "Ordenar de forma ascendente",
@@ -1995,6 +2010,18 @@
       "message": "Mensaje",
       "modelForThisChat": "Modelo para este chat",
       "placeholder": "Pídeme que automatice flujos de trabajo, gestione tareas...",
+      "presentationFormatSetup": {
+        "htmlDescription": "Guardar como predeterminado y enviar",
+        "htmlLabel": "Diapositivas web",
+        "openSettings": "Abrir ajustes",
+        "pptxDescription": "Guardar como predeterminado y enviar",
+        "pptxLabel": "PowerPoint",
+        "savedDefault": "Formato predeterminado de presentación guardado.",
+        "saveFailed": "No se pudo guardar el formato predeterminado. Inténtalo de nuevo.",
+        "saving": "Guardando…",
+        "settingsHint": "Se guarda para ti en este espacio de trabajo. Puedes cambiarlo en Ajustes → Chat.",
+        "title": "Elige tu formato de presentación predeterminado"
+      },
       "selectedModelUnavailable": "El modelo seleccionado no está disponible. Configúralo antes de enviar.",
       "selectedModelUnavailableToast": "El modelo seleccionado no está disponible",
       "selectModel": "Seleccionar modelo",
@@ -2694,11 +2721,6 @@
       "unsupported": "No se admite el restablecimiento manual; el uso se recupera automáticamente."
     },
     "taskChips": {
-      "presentationFormat": "Formato de presentación",
-      "presentationFormats": {
-        "html": "HTML",
-        "pptx": "PPTX"
-      },
       "presentationTemplates": "Plantillas de presentación",
       "removeTask": "Quitar {{task}}",
       "shelf": {
@@ -5624,7 +5646,6 @@
     "deleteTitle": "¿Eliminar {{device}}?",
     "empty": "Aún no hay dispositivos remotos.",
     "find": "Buscar dispositivos",
-    "grantScope": "El acceso abarca todos los canales de este dispositivo en tus chats.",
     "ios": "iOS",
     "lastSeen": "Última conexión {{time}}",
     "loadFailed": "No se pudieron cargar los dispositivos remotos.",
@@ -6166,6 +6187,16 @@
           "title": "Modelo predeterminado"
         },
         "description": "Elige los valores predeterminados para los chats nuevos y cómo se envían los mensajes.",
+        "presentationFormat": {
+          "html": "Diapositivas web",
+          "htmlDescription": "Usar diapositivas web salvo que pidas otro formato.",
+          "pptx": "PowerPoint",
+          "pptxDescription": "Usar PowerPoint salvo que pidas otro formato.",
+          "saveFailed": "No se pudo guardar el formato predeterminado. Inténtalo de nuevo.",
+          "title": "Formato de presentación predeterminado",
+          "unavailable": "Tu preferencia de formato de presentación no está disponible.",
+          "unsetDescription": "Elige un formato predeterminado para tus presentaciones en este espacio de trabajo."
+        },
         "sectionTitle": "Chat"
       },
       "debug": {

@@ -10,6 +10,7 @@
     )
 )]
 
+pub mod active_input_shutdown;
 pub mod execution_context;
 pub mod guest_control;
 pub use raw_http_test_support::raw_http;

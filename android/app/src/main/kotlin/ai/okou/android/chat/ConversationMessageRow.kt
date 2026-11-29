@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.state.rememberEarlierRepliesExpanded
 import android.content.ClipData
 import android.os.Build
@@ -89,7 +90,7 @@ internal data class ConversationMessage(
     val earlier: List<HistoryMessage> = emptyList(),
     val preview: ComposerMessagePreview? = null,
     val summary: ReplySummary? = null,
-    val showFeedbackHeader: Boolean = false,
+    val feedbackHeaderPhase: ReplyPhase? = null,
     val failureEventIds: List<String> = emptyList(),
 ) : ConversationTimelineRow {
     override val key: String
@@ -108,12 +109,14 @@ internal fun ConversationMessageRow(
     code: ConversationCodeActions? = null,
     animateAvatarIn: LayoutBoundsHolder? = null,
     beforeEarlierRepliesResize: () -> Unit = {},
+    beforeDiagramResize: () -> Unit = {},
     failureContent: @Composable (HistoryMessage) -> Unit = {
         AssistantFailureCard(it.failureReason)
     },
 ) {
     val message = entry.message
     val colors = MaterialTheme.colorScheme
+    val codeActions = code?.copy(beforeDiagramResize = beforeDiagramResize)
     when {
         message.role == HistoryRole.User ->
             Box(
@@ -179,7 +182,12 @@ internal fun ConversationMessageRow(
             }
         message.hasReplyBody() ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
-                ConversationReplyHeader(message, artifactActions, animateAvatarIn)
+                ConversationReplyHeader(
+                    message,
+                    artifactActions,
+                    animateAvatarIn,
+                    phase = entry.summary?.phase,
+                )
                 if (entry.summary != null) {
                     var expanded by rememberEarlierRepliesExpanded()
                     if (findHighlight?.reveal != null) {
@@ -215,7 +223,7 @@ internal fun ConversationMessageRow(
                                                 },
                                             links = links,
                                             beforeParsedLayout = beforeEarlierRepliesResize,
-                                            code = code,
+                                            code = codeActions,
                                         )
                                     }
                                 }
@@ -231,7 +239,7 @@ internal fun ConversationMessageRow(
                     artifactTurnKey = entry.key,
                     findHighlight = findHighlight?.takeIf { it.messageId == message.id },
                     links = links,
-                    code = code,
+                    code = codeActions,
                 )
                 if (entry.earlier.isNotEmpty() && artifactActions != null) {
                     EarlierReplyArtifacts(entry, artifactActions, interactiveLinks = links != null)
@@ -239,8 +247,8 @@ internal fun ConversationMessageRow(
             }
         else ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
-                if (entry.showFeedbackHeader) {
-                    ConversationReplyHeader()
+                if (entry.feedbackHeaderPhase != null) {
+                    ConversationReplyHeader(phase = entry.feedbackHeaderPhase)
                     Spacer(Modifier.height(4.dp))
                 }
                 when (message.status) {
@@ -290,6 +298,7 @@ internal fun ConversationReplyHeader(
     message: HistoryMessage? = null,
     artifacts: ChatArtifactActions? = null,
     animateAvatarIn: LayoutBoundsHolder? = null,
+    phase: ReplyPhase? = null,
 ) {
     var menuMessage by remember { mutableStateOf<HistoryMessage?>(null) }
     val focus = remember { FocusRequester() }
@@ -322,7 +331,7 @@ internal fun ConversationReplyHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ConversationReplyAvatar(animateAvatarIn)
+            ConversationReplyAvatar(phase, animateAvatarIn)
             Text(
                 stringResource(R.string.app_name),
                 Modifier.weight(1f),
@@ -538,22 +547,27 @@ private fun MessageBody(
         }
     }
     var requestedImage by remember(message.id) { mutableStateOf<Pair<String, String>?>(null) }
-    val openImages = returnActions?.openImages
+    val openPreview = returnActions?.openPreview
     val images = returnActions?.images
     val replyArtifacts =
-        if (openImages != null && images != null && message.role == HistoryRole.Assistant)
+        if (openPreview != null && images != null && message.role == HistoryRole.Assistant)
             returnActions.copy(openInlineImage = { source, key -> requestedImage = source to key })
         else returnActions
     val imageRequest = requestedImage
-    if (imageRequest != null && openImages != null && images != null) {
+    if (imageRequest != null && openPreview != null && images != null) {
         val threadId = returnActions.threadId
         val interactiveLinks = links != null
-        LaunchedEffect(message, imageRequest, images, threadId, interactiveLinks) {
+        val showCode = code != null
+        LaunchedEffect(message, imageRequest, images, threadId, interactiveLinks, showCode) {
             val (source, key) = imageRequest
             val candidates =
-                withContext(Dispatchers.Default) { message.replyImagePages(interactiveLinks) }
+                withContext(Dispatchers.Default) {
+                    message.replyPreviewPages(interactiveLinks, showCode)
+                }
             val unavailable = images.unavailableSources(threadId)
-            val pages = candidates.filter { (_, page) -> page.source !in unavailable }
+            val pages = candidates.filter { (focus, page) ->
+                focus == key || page.source !in unavailable
+            }
             val start = pages.indexOfFirst { (focus, page) ->
                 focus == key && page.source == source
             }
@@ -565,7 +579,7 @@ private fun MessageBody(
                         description = page.description.ifBlank { names[page.source].orEmpty() },
                     )
                 }
-                openImages(ChatImageVisit(threadId, gallery, start), key)
+                openPreview(ArtifactPreviewVisit(threadId, gallery, start), key)
             }
         }
     }

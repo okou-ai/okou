@@ -27,6 +27,11 @@ use runner_provider::{
 };
 use runner_types::ids::RunId;
 
+#[cfg(any(test, feature = "test-support"))]
+use crate::test_fixtures::active_input_shutdown::{
+    inherit_shutdown_grace_observer, wait_for_shutdown_grace,
+};
+
 #[cfg(test)]
 mod tests;
 
@@ -57,8 +62,8 @@ impl ActiveInputForwarder {
         let task = async move {
             run_forwarder(run_id, source, control, job_cancel, stop_for_task).await;
         };
-        #[cfg(test)]
-        let task = tests::inherit_shutdown_clock(task);
+        #[cfg(any(test, feature = "test-support"))]
+        let task = inherit_shutdown_grace_observer(task);
         let task = tokio::spawn(task);
         Some(Self {
             stop,
@@ -254,8 +259,8 @@ async fn forward(
             }
         } => {
             let grace = tokio::time::timeout(ACTIVE_INPUT_SHUTDOWN_GRACE, operation.as_mut());
-            #[cfg(test)]
-            let grace = tests::wait_for_shutdown_grace(grace);
+            #[cfg(any(test, feature = "test-support"))]
+            let grace = wait_for_shutdown_grace(grace, ACTIVE_INPUT_SHUTDOWN_GRACE);
             match grace.await {
                 Ok(outcome) => outcome,
                 Err(_) => {

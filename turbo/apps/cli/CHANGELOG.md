@@ -1,5 +1,32 @@
 # Changelog
 
+## [10.47.1](https://github.com/okou-ai/okou/compare/cli-v10.47.0...cli-v10.47.1) (2026-11-29)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.890.1
+    * @okouai/pi-agent-runtime bumped to 1.52.115
+
+## [10.47.0](https://github.com/okou-ai/okou/compare/cli-v10.46.4...cli-v10.47.0) (2026-11-29)
+
+
+### Features
+
+* **artifacts:** add favorites behind library and star switches ([#51486](https://github.com/okou-ai/okou/issues/51486)) ([1da0d8b](https://github.com/okou-ai/okou/commit/1da0d8bc39b92e6dbe32d5440cb71c28ff96b21e))
+* restore input-scoped presentation defaults ([#51515](https://github.com/okou-ai/okou/issues/51515)) ([78d5b37](https://github.com/okou-ai/okou/commit/78d5b37dc4cbc8517b1f786bc4ff10baf8f69507))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.146.0
+    * @okouai/core bumped to 8.890.0
+    * @okouai/pi-agent-runtime bumped to 1.52.114
+
 ## [10.46.4](https://github.com/okou-ai/okou/compare/cli-v10.46.3...cli-v10.46.4) (2026-11-28)
 
 

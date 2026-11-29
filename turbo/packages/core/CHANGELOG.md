@@ -1,5 +1,27 @@
 # Changelog
 
+## [8.890.1](https://github.com/okou-ai/okou/compare/core-v8.890.0...core-v8.890.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **api:** supply presentation defaults as system context ([#51857](https://github.com/okou-ai/okou/issues/51857)) ([67b1e5b](https://github.com/okou-ai/okou/commit/67b1e5b5932fe7b7cc1e171a5f0277d59df470bb))
+
+## [8.890.0](https://github.com/okou-ai/okou/compare/core-v8.889.4...core-v8.890.0) (2026-11-29)
+
+
+### Features
+
+* **artifacts:** add favorites behind library and star switches ([#51486](https://github.com/okou-ai/okou/issues/51486)) ([1da0d8b](https://github.com/okou-ai/okou/commit/1da0d8bc39b92e6dbe32d5440cb71c28ff96b21e))
+* restore input-scoped presentation defaults ([#51515](https://github.com/okou-ai/okou/issues/51515)) ([78d5b37](https://github.com/okou-ai/okou/commit/78d5b37dc4cbc8517b1f786bc4ff10baf8f69507))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.146.0
+
 ## [8.889.4](https://github.com/okou-ai/okou/compare/core-v8.889.3...core-v8.889.4) (2026-11-28)
 
 

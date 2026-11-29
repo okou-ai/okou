@@ -10,12 +10,12 @@ import flow_metadata_keys as metadata_keys
 import mitm_addon
 import response_streaming
 import usage
+from tests.body_decode_helpers import encode_streaming_fixture_body
 from tests.flow_helpers import response_stream
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.model_provider_sse_usage_helpers import model_sse_parse_warnings
 from tests.model_sse_cooperative_helpers import (
     build_model_sse_updates,
-    encode_model_sse,
     make_model_sse_pipeline_flow,
     model_sse_terminal,
     model_sse_update,
@@ -38,7 +38,7 @@ async def test_gzip_callback_and_heartbeat_bound_usage_across_decoder_deliveries
     count = 10_000
     body = model_sse_updates(protocol, count)
     body += model_sse_terminal(protocol, count + 1)
-    wire = encode_model_sse(body, "gzip")
+    wire = encode_streaming_fixture_body(body, "gzip")
     assert len(body) > 64 * 1024
     assert len(wire) < 65_535
     mitm_addon.responseheaders(flow)
@@ -76,7 +76,7 @@ async def test_partitions_preserve_final_usage_and_trailing_event(
     # End with a captured trailing event rather than a blank-line terminator.
     body += model_sse_terminal(protocol, 41).rstrip(b"\n")
     body = body.replace(b"\n", b"\r\n")
-    wire = encode_model_sse(body, encoding)
+    wire = encode_streaming_fixture_body(body, encoding)
     chunks = (
         [wire]
         if chunk_size is None
@@ -109,7 +109,7 @@ async def test_partitions_preserve_final_usage_and_trailing_event(
 async def test_blank_and_ignored_frames_consume_work_before_usage(real_flow, tmp_path, prefix):
     flow = make_model_sse_pipeline_flow(real_flow, tmp_path)
     mitm_addon.responseheaders(flow)
-    wire = encode_model_sse(prefix + model_sse_terminal("anthropic", 17), "gzip")
+    wire = encode_streaming_fixture_body(prefix + model_sse_terminal("anthropic", 17), "gzip")
     assert response_stream(flow)(wire) == wire
     assert flow.metadata[metadata_keys.MODEL_PROVIDER_USAGE] == {}
     assert response_streaming.has_pending_response_inspection(flow)
@@ -130,7 +130,9 @@ async def test_blank_and_ignored_frames_consume_work_before_usage(real_flow, tmp
 async def test_large_fragments_checkpoint_before_reaching_later_usage(real_flow, tmp_path, prefix):
     flow = make_model_sse_pipeline_flow(real_flow, tmp_path)
     mitm_addon.responseheaders(flow)
-    wire = encode_model_sse(prefix + b"\n\n" + model_sse_terminal("anthropic", 17), "gzip")
+    wire = encode_streaming_fixture_body(
+        prefix + b"\n\n" + model_sse_terminal("anthropic", 17), "gzip"
+    )
     assert response_stream(flow)(wire) == wire
     assert flow.metadata[metadata_keys.MODEL_PROVIDER_USAGE] == {}
     assert response_streaming.has_pending_response_inspection(flow)
@@ -148,7 +150,7 @@ async def test_terminal_hooks_join_pending_usage_and_preserve_decode_error_polic
     flow = make_model_sse_pipeline_flow(real_flow, tmp_path, protocol=protocol, billable=True)
     body = model_sse_updates(protocol, 40)
     body += model_sse_terminal(protocol, 41)
-    wire = encode_model_sse(body, "gzip")
+    wire = encode_streaming_fixture_body(body, "gzip")
     if corrupt:
         wire = wire[:-1]
     with usage_webhook_api() as webhook:
@@ -191,7 +193,9 @@ async def test_abandonment_keeps_only_accepted_prefix_and_reports_incomplete_ins
 ):
     flow = make_model_sse_pipeline_flow(real_flow, tmp_path)
     prefix = model_sse_update("anthropic", 7) if accepted_prefix else b""
-    wire = encode_model_sse(prefix + b"\n" * 100 + model_sse_terminal("anthropic", 999), "gzip")
+    wire = encode_streaming_fixture_body(
+        prefix + b"\n" * 100 + model_sse_terminal("anthropic", 999), "gzip"
+    )
     mitm_addon.responseheaders(flow)
     assert response_stream(flow)(wire) == wire
     quantities = flow.metadata[metadata_keys.MODEL_PROVIDER_USAGE]
@@ -235,11 +239,11 @@ async def test_long_lived_stream_has_no_lifetime_event_cap(real_flow, tmp_path):
     mitm_addon.responseheaders(flow)
     for start in range(1, 2_001, 100):
         body = build_model_sse_updates("anthropic", range(start, start + 100))
-        wire = encode_model_sse(body, "gzip")
+        wire = encode_streaming_fixture_body(body, "gzip")
         assert response_stream(flow)(wire) == wire
         if response_streaming.has_pending_response_inspection(flow):
             await mitm_addon.responseinspection(flow)
-    wire = encode_model_sse(model_sse_terminal("anthropic", 2001), "gzip")
+    wire = encode_streaming_fixture_body(model_sse_terminal("anthropic", 2001), "gzip")
     assert response_stream(flow)(wire) == wire
     await mitm_addon.responseinspection(flow)
     assert mitm_addon.response(flow) is None

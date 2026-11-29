@@ -267,7 +267,7 @@ class OkouAppTest {
                                 defaultModel = defaultModel,
                                 snackbar = snackbar,
                                 feedbackInOverlay = feedbackInOverlay,
-                                settingsContent = { destination, _, _ ->
+                                settingsContent = { destination, _, _, _ ->
                                     val catalogError =
                                         defaultModel
                                             ?.takeIf { destination == SettingsDestination.Overview }

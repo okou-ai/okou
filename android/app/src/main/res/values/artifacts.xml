@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">No chat resources yet</string>
     <string name="chat_resources">Chat resources</string>
     <string name="chat_resources_back">Back to chat resources</string>
     <string name="artifact_title">Artifacts</string>
@@ -39,7 +40,6 @@
     <string name="artifact_preview_unavailable">Temporarily unable to load preview</string>
     <string name="artifact_preview_source_unavailable">Source unavailable</string>
     <string name="artifact_preview_only">Preview only</string>
-    <string name="artifact_source_name">Source conversation · %1$s</string>
     <string name="artifact_view_source">View source conversation</string>
     <string name="artifact_save">Save file</string>
     <string name="artifact_saving">Saving file…</string>
@@ -72,6 +72,11 @@
     <string name="artifact_image_zoom_in">Zoom in</string>
     <string name="artifact_image_zoom_out">Zoom out</string>
     <string name="artifact_image_fit">Fit image</string>
+    <string name="artifact_image_fitted">Fitted to screen</string>
+    <string name="artifact_image_pan_left">Pan left</string>
+    <string name="artifact_image_pan_right">Pan right</string>
+    <string name="artifact_image_pan_up">Pan up</string>
+    <string name="artifact_image_pan_down">Pan down</string>
     <string name="artifact_share_file">Share file</string>
     <string name="artifact_share_image">Share image</string>
     <string name="artifact_save_image">Save image</string>
@@ -102,8 +107,11 @@
     <string name="artifact_link_who_can_view">Who can view</string>
     <string name="artifact_workspace_link_hint">Members of %1$s can open this link.</string>
     <string name="artifact_public_link_hint">Anyone with this link can open it.</string>
-    <string name="artifact_image_page_number" translatable="false">%1$d / %2$d</string>
-    <string name="artifact_image_page_description">Image %1$d of %2$d</string>
     <string name="artifact_image_previous_page">Previous image</string>
     <string name="artifact_image_next_page">Next image</string>
+    <string name="artifact_previous_item">Previous item</string>
+    <string name="artifact_next_item">Next item</string>
+    <string name="artifact_website_cover_description">Website cover</string>
+    <string name="artifact_preview_expand">Expand preview</string>
+    <string name="artifact_preview_collapse">Collapse preview</string>
 </resources>

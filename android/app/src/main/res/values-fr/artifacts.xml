@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">Aucune ressource de conversation pour le moment</string>
     <string name="chat_resources">Ressources de la conversation</string>
     <string name="chat_resources_back">Retour aux ressources de la conversation</string>
     <string name="artifact_title">Artefacts</string>
@@ -39,7 +40,6 @@
     <string name="artifact_preview_unavailable">Impossible de charger l’aperçu pour le moment</string>
     <string name="artifact_preview_source_unavailable">Source indisponible</string>
     <string name="artifact_preview_only">Aperçu uniquement</string>
-    <string name="artifact_source_name">Conversation d’origine · %1$s</string>
     <string name="artifact_view_source">Voir la conversation d’origine</string>
     <string name="artifact_save">Enregistrer le fichier</string>
     <string name="artifact_saving">Enregistrement du fichier…</string>
@@ -72,6 +72,11 @@
     <string name="artifact_image_zoom_in">Agrandir</string>
     <string name="artifact_image_zoom_out">Réduire</string>
     <string name="artifact_image_fit">Ajuster l’image</string>
+    <string name="artifact_image_fitted">Ajustée à l’écran</string>
+    <string name="artifact_image_pan_left">Déplacer vers la gauche</string>
+    <string name="artifact_image_pan_right">Déplacer vers la droite</string>
+    <string name="artifact_image_pan_up">Déplacer vers le haut</string>
+    <string name="artifact_image_pan_down">Déplacer vers le bas</string>
     <string name="artifact_share_file">Partager le fichier</string>
     <string name="artifact_share_image">Partager l’image</string>
     <string name="artifact_save_image">Enregistrer l’image</string>
@@ -102,7 +107,11 @@
     <string name="artifact_link_who_can_view">Qui peut consulter le lien</string>
     <string name="artifact_workspace_link_hint">Les membres de %1$s peuvent ouvrir ce lien.</string>
     <string name="artifact_public_link_hint">Toute personne disposant du lien peut l’ouvrir.</string>
-    <string name="artifact_image_page_description">Image %1$d sur %2$d</string>
     <string name="artifact_image_previous_page">Image précédente</string>
     <string name="artifact_image_next_page">Image suivante</string>
+    <string name="artifact_previous_item">Élément précédent</string>
+    <string name="artifact_next_item">Élément suivant</string>
+    <string name="artifact_website_cover_description">Image de couverture du site</string>
+    <string name="artifact_preview_expand">Agrandir l’aperçu</string>
+    <string name="artifact_preview_collapse">Réduire l’aperçu</string>
 </resources>

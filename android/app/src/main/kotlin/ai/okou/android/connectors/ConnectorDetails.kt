@@ -1,8 +1,8 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.CompactPanelTopAppBar
+import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.ContentReadFailureLayout
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -330,7 +331,7 @@ internal fun ConnectorDetails(
                                     ContentReadFailure(
                                         R.string.chat_list_first_load_failed,
                                         Modifier.fillMaxWidth(),
-                                        failureLayout = ContentReadFailureLayout.Section,
+                                        failureLayout = ContentIllustrationLayout.Section,
                                     )
                                 }
                             }
@@ -580,7 +581,7 @@ internal fun ConnectorSheet(
     inContentFeedbackMessage: String? = null,
     centerCompactContent: Boolean = false,
     retainedScroll: androidx.compose.foundation.ScrollState? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.(bodyHeight: Dp) -> Unit,
 ) {
     val shortWindow = isShortWindowHeight()
     val fullScreen = (expandInShortWindow || compactForm) && shortWindow
@@ -660,11 +661,13 @@ internal fun ConnectorSheet(
                                 ),
                         )
                     }
-                Box(
+                BoxWithConstraints(
                     if (scrollAll) Modifier.fillMaxWidth()
                     else Modifier.weight(1f, fill = fullScreen).fillMaxWidth(),
                     propagateMinConstraints = true,
                 ) {
+                    val bodyHeight =
+                        if (scrollAll) 0.dp else (maxHeight - feedbackSpace).coerceAtLeast(0.dp)
                     Column(
                         Modifier.padding(bottom = feedbackSpace)
                             .then(if (scrollAll) Modifier else Modifier.verticalScroll(scroll)),
@@ -672,8 +675,9 @@ internal fun ConnectorSheet(
                             if (fullScreen && centerCompactContent && !scrollAll)
                                 Arrangement.spacedBy(8.dp, BiasAlignment.Vertical(-0.2f))
                             else Arrangement.spacedBy(8.dp),
-                        content = content,
-                    )
+                    ) {
+                        content(bodyHeight)
+                    }
                     if (overlayFeedback != null) {
                         Box(
                             Modifier.matchParentSize()
@@ -727,7 +731,7 @@ private fun ConnectorPermissionSheet(
                             permissions.failure,
                             R.string.connector_permissions_failed,
                             pendingBody,
-                            failureLayout = ContentReadFailureLayout.Panel,
+                            failureLayout = ContentIllustrationLayout.Panel,
                         )
                     else ->
                         Box(pendingBody) {

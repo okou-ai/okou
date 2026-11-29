@@ -19,12 +19,21 @@ import {
   chatEventCompatibilityRole,
   type ChatEventType,
 } from "@okouai/api-contracts/contracts/chat-events";
+import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
+import { presentationPreferencePrompt } from "@okouai/core/presentation-generation-instructions";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { now } from "../../../lib/time";
 import { db$ } from "../../external/db";
 import type { ApiDispatchTimingCollector } from "../api-dispatch-timing.service";
-import { canonicalChatEventContent } from "../canonical-chat-event-read.service";
+import {
+  canonicalChatEventContent,
+  canonicalChatEventUserMessage,
+} from "../canonical-chat-event-read.service";
+import {
+  projectUserMessage,
+  requiredUserMessageForEvent,
+} from "../chat-user-message.service";
 import { visibleChatEventCondition } from "../chat-event-visibility.service";
 import {
   chatEventTextCondition,
@@ -45,12 +54,28 @@ interface IncompleteRoundEvent {
   readonly eventType: ChatEventType;
   readonly role: "user" | "assistant";
   readonly content: string | null;
-  readonly agentPrompt: string;
+  readonly userMessage: UserMessageDocument | null;
 }
 
 function formatIncompleteEvent(event: IncompleteRoundEvent): string {
   if (event.role === "user") {
-    return `User: ${truncateIncomplete(event.agentPrompt) || "[empty message]"}`;
+    const document = requiredUserMessageForEvent(
+      event.eventType,
+      event.userMessage,
+    );
+    if (!document) {
+      throw new Error("Incomplete input event is missing userMessage");
+    }
+    const projection = projectUserMessage(document);
+    const userText = `User: ${truncateIncomplete(projection.agentPrompt) || "[empty message]"}`;
+    if (projection.presentationPreference === undefined) {
+      return userText;
+    }
+    return [
+      "The following original input keeps its own saved default when resumed; it is not the new continuation input's default:",
+      presentationPreferencePrompt(projection.presentationPreference.format),
+      userText,
+    ].join("\n");
   }
   if (event.content !== null && event.content !== "") {
     return `Assistant (partial): ${truncateIncomplete(event.content)}`;
@@ -135,7 +160,6 @@ function recentRoundAnchors(event: IncompletePromptEvent) {
       .select({
         runId: agentRuns.id,
         status: agentRuns.status,
-        agentPrompt: agentRuns.prompt,
         firstSeq: anchor.seqId,
       })
       .from(anchor)
@@ -190,13 +214,14 @@ export function createIncompletePrompt(
       return "";
     }
     const timing = get(dispatchTiming$);
-    if (event.preparation.hasCompletedPredecessorHistory) {
+    const { promptHistory } = event.preparation;
+    if (promptHistory !== "read") {
       timing.recordDuration(
         "api_dispatch_prepare_prompt_history_query",
         "nested",
         0,
         now(),
-        { prompt_history_query: "completed_predecessor" },
+        { prompt_history_query: promptHistory },
       );
       return "";
     }
@@ -217,7 +242,7 @@ export function createIncompletePrompt(
         status: anchors.status,
         eventType: chatEvents.eventType,
         content: canonicalChatEventContent(),
-        agentPrompt: anchors.agentPrompt,
+        userMessage: canonicalChatEventUserMessage(),
       })
       .from(anchors)
       .innerJoin(
@@ -262,7 +287,7 @@ export function createIncompletePrompt(
         eventType: row.eventType,
         role: chatEventCompatibilityRole(row.eventType),
         content: row.content,
-        agentPrompt: row.agentPrompt,
+        userMessage: row.userMessage,
       });
     }
     return buildWebChatIncompleteContext([...rounds.values()]);

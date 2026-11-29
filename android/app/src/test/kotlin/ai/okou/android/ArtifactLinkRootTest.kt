@@ -57,7 +57,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         }
 
         openArtifact(fixture, fixture.checklist.title)
-        awaitText("Save file")
+        awaitText(fixture.checklistBody, partial = true)
         assertEquals(emptyList<String>(), reads)
         try {
             compose.onNodeWithContentDescription("More actions").performClick()
@@ -70,6 +70,8 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 androidx.compose.ui.test.hasContentDescription("Image actions"),
                 10_000,
             )
+            // Copy feedback can arrive before the preview image is ready to show this notice.
+            awaitText("Preview only")
             compose.onNodeWithContentDescription("Image actions").performClick()
             awaitText("Copy link")
             compose.onNodeWithText("Save image").assertDoesNotExist()
@@ -231,6 +233,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             }
         }
         openWebsite(fixture)
+        awaitFileAction("Share link")
         compose.onNodeWithText("Share link").performClick()
         awaitText("${fixture.site.title} · Current version")
         compose.onNodeWithText("${fixture.site.title} · Version 1").assertDoesNotExist()
@@ -251,6 +254,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         )
         compose.onNodeWithContentDescription("Back").performClick()
         reassigned.set(true)
+        awaitFileAction("Share link")
         compose.onNodeWithText("Share link").performClick()
         awaitText("Couldn’t check link access")
         compose.onNodeWithText(siteAddress).assertDoesNotExist()
@@ -287,7 +291,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText(fixture.sourceTitle).performClick()
         awaitText("Legacy deck")
         compose.onNodeWithText("Legacy deck").performClick()
-        awaitText("Share link")
+        awaitFileAction("Share link")
         compose.onNodeWithText("Share link").performClick()
         awaitText("index.html · Version 2")
         awaitText("Current access · Anyone with the link")

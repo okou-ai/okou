@@ -2,18 +2,20 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.resolvePalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -90,41 +92,121 @@ class ChatRowSwipeTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun selectedRowHasActionColorBehindItsRoundedEdgeInBothDirections() {
+    fun firstArmedSampleAnimatesFromTheRestingColorsOnEitherSide() {
+        compose.setContent {
+            OkouTheme(dark = false) {
+                Box(Modifier.width(300.dp).testTag("swipe")) {
+                    ChatRowSwipe(
+                        ChatRowAction.MarkRead,
+                        ChatRowAction.Archive,
+                        {},
+                        selected = false,
+                    ) { modifier ->
+                        Box(modifier.fillMaxWidth().height(56.dp))
+                    }
+                }
+            }
+        }
+        val row = compose.onNodeWithTag("swipe")
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val resting = colors.secondaryContainer.toArgb()
+        val armed = colors.primary.toArgb()
+        fun revealedColor(sign: Int): Int {
+            val pixels = row.captureToImage().toPixelMap()
+            val x = if (sign > 0) 64 else pixels.width - 65
+            return pixels[x, 5].toArgb()
+        }
+        val unrevealed = revealedColor(1)
+        fun firstVisibleColor(sign: Int): Int {
+            repeat(4) {
+                compose.mainClock.advanceTimeByFrame()
+                val color = revealedColor(sign)
+                if (color != unrevealed) return color
+            }
+            error("Swipe action on side $sign did not draw")
+        }
+
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        try {
+            row.performTouchInput { down(center) }
+            for (sign in listOf(1, -1)) {
+                // The first move, and the reversal in the same gesture, both clear the threshold.
+                row.performTouchInput { moveTo(center + Offset(sign * 88.dp.toPx(), 0f)) }
+                assertEquals(resting, firstVisibleColor(sign))
+                compose.mainClock.advanceTimeBy(80)
+                val inFlight = revealedColor(sign)
+                assertTrue(inFlight != resting && inFlight != armed)
+                compose.mainClock.advanceTimeBy(110)
+                assertEquals(armed, revealedColor(sign))
+            }
+            row.performTouchInput { cancel() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun selectedRowAndSwipeTrackUseTheMeasuredCapsuleInBothDirections() {
+        val rowHeight = mutableStateOf(56.dp)
+        val actions = mutableListOf<ChatRowAction>()
         compose.setContent {
             OkouTheme(dark = true) {
                 Box(Modifier.width(300.dp).background(Color.Black).testTag("swipe")) {
                     ChatRowSwipe(
                         ChatRowAction.MarkUnread,
                         ChatRowAction.Archive,
-                        {},
+                        { actions.add(it) },
                         selected = true,
                     ) { modifier ->
                         ListItem(
                             selected = true,
                             onClick = {},
-                            shapes =
-                                ListItemDefaults.shapes(
-                                    selectedShape = MaterialTheme.shapes.extraLarge,
-                                ),
-                            modifier = modifier.fillMaxWidth(),
+                            shapes = chatRowShapes(),
+                            modifier = modifier.fillMaxWidth().height(rowHeight.value),
                         ) {}
                     }
                 }
             }
         }
         val row = compose.onNodeWithTag("swipe")
-        row.performTouchInput { down(center) }
-        for (sign in listOf(1, -1)) {
-            row.performTouchInput { moveTo(center + Offset(sign * 88.dp.toPx(), 0f)) }
-            val pixels = row.captureToImage().toPixelMap()
-            fun x(distance: Int) = if (sign > 0) distance else pixels.width - distance - 1
-            val action = pixels[x(30), 2]
-            assertTrue(action != Color.Black)
-            assertEquals(action, pixels[x(90), 2])
-            assertTrue(action != pixels[x(90), pixels.height / 2])
+        for (height in listOf(56, 88)) {
+            compose.runOnIdle { rowHeight.value = height.dp }
+            val resting = row.captureToImage().toPixelMap()
+            val selected = resting[150, height / 2]
+            assertTrue(selected != Color.Black)
+            val corner = if (height == 56) selected else Color.Black
+            assertEquals(corner, resting[16, 4])
+            assertEquals(corner, resting[resting.width - 17, 4])
+
+            for (sign in listOf(1, -1)) {
+                row.performTouchInput {
+                    down(center)
+                    moveTo(center + Offset(sign * 88.dp.toPx(), 0f))
+                }
+                val pixels = row.captureToImage().toPixelMap()
+                fun x(distance: Int) = if (sign > 0) distance else pixels.width - distance - 1
+                val action = pixels[x(60), 2]
+                assertTrue(action != Color.Black && action != selected)
+                assertEquals(Color.Black, pixels[x(4), 4])
+                assertEquals(if (height == 56) action else Color.Black, pixels[x(16), 4])
+                assertEquals(action, pixels[x(90), 2])
+                assertEquals(selected, pixels[x(90), height / 2])
+                assertEquals(if (height == 56) selected else action, pixels[x(104), 4])
+                row.performTouchInput { cancel() }
+                compose.waitUntil(
+                    "Selected fill and both caps restored after cancellation",
+                    3_000,
+                ) {
+                    val restored = row.captureToImage().toPixelMap()
+                    restored[150, height / 2] == selected &&
+                        restored[16, 4] == corner &&
+                        restored[restored.width - 17, 4] == corner
+                }
+            }
         }
-        row.performTouchInput { cancel() }
+        compose.runOnIdle { assertTrue(actions.isEmpty()) }
     }
 
     @Test

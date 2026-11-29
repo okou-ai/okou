@@ -76,6 +76,11 @@
     <string name="conversation_code_copy">Copia codice</string>
     <string name="conversation_code_copied">Codice copiato</string>
     <string name="conversation_code_copy_failed">Impossibile copiare il codice</string>
+    <string name="conversation_mermaid_show_source">Mostra il codice sorgente</string>
+    <string name="conversation_mermaid_hide_source">Nascondi il codice sorgente</string>
+    <string name="conversation_mermaid_unavailable">Impossibile visualizzare questo diagramma</string>
+    <string name="conversation_mermaid_diagram">Diagramma Mermaid</string>
+    <string name="conversation_mermaid_open">Apri diagramma Mermaid</string>
     <plurals name="conversation_code_lines">
         <item quantity="one">%1$d riga visualizzata su %2$d</item>
         <item quantity="many">%1$d righe visualizzate su %2$d</item>

@@ -24,21 +24,27 @@ pub fn png_base64(width: u32, height: u32) -> std::io::Result<String> {
     let mut pixels = flate2::write::ZlibEncoder::new(png, flate2::Compression::none());
     // RGB values repeat every 256 columns and rows. Build each distinct row
     // once, while retaining every pixel and the same per-row zlib writes.
-    let mut scanlines = Vec::with_capacity(height.min(256) as usize);
-    for row in 0..height.min(256) {
-        let mut period = Vec::with_capacity(width.min(256) as usize * 3);
-        for column in 0..width.min(256) {
-            period.extend_from_slice(&[row as u8, column as u8, 128]);
+    let row_bytes = 1 + width as usize * 3;
+    let period_bytes = width.min(256) as usize * 3;
+    let mut scanlines = vec![0; row_bytes * height.min(256) as usize];
+    for (row, scanline) in scanlines.chunks_exact_mut(row_bytes).enumerate() {
+        let (_, rgb) = scanline.split_at_mut(1);
+        let (period, remaining) = rgb.split_at_mut(period_bytes);
+        for (column, pixel) in period.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+            *pixel = [row as u8, column as u8, 128];
         }
-        let mut scanline = Vec::with_capacity(1 + width as usize * 3);
-        scanline.push(0);
-        for _ in 0..width / 256 {
-            scanline.extend_from_slice(&period);
+        if !remaining.is_empty() {
+            for part in remaining.chunks_mut(period_bytes) {
+                let (prefix, _) = period.split_at(part.len());
+                part.copy_from_slice(prefix);
+            }
         }
-        scanline.extend(period.iter().take((width % 256) as usize * 3).copied());
-        scanlines.push(scanline);
     }
-    for scanline in scanlines.iter().cycle().take(height as usize) {
+    for scanline in scanlines
+        .chunks_exact(row_bytes)
+        .cycle()
+        .take(height as usize)
+    {
         pixels.write_all(scanline)?;
     }
     let mut png = pixels.finish()?;

@@ -1,7 +1,7 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.ContentReadFailureLayout
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
@@ -59,7 +59,7 @@ internal fun ConnectorReadFailureContent(
     failure: ConnectorReadFailure,
     @StringRes unavailable: Int,
     modifier: Modifier,
-    failureLayout: ContentReadFailureLayout = ContentReadFailureLayout.Viewport,
+    failureLayout: ContentIllustrationLayout = ContentIllustrationLayout.Viewport,
 ) {
     if (failure == ConnectorReadFailure.Unavailable) {
         ConnectorReadError(unavailable, modifier)

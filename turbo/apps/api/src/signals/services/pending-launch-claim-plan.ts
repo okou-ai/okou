@@ -1,7 +1,7 @@
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { morningBriefScheduleClaims } from "@okouai/db/schema/morning-brief-schedule-claim";
-import { and, eq, isNull, ne, notExists, sql, type SQL } from "drizzle-orm";
+import { and, eq, gt, isNull, notExists, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { nowDate } from "../../lib/time";
 import { queuedThreadInputCondition } from "./chat-queued-event.service";
@@ -22,13 +22,13 @@ export interface PendingLaunchClaim {
 }
 
 /**
- * Delete the queue row atomically when this launch consumes the thread's last
- * queued input and no concurrent enqueue has advanced `queuedAt`.
+ * Delete the queue row after the verified FIFO head is replaced, if no later
+ * input remains and no concurrent enqueue has advanced `queuedAt`.
  */
 export function pendingLaunchEmptyQueueDeleteSql(
   claim: PendingLaunchClaim,
-  claimedEventId: string,
-  prerequisite?: SQL,
+  claimedInputSeqId: SQL,
+  prerequisite: SQL,
 ) {
   const remainingInput = new QueryBuilder()
     .select({ id: chatEvents.id })
@@ -36,7 +36,7 @@ export function pendingLaunchEmptyQueueDeleteSql(
     .where(
       and(
         queuedThreadInputCondition(claim.chatThreadId),
-        ne(chatEvents.id, claimedEventId),
+        gt(chatEvents.seqId, claimedInputSeqId),
       ),
     );
   return sql`DELETE FROM ${queuedChatThreads}

@@ -10,7 +10,14 @@ internal data class ConversationCodeTarget(
     val path: String,
 )
 
-internal data class ConversationCodeSource(val language: String?, val text: String) {
+internal data class ConversationCodeSource(
+    val language: String?,
+    val text: String,
+    val closed: Boolean = false,
+) {
+    val isMermaid: Boolean
+        get() = language.equals("mermaid", ignoreCase = true)
+
     val lineCount: Int
     val preview: String
 
@@ -55,7 +62,7 @@ internal fun FencedCodeBlock.conversationCodeSource(
             }
             append(literal, start, literal.length)
         }
-    return ConversationCodeSource(language, source)
+    return ConversationCodeSource(language, source, closed = closingFenceLength != null)
 }
 
 internal fun codeDisplayText(source: String): String {

@@ -94,7 +94,6 @@
     <string name="settings_proactive_refresh_failed">Synchronisierung fehlgeschlagen. Die zuletzt bestätigte Einstellung wird angezeigt.</string>
     <string name="settings_proactive_preparing">Zeitplan wird vorbereitet …</string>
     <string name="settings_proactive_schedule_failed">Deine Auswahl wurde gespeichert. Prüfe den Zeitplan.</string>
-    <string name="settings_proactive_save_unconfirmed">Das Speichern ist noch nicht bestätigt.</string>
     <string name="settings_morning_brief">Morgenbriefing</string>
     <string name="settings_morning_brief_detail">Wird vor 7:00 Uhr in deiner gewählten Zeitzone zugestellt</string>
     <string name="settings_morning_brief_save_failed">Das Morgenbriefing konnte nicht gespeichert werden. Die vorherige Einstellung wurde wiederhergestellt.</string>

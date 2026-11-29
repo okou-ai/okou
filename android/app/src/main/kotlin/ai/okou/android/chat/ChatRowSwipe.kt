@@ -1,8 +1,7 @@
 package ai.okou.android.chat
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitDragOrCancellation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -16,13 +15,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,13 +30,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -62,10 +61,8 @@ private val swipeActionInset = 12.dp
 private val swipeIconSize = 18.dp
 private val swipeActionGap = 6.dp
 private const val SwipeHorizontalRatio = 1.5f
-private const val SwipeFeedbackMillis = 150
 private val swipeReturn = tween<Float>(200, easing = ChatListMotionEasing)
-private val swipeColorFeedback = tween<Color>(SwipeFeedbackMillis, easing = ChatListMotionEasing)
-private val swipeIconFeedback = tween<Float>(SwipeFeedbackMillis, easing = ChatListMotionEasing)
+private val swipeFeedback = tween<Float>(150, easing = ChatListMotionEasing)
 
 private data class SwipeReveal(val offset: Float = 0f, val ready: Boolean = false) {
     val fromStart: Boolean
@@ -173,13 +170,18 @@ internal fun ChatRowSwipe(
                 }
             }
     Box(
-        Modifier.clip(ListItemDefaults.shapes().shape)
+        Modifier.graphicsLayer {
+                shape = CircleShape
+                clip = reveal.offset != 0f
+            }
             .onGloballyPositioned { windowX = it.positionInWindow().x }
             .then(input),
     ) {
         val revealed = if (reveal.fromStart) readAction else archiveAction
         if (reveal.offset != 0f && revealed != null) {
-            ChatSwipeAction(revealed, reveal, selected, Modifier.matchParentSize())
+            key(reveal.fromStart) {
+                ChatSwipeAction(revealed, reveal, selected, Modifier.matchParentSize())
+            }
         }
         content(Modifier.offset { IntOffset(reveal.offset.roundToInt(), 0) })
     }
@@ -193,24 +195,13 @@ private fun ChatSwipeAction(
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val background by
-        animateColorAsState(
-            if (reveal.ready) colors.primary else colors.secondaryContainer,
-            animationSpec = swipeColorFeedback,
-            label = "Swipe action background",
-        )
-    val foreground by
-        animateColorAsState(
-            if (reveal.ready) colors.onPrimary else colors.onSecondaryContainer,
-            animationSpec = swipeColorFeedback,
-            label = "Swipe action foreground",
-        )
-    val scale by
-        animateFloatAsState(
-            if (reveal.ready) 1.12f else 1f,
-            animationSpec = swipeIconFeedback,
-            label = "Swipe action icon scale",
-        )
+    // The first delivered drag sample can already clear the action threshold.
+    val feedback = remember { Animatable(0f) }
+    LaunchedEffect(reveal.ready) {
+        val target = if (reveal.ready) 1f else 0f
+        if (feedback.value != target) feedback.animateTo(target, swipeFeedback)
+    }
+    val foreground = lerp(colors.onSecondaryContainer, colors.onPrimary, feedback.value)
     val label = stringResource(action.label(short = true))
     val style =
         MaterialTheme.typography.labelMedium.copy(
@@ -225,6 +216,7 @@ private fun ChatSwipeAction(
             tint = foreground,
             modifier =
                 Modifier.size(swipeIconSize).graphicsLayer {
+                    val scale = 1f + .12f * feedback.value
                     scaleX = scale
                     scaleY = scale
                 },
@@ -237,6 +229,7 @@ private fun ChatSwipeAction(
                 val width = abs(reveal.offset.roundToInt()).toFloat().coerceAtMost(size.width)
                 val fromLeft = reveal.fromStart == (layoutDirection == LayoutDirection.Ltr)
                 val left = if (fromLeft) 0f else size.width - width
+                val background = lerp(colors.secondaryContainer, colors.primary, feedback.value)
                 // The opaque selected row covers the track except at its moving rounded edge.
                 if (selected) drawRect(background)
                 else drawRect(background, Offset(left, 0f), Size(width, size.height))

@@ -44,6 +44,7 @@ from .model_tokens import (
     MODEL_USAGE_CATEGORY_OUTPUT,
     MODEL_USAGE_IDENTITY_FIELD,
     MODEL_USAGE_QUANTITY_FIELD,
+    has_model_usage_category,
     has_positive_model_provider_usage,
     update_model_usage_quantity,
 )
@@ -324,7 +325,7 @@ def _usage_from_extraction(
         event_name=None,
         data_event_type=data_event_type,
     )
-    if not any(category in extracted_usage for category in MODEL_USAGE_CATEGORIES):
+    if not has_model_usage_category(extracted_usage):
         return None, None
     return extracted_usage, None
 
@@ -630,21 +631,7 @@ def _store_sse_result_values(
     if on_observation is not None:
         on_observation(target, terminal)
 
-    if not has_positive_model_provider_usage(source):
-        return None
-    if not data_event_identity_consistent:
-        return None
-    if event_name is None:
-        if not _is_known_terminal_usage_event(data_type):
-            return None
-        if data_event_type not in (None, _RESPONSES_EVENT_TERMINAL):
-            return None
-        return source
-    if not _is_known_terminal_usage_event(event_name):
-        return None
-    if data_event_type not in (None, _RESPONSES_EVENT_TERMINAL):
-        return None
-    if data_type is not None and data_type != event_name:
+    if not has_positive_model_provider_usage(source) or not terminal:
         return None
     return source
 
@@ -853,7 +840,7 @@ def model_json_usage_from_result(
 
     usage: dict = {}
     _store_response_values(result.values, usage)
-    if not any(category in usage for category in MODEL_USAGE_CATEGORIES):
+    if not has_model_usage_category(usage):
         return None
     return usage
 

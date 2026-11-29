@@ -661,6 +661,8 @@ class ConversationRouteTest {
         }
         val emptyHistory = compose.activity.getString(R.string.history_empty)
         compose.waitUntilExactlyOneExists(hasText(emptyHistory), 10_000)
+        val art = compose.onNodeWithTag("content-empty-illustration")
+        art.assertIsDisplayed()
         val refreshRequested = CountDownLatch(1)
         val allowRefreshResponse = CountDownLatch(1)
         val historyRows = fixture.historyRows
@@ -678,6 +680,7 @@ class ConversationRouteTest {
             compose.waitUntil(5_000) { refreshRequested.count == 0L }
             compose.onNode(progress).assertIsDisplayed()
             compose.onNodeWithText(emptyHistory).assertIsDisplayed()
+            art.assertIsDisplayed()
         } finally {
             allowRefreshResponse.countDown()
         }

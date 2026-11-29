@@ -197,12 +197,12 @@ private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
                     onClick = copy,
                 ),
             )
-            if (link.audience != ArtifactAudience.PRIVATE)
+            if (link.audience != ArtifactAudience.PRIVATE || openWebsiteLink != null)
                 add(
                     WorkspaceMenuItem(
                         stringResource(R.string.artifact_share_link),
                         R.drawable.ic_share,
-                        onClick = share,
+                        onClick = openWebsiteLink ?: share,
                     ),
                 )
             if (link.canManage)
@@ -223,9 +223,17 @@ private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
             ArtifactLinkPhase.VerificationFailed -> R.string.artifact_link_load_failed
             else -> R.string.artifact_link_verifying
         }
-    return listOf(
-        WorkspaceMenuItem(stringResource(feedback), enabled = false, onClick = {}),
-    )
+    return buildList {
+        if (openWebsiteLink != null)
+            add(
+                WorkspaceMenuItem(
+                    stringResource(R.string.artifact_share_link),
+                    R.drawable.ic_share,
+                    onClick = openWebsiteLink,
+                ),
+            )
+        add(WorkspaceMenuItem(stringResource(feedback), enabled = false, onClick = {}))
+    }
 }
 
 @Composable

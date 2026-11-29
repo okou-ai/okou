@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">Ainda não há recursos da conversa</string>
     <string name="chat_resources">Recursos da conversa</string>
     <string name="chat_resources_back">Voltar aos recursos da conversa</string>
     <string name="artifact_title">Artefatos</string>
@@ -39,7 +40,6 @@
     <string name="artifact_preview_unavailable">Não foi possível carregar a prévia no momento</string>
     <string name="artifact_preview_source_unavailable">Fonte indisponível</string>
     <string name="artifact_preview_only">Apenas prévia</string>
-    <string name="artifact_source_name">Conversa de origem · %1$s</string>
     <string name="artifact_view_source">Ver conversa de origem</string>
     <string name="artifact_save">Salvar arquivo</string>
     <string name="artifact_saving">Salvando o arquivo…</string>
@@ -72,6 +72,11 @@
     <string name="artifact_image_zoom_in">Ampliar</string>
     <string name="artifact_image_zoom_out">Reduzir</string>
     <string name="artifact_image_fit">Ajustar imagem</string>
+    <string name="artifact_image_fitted">Ajustada à tela</string>
+    <string name="artifact_image_pan_left">Mover para a esquerda</string>
+    <string name="artifact_image_pan_right">Mover para a direita</string>
+    <string name="artifact_image_pan_up">Mover para cima</string>
+    <string name="artifact_image_pan_down">Mover para baixo</string>
     <string name="artifact_share_file">Compartilhar arquivo</string>
     <string name="artifact_share_image">Compartilhar imagem</string>
     <string name="artifact_save_image">Salvar imagem</string>
@@ -102,7 +107,11 @@
     <string name="artifact_link_who_can_view">Quem pode visualizar</string>
     <string name="artifact_workspace_link_hint">Os membros de %1$s podem abrir este link.</string>
     <string name="artifact_public_link_hint">Qualquer pessoa com este link pode abri-lo.</string>
-    <string name="artifact_image_page_description">Imagem %1$d de %2$d</string>
     <string name="artifact_image_previous_page">Imagem anterior</string>
     <string name="artifact_image_next_page">Próxima imagem</string>
+    <string name="artifact_previous_item">Item anterior</string>
+    <string name="artifact_next_item">Próximo item</string>
+    <string name="artifact_website_cover_description">Capa do site</string>
+    <string name="artifact_preview_expand">Expandir prévia</string>
+    <string name="artifact_preview_collapse">Recolher prévia</string>
 </resources>

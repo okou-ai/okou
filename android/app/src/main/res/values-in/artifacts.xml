@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">Belum ada sumber daya chat</string>
     <string name="chat_resources">Sumber daya chat</string>
     <string name="chat_resources_back">Kembali ke sumber daya chat</string>
     <string name="artifact_title">Artefak</string>
@@ -39,7 +40,6 @@
     <string name="artifact_preview_unavailable">Pratinjau untuk sementara tidak dapat dimuat</string>
     <string name="artifact_preview_source_unavailable">Sumber tidak tersedia</string>
     <string name="artifact_preview_only">Hanya pratinjau</string>
-    <string name="artifact_source_name">Percakapan asal · %1$s</string>
     <string name="artifact_view_source">Lihat percakapan asal</string>
     <string name="artifact_save">Simpan file</string>
     <string name="artifact_saving">Menyimpan file…</string>
@@ -72,6 +72,11 @@
     <string name="artifact_image_zoom_in">Perbesar</string>
     <string name="artifact_image_zoom_out">Perkecil</string>
     <string name="artifact_image_fit">Sesuaikan gambar</string>
+    <string name="artifact_image_fitted">Sesuai layar</string>
+    <string name="artifact_image_pan_left">Geser ke kiri</string>
+    <string name="artifact_image_pan_right">Geser ke kanan</string>
+    <string name="artifact_image_pan_up">Geser ke atas</string>
+    <string name="artifact_image_pan_down">Geser ke bawah</string>
     <string name="artifact_share_file">Bagikan file</string>
     <string name="artifact_share_image">Bagikan gambar</string>
     <string name="artifact_save_image">Simpan gambar</string>
@@ -102,7 +107,11 @@
     <string name="artifact_link_who_can_view">Siapa yang dapat melihat</string>
     <string name="artifact_workspace_link_hint">Anggota %1$s dapat membuka tautan ini.</string>
     <string name="artifact_public_link_hint">Siapa pun yang memiliki tautan ini dapat membukanya.</string>
-    <string name="artifact_image_page_description">Gambar %1$d dari %2$d</string>
     <string name="artifact_image_previous_page">Gambar sebelumnya</string>
     <string name="artifact_image_next_page">Gambar berikutnya</string>
+    <string name="artifact_previous_item">Item sebelumnya</string>
+    <string name="artifact_next_item">Item berikutnya</string>
+    <string name="artifact_website_cover_description">Sampul situs web</string>
+    <string name="artifact_preview_expand">Perbesar pratinjau</string>
+    <string name="artifact_preview_collapse">Perkecil pratinjau</string>
 </resources>

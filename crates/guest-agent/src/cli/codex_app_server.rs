@@ -26,8 +26,6 @@ use guest_telemetry::log_warn;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
-use tokio::io::{AsyncBufReadExt, BufReader, Lines};
-use tokio::process::{ChildStdin, ChildStdout};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
@@ -35,14 +33,12 @@ use crate::error::AgentError;
 
 use super::{
     LOG_TAG, child_env,
-    child_exit_notifier::{
-        ChildExitNotifier, child_exited_without_reaping, wait_for_child_exit_without_reaping,
-    },
+    child_exit_notifier::ChildExitNotifier,
     diagnostics, exec_boundary,
-    line_reader::{UnboundedLineError, read_unbounded_utf8_line},
-    native_child::NativeChild,
+    line_reader::UnboundedLineError,
+    native_child::{NativeChild, NativeChildExitError},
     native_json_rpc::{IncomingMessage, bounded_method_name},
-    native_stdio_write::{NativeStdioWrite, encode_json_line},
+    native_stdio::{NativeStdio, NativeStdioRead, encode_json_line},
 };
 
 const METHOD_NOT_FOUND: i64 = -32601;
@@ -280,15 +276,12 @@ impl From<CodexAppServerError> for AgentError {
 /// the owned child process group is killed before the child handle is dropped,
 /// and the stderr collection task is aborted.
 pub struct CodexAppServerClient {
-    stdin: Option<ChildStdin>,
-    stdout_lines: Option<Lines<BufReader<ChildStdout>>>,
+    stdio: NativeStdio,
     child: NativeChild,
     stderr_handle: Option<JoinHandle<Vec<String>>>,
     stderr_tail: Vec<String>,
     next_request_id: i64,
     in_flight_request_id: Option<JsonRpcId>,
-    outbound_write: NativeStdioWrite,
-    stream_unusable_reason: Option<String>,
     notifications: VecDeque<ServerNotification>,
     opt_out_notification_methods: Vec<String>,
     closed: bool,
@@ -381,15 +374,12 @@ impl CodexAppServerClient {
         };
 
         Ok(Self {
-            stdin: Some(stdin),
-            stdout_lines: Some(BufReader::new(stdout).lines()),
+            stdio: NativeStdio::new(stdin, stdout),
             child: NativeChild::new(child, exit_notifier),
             stderr_handle: Some(stderr_handle),
             stderr_tail: Vec::new(),
             next_request_id: 1,
             in_flight_request_id: None,
-            outbound_write: NativeStdioWrite::default(),
-            stream_unusable_reason: None,
             notifications: VecDeque::new(),
             opt_out_notification_methods: config.opt_out_notification_methods,
             closed: false,
@@ -662,9 +652,7 @@ impl CodexAppServerClient {
             return Ok(());
         }
 
-        let requested_graceful_shutdown = self.stdin.is_some();
-        self.close_io_handles();
-        if requested_graceful_shutdown {
+        if self.stdio.close() {
             tokio::task::yield_now().await;
         }
         self.finish_close().await
@@ -687,7 +675,7 @@ impl CodexAppServerClient {
             return Ok(());
         }
 
-        self.close_io_handles();
+        self.stdio.close();
         self.finish_close().await
     }
 
@@ -707,87 +695,54 @@ impl CodexAppServerClient {
         pending_method: &str,
     ) -> Result<IncomingMessage, CodexAppServerError> {
         loop {
-            let has_exit_notifier = self.child.exit_notifier().is_some();
-            let fallback_child_id = self.child.id();
-            tokio::select! {
-                biased;
-                line = {
-                    let Some(stdout_lines) = self.stdout_lines.as_mut() else {
-                        return Err(self.poison_stream("app-server stdout is closed"));
-                    };
-                    read_unbounded_utf8_line(stdout_lines)
-                } => {
-                    let line = match line {
-                        Ok(Some(line)) => line,
-                        Ok(None) => {
-                            // Stdout stays first so buffered responses win. EOF
-                            // may also be ready when the child has already exited;
-                            // observe before poison_error sends our cleanup signal.
-                            // Do not reap here: group cleanup still owns this PID.
-                            if let Some(child_id) = fallback_child_id {
-                                match child_exited_without_reaping(child_id) {
-                                    Ok(true) => return Err(self.finish_observed_child_exit(pending_method).await),
-                                    Ok(false) => {}
-                                    Err(error) => return Err(self.poison_error(CodexAppServerError::Io(
-                                        std::io::Error::new(error.kind(), format!(
-                                            "observe child exit after stdout EOF while waiting for {pending_method}: {error}"
-                                        )),
-                                    ))),
-                                }
-                            }
-                            return Err(self.poison_error(CodexAppServerError::Disconnected {
-                                method: pending_method.to_string(),
-                            }));
-                        }
-                        Err(UnboundedLineError::Io(error)) => {
-                            return Err(self.poison_error(CodexAppServerError::Io(error)));
-                        }
-                        Err(error @ UnboundedLineError::InvalidUtf8 { .. }) => {
-                            return Err(self.poison_stream(format!("app-server {error}")));
-                        }
-                    };
-                    if line.trim().is_empty() {
-                        continue;
-                    }
+            match self.stdio.read_event(&self.child).await {
+                NativeStdioRead::Line(line) => {
                     return parse_incoming_message(&line).map_err(|error| self.poison_error(error));
                 }
-                exit = async {
-                    match self.child.exit_notifier() {
-                        Some(exit_notifier) => Some(exit_notifier.wait_for_exit().await),
-                        None => None,
-                    }
-                }, if has_exit_notifier && self.child.is_owned() => {
-                    let Some(exit) = exit else {
-                        return Err(self.poison_stream("app-server exit notifier disappeared"));
-                    };
-                    if let Err(error) = exit {
-                        log_warn!(
-                            LOG_TAG,
-                            "Codex app-server pidfd exit notification failed; natural exit cleanup will use non-reaping wait fallback: {error}"
-                        );
-                        self.child.disable_exit_notifier();
-                        continue;
-                    }
+                NativeStdioRead::Eof => return Err(self.finish_stdout_eof(pending_method).await),
+                NativeStdioRead::Closed => {
+                    return Err(self.poison_stream("app-server stdout is closed"));
+                }
+                NativeStdioRead::ReadError(UnboundedLineError::Io(error))
+                | NativeStdioRead::Exit(Err(NativeChildExitError::Poll(error))) => {
+                    return Err(self.poison_error(CodexAppServerError::Io(error)));
+                }
+                NativeStdioRead::ReadError(error @ UnboundedLineError::InvalidUtf8 { .. }) => {
+                    return Err(self.poison_stream(format!("app-server {error}")));
+                }
+                NativeStdioRead::Exit(Ok(())) => {
                     return Err(self.finish_observed_child_exit(pending_method).await);
                 }
-                exit = async {
-                    match fallback_child_id {
-                        Some(child_id) => {
-                            Some(wait_for_child_exit_without_reaping(child_id).await)
-                        }
-                        None => None,
-                    }
-                }, if !has_exit_notifier && self.child.is_owned() => {
-                    let Some(exit) = exit else {
-                        return Err(self.poison_stream("app-server child PID disappeared"));
-                    };
-                    if let Err(error) = exit {
-                        return Err(self.poison_error(CodexAppServerError::Io(error)));
-                    }
-                    return Err(self.finish_observed_child_exit(pending_method).await);
+                NativeStdioRead::Exit(Err(NativeChildExitError::MissingPid)) => {
+                    return Err(self.poison_stream("app-server child PID disappeared"));
+                }
+                NativeStdioRead::Exit(Err(NativeChildExitError::Notifier(error))) => {
+                    log_warn!(
+                        LOG_TAG,
+                        "Codex app-server pidfd exit notification failed; natural exit cleanup will use non-reaping wait fallback: {error}"
+                    );
+                    self.child.disable_exit_notifier();
                 }
             }
         }
+    }
+
+    async fn finish_stdout_eof(&mut self, pending_method: &str) -> CodexAppServerError {
+        // EOF can win the select even if the child has already exited. Check
+        // before poisoning the stream so cleanup can use the real exit status.
+        match self.child.try_observe_exit() {
+            Ok(Some(true)) => return self.finish_observed_child_exit(pending_method).await,
+            Ok(_) => {}
+            Err(error) => {
+                return self.poison_error(CodexAppServerError::Io(std::io::Error::new(
+                    error.kind(),
+                    format!("observe child exit after stdout EOF while waiting for {pending_method}: {error}"),
+                )));
+            }
+        }
+        self.poison_error(CodexAppServerError::Disconnected {
+            method: pending_method.to_string(),
+        })
     }
 
     async fn finish_observed_child_exit(&mut self, pending_method: &str) -> CodexAppServerError {
@@ -819,25 +774,22 @@ impl CodexAppServerClient {
 
     async fn write_message(&mut self, message: &Value) -> Result<(), CodexAppServerError> {
         self.ensure_outbound_stream_usable()?;
-        let Some(stdin) = self.stdin.as_mut() else {
+        let Some(writer) = self.stdio.writer() else {
             return Err(CodexAppServerError::Protocol(
                 "app-server stdin is closed".to_string(),
             ));
         };
         let bytes = encode_json_line(message)?;
-        self.outbound_write
-            .write(stdin, &bytes)
+        writer
+            .write(&bytes)
             .await
             .map_err(|error| self.poison_error(CodexAppServerError::Io(error)))
     }
 
     fn ensure_stream_usable(&mut self) -> Result<(), CodexAppServerError> {
         self.ensure_outbound_stream_usable()?;
-        if self.stdin.is_none() {
+        if !self.stdio.is_open() {
             return Err(self.poison_stream("app-server stdin is closed"));
-        }
-        if self.stdout_lines.is_none() {
-            return Err(self.poison_stream("app-server stdout is closed"));
         }
         if self.in_flight_request_id.is_some() {
             return Err(self.poison_stream("previous app-server request did not complete"));
@@ -846,14 +798,9 @@ impl CodexAppServerClient {
     }
 
     fn ensure_outbound_stream_usable(&mut self) -> Result<(), CodexAppServerError> {
-        if let Some(message) = self.stream_unusable_reason.clone() {
-            self.child.kill_group();
-            return Err(CodexAppServerError::Protocol(message));
-        }
-        if self.outbound_write.is_incomplete() {
-            return Err(self.poison_stream("previous app-server write did not complete"));
-        }
-        Ok(())
+        self.stdio
+            .check_outbound(&self.child, "previous app-server write did not complete")
+            .map_err(CodexAppServerError::Protocol)
     }
 
     fn poison_error(&mut self, error: CodexAppServerError) -> CodexAppServerError {
@@ -861,20 +808,12 @@ impl CodexAppServerClient {
             CodexAppServerError::Protocol(message) => message.clone(),
             _ => error.to_string(),
         };
-        self.mark_stream_unusable(message);
-        self.close_io_handles();
-        self.child.kill_group();
+        self.stdio.poison(&self.child, message);
         error
     }
 
     fn poison_stream(&mut self, message: impl Into<String>) -> CodexAppServerError {
         self.poison_error(CodexAppServerError::Protocol(message.into()))
-    }
-
-    fn mark_stream_unusable(&mut self, message: String) {
-        if self.stream_unusable_reason.is_none() {
-            self.stream_unusable_reason = Some(message);
-        }
     }
 
     async fn drain_stderr(&mut self) {
@@ -905,11 +844,6 @@ impl CodexAppServerClient {
             }
         }
     }
-
-    fn close_io_handles(&mut self) {
-        self.stdin.take();
-        self.stdout_lines.take();
-    }
 }
 
 fn app_server_args(config_overrides: &[String]) -> Vec<String> {
@@ -927,8 +861,7 @@ fn app_server_args(config_overrides: &[String]) -> Vec<String> {
 impl Drop for CodexAppServerClient {
     fn drop(&mut self) {
         if !self.closed {
-            self.close_io_handles();
-            self.child.kill_group();
+            self.stdio.close_and_kill(&self.child);
         }
         if let Some(stderr_handle) = self.stderr_handle.take() {
             stderr_handle.abort();

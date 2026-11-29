@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">チャットの資料はまだありません</string>
     <string name="chat_resources">チャットの資料</string>
     <string name="chat_resources_back">チャットの資料に戻る</string>
     <string name="artifact_title">成果物</string>
@@ -39,7 +40,6 @@
     <string name="artifact_preview_unavailable">現在プレビューを読み込めません</string>
     <string name="artifact_preview_source_unavailable">ソースを利用できません</string>
     <string name="artifact_preview_only">プレビューのみ</string>
-    <string name="artifact_source_name">元の会話 · %1$s</string>
     <string name="artifact_view_source">元の会話を表示</string>
     <string name="artifact_save">ファイルを保存</string>
     <string name="artifact_saving">ファイルを保存中…</string>
@@ -72,6 +72,11 @@
     <string name="artifact_image_zoom_in">拡大</string>
     <string name="artifact_image_zoom_out">縮小</string>
     <string name="artifact_image_fit">画面に合わせる</string>
+    <string name="artifact_image_fitted">画面に合わせました</string>
+    <string name="artifact_image_pan_left">左へ移動</string>
+    <string name="artifact_image_pan_right">右へ移動</string>
+    <string name="artifact_image_pan_up">上へ移動</string>
+    <string name="artifact_image_pan_down">下へ移動</string>
     <string name="artifact_share_file">ファイルを共有</string>
     <string name="artifact_share_image">画像を共有</string>
     <string name="artifact_save_image">画像を保存</string>
@@ -102,7 +107,11 @@
     <string name="artifact_link_who_can_view">閲覧できるユーザー</string>
     <string name="artifact_workspace_link_hint">%1$s のメンバーはこのリンクを開けます。</string>
     <string name="artifact_public_link_hint">リンクを知っていれば誰でも開けます。</string>
-    <string name="artifact_image_page_description">%2$d 枚中 %1$d 枚目</string>
     <string name="artifact_image_previous_page">前の画像</string>
     <string name="artifact_image_next_page">次の画像</string>
+    <string name="artifact_previous_item">前の項目</string>
+    <string name="artifact_next_item">次の項目</string>
+    <string name="artifact_website_cover_description">ウェブサイトのカバー</string>
+    <string name="artifact_preview_expand">プレビューを拡大</string>
+    <string name="artifact_preview_collapse">プレビューを縮小</string>
 </resources>

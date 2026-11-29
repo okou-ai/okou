@@ -262,7 +262,7 @@ class WorkspaceSearchScreenTest {
                     onClose = {},
                     onOpen = {},
                     remote = WorkspaceSearchResults("Release", artifacts = artifacts),
-                    onOpenArtifact = {},
+                    onOpenArtifact = { _, _ -> },
                 )
             }
         }
@@ -274,6 +274,45 @@ class WorkspaceSearchScreenTest {
 
         compose.onNodeWithText(hit.title).assertIsDisplayed()
         input.assertIsFocused()
+    }
+
+    @Test
+    fun returningFromARemovedArtifactFocusesTheNearestArtifactResult() {
+        val search =
+            ChatSearchState(TextFieldValue("Release"), type = WorkspaceSearchType.Artifacts)
+        val first = SearchArtifactHit("plan", "Release plan", ArtifactKind.File)
+        val opened = SearchArtifactHit("report", "Release report", ArtifactKind.File)
+        val next = SearchArtifactHit("website", "Release website", ArtifactKind.Website)
+        var artifacts by mutableStateOf(listOf(first, opened, next))
+        var previewOpen by mutableStateOf(false)
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceSearchScreen(
+                    state = ChatListUiState(confirmedAt = 1),
+                    search = search,
+                    widthDp = 400,
+                    listWidth = null,
+                    focusOnEntry = false,
+                    onFocused = {},
+                    onClose = {},
+                    onOpen = {},
+                    remote =
+                        WorkspaceSearchResults("Release", artifacts = SearchRead.Ready(artifacts)),
+                    restoreResultFocus = !previewOpen,
+                    onOpenArtifact = { _, _ -> previewOpen = true },
+                )
+            }
+        }
+
+        compose.onNodeWithText(opened.title).performClick()
+        compose.runOnIdle {
+            artifacts = listOf(first, next)
+            previewOpen = false
+        }
+
+        compose.onNodeWithText(opened.title).assertDoesNotExist()
+        compose.onNodeWithText(next.title).assertIsDisplayed().assertIsFocused()
+        compose.onNodeWithTag("chat_search_query").assertTextContains("Release")
     }
 
     @Test
@@ -305,7 +344,7 @@ class WorkspaceSearchScreenTest {
                         onClose = {},
                         onOpen = {},
                         remote = remote,
-                        onOpenArtifact = {},
+                        onOpenArtifact = { _, _ -> },
                     )
                 }
             }
@@ -384,7 +423,7 @@ class WorkspaceSearchScreenTest {
                                         artifacts.filter { it.title.contains(keyword) },
                                     ),
                             ),
-                        onOpenArtifact = {},
+                        onOpenArtifact = { _, _ -> },
                     )
                 }
             }
@@ -519,7 +558,7 @@ class WorkspaceSearchScreenTest {
                                     ),
                                 ),
                         ),
-                    onOpenArtifact = {},
+                    onOpenArtifact = { _, _ -> },
                 )
             }
         }
@@ -573,7 +612,7 @@ class WorkspaceSearchScreenTest {
                     remote = remote,
                     workflowResults = workflows,
                     onOpenWorkflow = {},
-                    onOpenArtifact = {},
+                    onOpenArtifact = { _, _ -> },
                 )
             }
         }
@@ -622,6 +661,7 @@ class WorkspaceSearchScreenTest {
         query.assertTextContains("Missing")
 
         val emptyMessages = compose.onNodeWithText("No matching messages")
+        val emptyArt = compose.onNodeWithTag("content-empty-illustration")
         val skeleton = compose.onNodeWithContentDescription("Searching…")
         compose.runOnIdle {
             remote =
@@ -632,6 +672,7 @@ class WorkspaceSearchScreenTest {
         compose.onNodeWithTag("search_type_Messages").performClick()
         compose.mainClock.advanceTimeBy(320)
         emptyMessages.assertDoesNotExist()
+        emptyArt.assertDoesNotExist()
         skeleton.assertDoesNotExist()
         compose.runOnIdle {
             remote =
@@ -660,6 +701,7 @@ class WorkspaceSearchScreenTest {
 
         compose.runOnIdle { remote = remote.copy(messages = SearchRead.Ready(emptyList())) }
         emptyMessages.assertIsDisplayed()
+        emptyArt.assertIsDisplayed()
         partial.assertDoesNotExist()
         compose.runOnIdle {
             remote =
@@ -669,6 +711,7 @@ class WorkspaceSearchScreenTest {
         }
         compose.mainClock.advanceTimeBy(280)
         emptyMessages.assertIsDisplayed()
+        emptyArt.assertIsDisplayed()
         failure.assertDoesNotExist()
         compose.runOnIdle {
             remote =
@@ -677,6 +720,7 @@ class WorkspaceSearchScreenTest {
                 )
         }
         emptyMessages.assertDoesNotExist()
+        emptyArt.assertDoesNotExist()
         failure.assertIsDisplayed()
         partial.assertDoesNotExist()
         skeleton.assertDoesNotExist()
@@ -733,6 +777,61 @@ class WorkspaceSearchScreenTest {
         empty.assertDoesNotExist()
         compose.mainClock.advanceTimeBy(280)
         skeleton.assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h400dp")
+    fun emptySearchKeepsItsRecoveryActionWhenOnlyTextFits() {
+        val search = ChatSearchState(TextFieldValue("Launch"), type = WorkspaceSearchType.Messages)
+        var height by mutableStateOf(400.dp)
+        var fontScale by mutableFloatStateOf(1f)
+        compose.setContent {
+            OkouTheme(false) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(LocalDensity.current.density, fontScale),
+                ) {
+                    Box(Modifier.height(height)) {
+                        WorkspaceSearchScreen(
+                            state = ChatListUiState(confirmedAt = 1),
+                            search = search,
+                            widthDp = 320,
+                            listWidth = null,
+                            focusOnEntry = false,
+                            onFocused = {},
+                            onClose = {},
+                            onOpen = {},
+                            remote =
+                                WorkspaceSearchResults(
+                                    "Launch",
+                                    messages = SearchRead.Ready(emptyList()),
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+
+        val art = compose.onNodeWithTag("content-empty-illustration")
+        val compact = art.assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertEquals(91f, (compact.bottom - compact.top).value, 1f)
+
+        compose.runOnIdle {
+            height = 200.dp
+            fontScale = 2f
+        }
+        art.assertDoesNotExist()
+        compose.onNodeWithTag("chat_search_query").assertTextContains("Launch")
+        val results = compose.onNodeWithTag("chat_search_results")
+        val label = compose.onNodeWithText("No matching messages")
+        results.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 160f) }
+        val recover = compose.onNodeWithText("Search all types")
+        recover.assertIsDisplayed()
+        assertTrue(
+            recover.getUnclippedBoundsInRoot().bottom <= results.getUnclippedBoundsInRoot().bottom,
+        )
+        assertTrue(label.getUnclippedBoundsInRoot().left < recover.getUnclippedBoundsInRoot().right)
+        recover.performClick()
+        compose.onNodeWithTag("search_type_All").assertIsSelected()
     }
 
     @Test
@@ -808,7 +907,7 @@ class WorkspaceSearchScreenTest {
                         remote = WorkspaceSearchResults("Launch", messages, artifacts),
                         workflowResults = SearchRead.Ready(emptyList()),
                         onOpenWorkflow = {},
-                        onOpenArtifact = {},
+                        onOpenArtifact = { _, _ -> },
                     )
                 }
             }
@@ -910,7 +1009,7 @@ class WorkspaceSearchScreenTest {
                                     ),
                                 ),
                         ),
-                    onOpenArtifact = {},
+                    onOpenArtifact = { _, _ -> },
                 )
             }
         }

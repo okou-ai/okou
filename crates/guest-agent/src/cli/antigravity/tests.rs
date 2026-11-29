@@ -220,11 +220,22 @@ async fn stdout_eof_before_process_exit_preserves_nonzero_exit_code() {
         .next_incoming("nonzero exit test")
         .await
         .expect_err("expected child exit error");
+    let first_failure = err.to_string();
     match err {
         super::acp::AntigravityAcpError::ChildExited { status, .. } => {
             assert_eq!(status.code(), Some(23));
         }
         other => panic!("expected ChildExited(23), got {other:?}"),
+    }
+    let err = client
+        .next_incoming("reuse after exit")
+        .await
+        .expect_err("expected the first failure on stream reuse");
+    match err {
+        super::acp::AntigravityAcpError::Protocol(message) => {
+            assert_eq!(message, first_failure);
+        }
+        other => panic!("expected retained protocol error, got {other:?}"),
     }
     client.terminate().await.expect("terminate after exit");
 }

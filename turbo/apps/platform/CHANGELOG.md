@@ -13,6 +13,38 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1200.1](https://github.com/okou-ai/okou/compare/app-v0.1200.0...app-v0.1200.1) (2026-11-29)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.890.1
+    * @okouai/ui bumped to 1.22.59
+
+## [0.1200.0](https://github.com/okou-ai/okou/compare/app-v0.1199.4...app-v0.1200.0) (2026-11-29)
+
+
+### Features
+
+* **artifacts:** add favorites behind library and star switches ([#51486](https://github.com/okou-ai/okou/issues/51486)) ([1da0d8b](https://github.com/okou-ai/okou/commit/1da0d8bc39b92e6dbe32d5440cb71c28ff96b21e))
+* restore input-scoped presentation defaults ([#51515](https://github.com/okou-ai/okou/issues/51515)) ([78d5b37](https://github.com/okou-ai/okou/commit/78d5b37dc4cbc8517b1f786bc4ff10baf8f69507))
+
+
+### Bug Fixes
+
+* remove the remote device approval scope notice ([#51779](https://github.com/okou-ai/okou/issues/51779)) ([3c64087](https://github.com/okou-ai/okou/commit/3c6408732b33a67cacb747eb13a42b0eb9a9f90d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.146.0
+    * @okouai/core bumped to 8.890.0
+    * @okouai/ui bumped to 1.22.58
+
 ## [0.1199.4](https://github.com/okou-ai/okou/compare/app-v0.1199.3...app-v0.1199.4) (2026-11-28)
 
 

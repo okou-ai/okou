@@ -6,9 +6,11 @@ import ai.okou.android.chat.ComposerPersistence
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.TextDisposition
 import android.os.Looper
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -295,8 +297,16 @@ class ChatConnectorOptionsTest {
             app.connectors.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
             app.connectors.removeAccount(CONNECTOR_SLACK_ACCOUNT)
             openOverview(waitForRows = false)
-            val empty = "There are no connected accounts in this workspace."
+            val empty = "No accounts connected yet"
             waitText(empty)
+            compose
+                .onNodeWithText(empty)
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
             val footer = compose.onNodeWithTag("chat-connector-manage")
             val before = footer.getUnclippedBoundsInRoot()
 
@@ -340,7 +350,12 @@ class ChatConnectorOptionsTest {
         assertEquals(listOf(overview), app.connectors.chatConnectorReads.toList())
         compose.onNodeWithTag("chat-connector-service-slack").assertExists()
         val row = compose.onNodeWithTag(calendarTag).getUnclippedBoundsInRoot()
-        assertEquals(56.dp, row.bottom - row.top)
+        assertTrue(row.bottom - row.top >= 72.dp)
+        compose.onNodeWithText("1 saved account").assertIsDisplayed()
+        compose.onNodeWithText("2 saved accounts").assertIsDisplayed()
+        val title = compose.onNodeWithText("Google Calendar", useUnmergedTree = true)
+        val count = compose.onNodeWithText("2 saved accounts", useUnmergedTree = true)
+        assertTrue(title.getUnclippedBoundsInRoot().bottom <= count.getUnclippedBoundsInRoot().top)
         inSheet(hasContentDescription("Back")).performClick()
         dismissParentOptions()
         val warmReply = CountDownLatch(1)
@@ -368,6 +383,7 @@ class ChatConnectorOptionsTest {
         assertEquals(expected.size, app.connectors.chatConnectorReads.size)
         inSheet(hasContentDescription("Back")).performClick()
         waitTag(calendarTag)
+        waitText("1 account available · Accounts need attention")
         compose.waitUntil(10_000) {
             compose
                 .onAllNodesWithTag("chat-connector-service-slack")

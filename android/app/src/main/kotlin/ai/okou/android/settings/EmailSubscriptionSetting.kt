@@ -1,6 +1,6 @@
 package ai.okou.android.settings
 
-import ai.okou.android.ContentReadFailureLayout
+import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.PaneFeedback
 import ai.okou.android.R
@@ -101,7 +101,7 @@ private fun EmailSubscriptionSheet(
         SettingsDetailStatus(stringResource(R.string.settings_email_scope), indentation)
         val confirmed = state.read.value
         when {
-            state.read.initialFailure -> SettingsReadError(ContentReadFailureLayout.Panel)
+            state.read.initialFailure -> SettingsReadError(ContentIllustrationLayout.Panel)
             confirmed == null -> {
                 SettingsPlaceholder(stringResource(R.string.settings_email_refreshing)) {
                     EmailSubscriptionSwitch(checked = null, email = "", onCheckedChange = null)
