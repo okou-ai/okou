@@ -59,6 +59,9 @@ internal data class ArtifactPreviewState(
     val isHosted: Boolean
         get() = info?.resource !is ArtifactResource.File && item?.kind == ArtifactKind.Presentation
 
+    val hasReadResult: Boolean
+        get() = access != null || content != null || problem != null
+
     val hasReadableContent: Boolean
         get() =
             content is ArtifactContent.Text ||
@@ -203,8 +206,11 @@ internal constructor(
             }
             mutable.value.preview?.let { readPreview(it.id, refresh = true) }
             previewVisit?.let { visit ->
-                val current = mutable.value.preview
-                prepareNeighbors(visit, visit.selectedIndex, current?.content != null)
+                val index = visit.selectedIndex
+                val id = visit.entries[index].source
+                val current = mutable.value.preview?.takeIf { it.id == id }
+                val ready = current?.hasReadResult == true || previewVisitProblem(id) != null
+                prepareNeighbors(visit, index, ready)
             }
         } else {
             catalogJob?.cancel()

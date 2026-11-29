@@ -121,6 +121,7 @@ internal fun ChatArtifactResources(
     LaunchedEffect(unavailable) {
         if (unavailable != null) {
             page.selectedId = null
+            page.selectedRowIndex = null
             model.showArtifactVisit(null)
         }
     }
@@ -144,8 +145,14 @@ internal fun ChatArtifactResources(
     fun back() {
         if (selected == null) onClose()
         else {
-            focusReturn.returningFrom(selected, inputMode.inputMode, keyboardOnly = false)
+            focusReturn.returningFrom(
+                selected,
+                inputMode.inputMode,
+                keyboardOnly = false,
+                previousIndex = page.selectedRowIndex,
+            )
             page.selectedId = null
+            page.selectedRowIndex = null
             model.showArtifactVisit(null)
             model.select(null)
         }
@@ -265,6 +272,7 @@ internal fun ChatArtifactResources(
                 externalTitle != null && external.sourceLink() != null
             else -> result?.items?.any { it.id == restoreRow } == true
         }
+    val canChooseAlternative = focusReturn.pending?.previousIndex != null && !targetAvailable
     LaunchedEffect(result, reading, failure) {
         if (result?.nextCursor != null && reading == null && failure == null) {
             snapshotFlow {
@@ -284,6 +292,10 @@ internal fun ChatArtifactResources(
                 rowFocus,
                 backFocus,
                 targetAvailable,
+                requestMissingRowAlternative = { request ->
+                    canChooseAlternative &&
+                        focusReturn.requestNearestVisibleRow(position, request.previousIndex)
+                },
             )
             .testTag("chat_artifact_resources"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -355,9 +367,15 @@ internal fun ChatArtifactResources(
                             dates.timestamp(checkNotNull(item.createdAt), showDay = true),
                         ),
                         item.kind.icon(),
-                        returnFocus(item.id),
+                        if (canChooseAlternative)
+                            PreserveCatalogRowPosition.then(focusReturn.alternativeRow(item.id))
+                        else returnFocus(item.id),
                     ) {
                         focusReturn.cancel()
+                        page.selectedRowIndex =
+                            position.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == item.id }
+                                ?.index
                         val visit =
                             result
                                 ?.items

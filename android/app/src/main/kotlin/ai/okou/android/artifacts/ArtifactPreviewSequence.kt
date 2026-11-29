@@ -202,11 +202,7 @@ internal fun ArtifactPreviewSequence(
     val original = current?.access?.save.takeIf { revoked == null }
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
-    val currentStarted =
-        current?.access != null ||
-            current?.content != null ||
-            current?.problem != null ||
-            revoked != null
+    val currentStarted = current?.hasReadResult == true || revoked != null
     LaunchedEffect(model, visit, selectedEntry, pager.settledPage) {
         visit.selectedIndex = pager.settledPage
         model.select(selected, selectedEntry.item)

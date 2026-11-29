@@ -92,6 +92,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 
 private val searchMatchWeight = FontWeight(650)
 
@@ -652,7 +653,23 @@ private fun SearchResults(
         }
         val index = items.indexOfFirst { it.key == request.rowKey }
         if (index < 0 && !waitingForFocus) {
-            if (resultFocus.requestFocus()) search.returnFocus.finish(request)
+            val alternative =
+                request.previousIndex
+                    ?.takeIf { searchResultType(request.rowKey) == WorkspaceSearchType.Artifacts }
+                    ?.let { previous ->
+                        items
+                            .withIndex()
+                            .filter { it.value.isResult }
+                            .minByOrNull { abs(it.index - previous) }
+                            ?.value
+                    }
+            if (alternative != null)
+                search.returnFocus.returningFrom(
+                    alternative.key,
+                    inputMode.inputMode,
+                    keyboardOnly = false,
+                )
+            else if (resultFocus.requestFocus()) search.returnFocus.finish(request)
         } else if (index >= 0 && anchor == null) {
             if (search.position.layoutInfo.visibleItemsInfo.none { it.key == request.rowKey }) {
                 search.position.scrollToItem(index)
