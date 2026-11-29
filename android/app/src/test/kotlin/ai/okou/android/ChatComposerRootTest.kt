@@ -215,6 +215,72 @@ internal abstract class ChatComposerRootTestFixture {
     qualifiers = "en-rUS-w400dp-h800dp",
     application = ComposerRootApplication::class,
 )
+internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
+    @Test
+    fun nextDraftStaysEditableUntilTheAcceptedChatAppearsInTheList() {
+        val app = compose.activity.application as ComposerRootApplication
+        val listRequested = CountDownLatch(1)
+        val releaseList = CountDownLatch(1)
+        app.fixture.beforeListReturn = { containsCreatedChat ->
+            if (containsCreatedChat) {
+                listRequested.countDown()
+                releaseList.await()
+            }
+        }
+        app.contextGate.countDown()
+        try {
+            compose.onNodeWithText("New chat").performClick()
+            val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
+            val send = compose.onNodeWithContentDescription("Send")
+            captureOwners()
+            awaitConversation { editor?.uiState?.value?.journal != null }
+
+            val first = "The first message"
+            val next = "Draft while sending"
+            val updated = "Draft after receipt"
+            input.performTextInput(first)
+            send.assertIsEnabled().performClick()
+            awaitConversation { app.fixture.inputs.size == 1 }
+            val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
+            messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
+            input.assertIsDisplayed().assertIsEnabled().performTextReplacement(next)
+            send.assertIsNotEnabled()
+
+            app.sendGate.countDown()
+            awaitConversation {
+                listRequested.count == 0L &&
+                    editor?.uiState?.value?.entry(ComposerTarget())?.createdThreadId ==
+                        pending.threadId
+            }
+            messageDelivery(pending.eventId, "Sending…").assertDoesNotExist()
+            messageText(pending.eventId, first).assertIsDisplayed()
+            input.assertIsDisplayed().assertIsEnabled().assertTextContains(next)
+            compose.onNodeWithText(app.getString(R.string.chat_refresh)).assertDoesNotExist()
+            send.assertIsNotEnabled()
+            input.performTextReplacement(updated)
+            assertEquals(
+                updated,
+                editor?.uiState?.value?.entry(ComposerTarget(pending.threadId))?.text,
+            )
+
+            releaseList.countDown()
+            compose.waitUntilExactlyOneExists(hasText("New conversation"), 10_000)
+            input.assertIsDisplayed().assertIsEnabled().assertTextContains(updated)
+            send.assertIsEnabled()
+            assertEquals(1, app.fixture.created.size)
+            assertEquals(1, app.fixture.inputs.size)
+        } finally {
+            releaseList.countDown()
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w400dp-h800dp",
+    application = ComposerRootApplication::class,
+)
 internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
     @Test
