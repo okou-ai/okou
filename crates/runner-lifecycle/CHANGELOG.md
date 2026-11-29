@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.59](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.18.58...runner-lifecycle-v0.18.59) (2026-11-29)
+
+
+### Refactoring
+
+* **runner-lifecycle:** share guarded idle resource transfer ([#51860](https://github.com/okou-ai/okou/issues/51860)) ([80d4b68](https://github.com/okou-ai/okou/commit/80d4b6866a7cc7da14729df4d96ebc442eba17c4))
+
 ## [0.18.58](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.18.57...runner-lifecycle-v0.18.58) (2026-11-28)
 
 ## [0.18.57](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.18.56...runner-lifecycle-v0.18.57) (2026-11-28)
