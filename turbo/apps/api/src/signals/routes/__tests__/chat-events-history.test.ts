@@ -102,6 +102,36 @@ function recommendedFollowupEvents(
 }
 
 describe("CHAT-02: incomplete-round context", () => {
+  it("skips history recovery for the first Run in an existing Chat", async () => {
+    const { actor } = await entitledNativeChatActor();
+    const thread = await chat.createThread(actor, {});
+    const sent = await sendChatRun(actor, {
+      threadId: thread.id,
+      prompt: "First Run in this Chat",
+    });
+    await flushWaitUntilForTest();
+
+    const operations = context.mocks.axiom.ingest.mock.calls.flatMap(
+      ([dataset, records]) => {
+        return dataset === "vm0-sandbox-op-log-dev" && Array.isArray(records)
+          ? records
+          : [];
+      },
+    );
+    expect(operations).toContainEqual(
+      expect.objectContaining({
+        run_id: sent.runId,
+        op_type: "api_dispatch_prepare_prompt_history_query",
+        prompt_history_query: "no_run_events",
+        duration_ms: 0,
+      }),
+    );
+    const execution = await runExecution(sent.runId);
+    expect(execution.execution.appendSystemPrompt ?? "").not.toContain(
+      "# Incomplete Rounds Context",
+    );
+  });
+
   it.each(["failed", "cancelled", "timeout"] as const)(
     "recovers each accepted input document after a %s Run with steering",
     async (status) => {

@@ -30,7 +30,14 @@ import {
 } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { performance } from "node:perf_hooks";
-import { array, object, string, unknown as zUnknown, uuid } from "zod";
+import {
+  array,
+  enum as zEnum,
+  object,
+  string,
+  unknown as zUnknown,
+  uuid,
+} from "zod";
 
 import {
   withPgPoolAcquisitionCapture,
@@ -42,6 +49,7 @@ import {
   nullableDriverValueDecoder,
   pgBooleanDecoder,
   zodDriverValueDecoder,
+  zodEnumDriverValueDecoder,
 } from "../../lib/db-structured-result";
 import { db$, type ReadonlyDb } from "../external/db";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
@@ -162,10 +170,7 @@ function pickedPromptColumns(
         THEN ${requestInput.captureNetworkBodies} ELSE ${storedCapture} END`
     : storedCapture;
   return {
-    hasCompletedPredecessorHistory: completedPredecessorHistory(
-      head,
-      hasCapacity,
-    ),
+    promptHistory: pickedPromptHistory(head, hasCapacity),
     isPlatformTaskThread:
       sql`CASE WHEN ${hasPromptCapacity} THEN ${platformTaskThreadCondition(owner)}
         ELSE false END`.mapWith(pgBooleanDecoder),
@@ -176,7 +181,7 @@ function pickedPromptColumns(
   };
 }
 
-function completedPredecessorHistory(
+function pickedPromptHistory(
   head: ReturnType<typeof buildPreparationTables>["head"],
   hasCapacity: SQL,
 ) {
@@ -207,10 +212,32 @@ function completedPredecessorHistory(
         ),
       ),
   );
+  // Incomplete recovery needs an event in this Chat that can anchor a Run.
+  // Leave visibility and status checks to recovery when such an event exists.
+  const hasRunEvents = exists(
+    query
+      .select({ id: chatEvents.id })
+      .from(chatEvents)
+      .where(
+        and(
+          eq(chatEvents.chatThreadId, chatThreads.id),
+          isNotNull(chatEvents.runId),
+          runOwnedChatEventCondition(),
+        ),
+      ),
+  );
   return sql`CASE WHEN ${hasCapacity}
     AND ${inArray(head.contextType, ["web", "agent_run"])}
-    AND ${isNotNull(chatThreads.frameworkSessionRunId)}
-    THEN ${predecessor} ELSE false END`.mapWith(pgBooleanDecoder);
+    THEN CASE
+      WHEN ${isNotNull(chatThreads.frameworkSessionRunId)} AND ${predecessor}
+        THEN 'completed_predecessor'
+      WHEN NOT ${hasRunEvents} THEN 'no_run_events'
+      ELSE 'read'
+    END ELSE 'read' END`.mapWith(
+    zodEnumDriverValueDecoder(
+      zEnum(["completed_predecessor", "no_run_events", "read"]),
+    ),
+  );
 }
 
 function pickedPhoneUseGrant(hasCapacity: SQL) {
@@ -428,11 +455,7 @@ function materializePreparationSnapshot(
       archiveCache: row.archiveCache,
     },
   };
-  const {
-    thread: joinedThread,
-    head: picked,
-    hasCompletedPredecessorHistory,
-  } = row;
+  const { thread: joinedThread, head: picked, promptHistory } = row;
   if (!joinedThread || !picked) {
     return { ...snapshot, pickedEvent: null };
   }
@@ -458,7 +481,7 @@ function materializePreparationSnapshot(
     userId: thread.userId,
     thread,
     preparation: {
-      hasCompletedPredecessorHistory,
+      promptHistory,
       isPlatformTaskThread: row.isPlatformTaskThread,
       captureNetworkBodies: row.captureNetworkBodies,
       computerUseHostGrant: row.computerUseHostGrant,
