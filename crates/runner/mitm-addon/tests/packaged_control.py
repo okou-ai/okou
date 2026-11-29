@@ -28,6 +28,7 @@ from tests.auth_endpoint_helpers import FakeAuthEndpoint, firewall_auth_success_
 from tests.body_decode_helpers import zstd_skippable_frame
 from tests.control_helpers import (
     control_connection,
+    control_request,
     exchange,
     log_flush_request,
     registry_apply_request,
@@ -451,27 +452,21 @@ def test_packaged_blocked_delivery_independent_progress_and_failure_outcome(
                 observed = result_data(
                     exchange(
                         directory,
-                        status_request()
-                        | {
-                            "method": "usage.snapshot",
-                            "params": {"runId": run_id},
-                        },
+                        control_request("usage.snapshot", params={"runId": run_id}),
                     )
                 )
                 assert observed["state"] == "available"
                 if observed["outstandingResponses"] == 0:
                     break
                 assert time.monotonic() < deadline, observed
-            flush = status_request() | {"method": "delivery.flush"}
+            flush = control_request("delivery.flush")
             assert result_data(exchange(directory, flush))["state"] == "admitted"
             assert api.wait_for_request_count(3)
             assert api.requests[0].path == "/api/webhooks/run/firewall/auth"
             assert api.requests[1].path == "/api/test/responses"
             assert api.requests[2].path == "/api/webhooks/run/usage-event"
             assert api.requests[2].json_body()["runId"] == run_id
-            state = result_data(
-                exchange(directory, status_request() | {"method": "delivery.status"})
-            )
+            state = result_data(exchange(directory, control_request("delivery.status")))
             assert state["reports"] == 1
             assert observed["totals"]["total"] == 8
             assert observed["observedResponses"] == 1
@@ -507,15 +502,12 @@ def test_packaged_blocked_delivery_independent_progress_and_failure_outcome(
             assert denied.status == 503
             assert json.loads(denied.read())["error"] == "registry_unavailable"
             assert (
-                result_data(exchange(directory, status_request() | {"method": "delivery.status"}))[
-                    "reports"
-                ]
-                == 1
+                result_data(exchange(directory, control_request("delivery.status")))["reports"] == 1
             )
         finally:
             release.set()
             proxy.close()
-        receipt = result_data(exchange(directory, status_request() | {"method": "delivery.drain"}))
+        receipt = result_data(exchange(directory, control_request("delivery.drain")))
         assert receipt["state"] == "quiescent"
         assert receipt["snapshot"]["outcomes"]["permanent_failure"] == 1
         assert receipt["snapshot"]["outcomes"]["success"] == 0

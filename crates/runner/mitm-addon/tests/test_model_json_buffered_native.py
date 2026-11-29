@@ -22,7 +22,7 @@ import run_usage
 import runner_control
 import stream_capture
 import usage
-from tests.control_helpers import exchange, running_control_server, status_request
+from tests.control_helpers import control_request, exchange, running_control_server
 from tests.flow_helpers import response_stream
 from tests.model_json_cooperative_helpers import encode_model_json, model_json_body
 from tests.request_handler_helpers import _single_firewall_sandbox, _write_registry
@@ -48,8 +48,9 @@ def control(tmp_path):
 def _read_usage(control):
     reply = exchange(
         control,
-        status_request("buffered-model-generation")
-        | {"method": "usage.snapshot", "params": {"runId": "run-buffered-model"}},
+        control_request(
+            "usage.snapshot", "buffered-model-generation", params={"runId": "run-buffered-model"}
+        ),
     )
     assert reply["type"] == "result"
     data = reply["data"]

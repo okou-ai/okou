@@ -65,13 +65,23 @@ def assert_closed(connection: socket.socket) -> None:
         assert connection.recv(1) == b""
 
 
-def status_request(generation: str = "generation-1") -> dict[str, object]:
+def control_request(
+    method: str,
+    generation: str = "generation-1",
+    *,
+    params: dict[str, object] | None = None,
+) -> dict[str, object]:
+    """Build the ordinary control request envelope for a fixture method."""
     return {
         "requestId": "request-1",
         "generation": generation,
-        "method": "proxy.status",
-        "params": {},
+        "method": method,
+        "params": {} if params is None else params,
     }
+
+
+def status_request(generation: str = "generation-1") -> dict[str, object]:
+    return control_request("proxy.status", generation)
 
 
 def exchange(directory: Path, request: dict[str, object] | None = None) -> dict[str, object]:
@@ -85,15 +95,12 @@ def exchange(directory: Path, request: dict[str, object] | None = None) -> dict[
 def log_flush_request(
     path: Path, run_id: str, generation: str = "generation-1"
 ) -> dict[str, object]:
-    return status_request(generation) | {
-        "method": "logs.flush",
-        "params": {"runId": run_id, "path": str(path)},
-    }
+    return control_request("logs.flush", generation, params={"runId": run_id, "path": str(path)})
 
 
 def registry_apply_request(digest: str, generation: str = "generation-1") -> dict[str, object]:
-    return status_request(generation) | {"method": "registry.apply", "params": {"digest": digest}}
+    return control_request("registry.apply", generation, params={"digest": digest})
 
 
 def registry_status_request(generation: str = "generation-1") -> dict[str, object]:
-    return status_request(generation) | {"method": "registry.status"}
+    return control_request("registry.status", generation)
