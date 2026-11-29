@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -232,8 +233,13 @@ private fun ChatSwipeAction(
                 val width = abs(reveal.offset.roundToInt()).toFloat().coerceAtMost(size.width)
                 val fromLeft = reveal.fromStart == (layoutDirection == LayoutDirection.Ltr)
                 val left = if (fromLeft) 0f else size.width - width
-                // The row's cap exposes the track farther than the icon and label should extend.
-                drawRect(lerp(colors.secondaryContainer, colors.primary, feedback.value))
+                // Paint through the moving cap without tinting the opposite antialiased edge.
+                val fillWidth = (width + size.minDimension / 2f).coerceAtMost(size.width)
+                drawRect(
+                    color = lerp(colors.secondaryContainer, colors.primary, feedback.value),
+                    topLeft = Offset(if (fromLeft) 0f else size.width - fillWidth, 0f),
+                    size = Size(fillWidth, size.height),
+                )
                 clipRect(left = left, right = left + width) { this@drawWithContent.drawContent() }
             }
             .padding(horizontal = swipeActionInset)

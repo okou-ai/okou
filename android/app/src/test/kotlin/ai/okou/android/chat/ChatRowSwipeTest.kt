@@ -29,6 +29,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -160,7 +161,9 @@ class ChatRowSwipeTest {
         val actions = mutableListOf<ChatRowAction>()
         compose.setContent {
             OkouTheme(dark = true) {
-                Box(Modifier.width(300.dp).background(Color.Black).testTag("swipe")) {
+                val backdrop =
+                    if (isSelected.value) Color.Black else MaterialTheme.colorScheme.surface
+                Box(Modifier.width(300.dp).background(backdrop).testTag("swipe")) {
                     ChatRowSwipe(
                         ChatRowAction.MarkUnread,
                         ChatRowAction.Archive,
@@ -187,9 +190,10 @@ class ChatRowSwipeTest {
                 isSelected.value = selected
             }
             val resting = row.captureToImage().toPixelMap()
+            val backdrop = if (selected) Color.Black else colors.surface
             val fill = if (selected) colors.secondaryContainer else colors.surface
             assertEquals(fill, resting[150, height / 2])
-            val corner = if (selected && height == 88) Color.Black else fill
+            val corner = if (height == 88) backdrop else fill
             assertEquals(corner, resting[16, 4])
             assertEquals(corner, resting[resting.width - 17, 4])
 
@@ -201,12 +205,28 @@ class ChatRowSwipeTest {
                 val pixels = row.captureToImage().toPixelMap()
                 fun x(distance: Int) = if (sign > 0) distance else pixels.width - distance - 1
                 val action = pixels[x(60), 2]
-                assertTrue(action != Color.Black && action != fill)
-                assertEquals(Color.Black, pixels[x(4), 4])
-                assertEquals(if (height == 56) action else Color.Black, pixels[x(16), 4])
+                assertTrue(action != backdrop && action != fill)
+                assertEquals(backdrop, pixels[x(4), 4])
+                assertEquals(if (height == 56) action else backdrop, pixels[x(16), 4])
                 assertEquals(action, pixels[x(90), 2])
                 assertEquals(fill, pixels[x(90), height / 2])
                 assertEquals(if (height == 56) fill else action, pixels[x(104), 4])
+                if (!selected) {
+                    // Blending equal colors can round by one channel value at the clipped edge.
+                    val rounding = 1.01f / 255f
+                    for (inset in 0 until height / 2) {
+                        val farX = x(pixels.width - 1 - inset)
+                        for (y in 0 until 6) {
+                            val pixel = pixels[farX, y]
+                            assertTrue(
+                                "Opposite cap ($farX, $y) expected $backdrop, saw $pixel",
+                                abs(pixel.red - backdrop.red) <= rounding &&
+                                    abs(pixel.green - backdrop.green) <= rounding &&
+                                    abs(pixel.blue - backdrop.blue) <= rounding,
+                            )
+                        }
+                    }
+                }
                 row.performTouchInput { cancel() }
                 compose.waitUntil(
                     "Resting row restored after cancellation",
