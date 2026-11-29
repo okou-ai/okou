@@ -8,23 +8,13 @@ from unittest.mock import Mock, patch
 import pytest
 
 import usage
-import usage.buffer as usage_buffer
 from tests.pending_helpers import assert_pending
+from tests.usage_buffer_helpers import event
 from tests.usage_helpers import (
     UsageWebhookServer,
     fresh_usage_executor_context,
     install_recording_usage_timer,
 )
-
-
-def _event(source_key: str = "source-1") -> usage_buffer.UsageEvent:
-    return {
-        "idempotencyKey": source_key,
-        "kind": "model",
-        "provider": "claude-sonnet-4-6",
-        "category": "tokens.input",
-        "quantity": 1,
-    }
 
 
 class _RecordingExecutor:
@@ -57,7 +47,7 @@ def test_fresh_usage_executor_restores_and_shuts_down_after_flush_failure(tmp_pa
                 "https://api.test/api/webhooks/run/usage-event",
                 "token-a",
                 "run-1",
-                [_event()],
+                [event(source_key="source-1")],
                 str(tmp_path / "proxy.jsonl"),
             )
 
@@ -92,7 +82,7 @@ def test_fresh_usage_executor_uses_owned_executor_when_global_changes(tmp_path, 
             server.url(),
             "token-a",
             "run-1",
-            [_event()],
+            [event(source_key="source-1")],
             str(tmp_path / "proxy.jsonl"),
         )
 
@@ -122,7 +112,7 @@ def test_fresh_usage_executor_drains_retryable_delivery_after_join(tmp_path, mit
             server.url(),
             "token-a",
             "run-1",
-            [_event()],
+            [event(source_key="source-1")],
             str(proxy_log_path),
         )
 

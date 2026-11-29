@@ -20,6 +20,7 @@ import platform_api
 import usage
 import usage.buffer as usage_buffer
 from tests.control_helpers import exchange, log_flush_request, status_request
+from tests.usage_buffer_helpers import event
 from tests.usage_helpers import install_recording_usage_timer
 
 
@@ -84,16 +85,6 @@ class _Options:
 
 def _addon_file_path(tmp_path: Path) -> str:
     return str(tmp_path / "mitm_addon.py")
-
-
-def _usage_event(source_key: str) -> usage_buffer.UsageEvent:
-    return {
-        "idempotencyKey": source_key,
-        "kind": "model",
-        "provider": "claude-sonnet-4-6",
-        "category": "tokens.input",
-        "quantity": 1,
-    }
 
 
 @pytest.fixture
@@ -238,7 +229,7 @@ class TestAddonConfiguration:
             "https://api.test/api/webhooks/run/usage-event",
             "token-a",
             "run-1",
-            [_usage_event("source-1")],
+            [event(source_key="source-1")],
             str(tmp_path / "proxy.jsonl"),
         )
 
