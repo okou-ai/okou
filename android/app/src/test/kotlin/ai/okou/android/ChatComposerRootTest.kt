@@ -227,6 +227,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         app.sendGate.countDown()
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
+        val releaseUncertainSave = CountDownLatch(1)
         val requests = ConcurrentLinkedQueue<JsonObject>()
         val events = app.fixture.chats.rowEventTail()
         val delayedEvents = ConcurrentLinkedQueue<Pair<Long, String>>()
@@ -245,9 +246,12 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                     jsonResponse("""{"code":"BAD_REQUEST","message":"Unavailable"}""")
                         .setResponseCode(400)
                 } else {
-                    if (attempt == 1) {
-                        started.countDown()
-                        release.await()
+                    when (attempt) {
+                        1 -> {
+                            started.countDown()
+                            release.await()
+                        }
+                        4 -> releaseUncertainSave.await()
                     }
                     val seq = 100L + attempt * 2
                     val model =
@@ -346,28 +350,40 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             assertEquals(1, requests.size)
 
             val saveFailure = hasText("Couldn’t save the model for this chat.")
+            val inModelPicker = hasAnyAncestor(hasTestTag("model-picker"))
+            val needsCheck = hasText("Couldn’t check the saved model.")
+            val saving = hasText("Saving…") or hasText("Checking the save result…")
             val conversationFeedback = hasTestTag("conversation_feedback")
             openModel()
             release.countDown()
-            compose.waitUntilExactlyOneExists(
-                saveFailure and hasAnyAncestor(hasTestTag("model-picker")),
-                8_000,
-            )
+            compose.waitUntilExactlyOneExists(saveFailure and inModelPicker, 8_000)
             compose.onAllNodes(saveFailure).assertCountEquals(1)
             compose.waitUntilExactlyOneExists(hasText("Fast mode") and isOff(), 8_000)
             gpt.assertIsSelected()
             compose.onNodeWithText("High").assertExists()
+
+            // The rejection Snackbar can cover the switch once the save footer is gone.
+            compose
+                .onNode(
+                    SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
+                        inModelPicker and
+                        hasAnyDescendant(saveFailure),
+                )
+                .performSemanticsAction(SemanticsActions.Dismiss)
+            compose.waitUntilDoesNotExist(saveFailure or saving or needsCheck, 8_000)
+            assertEquals(3, requests.size)
             fast.performClick().assertIsOn()
             awaitConversation { requests.size == 4 }
-            val needsCheck = hasText("Couldn’t check the saved model.")
+            val uncertainWrite = requests.elementAt(3)
+            assertEquals("fast", uncertainWrite.getValue("codexServiceTier").jsonPrimitive.content)
+            releaseUncertainSave.countDown()
             compose.waitUntilExactlyOneExists(needsCheck, 8_000)
             fast.assertIsOn()
             events.addAll(delayedEvents)
             compose.onNodeWithText("Try again").performClick()
-            compose.waitUntilDoesNotExist(needsCheck, 8_000)
-            val saving = hasText("Saving…") or hasText("Checking the save result…")
-            compose.waitUntilDoesNotExist(saving, 8_000)
+            compose.waitUntilDoesNotExist(needsCheck or saving, 8_000)
             fast.assertIsOn()
+            assertEquals(4, requests.size)
             fast.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             fast.assertIsFocused()
             compose.runOnIdle {
@@ -410,10 +426,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.waitUntilDoesNotExist(saveFailure, 8_000)
             compose.onNodeWithText("Medium").performClick()
             compose.onNodeWithText("High").performClick()
-            compose.waitUntilExactlyOneExists(
-                saveFailure and hasAnyAncestor(hasTestTag("model-picker")),
-                8_000,
-            )
+            compose.waitUntilExactlyOneExists(saveFailure and inModelPicker, 8_000)
             compose.onNodeWithText("Medium").assertIsDisplayed()
             // Drive each transition without consuming the notice's accessible timeout.
             compose.mainClock.autoAdvance = false
@@ -441,6 +454,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             }
         } finally {
             release.countDown()
+            releaseUncertainSave.countDown()
             instrumentation.resetInTouchMode()
         }
     }
