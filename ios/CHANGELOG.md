@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.74.2](https://github.com/okou-ai/okou/compare/ios-v0.74.1...ios-v0.74.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **ios:** measure for you room height on persistent content container ([#51809](https://github.com/okou-ai/okou/issues/51809)) ([a00ef5f](https://github.com/okou-ai/okou/commit/a00ef5f2f4520d84778139aaf4a390f90978e667)) [#51694](https://github.com/okou-ai/okou/issues/51694)
+* remove the remote device approval scope notice ([#51779](https://github.com/okou-ai/okou/issues/51779)) ([3c64087](https://github.com/okou-ai/okou/commit/3c6408732b33a67cacb747eb13a42b0eb9a9f90d))
+
 ## [0.74.1](https://github.com/okou-ai/okou/compare/ios-v0.74.0...ios-v0.74.1) (2026-11-27)
 
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.115.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.5...guest-agent-v0.115.6) (2026-11-29)
+
+
+### Refactoring
+
+* **guest-agent:** share native child retirement ([#51804](https://github.com/okou-ai/okou/issues/51804)) ([31bda59](https://github.com/okou-ai/okou/commit/31bda599df6b5e73561021f0a5ee68fe81daadc4))
+* **guest-agent:** share native json-rpc envelope parsing ([#51790](https://github.com/okou-ai/okou/issues/51790)) ([1888ac0](https://github.com/okou-ai/okou/commit/1888ac0c50e087913135c83622ff88857bc6ccb2))
+* **guest-agent:** share native json-rpc stdio ownership ([#51812](https://github.com/okou-ai/okou/issues/51812)) ([78058fc](https://github.com/okou-ai/okou/commit/78058fc2d78a1eb2c16f4bbfd2770c74834a8b56))
+* **guest-agent:** share native stdio read and exit selection ([#51831](https://github.com/okou-ai/okou/issues/51831)) ([0b76d11](https://github.com/okou-ai/okou/commit/0b76d1179ce2401cb0277d27617b21f4c6d8cd59))
+
 ## [0.115.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.4...guest-agent-v0.115.5) (2026-11-28)
 
 

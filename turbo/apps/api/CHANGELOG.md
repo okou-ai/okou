@@ -10,6 +10,35 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.146.0](https://github.com/okou-ai/okou/compare/api-v2.145.2...api-v2.146.0) (2026-11-29)
+
+
+### Features
+
+* **artifacts:** add favorites behind library and star switches ([#51486](https://github.com/okou-ai/okou/issues/51486)) ([1da0d8b](https://github.com/okou-ai/okou/commit/1da0d8bc39b92e6dbe32d5440cb71c28ff96b21e))
+* restore input-scoped presentation defaults ([#51515](https://github.com/okou-ai/okou/issues/51515)) ([78d5b37](https://github.com/okou-ai/okou/commit/78d5b37dc4cbc8517b1f786bc4ff10baf8f69507))
+
+
+### Bug Fixes
+
+* **api:** retain revocation evidence for stored queue inputs ([#51819](https://github.com/okou-ai/okou/issues/51819)) ([03eb85d](https://github.com/okou-ai/okou/commit/03eb85d47da59eb6326e3d1789743b1f431c8c39))
+
+
+### Performance Improvements
+
+* **api:** capture connector skill bundles with the run catalog ([#51816](https://github.com/okou-ai/okou/issues/51816)) ([4e2d1c1](https://github.com/okou-ai/okou/commit/4e2d1c181aebd588a0de1abb2e13eec2c371cf79))
+* **api:** reuse the verified queue head during launch ([#51824](https://github.com/okou-ai/okou/issues/51824)) ([c29a203](https://github.com/okou-ai/okou/commit/c29a20332218ae7bce307f633e34536b4afb623c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.146.0
+    * @okouai/core bumped to 8.890.0
+    * @okouai/db bumped to 2.74.5
+    * @okouai/pi-agent-runtime bumped to 1.52.114
+
 ## [2.145.2](https://github.com/okou-ai/okou/compare/api-v2.145.1...api-v2.145.2) (2026-11-28)
 
 
