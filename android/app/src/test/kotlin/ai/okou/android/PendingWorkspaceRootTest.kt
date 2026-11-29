@@ -635,6 +635,29 @@ class PendingWorkspaceRootTest {
     }
 
     @Test
+    fun terminalPreparationFailureShowsStatusWithoutAnActionInSettings() {
+        compose.runOnIdle { app.organizationResponse.complete(Unit) }
+        awaitCachedRow()
+        compose.runOnIdle {
+            app.preferencesResponse.completeExceptionally(
+                ApiFailure.Http(400, "BAD_REQUEST", null, null),
+            )
+        }
+        compose.waitUntil(10_000) {
+            val state = sessionState()
+            state.stage == SessionStage.Unavailable && !state.working
+        }
+        compose.openChatListSettings()
+        compose
+            .onNodeWithText(app.getString(R.string.auth_unavailable))
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText(CACHED_CHAT).assertExists()
+    }
+
+    @Test
     fun temporaryPreferenceFailureRetriesWithoutInterruptingCachedChats() {
         compose.runOnIdle { app.organizationResponse.complete(Unit) }
         awaitCachedRow()

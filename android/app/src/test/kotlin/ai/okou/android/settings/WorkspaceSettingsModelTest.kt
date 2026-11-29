@@ -3,6 +3,7 @@ package ai.okou.android.settings
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.ActivatedModelAccount
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.RecoverySubscriptions
 import ai.okou.android.api.generated.UsagePackCredits
@@ -90,7 +91,7 @@ class WorkspaceSettingsModelTest {
     }
 
     @Test
-    fun preservesAccountOrderAndAppliesLateSwitchSuccessWithoutResending() = runTest {
+    fun ambiguousSwitchKeepsConfirmedAccountUntilNormalRefresh() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         val reopenedStore = ViewModelStore()
@@ -99,14 +100,7 @@ class WorkspaceSettingsModelTest {
                 val fixture = SettingsApiFixture(api)
                 val file = temporary.newFolder().resolve("workspace-settings.preferences_pb")
                 val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
-                var accountReadsAvailable = true
-                val service =
-                    object : WorkspaceSession by api.service {
-                        override suspend fun recoverySubscriptions() =
-                            if (accountReadsAvailable) api.service.recoverySubscriptions()
-                            else throw ApiFailure.Http(503, null, null, null)
-                    }
-                val model = settings(store, api, cache = cache, service = service)
+                val model = settings(store, api, cache = cache)
                 runCurrent()
                 assertEquals(0, fixture.accountReads.get())
                 model.visible(SettingsDestination.ModelAccounts)
@@ -152,13 +146,12 @@ class WorkspaceSettingsModelTest {
 
                 fixture.activationStatus = 500
                 fixture.activateBeforeError = true
-                accountReadsAvailable = false
                 model.activate(SettingsApiFixture.alternateAccount)
                 model.activate(SettingsApiFixture.alternateAccount)
                 val pending = model.uiState.value
                 assertEquals(
                     SettingsApiFixture.alternateAccount,
-                    pending.switching[ModelAccountProvider.ChatGPT]?.accountId,
+                    pending.switching[ModelAccountProvider.ChatGPT],
                 )
                 assertTrue(pending.accounts.value!!.first().isActive == true)
                 val failed = model.uiState.first { it.actionFailures.isNotEmpty() }
@@ -169,10 +162,10 @@ class WorkspaceSettingsModelTest {
                     SettingsNotice.ModelAccountSwitchFailed,
                     failed.actionFailures.single().value,
                 )
+                assertEquals(1, fixture.accountReads.get())
                 model.visible(null)
-                accountReadsAvailable = true
                 model.visible(SettingsDestination.ModelAccounts)
-                val confirmed = model.uiState.first { !it.accounts.unavailable }
+                val confirmed = model.uiState.first { it.accounts.value?.get(1)?.isActive == true }
                 assertEquals(accounts.map { it.id }, confirmed.accounts.value!!.map { it.id })
                 assertTrue(confirmed.accounts.value[1].isActive == true)
                 assertTrue(confirmed.actionFailures.isEmpty())
@@ -190,25 +183,51 @@ class WorkspaceSettingsModelTest {
     }
 
     @Test
-    fun failedSwitchVerificationDoesNotReportTheSameFailureAfterReconciliation() = runTest {
+    fun aRefreshRequestedDuringSwitchRunsAfterTheSwitchSettles() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         try {
             ChatListApiFixture().use { api ->
                 val fixture = SettingsApiFixture(api)
-                var accountReadsAvailable = true
+                val activationStarted = CompletableDeferred<Unit>()
+                val continueActivation = CompletableDeferred<Unit>()
+                val rereadStarted = CompletableDeferred<Unit>()
+                val continueRead = CompletableDeferred<Unit>()
                 val service =
                     object : WorkspaceSession by api.service {
-                        override suspend fun recoverySubscriptions() =
-                            if (accountReadsAvailable) api.service.recoverySubscriptions()
-                            else throw ApiFailure.Http(503, null, null, null)
+                        override suspend fun recoverySubscriptions(): RecoverySubscriptions {
+                            if (fixture.accountReads.get() != 0) {
+                                rereadStarted.complete(Unit)
+                                continueRead.await()
+                            }
+                            return api.service.recoverySubscriptions()
+                        }
+
+                        override suspend fun activateModelAccount(
+                            accountId: String,
+                        ): ActivatedModelAccount {
+                            activationStarted.complete(Unit)
+                            continueActivation.await()
+                            return api.service.activateModelAccount(accountId)
+                        }
                     }
-                val model = settings(store, api, service = service)
+                val model =
+                    settings(
+                        store,
+                        api,
+                        service = service,
+                        nowMillis = { testScheduler.currentTime },
+                    )
                 model.visible(SettingsDestination.ModelAccounts)
                 val confirmed = model.uiState.first { it.accounts.value != null }.accounts.value
                 fixture.activationStatus = 500
-                accountReadsAvailable = false
                 model.activate(SettingsApiFixture.alternateAccount)
+                activationStarted.await()
+                model.visible(null)
+                model.visible(SettingsDestination.ModelAccounts)
+                runCurrent()
+                assertFalse(rereadStarted.isCompleted)
+                continueActivation.complete(Unit)
                 val failed = model.uiState.first { it.actionFailures.isNotEmpty() }
                 val notice = failed.actionFailures.single()
                 assertEquals(SettingsNotice.ModelAccountSwitchFailed, notice.value)
@@ -216,10 +235,11 @@ class WorkspaceSettingsModelTest {
                 assertEquals(confirmed, failed.accounts.value)
                 assertNull(failed.accounts.refreshFailure)
 
-                model.visible(SettingsDestination.Overview)
-                accountReadsAvailable = true
-                model.visible(SettingsDestination.ModelAccounts)
-                val reconciled = model.uiState.first { !it.accounts.unavailable }
+                rereadStarted.await()
+                advanceTimeBy(1)
+                continueRead.complete(Unit)
+                val reconciled =
+                    model.uiState.first { it.accounts.readAt != failed.accounts.readAt }
                 assertEquals(confirmed, reconciled.accounts.value)
                 assertEquals(listOf(notice), model.uiState.value.actionFailures)
                 assertEquals(listOf(SettingsApiFixture.alternateAccount), fixture.activations)

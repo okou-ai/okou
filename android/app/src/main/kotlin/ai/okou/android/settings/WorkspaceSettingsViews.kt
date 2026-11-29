@@ -406,7 +406,7 @@ internal fun ModelAccounts(
                                     account,
                                     provider,
                                     index + 1,
-                                    switch?.accountId == account.id,
+                                    switch == account.id,
                                     switch != null,
                                     activateAccount,
                                 )
