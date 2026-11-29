@@ -335,7 +335,10 @@ private fun ArtifactAction(
 private fun PreviewContent(preview: ArtifactPreviewState?, active: Boolean) {
     val content = preview?.content
     val problem = preview?.problem
-    if (preview?.item?.kind == ArtifactKind.Website && problem == null) {
+    if (
+        preview?.item?.kind == ArtifactKind.Website &&
+            (content is ArtifactContent.WebsiteCover || problem == null)
+    ) {
         val cover = (content as? ArtifactContent.WebsiteCover)?.bitmap ?: return
         Image(
             remember(cover) { cover.asImageBitmap() },

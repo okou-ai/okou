@@ -328,7 +328,7 @@ internal constructor(
             }
 
     internal fun prepareNeighbors(visit: ArtifactPreviewVisit, index: Int, ready: Boolean) {
-        if (previewVisit !== visit) return
+        if (previewVisit !== visit || visit.edge == ArtifactPreviewEdge.Denied) return
         val selected = visit.entries[index].source
         val neighbors =
             listOfNotNull(visit.entries.getOrNull(index - 1), visit.entries.getOrNull(index + 1))
@@ -368,7 +368,7 @@ internal constructor(
                 val failure = problem(error)
                 if (failure == ArtifactProblem.Denied || failure == ArtifactProblem.Missing) {
                     if (mutable.value.query == query) failCatalog(query, append = true, failure)
-                    visit.denyAppend()
+                    visit.denyAccess()
                 } else visit.failAppend()
             } finally {
                 visit.cancelAppend()
@@ -868,6 +868,7 @@ internal constructor(
         catalogJob?.cancel()
         relatedRead?.cancel()
         cancelWorkflowRefresh()
+        previewVisit?.denyAccess()
         cancelPreviewReads()
         catalogs.clear()
         previews.clear()
@@ -940,7 +941,7 @@ internal constructor(
     }
 
     private fun readPreview(id: String, refresh: Boolean = false) {
-        if (!active) return
+        if (!active || previewVisit?.edge == ArtifactPreviewEdge.Denied) return
         val before = mutable.value.preview(id) ?: return
         val imageViewer = useImageViewer
         val selected = mutable.value.preview?.id == id
