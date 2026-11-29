@@ -114,7 +114,6 @@
     <string name="chat_options_settings">Impostazioni della conversazione</string>
     <string name="chat_options_model">Modello</string>
     <string name="chat_connector_scope">Si applica a questa chat. All’inizio si usano gli account predefiniti dello spazio di lavoro.</string>
-    <string name="chat_connector_empty">In questo spazio di lavoro non ci sono account connessi.</string>
     <string name="chat_connector_manage">Gestisci connettori</string>
     <string name="chat_connector_restore_defaults">Ripristina le impostazioni predefinite di tutti i connettori</string>
     <string name="chat_connector_policy_remaining">Tempo rimanente: %1$s</string>

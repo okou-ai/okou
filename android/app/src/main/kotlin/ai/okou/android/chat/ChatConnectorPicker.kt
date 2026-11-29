@@ -8,15 +8,15 @@ import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.connectors.ChatConnectorOptions
 import ai.okou.android.connectors.ChatConnectorOverride
 import ai.okou.android.connectors.ChatConnectorSavePhase
-import ai.okou.android.connectors.ChatConnectorSummary
 import ai.okou.android.connectors.ConnectorAccountPolicyMenu
 import ai.okou.android.connectors.ConnectorAccountStatus
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorButton
 import ai.okou.android.connectors.ConnectorButtonTreatment
 import ai.okou.android.connectors.ConnectorChevron
-import ai.okou.android.connectors.ConnectorMark
-import ai.okou.android.connectors.ConnectorNavigationRow
+import ai.okou.android.connectors.ConnectorDirectoryRow
+import ai.okou.android.connectors.ConnectorDirectorySkeleton
+import ai.okou.android.connectors.ConnectorEmpty
 import ai.okou.android.connectors.ConnectorReadFailure
 import ai.okou.android.connectors.ConnectorReadFailureContent
 import ai.okou.android.connectors.ConnectorSavedAccount
@@ -29,6 +29,7 @@ import ai.okou.android.connectors.label
 import ai.okou.android.connectors.needsAttention
 import ai.okou.android.connectors.notice
 import ai.okou.android.connectors.rememberConnectorReadFeedback
+import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.settings.DefaultModelSettings
@@ -47,7 +48,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
@@ -59,8 +59,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -88,15 +86,12 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -589,17 +584,39 @@ internal fun ChatConnectorOptionsButton(
                             coldFailure,
                             R.string.connector_load_failed,
                         ) {
-                            ChatConnectorOverviewSkeleton()
+                            if (rememberContentReadSkeleton()) {
+                                ConnectorDirectorySkeleton(
+                                    recommended = false,
+                                    containerColor = Color.Transparent,
+                                )
+                            }
                         }
-                    overviewData.isEmpty() -> ConnectorOptionFeedback(R.string.chat_connector_empty)
+                    overviewData.isEmpty() -> ConnectorEmpty(R.string.connector_empty_connected)
                     else ->
                         Column {
                             for (service in overviewData) {
                                 val entry = service.entry
                                 key(entry.slug) {
-                                    ChatConnectorServiceRow(
-                                        service,
-                                        onClick = {
+                                    val knownAccounts =
+                                        state.details[entry.slug]
+                                            ?.accounts
+                                            ?.takeIf { it.confirmedAt.isFreshMemorySnapshot() }
+                                            ?.data
+                                            ?.accounts
+                                            .orEmpty()
+                                    val accountIds =
+                                        service.accounts.mapTo(mutableSetOf()) { it.connectionId }
+                                    ConnectorDirectoryRow(
+                                        entry = entry,
+                                        accounts =
+                                            knownAccounts
+                                                .map { it.account }
+                                                .filter { it.id in accountIds },
+                                        accountCount = service.accounts.size,
+                                        showDescription = false,
+                                        selected = false,
+                                        containerColor = Color.Transparent,
+                                        open = {
                                             options.dismissFailure(target)
                                             openingAccounts = true
                                             presentation =
@@ -609,9 +626,10 @@ internal fun ChatConnectorOptionsButton(
                                                 )
                                         },
                                         modifier =
-                                            if (entry.slug == slug)
-                                                Modifier.focusRequester(serviceFocus)
-                                            else Modifier,
+                                            (if (entry.slug == slug)
+                                                    Modifier.focusRequester(serviceFocus)
+                                                else Modifier)
+                                                .testTag("chat-connector-service-${entry.slug}"),
                                         enabled = !saving,
                                     )
                                 }
@@ -727,23 +745,6 @@ private fun ChatConnectorReadPlaceholder(
 }
 
 @Composable
-private fun ChatConnectorOverviewSkeleton() {
-    if (!rememberContentReadSkeleton()) return
-    val label = stringResource(R.string.connector_loading)
-    Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
-        repeat(3) {
-            ListItem(
-                leadingContent = { ChatSkeletonBlock(Modifier.size(24.dp)) },
-                trailingContent = { Box(Modifier.size(24.dp)) },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            ) {
-                ChatSkeletonBlock(Modifier.size(width = 120.dp, height = 14.dp))
-            }
-        }
-    }
-}
-
-@Composable
 private fun ChatConnectorSaveFeedback(
     phase: ChatConnectorSavePhase,
     modifier: Modifier = Modifier,
@@ -760,43 +761,6 @@ internal fun ChatConnectorSavePhase.message(): Int =
         ChatConnectorSavePhase.Saving -> R.string.chat_connector_saving
         ChatConnectorSavePhase.Failed -> R.string.chat_connector_save_failed
     }
-
-@Composable
-private fun ChatConnectorServiceRow(
-    service: ChatConnectorSummary,
-    onClick: () -> Unit,
-    modifier: Modifier,
-    enabled: Boolean,
-) {
-    val count = service.accounts.size
-    ConnectorNavigationRow(
-        onClick = onClick,
-        modifier = modifier.testTag("chat-connector-service-${service.entry.slug}"),
-        enabled = enabled,
-        leadingContent = { ConnectorMark(service.entry.icon, 24.dp) },
-        trailingContent = {
-            Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(24.dp))
-        },
-    ) {
-        if (count <= 1) Text(service.entry.name)
-        else {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(service.entry.name, Modifier.weight(2f))
-                Text(
-                    pluralStringResource(R.plurals.connector_accounts_count, count, count),
-                    modifier = Modifier.weight(1f),
-                    textAlign = TextAlign.End,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
-    }
-}
 
 @Composable
 private fun ChatOptionsHeading(label: Int) {
