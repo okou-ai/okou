@@ -9,11 +9,8 @@ use tokio::{
 
 use crate::{
     Authenticated, AuthenticatedStream, AuthenticationStage, Error, VncPassword,
-    authentication::{authenticate_apple_vnc, phase, select_security_type},
-    version::{ServerVersion, exchange_version},
+    authentication::{AppleSecurityType, authenticate_apple_vnc, phase},
 };
-
-const VNC_AUTH: u8 = 2;
 
 pub(crate) async fn authenticate<S>(
     mut stream: S,
@@ -23,13 +20,9 @@ pub(crate) async fn authenticate<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    exchange_version(&mut stream, ServerVersion::Apple, deadline).await?;
-    phase(
-        AuthenticationStage::SecurityNegotiation,
-        deadline,
-        select_security_type(&mut stream, VNC_AUTH),
-    )
-    .await?;
+    AppleSecurityType::VncPassword
+        .negotiate(&mut stream, deadline)
+        .await?;
     phase(
         AuthenticationStage::VncAuthentication,
         deadline,
