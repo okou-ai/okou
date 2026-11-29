@@ -16,7 +16,6 @@ import registry
 import registry_control
 import runner_control
 from tests.control_helpers import (
-    assert_closed,
     control_connection,
     control_request,
     exchange,
@@ -219,7 +218,8 @@ async def test_stalled_catalog_warmup_owns_admission_and_keeps_status_observatio
                         # work outlives the ordinary connection budget.
                         with control_connection(tmp_path) as partial:
                             partial.sendall(b"\x00")
-                            assert_closed(partial)
+                            assert exchange(tmp_path)["data"] == {"state": "running"}
+                            assert partial.recv(1) == b""
                     release.set()
                     reply = read_reply(connection)
                     assert response_data(reply)["state"] == "available"
