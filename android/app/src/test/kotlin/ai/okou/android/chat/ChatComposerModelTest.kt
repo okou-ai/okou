@@ -642,6 +642,77 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
     @Test
+    fun replacingAnOversizedAttachmentPreservesItsSlotAndUploadedSibling() =
+        check { service, store, create ->
+            service.enableAttachments()
+            val oversized =
+                DraftChatAttachment(
+                    "84611b2a-13a0-4339-8f44-908ee856ca0b",
+                    "oversized.txt",
+                    "text/plain",
+                    failure = AttachmentFailure.TooLarge,
+                )
+            val ready =
+                ChatAttachmentReference(
+                        "926dfbef-07ff-4e5d-9a76-89dd56f0f361",
+                        "ready.txt",
+                        "text/plain",
+                        2,
+                        "/artifacts/cc81471c8d954c6397aca8272bedd543.txt",
+                    )
+                    .restoredAttachment()
+            store
+                .persist(
+                    identity,
+                    ComposerJournal(
+                        format = 3,
+                        drafts =
+                            mapOf(
+                                existing.key to
+                                    EditableComposerDraft(
+                                        text = "Keep this draft",
+                                        dirty = true,
+                                        attachments = listOf(oversized, ready),
+                                    ),
+                            ),
+                    ),
+                )
+                .await()
+            val model = create(false, identity)
+            model.open(existing)
+            advanceUntilIdle()
+            model.addAttachments(existing.key, existing.key, emptyList(), replacing = oversized.key)
+            assertEquals(listOf(oversized, ready), model.uiState.value.attachments(existing))
+
+            val replacement = Uri.parse("content://test-attachment/replacement.txt")
+            shadowOf(store.contentResolver)
+                .registerInputStream(replacement, "notes".byteInputStream())
+            model.addAttachments(
+                existing.key,
+                existing.key,
+                listOf(replacement),
+                replacing = oversized.key,
+            )
+            assertFalse(model.uiState.value.canSend(existing))
+            val uploaded =
+                model.uiState.first { state ->
+                    state.attachments(existing).firstOrNull()?.let {
+                        it.filename == "replacement.txt" && it.reference != null
+                    } == true
+                }
+            val result = uploaded.attachments(existing)
+            assertEquals(listOf("replacement.txt", "ready.txt"), result.map { it.filename })
+            assertEquals(ready, result.last())
+            model.send(existing)
+            runCurrent()
+            assertEquals("Keep this draft", service.requests.single().prompt)
+            assertEquals(
+                result.map { it.reference?.part() },
+                service.requests.single().userMessage.parts.drop(1),
+            )
+        }
+
+    @Test
     fun successivePickerResultsKeepTheirOrderWhenMetadataCompletesOutOfOrder() {
         var holdNextRead = false
         var resumeFirstRead: (() -> Unit)? = null
