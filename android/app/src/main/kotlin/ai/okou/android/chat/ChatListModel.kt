@@ -1953,8 +1953,6 @@ class ChatListModel(
         return missingChats()
     }
 
-    internal fun retryList() = requestListRead(userRequested = true)
-
     private fun canRefreshList() = listRetryAt == null
 
     private fun requestListRead(
