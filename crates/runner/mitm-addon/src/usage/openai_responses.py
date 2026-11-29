@@ -630,21 +630,7 @@ def _store_sse_result_values(
     if on_observation is not None:
         on_observation(target, terminal)
 
-    if not has_positive_model_provider_usage(source):
-        return None
-    if not data_event_identity_consistent:
-        return None
-    if event_name is None:
-        if not _is_known_terminal_usage_event(data_type):
-            return None
-        if data_event_type not in (None, _RESPONSES_EVENT_TERMINAL):
-            return None
-        return source
-    if not _is_known_terminal_usage_event(event_name):
-        return None
-    if data_event_type not in (None, _RESPONSES_EVENT_TERMINAL):
-        return None
-    if data_type is not None and data_type != event_name:
+    if not has_positive_model_provider_usage(source) or not terminal:
         return None
     return source
 
