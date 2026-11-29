@@ -1,20 +1,19 @@
 """Shared model-provider SSE usage integration-test mechanics."""
 
-import gzip
-import zlib
 from pathlib import Path
 
 from mitmproxy import http
 
 import flow_metadata_keys as metadata_keys
+from tests.body_decode_helpers import compress_one_shot_body
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 
 
 def compress_zlib_sse(body: bytes, encoding: str) -> bytes:
     if encoding == "gzip":
-        return gzip.compress(body)
+        return compress_one_shot_body("gzip", body)
     assert encoding == "deflate"
-    return zlib.compress(body)
+    return compress_one_shot_body("deflate", body)
 
 
 def model_sse_parse_warnings(flow: http.HTTPFlow) -> list[dict]:

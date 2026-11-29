@@ -22,9 +22,10 @@ import run_usage
 import runner_control
 import stream_capture
 import usage
+from tests.body_decode_helpers import encode_buffered_fixture_body
 from tests.control_helpers import control_request, exchange, running_control_server
 from tests.flow_helpers import response_stream
-from tests.model_json_cooperative_helpers import encode_model_json, model_json_body
+from tests.model_json_cooperative_helpers import model_json_body
 from tests.request_handler_helpers import _single_firewall_sandbox, _write_registry
 
 
@@ -137,7 +138,7 @@ async def test_native_terminal_hook_owns_inspection_until_completion_or_cancella
         real_flow, tmp_path, mitm_ctx, fake_firewall_headers, billable=billable
     )
     assert _read_usage(control)["outstandingResponses"] == 1
-    wire = encode_model_json(_complete_body(), "zstd")
+    wire = encode_buffered_fixture_body(_complete_body(), "zstd")
     with (
         patch.object(mitm_addon, "__file__", str(tmp_path / "mitm_addon.py")),
         taddons.context(Proxyserver(), mitm_addon) as addon_context,
@@ -228,7 +229,7 @@ async def test_native_terminal_hook_owns_inspection_until_completion_or_cancella
                 real_flow, tmp_path, mitm_ctx, fake_firewall_headers, billable=billable
             )
             mitm_addon.responseheaders(recovered)
-            healthy_wire = encode_model_json(_complete_body(characters=0), "zstd")
+            healthy_wire = encode_buffered_fixture_body(_complete_body(characters=0), "zstd")
             assert response_stream(recovered)(healthy_wire) == healthy_wire
             assert response_stream(recovered)(b"") == b""
             assert mitm_addon.response(recovered) is None
@@ -270,7 +271,7 @@ async def test_interrupted_capture_only_observes_fully_validated_document(
         body += b"!"
     elif failure == "truncated-json":
         body = body[:-1]
-    wire = encode_model_json(body, "zstd")
+    wire = encode_buffered_fixture_body(body, "zstd")
     if failure == "truncated-frame":
         wire = wire[:-1]
     mitm_addon.responseheaders(flow)
