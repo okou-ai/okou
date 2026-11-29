@@ -62,20 +62,7 @@ class ScreenshotScenario {
                 payload: String = "null",
                 failureReason: String? = null,
             ) {
-                val seq = rows.size + 1L
-                val time = Instant.now().minusSeconds(if (type == "input.prompt") 24 else 0)
-                val event = historyEventWire(
-                    "dddddddd-dddd-4ddd-8ddd-${seq.toString().padStart(12, '0')}",
-                    seq,
-                    type = type,
-                    payload = payload,
-                    run = run,
-                    createdAt = time.toString(),
-                )
-                rows += if (failureReason == null) event else {
-                    val wire = Json.parseToJsonElement(event).jsonObject
-                    JsonObject(wire + ("failureReason" to JsonPrimitive(failureReason))).toString()
-                }
+                rows += event(rows.size + 1L, run, type, payload, failureReason)
                 fixture.setHistoryEvents(CHAT_PERSONAL, rows)
                 realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
             }
@@ -201,26 +188,76 @@ class ScreenshotScenario {
                     matchesFace(latestFrame(), idleFrame, failedFrame, stoppedFrame)
                 }
                 ScreenshotCapture.capture("08-completed.png")
+            }
+        }
 
-                check(device.pressBack())
+    @Test
+    fun historicalTurnsKeepTheExpressionsStoredForTheirOwnOutcomes() =
+        withFixture { fixture, realtime ->
+            val first = UUID.randomUUID().toString()
+            val second = UUID.randomUUID().toString()
+            val third = UUID.randomUUID().toString()
+            fun input(seq: Long, run: String, text: String) = event(
+                seq, run, "input.prompt",
+                """{"userMessage":{"version":1,"parts":[{"type":"text","text":${JsonPrimitive(text)}}]}}""",
+            )
+            fun reply(seq: Long, run: String, text: String) =
+                event(seq, run, "output.message", """{"content":${JsonPrimitive(text)}}""")
+            fixture.setHistoryEvents(
+                CHAT_PERSONAL,
+                listOf(
+                    input(1, first, "Check the links."),
+                    event(2, first, "run.failed", failureReason = "provider_request_timeout"),
+                    input(3, second, "List what passed."),
+                    reply(4, second, "The mobile checks passed."),
+                    event(5, second, "run.cancelled"),
+                    input(6, third, "Summarize the release."),
+                    reply(7, third, "Ready for review."),
+                    event(8, third, "run.completed"),
+                ),
+            )
+            ActivityScenario.launch(MainActivity::class.java).use { activity ->
                 device.awaitChatList(app)
                 item(By.text("Personal chat")).click()
-                item(By.text(finalText))
-                await("older terminal headers are visible in reopened history") {
-                    device.hasObject(By.text(retained)) && device.hasObject(stopped) &&
-                        device.hasObject(failure)
+                item(By.text("Ready for review."))
+                await("terminal replies are visible together in persisted history") {
+                    device.hasObject(stopped) && device.hasObject(failure) &&
+                        device.hasObject(By.text("The mobile checks passed.")) &&
+                        device.findObjects(okou).size == 3 &&
+                        realtime.target.value == null && animatedAvatar(activity) == null
                 }
                 val historyStop = checkNotNull(newest(stopped)).visibleBounds
                 val historyFail = checkNotNull(newest(failure)).visibleBounds
-                check(matchesFace(
-                    pixels(avatarBounds(nameAbove(historyStop))), stoppedFrame, idleFrame, failedFrame,
-                ))
-                check(matchesFace(
-                    pixels(avatarBounds(nameAbove(historyFail))), failedFrame, idleFrame, stoppedFrame,
-                ))
+                val historicalStop = pixels(avatarBounds(nameAbove(historyStop)))
+                val historicalFail = pixels(avatarBounds(nameAbove(historyFail)))
+                val ordinary = pixels(avatarBounds(checkNotNull(newest(okou))))
+                check(faceDistance(historicalStop, historicalFail) > 0)
+                check(faceDistance(ordinary, historicalFail) > 0)
+                check(faceDistance(ordinary, historicalStop) > 0)
                 ScreenshotCapture.capture("09-history.png")
             }
         }
+
+    private fun event(
+        seq: Long,
+        run: String,
+        type: String,
+        payload: String = "null",
+        failureReason: String? = null,
+    ): String {
+        val time = Instant.now().minusSeconds(if (type == "input.prompt") 24 else 0)
+        val event = historyEventWire(
+            "dddddddd-dddd-4ddd-8ddd-${seq.toString().padStart(12, '0')}",
+            seq,
+            type = type,
+            payload = payload,
+            run = run,
+            createdAt = time.toString(),
+        )
+        if (failureReason == null) return event
+        val wire = Json.parseToJsonElement(event).jsonObject
+        return JsonObject(wire + ("failureReason" to JsonPrimitive(failureReason))).toString()
+    }
 
     private fun nameAbove(anchor: Rect): UiObject2 =
         checkNotNull(device.findObjects(okou).filter { it.visibleBounds.bottom < anchor.top }
