@@ -663,7 +663,7 @@
       "listView": "목록 보기",
       "loadMore": "더 불러오기",
       "name": "이름",
-      "openSourceChat": "원본 채팅 열기: {{title}}",
+      "openSourceChat": "원본 열기",
       "retry": "다시 시도",
       "search": "아티팩트 검색",
       "sortAscending": "오름차순 정렬",

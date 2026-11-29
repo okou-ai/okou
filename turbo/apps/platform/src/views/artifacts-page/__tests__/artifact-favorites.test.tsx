@@ -61,18 +61,27 @@ function favorite(
 }
 
 test.each(["Grid view", "List view"])(
-  "Library direct stars toggle favorites in %s without opening a preview or changing collections",
+  "Library direct stars toggle favorites in %s while preserving loaded pages, preview, and collection",
   async (view) => {
     let favorited = false;
     const document = artifact({ id: OWN_ID, title: "Launch plan.txt" });
-    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-      return respond(200, { artifacts: [document], nextCursor: null });
+    const firstPage = artifact({ id: SHARED_ID, title: "Launch brief.txt" });
+    context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+      return respond(200, {
+        artifacts: query.cursor ? [document] : [firstPage],
+        nextCursor: query.cursor ? null : "launch-plan-page",
+      });
     });
     context.mocks.api(
       artifactFavoritesContract.status,
       ({ query, respond }) => {
-        expect(query.artifactIds).toBe(OWN_ID);
-        return respond(200, { favorites: { [OWN_ID]: favorited } });
+        return respond(200, {
+          favorites: Object.fromEntries(
+            query.artifactIds.split(",").map((id) => {
+              return [id, id === OWN_ID && favorited];
+            }),
+          ),
+        });
       },
     );
     context.mocks.api(artifactFavoritesContract.create, ({ body, respond }) => {
@@ -90,9 +99,13 @@ test.each(["Grid view", "List view"])(
     );
     await setupPage({ context, path: "/artifacts", featureSwitches: features });
     await expect(
-      findArtifactAction(document.title),
+      findArtifactAction(firstPage.title),
     ).resolves.toBeInTheDocument();
     const viewport = getCatalogViewport();
+    click(getButtonByName("Load more", viewport));
+    await expect(
+      findArtifactAction(document.title),
+    ).resolves.toBeInTheDocument();
     if (view === "List view") {
       click(getButtonByName(view, viewport));
     }
@@ -116,7 +129,14 @@ test.each(["Grid view", "List view"])(
         "Removed from favorites",
       ],
     ] as const) {
-      const star = getButtonByName(action, viewport);
+      const item = getButtonByName(
+        `Preview ${document.title}`,
+        viewport,
+      ).closest<HTMLElement>("article, tr");
+      if (!item) {
+        throw new Error("Expected the appended Library item");
+      }
+      const star = getButtonByName(action, item);
       expect(star).toHaveAttribute(
         "aria-pressed",
         pressed === "true" ? "false" : "true",
@@ -124,12 +144,22 @@ test.each(["Grid view", "List view"])(
       expect(star).toBeEnabled();
       click(star);
       await waitFor(() => {
-        const updatedStar = getButtonByName(result, viewport);
+        const updatedItem = getButtonByName(
+          `Preview ${document.title}`,
+          viewport,
+        ).closest<HTMLElement>("article, tr");
+        if (!updatedItem) {
+          throw new Error("Expected the appended Library item");
+        }
+        const updatedStar = getButtonByName(result, updatedItem);
         expect(updatedStar).toHaveAttribute("aria-pressed", pressed);
         expect(updatedStar).toBeEnabled();
       });
       await expect(screen.findByText(message)).resolves.toBeInTheDocument();
-      expect(getButtonByName("More artifact actions", viewport)).toBeEnabled();
+      expect(
+        getButtonByName(`Preview ${firstPage.title}`, viewport),
+      ).toBeInTheDocument();
+      expect(getButtonByName("More artifact actions", item)).toBeEnabled();
       expect(collection("Your artifacts")).toHaveAttribute(
         "aria-pressed",
         "true",
@@ -144,6 +174,52 @@ test.each(["Grid view", "List view"])(
     }
   },
 );
+
+test("Library preserves earlier rows and retries a later page when its favorite status fails", async () => {
+  const firstPage = artifact({ id: OWN_ID, title: "Launch brief.txt" });
+  const nextPage = artifact({ id: SHARED_ID, title: "Launch plan.txt" });
+  let failNextStatus = true;
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    return respond(200, {
+      artifacts: query.cursor ? [nextPage] : [firstPage],
+      nextCursor: query.cursor ? null : "launch-plan-page",
+    });
+  });
+  context.mocks.api(artifactFavoritesContract.status, ({ query, respond }) => {
+    if (query.artifactIds === SHARED_ID && failNextStatus) {
+      failNextStatus = false;
+      return respond(503, {
+        error: {
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Favorite status unavailable",
+        },
+      });
+    }
+    return respond(200, {
+      favorites: { [query.artifactIds]: false },
+    });
+  });
+
+  await setupPage({ context, path: "/artifacts", featureSwitches: features });
+  await expect(
+    findArtifactAction(firstPage.title),
+  ).resolves.toBeInTheDocument();
+  const viewport = getCatalogViewport();
+  click(getButtonByName("Load more", viewport));
+
+  await waitFor(() => {
+    expect(getButtonByName("Try again", viewport)).toBeEnabled();
+  });
+  expect(
+    getButtonByName(`Preview ${firstPage.title}`, viewport),
+  ).toBeInTheDocument();
+  click(getButtonByName("Try again", viewport));
+
+  await expect(findArtifactAction(nextPage.title)).resolves.toBeInTheDocument();
+  expect(
+    getButtonByName(`Preview ${firstPage.title}`, viewport),
+  ).toBeInTheDocument();
+});
 
 test("Library menus toggle a favorite and only the toast action opens Favorites", async () => {
   let favorited = false;

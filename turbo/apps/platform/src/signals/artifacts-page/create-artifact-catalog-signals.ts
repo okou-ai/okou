@@ -74,6 +74,9 @@ export interface ArtifactCatalogPage {
 interface CatalogPageResponse extends ArtifactCatalogListResponse {
   readonly favorites?: readonly ArtifactFavorite[];
   readonly favoriteStatuses?: Readonly<Record<string, boolean>>;
+  readonly requestFavoriteStatuses?: () => Promise<
+    Readonly<Record<string, boolean>>
+  >;
   readonly thumbnailPreviews$?: Computed<
     Promise<readonly ArtifactLibraryPreview[]>
   >;
@@ -115,6 +118,9 @@ interface CatalogIdentity {
 
 interface LoadedArtifactCatalogPage extends ArtifactCatalogPage {
   readonly identity: CatalogIdentity;
+  readonly favoriteStatuses$?: Computed<
+    Promise<Readonly<Record<string, boolean>>>
+  >;
 }
 
 interface CatalogPagingOperation {
@@ -127,6 +133,7 @@ function withThumbnailLoad(
   page: CatalogPageResponse,
   identity: CatalogIdentity,
 ): LoadedArtifactCatalogPage {
+  const requestFavoriteStatuses = page.requestFavoriteStatuses;
   const artifacts = page.artifacts.map((artifact): CatalogArtifact => {
     const thumbnailPreview = artifact.thumbnail
       ? createAttachmentPreviewSignals(artifact.thumbnail.url, {
@@ -179,6 +186,12 @@ function withThumbnailLoad(
     identity,
     artifacts,
     nextCursor: page.nextCursor,
+    favoriteStatuses$: requestFavoriteStatuses
+      ? computed((get) => {
+          get(artifactFavoritesRevision$);
+          return requestFavoriteStatuses();
+        })
+      : undefined,
     ...(page.favorites
       ? {
           favorites: page.favorites.map((favorite) => {
@@ -251,13 +264,13 @@ async function loadLibraryPreviews(
   return response.body.previews;
 }
 
-async function withFavoriteStatuses(
+async function loadFavoriteStatuses(
   createClient: ApiClientFactory,
   page: ArtifactCatalogListResponse,
   signal: AbortSignal,
-): Promise<CatalogPageResponse> {
+): Promise<Readonly<Record<string, boolean>>> {
   if (page.artifacts.length === 0) {
-    return page;
+    return {};
   }
   const statuses = await accept(
     createClient(artifactFavoritesContract).status({
@@ -273,7 +286,7 @@ async function withFavoriteStatuses(
     [200],
     signal,
   );
-  return { ...page, favoriteStatuses: statuses.body.favorites };
+  return statuses.body.favorites;
 }
 
 function artifactLibraryPageRequest(
@@ -320,8 +333,17 @@ function artifactLibraryPageRequest(
       requestSignal,
     );
     requestSignal.throwIfAborted();
-    const page = favoritesEnabled
-      ? await withFavoriteStatuses(createClient, result.body, requestSignal)
+    const page: CatalogPageResponse = favoritesEnabled
+      ? {
+          ...result.body,
+          requestFavoriteStatuses: () => {
+            return loadFavoriteStatuses(
+              createClient,
+              result.body,
+              requestSignal,
+            );
+          },
+        }
       : result.body;
     if (query.direction === undefined) {
       return page;
@@ -507,7 +529,10 @@ function createCatalogSource(
     return {
       revision: get(artifactCatalogRevision$),
       reloadVersion:
-        get(reloadVersion$) + (library ? get(artifactFavoritesRevision$) : 0),
+        get(reloadVersion$) +
+        (library && get(library.collection$) === "favorites"
+          ? get(artifactFavoritesRevision$)
+          : 0),
       query: get(query$),
     };
   });
@@ -565,6 +590,18 @@ function mergeCatalogPages(
   };
 }
 
+function withFavoriteStatuses(
+  page: ArtifactCatalogPage,
+  statuses: Readonly<Record<string, boolean>>,
+): ArtifactCatalogPage {
+  return {
+    ...page,
+    artifacts: page.artifacts.map((artifact) => {
+      return { ...artifact, favorited: statuses[artifact.id] };
+    }),
+  };
+}
+
 function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
   const pages$ = state<readonly LoadedArtifactCatalogPage[]>([]);
   const operation$ = state<CatalogPagingOperation | null>(null);
@@ -592,7 +629,17 @@ function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
     const appendedPages = get(pages$).filter((page) => {
       return page.identity === firstPage.identity;
     });
-    return mergeCatalogPages(firstPage, appendedPages);
+    const resolvePage = async (page: LoadedArtifactCatalogPage) => {
+      if (!page.favoriteStatuses$) {
+        return page;
+      }
+      return withFavoriteStatuses(page, await get(page.favoriteStatuses$));
+    };
+    const [resolvedFirstPage, resolvedAppendedPages] = await Promise.all([
+      resolvePage(firstPage),
+      Promise.all(appendedPages.map(resolvePage)),
+    ]);
+    return mergeCatalogPages(resolvedFirstPage, resolvedAppendedPages);
   });
 
   const loadPage$ = command(
@@ -637,6 +684,11 @@ function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
             )
           ).body;
       signal.throwIfAborted();
+      const loadedPage = withThumbnailLoad(page, identity);
+      if (loadedPage.favoriteStatuses$) {
+        await get(loadedPage.favoriteStatuses$);
+      }
+      signal.throwIfAborted();
       if (get(identity$) !== identity || get(pages$) !== pages) {
         return;
       }
@@ -644,7 +696,7 @@ function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
         ...pages.filter((page) => {
           return page.identity === identity;
         }),
-        withThumbnailLoad(page, identity),
+        loadedPage,
       ]);
     },
   );

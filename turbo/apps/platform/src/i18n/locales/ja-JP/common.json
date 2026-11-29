@@ -663,7 +663,7 @@
       "listView": "リスト表示",
       "loadMore": "さらに読み込む",
       "name": "名前",
-      "openSourceChat": "元のチャットを開く：{{title}}",
+      "openSourceChat": "ソースを開く",
       "retry": "再試行",
       "search": "アーティファクトを検索",
       "sortAscending": "昇順で並べ替え",

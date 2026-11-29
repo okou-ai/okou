@@ -530,7 +530,7 @@ test.each(["Grid view", "List view"] as const)(
       getButtonByName("More artifact actions", itemFor("sourced-report.txt")),
     );
     const menu = await screen.findByRole("menu");
-    const sourceLabel = "Open source chat: Launch planning";
+    const sourceLabel = "Open source";
     const source = menuItemByName(sourceLabel, menu);
     expect(source.tagName).toBe("A");
     expect(source).toHaveRole("menuitem");
