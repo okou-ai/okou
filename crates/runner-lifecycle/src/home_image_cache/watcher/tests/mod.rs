@@ -1,3 +1,4 @@
+use std::os::fd::{AsRawFd, BorrowedFd};
 use std::sync::Arc;
 
 use nix::sys::inotify::InotifyEvent;
@@ -34,8 +35,16 @@ pub(super) fn contains_expected_root_event(events: &[InotifyEvent], root: WatchD
         .unwrap_or(false)
 }
 
-pub(super) fn record_quiet_drain() {
-    let _ = EXPECTED_ROOT_EVENT.try_with(|expected| expected.drained.notify_one());
+pub(super) fn record_quiet_drain(source: &InotifySource) {
+    let _ = EXPECTED_ROOT_EVENT.try_with(|expected| {
+        // Classifying a foreign entry can remove its watch and enqueue another
+        // event. Acknowledge silence after the watcher handles those events too.
+        // SAFETY: the source owns the descriptor for the duration of the ioctl.
+        let fd = unsafe { BorrowedFd::borrow_raw(source.as_raw_fd()) };
+        if rustix::io::ioctl_fionread(fd).expect("inspect remaining inotify events") == 0 {
+            expected.drained.notify_one();
+        }
+    });
 }
 
 async fn expect_ignored_event(watcher: &mut HomeCacheWatcher, cache_key: &str) {

@@ -224,6 +224,8 @@ impl HomeCacheWatcher {
 
     /// Waits for and coalesces all currently readable relevant mutations.
     pub async fn next_change(&mut self) -> LifecycleResult<HomeCacheChange> {
+        #[cfg(test)]
+        let mut saw_expected_root_event = false;
         loop {
             // Race only before draining kernel events. Cancelling asynchronous
             // classification after draining would lose an ordinary mutation.
@@ -239,8 +241,10 @@ impl HomeCacheWatcher {
                 InotifySource::drain_ready(ready, |events| pending_events.extend(events))
                     .map_err(|error| watcher_error("read events", error))?;
             #[cfg(test)]
-            let expected_root_event =
-                tests::contains_expected_root_event(&pending_events, self.root_watch);
+            {
+                saw_expected_root_event |=
+                    tests::contains_expected_root_event(&pending_events, self.root_watch);
+            }
 
             let mut changed = false;
             let mut requires_full_reconcile = false;
@@ -384,8 +388,8 @@ impl HomeCacheWatcher {
                 });
             }
             #[cfg(test)]
-            if drained_all_events && expected_root_event {
-                tests::record_quiet_drain();
+            if drained_all_events && saw_expected_root_event {
+                tests::record_quiet_drain(self.inotify.get_ref());
             }
             if !drained_all_events {
                 // Preserve descriptor readiness for queued events while giving
