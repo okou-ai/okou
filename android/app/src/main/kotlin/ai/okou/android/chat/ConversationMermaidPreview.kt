@@ -97,14 +97,20 @@ internal fun ConversationMermaidPreview(
 }
 
 @Composable
-internal fun ChatDiagramViewer(bitmap: Bitmap, description: String, wide: Boolean, onBack: () -> Unit) {
-    val preview = remember(bitmap) {
-        ArtifactPreviewState(
-            MermaidChatImageSource,
-            item = null,
-            content = ArtifactContent.Image(bitmap),
-        )
-    }
+internal fun ChatDiagramViewer(
+    bitmap: Bitmap,
+    description: String,
+    wide: Boolean,
+    onBack: () -> Unit,
+) {
+    val preview =
+        remember(bitmap) {
+            ArtifactPreviewState(
+                MermaidChatImageSource,
+                item = null,
+                content = ArtifactContent.Image(bitmap),
+            )
+        }
     ImageViewerGroup(
         rememberPagerState { 1 },
         wide,
