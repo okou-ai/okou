@@ -197,6 +197,26 @@ class ScreenshotScenario {
                     await("the image remains after dismissal") {
                         device.currentPackageName == app.packageName && device.hasObject(imageAction)
                     }
+
+                    val cards = listOf(fileAction, siblingAction, imageAction)
+                    fun visibleCardBounds() = cards.mapNotNull { device.findObject(it)?.visibleBounds }
+                    device.executeShellCommand("settings put system font_scale 2.0")
+                    await("large-font attachment row is visible") {
+                        app.resources.configuration.fontScale == 2f &&
+                            visibleCardBounds().any { it.width() > fileBounds.width() }
+                    }
+                    for (swipe in 0 until 3) {
+                        if (device.findObject(imageAction)?.visibleBounds?.width() == 223) break
+                        val bounds = visibleCardBounds()
+                        val y = bounds.first().centerY()
+                        check(device.swipe(bounds.maxOf { it.right } - 12, y, bounds.minOf { it.left } + 12, y, 20))
+                        device.waitForIdle(5_000)
+                    }
+                    await("the complete scaled photo card is visible") {
+                        val bounds = device.findObject(imageAction)?.visibleBounds
+                        bounds?.width() == 223 && bounds.height() >= 88
+                    }
+                    ScreenshotCapture.capture("07-large-type-image.png")
                 }
             } finally {
                 authentication.state.value = initialAuth
