@@ -262,6 +262,8 @@ private fun ChatDraftAttachmentCard(
     if (image) {
         val showFilename = attachment.failure == AttachmentFailure.TooLarge
         val removeBadgeSize = 24.dp
+        val thumbnailInset = 4.dp
+        val statusInset = 4.dp
         val focus = remember { FocusRequester() }
         val imageFocus =
             if (restoreFocus)
@@ -269,10 +271,11 @@ private fun ChatDraftAttachmentCard(
                     if (focus.requestFocus()) onFocusRestored()
                 }
             else Modifier
-        Box(card.height(maxOf(72.dp, base * 2 + 32.dp) + 8.dp)) {
+        Box(card) {
             Box(
-                Modifier.matchParentSize()
-                    .padding(4.dp)
+                Modifier.fillMaxWidth()
+                    .padding(thumbnailInset)
+                    .heightIn(min = maxOf(72.dp, base * 2 + 32.dp))
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.surfaceVariant)
                     .then(imageFocus)
@@ -298,25 +301,35 @@ private fun ChatDraftAttachmentCard(
                     )
                 else if (!showFilename)
                     Icon(painterResource(R.drawable.ic_image), null, tint = colors.onSurfaceVariant)
-                if (attachment.reference == null) {
+                if (reference == null) {
                     Column(
                         Modifier.align(Alignment.BottomCenter)
-                            .padding(4.dp)
+                            .padding(statusInset)
                             .fillMaxWidth()
-                            .background(colors.surfaceContainerLow, RoundedCornerShape(4.dp))
-                            .padding(2.dp)
                             .clearAndSetSemantics {},
                     ) {
                         if (showFilename)
                             Text(
                                 text = attachment.filename,
-                                modifier = Modifier.padding(end = removeBadgeSize + 4.dp),
+                                modifier =
+                                    Modifier.padding(
+                                        start = 2.dp,
+                                        end = 48.dp - thumbnailInset - statusInset,
+                                    ),
+                                color = colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         Text(
                             text = status,
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .background(
+                                        colors.surfaceContainerLow,
+                                        RoundedCornerShape(4.dp),
+                                    )
+                                    .padding(2.dp),
                             color = summaryColor,
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 2,
