@@ -48,7 +48,11 @@ with tempfile.TemporaryDirectory(prefix="claude-compact-smoke-") as root:
                 "HOME": root,
                 "CLAUDE_CONFIG_DIR": f"{root}/.claude",
                 "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}",
-                "ANTHROPIC_API_KEY": "test-token",
+                "CLAUDE_CODE_OAUTH_TOKEN": (
+                    "sk-ant-oat01-"
+                    + "synthetic-no-provider-authority".ljust(93, "0")
+                    + "AA"
+                ),
                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
                 "DISABLE_AUTOUPDATER": "1",
                 "NO_PROXY": "127.0.0.1,localhost",

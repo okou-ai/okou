@@ -153,7 +153,7 @@ async fn submit_serializes_env_and_secret_env() {
         "CUSTOM_RUNNER_KEY=ordinary-user-value".into(),
     ];
     args.secret_env = vec![
-        "ANTHROPIC_API_KEY=sk-ant-local-secret".into(),
+        "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-local-secret".into(),
         "PRIVATE_KEY=-----BEGIN KEY-----\r\nsecret\r\n-----END KEY-----".into(),
         "CUSTOM_SECRET=ordinary-user-secret".into(),
     ];
@@ -180,9 +180,9 @@ async fn submit_serializes_env_and_secret_env() {
     );
     assert_eq!(
         secret_environment
-            .get("ANTHROPIC_API_KEY")
+            .get("CLAUDE_CODE_OAUTH_TOKEN")
             .map(String::as_str),
-        Some("sk-ant-local-secret")
+        Some("sk-ant-oat01-local-secret")
     );
     assert_eq!(
         secret_environment.get("PRIVATE_KEY").map(String::as_str),

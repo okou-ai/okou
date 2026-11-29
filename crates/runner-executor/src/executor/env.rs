@@ -28,14 +28,6 @@ struct ProtectedModelProviderEnvKey {
 
 const MODEL_PROVIDER_PLACEHOLDER_ENV_KEYS: &[ProtectedModelProviderEnvKey] = &[
     ProtectedModelProviderEnvKey {
-        name: "ANTHROPIC_API_KEY",
-        placeholder: None,
-    },
-    ProtectedModelProviderEnvKey {
-        name: "ANTHROPIC_AUTH_TOKEN",
-        placeholder: None,
-    },
-    ProtectedModelProviderEnvKey {
         name: "CLAUDE_CODE_OAUTH_TOKEN",
         placeholder: Some(model_provider_placeholders::CLAUDE_CODE_OAUTH_TOKEN),
     },
