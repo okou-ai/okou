@@ -70,6 +70,8 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 androidx.compose.ui.test.hasContentDescription("Image actions"),
                 10_000,
             )
+            // Copy feedback can arrive before the preview image is ready to show this notice.
+            awaitText("Preview only")
             compose.onNodeWithContentDescription("Image actions").performClick()
             awaitText("Copy link")
             compose.onNodeWithText("Save image").assertDoesNotExist()
