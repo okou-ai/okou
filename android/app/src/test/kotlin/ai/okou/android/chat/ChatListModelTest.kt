@@ -3585,7 +3585,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
                     before.pinOrder,
                     confirmed.threads.single { it.id == CHAT_PERSONAL }.pinOrder,
                 )
-                assertEquals("Research", confirmed.chatMoveNotice?.projectName)
+                assertEquals("Research", confirmed.listMoveNotice?.projectName)
                 assertNull(confirmed.failedRowAction)
             }
         }
@@ -3605,7 +3605,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             val chat = state.threads.single { it.id == CHAT_PERSONAL }
             assertNull(chat.projectId)
             assertEquals("a0", chat.pinOrder)
-            assertNull(state.chatMoveNotice)
+            assertNull(state.listMoveNotice)
         }
     }
 
@@ -3851,7 +3851,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
                 regrouped.projectDeleteFeedback.single().status,
             )
             assertSame(failure, regrouped.failedRowAction)
-            assertNull(regrouped.chatMoveNotice)
+            assertNull(regrouped.listMoveNotice)
             model.dismissRowActionFailure(failure)
 
             val originalMove = source.moveIds.single()
@@ -3900,7 +3900,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
                 unconfirmed.threads.single { it.id == CHAT_IN_PROJECT }.projectId,
             )
             assertEquals(ChatRowAction.MoveProject, unconfirmed.failedRowAction?.action)
-            assertNull(unconfirmed.chatMoveNotice)
+            assertNull(unconfirmed.listMoveNotice)
 
             source.publishMembership(
                 CHAT_IN_PROJECT,
@@ -3954,7 +3954,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
                 val settled = model.uiState.value
                 assertEquals(original, settled.threads.single { it.id == CHAT_PERSONAL })
                 assertNull(settled.pendingRowActions[CHAT_PERSONAL])
-                assertNull(settled.chatMoveNotice)
+                assertNull(settled.listMoveNotice)
                 assertEquals(
                     if (responseLost) ChatRowAction.MoveProject else null,
                     settled.rowActionFailures.singleOrNull()?.action,
@@ -3990,7 +3990,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             runCurrent()
             val settled = model.uiState.value
             assertNull(settled.pendingRowActions[CHAT_PERSONAL])
-            assertNull(settled.chatMoveNotice)
+            assertNull(settled.listMoveNotice)
             assertNull(settled.failedRowAction)
         }
     }
@@ -4004,7 +4004,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             runCurrent()
             assertTrue(model.moveThreadToProject(CHAT_PERSONAL, CHAT_PROJECT))
             runCurrent()
-            assertEquals("Research", model.uiState.value.chatMoveNotice?.projectName)
+            assertEquals("Research", model.uiState.value.listMoveNotice?.projectName)
 
             source.publishMembership(CHAT_PERSONAL, null, "00000022-0000-4000-8000-000000000000")
             model.refresh()
@@ -4013,7 +4013,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             val state = model.uiState.value
             assertEquals("Research", state.projects.single().name)
             assertNull(state.threads.single { it.id == CHAT_PERSONAL }.projectId)
-            assertNull(state.chatMoveNotice)
+            assertNull(state.listMoveNotice)
         }
     }
 
@@ -4026,17 +4026,42 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             runCurrent()
             assertTrue(model.moveThreadToProject(CHAT_PERSONAL, CHAT_PROJECT))
             runCurrent()
-            val original = checkNotNull(model.uiState.value.chatMoveNotice)
+            val original = checkNotNull(model.uiState.value.listMoveNotice)
             assertEquals("Research", original.projectName)
 
             source.publishRename("00000022-0000-4000-8000-000000000000", "Field research")
             model.refreshMetadata()
             runCurrent()
-            val updated = checkNotNull(model.uiState.value.chatMoveNotice)
+            val updated = checkNotNull(model.uiState.value.listMoveNotice)
             assertEquals("Field research", updated.projectName)
             assertEquals(original.eventId, updated.eventId)
             model.dismissChatMoveNotice(original)
-            assertEquals(updated, model.uiState.value.chatMoveNotice)
+            assertEquals(updated, model.uiState.value.listMoveNotice)
+        }
+    }
+
+    @Test
+    fun confirmedMovesFromDifferentPanesKeepIndependentFeedback() = runTest {
+        val source = ProjectOrganizationService()
+        source.moveResponse = source::publishMembership
+        withCatchUpModel(source) { model ->
+            model.refresh()
+            runCurrent()
+            assertTrue(model.moveThreadToProject(CHAT_PERSONAL, CHAT_PROJECT))
+            assertTrue(model.moveThreadToProject(CHAT_IN_PROJECT, null, fromConversation = true))
+            runCurrent()
+
+            val state = model.uiState.value
+            val listNotice = checkNotNull(state.listMoveNotice)
+            val conversationNotice = checkNotNull(state.conversationMoveNotice)
+            assertEquals(CHAT_PERSONAL, listNotice.threadId)
+            assertEquals("Research", listNotice.projectName)
+            assertEquals(CHAT_IN_PROJECT, conversationNotice.threadId)
+            assertNull(conversationNotice.projectId)
+
+            model.dismissChatMoveNotice(conversationNotice)
+            assertNull(model.uiState.value.conversationMoveNotice)
+            assertEquals(listNotice, model.uiState.value.listMoveNotice)
         }
     }
 

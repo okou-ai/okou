@@ -268,9 +268,14 @@ internal fun ChatListScreen(
             }
         }
     val moveFocusSection = moveFocus?.let { request ->
+        // A conversation can stay open even when the list filter excludes its chat.
         sections.firstOrNull { section ->
-            section.group.projectId == request.projectId &&
-                section.group.threads.any { it.id == request.threadId }
+            section.group.project?.id == request.projectId &&
+                state.threads.any { thread ->
+                    thread.id == request.threadId &&
+                        thread.hidden != true &&
+                        thread.projectId == request.projectId
+                }
         }
     }
     val renameFocusKey =
