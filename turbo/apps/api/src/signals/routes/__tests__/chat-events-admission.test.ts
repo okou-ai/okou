@@ -110,7 +110,11 @@ describe("CHAT-02: on-demand member memory initialization", () => {
       });
       // The member runs with their own connected subscription, never the owner's
       // account. Memory initialization remains independent of provider ownership.
+      const thread = await chat.createThread(member, {
+        model: "claude-fable-5-1",
+      });
       const launched = await sendChatRun(member, {
+        threadId: thread.id,
         model: "claude-fable-5-1",
         prompt: "run after on-demand memory initialization",
       });

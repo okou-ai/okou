@@ -54,7 +54,11 @@ import {
   RunPromptError,
 } from "./thread-run-prompt/prompt-and-packages";
 import type { PickedThreadInputEvent } from "./thread-run-prompt/types";
-import { createChatRunPreparationSnapshot } from "./chat-run-preparation-snapshot.signals";
+import {
+  chatRunBelowCapacity,
+  createChatRunPreparationSnapshot,
+  type EnqueuedChatPreparation,
+} from "./chat-run-preparation-snapshot.signals";
 
 import {
   parseRawRows,
@@ -809,6 +813,7 @@ export function createThreadClaimRunObjects(
   claim: ThreadClaim,
   bootstrap: AgentRunContextSignals,
   requestInput: EnqueuedChatInputFacts | undefined,
+  enqueued?: EnqueuedChatPreparation,
 ): ThreadClaimRunObjects {
   const claimCatalog$ = bootstrap.modelCatalog$;
   const pickStartedAt$ = computed(() => {
@@ -903,6 +908,7 @@ export function createThreadClaimRunObjects(
     claim,
     bootstrap,
     requestInput,
+    enqueued,
   );
   const orgHasCapacity$ = computed(async (get) => {
     return (await get(preparation$)).hasCapacity;
@@ -2619,6 +2625,8 @@ export function createThreadClaimRunObjects(
       if (context.head.contextType === "proactive" && !proactive) {
         return null;
       }
+      const { enqueueCapacityLimit } = await get(preparation$);
+      signal.throwIfAborted();
       const preparedCommit: PreparedThreadLaunchCommit = {
         ...commit,
         persistence: context.persistence,
@@ -2637,6 +2645,7 @@ export function createThreadClaimRunObjects(
             chatThreadId: claim.chatThreadId,
             claimId: claim.claimId,
             queuedAt: claim.queuedAt,
+            ...(enqueueCapacityLimit === null ? {} : { enqueueCapacityLimit }),
             ...(proactive
               ? {
                   proactive: {
@@ -3889,7 +3898,14 @@ function pendingLaunchPublicationCtes({
   const currentHead = new QueryBuilder()
     .select({ id: chatEvents.id, seqId: chatEvents.seqId })
     .from(chatEvents)
-    .where(queuedThreadInputCondition(claim.chatThreadId))
+    .where(
+      and(
+        queuedThreadInputCondition(claim.chatThreadId),
+        claim.enqueueCapacityLimit === undefined
+          ? undefined
+          : chatRunBelowCapacity(claim.orgId, claim.enqueueCapacityLimit),
+      ),
+    )
     .orderBy(asc(chatEvents.seqId))
     .limit(1);
   const headMatches = eq(
