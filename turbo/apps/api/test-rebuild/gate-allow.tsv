@@ -150,3 +150,4 @@ chat-callbacks.bdd-022	\[WARN\]\[api:push\] Failed to send push notification	Giv
 chat-callbacks.bdd-026	\[WARN\]\[webhook:complete\] Run failed	When: The failed variant deliberately fails the muted, archived Run.
 chat-callbacks.bdd-027	\[WARN\]\[webhook:complete\] Run failed	When: The failed and cancellation-text variants deliberately fail their archived Runs.
 chat-callbacks.bdd-055	\[WARN\]\[webhook:complete\] Run failed	When: Each round deliberately fails its Run with the reason whose presented message is asserted.
+pf-223	\[ERROR\]\[App\] Unhandled request error: Storage dependency offline	When: the case deliberately takes object storage offline to verify favorite reads return 500 instead of reporting the target as unavailable
