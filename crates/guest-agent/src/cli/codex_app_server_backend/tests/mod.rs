@@ -1,6 +1,8 @@
 use super::*;
 use base64::Engine;
 
+use crate::cli::native_execution::with_stderr_tail;
+
 #[test]
 fn execution_stderr_preserves_primary_error_and_escapes_controls() {
     let error = with_stderr_tail(
