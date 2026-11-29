@@ -665,9 +665,12 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         seedChatCatalog(emptyList(), ageMinutes = 9)
+        val empty = "No chat resources yet"
+        val art = compose.onNodeWithTag("content-empty-illustration")
         try {
             openChatResources(fixture.sourceTitle)
-            awaitText("No artifacts yet")
+            awaitText(empty)
+            art.assertIsDisplayed()
             compose.onNodeWithContentDescription("Syncing chat resources").assertDoesNotExist()
             assertTrue(
                 compose
@@ -680,12 +683,14 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         }
         val failure = "Temporarily unable to update. Showing loaded artifacts."
         awaitText(failure)
-        compose.onNodeWithText("No artifacts yet").assertIsDisplayed()
+        compose.onNodeWithText(empty).assertIsDisplayed()
+        art.assertIsDisplayed()
         compose.onNodeWithTag("artifact_refresh_feedback").assertIsDisplayed()
         app.fixture.commandResponse = respond
         resumeArtifactRoute()
         awaitText(fixture.summary.title)
-        compose.onNodeWithText("No artifacts yet").assertDoesNotExist()
+        compose.onNodeWithText(empty).assertDoesNotExist()
+        art.assertDoesNotExist()
         compose.onNodeWithText(failure).assertDoesNotExist()
     }
 
@@ -970,7 +975,8 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         removed.set(true)
         (app.realtimeService as TestRealtimeService).invalidate()
 
-        awaitText("No artifacts yet")
+        awaitText("No chat resources yet")
+        compose.onNodeWithTag("content-empty-illustration").assertIsDisplayed()
         compose.onNodeWithText(fixture.summary.title).assertDoesNotExist()
     }
 
