@@ -109,7 +109,8 @@ internal class ArtifactPreviewVisit(
         edge = ArtifactPreviewEdge.Failed
     }
 
-    fun denyAppend() {
+    fun denyAccess() {
+        receivedPage = null
         edge = ArtifactPreviewEdge.Denied
     }
 
@@ -225,9 +226,10 @@ internal fun ArtifactPreviewSequence(
             )
         }
             .collect { edge ->
-                if (!edge.moving) {
+                if (edge.status == ArtifactPreviewEdge.Denied) {
+                    onBack()
+                } else if (!edge.moving) {
                     when {
-                        edge.status == ArtifactPreviewEdge.Denied -> onBack()
                         edge.received -> visit.applyAppend()
                         edge.atEnd &&
                             edge.cursor != null &&
@@ -236,6 +238,7 @@ internal fun ArtifactPreviewSequence(
                 }
             }
     }
+    if (visit.edge == ArtifactPreviewEdge.Denied) return
     fun sourceChat(preview: ArtifactPreviewState?): ConfirmedChat? =
         preview?.info?.sourceChatId?.let { id ->
             threads.firstOrNull { it.id == id && it.hidden != true }
