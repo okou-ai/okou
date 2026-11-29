@@ -368,7 +368,9 @@ internal fun ChatArtifactResources(
                         ),
                         item.kind.icon(),
                         if (canChooseAlternative)
-                            PreserveCatalogRowPosition.then(focusReturn.alternativeRow(item.id))
+                            with(focusReturn) {
+                                PreserveCatalogRowPosition.alternativeRow(item.id)
+                            }
                         else returnFocus(item.id),
                     ) {
                         focusReturn.cancel()
