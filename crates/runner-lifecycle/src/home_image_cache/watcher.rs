@@ -238,6 +238,9 @@ impl HomeCacheWatcher {
             let drained_all_events =
                 InotifySource::drain_ready(ready, |events| pending_events.extend(events))
                     .map_err(|error| watcher_error("read events", error))?;
+            #[cfg(test)]
+            let expected_root_event =
+                tests::contains_expected_root_event(&pending_events, self.root_watch);
 
             let mut changed = false;
             let mut requires_full_reconcile = false;
@@ -379,6 +382,10 @@ impl HomeCacheWatcher {
                     dirty_cache_keys,
                     requires_full_reconcile,
                 });
+            }
+            #[cfg(test)]
+            if drained_all_events && expected_root_event {
+                tests::record_quiet_drain();
             }
             if !drained_all_events {
                 // Preserve descriptor readiness for queued events while giving
