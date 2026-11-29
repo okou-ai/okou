@@ -879,11 +879,6 @@ export const clientContractImportManifest = [
     contracts: ["feedContract"],
     bindings: [
       {
-        name: "FEED_PAGE_SIZE",
-        source: "validators/suggestions",
-        imported: "FEED_PAGE_SIZE",
-      },
-      {
         name: "SUGGESTION_RETENTION_MS",
         source: "validators/suggestions",
         imported: "SUGGESTION_RETENTION_MS",

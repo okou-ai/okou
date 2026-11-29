@@ -1,4 +1,3 @@
-export const FEED_PAGE_SIZE = 5;
 export const SUGGESTION_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 /** An explicit deadline can shorten the 24-hour window after the last update. */

@@ -1,9 +1,6 @@
 import { command, computed, state } from "ccstate";
 import { feedContract } from "@okouai/api-contracts/client/feed";
-import {
-  FEED_PAGE_SIZE,
-  getSuggestionExpiresAt,
-} from "@okouai/api-contracts/validators/suggestions";
+import { getSuggestionExpiresAt } from "@okouai/api-contracts/validators/suggestions";
 import type {
   Suggestion,
   SuggestionFeedbackRequest,
@@ -340,7 +337,7 @@ function createSuggestionSession() {
     if (result.status === 403) {
       return set(applyCards$, []);
     }
-    return set(applyCards$, result.body.items.slice(0, FEED_PAGE_SIZE));
+    return set(applyCards$, result.body.items);
   });
   const resetRead$ = resetSignal();
   const reload$ = command(({ set }, pageSignal: AbortSignal) => {

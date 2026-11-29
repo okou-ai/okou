@@ -222,6 +222,11 @@ export const readFeedItems$ = command(
     if (after && !after.success) {
       return badRequestMessage("Invalid feed cursor");
     }
+    // Rollout fallback (surface: old web/app -> API): an already-open Web page
+    // can send a cursor received before the five-card cap deployed. Return an
+    // empty terminal page so its loop exits cleanly. Remove together with the
+    // optional `cursor`/`nextCursor` contract fields once the replacement App
+    // is live and the web client-version floor excludes pre-cap builds.
     if (cursor) {
       return {
         status: 200 as const,

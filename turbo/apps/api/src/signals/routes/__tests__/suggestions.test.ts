@@ -1,5 +1,6 @@
 import type { infer as zInfer } from "zod";
 import type { userMessageDocumentSchema } from "@okouai/api-contracts/validators/chat-threads";
+import { Buffer } from "node:buffer";
 import { randomUUID, createHash } from "node:crypto";
 import { suggestionContextPart } from "@okouai/api-contracts/contracts/suggestion-context";
 import { chatEventsRoutes } from "../chat-events";
@@ -147,6 +148,35 @@ describe("Agent suggestions", () => {
     const displayed = await accept(api.list({ headers: humanHeaders }), [200]);
     expect(displayed.body.items).toHaveLength(5);
     expect(displayed.body.nextCursor).toBeUndefined();
+    const [tailDisplayed] = displayed.body.items.slice(-1);
+    if (!tailDisplayed) {
+      throw new Error("Expected a trailing displayed card");
+    }
+    const drainingCursor = Buffer.from(
+      JSON.stringify({
+        priority: tailDisplayed.priority,
+        createdAt: tailDisplayed.createdAt,
+        id: tailDisplayed.id,
+      }),
+    ).toString("base64url");
+    expect(
+      (
+        await accept(
+          api.list({
+            headers: humanHeaders,
+            query: { cursor: drainingCursor },
+          }),
+          [200],
+        )
+      ).body,
+    ).toStrictEqual({ items: [], receipts: [] });
+    await accept(
+      api.list({
+        headers: humanHeaders,
+        query: { cursor: "not-a-valid-cursor" },
+      }),
+      [400],
+    );
     expect(
       (await accept(api.summary({ headers: humanHeaders }), [200])).body,
     ).toStrictEqual({
@@ -866,7 +896,7 @@ describe("Agent suggestions", () => {
       [200],
     );
     const after = await accept(client().list({ headers: humanHeaders }), [200]);
-    expect(after.body.items).toHaveLength(10);
+    expect(after.body.items).toHaveLength(5);
     expect(
       after.body.items.some((item) => {
         return item.id === selected.id;

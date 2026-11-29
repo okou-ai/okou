@@ -1712,15 +1712,13 @@ async function openDirectLinkInCappedFeed() {
   const release = context.mocks.deferred<void>();
   const listRequested = context.mocks.deferred<void>();
   const reads: string[] = [];
-  let listCalls = 0;
   context.mocks.api(feedContract.summary, ({ respond }) => {
     return respond(200, { hasUnread: true, firstItem: preview });
   });
   context.mocks.api(feedContract.list, async ({ respond }) => {
-    listCalls += 1;
     listRequested.resolve();
     await release.promise;
-    return respond(200, { items: cards, nextCursor: "ignored-second-page" });
+    return respond(200, { items: cards });
   });
   context.mocks.api(feedContract.markRead, ({ params, respond }) => {
     reads.push(params.id);
@@ -1738,11 +1736,11 @@ async function openDirectLinkInCappedFeed() {
     release.resolve();
   }
   await expect(activeCard(target)).resolves.toBeVisible();
-  return { reads, target, listCalls };
+  return { reads, target };
 }
 
-test("A direct link reads its card within the five-card cap without fetching additional pages", async () => {
-  const { reads, target, listCalls } = await openDirectLinkInCappedFeed();
+test("A direct link reads its card within the five-card feed without displaying the summary card", async () => {
+  const { reads, target } = await openDirectLinkInCappedFeed();
   const progress = await screen.findByRole("progressbar", {
     name: "For you",
   });
@@ -1752,7 +1750,6 @@ test("A direct link reads its card within the five-card cap without fetching add
   expect(
     document.querySelectorAll('[data-slot="suggestion-stack-layer"]'),
   ).toHaveLength(2);
-  expect(listCalls).toBe(1);
   await waitFor(() => {
     expect(reads).toStrictEqual([target.id]);
   });
