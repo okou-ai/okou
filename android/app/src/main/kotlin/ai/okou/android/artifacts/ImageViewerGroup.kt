@@ -43,10 +43,9 @@ internal fun ImageViewerGroup(
     activeUnavailable: Boolean,
     overlayStart: Dp? = null,
     mixedTypes: Boolean = false,
-    canAppend: Boolean = false,
     keepNeighbors: Boolean = false,
     expandedState: MutableState<Boolean> = rememberImageViewerExpanded(),
-    toolbar: @Composable (ImageViewerPageNumber?, Boolean, () -> Unit) -> Unit,
+    toolbar: @Composable (Boolean, () -> Unit) -> Unit,
     content:
         @Composable
         (
@@ -100,15 +99,7 @@ internal fun ImageViewerGroup(
         { expanded = it },
         back,
         overlayStart,
-        toolbar = { fullWindow, toggle ->
-            toolbar(
-                if (count > 1 || canAppend)
-                    ImageViewerPageNumber(selected + 1, count.takeUnless { canAppend }, mixedTypes)
-                else null,
-                fullWindow,
-                toggle,
-            )
-        },
+        toolbar = toolbar,
     ) { modifier ->
         if (count == 1 && !keepNeighbors) {
             content(0, zoom, viewer, emptyList(), modifier)

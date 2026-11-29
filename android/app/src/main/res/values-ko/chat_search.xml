@@ -23,7 +23,7 @@
     <string name="chat_search_workflow_opening_draft">새 채팅 초안을 여는 중…</string>
     <string name="chat_search_workflow_details">워크플로 세부 정보 보기</string>
     <string name="chat_search_workflow_shadowed">비공개 워크플로에서 이 명령을 사용합니다</string>
-    <string name="chat_search_artifact_preview">결과물 미리보기</string>
+    <string name="chat_search_preview_scope">검색 결과</string>
     <string name="chat_search_close_artifact_preview">결과물 미리보기 닫기</string>
     <string name="chat_search_short">검색</string>
     <string name="chat_search_saved_chats">새로고침할 수 없습니다. 저장된 채팅을 표시합니다.</string>

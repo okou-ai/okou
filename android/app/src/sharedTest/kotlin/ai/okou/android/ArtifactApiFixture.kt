@@ -34,7 +34,12 @@ internal class ArtifactApiFixture(
     siteTitle: String? = null,
     extraFiles: Int = 0,
 ) {
-    data class Item(val id: String, val kind: String, val title: String, val date: String)
+    data class Item(
+        val id: String,
+        val kind: String,
+        val title: String,
+        val date: String,
+    )
 
     private fun title(english: String, han: String) = if (chinese) han else english
 
@@ -92,8 +97,18 @@ internal class ArtifactApiFixture(
     val galleryImages =
         if (includeGalleryImages)
             listOf(
-                Item("10000000-1000-4000-8000-000000000009", "image", "Launch chart", date(-3)),
-                Item("10000000-1000-4000-8000-000000000010", "image", "Review chart", date(-7)),
+                Item(
+                    "10000000-1000-4000-8000-000000000009",
+                    "file",
+                    "Launch chart",
+                    date(-3),
+                ),
+                Item(
+                    "10000000-1000-4000-8000-000000000010",
+                    "image",
+                    "Review chart",
+                    date(-7),
+                ),
             )
         else emptyList()
     private val olderFiles =
@@ -274,6 +289,9 @@ internal class ArtifactApiFixture(
         val url = checkNotNull(request.requestUrl)
         val keyword = url.queryParameter("keyword")
         val kind = url.queryParameter("kind")
+        if (url.queryParameter("direction") != null || url.queryParameter("category") != null) {
+            return MockResponse().setResponseCode(403)
+        }
         val threadId = url.queryParameter("chatThreadId")
         catalogScopes.add(threadId to url.queryParameter("cursor"))
         val offset = url.queryParameter("cursor")?.toInt() ?: 0
@@ -356,7 +374,8 @@ internal class ArtifactApiFixture(
                             }
                         val (filename, type) =
                             when {
-                                item.kind == "image" -> "avatar.png" to "image/png"
+                                item.kind == "image" || item in galleryImages ->
+                                    "avatar.png" to "image/png"
                                 item == video -> "walkthrough.mp4" to "video/mp4"
                                 else -> "launch.md" to "text/markdown"
                             }

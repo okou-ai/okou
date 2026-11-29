@@ -92,7 +92,12 @@ internal fun WorkflowState.searchCatalog(keyword: String): SearchRead<SearchWork
     )
 }
 
-data class SearchArtifactHit(val id: String, val title: String, val kind: ArtifactKind)
+data class SearchArtifactHit(
+    val id: String,
+    val title: String,
+    val kind: ArtifactKind,
+    val thumbnail: String? = null,
+)
 
 data class SearchArtifactPage(val hits: List<SearchArtifactHit>, val nextCursor: String?)
 

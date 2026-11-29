@@ -211,24 +211,23 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         compose.waitUntilExactlyOneExists(first, 8_000)
         compose.onNode(first).performClick()
         val pager = compose.onNodeWithTag("image_viewer_pager")
-        fun page(n: Int, name: String) {
-            compose.waitUntilExactlyOneExists(hasContentDescription("Image $n of 3"), 8_000)
+        fun awaitImage(name: String) {
             compose.waitUntilExactlyOneExists(
                 hasTestTag("artifact_image_transform") and hasContentDescription(name),
                 8_000,
             )
         }
-        page(1, "First chart")
+        awaitImage("First chart")
         pager.performTouchInput { swipeLeft() }
-        page(2, "List chart")
+        awaitImage("List chart")
         pager.performTouchInput { swipeLeft() }
-        page(3, "Table chart")
+        awaitImage("Table chart")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntilExactlyOneExists(first and isFocused(), 8_000)
 
         val card = hasText("List chart") and hasClickAction()
         compose.onNode(card).performScrollTo().performClick()
-        page(2, "List chart")
+        awaitImage("List chart")
         val actions =
             compose
                 .onNode(
@@ -241,13 +240,13 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         )
         val previousAction = actions.single { it.label == "Previous image" }
         compose.runOnIdle { assertTrue(previousAction.action()) }
-        page(1, "First chart")
+        awaitImage("First chart")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntilExactlyOneExists(card and isFocused(), 8_000)
 
         val last = hasContentDescription("Table chart") and hasClickAction()
         compose.onNode(last).performScrollTo().performClick()
-        page(3, "Table chart")
+        awaitImage("Table chart")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntilExactlyOneExists(last and isFocused(), 8_000)
     }
@@ -630,6 +629,30 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         assertEquals(130.dp, frame.height)
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
         assertTrue(fixture.originals.isEmpty())
+    }
+
+    @Test
+    fun linkedInlineImageOpensTheTargetInTheImageViewerAndReturnsToTheLink() {
+        val fixture = InlineImageFixture(app.fixture)
+        fixture.install(
+            latest =
+                "[![Open comparison](/artifacts/${fixture.readyReference})]" +
+                    "(/artifacts/${fixture.earlierReference})",
+            earlier = false,
+        )
+        openConversation()
+        val link = hasContentDescription("Open comparison") and hasClickAction()
+        compose.waitUntilExactlyOneExists(link, 8_000)
+        compose.onNode(link).performClick()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("artifact_image_transform") and
+                hasContentDescription("staging-baseline.png"),
+            8_000,
+        )
+        compose.waitUntil(8_000) { fixture.earlierReference in fixture.originals }
+        assertEquals(listOf(fixture.earlierReference), fixture.originals.toList())
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilExactlyOneExists(link and isFocused(), 8_000)
     }
 
     @Test

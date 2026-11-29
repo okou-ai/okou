@@ -659,7 +659,7 @@ private fun Calendar.startOfDayMillis(localDay: Int): Long {
     return timeInMillis
 }
 
-private fun ArtifactFilter.label(): Int =
+internal fun ArtifactFilter.label(): Int =
     when (this) {
         ArtifactFilter.All -> R.string.artifact_all
         ArtifactFilter.Files -> R.string.artifact_filter_files

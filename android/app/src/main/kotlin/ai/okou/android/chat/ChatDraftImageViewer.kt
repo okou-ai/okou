@@ -55,7 +55,7 @@ internal fun ChatDraftImageViewer(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var writing by remember { mutableStateOf(false) }
-    var sharing by remember { mutableStateOf(false) }
+    var sharingKey by remember { mutableStateOf<String?>(null) }
     var pickerKey by rememberDraftImageSaveTarget()
     var result by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
     fun current(key: String): Boolean =
@@ -95,18 +95,23 @@ internal fun ChatDraftImageViewer(
         onBack,
         activeUnavailable = active == null,
         overlayStart = listPaneWidth ?: 0.dp,
-        toolbar = { number, expanded, toggle ->
+        toolbar = { expanded, toggle ->
             ImageViewerToolbar(
                 R.string.back,
                 onBack,
                 wide,
                 expanded,
                 toggle,
-                saveEnabled = !sharing && !writing && pickerKey == null,
+                saveEnabled = sharingKey == null && !writing && pickerKey == null,
                 onSave =
                     active?.let { image ->
                         {
-                            if (!sharing && !writing && pickerKey == null && current(image.key)) {
+                            if (
+                                sharingKey == null &&
+                                    !writing &&
+                                    pickerKey == null &&
+                                    current(image.key)
+                            ) {
                                 pickerKey = image.key
                                 result = null
                                 try {
@@ -126,8 +131,13 @@ internal fun ChatDraftImageViewer(
                 onShare =
                     active?.let { image ->
                         {
-                            if (!sharing && !writing && pickerKey == null && current(image.key)) {
-                                sharing = true
+                            if (
+                                sharingKey == null &&
+                                    !writing &&
+                                    pickerKey == null &&
+                                    current(image.key)
+                            ) {
+                                sharingKey = image.key
                                 result = null
                                 scope.launch {
                                     try {
@@ -153,16 +163,14 @@ internal fun ChatDraftImageViewer(
                                     } catch (_: Exception) {
                                         result = image.key to ArtifactSaveResult.Failed
                                     } finally {
-                                        sharing = false
+                                        sharingKey = null
                                     }
                                 }
                             }
                         }
                     },
-                sharing = sharing,
                 onSource = null,
                 links = null,
-                pageNumber = number,
             )
         },
     ) { index, zoom, viewer, pagingActions, modifier ->
@@ -179,6 +187,7 @@ internal fun ChatDraftImageViewer(
             unavailableLocal = image == null,
             pagingActions = pagingActions,
             saveResult = result?.second?.takeIf { image?.key == result?.first },
+            sharing = sharingKey != null && image?.key == sharingKey && index == pager.settledPage,
         )
     }
 }

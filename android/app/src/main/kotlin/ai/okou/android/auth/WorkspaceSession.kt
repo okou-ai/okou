@@ -224,7 +224,7 @@ class CanonicalWorkspaceSession(
     override suspend fun searchArtifacts(keyword: String, cursor: String?): SearchArtifactPage {
         val page = artifacts.page(ArtifactQuery(keyword = keyword), cursor = cursor, limit = 25)
         return SearchArtifactPage(
-            page.items.map { SearchArtifactHit(it.id, it.title, it.kind) },
+            page.items.map { SearchArtifactHit(it.id, it.title, it.kind, it.thumbnail) },
             page.nextCursor,
         )
     }

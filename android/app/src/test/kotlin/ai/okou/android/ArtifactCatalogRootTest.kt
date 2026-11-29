@@ -42,6 +42,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -249,6 +250,13 @@ internal abstract class ArtifactCatalogRootTestFixture {
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
+    }
+
+    protected fun openChatResources(chat: String) {
+        awaitText(chat)
+        compose.onNodeWithText(chat).performClick()
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Chat resources").performClick()
     }
 
     protected fun cancelSaveAfterLeavingPreview(title: String, backDescription: String) {
@@ -603,95 +611,6 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         app.fixture.commandResponse = respond
         resumeArtifactRoute()
         awaitText(fixture.summary.title)
-    }
-
-    @Test
-    fun staleChatResourcesRestoreWhileSyncingAndRefreshFailureKeepsRows() {
-        val fixture = ArtifactApiFixture(app.fixture)
-        fixture.install()
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
-        val item = ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, 1_000)
-        seedChatCatalog(listOf(item), ageMinutes = 11)
-        val cache = ready.chats.cache
-        val release = CountDownLatch(1)
-        val respond = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                release.await()
-                MockResponse().setResponseCode(400)
-            } else respond(request)
-        }
-        val refreshing = compose.onNodeWithContentDescription("Syncing chat resources")
-        val resource = compose.onNodeWithText(item.title)
-        val resourceBounds =
-            try {
-                openChatResources(fixture.sourceTitle)
-                awaitText(item.title)
-                refreshing.assertIsDisplayed()
-                val progress = refreshing.getUnclippedBoundsInRoot()
-                val bounds = resource.getUnclippedBoundsInRoot()
-                assertTrue(progress.bottom <= bounds.top)
-                bounds
-            } finally {
-                release.countDown()
-            }
-        val failure = "Temporarily unable to update. Showing loaded artifacts."
-        awaitText(failure)
-        resource.assertIsDisplayed()
-        assertEquals(resourceBounds, resource.getUnclippedBoundsInRoot())
-        val pane = compose.onNodeWithTag("chat_resources_list").getUnclippedBoundsInRoot()
-        val snackbar = compose.onNodeWithTag("artifact_refresh_feedback").getUnclippedBoundsInRoot()
-        assertEquals(8.dp, pane.bottom - snackbar.bottom)
-        refreshing.assertDoesNotExist()
-        assertEquals(
-            item,
-            runBlocking { cache.loadArtifactCatalog(CHAT_PERSONAL)?.page?.items?.single() },
-        )
-    }
-
-    @Test
-    fun recentlyConfirmedEmptyChatCatalogRemainsVisibleThroughRefreshFailure() {
-        val fixture = ArtifactApiFixture(app.fixture)
-        fixture.install()
-        val release = CountDownLatch(1)
-        val respond = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                release.await()
-                MockResponse().setResponseCode(400)
-            } else respond(request)
-        }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
-        seedChatCatalog(emptyList(), ageMinutes = 9)
-        val empty = "No chat resources yet"
-        val art = compose.onNodeWithTag("content-empty-illustration")
-        try {
-            openChatResources(fixture.sourceTitle)
-            awaitText(empty)
-            art.assertIsDisplayed()
-            compose.onNodeWithContentDescription("Syncing chat resources").assertDoesNotExist()
-            assertTrue(
-                compose
-                    .onAllNodes(hasTestTag("artifact_row_skeleton"))
-                    .fetchSemanticsNodes()
-                    .isEmpty(),
-            )
-        } finally {
-            release.countDown()
-        }
-        val failure = "Temporarily unable to update. Showing loaded artifacts."
-        awaitText(failure)
-        compose.onNodeWithText(empty).assertIsDisplayed()
-        art.assertIsDisplayed()
-        compose.onNodeWithTag("artifact_refresh_feedback").assertIsDisplayed()
-        app.fixture.commandResponse = respond
-        resumeArtifactRoute()
-        awaitText(fixture.summary.title)
-        compose.onNodeWithText(empty).assertDoesNotExist()
-        art.assertDoesNotExist()
-        compose.onNodeWithText(failure).assertDoesNotExist()
     }
 
     @Test
@@ -1232,31 +1151,6 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         }
     }
 
-    private fun openChatResources(chat: String) {
-        awaitText(chat)
-        compose.onNodeWithText(chat).performClick()
-        compose.onNodeWithContentDescription("Chat actions").performClick()
-        compose.onNodeWithText("Chat resources").performClick()
-    }
-
-    private fun seedChatCatalog(items: List<ArtifactItem>, ageMinutes: Int) {
-        compose.waitUntil(10_000) {
-            ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready !=
-                null
-        }
-        val cache = ready.chats.cache
-        runBlocking {
-            cache.saveArtifactCatalog(
-                CHAT_PERSONAL,
-                ConfirmedArtifactCatalog(
-                    ArtifactPage(items, null),
-                    System.currentTimeMillis() - ageMinutes * 60_000L,
-                ),
-                appendedTo = null,
-            )
-        }
-    }
-
     private fun assertInitialReadFeedback(text: String) {
         val feedback =
             compose
@@ -1278,6 +1172,176 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         val style = layouts.single().layoutInput.style
         assertEquals(14.sp, style.fontSize)
         assertEquals(20.sp, style.lineHeight)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
+internal class ArtifactChatResourcesCatalogCacheRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun staleChatResourcesRestoreWhileSyncingAndRefreshFailureKeepsRows() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        val item = ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, 1_000)
+        seedChatCatalog(listOf(item), ageMinutes = 11)
+        val cache = ready.chats.cache
+        val release = CountDownLatch(1)
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
+                release.await()
+                MockResponse().setResponseCode(400)
+            } else respond(request)
+        }
+        val refreshing = compose.onNodeWithContentDescription("Syncing chat resources")
+        val resource = compose.onNodeWithText(item.title)
+        val resourceBounds =
+            try {
+                openChatResources(fixture.sourceTitle)
+                awaitText(item.title)
+                refreshing.assertIsDisplayed()
+                val progress = refreshing.getUnclippedBoundsInRoot()
+                val bounds = resource.getUnclippedBoundsInRoot()
+                assertTrue(progress.bottom <= bounds.top)
+                bounds
+            } finally {
+                release.countDown()
+            }
+        val failure = "Temporarily unable to update. Showing loaded artifacts."
+        awaitText(failure)
+        resource.assertIsDisplayed()
+        assertEquals(resourceBounds, resource.getUnclippedBoundsInRoot())
+        val pane = compose.onNodeWithTag("chat_resources_list").getUnclippedBoundsInRoot()
+        val snackbar = compose.onNodeWithTag("artifact_refresh_feedback").getUnclippedBoundsInRoot()
+        assertEquals(8.dp, pane.bottom - snackbar.bottom)
+        refreshing.assertDoesNotExist()
+        assertEquals(
+            item,
+            runBlocking { cache.loadArtifactCatalog(CHAT_PERSONAL)?.page?.items?.single() },
+        )
+    }
+
+    @Test
+    fun previewContinuesFromTheCachedChatCatalogCursorWhileTheFreshReadIsPending() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        val fresh = CountDownLatch(1)
+        val continuation = CopyOnWriteArrayList<Pair<String?, String?>>()
+        fixture.beforeCatalog = { request ->
+            val url = checkNotNull(request.requestUrl)
+            val cursor = url.queryParameter("cursor")
+            val direction = url.queryParameter("direction")
+            if (cursor == null) {
+                assertEquals(null, direction)
+                check(fresh.await(15, TimeUnit.SECONDS))
+            } else continuation.add(cursor to direction)
+        }
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        seedChatCatalog(
+            listOf(
+                ArtifactItem(
+                    fixture.checklist.id,
+                    fixture.checklist.title,
+                    ArtifactKind.File,
+                    1_000,
+                ),
+            ),
+            ageMinutes = 1,
+            cursor = "1",
+        )
+        try {
+            openChatResources(fixture.sourceTitle)
+            awaitText(fixture.checklist.title)
+            compose.onNodeWithText(fixture.checklist.title).performClick()
+            val next =
+                SemanticsMatcher("has next item") { node ->
+                    node.config.contains(SemanticsActions.CustomActions) &&
+                        node.config[SemanticsActions.CustomActions].any { it.label == "Next item" }
+                }
+            val current = hasContentDescription(fixture.checklist.title) and next
+            compose.waitUntilExactlyOneExists(current, 8_000)
+            assertEquals(listOf("1" to null), continuation.toList())
+            val action =
+                compose
+                    .onNode(current)
+                    .fetchSemanticsNode()
+                    .config[SemanticsActions.CustomActions]
+                    .single { it.label == "Next item" }
+            compose.runOnIdle { assertTrue(action.action()) }
+            awaitText("Positioning:", partial = true)
+            compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Chat resources")
+        } finally {
+            fresh.countDown()
+        }
+    }
+
+    @Test
+    fun recentlyConfirmedEmptyChatCatalogRemainsVisibleThroughRefreshFailure() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        val release = CountDownLatch(1)
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
+                release.await()
+                MockResponse().setResponseCode(400)
+            } else respond(request)
+        }
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        seedChatCatalog(emptyList(), ageMinutes = 9)
+        val empty = "No chat resources yet"
+        val art = compose.onNodeWithTag("content-empty-illustration")
+        try {
+            openChatResources(fixture.sourceTitle)
+            awaitText(empty)
+            art.assertIsDisplayed()
+            compose.onNodeWithContentDescription("Syncing chat resources").assertDoesNotExist()
+            assertTrue(
+                compose
+                    .onAllNodes(hasTestTag("artifact_row_skeleton"))
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
+        } finally {
+            release.countDown()
+        }
+        val failure = "Temporarily unable to update. Showing loaded artifacts."
+        awaitText(failure)
+        compose.onNodeWithText(empty).assertIsDisplayed()
+        art.assertIsDisplayed()
+        compose.onNodeWithTag("artifact_refresh_feedback").assertIsDisplayed()
+        app.fixture.commandResponse = respond
+        resumeArtifactRoute()
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(empty).assertDoesNotExist()
+        art.assertDoesNotExist()
+        compose.onNodeWithText(failure).assertDoesNotExist()
+    }
+
+    private fun seedChatCatalog(
+        items: List<ArtifactItem>,
+        ageMinutes: Int,
+        cursor: String? = null,
+    ) {
+        compose.waitUntil(10_000) {
+            ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready !=
+                null
+        }
+        val cache = ready.chats.cache
+        runBlocking {
+            cache.saveArtifactCatalog(
+                CHAT_PERSONAL,
+                ConfirmedArtifactCatalog(
+                    ArtifactPage(items, cursor),
+                    System.currentTimeMillis() - ageMinutes * 60_000L,
+                ),
+                appendedTo = null,
+            )
+        }
     }
 }
 
@@ -1651,8 +1715,11 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText(fixture.checklist.title).performClick()
         awaitFileAction("Save file")
         closeArtifactActions()
+        val previewScope = compose.onNodeWithTag("artifact_preview_scope_title")
+        previewScope.assertTextEquals("Artifacts")
         compose.onNodeWithText("Images").performClick()
         compose.waitUntil(10_000) { fixture.catalogQueries.contains("image" to null) }
+        previewScope.assertTextEquals("Artifacts")
         compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
         awaitFileAction("Save file")
         compose.onNodeWithText("Save file").assertIsDisplayed()
@@ -2221,7 +2288,32 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         val image = awaitZoomableImage(fixture.image.title)
 
         val viewport = compose.onNodeWithTag("artifact_preview_surface")
-        val paneWidth = viewport.getUnclippedBoundsInRoot().width
+        val pane = viewport.getUnclippedBoundsInRoot()
+        val paneWidth = pane.width
+        val toolbar = compose.onNodeWithTag("artifact_image_toolbar").getUnclippedBoundsInRoot()
+        val back = compose.onNodeWithContentDescription("Back to artifacts").fetchSemanticsNode()
+        assertEquals(
+            12.dp,
+            with(compose.density) { back.touchBoundsInRoot.left.toDp() } - pane.left,
+        )
+        assertEquals(64.dp, toolbar.height)
+        assertToolbarButtonSize("Back to artifacts")
+        val heading =
+            compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Artifacts")
+        val headingBounds = heading.getUnclippedBoundsInRoot()
+        assertEquals(
+            ((pane.left + pane.right) / 2).value,
+            ((headingBounds.left + headingBounds.right) / 2).value,
+            1f,
+        )
+        val layouts = mutableListOf<TextLayoutResult>()
+        heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val headingLayout = layouts.single().layoutInput
+        assertEquals(14.sp, headingLayout.style.fontSize)
+        assertEquals(20.sp, headingLayout.style.lineHeight)
+        assertEquals(FontWeight.Medium, headingLayout.style.fontWeight)
+        assertEquals(1, headingLayout.maxLines)
+        assertEquals(TextOverflow.Ellipsis, headingLayout.overflow)
         val expand = compose.onNodeWithContentDescription("Expand image viewer")
         val menu = compose.onNodeWithContentDescription("Image actions")
         compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
@@ -2231,9 +2323,14 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         val touchGap = with(compose.density) { (menuTouch.left - expandTouch.right).toDp() }
         assertEquals(4.dp, touchGap)
         fun actions() = image.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        fun scale() = image.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        assertEquals("Fitted to screen", scale())
+        assertTrue(actions().none { it.label.startsWith("Pan ") })
         val zoom = actions().single { it.label == "Zoom in" }
         compose.runOnIdle { assertTrue(zoom.action()) }
         compose.waitUntil(5_000) { actions().any { it.label == "Fit image" } }
+        compose.waitUntil(5_000) { actions().any { it.label == "Pan right" } }
+        assertTrue(scale().endsWith("%"))
 
         expand.performClick()
         assertTrue(viewport.getUnclippedBoundsInRoot().width > paneWidth)
@@ -2243,6 +2340,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         assertTrue(actions().any { it.label == "Fit image" })
         image.performKeyInput { pressKey(Key.Zero) }
         compose.waitUntil(5_000) { actions().none { it.label == "Fit image" } }
+        assertEquals("Fitted to screen", scale())
         image.performTouchInput { doubleClick() }
         compose.waitUntil(5_000) { actions().any { it.label == "Fit image" } }
     }
@@ -2932,7 +3030,7 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
         compose.waitUntilExactlyOneExists(website, 10_000)
         assertEquals(start, source.getUnclippedBoundsInRoot())
-        compose.onNodeWithContentDescription("Item 3 of 4").assertIsDisplayed()
+        compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Chat resources")
     }
 
     @Test

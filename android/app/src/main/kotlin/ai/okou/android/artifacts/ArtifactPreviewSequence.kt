@@ -86,6 +86,7 @@ internal class ArtifactPreviewVisit(
 
     val imagesOnly: Boolean =
         (cursor == null || query?.filter == ArtifactFilter.Images) && entries.all { it.isImage }
+    val isStandalone = entries.size == 1 && cursor == null
 
     fun beginAppend(): Boolean {
         if (edge != ArtifactPreviewEdge.Idle || receivedPage != null) return false
@@ -190,6 +191,7 @@ internal fun ArtifactPreviewSequence(
     saveLauncher: ActivityResultLauncher<Intent>,
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ConfirmedChat) -> Unit)? = null,
+    scopeTitle: String? = null,
 ) {
     val pager = rememberPagerState(visit.selectedIndex) { visit.entries.size }
     val expanded = rememberImageViewerExpanded()
@@ -253,10 +255,9 @@ internal fun ArtifactPreviewSequence(
             onBack,
             activeUnavailable = !image || revoked != null || current?.problem.isImageUnavailable,
             mixedTypes = !visit.imagesOnly,
-            canAppend = visit.nextCursor != null,
             keepNeighbors = true,
             expandedState = expanded,
-            toolbar = { number, expanded, toggle ->
+            toolbar = { expanded, toggle ->
                 ArtifactLinkControls(
                     current?.linkSource.takeIf { revoked == null },
                     current?.item?.title.orEmpty(),
@@ -272,7 +273,6 @@ internal fun ArtifactPreviewSequence(
                         export.enabled,
                         original?.let { { export.save(it) } },
                         export.share,
-                        export.sharing,
                         onSource =
                             source
                                 ?.takeIf { image && onSource != null }
@@ -280,8 +280,9 @@ internal fun ArtifactPreviewSequence(
                         links = links,
                         restoreSourceFocus = page.restoreSource && image,
                         onSourceFocusRestored = { page.restoreSource = false },
-                        pageNumber = number,
+                        scopeTitle = scopeTitle,
                         imageActions = image,
+                        wideDetailInset = !image && visit.isStandalone,
                     )
                 }
             },
@@ -334,6 +335,7 @@ internal fun ArtifactPreviewSequence(
                             pagingActions = pagingActions,
                             saveResult = export.result.takeIf { active },
                             shareSnackbar = export.snackbar.takeIf { active },
+                            sharing = active && export.sharing,
                         )
                     } else {
                         val label = preview?.item?.title ?: entry.description

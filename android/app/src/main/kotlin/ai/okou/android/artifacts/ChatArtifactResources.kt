@@ -50,7 +50,6 @@ internal fun ChatArtifactLinkPreview(
     model: ArtifactCatalogModel,
     link: String,
     wide: Boolean,
-    inlineImage: Boolean,
     onClose: () -> Unit,
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ConfirmedChat) -> Unit)? = null,
@@ -59,7 +58,7 @@ internal fun ChatArtifactLinkPreview(
     val page = rememberArtifactPageState()
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
     LifecycleStartEffect(model, link) {
-        model.select(link, showImageViewer = !inlineImage)
+        model.select(link)
         model.setActive(true, showCatalog = false)
         onStopOrDispose { model.setActive(false) }
     }
@@ -76,7 +75,6 @@ internal fun ChatArtifactLinkPreview(
             R.string.back,
             threads = threads,
             onSource = onSource,
-            showArtifactImageViewer = !inlineImage,
         )
     }
 }
@@ -192,6 +190,7 @@ internal fun ChatArtifactResources(
                 R.string.chat_resources_back,
                 threads = threads,
                 onSource = onSource,
+                scopeTitle = stringResource(R.string.chat_resources),
             )
         }
         return

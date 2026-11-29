@@ -23,7 +23,7 @@
     <string name="chat_search_workflow_opening_draft">新しいチャットの下書きを開いています…</string>
     <string name="chat_search_workflow_details">ワークフローの詳細を表示</string>
     <string name="chat_search_workflow_shadowed">このコマンドは非公開のワークフローで使用されています</string>
-    <string name="chat_search_artifact_preview">成果物のプレビュー</string>
+    <string name="chat_search_preview_scope">検索結果</string>
     <string name="chat_search_close_artifact_preview">成果物のプレビューを閉じる</string>
     <string name="chat_search_short">検索</string>
     <string name="chat_search_saved_chats">更新できませんでした。保存済みのチャットを表示しています。</string>
