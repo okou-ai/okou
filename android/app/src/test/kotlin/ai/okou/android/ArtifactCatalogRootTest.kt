@@ -2434,7 +2434,8 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         val respond = app.fixture.commandResponse
         app.fixture.commandResponse = { request ->
             if (
-                request.requestUrl?.encodedPath == "/artifact-bytes/image" && originalMissing.get()
+                request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.image.id}" &&
+                    originalMissing.get()
             ) {
                 authorityRead.countDown()
                 releaseAuthority.await()
