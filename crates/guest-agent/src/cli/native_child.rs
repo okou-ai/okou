@@ -6,12 +6,21 @@ use std::time::Duration;
 
 use tokio::process::Child;
 
-use super::child_exit_notifier::ChildExitNotifier;
+use super::child_exit_notifier::{
+    ChildExitNotifier, child_exited_without_reaping, wait_for_child_exit_without_reaping,
+};
 use super::process_group::ChildProcessGroup;
 
 pub(super) struct NativeChild {
     child: Option<Child>,
     exit_notifier: Option<ChildExitNotifier>,
+}
+
+#[derive(Debug)]
+pub(super) enum NativeChildExitError {
+    MissingPid,
+    Notifier(io::Error),
+    Poll(io::Error),
 }
 
 impl NativeChild {
@@ -31,8 +40,24 @@ impl NativeChild {
         self.child.as_ref().and_then(Child::id)
     }
 
-    pub(super) fn exit_notifier(&self) -> Option<&ChildExitNotifier> {
-        self.exit_notifier.as_ref()
+    /// Check for exit without reaping. None means there is no owned child PID.
+    pub(super) fn try_observe_exit(&self) -> io::Result<Option<bool>> {
+        self.id().map(child_exited_without_reaping).transpose()
+    }
+
+    /// Wait for exit without reaping. Report a notifier error so the caller
+    /// can choose when to retry with the non-reaping poll.
+    pub(super) async fn observe_exit(&self) -> Result<(), NativeChildExitError> {
+        if let Some(notifier) = &self.exit_notifier {
+            return notifier
+                .wait_for_exit()
+                .await
+                .map_err(NativeChildExitError::Notifier);
+        }
+        let child_id = self.id().ok_or(NativeChildExitError::MissingPid)?;
+        wait_for_child_exit_without_reaping(child_id)
+            .await
+            .map_err(NativeChildExitError::Poll)
     }
 
     pub(super) fn disable_exit_notifier(&mut self) {
@@ -126,11 +151,11 @@ mod tests {
         assert_eq!(child.id(), Some(pid));
         assert!(!child.wait_with_timeout(Duration::ZERO).await.unwrap());
         assert_eq!(child.id(), Some(pid));
-        assert_eq!(child.exit_notifier().is_some(), had_notifier);
+        assert_eq!(child.exit_notifier.is_some(), had_notifier);
 
         drop(stdin);
         assert!(child.wait_with_timeout(timeout).await.unwrap());
         assert!(!child.is_owned());
-        assert!(child.exit_notifier().is_none());
+        assert!(child.exit_notifier.is_none());
     }
 }
