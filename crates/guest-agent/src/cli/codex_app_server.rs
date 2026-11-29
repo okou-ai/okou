@@ -33,14 +33,12 @@ use crate::error::AgentError;
 
 use super::{
     LOG_TAG, child_env,
-    child_exit_notifier::{
-        ChildExitNotifier, child_exited_without_reaping, wait_for_child_exit_without_reaping,
-    },
+    child_exit_notifier::ChildExitNotifier,
     diagnostics, exec_boundary,
-    line_reader::{UnboundedLineError, read_unbounded_utf8_line},
-    native_child::NativeChild,
+    line_reader::UnboundedLineError,
+    native_child::{NativeChild, NativeChildExitError},
     native_json_rpc::{IncomingMessage, bounded_method_name},
-    native_stdio::{NativeStdio, encode_json_line},
+    native_stdio::{NativeStdio, NativeStdioRead, encode_json_line},
 };
 
 const METHOD_NOT_FOUND: i64 = -32601;
@@ -697,87 +695,54 @@ impl CodexAppServerClient {
         pending_method: &str,
     ) -> Result<IncomingMessage, CodexAppServerError> {
         loop {
-            let has_exit_notifier = self.child.exit_notifier().is_some();
-            let fallback_child_id = self.child.id();
-            tokio::select! {
-                biased;
-                line = {
-                    let Some(stdout_lines) = self.stdio.stdout_lines() else {
-                        return Err(self.poison_stream("app-server stdout is closed"));
-                    };
-                    read_unbounded_utf8_line(stdout_lines)
-                } => {
-                    let line = match line {
-                        Ok(Some(line)) => line,
-                        Ok(None) => {
-                            // Stdout stays first so buffered responses win. EOF
-                            // may also be ready when the child has already exited;
-                            // observe before poison_error sends our cleanup signal.
-                            // Do not reap here: group cleanup still owns this PID.
-                            if let Some(child_id) = fallback_child_id {
-                                match child_exited_without_reaping(child_id) {
-                                    Ok(true) => return Err(self.finish_observed_child_exit(pending_method).await),
-                                    Ok(false) => {}
-                                    Err(error) => return Err(self.poison_error(CodexAppServerError::Io(
-                                        std::io::Error::new(error.kind(), format!(
-                                            "observe child exit after stdout EOF while waiting for {pending_method}: {error}"
-                                        )),
-                                    ))),
-                                }
-                            }
-                            return Err(self.poison_error(CodexAppServerError::Disconnected {
-                                method: pending_method.to_string(),
-                            }));
-                        }
-                        Err(UnboundedLineError::Io(error)) => {
-                            return Err(self.poison_error(CodexAppServerError::Io(error)));
-                        }
-                        Err(error @ UnboundedLineError::InvalidUtf8 { .. }) => {
-                            return Err(self.poison_stream(format!("app-server {error}")));
-                        }
-                    };
-                    if line.trim().is_empty() {
-                        continue;
-                    }
+            match self.stdio.read_event(&self.child).await {
+                NativeStdioRead::Line(line) => {
                     return parse_incoming_message(&line).map_err(|error| self.poison_error(error));
                 }
-                exit = async {
-                    match self.child.exit_notifier() {
-                        Some(exit_notifier) => Some(exit_notifier.wait_for_exit().await),
-                        None => None,
-                    }
-                }, if has_exit_notifier && self.child.is_owned() => {
-                    let Some(exit) = exit else {
-                        return Err(self.poison_stream("app-server exit notifier disappeared"));
-                    };
-                    if let Err(error) = exit {
-                        log_warn!(
-                            LOG_TAG,
-                            "Codex app-server pidfd exit notification failed; natural exit cleanup will use non-reaping wait fallback: {error}"
-                        );
-                        self.child.disable_exit_notifier();
-                        continue;
-                    }
+                NativeStdioRead::Eof => return Err(self.finish_stdout_eof(pending_method).await),
+                NativeStdioRead::Closed => {
+                    return Err(self.poison_stream("app-server stdout is closed"));
+                }
+                NativeStdioRead::ReadError(UnboundedLineError::Io(error))
+                | NativeStdioRead::Exit(Err(NativeChildExitError::Poll(error))) => {
+                    return Err(self.poison_error(CodexAppServerError::Io(error)));
+                }
+                NativeStdioRead::ReadError(error @ UnboundedLineError::InvalidUtf8 { .. }) => {
+                    return Err(self.poison_stream(format!("app-server {error}")));
+                }
+                NativeStdioRead::Exit(Ok(())) => {
                     return Err(self.finish_observed_child_exit(pending_method).await);
                 }
-                exit = async {
-                    match fallback_child_id {
-                        Some(child_id) => {
-                            Some(wait_for_child_exit_without_reaping(child_id).await)
-                        }
-                        None => None,
-                    }
-                }, if !has_exit_notifier && self.child.is_owned() => {
-                    let Some(exit) = exit else {
-                        return Err(self.poison_stream("app-server child PID disappeared"));
-                    };
-                    if let Err(error) = exit {
-                        return Err(self.poison_error(CodexAppServerError::Io(error)));
-                    }
-                    return Err(self.finish_observed_child_exit(pending_method).await);
+                NativeStdioRead::Exit(Err(NativeChildExitError::MissingPid)) => {
+                    return Err(self.poison_stream("app-server child PID disappeared"));
+                }
+                NativeStdioRead::Exit(Err(NativeChildExitError::Notifier(error))) => {
+                    log_warn!(
+                        LOG_TAG,
+                        "Codex app-server pidfd exit notification failed; natural exit cleanup will use non-reaping wait fallback: {error}"
+                    );
+                    self.child.disable_exit_notifier();
                 }
             }
         }
+    }
+
+    async fn finish_stdout_eof(&mut self, pending_method: &str) -> CodexAppServerError {
+        // EOF can win the select even if the child has already exited. Check
+        // before poisoning the stream so cleanup can use the real exit status.
+        match self.child.try_observe_exit() {
+            Ok(Some(true)) => return self.finish_observed_child_exit(pending_method).await,
+            Ok(_) => {}
+            Err(error) => {
+                return self.poison_error(CodexAppServerError::Io(std::io::Error::new(
+                    error.kind(),
+                    format!("observe child exit after stdout EOF while waiting for {pending_method}: {error}"),
+                )));
+            }
+        }
+        self.poison_error(CodexAppServerError::Disconnected {
+            method: pending_method.to_string(),
+        })
     }
 
     async fn finish_observed_child_exit(&mut self, pending_method: &str) -> CodexAppServerError {
