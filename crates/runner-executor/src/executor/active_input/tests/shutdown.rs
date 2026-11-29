@@ -9,7 +9,10 @@ use tokio_util::sync::CancellationToken;
 use super::super::{
     ACTIVE_INPUT_SHUTDOWN_GRACE, ActiveInputForwarder, DeliveryMode, ForwardDisposition, forward,
 };
-use super::{ADVANCE_SHUTDOWN_GRACE, TEST_TIMEOUT};
+use super::TEST_TIMEOUT;
+use crate::test_fixtures::active_input_shutdown::{
+    advance_armed_shutdown_grace, observe_shutdown_grace,
+};
 use crate::test_fixtures::guest_control::GuestControlFixture;
 use runner_provider::ActiveInputSource;
 use runner_provider::local_queue::{self, ActiveInputEntry, LocalQueue};
@@ -238,16 +241,17 @@ async fn stop_reaps_control_queued_behind_a_real_partial_write_without_poisoning
             })
         }
     });
-    let forwarder = ADVANCE_SHUTDOWN_GRACE
-        .sync_scope(true, || {
-            ActiveInputForwarder::start(
-                run_id,
-                Some(queued_source(dir.path(), run_id)),
-                Some(queued_control),
-                CancellationToken::new(),
-            )
-        })
-        .unwrap();
+    let (observer, mut armed) = mpsc::channel(1);
+    let forwarder = observe_shutdown_grace(Some(observer), async {
+        ActiveInputForwarder::start(
+            run_id,
+            Some(queued_source(dir.path(), run_id)),
+            Some(queued_control),
+            CancellationToken::new(),
+        )
+    })
+    .await
+    .unwrap();
     let abort = forwarder.task.abort_handle();
     let mut completion = Box::pin(forwarder.stop());
     let mut completed = false;
@@ -256,6 +260,8 @@ async fn stop_reaps_control_queued_behind_a_real_partial_write_without_poisoning
             .await
             .unwrap()
             .unwrap();
+        assert!(futures_util::poll!(completion.as_mut()).is_pending());
+        advance_armed_shutdown_grace(&mut armed, TEST_TIMEOUT).await;
         tokio::time::timeout(TEST_TIMEOUT, completion.as_mut())
             .await
             .expect("queued control shutdown must not wait for the unrelated frame");
@@ -304,21 +310,23 @@ async fn job_cancellation_reaps_a_real_response_wait_without_replay_or_reuse() {
         }
     });
     let job_cancel = CancellationToken::new();
-    let forwarder = ADVANCE_SHUTDOWN_GRACE
-        .sync_scope(true, || {
-            ActiveInputForwarder::start(
-                run_id,
-                Some(queued_source(dir.path(), run_id)),
-                Some(control),
-                job_cancel.clone(),
-            )
-        })
-        .unwrap();
+    let (observer, mut armed) = mpsc::channel(1);
+    let forwarder = observe_shutdown_grace(Some(observer), async {
+        ActiveInputForwarder::start(
+            run_id,
+            Some(queued_source(dir.path(), run_id)),
+            Some(control),
+            job_cancel.clone(),
+        )
+    })
+    .await
+    .unwrap();
     let mut task = forwarder.task;
     let mut completed = false;
     let assertions = std::panic::AssertUnwindSafe(async {
         let message = socket.read_control().await;
         job_cancel.cancel();
+        advance_armed_shutdown_grace(&mut armed, TEST_TIMEOUT).await;
         tokio::time::timeout(TEST_TIMEOUT, &mut task)
             .await
             .expect("job cancellation must bound an in-flight response wait")
