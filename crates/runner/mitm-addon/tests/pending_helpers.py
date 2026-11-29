@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 import runner_control
 import runner_flush_lifecycle
-from tests.control_helpers import exchange, running_control_server, status_request
+from tests.control_helpers import control_request, exchange, running_control_server
 
 
 def result_data(response: dict[str, object]) -> dict:
@@ -23,7 +23,7 @@ def delivery_exchange(method: str, root: Path | None = None) -> dict:
             delivery_owner=runner_flush_lifecycle.DeliveryControl(),
         )
         with running_control_server(server):
-            return exchange(Path(directory), status_request() | {"method": method})
+            return exchange(Path(directory), control_request(method))
 
 
 def assert_pending(
