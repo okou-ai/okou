@@ -2,8 +2,12 @@ package ai.okou.android.screenshots
 
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
+import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
+import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ChatCacheSnapshot
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.MainActivity
 import ai.okou.android.R
@@ -109,6 +113,7 @@ class ScreenshotScenario {
                 device.awaitChatList(app)
                 item(By.pkg(app.packageName).text(artifacts.sourceTitle)).click()
                 text(R.string.history_empty)
+                ScreenshotCapture.capture("07-history-dark.png")
                 description(R.string.chat_actions).click()
                 text(R.string.chat_resources).click()
                 text(R.string.chat_resources_empty)
@@ -167,6 +172,49 @@ class ScreenshotScenario {
         editor().click()
         editor().text = query
     }
+
+    @Test
+    fun emptyConnectorPanelKeepsItsManageAction() =
+        withFixture(dark = false) { _, _ ->
+            ConnectorApiFixture().use { connectors ->
+                connectors.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+                connectors.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+                connectors.removeAccount(CONNECTOR_SLACK_ACCOUNT)
+                val previous = app.connectorService
+                app.connectorService = connectors.service
+                try {
+                    ActivityScenario.launch(MainActivity::class.java).use {
+                        device.awaitChatList(app)
+                        text(R.string.composer_new).click()
+                        description(R.string.chat_options_title).click()
+                        text(R.string.connector_title).click()
+                        text(R.string.connector_empty_connected)
+                        text(R.string.chat_connector_manage)
+                        ScreenshotCapture.capture("08-chat-connectors.png")
+                    }
+                } finally {
+                    app.connectorService = previous
+                }
+            }
+        }
+
+    @Test
+    fun modelAccountsKeepTheWorkspaceScopeAndConnectAction() =
+        withFixture(dark = false) { fixture, _ ->
+            fixture.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions")
+                    jsonResponse("""{"subscriptions":[]}""")
+                else null
+            }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                device.awaitChatList(app)
+                description(R.string.settings).click()
+                text(R.string.settings_model_accounts).click()
+                text(R.string.settings_accounts_empty)
+                text(R.string.settings_accounts_web_connect)
+                ScreenshotCapture.capture("09-model-accounts.png")
+            }
+        }
 
     private fun awaitIme(scenario: ActivityScenario<MainActivity>) {
         check(
@@ -230,6 +278,8 @@ class ScreenshotScenario {
         val previousComposer = app.composerService
         val previousControls = app.controlService
         val previousRealtime = app.realtimeService
+        val previousSearch = app.searchService
+        val previousRecovery = app.recoveryService
         val previousInitial = app.initialPreferences
         val preferences = app.snapshotApiPreferences()
         val cache = ChatCacheSnapshot(app.noBackupFilesDir.resolve("chat-list"), app.chatCache)
@@ -239,6 +289,8 @@ class ScreenshotScenario {
             app.composerService = fixture.service
             app.controlService = fixture.service
             app.realtimeService = realtime
+            app.searchService = fixture.service
+            app.recoveryService = fixture.service
             app.initialPreferences =
                 testPreferences()
                     .copy(
@@ -266,6 +318,8 @@ class ScreenshotScenario {
                             app.composerService = previousComposer
                             app.controlService = previousControls
                             app.realtimeService = previousRealtime
+                            app.searchService = previousSearch
+                            app.recoveryService = previousRecovery
                             app.initialPreferences = previousInitial
                             app.restoreApiPreferences(preferences)
                         },
