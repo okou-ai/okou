@@ -133,15 +133,22 @@ final class ChatComposerMentionTests: XCTestCase {
       workspace.newChatDraft.contains("研究\n")
     }
     XCTAssertTrue(workspace.newComposer.document.parts.allSatisfy { $0["type"]?.string == "text" })
+
+    // Unmarking queues composition settlement on the main queue. Order the next
+    // independent edit behind it, since the draft can commit before keys are ready.
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      DispatchQueue.main.async { continuation.resume() }
+    }
+    try Task.checkCancellation()
     input.insertText("@")
     let target = try XCTUnwrap(
       workspace.mentionTestSource.suggestions(for: "").first {
         $0.referenceID == MentionNavigationFixture.thread(35)
       })
     try await waitForBusinessResult { editor.mentionSuggestions.contains(target) }
-    try await mentionKey(UIKeyCommand.inputDownArrow, input: input, host: host.view)
-    try await mentionKey(UIKeyCommand.inputDownArrow, input: input, host: host.view)
-    try await mentionKey(UIKeyCommand.inputUpArrow, input: input, host: host.view)
+    try mentionKey(UIKeyCommand.inputDownArrow, input: input, host: host.view)
+    try mentionKey(UIKeyCommand.inputDownArrow, input: input, host: host.view)
+    try mentionKey(UIKeyCommand.inputUpArrow, input: input, host: host.view)
     input.insertText("\n")
     try await waitForBusinessResult(watching: workspace.newComposer) {
       workspace.newComposer.document.parts.contains(target.part)
@@ -150,7 +157,7 @@ final class ChatComposerMentionTests: XCTestCase {
     XCTAssertTrue(navigation.paths.value.withLock { $0.allSatisfy { !$0.contains("/search") } })
     input.insertText("@")
     try await waitForBusinessResult { editor.mentionSuggestions.contains(target) }
-    try await mentionKey(UIKeyCommand.inputEscape, input: input, host: host.view)
+    try mentionKey(UIKeyCommand.inputEscape, input: input, host: host.view)
     XCTAssertFalse(editor.handleMentionKey("\r", in: input))
     XCTAssertTrue(input.isFirstResponder)
     input.insertText("missing")
@@ -249,17 +256,11 @@ final class ChatComposerMentionTests: XCTestCase {
   private func mentionKey(
     _ key: String, input: ComposerTextView, host: UIView,
     file: StaticString = #filePath, line: UInt = #line
-  ) async throws {
-    // IME confirmation settles on a later UIKit turn than the business document.
-    try await eventually(
-      file: file, line: line,
-      message: "Mention key \(String(reflecting: key)); " + mentionState(input, in: host)
-    ) {
-      input.keyCommands?.contains { $0.input == key && $0.modifierFlags.isEmpty } == true
-    }
+  ) throws {
     let command = try XCTUnwrap(
       input.keyCommands?.first { $0.input == key && $0.modifierFlags.isEmpty },
-      "Missing mention key \(String(reflecting: key))", file: file, line: line)
+      "Missing mention key \(String(reflecting: key)); " + mentionState(input, in: host),
+      file: file, line: line)
     XCTAssertTrue(
       UIApplication.shared.sendAction(
         try XCTUnwrap(command.action, file: file, line: line), to: input, from: command, for: nil),
