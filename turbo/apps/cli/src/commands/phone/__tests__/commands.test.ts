@@ -35,6 +35,7 @@ describe("okou phone commands", () => {
     chalk.level = 0;
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     vi.stubEnv("OKOU_TOKEN", "test-token");
+    uploadFileCommand.setOptionValue("file", undefined);
     uploadFileCommand.setOptionValue("to", "me");
     uploadFileCommand.setOptionValue("as", undefined);
     uploadFileCommand.setOptionValue("text", undefined);
@@ -280,6 +281,173 @@ describe("okou phone commands", () => {
       },
     });
   });
+
+  function prepareCliVoiceMemo() {
+    const path = join(tmpDir, "Meeting.M4A");
+    writeFileSync(path, "memo");
+    server.use(
+      http.post(UPLOAD_INIT_URL, async ({ request }) => {
+        expect(await request.json()).toMatchObject({
+          filename: "Meeting.M4A",
+          contentType: "audio/mp4",
+        });
+        return HttpResponse.json({
+          uploadId: "00000000-0000-4000-8000-000000000001",
+          uploadUrl: R2_UPLOAD_URL,
+          fileUrl: "https://files.example/memo.m4a",
+          filename: "Meeting.M4A",
+          contentType: "audio/mp4",
+          size: 4,
+          uploadHeaders: {},
+        });
+      }),
+      http.put(R2_UPLOAD_URL, () => {
+        return new HttpResponse(null, { status: 200 });
+      }),
+    );
+    return ["node", "okou", "-f", path, "-t", "Meeting notes"];
+  }
+
+  it("rejects a voice memo and another file before starting an upload", async () => {
+    const args = prepareCliVoiceMemo();
+    const notes = join(tmpDir, "notes.pdf");
+    writeFileSync(notes, "notes");
+    const init = vi.fn(() => {
+      return HttpResponse.error();
+    });
+    server.use(http.post(UPLOAD_INIT_URL, init));
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      await expect(
+        uploadFileCommand.parseAsync([...args, "--file", notes]),
+      ).rejects.toThrow("process.exit");
+      expect(stderr.mock.calls.flat().join("")).toContain(
+        "Upload one file at a time",
+      );
+      expect(init).not.toHaveBeenCalled();
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
+  it("prints the voice memo and caption receipts in send order", async () => {
+    const args = prepareCliVoiceMemo();
+    server.use(
+      http.post(UPLOAD_COMPLETE_URL, async ({ request }) => {
+        expect(await request.json()).toMatchObject({
+          caption: "Meeting notes",
+          contentType: "audio/mp4",
+        });
+        return HttpResponse.json({
+          messageId: "memo",
+          captionMessageId: "caption",
+          channel: "imessage",
+          toNumber: "user@example.com",
+          filename: "Meeting.M4A",
+          mimetype: "audio/mp4",
+          size: 4,
+          url: "https://files.example/memo.m4a",
+        });
+      }),
+    );
+    await uploadFileCommand.parseAsync([...args, "--json"]);
+    expect(
+      JSON.parse(mockConsoleLog.mock.calls.flat().join("\n")),
+    ).toMatchObject({
+      messages: [
+        { id: "memo", url: null },
+        { id: "caption", url: null },
+      ],
+    });
+  });
+
+  it.each([false, true])(
+    "reports an accepted voice memo and an unconfirmed caption (JSON: %s)",
+    async (json) => {
+      const args = prepareCliVoiceMemo();
+      const message =
+        "Audio accepted (id: memo). The caption send has an unknown outcome. Do not resend the audio.";
+      server.use(
+        http.post(UPLOAD_COMPLETE_URL, () => {
+          return HttpResponse.json(
+            {
+              acceptedMessages: [{ id: "memo" }],
+              delivery: "unknown",
+              error: { code: "AGENTPHONE_ERROR", message },
+            },
+            { status: 502 },
+          );
+        }),
+      );
+      await expect(
+        uploadFileCommand.parseAsync([...args, ...(json ? ["--json"] : [])]),
+      ).rejects.toThrow("process.exit");
+      if (json) {
+        expect(
+          JSON.parse(mockConsoleLog.mock.calls.flat().join("\n")),
+        ).toStrictEqual({
+          integration: "phone",
+          messages: [{ id: "memo", url: null }],
+          delivery: "unknown",
+          error: { code: "AGENTPHONE_ERROR", message, status: 502 },
+        });
+      } else {
+        expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
+          message,
+        );
+      }
+    },
+  );
+
+  it.each([
+    {
+      name: "lost",
+      response: () => {
+        return HttpResponse.error();
+      },
+    },
+    {
+      name: "missing a receipt",
+      response: () => {
+        return HttpResponse.json({});
+      },
+    },
+    {
+      name: "an HTTP request timeout",
+      response: () => {
+        return new HttpResponse("Request timed out", { status: 408 });
+      },
+    },
+    {
+      name: "a gateway error",
+      response: () => {
+        return new HttpResponse(null, { status: 504 });
+      },
+    },
+  ])(
+    "reports unknown delivery when the completion response is $name",
+    async ({ response }) => {
+      const args = prepareCliVoiceMemo();
+      let attempts = 0;
+      server.use(
+        http.post(UPLOAD_COMPLETE_URL, () => {
+          attempts++;
+          return response();
+        }),
+      );
+      await expect(
+        uploadFileCommand.parseAsync([...args, "--json"]),
+      ).rejects.toThrow("process.exit");
+      expect(attempts).toBe(1);
+      expect(
+        JSON.parse(mockConsoleLog.mock.calls.flat().join("\n")),
+      ).toMatchObject({
+        messages: [],
+        delivery: "unknown",
+        error: { code: "PHONE_UPLOAD_OUTCOME_UNKNOWN" },
+      });
+    },
+  );
 
   it.each(["grp_upload", "chat:grp_upload"])(
     "uploads an image to %s and prints the group destination",

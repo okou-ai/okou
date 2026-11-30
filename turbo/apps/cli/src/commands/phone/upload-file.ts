@@ -1,8 +1,10 @@
 import { readFileSync, statSync } from "fs";
 import { basename, extname } from "path";
-import { Command } from "commander";
+import { resolveAudioUploadContentType } from "@okouai/core/upload-content-type";
+import { Command, InvalidArgumentError } from "commander";
 import {
   completePhoneFileUpload,
+  PhoneUploadDeliveryError,
   initPhoneFileUpload,
 } from "../../lib/api/domains/integrations-phone";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
@@ -38,7 +40,18 @@ function inferContentType(localPath: string): string {
 export const uploadFileCommand = new Command()
   .name("upload-file")
   .description("Send a local file to your connected phone or an iMessage group")
-  .requiredOption("-f, --file <path>", "Local file path to upload")
+  .requiredOption(
+    "-f, --file <path>",
+    "One local file to upload",
+    (path: string, previous: string | undefined) => {
+      if (previous !== undefined) {
+        throw new InvalidArgumentError(
+          "Upload one file at a time. An iMessage voice memo must be sent on its own.",
+        );
+      }
+      return path;
+    },
+  )
   .addOption(phoneFileToOption())
   .option(
     "--as <agent-id>",
@@ -53,14 +66,19 @@ export const uploadFileCommand = new Command()
 Examples:
   Upload a file:    okou phone upload-file -f /tmp/report.pdf
   With a caption:   okou phone upload-file -f /tmp/photo.jpg -t "Here it is"
+  Voice memo:       okou phone upload-file -f /tmp/recording.m4a -t "Meeting notes"
   To a group:       okou phone upload-file --to grp_abc123 -f /tmp/photo.jpg
 
 Notes:
+  - iMessage sends audio as a voice memo. A voice memo cannot include text or other attachments.
+  - On iMessage, -t sends your caption as a separate message after the voice memo is accepted. Without -t, only the audio is sent.
+  - Check the per-message receipts before retrying. Never resend audio that was already accepted.
   - --as selects the official bot or an agent already used in your linked conversation
   - Group uploads require a connected phone that is currently in the group and visible group history
 
 Output:
-  Prints "✓ File uploaded" with the message ID, destination number, and file URL.
+  Lists accepted message IDs in send order: file first, then any separate caption.
+  A partial send exits with an error and includes the IDs already accepted.
   With --json, prints one JSON object:
     {"integration":"phone","chatId":"+15551234567","messages":[{"id":"msg_123","url":null}],"file":{"name":"report.pdf","contentType":"application/pdf","size":12345,"url":"https://..."}}`,
   )
@@ -94,8 +112,10 @@ Output:
         }
 
         const filename = basename(options.file);
-        const contentType =
-          options.contentType ?? inferContentType(options.file);
+        const contentType = resolveAudioUploadContentType(
+          filename,
+          options.contentType ?? inferContentType(options.file),
+        );
 
         const prepared = await initPhoneFileUpload({
           filename,
@@ -131,7 +151,12 @@ Output:
           {
             integration: "phone",
             chatId: result.toNumber,
-            messages: [{ id: result.messageId, url: null }],
+            messages: [
+              { id: result.messageId, url: null },
+              ...(result.captionMessageId
+                ? [{ id: result.captionMessageId, url: null }]
+                : []),
+            ],
             file: {
               name: result.filename,
               contentType: result.mimetype,
@@ -141,6 +166,25 @@ Output:
           },
           options,
         );
+      },
+      (error, options) => {
+        if (!(error instanceof PhoneUploadDeliveryError) || !options.json) {
+          return false;
+        }
+        console.log(
+          JSON.stringify({
+            integration: "phone",
+            messages: (error.result.acceptedMessages ?? []).map(({ id }) => {
+              return {
+                id,
+                url: null,
+              };
+            }),
+            delivery: error.result.delivery,
+            error: { ...error.result.error, status: error.status },
+          }),
+        );
+        return true;
       },
     ),
   );

@@ -1,3 +1,4 @@
+import { resolveAudioUploadContentType } from "@okouai/core/upload-content-type";
 import { appendIntegrationMessageFooter } from "../../lib/integration-message-footer";
 import { integrationMessageSendFooterText$ } from "../services/integration-message-context.service";
 import { agentphoneMessages } from "@okouai/db/schema/agentphone-message";
@@ -9,6 +10,7 @@ import { optionalEnv } from "../../lib/env";
 import {
   integrationsPhoneUploadCompleteContract,
   type PhoneUploadCompleteBody,
+  type PhoneUploadCompleteResponse,
 } from "@okouai/api-contracts/contracts/integrations";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -18,6 +20,7 @@ import { db$ } from "../external/db";
 import {
   getAgentPhoneConversationParticipants,
   isAgentPhoneApiError,
+  isAgentPhoneVoiceMemoConflict,
   sendAgentPhoneMessage,
 } from "../external/agentphone-client";
 import {
@@ -34,14 +37,7 @@ import {
   type AgentPhoneMessageVisibilityRecipient,
 } from "../services/agentphone-shared.service";
 import type { RouteEntry } from "../route-entry";
-import { settle } from "../utils";
-
-interface UploadedFileInfo {
-  readonly key: string;
-  readonly size: number;
-  readonly filename: string;
-  readonly fileUrl: string;
-}
+import { settle, settleIncludingAbort } from "../utils";
 
 function routeError<Status extends 400 | 401 | 403 | 404 | 502>(
   status: Status,
@@ -55,26 +51,24 @@ function uploadedFileNotFound() {
   return routeError(404, "Uploaded file not found", "NOT_FOUND");
 }
 
-function agentPhoneRouteError(error: unknown) {
-  if (!isAgentPhoneApiError(error)) {
-    return undefined;
-  }
-  return routeError(
-    error.status >= 500 ? 502 : 400,
-    `Phone provider error: ${error.body || `HTTP ${error.status}`}`,
-    "AGENTPHONE_ERROR",
-  );
+function phoneUploadMimetype(
+  filename: string,
+  storedType: string,
+  suppliedType?: string,
+) {
+  const resolvedType = resolveAudioUploadContentType(filename, storedType);
+  return resolvedType.toLowerCase().startsWith("audio/")
+    ? resolvedType
+    : (suppliedType ?? resolvedType);
 }
 
-interface PhoneFileDelivery {
+interface PhoneFileDestination {
   readonly userLinkId: string;
-  readonly body: PhoneUploadCompleteBody;
-  readonly uploadedFile: UploadedFileInfo;
-  readonly sent: Awaited<ReturnType<typeof sendAgentPhoneMessage>>;
   readonly phoneHandle: string;
   readonly userChannel: ReturnType<typeof agentPhoneChannelForLinkedHandle>;
   readonly agentphoneAgentId: string;
-  readonly group: PhoneFileGroup | undefined;
+  readonly group?: PhoneFileGroup;
+  readonly toNumber: string;
 }
 
 interface PhoneFileGroup {
@@ -188,21 +182,124 @@ const resolvePhoneFileGroup$ = command(
   },
 );
 
-function outboundPhoneFileValues(args: PhoneFileDelivery) {
+function postUploadPart(
+  destination: PhoneFileDestination,
+  body: string,
+  mediaUrl: string | undefined,
+  signal: AbortSignal,
+) {
+  return settleIncludingAbort(
+    sendAgentPhoneMessage(
+      {
+        agentphoneAgentId: destination.agentphoneAgentId,
+        toNumber: destination.toNumber,
+        body,
+        mediaUrl,
+      },
+      signal,
+    ),
+  );
+}
+
+const deliverUploadPart$ = command(
+  async (
+    { set },
+    destination: PhoneFileDestination,
+    body: string,
+    media: { fetchUrl: string; archiveUrl: string } | undefined,
+    signal: AbortSignal,
+  ) => {
+    const sent = await postUploadPart(
+      destination,
+      body,
+      media?.fetchUrl,
+      signal,
+    );
+    if (!sent.ok) {
+      return sent;
+    }
+    const message = sent.value;
+    // The provider has accepted the effect. Finish recording its receipt even
+    // if the request was cancelled before the next part could start.
+    const archive = set(storeOutboundAgentPhoneMessage$, {
+      agentphoneMessageId: message.id,
+      conversationId: destination.group?.conversationId ?? null,
+      groupId: destination.group?.groupId,
+      agentphoneAgentId: destination.agentphoneAgentId,
+      userLinkId: destination.userLinkId,
+      phoneHandle: destination.phoneHandle,
+      fromNumber: message.fromNumber ?? "",
+      toNumber: destination.group?.groupId ?? message.toNumber,
+      body,
+      channel: message.channel,
+      userChannel: destination.userChannel,
+      mediaUrl: media?.archiveUrl,
+      visibilityRecipients: destination.group?.visibilityRecipients ?? [],
+    });
+    return {
+      ok: true as const,
+      message,
+      archived: (await settleIncludingAbort(archive)).ok,
+    };
+  },
+);
+
+function uploadSendFailure(error: unknown, audioId?: string) {
+  const rejected =
+    isAgentPhoneApiError(error) &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.code !== "DELIVERY_UNCONFIRMED";
+  const part = audioId ? "caption" : "file";
+  const reason = rejected
+    ? `AgentPhone rejected the ${part} (HTTP ${error.status}).`
+    : `The ${part} send has an unknown outcome. Do not retry it automatically.`;
   return {
-    agentphoneMessageId: args.sent.id,
-    conversationId: args.group?.conversationId ?? null,
-    groupId: args.group?.groupId,
-    agentphoneAgentId: args.agentphoneAgentId,
-    userLinkId: args.userLinkId,
-    phoneHandle: args.phoneHandle,
-    fromNumber: args.sent.fromNumber ?? "",
-    toNumber: args.group?.groupId ?? args.sent.toNumber ?? args.phoneHandle,
-    body: args.body.caption,
-    channel: args.sent.channel,
-    userChannel: args.userChannel,
-    mediaUrl: args.uploadedFile.fileUrl,
-    visibilityRecipients: args.group?.visibilityRecipients ?? [],
+    status: rejected ? (400 as const) : (502 as const),
+    body: {
+      error: {
+        code: "AGENTPHONE_ERROR",
+        message: audioId
+          ? `Audio accepted (id: ${audioId}). ${reason} Do not resend the audio.`
+          : reason,
+      },
+      acceptedMessages: audioId ? [{ id: audioId }] : [],
+      delivery: rejected ? ("failed" as const) : ("unknown" as const),
+    },
+  };
+}
+
+function uploadPartNotSent(reason: string, audioId?: string) {
+  return {
+    status: 502 as const,
+    body: {
+      error: {
+        code: audioId ? "PHONE_CAPTION_NOT_SENT" : "PHONE_UPLOAD_NOT_SENT",
+        message: audioId
+          ? `Audio accepted (id: ${audioId}). ${reason} The caption was not sent. Do not resend the audio.`
+          : `${reason} Neither the audio nor the caption was sent.`,
+      },
+      acceptedMessages: audioId ? [{ id: audioId }] : [],
+      delivery: "not_sent" as const,
+    },
+  };
+}
+
+/** Keep provider receipts visible even when recording an accepted effect fails. */
+function uploadArchiveFailure(acceptedIds: string[], captionPending: boolean) {
+  return {
+    status: 502 as const,
+    body: {
+      error: {
+        code: "PHONE_UPLOAD_ARCHIVE_FAILED",
+        message: `AgentPhone accepted ${acceptedIds.join(", ")} but recording the receipt failed. ${captionPending ? "The caption was not sent. " : ""}Do not resend accepted messages.`,
+      },
+      acceptedMessages: acceptedIds.map((id) => {
+        return { id };
+      }),
+      delivery: captionPending ? ("not_sent" as const) : ("accepted" as const),
+    },
   };
 }
 
@@ -223,6 +320,7 @@ const resolvePhoneFileDestination$ = command(
     },
     signal: AbortSignal,
   ) => {
+    signal.throwIfAborted();
     const db = get(db$);
     const [userLink] = await db
       .select()
@@ -308,6 +406,87 @@ const resolvePhoneFileDestination$ = command(
   },
 );
 
+const recheckPhoneFileDestination$ = command(
+  async (
+    { get, set },
+    destination: PhoneFileDestination,
+    signal: AbortSignal,
+  ) => {
+    const auth = get(organizationAuthContext$);
+    // Each follow-up send needs the original binding and its current grants.
+    const current = await settleIncludingAbort(
+      set(
+        resolvePhoneFileDestination$,
+        {
+          userId: auth.userId,
+          orgId: auth.orgId,
+          groupId: destination.group?.groupId,
+          agentphoneAgentId: destination.agentphoneAgentId,
+        },
+        signal,
+      ),
+    );
+    if (signal.aborted) {
+      return { ok: false as const, reason: "The request ended." };
+    }
+    if (!current.ok || !current.value.ok) {
+      return {
+        ok: false as const,
+        reason: "The original destination could not be verified.",
+      };
+    }
+    const target = current.value.destination;
+    if (
+      target.userLinkId !== destination.userLinkId ||
+      target.toNumber !== destination.toNumber ||
+      target.agentphoneAgentId !== destination.agentphoneAgentId ||
+      target.group?.conversationId !== destination.group?.conversationId
+    ) {
+      return {
+        ok: false as const,
+        reason: "The original destination changed.",
+      };
+    }
+    return { ok: true as const, destination: target };
+  },
+);
+
+const deliverCaption$ = command(
+  async (
+    { set },
+    destination: PhoneFileDestination,
+    receipt: PhoneUploadCompleteResponse,
+    caption: string,
+    signal: AbortSignal,
+  ) => {
+    const current = await set(
+      recheckPhoneFileDestination$,
+      destination,
+      signal,
+    );
+    if (!current.ok) {
+      return uploadPartNotSent(current.reason, receipt.messageId);
+    }
+    const text = await set(
+      deliverUploadPart$,
+      current.destination,
+      caption,
+      undefined,
+      signal,
+    );
+    if (!text.ok) {
+      return uploadSendFailure(text.error, receipt.messageId);
+    }
+    if (!text.archived) {
+      return uploadArchiveFailure([receipt.messageId, text.message.id], false);
+    }
+    return {
+      status: 200 as const,
+      body: { ...receipt, captionMessageId: text.message.id },
+    };
+  },
+);
+
 const complete$ = command(
   async (
     { get, set },
@@ -315,10 +494,7 @@ const complete$ = command(
     signal: AbortSignal,
   ) => {
     const auth = get(organizationAuthContext$);
-    const runId =
-      "runId" in auth && typeof auth.runId === "string"
-        ? auth.runId
-        : undefined;
+    const runId = "runId" in auth ? auth.runId : undefined;
 
     const object = await set(
       materializeUploadedArtifact$,
@@ -328,13 +504,6 @@ const complete$ = command(
     if (!object) {
       return uploadedFileNotFound();
     }
-
-    const uploadedFile: UploadedFileInfo = {
-      key: object.key,
-      size: object.size,
-      filename: object.filename,
-      fileUrl: object.url,
-    };
 
     const resolved = await set(
       resolvePhoneFileDestination$,
@@ -351,61 +520,80 @@ const complete$ = command(
     }
     const destination = resolved.destination;
 
-    const mimetype = body.contentType ?? object.contentType;
+    const mimetype = phoneUploadMimetype(
+      object.filename,
+      object.contentType,
+      body.contentType,
+    );
+    const audio = mimetype.toLowerCase().startsWith("audio/");
+    const caption = body.caption?.trim() ? body.caption : "";
+    let separateCaption =
+      audio && destination.userChannel === "imessage" && caption !== "";
+    let fileBody = separateCaption ? "" : caption;
+    if (!audio) {
+      fileBody = appendIntegrationMessageFooter(
+        body.caption,
+        await get(integrationMessageSendFooterText$),
+      );
+      signal.throwIfAborted();
+    }
+
     const fetchUrl = await set(uploadedArtifactFetchUrl$, object, signal);
     signal.throwIfAborted();
-    const footerText = await get(integrationMessageSendFooterText$);
-    signal.throwIfAborted();
-    const caption = appendIntegrationMessageFooter(body.caption, footerText);
-    const sendResult = await settle(
-      sendAgentPhoneMessage(
-        {
-          agentphoneAgentId: destination.agentphoneAgentId,
-          toNumber: destination.toNumber,
-          body: caption,
-          mediaUrl: fetchUrl,
-        },
+    const media = { fetchUrl, archiveUrl: object.url };
+    let file = await set(
+      deliverUploadPart$,
+      destination,
+      fileBody,
+      media,
+      signal,
+    );
+    if (
+      !file.ok &&
+      audio &&
+      fileBody &&
+      isAgentPhoneVoiceMemoConflict(file.error)
+    ) {
+      // A phone number alone does not identify the transport. This exact 400
+      // rejected the combined message before accepting either part.
+      const current = await set(
+        recheckPhoneFileDestination$,
+        destination,
         signal,
-      ),
-    );
-    signal.throwIfAborted();
-    if (!sendResult.ok) {
-      const routeErr = agentPhoneRouteError(sendResult.error);
-      if (routeErr) {
-        return routeErr;
+      );
+      if (!current.ok) {
+        return uploadPartNotSent(current.reason);
       }
-      throw sendResult.error;
+      separateCaption = true;
+      file = await set(
+        deliverUploadPart$,
+        current.destination,
+        "",
+        media,
+        signal,
+      );
     }
-    const sent = sendResult.value;
-
-    const delivery: PhoneFileDelivery = {
-      ...destination,
-      body: { ...body, caption },
-      uploadedFile,
-      sent,
+    if (!file.ok) {
+      return uploadSendFailure(file.error);
+    }
+    const sent = file.message;
+    if (!file.archived) {
+      return uploadArchiveFailure([sent.id], separateCaption);
+    }
+    const receipt = {
+      messageId: sent.id,
+      channel: sent.channel,
+      toNumber: destination.group?.groupId ?? sent.toNumber,
+      filename: object.filename,
+      mimetype,
+      size: object.size,
+      url: object.url,
     };
+    if (!separateCaption) {
+      return { status: 200 as const, body: receipt };
+    }
 
-    await set(
-      storeOutboundAgentPhoneMessage$,
-      outboundPhoneFileValues(delivery),
-    );
-    signal.throwIfAborted();
-
-    return {
-      status: 200 as const,
-      body: {
-        messageId: sent.id,
-        channel: sent.channel,
-        toNumber:
-          destination.group?.groupId ??
-          sent.toNumber ??
-          destination.phoneHandle,
-        filename: uploadedFile.filename,
-        mimetype,
-        size: uploadedFile.size,
-        url: uploadedFile.fileUrl,
-      },
-    };
+    return await set(deliverCaption$, destination, receipt, caption, signal);
   },
 );
 
