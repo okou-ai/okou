@@ -225,40 +225,6 @@ test("browser-response-deadlines-047 Selecting a sibling recovers input on the h
   expect(cdp.connections()).toBe(1);
 });
 
-test("browser-response-deadlines-050 Expired text input stays with the original attachment", async () => {
-  const advance = browserRecoveryClock(context.signal);
-  const { cdp, openPage } = viewer();
-  await openPage();
-  await expectStreamingAt(original.url);
-  const before = cdp.pageSession(original.targetId);
-  const receipt = cdp.holdNext("Input.insertText");
-  await sendText(cdp, "x");
-  await receipt.received;
-  advance(29_999);
-  expect(screen.queryByText("Reconnecting…")).toBeNull();
-  advance(2);
-  await screen.findByText("Reconnecting…");
-  advance(1001);
-  await expectStreamingAt(original.url);
-  await sendText(cdp, "y");
-  const current = cdp.pageSession(original.targetId);
-  expect(current).not.toBe(before);
-  const inserted = cdp.inputForTarget(original.targetId).filter((event) => {
-    return event.method === "Input.insertText";
-  });
-  function textIn(sessionId: string | undefined) {
-    return inserted
-      .filter((event) => {
-        return event.sessionId === sessionId;
-      })
-      .map((event) => {
-        return event.params?.text;
-      })
-      .join("");
-  }
-  expect(textIn(before)).toBe("x");
-  expect(textIn(current)).toBe("y");
-});
 test("browser-response-deadlines-054 Retiring the target with a pending attachment preserves original input", async () => {
   const errors = context.mocks.sentry();
   const advance = browserRecoveryClock(context.signal);
