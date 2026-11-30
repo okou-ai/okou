@@ -254,3 +254,4 @@ modified	src/lib/__tests__/discord-oauth-telemetry.test.ts	src/lib/__tests__/dis
 modified	src/signals/routes/__tests__/artifact-favorites.test.ts	src/signals/routes/__tests__/artifact-favorites.test.ts	follow #52119: Artifact Library gates favorites; preserve split IDs and add pf-284/285
 modified	src/signals/routes/__tests__/slack-artifact-channel-sharing.test.ts	src/signals/routes/__tests__/slack-artifact-channel-sharing.test.ts	follow #52119: remove retired Star switch from the Slack favorite setup
 modified	src/signals/routes/__tests__/run-lifecycle.bdd.cases.ts	src/signals/routes/__tests__/run-lifecycle.bdd.cases.ts	kept deleted; #52127 adds finalization_failed to terminal outcomes, tracked as pf-286 for the route split
+modified	src/signals/routes/__tests__/run-uploaded-files-publication.test.ts	src/signals/routes/__tests__/run-uploaded-files-publication.test.ts	kept deleted; #52149 strengthens the concurrent completion race and is tracked as pf-287

@@ -81,26 +81,20 @@ impl MaintenanceTasks {
         }
     }
 
-    /// Losing an outer select race preserves both observers. A selected join
-    /// retires its observer synchronously before the reactor handles the result.
+    /// Losing an outer select race preserves pending task handles. A selected
+    /// join retires its handle before the reactor handles the result.
     pub(super) async fn wait(&mut self) -> MaintenanceCompletion {
         tokio::select! {
-            result = next_maintenance_task(&mut self.home_cache_gc, "home cache GC") => {
-                self.home_cache_gc = None;
-                MaintenanceCompletion::HomeCacheGc(result)
-            }
-            result = next_maintenance_task(&mut self.home_cache_pressure, "home cache pressure") => {
-                self.home_cache_pressure = None;
-                MaintenanceCompletion::HomeCachePressure(result)
-            }
-            result = next_maintenance_task(&mut self.status_retry, "status retry") => {
-                self.status_retry = None;
-                MaintenanceCompletion::StatusRetry(result)
-            }
+            result = next_maintenance_task(&mut self.home_cache_gc, "home cache GC") =>
+                MaintenanceCompletion::HomeCacheGc(result),
+            result = next_maintenance_task(&mut self.home_cache_pressure, "home cache pressure") =>
+                MaintenanceCompletion::HomeCachePressure(result),
+            result = next_maintenance_task(&mut self.status_retry, "status retry") =>
+                MaintenanceCompletion::StatusRetry(result),
         }
     }
 
-    /// Observe both joins in order even if one fails, retaining the first error.
+    /// Observe all joins in order even if one fails, retaining the first error.
     pub(super) async fn drain(&mut self) -> RunnerResult<()> {
         let mut first_error = None;
         for (name, task) in [
@@ -114,7 +108,6 @@ impl MaintenanceTasks {
                 error!(%error, "failed to drain maintenance task");
                 first_error.get_or_insert(error);
             }
-            *task = None;
         }
         match first_error {
             Some(error) => Err(error),
@@ -150,10 +143,12 @@ fn status_retry_task(status: Arc<StatusTracker>) -> JoinHandle<()> {
 }
 
 async fn next_maintenance_task(task: &mut Option<JoinHandle<()>>, name: &str) -> RunnerResult<()> {
-    match task {
-        Some(task) => task
-            .await
-            .map_err(|error| RunnerError::Internal(format!("{name} task failed: {error}"))),
-        None => std::future::pending().await,
-    }
+    let Some(handle) = task.as_mut() else {
+        return std::future::pending().await;
+    };
+    let result = handle
+        .await
+        .map_err(|error| RunnerError::Internal(format!("{name} task failed: {error}")));
+    *task = None;
+    result
 }

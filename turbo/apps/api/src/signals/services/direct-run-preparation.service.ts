@@ -60,6 +60,7 @@ export interface ExecutionBundleCacheObservation {
     readonly timestamp: string;
     readonly startedAt: number;
     readonly readyAt: number;
+    readonly singleLocalMiss: boolean;
   };
 }
 
@@ -82,6 +83,7 @@ export interface DirectRunCachePublication {
     readonly startedAt: string;
     readonly durationMs: number;
     readonly consumerWaitMs: number;
+    readonly singleLocalMiss: boolean;
   };
 }
 
@@ -107,11 +109,18 @@ export function createExecutionBundleCache(
       );
       const timestamp = nowDate().toISOString();
       const startedAt = monotonicNow();
-      if (remaining.length === 0) {
+      // The signer can handle one missing immutable URL locally. Keep the
+      // shared lookup when it can amortize signing across multiple misses.
+      if (remaining.length <= 1) {
         return {
           bundles,
           bundleUrlCache: { context: cache, rows },
-          timing: { timestamp, startedAt, readyAt: startedAt },
+          timing: {
+            timestamp,
+            startedAt,
+            readyAt: startedAt,
+            singleLocalMiss: remaining.length === 1,
+          },
         };
       }
       const db = get(rawSqlReadDb$);
@@ -129,7 +138,7 @@ export function createExecutionBundleCache(
           context: cache,
           rows: [...rows, ...row.cachedBundleUrls],
         },
-        timing: { timestamp, startedAt, readyAt },
+        timing: { timestamp, startedAt, readyAt, singleLocalMiss: false },
       };
     },
   );
@@ -224,6 +233,7 @@ export function completeDirectRunPreparation(
         startedAt: publication.timing.timestamp,
         durationMs: publication.timing.readyAt - publication.timing.startedAt,
         consumerWaitMs: bundleCacheWaitMs,
+        singleLocalMiss: publication.timing.singleLocalMiss,
       },
     } satisfies DirectRunCachePublication,
     executionContext,
@@ -269,6 +279,9 @@ export const publishDirectRunCache$ = command(
           ...dimensions,
           span_kind: "nested",
           bundle_cache_consumer_wait_ms: args.bundleCacheRead.consumerWaitMs,
+          ...(args.bundleCacheRead.singleLocalMiss
+            ? { outcome: "single_miss_local_sign" }
+            : {}),
         },
       },
       {

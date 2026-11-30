@@ -11,7 +11,15 @@ import { runModelCatalog } from "@okouai/db/schema/run-model-catalog";
 import { modelRoutes } from "@okouai/db/schema/model-route";
 import { array, unknown as zUnknown } from "zod";
 import { db$ } from "../external/db";
+import {
+  withPgPoolAcquisitionCapture,
+  withPgQueryExecutionCapture,
+  type PgPoolAcquisitionCapture,
+  type PgQueryExecutionCapture,
+} from "../../lib/db-instrumentation";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
+import { monotonicNow } from "../../lib/time";
+import { safeSync } from "../utils";
 import {
   contextJsonProjection,
   contextJsonRows,
@@ -33,8 +41,67 @@ function selectAutoPricingProvider(builder: QueryBuilder) {
     );
 }
 
+export type GlobalModelCatalogTimingObserver = (
+  dimensions: Readonly<Record<string, number | string>>,
+) => void;
+
+async function readObservedGlobalModelSnapshot<T>(
+  statement: PromiseLike<T>,
+  observe: GlobalModelCatalogTimingObserver,
+): Promise<T> {
+  const pool: PgPoolAcquisitionCapture = { acquisitions: [] };
+  const client: PgQueryExecutionCapture = { executions: [] };
+  const startedAt = monotonicNow();
+  const rows = await withPgPoolAcquisitionCapture(pool, () => {
+    return withPgQueryExecutionCapture(client, async () => {
+      return await statement;
+    });
+  });
+  const durationMs = monotonicNow() - startedAt;
+  safeSync(() => {
+    const { acquisitions } = pool;
+    const { executions } = client;
+    const checkout = acquisitions.length === 1 ? acquisitions[0] : undefined;
+    const query = executions.length === 1 ? executions[0] : undefined;
+    observe({
+      context_model_catalog_read_ms: durationMs,
+      context_model_catalog_pool_acquire_count: acquisitions.length,
+      context_model_catalog_client_call_count: executions.length,
+      ...(checkout
+        ? {
+            context_model_catalog_pool_acquire_ms: checkout.durationMs,
+            context_model_catalog_pool_acquire_path: checkout.path,
+          }
+        : {}),
+      ...(query
+        ? { context_model_catalog_client_call_ms: query.durationMs }
+        : {}),
+      ...(checkout && query
+        ? {
+            // Client wall time includes network and driver parsing.
+            context_model_catalog_read_remainder_ms: Math.max(
+              0,
+              durationMs - checkout.durationMs - query.durationMs,
+            ),
+          }
+        : {}),
+    });
+  });
+  return rows;
+}
+
+const models = Object.freeze({
+  model: runModelCatalog.model,
+  displayName: runModelCatalog.displayName,
+  replacedBy: runModelCatalog.replacedBy,
+  builtInOnRestrictedPlans: runModelCatalog.builtInOnRestrictedPlans,
+  piRouteClass: runModelCatalog.piRouteClass,
+});
+
 /** Read execution-wide configuration and the model catalog in one snapshot. */
-export function createGlobalModelContext() {
+export function createGlobalModelContext(
+  observe?: GlobalModelCatalogTimingObserver,
+) {
   const keys = {
     id: builtInModelKeys.id,
     vendor: builtInModelKeys.vendor,
@@ -43,13 +110,6 @@ export function createGlobalModelContext() {
     kind: usagePricing.kind,
     provider: usagePricing.provider,
     category: usagePricing.category,
-  };
-  const models = {
-    model: runModelCatalog.model,
-    displayName: runModelCatalog.displayName,
-    replacedBy: runModelCatalog.replacedBy,
-    builtInOnRestrictedPlans: runModelCatalog.builtInOnRestrictedPlans,
-    piRouteClass: runModelCatalog.piRouteClass,
   };
   const routes = {
     model: modelRoutes.model,
@@ -114,7 +174,7 @@ export function createGlobalModelContext() {
         sql`${modelRoutes.subscriptionType} asc nulls first`,
         asc(modelRoutes.priority),
       );
-    const [row] = await get(db$)
+    const statement = get(db$)
       .select({
         keys: contextJsonRows(keyRows).mapWith(
           zodDriverValueDecoder(zUnknown()),
@@ -130,6 +190,9 @@ export function createGlobalModelContext() {
         ),
       })
       .from(sql`(values (1)) as context_seed(value)`);
+    const [row] = await (observe
+      ? readObservedGlobalModelSnapshot(statement, observe)
+      : statement);
     if (!row) {
       throw new Error("Global model context query returned no row");
     }
@@ -149,10 +212,19 @@ export function createGlobalModelContext() {
   });
   const catalog$ = computed(async (get) => {
     const row = await get(globalRaw$);
-    return validateModelCatalog(
+    const startedAt = observe ? monotonicNow() : undefined;
+    const catalog = validateModelCatalog(
       array(contextProjectionSchema(models)).parse(row.models),
       array(contextProjectionSchema(routes)).parse(row.routes),
     );
+    if (observe && startedAt !== undefined) {
+      safeSync(() => {
+        observe({
+          context_model_catalog_decode_validate_ms: monotonicNow() - startedAt,
+        });
+      });
+    }
+    return catalog;
   });
   return { managedModelKeys$, modelPricing$, catalog$ };
 }
