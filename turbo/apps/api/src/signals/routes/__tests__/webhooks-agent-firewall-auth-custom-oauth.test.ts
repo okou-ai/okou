@@ -5,7 +5,7 @@ import type { CustomConnectorNetworkIntent } from "@okouai/api-contracts/validat
 
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import { HttpResponse } from "msw";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -294,7 +294,7 @@ async function verifyAccessProtectedRefresh(
   const fixture = createPublicFirewallFixture(context, {
     orgRole: "org:admin",
   });
-  await fixture.run(async () => {
+  return await fixture.run(async () => {
     context.mocks.dns.resolve4.mockResolvedValue(["8.8.8.8"]);
     context.mocks.dns.resolve6.mockResolvedValue([]);
     let refreshCalls = 0;
@@ -362,10 +362,6 @@ async function verifyAccessProtectedRefresh(
       false,
       intent,
     );
-    expect(recovered).toMatchObject({
-      status: 200,
-      body: { headers: { Authorization: "Bearer explicitly-recovered" } },
-    });
     expect(refreshCalls).toBe(2);
     if ("registrationBodies" in custom.provider) {
       expect(custom.provider.registrationBodies).toHaveLength(
@@ -373,46 +369,62 @@ async function verifyAccessProtectedRefresh(
       );
     }
     expect(JSON.stringify(failed.body)).not.toContain("network-secret");
+    return recovered;
   });
 }
 
-it(
+test(
   "webhooks-agent-firewall-auth-custom-oauth-005 preserves configured OAuth when Access rejects the refresh with 401",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    await verifyAccessProtectedRefresh("configured", "cimd", 401);
+    await expect(
+      verifyAccessProtectedRefresh("configured", "cimd", 401),
+    ).resolves.toMatchObject({
+      status: 200,
+      body: { headers: { Authorization: "Bearer explicitly-recovered" } },
+    });
   },
 );
 
-it(
+test(
   "webhooks-agent-firewall-auth-custom-oauth-009 treats an Access-protected invalid_grant as upstream failure",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    await verifyAccessProtectedRefresh(
-      "configured",
-      "cimd",
-      400,
-      undefined,
-      "invalid_grant",
-    );
+    await expect(
+      verifyAccessProtectedRefresh(
+        "configured",
+        "cimd",
+        400,
+        undefined,
+        "invalid_grant",
+      ),
+    ).resolves.toMatchObject({
+      status: 200,
+      body: { headers: { Authorization: "Bearer explicitly-recovered" } },
+    });
   },
 );
 
-it(
+test(
   "webhooks-agent-firewall-auth-custom-oauth-011 retains configured OAuth after an Access-protected Basic challenge",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    await verifyAccessProtectedRefresh(
-      "configured",
-      "cimd",
-      401,
-      "Basic",
-      "invalid_client",
-    );
+    await expect(
+      verifyAccessProtectedRefresh(
+        "configured",
+        "cimd",
+        401,
+        "Basic",
+        "invalid_client",
+      ),
+    ).resolves.toMatchObject({
+      status: 200,
+      body: { headers: { Authorization: "Bearer explicitly-recovered" } },
+    });
   },
 );
 
-it(
+test(
   "webhooks-agent-firewall-auth-custom-oauth-029 opts into network admission without changing legacy refresh responses",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
@@ -453,7 +465,7 @@ async function verifyUpstreamRecovery(
   const publicFixture = createPublicFirewallFixture(context, {
     orgRole: "org:admin",
   });
-  await publicFixture.run(async () => {
+  return await publicFixture.run(async () => {
     const custom = await setupCustomOAuthFirewall(
       mode,
       (attempt) => {
@@ -492,42 +504,59 @@ async function verifyUpstreamRecovery(
       }),
     );
     const recovered = await custom.request(custom.account.id, true);
-    expect(recovered.status).toBe(200);
-    expect(recovered.body).toMatchObject({
-      headers: { Authorization: "Bearer custom-recovered" },
-    });
+    return recovered;
   });
 }
 
-it(
+test(
   "webhooks-agent-firewall-auth-custom-oauth-035 keeps a configured account connected through a provider outage",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    await verifyUpstreamRecovery("configured", 503, "server_error");
+    await expect(
+      verifyUpstreamRecovery("configured", 503, "server_error"),
+    ).resolves.toMatchObject({
+      status: 200,
+      body: { headers: { Authorization: "Bearer custom-recovered" } },
+    });
   },
 );
 
-it(
+test(
   "webhooks-agent-firewall-auth-custom-oauth-036 keeps a configured account connected through provider rate limiting",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    await verifyUpstreamRecovery("configured", 429, "temporarily_unavailable");
+    await expect(
+      verifyUpstreamRecovery("configured", 429, "temporarily_unavailable"),
+    ).resolves.toMatchObject({
+      status: 200,
+      body: { headers: { Authorization: "Bearer custom-recovered" } },
+    });
   },
 );
 
-it(
+test(
   "webhooks-agent-firewall-auth-custom-oauth-039 keeps a CIMD account connected through a provider outage",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    await verifyUpstreamRecovery("automatic", 503, "server_error");
+    await expect(
+      verifyUpstreamRecovery("automatic", 503, "server_error"),
+    ).resolves.toMatchObject({
+      status: 200,
+      body: { headers: { Authorization: "Bearer custom-recovered" } },
+    });
   },
 );
 
-it(
+test(
   "webhooks-agent-firewall-auth-custom-oauth-040 keeps a CIMD account connected through provider rate limiting",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    await verifyUpstreamRecovery("automatic", 429, "temporarily_unavailable");
+    await expect(
+      verifyUpstreamRecovery("automatic", 429, "temporarily_unavailable"),
+    ).resolves.toMatchObject({
+      status: 200,
+      body: { headers: { Authorization: "Bearer custom-recovered" } },
+    });
   },
 );
 
@@ -535,7 +564,7 @@ async function verifyNewRefreshIdentity(mode: "configured" | "automatic") {
   const publicFixture = createPublicFirewallFixture(context, {
     orgRole: "org:admin",
   });
-  await publicFixture.run(async () => {
+  return await publicFixture.run(async () => {
     const custom = await setupCustomOAuthFirewall(
       mode,
       undefined,
@@ -550,15 +579,6 @@ async function verifyNewRefreshIdentity(mode: "configured" | "automatic") {
     );
 
     const refreshed = await custom.request(custom.account.id, true);
-    expect(refreshed.status).toBe(200);
-    expect(refreshed.body).toMatchObject({
-      headers: {
-        Authorization:
-          mode === "automatic"
-            ? "Bearer automatic-refreshed-access-token"
-            : "Bearer custom-oauth-refreshed-access-token",
-      },
-    });
     await expect(
       custom.connectors.listCustomConnectorAccounts(
         custom.actor,
@@ -574,22 +594,37 @@ async function verifyNewRefreshIdentity(mode: "configured" | "automatic") {
         reconnectReason: null,
       }),
     );
+    return refreshed;
   });
 }
 
-it(
+test(
   "webhooks-agent-firewall-auth-custom-oauth-041 populates an unnamed configured account from verified refresh identity",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    await verifyNewRefreshIdentity("configured");
+    await expect(verifyNewRefreshIdentity("configured")).resolves.toMatchObject(
+      {
+        status: 200,
+        body: {
+          headers: {
+            Authorization: "Bearer custom-oauth-refreshed-access-token",
+          },
+        },
+      },
+    );
   },
 );
 
-it(
+test(
   "webhooks-agent-firewall-auth-custom-oauth-043 populates an unnamed CIMD account from verified refresh identity",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    await verifyNewRefreshIdentity("automatic");
+    await expect(verifyNewRefreshIdentity("automatic")).resolves.toMatchObject({
+      status: 200,
+      body: {
+        headers: { Authorization: "Bearer automatic-refreshed-access-token" },
+      },
+    });
   },
 );
 
@@ -597,7 +632,7 @@ async function verifyChangedRefreshIdentity(mode: "configured" | "automatic") {
   const publicFixture = createPublicFirewallFixture(context, {
     orgRole: "org:admin",
   });
-  await publicFixture.run(async () => {
+  return await publicFixture.run(async () => {
     const custom = await setupCustomOAuthFirewall(
       mode,
       undefined,
@@ -617,15 +652,6 @@ async function verifyChangedRefreshIdentity(mode: "configured" | "automatic") {
     );
 
     const refreshed = await custom.request(custom.account.id, true);
-    expect(refreshed.status).toBe(200);
-    expect(refreshed.body).toMatchObject({
-      headers: {
-        Authorization:
-          mode === "automatic"
-            ? "Bearer automatic-refreshed-access-token"
-            : "Bearer custom-oauth-refreshed-access-token",
-      },
-    });
     await expect(
       custom.connectors.listCustomConnectorAccounts(
         custom.actor,
@@ -641,26 +667,43 @@ async function verifyChangedRefreshIdentity(mode: "configured" | "automatic") {
         reconnectReason: null,
       }),
     );
+    return refreshed;
   });
 }
 
-it(
+test(
   "webhooks-agent-firewall-auth-custom-oauth-042 updates configured OAuth account metadata after verified identity changes",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    await verifyChangedRefreshIdentity("configured");
+    await expect(
+      verifyChangedRefreshIdentity("configured"),
+    ).resolves.toMatchObject({
+      status: 200,
+      body: {
+        headers: {
+          Authorization: "Bearer custom-oauth-refreshed-access-token",
+        },
+      },
+    });
   },
 );
 
-it(
+test(
   "webhooks-agent-firewall-auth-custom-oauth-044 updates CIMD account metadata after verified identity changes",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    await verifyChangedRefreshIdentity("automatic");
+    await expect(
+      verifyChangedRefreshIdentity("automatic"),
+    ).resolves.toMatchObject({
+      status: 200,
+      body: {
+        headers: { Authorization: "Bearer automatic-refreshed-access-token" },
+      },
+    });
   },
 );
 
-it(
+test(
   "webhooks-agent-firewall-auth-custom-oauth-045 preserves the configured account identity when refresh verification fails",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {

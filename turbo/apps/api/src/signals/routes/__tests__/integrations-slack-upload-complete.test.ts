@@ -216,7 +216,6 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
       [200],
     );
 
-    expect(result.body).toStrictEqual({ fileId, permalink, channel: "D-SELF" });
     expect(context.mocks.slack.conversations.open).toHaveBeenLastCalledWith({
       users: recipient,
     });
@@ -228,13 +227,15 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
       thread_ts: undefined,
       initial_comment: `Triggered by <@${upload.slackUserId}>`,
     });
+    return { body: result.body, fileId, permalink };
   }
 
   it(
     "integrations-slack-upload-complete-034 resolves me to the caller's Slack direct message",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      await verifyDirectMessage("me");
+      const { body, fileId, permalink } = await verifyDirectMessage("me");
+      expect(body).toStrictEqual({ fileId, permalink, channel: "D-SELF" });
     },
   );
 
@@ -242,7 +243,9 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
     "integrations-slack-upload-complete-035 opens the selected Slack user's direct message",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      await verifyDirectMessage("U_OTHER_USER");
+      const { body, fileId, permalink } =
+        await verifyDirectMessage("U_OTHER_USER");
+      expect(body).toStrictEqual({ fileId, permalink, channel: "D-SELF" });
     },
   );
 
