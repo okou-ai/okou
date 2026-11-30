@@ -95,7 +95,7 @@ function setupSentry() {
 
   init({
     dsn,
-    enableLogs: false,
+    beforeSendLog: () => null,
     environment,
     initialScope: {
       tags: {
@@ -109,7 +109,7 @@ function setupSentry() {
         ignoreOutgoingRequests: (url) => {
           return TELEGRAM_BOT_TELEMETRY_URL.test(url);
         },
-        ignoreIncomingRequestBody: (url) => {
+        ignoreRequestBody: (url) => {
           return (
             isDiscordOauthTelemetryUrl(url) || isTelegramAuthTelemetryUrl(url)
           );
@@ -123,7 +123,19 @@ function setupSentry() {
       }),
     ],
     release,
-    sendDefaultPii: false,
+    dataCollection: {
+      userInfo: false,
+      cookies: false,
+      httpHeaders: false,
+      httpBodies: ["incomingRequest"],
+      urlQueryParams: false,
+      graphQL: { document: false, variables: false },
+      genAI: { inputs: false, outputs: false },
+      mcp: { inputs: false, outputs: false },
+      databaseQueryData: false,
+      queues: false,
+      stackFrameVariables: false,
+    },
     beforeSend: (event) => {
       return filterTelegramSentryEvent(event)
         ? filterDiscordOauthSentryEvent(event)
@@ -139,7 +151,7 @@ function setupSentry() {
         : null;
     },
     shutdownTimeout: 500,
-    skipOpenTelemetrySetup: true,
+    enableOpenTelemetrySetup: false,
     tracesSampleRate: 0,
   });
 }

@@ -116,10 +116,10 @@ try {
 
     Sentry.init({
       dsn: DSN,
-      enableLogs: false,
+      attachStacktrace: false,
+      beforeSendLog: () => null,
       environment,
       release: __CLI_VERSION__,
-      sendDefaultPii: false,
       tracesSampleRate: 0,
       shutdownTimeout: 500,
       defaultIntegrations: false,
@@ -129,8 +129,8 @@ try {
       ],
       sendClientReports: false,
       // Do not install diagnostic request/child-process propagation or loaders.
-      skipOpenTelemetrySetup: true,
-      registerEsmLoaderHooks: false,
+      enableOpenTelemetrySetup: false,
+      enableRuntimeChannelInjection: false,
       spotlight: false,
       // Filter out operational errors - only send programmer errors (bugs)
       beforeSend(event, hint) {
@@ -147,7 +147,7 @@ try {
         const command = getCommandDiagnostic(error);
         const frames = sourceFrames(exception.stacktrace?.frames);
         // Build a separate positive allowlist. The SDK still mutates its event
-        // and adds envelope headers/items after beforeSend in Sentry 10.73.0.
+        // and adds envelope headers/items after beforeSend.
         diagnostics.set(event, {
           type: undefined,
           event_id: randomUUID().replaceAll("-", ""),
