@@ -6,6 +6,7 @@ import {
 } from "@okouai/api-contracts/contracts/billing";
 import { http, HttpResponse } from "msw";
 
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
@@ -87,7 +88,7 @@ describe("POST /api/billing/redeem-code", () => {
       await postSubscriptionInvoicePaid(context.signal, {
         ...fixture,
         tier,
-        customerId: `cus_${randomUUID()}`,
+        customerId: apiTestStripeCustomerId(fixture.orgId),
         subscriptionId: `sub_${randomUUID()}`,
         currentPeriodEnd: new Date(now() + 30 * 86_400_000),
       });

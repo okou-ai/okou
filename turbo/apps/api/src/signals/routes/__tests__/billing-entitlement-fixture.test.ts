@@ -12,11 +12,11 @@ const runs = createRunsApi(context);
 const fullUuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-// The UUID requirement belongs to shared test identity ownership, not the
-// production Stripe ID format. Entitlements are created and read through APIs.
+// Full UUIDs isolate Stripe fixtures in the shared test database. The customer
+// belongs to the workspace while the invoice and subscription belong to the grant.
 describe("Stripe-backed billing entitlement fixtures", () => {
   it.each(["pro", "team"] as const)(
-    "grants %s with full-UUID Stripe identities",
+    "grants %s with a workspace customer and full-UUID Stripe identities",
     async (tier) => {
       const actor = bdd.user();
       const granted = await runs.grantProEntitlement(actor, {
@@ -26,7 +26,8 @@ describe("Stripe-backed billing entitlement fixtures", () => {
       const suffix = granted.invoiceId.slice("in_bdd_".length);
 
       expect(suffix).toMatch(fullUuidPattern);
-      expect(granted.customerId).toBe(`cus_bdd_${suffix}`);
+      expect(actor.orgId?.slice("org_".length)).toMatch(fullUuidPattern);
+      expect(granted.customerId).toBe(`cus_bdd_${actor.orgId}`);
       expect(granted.subscriptionId).toBe(`sub_bdd_${suffix}`);
       await expect(runs.readBillingStatus(actor)).resolves.toMatchObject({
         tier,
