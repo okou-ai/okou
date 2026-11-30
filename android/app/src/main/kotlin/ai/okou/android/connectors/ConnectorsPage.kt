@@ -55,7 +55,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -99,6 +99,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -540,52 +541,69 @@ private fun ConnectorDirectory(
 @Composable
 private fun ConnectorTabs(selected: Int, focus: List<FocusRequester>, select: (Boolean) -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
-    PrimaryTabRow(
-        selectedTabIndex = selected,
-        containerColor = MaterialTheme.colorScheme.background,
-        contentColor = MaterialTheme.colorScheme.onBackground,
-        indicator = {
-            Box(
-                Modifier.tabIndicatorOffset(selected, matchContentSize = true)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                    .background(accent),
-            )
-        },
-        divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
-    ) {
-        listOf(R.string.connector_discover, R.string.connector_connected).forEachIndexed {
-            index,
-            label ->
-            Tab(
-                selected = selected == index,
-                onClick = { select(index == 1) },
-                modifier =
-                    Modifier.heightIn(min = 48.dp)
-                        .focusRequester(focus[index])
-                        .updateFocusOutline(
-                            RoundedCornerShape(8.dp),
-                            MaterialTheme.colorScheme.onBackground,
+    val labels =
+        listOf(
+            stringResource(R.string.connector_discover),
+            stringResource(R.string.connector_connected),
+        )
+    val style = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer(cacheSize = labels.size)
+    val labelWidth = labels.maxOf {
+        measurer.measure(it, style, softWrap = false, maxLines = 1).size.width
+    }
+    val preferredTabWidth =
+        with(LocalDensity.current) {
+            // The native text Tab reserves 16 dp at each edge.
+            (labelWidth + 2 * 16.dp.roundToPx()).toDp()
+        }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        PrimaryScrollableTabRow(
+            selectedTabIndex = selected,
+            edgePadding = 0.dp,
+            minTabWidth = preferredTabWidth.coerceIn(maxWidth / labels.size, maxWidth),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            indicator = {
+                Box(
+                    Modifier.tabIndicatorOffset(selected, matchContentSize = true)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                        .background(accent),
+                )
+            },
+            divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
+        ) {
+            labels.forEachIndexed { index, label ->
+                Tab(
+                    selected = selected == index,
+                    onClick = { select(index == 1) },
+                    modifier =
+                        Modifier.heightIn(min = 48.dp)
+                            .focusRequester(focus[index])
+                            .updateFocusOutline(
+                                RoundedCornerShape(8.dp),
+                                MaterialTheme.colorScheme.onBackground,
+                            )
+                            .onPreviewKeyEvent { event ->
+                                if (
+                                    event.type == KeyEventType.KeyDown &&
+                                        event.key in listOf(Key.DirectionLeft, Key.DirectionRight)
+                                ) {
+                                    select(index == 0)
+                                    focus[1 - index].requestFocus()
+                                    true
+                                } else false
+                            },
+                    text = {
+                        Text(
+                            label,
+                            style = style,
                         )
-                        .onPreviewKeyEvent { event ->
-                            if (
-                                event.type == KeyEventType.KeyDown &&
-                                    event.key in listOf(Key.DirectionLeft, Key.DirectionRight)
-                            ) {
-                                select(index == 0)
-                                focus[1 - index].requestFocus()
-                                true
-                            } else false
-                        },
-                text = {
-                    Text(
-                        stringResource(label),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                },
-                selectedContentColor = accent,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+                    },
+                    selectedContentColor = accent,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
