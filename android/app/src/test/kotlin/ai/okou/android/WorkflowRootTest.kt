@@ -224,6 +224,38 @@ internal abstract class WorkflowRootTestFixture {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
     @Test
+    @Config(qualifiers = "en-rUS-w900dp-h720dp")
+    fun wideDirectoryKeepsTheFullTitleAndNewActionAtLargeTextSize() {
+        val originalScale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            app.gate.countDown()
+            compose.onNodeWithContentDescription("Workflows").performClick()
+
+            val heading =
+                compose.onNode(
+                    hasText("Workflows") and
+                        SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading),
+                    useUnmergedTree = true,
+                )
+            val layouts = mutableListOf<TextLayoutResult>()
+            heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals(1, layouts.single().lineCount)
+            val newAction = compose.onNodeWithTag("workflow_create").assertIsEnabled()
+            assertTrue(
+                newAction.getUnclippedBoundsInRoot().top >=
+                    heading.getUnclippedBoundsInRoot().bottom,
+            )
+            compose.onNodeWithText("New").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithContentDescription("Workflows").assertIsDisplayed()
+        } finally {
+            RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+
+    @Test
     fun shortDirectoryKeepsFilteredResultsReachable() {
         val originalQualifiers = RuntimeEnvironment.getQualifiers()
         val originalScale = RuntimeEnvironment.getFontScale()

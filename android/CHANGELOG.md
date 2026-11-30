@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.74.2](https://github.com/okou-ai/okou/compare/android-v0.74.1...android-v0.74.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **android:** anchor workspace search feedback to active reads ([#52045](https://github.com/okou-ai/okou/issues/52045)) ([ddf42cf](https://github.com/okou-ai/okou/commit/ddf42cf5c11dc6783844e5ad32cdf02c3aa6963f))
+
 ## [0.74.1](https://github.com/okou-ai/okou/compare/android-v0.74.0...android-v0.74.1) (2026-11-30)
 
 

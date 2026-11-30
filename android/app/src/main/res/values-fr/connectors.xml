@@ -69,6 +69,7 @@
     <string name="connector_authorization_unconfirmed">L’autorisation reste à confirmer. Vérifiez les comptes du service avant de réessayer.</string>
     <string name="connector_submitting">Envoi en cours…</string>
     <string name="connector_waiting_provider">En attente de la confirmation de l’autorisation par le fournisseur…</string>
+    <string name="connector_waiting_authorization">Autorisation en attente…</string>
     <string name="connector_change_failed">Impossible de terminer cette action. Vérifiez le compte et réessayez.</string>
     <string name="connector_device_code">Saisissez ce code sur la page du fournisseur</string>
     <string name="connector_external_code">Code d’autorisation</string>
