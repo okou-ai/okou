@@ -52,6 +52,12 @@ class ScreenshotScenario {
         }
 
     @Test
+    fun gestureHandleWithLightApp() =
+        withViewer(UserPreferencesTheme.LIGHT, gesture = true) {
+            ScreenshotCapture.capture("phone-gesture-light-app.png")
+        }
+
+    @Test
     fun widePaneAndExpandedViewer() =
         withViewer(UserPreferencesTheme.DARK, wide = true) {
             ScreenshotCapture.capture("wide-three-button-dark-app.png")
