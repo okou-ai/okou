@@ -189,11 +189,8 @@ async fn run_reader<R>(
 where
     R: AsyncBufRead + Unpin,
 {
-    run_drainable_line_reader(reader, cancel, drain_rx, move |line| {
-        let network_log_manager = network_log_manager.clone();
-        async move {
-            handle_kmsg_line(&network_log_manager, &line).await;
-        }
+    run_drainable_line_reader(reader, cancel, drain_rx, async move |line| {
+        handle_kmsg_line(&network_log_manager, &line).await;
     })
     .await
 }
