@@ -236,7 +236,10 @@ class ForYouRootTest {
         val source = compose.onNodeWithText(label(R.string.for_you_source), substring = true)
         try {
             openFeed()
-            compose.waitUntil(10_000) { earlierLookup.isCompleted }
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                earlierLookup.isCompleted
+            }
             feed.missingSource = true
             source.performScrollTo().performClick()
             awaitText(label(R.string.for_you_chat_failed))
