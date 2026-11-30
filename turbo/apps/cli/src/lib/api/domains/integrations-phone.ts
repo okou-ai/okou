@@ -12,6 +12,7 @@ import {
   type PhoneUploadCompleteBody,
   type PhoneUploadCompleteResponse,
   type PhoneUploadInitBody,
+  type PhoneUploadSendError,
   type PhoneUploadInitResponse,
   type SendPhoneMessageBody,
   type SendPhoneMessageResponse,
@@ -106,23 +107,64 @@ export async function initPhoneFileUpload(
   handleError(result, "Failed to initialize phone file upload");
 }
 
+export class PhoneUploadDeliveryError extends Error {
+  constructor(
+    readonly result: PhoneUploadSendError,
+    readonly status?: number,
+  ) {
+    super(result.error.message);
+  }
+}
+
+function unknownPhoneUploadOutcome(status?: number) {
+  return new PhoneUploadDeliveryError(
+    {
+      error: {
+        code: "PHONE_UPLOAD_OUTCOME_UNKNOWN",
+        message:
+          "No valid upload completion receipt was received. Delivery is unknown. Do not automatically resend the file or caption.",
+      },
+      delivery: "unknown",
+    },
+    status,
+  );
+}
+
 export async function completePhoneFileUpload(
   body: PhoneUploadCompleteBody & { groupId?: string },
 ): Promise<PhoneUploadCompleteResponse> {
   const config = await getClientConfig();
-  const client = initClient(integrationsPhoneUploadCompleteContract, config);
+  const client = initClient(integrationsPhoneUploadCompleteContract, {
+    ...config,
+    validateResponse: true,
+  });
 
-  const result = body.groupId
-    ? await client.completeGroup({
+  const request = body.groupId
+    ? client.completeGroup({
         body: { ...body, groupId: body.groupId },
         headers: {},
       })
-    : await client.complete({ body, headers: {} });
+    : client.complete({ body, headers: {} });
+  let result: Awaited<typeof request>;
+  try {
+    result = await request;
+  } catch {
+    throw unknownPhoneUploadOutcome();
+  }
 
   if (result.status === 200) {
     return result.body;
   }
 
+  if (
+    (result.status === 400 || result.status === 502) &&
+    result.body.delivery
+  ) {
+    throw new PhoneUploadDeliveryError(result.body, result.status);
+  }
+  if (result.status >= 500) {
+    throw unknownPhoneUploadOutcome(result.status);
+  }
   handleError(result, "Failed to complete phone file upload");
 }
 

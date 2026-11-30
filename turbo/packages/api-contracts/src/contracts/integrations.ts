@@ -1254,7 +1254,8 @@ export type PhoneUploadCompleteBody = zInfer<
 >;
 
 const phoneUploadCompleteResponseSchema = object({
-  messageId: string(),
+  messageId: string().min(1),
+  captionMessageId: string().min(1).optional(),
   channel: string().nullable(),
   toNumber: string(),
   filename: string(),
@@ -1267,6 +1268,13 @@ export type PhoneUploadCompleteResponse = zInfer<
   typeof phoneUploadCompleteResponseSchema
 >;
 
+const phoneUploadSendErrorSchema = apiErrorSchema.extend({
+  acceptedMessages: array(object({ id: string() })).optional(),
+  delivery: zEnum(["failed", "unknown", "not_sent", "accepted"]).optional(),
+});
+
+export type PhoneUploadSendError = zInfer<typeof phoneUploadSendErrorSchema>;
+
 export const integrationsPhoneUploadCompleteContract = c.router({
   complete: {
     method: "POST",
@@ -1275,11 +1283,11 @@ export const integrationsPhoneUploadCompleteContract = c.router({
     body: phoneUploadCompleteBodySchema,
     responses: {
       200: phoneUploadCompleteResponseSchema,
-      400: apiErrorSchema,
+      400: phoneUploadSendErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
       404: apiErrorSchema,
-      502: apiErrorSchema,
+      502: phoneUploadSendErrorSchema,
     },
     summary: "Finalize phone file upload and send it to a phone handle",
   },
@@ -1290,11 +1298,11 @@ export const integrationsPhoneUploadCompleteContract = c.router({
     body: phoneGroupUploadCompleteBodySchema,
     responses: {
       200: phoneUploadCompleteResponseSchema,
-      400: apiErrorSchema,
+      400: phoneUploadSendErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
       404: apiErrorSchema,
-      502: apiErrorSchema,
+      502: phoneUploadSendErrorSchema,
     },
     summary: "Send an uploaded file to an iMessage group the caller belongs to",
   },

@@ -1,3 +1,5 @@
+import { resolveAudioUploadContentType } from "@okouai/core/upload-content-type";
+
 /**
  * Map filename extensions to canonical MIME types.
  *
@@ -21,15 +23,6 @@ const EXT_MIMETYPE_MAP: Readonly<Record<string, string>> = {
   mp4: "video/mp4",
   webm: "video/webm",
   mov: "video/quicktime",
-  aac: "audio/aac",
-  flac: "audio/flac",
-  m4a: "audio/mp4",
-  mp3: "audio/mpeg",
-  mpga: "audio/mpeg",
-  oga: "audio/ogg",
-  ogg: "audio/ogg",
-  opus: "audio/opus",
-  wav: "audio/wav",
   pdf: "application/pdf",
   txt: "text/plain",
   csv: "text/csv",
@@ -85,7 +78,8 @@ const EXT_MIMETYPE_MAP: Readonly<Record<string, string>> = {
 
 export function inferMimetype(filename: string): string {
   const ext = filename.split(".").pop()?.toLowerCase();
-  return ext
-    ? (EXT_MIMETYPE_MAP[ext] ?? "application/octet-stream")
-    : "application/octet-stream";
+  const contentType = EXT_MIMETYPE_MAP[ext ?? ""];
+  return typeof contentType === "string"
+    ? contentType
+    : resolveAudioUploadContentType(filename, "application/octet-stream");
 }
