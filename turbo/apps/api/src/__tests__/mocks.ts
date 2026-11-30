@@ -212,6 +212,7 @@ export interface ApiTestMocks {
     readonly delay: SignalTimerDelayMock;
   };
   readonly slack: {
+    readonly useRealClient: Mock<() => boolean>;
     readonly createClient: Mock<
       (...args: SlackWebClientConstructorArguments) => void
     >;
@@ -366,7 +367,7 @@ interface ResendClientMock {
 }
 type SlackWebClientMock = Omit<
   ApiTestMocks["slack"],
-  "fetchFile" | "createClient"
+  "fetchFile" | "createClient" | "useRealClient"
 >;
 type AxiomLoggerMock = Omit<ApiTestMocks["axiomLogging"], "useRealTransport">;
 type AxiomJSTransportMock = Readonly<Record<string, never>>;
@@ -447,6 +448,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
   };
 
   const slack = {
+    useRealClient: vi.fn<() => boolean>(),
     createClient:
       vi.fn<(...args: SlackWebClientConstructorArguments) => void>(),
     apiCall: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -1301,12 +1303,18 @@ vi.mock("stripe", async (importOriginal) => {
   return { default: MockStripe };
 });
 
-vi.mock("@slack/web-api", () => {
+vi.mock("@slack/web-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@slack/web-api")>();
   return {
     WebClient: vi.fn<
-      (...args: SlackWebClientConstructorArguments) => SlackWebClientMock
+      (
+        ...args: SlackWebClientConstructorArguments
+      ) => SlackWebClientMock | InstanceType<typeof actual.WebClient>
     >(function (...args) {
       apiTestMocks.slack.createClient(...args);
+      if (apiTestMocks.slack.useRealClient()) {
+        return new actual.WebClient(...args);
+      }
       const client: SlackWebClientMock = {
         apiCall: apiTestMocks.slack.apiCall,
         chat: {
@@ -1663,6 +1671,8 @@ export function resetApiTestMocks(): void {
   apiTestMocks.s3.clientConfig.mockReset();
   apiTestMocks.resend.send.mockReset();
   apiTestMocks.signalTimers.delay.mockReset();
+  apiTestMocks.slack.useRealClient.mockReset();
+  apiTestMocks.slack.useRealClient.mockReturnValue(false);
   apiTestMocks.slack.apiCall.mockReset();
   apiTestMocks.slack.chat.unfurl.mockReset();
   apiTestMocks.slack.chat.getPermalink.mockReset();

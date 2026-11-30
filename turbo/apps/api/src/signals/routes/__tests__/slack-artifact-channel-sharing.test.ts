@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { Readable } from "node:stream";
-import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { array, literal, object, string, unknown as zUnknown } from "zod";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -32,7 +30,11 @@ import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createHostBddApi } from "./helpers/api-bdd-host";
 import { launchCatalogPublisher } from "./helpers/catalog-publisher";
-import { hostedTextFile } from "./helpers/api-bdd-host-files";
+import {
+  hostedTextFile,
+  uploadHostedTextFiles,
+} from "./helpers/api-bdd-host-files";
+import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
@@ -157,65 +159,28 @@ async function fixture(
   );
   const directoryUsers: ApiTestUser[] = [owner];
   directory(directoryUsers);
-  const capture = host.captureHostedSitesS3();
-  const storage = context.mocks.s3.send.getMockImplementation()!;
-  context.mocks.s3.send.mockImplementation((operation, ...rest) => {
-    if (
-      operation instanceof HeadObjectCommand &&
-      operation.input.Key?.startsWith("private-artifacts/")
-    ) {
-      return Promise.resolve({
-        ContentLength: 13,
-        ContentType: options.image ? "image/png" : "application/pdf",
-        Metadata: { "artifact-id": operation.input.Key.split("/")[1] },
-      });
-    }
-    if (
-      operation instanceof GetObjectCommand &&
-      operation.input.Key?.startsWith("artifact-shares/") &&
-      !capture.objects.has(operation.input.Key)
-    ) {
-      return Promise.reject(
-        Object.assign(new Error("Missing publication policy"), {
-          name: "NoSuchKey",
-        }),
-      );
-    }
-    if (
-      operation instanceof GetObjectCommand &&
-      operation.input.Key?.startsWith("private-artifacts/") &&
-      !capture.objects.has(operation.input.Key)
-    ) {
-      return Promise.resolve({
-        Body: Readable.from([Buffer.from("report bytes!")]),
-        ContentLength: 13,
-      });
-    }
-    return storage(operation, ...rest);
-  });
+  const publisher =
+    options.kind === "site" && options.catalog
+      ? await launchCatalogPublisher(context, owner)
+      : owner;
+  installSharedThreadStorage(context);
   let resource: {
     readonly kind: "file" | "site";
     readonly id: string;
     readonly url: string;
   };
   if (options.kind === "site") {
-    let publisher: ApiTestUser | { readonly bearerToken: string } = owner;
-    if (options.catalog) {
-      publisher = await launchCatalogPublisher(context, owner);
-    }
+    const index =
+      "<html><head><title>Private report</title></head><body>Report</body></html>";
     const prepared = await host.prepareHostedSite(publisher, {
       site: `channel-${randomUUID().slice(0, 8)}`,
       title: "Channel artifact",
       artifactKind: "hosted-site",
       spaFallback: false,
       visibility: options.audience ?? "private",
-      files: [
-        hostedTextFile(
-          "/index.html",
-          "<html><head><title>Private report</title></head><body>Report</body></html>",
-        ),
-      ],
+      files: [hostedTextFile("/index.html", index)],
     });
+    await uploadHostedTextFiles(prepared, { "/index.html": index });
     const completed = await host.completeHostedSite(
       publisher,
       prepared.deploymentId,
@@ -240,6 +205,15 @@ async function fixture(
       }),
       [200],
     );
+    if (!("uploadUrl" in prepared.body)) {
+      throw new Error("Expected a single-part upload");
+    }
+    const uploaded = await fetch(prepared.body.uploadUrl, {
+      method: "PUT",
+      headers: prepared.body.uploadHeaders,
+      body: "report bytes!",
+    });
+    expect(uploaded.status).toBe(200);
     const completed = await accept(
       app(owner)(uploadsContract).complete({
         headers,
@@ -380,8 +354,9 @@ async function postLink(
   await flushWaitUntilForTest();
 }
 
-function promptActions() {
-  const call = context.mocks.slack.chat.postEphemeral.mock.calls.at(-1)?.[0];
+function promptActions(
+  call: unknown = context.mocks.slack.chat.postEphemeral.mock.calls.at(-1)?.[0],
+) {
   const prompt = object({
     channel: string(),
     user: string(),
@@ -401,8 +376,9 @@ async function click(
   f: Fixture,
   actionId = "artifact_share_channel",
   overrides: Record<string, unknown> = {},
+  prompt = promptActions(),
 ) {
-  const action = promptActions().actions.find((entry) => {
+  const action = prompt.actions.find((entry) => {
     return entry.action_id === actionId;
   });
   if (!action) {
@@ -528,6 +504,67 @@ test.each(["file", "site"] as const)(
         [FeatureSwitchKey.Star]: true,
       },
     );
+    const prompts: ReturnType<typeof promptActions>[] = [];
+    const memberRequests: string[] = [];
+    async function slackBody(request: Request) {
+      expect(request.headers.get("authorization")).toBe(
+        `Bearer xoxb-bdd-${f.teamId}`,
+      );
+      expect(request.headers.get("content-type")).toContain(
+        "application/x-www-form-urlencoded",
+      );
+      return new URLSearchParams(await request.text());
+    }
+    server.use(
+      http.post(
+        "https://slack.com/api/conversations.members",
+        async ({ request }) => {
+          const body = await slackBody(request);
+          expect(Object.fromEntries(body)).toStrictEqual({
+            channel: f.channel,
+            limit: "200",
+          });
+          memberRequests.push(f.channel);
+          return HttpResponse.json({
+            ok: true,
+            members: [...f.members],
+            response_metadata: { next_cursor: "" },
+          });
+        },
+      ),
+      http.post(
+        "https://slack.com/api/chat.postEphemeral",
+        async ({ request }) => {
+          const body = await slackBody(request);
+          const prompt = promptActions({
+            ...Object.fromEntries(body),
+            blocks: JSON.parse(body.get("blocks") ?? "null"),
+          });
+          expect(prompt).toMatchObject({ channel: f.channel, user: f.sender });
+          prompts.push(prompt);
+          return HttpResponse.json({
+            ok: true,
+            message_ts: "1795586400.000002",
+          });
+        },
+      ),
+      http.post("https://slack.com/api/users.info", async ({ request }) => {
+        const body = await slackBody(request);
+        const user = context.mocks.slack.users.identities.get(
+          body.get("user") ?? "",
+        );
+        return HttpResponse.json(
+          user ? { ok: true, user } : { ok: false, error: "user_not_found" },
+        );
+      }),
+      http.post("https://slack.com/api/chat.unfurl", async ({ request }) => {
+        const body = await slackBody(request);
+        expect(body.get("channel")).toBe(f.channel);
+        expect(body.get("ts")).toBe("1795586400.000001");
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    context.mocks.slack.useRealClient.mockReturnValue(true);
     await accept(
       app(viewer.user)(artifactFavoritesContract).resolve({
         headers,
@@ -536,7 +573,9 @@ test.each(["file", "site"] as const)(
       [404],
     );
     await postLink(f);
-    await click(f);
+    expect(memberRequests.length).toBeGreaterThan(0);
+    expect(prompts).toHaveLength(1);
+    await click(f, "artifact_share_channel", {}, prompts[0]!);
     const created = await accept(
       app(viewer.user)(artifactFavoritesContract).create({
         headers,
