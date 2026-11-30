@@ -28,3 +28,7 @@ src/signals/routes/__tests__/whatsapp-run-delivery.test.ts	whatsapp-021	prior-re
 src/signals/routes/__tests__/whatsapp-run-delivery.test.ts	whatsapp-031	prior-revisit	644.5,640.0,639.6	640.0	644.5	800	0
 src/signals/routes/__tests__/workflow-automation-public-run.test.ts	workflow-automations-060	first-sweep	672.9,619.9,634.1	634.1	672.9	800	0
 src/signals/routes/__tests__/workflow-automation-public-run.test.ts	workflow-automations-034	first-sweep	766.4,737.0,771.9	766.4	771.9	800	0
+src/signals/routes/__tests__/telegram-run-delivery.test.ts	integrations-telegram-post-030	prior-revisit	671.2,676.0,635.1	671.2	676.0	800	0
+src/signals/routes/__tests__/telegram-run-delivery.test.ts	integrations-telegram-message-004	first-sweep	605.7,586.4,584.6	586.4	605.7	800	0
+src/signals/routes/__tests__/telegram-run-delivery.test.ts	integrations-telegram-upload-complete-001	first-sweep	657.7,651.8,653.5	653.5	657.7	800	0
+src/signals/routes/__tests__/telegram-run-delivery.test.ts	integrations-telegram-upload-complete-004	first-sweep	630.5,628.5,647.1	630.5	647.1	800	0
