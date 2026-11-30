@@ -6,7 +6,7 @@ import {
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { http, HttpResponse } from "msw";
 import { expect } from "vitest";
-import { accept, type TestContext } from "../../../../__tests__/test-context";
+import type { TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { server } from "../../../../mocks/server";
 import { flushWaitUntilForTest } from "../../../context/wait-until";
@@ -99,14 +99,14 @@ export async function createFeishuPublicInbox(
   const admin = { ...bdd.user({ orgId }), orgId };
   const factory = createArtifactFeishuInstaller(context);
   type Installation = Awaited<ReturnType<typeof factory.install>>;
-  let installed: Installation | undefined;
+  const fixture: { installation?: Installation } = {};
   const owner = await publicChatActor(context, {
     actor: admin,
     runner: { maxConcurrent: 2 },
     optionalEnvironmentNames: ["FEISHU_CALLBACK_BASE_URL"],
     beforeWorkspaceCleanup: async () => {
       const removed = await settleIncludingAbort(() => {
-        return installed?.remove() ?? Promise.resolve();
+        return fixture.installation?.remove() ?? Promise.resolve();
       });
       await deleteFeatureSwitchesForUser(context, admin);
       if (!removed.ok) {
@@ -119,7 +119,7 @@ export async function createFeishuPublicInbox(
       botName: "Nova",
     });
   });
-  installed = installation;
+  fixture.installation = installation;
   const chatId = `oc_public_${randomUUID()}`;
   const history = {
     chat: [] as ReturnType<typeof providerHistoryMessage>[],

@@ -51,3 +51,11 @@ src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conve
 src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-002	initial-narrowed-given	1080.2,1072.9,1078.5	1078.5	1080.2	-	0
 src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-005	initial-narrowed-given	1012.1,996.2,1016.7	1012.1	1016.7	-	0
 src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-010	initial-narrowed-given	1064.9,1196.9,1110.5	1110.5	1196.9	-	3
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-files-history-003	initial-split	945.7,1001.1,996.3	996.3	1001.1	-	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-files-history-001	first-sweep	869.8,923.4,888.2	888.2	923.4	1000	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-files-history-002	first-sweep	981.0,962.0,959.5	962.0	981.0	1000	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-files-history-003	first-sweep	987.1,1052.9,973.5	987.1	1052.9	-	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-files-history-004	first-sweep	828.0,861.9,874.0	861.9	874.0	1000	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-files-history-005	first-sweep	849.0,859.9,964.9	859.9	964.9	1000	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-files-history-007	first-sweep	877.4,889.5,880.5	880.5	889.5	1000	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-files-history-008	first-sweep	930.5,935.6,958.5	935.6	958.5	1000	0
