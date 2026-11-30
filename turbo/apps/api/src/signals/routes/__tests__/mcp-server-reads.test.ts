@@ -77,10 +77,14 @@ async function send(
   prompt: string,
   threadId?: string,
 ) {
-  const result = await mcp.call(f.token(), "send_chat_message", {
-    prompt,
-    ...(threadId ? { threadId } : {}),
-  });
+  const result = await mcp.call(
+    f.token({ scope: "okou:chat:send user:org:read" }),
+    "send_chat_message",
+    {
+      prompt,
+      ...(threadId ? { threadId } : {}),
+    },
+  );
   expect(result.isError, JSON.stringify(result.content)).not.toBeTruthy();
   return mcpSendChatMessageOutputSchema.parse(body(result));
 }
@@ -433,7 +437,12 @@ describe("thin MCP Web adapters", () => {
     const f = await fixture();
     for (const [scope, present, absent] of [
       ["okou:subscription:read", "list_subscriptions", "send_chat_message"],
-      ["okou:chat:send", "send_chat_message", "revoke_queued_message"],
+      [
+        "okou:chat:send user:org:read",
+        "send_chat_message",
+        "revoke_queued_message",
+      ],
+      ["okou:chat:send", "create_chat_thread", "send_chat_message"],
       ["okou:run:cancel", "revoke_queued_message", "send_chat_message"],
       ["okou:chat:manage", "rename_chat_thread", "cancel_run"],
     ]) {
@@ -467,21 +476,23 @@ describe("thin MCP Web adapters", () => {
       },
     );
     expect(deniedRecall.status).toBe(403);
-    const deniedSend = await mcp.web(
-      f.token({ scope: "user:org:read okou:run:cancel" }),
-      "/api/chat/events",
-      "POST",
-      {
-        threadId: sent.threadId,
-        prompt: "not authorized to send",
-        userMessage: {
-          version: 1,
-          parts: [{ type: "text", text: "not authorized to send" }],
+    for (const scope of ["okou:chat:send", "user:org:read okou:run:cancel"]) {
+      const deniedSend = await mcp.web(
+        f.token({ scope }),
+        "/api/chat/events",
+        "POST",
+        {
+          threadId: sent.threadId,
+          prompt: "not authorized to send",
+          userMessage: {
+            version: 1,
+            parts: [{ type: "text", text: "not authorized to send" }],
+          },
+          hasTextContent: true,
         },
-        hasTextContent: true,
-      },
-    );
-    expect(deniedSend.status).toBe(403);
+      );
+      expect(deniedSend.status).toBe(403);
+    }
   });
 
   it("returns unmodified Web project, subscription, and model lists", async () => {

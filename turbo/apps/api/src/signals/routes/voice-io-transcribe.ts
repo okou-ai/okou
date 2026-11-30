@@ -235,8 +235,7 @@ export const voiceIoTranscribeRoutes: readonly RouteEntry[] = [
     route: voiceIoTranscribeContract.segment,
     handler: authRoute(
       {
-        accept: ["session", "oauth"],
-        oauthScope: "okou:voice:transcribe",
+        accept: ["session"],
         requireOrganization: true,
         missingOrganizationStatus: 401,
       },

@@ -15,12 +15,6 @@ export const MCP_DEFAULT_SCOPES = [
   "offline_access",
 ] as const;
 
-// Optional native-client grants are advertised, not added to MCP's default consent.
-export const MCP_SUPPORTED_SCOPES = [
-  ...MCP_DEFAULT_SCOPES,
-  "okou:voice:transcribe",
-] as const;
-
 function configuredUrl(value: string): URL {
   const url = new URL(value);
   if (

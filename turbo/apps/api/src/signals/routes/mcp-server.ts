@@ -35,7 +35,6 @@ import { command, computed } from "ccstate";
 import { createAppWithRoutes } from "../../app-factory-core";
 import {
   MCP_DEFAULT_SCOPES,
-  MCP_SUPPORTED_SCOPES,
   mcpServerConfig,
 } from "../../lib/mcp-server-config";
 import { VERCEL_PROTECTION_BYPASS_HEADER } from "../../lib/preview-automation-bypass";
@@ -307,7 +306,7 @@ const metadata$ = computed(() => {
     {
       resource: config.resource,
       authorization_servers: [config.issuer],
-      scopes_supported: [...MCP_SUPPORTED_SCOPES],
+      scopes_supported: [...MCP_DEFAULT_SCOPES],
       bearer_methods_supported: ["header"],
       resource_name: "Okou MCP",
     },

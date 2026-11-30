@@ -119,7 +119,7 @@ describe("external MCP authentication and transport", () => {
     expect(metadata.body).toMatchObject({
       resource,
       authorization_servers: [issuer],
-      scopes_supported: [...defaultScopes.split(" "), "okou:voice:transcribe"],
+      scopes_supported: defaultScopes.split(" "),
     });
     const unauthenticated = await accept(
       client().request({
