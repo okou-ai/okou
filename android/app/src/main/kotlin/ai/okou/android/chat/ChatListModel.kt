@@ -328,11 +328,11 @@ internal val ChatListUiState.indicatorsRefreshProgressVisible: Boolean
             indicatorsRetryProgressVisible
 
 internal val ChatListUiState.waitingForUnreadIndicators: Boolean
-    get() =
-        filter == ChatListFilter.Unread &&
-            displayUnreadAt == null &&
-            (readIntents.isEmpty() ||
-                threads.none { it.hidden != true && it.muted != true && isUnread(it.id) })
+    get() {
+        if (filter != ChatListFilter.Unread || displayUnreadAt != null) return false
+        if (readIntents.isEmpty()) return true
+        return chatListGroups(this).none { it.threads.isNotEmpty() }
+    }
 
 internal val ChatListUiState.hasUsableList: Boolean
     get() = confirmedAt != null && !waitingForUnreadIndicators
@@ -350,7 +350,7 @@ private fun ChatListUiState.clearRefreshFailures() =
     copy(
         listRefreshFailureOrder = null,
         indicatorsRefreshFailureOrder = null,
-        projectList = projectList.copy(refreshFailureOrder = null),
+        projectList = projectList.copy(refreshFailureOrder = null, organizationFailure = null),
     )
 
 internal fun ChatListUiState.isUnread(threadId: String): Boolean {
@@ -364,6 +364,33 @@ internal fun ChatListUiState.unreadChatIds(): Set<String> {
     return serverUnread.toMutableSet().apply {
         for (id in readIntents.keys) {
             if (isUnread(id)) add(id) else remove(id)
+        }
+    }
+}
+
+internal fun ChatListUiState.projectUnreadChatIds(
+    unreadIds: Set<String> = unreadChatIds(),
+): Set<String> {
+    if (unreadIds.isEmpty()) return unreadIds
+    // While archiving, hide the summary until the Project stream supplies the cutoff.
+    val archivingId = projectList.archivingProjectId
+    if (archivingId == null && projects.none { it.lastArchivedAt != null }) return unreadIds
+    val cutoffs =
+        projects
+            .mapNotNull { project ->
+                project.lastArchivedAt?.let { project.id to chatTime(it) }
+            }
+            .toMap()
+    val unreadAt = displayUnreadAt.orEmpty()
+    return unreadIds.toMutableSet().apply {
+        for (thread in threads) {
+            if (thread.id !in this) continue
+            if (archivingId != null && thread.projectId == archivingId) {
+                remove(thread.id)
+                continue
+            }
+            val cutoff = cutoffs[thread.projectId] ?: continue
+            if (unreadAt[thread.id]?.let { chatTime(it) > cutoff } != true) remove(thread.id)
         }
     }
 }
@@ -742,6 +769,8 @@ class ChatListModel(
                     state.copy(indicatorsRefreshFailureOrder = null)
                 state.projectList.refreshFailureOrder ->
                     state.copy(projectList = state.projectList.copy(refreshFailureOrder = null))
+                state.projectList.organizationFailure ->
+                    state.copy(projectList = state.projectList.copy(organizationFailure = null))
                 else -> return
             }
     }
@@ -2270,6 +2299,14 @@ class ChatListModel(
     }
 
     internal fun renameProject(id: String, input: String) = projectOwner.renameProject(id, input)
+
+    internal fun setProjectArchived(id: String, archived: Boolean): Boolean =
+        remoteAccessVerified() && projectOwner.archive(id, archived)
+
+    internal fun stepProject(id: String, up: Boolean): Boolean =
+        remoteAccessVerified() &&
+            mutable.value.filter == ChatListFilter.Inbox &&
+            projectOwner.move(id, up)
 
     internal fun createProject(name: String) = projectOwner.createProject(name)
 

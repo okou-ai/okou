@@ -742,6 +742,13 @@ internal interface CanonicalApi {
         @Body body: RenameProjectRequest,
     ): Response<ProjectRecord>
 
+    @POST("/api/projects/{id}/reorder")
+    suspend fun `reorderProject`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: ReorderProjectRequest,
+    ): Response<Unit>
+
     @PUT("/api/chat-threads/{id}/project")
     suspend fun `moveThreadToProject`(
         @Header("Authorization") token: String,

@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import androidx.room.AutoMigration
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -73,6 +74,7 @@ internal data class ProjectScopeRecord(
     val confirmedAt: Long,
     val snapshotEventId: String?,
     val snapshotSeqId: Long,
+    @ColumnInfo(defaultValue = "0") val hasArchiveMetadata: Boolean,
 )
 
 @Entity(
@@ -328,9 +330,14 @@ internal interface ChatCacheDao {
             ChatArtifactItemRecord::class,
             ChatRelatedResourceRecord::class,
         ],
-    version = 6,
+    version = 7,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6)],
+    autoMigrations =
+        [
+            AutoMigration(from = 4, to = 5),
+            AutoMigration(from = 5, to = 6),
+            AutoMigration(from = 6, to = 7),
+        ],
 )
 internal abstract class ChatCacheDatabase : RoomDatabase() {
     abstract fun chats(): ChatCacheDao

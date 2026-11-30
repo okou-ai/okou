@@ -5,6 +5,7 @@ import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.jsonResponse
 import kotlinx.coroutines.test.runTest
@@ -14,6 +15,96 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProjectSyncTest {
+    @Test
+    fun archivedSnapshotAndRecallKeepTheRankAndUseTheStrictUnreadCutoff() = runTest {
+        ChatListApiFixture().use { fixture ->
+            val cutoff = "2026-11-14T00:00:00.000Z"
+            fixture.projects = {
+                jsonResponse(
+                    """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","sortOrder":"a0","archived":true,"lastArchivedAt":"$cutoff","createdAt":"$CHAT_DATE","updatedAt":"$cutoff"}],"latestEventId":"$CHAT_EVENT","latestSeqId":17}""",
+                )
+            }
+            val sync = ProjectSync(fixture.service)
+            val snapshot = sync.synchronize(null).checkpoint
+            val archived = replayProjects(snapshot).single()
+            assertEquals(true, archived.archived)
+            assertEquals(cutoff, archived.lastArchivedAt)
+            fixture.projectEvents = {
+                jsonResponse(
+                    """{"events":[
+                    {"id":"11111111-1111-4111-8111-111111111111","seqId":18,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"Research","archived":false,"lastArchivedAt":"$cutoff","createdAt":"2026-11-14T00:00:01.000Z"},
+                    {"id":"22222222-2222-4222-8222-222222222222","seqId":19,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"Research plans","createdAt":"2026-11-14T00:00:02.000Z"}
+                    ],"hasMore":false}""",
+                )
+            }
+            val restored = replayProjects(sync.synchronize(snapshot).checkpoint).single()
+            assertEquals(false, restored.archived)
+            assertEquals(cutoff, restored.lastArchivedAt)
+            assertEquals("a0", restored.sortOrder)
+            val old =
+                ConfirmedChat(
+                    "old",
+                    CHAT_PROJECT,
+                    "Old unread",
+                    CHAT_DATE,
+                    CHAT_DATE,
+                    CHAT_DATE,
+                    pinnedAt = CHAT_DATE,
+                    archived = false,
+                    renamedAt = null,
+                )
+            val boundary = old.copy(id = "boundary", archived = true)
+            val fresh = old.copy(id = "new", pinnedAt = null)
+            val muted = fresh.copy(id = "muted", muted = true)
+            val empty = archived.copy(id = "empty")
+            val unread =
+                Indicators(
+                    emptyMap(),
+                    mapOf(
+                        old.id to CHAT_DATE,
+                        boundary.id to cutoff,
+                        fresh.id to "2026-11-14T00:00:00.001Z",
+                        muted.id to "2026-11-14T00:00:01Z",
+                    ),
+                )
+            val threads = listOf(old, boundary, fresh, muted)
+            val state =
+                ChatListUiState(
+                    threads = threads,
+                    projectList = ProjectListUiState(rows = listOf(archived, empty)),
+                    indicators = unread,
+                )
+            fun ChatListUiState.groups(filter: ChatListFilter) =
+                chatListGroups(this, filter).filter { it.project != null }
+
+            assertTrue(state.groups(ChatListFilter.Inbox).isEmpty())
+            assertTrue(state.groups(ChatListFilter.Unread).isEmpty())
+            assertEquals(
+                listOf(threads, emptyList<ConfirmedChat>()),
+                state.groups(ChatListFilter.Archived).map { it.threads },
+            )
+            assertEquals(listOf(muted), state.groups(ChatListFilter.Muted).single().threads)
+            val recalled =
+                state.copy(projectList = ProjectListUiState(rows = listOf(restored, empty)))
+            assertTrue(old.id in recalled.unreadChatIds())
+            assertEquals(
+                1,
+                collapsedProjectActivity(threads, emptyMap(), recalled.projectUnreadChatIds())
+                    .unread,
+            )
+            assertEquals(listOf(fresh), recalled.groups(ChatListFilter.Unread).single().threads)
+            assertEquals(setOf(fresh.id), recalled.markAllReadTargets().keys)
+            assertEquals(
+                listOf(old, fresh, muted),
+                recalled.groups(ChatListFilter.Inbox).single().threads,
+            )
+            assertEquals(
+                listOf(listOf(boundary), emptyList<ConfirmedChat>()),
+                recalled.groups(ChatListFilter.Archived).map { it.threads },
+            )
+        }
+    }
+
     @Test
     fun ranksReplayWithLegacyCacheAndPreserveNamesAndRenameRanks() = runTest {
         ChatListApiFixture().use { fixture ->

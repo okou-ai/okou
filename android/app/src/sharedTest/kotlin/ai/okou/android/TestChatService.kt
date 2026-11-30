@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.api.generated.ProjectEvents
 import ai.okou.android.api.generated.ProjectSnapshot
+import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ConfirmedProject
@@ -59,6 +60,15 @@ open class TestChatService : ChatListService {
         name: String,
         eventId: String,
     ): ConfirmedProject = error("Unexpected Project rename")
+
+    override suspend fun setProjectArchived(
+        projectId: String,
+        archived: Boolean,
+        eventId: String,
+    ): Unit = error("Unexpected Project archive change")
+
+    override suspend fun reorderProject(projectId: String, request: ReorderProjectRequest): Unit =
+        error("Unexpected Project reorder")
 
     override suspend fun moveThreadToProject(
         threadId: String,

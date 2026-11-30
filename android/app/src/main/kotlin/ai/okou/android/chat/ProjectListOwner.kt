@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.ReorderProjectRequest
+import ai.okou.android.api.generated.ReorderProjectRequestSide
 import ai.okou.android.nextPaneFeedbackOrder
 import java.util.UUID
 import kotlin.time.TimeMark
@@ -61,9 +63,16 @@ internal constructor(
     internal val renameRejection: ProjectRenameRejection? = null,
     internal val deleteFeedback: List<ProjectDeleteFeedback> = emptyList(),
     internal val creation: ProjectCreation? = null,
+    internal val hasArchiveMetadata: Boolean = false,
+    internal val organizing: Boolean = false,
+    internal val archivingProjectId: String? = null,
+    internal val organizationFailure: Long? = null,
 ) {
     internal val canRename: Boolean
-        get() = source != null && renamingId == null && deletingId == null
+        get() = source != null && renamingId == null && deletingId == null && !organizing
+
+    internal val canOrganize: Boolean
+        get() = canRename && hasArchiveMetadata
 
     // Acknowledged deletes can still be visible until the metadata feed catches up.
     internal fun isDeleting(id: String): Boolean =
@@ -104,15 +113,31 @@ internal class ProjectListOwner(
     private val createReceipts = mutableMapOf<String, ConfirmedProject>()
     private val renameReceipts = mutableMapOf<String, ProjectRenameReceipt>()
     private var projectRename: ProjectRename? = null
+    private var organization: PendingOrganization? = null
     private var projectsRestoreJob: Job? = null
     private var projectsJob: Job? = null
     private val projectSync = ProjectSync(service, dispatcher)
     private val projectInvalidations = Channel<Unit>(Channel.CONFLATED)
     private var projectsInvalidated = false
 
+    private sealed interface Organization {
+        val id: String
+
+        data class Archive(override val id: String, val archived: Boolean) : Organization
+
+        data class Move(
+            override val id: String,
+            val target: String,
+            val side: ReorderProjectRequestSide,
+        ) : Organization
+    }
+
+    private data class PendingOrganization(val action: Organization, val eventId: String)
+
     private data class ConfirmedProjects(
         val checkpoint: ProjectCheckpoint,
         val rows: List<ConfirmedProject>,
+        val hasArchiveMetadata: Boolean,
     )
 
     private data class CreateRequest(val id: String, val name: String)
@@ -146,16 +171,130 @@ internal class ProjectListOwner(
         projectInvalidations.trySend(Unit)
     }
 
+    fun archive(id: String, archived: Boolean): Boolean {
+        if (state.rows.none { it.id == id && (it.archived == true) != archived }) return false
+        return organize(Organization.Archive(id, archived))
+    }
+
+    fun move(id: String, up: Boolean): Boolean {
+        val visible = state.rows.filter { it.archived != true }
+        val index = visible.indexOfFirst { it.id == id }
+        if (index < 0) return false
+        val target = visible.getOrNull(index + if (up) -1 else 1) ?: return false
+        val side = if (up) ReorderProjectRequestSide.BEFORE else ReorderProjectRequestSide.AFTER
+        return organize(Organization.Move(id, target.id, side))
+    }
+
+    private fun organize(action: Organization): Boolean {
+        if (!current() || !state.canOrganize || state.isDeleting(action.id)) return false
+        val feedbackScope = visibleListFeedbackScope()
+        val pending = PendingOrganization(action, newProjectOperationId(wallMillis()))
+        organization = pending
+        publishProjects(state.copy(organizing = true, organizationFailure = null))
+        scope.launch {
+            var failed = false
+            try {
+                var acknowledged = false
+                try {
+                    ChatDependencyRetry().read(isCurrent = current) {
+                        if (organization !== pending) return@read
+                        when (action) {
+                            is Organization.Archive ->
+                                service.setProjectArchived(
+                                    action.id,
+                                    action.archived,
+                                    pending.eventId,
+                                )
+                            is Organization.Move ->
+                                service.reorderProject(
+                                    action.id,
+                                    ReorderProjectRequest(
+                                        pending.eventId,
+                                        action.target,
+                                        action.side,
+                                    ),
+                                )
+                        }
+                    }
+                    acknowledged = true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    requireCurrent()
+                    if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
+                    requireCurrent()
+                    if (organization !== pending) return@launch
+                    if (error.rejectsProjectMutation()) {
+                        failed = true
+                        return@launch
+                    }
+                }
+                // Finish any older read before verifying the write against the canonical feed.
+                projectsJob?.join()
+                requireCurrent()
+                if (organization === pending) {
+                    refresh(reportFailure = false)
+                    projectsJob?.join()
+                    requireCurrent()
+                    failed =
+                        organization === pending &&
+                            (state.phase != ChatReadPhase.Ready || !acknowledged)
+                }
+            } finally {
+                organization = null
+                if (current()) {
+                    publishProjects(
+                        state.copy(
+                            organizing = false,
+                            organizationFailure =
+                                if (
+                                    failed &&
+                                        feedbackScope != null &&
+                                        feedbackScope === visibleListFeedbackScope()
+                                )
+                                    nextPaneFeedbackOrder()
+                                else null,
+                        ),
+                    )
+                }
+            }
+        }
+        return true
+    }
+
+    private fun projectOrganization(rows: List<ConfirmedProject>): List<ConfirmedProject> =
+        when (val action = organization?.action) {
+            null -> rows
+            is Organization.Archive ->
+                rows.map { project ->
+                    if (project.id != action.id) project
+                    else project.copy(archived = action.archived)
+                }
+            is Organization.Move -> {
+                val moved = rows.firstOrNull { it.id == action.id }
+                val others = rows.filterNot { it.id == action.id }
+                val target = others.indexOfFirst { it.id == action.target }
+                if (moved == null || target == -1) rows
+                else
+                    others.toMutableList().apply {
+                        add(
+                            target + if (action.side == ReorderProjectRequestSide.AFTER) 1 else 0,
+                            moved,
+                        )
+                    }
+            }
+        }
+
     fun restore(afterChatCache: Job) {
         projectsRestoreJob = scope.launch {
             try {
                 // Both cache reads use the store mutex. Give first chat display priority.
                 afterChatCache.join()
                 requireCurrent()
-                val checkpoint = cache.loadProjects()?.checkpoint ?: return@launch
+                val cached = cache.loadProjects() ?: return@launch
                 requireCurrent()
                 if (state.source == ChatListSource.Network) return@launch
-                val restored = replayConfirmedProjects(checkpoint)
+                val restored = replayConfirmedProjects(cached.checkpoint, cached.hasArchiveMetadata)
                 requireCurrent()
                 if (state.source != ChatListSource.Network) {
                     confirmedProjects = restored
@@ -170,22 +309,34 @@ internal class ProjectListOwner(
         }
     }
 
-    private suspend fun replayConfirmedProjects(checkpoint: ProjectCheckpoint): ConfirmedProjects =
-        withContext(dispatcher) { ConfirmedProjects(checkpoint, replayProjects(checkpoint)) }
+    private suspend fun replayConfirmedProjects(
+        checkpoint: ProjectCheckpoint,
+        hasArchiveMetadata: Boolean = true,
+    ): ConfirmedProjects =
+        withContext(dispatcher) {
+            ConfirmedProjects(checkpoint, replayProjects(checkpoint), hasArchiveMetadata)
+        }
 
-    private suspend fun persistProjects(checkpoint: ProjectCheckpoint): ProjectCheckpoint =
+    private suspend fun persistProjects(candidate: ConfirmedProjects): ConfirmedProjects =
         try {
-            val written = cache.saveProjects(checkpoint, System.currentTimeMillis())
-            val disk = if (written) null else cache.loadProjects()?.checkpoint
+            val written = cache.saveProjects(candidate.checkpoint, System.currentTimeMillis())
+            val disk = if (written) null else cache.loadProjects()
+            requireCurrent()
+            val selected =
+                if (
+                    disk != null && disk.checkpoint.cursor.seqId > candidate.checkpoint.cursor.seqId
+                )
+                    replayConfirmedProjects(disk.checkpoint, disk.hasArchiveMetadata)
+                else candidate
             requireCurrent()
             state = state.copy(cacheUnavailable = false)
-            if (disk != null && disk.cursor.seqId > checkpoint.cursor.seqId) disk else checkpoint
+            selected
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             requireCurrent()
             state = state.copy(cacheUnavailable = true)
-            checkpoint
+            candidate
         }
 
     fun createProject(input: String) {
@@ -421,7 +572,7 @@ internal class ProjectListOwner(
     }
 
     private fun publishProjects(snapshot: ProjectListUiState) {
-        val rows = confirmedRows(snapshot.source)
+        val rows = projectOrganization(confirmedRows(snapshot.source))
         val pending = projectRename
         val creation = snapshot.creation
         // A create and subsequent delete can arrive in the same batch.
@@ -444,6 +595,9 @@ internal class ProjectListOwner(
                             val receipt = renameReceipts[row.id]
                             if (receipt == null) row else row.copy(name = receipt.name)
                         },
+                hasArchiveMetadata = confirmedProjects?.hasArchiveMetadata == true,
+                archivingProjectId =
+                    (organization?.action as? Organization.Archive)?.takeIf { it.archived }?.id,
                 renamingId = pending?.id,
             )
     }
@@ -543,9 +697,9 @@ internal class ProjectListOwner(
         )
     }
 
-    fun refresh() {
+    fun refresh(reportFailure: Boolean = true) {
         if (current() && projectsJob?.isActive != true) {
-            val feedbackScope = visibleListFeedbackScope()
+            val feedbackScope = visibleListFeedbackScope().takeIf { reportFailure }
             state =
                 state.copy(
                     phase = ChatReadPhase.Loading,
@@ -556,7 +710,8 @@ internal class ProjectListOwner(
                     projectsRestoreJob?.join()
                     requireCurrent()
                     val previous = confirmedProjects
-                    val checkpoint = previous?.checkpoint
+                    // Older clients could cache the Project cursor after dropping archive fields.
+                    val checkpoint = previous?.takeIf { it.hasArchiveMetadata }?.checkpoint
                     val acknowledgedRenames =
                         if (renameReceipts.isEmpty()) emptySet()
                         else renameReceipts.values.mapTo(hashSetOf()) { it.eventId }
@@ -569,12 +724,9 @@ internal class ProjectListOwner(
                         if (result.changed) replayConfirmedProjects(result.checkpoint)
                         else checkNotNull(previous)
                     requireCurrent()
-                    val saved =
-                        if (candidate === previous && !state.cacheUnavailable) candidate.checkpoint
-                        else persistProjects(candidate.checkpoint)
                     val selected =
-                        if (saved === candidate.checkpoint) candidate
-                        else replayConfirmedProjects(saved)
+                        if (candidate === previous && !state.cacheUnavailable) candidate
+                        else persistProjects(candidate)
                     requireCurrent()
                     confirmedProjects = selected
                     fun observedProjectEvent(eventId: String): Boolean =
@@ -609,6 +761,9 @@ internal class ProjectListOwner(
                         }
                     }
                     val snapshot = state
+                    if (organization?.let { observedProjectEvent(it.eventId) } == true) {
+                        organization = null
+                    }
                     val confirmedRename = projectRename?.takeIf { observedProjectEvent(it.eventId) }
                     if (confirmedRename != null) {
                         projectRename = null
