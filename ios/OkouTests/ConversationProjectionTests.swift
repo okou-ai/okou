@@ -413,17 +413,19 @@ final class ConversationProjectionTests: XCTestCase {
       conversation: conversation, transcript: conversation.currentTranscript,
       window: conversation.currentWindow, isSending: false, models: nil
     ).rows
-    let usage = try XCTUnwrap(rows.firstIndex { row in
-      if case .usage(_, let answer) = row.content {
-        return answer?.id == ConversationHistoryFixture.id(2)
-      }
-      return false
-    })
+    let usage = try XCTUnwrap(
+      rows.firstIndex { row in
+        if case .usage(_, let answer) = row.content {
+          return answer?.id == ConversationHistoryFixture.id(2)
+        }
+        return false
+      })
     XCTAssertEqual(rows[usage + 1].id, ConversationHistoryFixture.id(3))
     conversation.draft = "Continue"
     await conversation.send()
     XCTAssertTrue(conversation.visibleMessages.contains { $0.text == "Continue" })
-    XCTAssertFalse(conversation.visibleMessages.contains { $0.id == ConversationHistoryFixture.id(3) })
+    XCTAssertFalse(
+      conversation.visibleMessages.contains { $0.id == ConversationHistoryFixture.id(3) })
   }
 
   func testCollapsedWorkSectionPassesHiddenSourcesToAnchorAndClearsWhenExpanded() async throws {

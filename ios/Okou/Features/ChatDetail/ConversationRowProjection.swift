@@ -99,7 +99,8 @@ struct ConversationRowProjection {
             break
           }
           if insertion > 0, insertion < result.endIndex,
-            case .message(let answer, let avatar, let spacing, let retry, let sending, false, true, let sources) =
+            case .message(
+              let answer, let avatar, let spacing, let retry, let sending, false, true, let sources) =
               result[insertion - 1], answer.runID == runID
           {
             answerForUsage = answer
