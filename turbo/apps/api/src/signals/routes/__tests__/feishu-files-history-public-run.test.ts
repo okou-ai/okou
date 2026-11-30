@@ -378,3 +378,33 @@ test(
     await expect(downloadDmFile("lark")).resolves.toBeUndefined();
   },
 );
+
+test(
+  "chat-event-annotations-002 links the member's message to its Feishu chat",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await createFeishuPublicInbox(context);
+    const execution = await inbox.receive(
+      inbox.message("Review the team agenda"),
+    );
+    const events = await inbox.projected(execution);
+    const source = events.flatMap((event) => {
+      return event.eventType === "input.prompt" &&
+        event.runId === execution.runId
+        ? event.userMessage.parts.filter((part) => {
+            return part.type === "source" && part.kind === "feishu";
+          })
+        : [];
+    });
+    expect(source).toHaveLength(1);
+    for (const part of source) {
+      if (part.type !== "source" || part.kind !== "feishu" || !part.href) {
+        throw new Error("Expected the public Feishu source annotation");
+      }
+      const href = new URL(part.href);
+      expect(href.origin).toBe("https://applink.feishu.cn");
+      expect(href.searchParams.get("openChatId")).toBe(inbox.chatId);
+    }
+    await inbox.finish(execution);
+  },
+);

@@ -4,3 +4,13 @@ src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-con
 src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-conversation-parity-007	first-sweep	1046.7,840.1,805.6	840.1	1046.7	-	0
 src/signals/routes/__tests__/teams-bot-public-run.test.ts	teams-route-ownership-001	first-sweep	890.9,861.0,898.4	890.9	898.4	-	3
 src/signals/routes/__tests__/teams-bot-public-run.test.ts	teams-route-ownership-002	first-sweep	1130.3,1138.6,1136.1	1136.1	1138.6	-	3
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-message-delivery-004	initial-split	1047.5,1022.2,1040.5	1040.5	1047.5	-	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-message-delivery-005	initial-split	1037.9,1218.4,1042.5	1042.5	1218.4	-	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-message-delivery-012	initial-split	1055.7,1060.2,1076.2	1060.2	1076.2	-	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-message-delivery-004 (1/2)	first-sweep	953.4,907.3,916.4	916.4	953.4	1000	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-message-delivery-004 (2/2)	first-sweep	987.7,1022.6,1024.8	1022.6	1024.8	-	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-message-delivery-005 (1/2)	first-sweep	940.9,928.5,921.1	928.5	940.9	1000	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-message-delivery-005 (2/2)	first-sweep	1002.2,988.8,1020.6	1002.2	1020.6	-	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-message-delivery-012 (1/2)	first-sweep	918.6,1054.2,913.0	918.6	1054.2	-	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-message-delivery-012 (2/2)	first-sweep	1002.2,1009.4,1080.9	1009.4	1080.9	-	0
+src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	chat-event-annotations-002	first-sweep	856.2,864.9,908.2	864.9	908.2	1000	0
