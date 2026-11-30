@@ -13,6 +13,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1204.3](https://github.com/okou-ai/okou/compare/app-v0.1204.2...app-v0.1204.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **app:** show google ai plan usage in the subscription sidebar ([#52058](https://github.com/okou-ai/okou/issues/52058)) ([62cc735](https://github.com/okou-ai/okou/commit/62cc735315dbf7d1aa7d553963e2c6cb3e833330))
+* separate presentation context from generation intent ([#52082](https://github.com/okou-ai/okou/issues/52082)) ([a7b42e2](https://github.com/okou-ai/okou/commit/a7b42e294f9370dc5b08b52116446734857b18a9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.891.5
+    * @okouai/ui bumped to 1.22.67
+
 ## [0.1204.2](https://github.com/okou-ai/okou/compare/app-v0.1204.1...app-v0.1204.2) (2026-11-30)
 
 
