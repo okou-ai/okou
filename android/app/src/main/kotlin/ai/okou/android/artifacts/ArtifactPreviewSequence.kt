@@ -358,7 +358,9 @@ internal fun ArtifactPreviewSequence(
                                     val viewportFocus = remember { FocusRequester() }
                                     val focusOnEntry = remember { !restoreSourceFocus }
                                     val sourceUnavailable =
-                                        source == null && preview?.problem.isImageUnavailable
+                                        source == null &&
+                                            (preview?.info != null ||
+                                                preview?.problem.isImageUnavailable)
                                     if (focusOnEntry || sourceUnavailable) {
                                         LaunchedEffect(viewportFocus) {
                                             viewportFocus.requestFocus()

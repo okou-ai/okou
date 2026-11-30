@@ -85,6 +85,7 @@ import java.io.IOException
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -3403,6 +3404,40 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         val next = hasContentDescription(fixture.coverlessSite.title)
         compose.waitUntilExactlyOneExists(next, 8_000)
         compose.onNode(next).assertIsFocused()
+    }
+
+    @Test
+    fun hiddenSourceKeepsTheAuthorizedWebsiteAndKeyboardPagingAvailable() {
+        val fixture = ArtifactApiFixture(app.fixture, includeCoverlessSite = true)
+        fixture.install()
+        val remote = app.fixture.rowEventTail()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        compose.onNodeWithText("Websites").performClick()
+        awaitText(fixture.site.title)
+        compose.onNodeWithText(fixture.site.title).performClick()
+        val source = hasTestTag("artifact_source_conversation")
+        compose.waitUntilExactlyOneExists(source, 8_000)
+        compose.onNode(source).performClick()
+        compose.onNodeWithContentDescription("Back to artifact preview").assertIsDisplayed()
+
+        remote.add(
+            24L to
+                chatEventWire(
+                    UUID.randomUUID().toString(),
+                    24,
+                    kind = "sort_touched",
+                    extra = ",\"hidden\":true",
+                ),
+        )
+        compose.runOnIdle { ready.chats.refresh() }
+
+        awaitText("Open in browser")
+        compose.onNode(source).assertDoesNotExist()
+        compose.onNodeWithContentDescription(fixture.site.title).assertIsFocused()
+        compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitUntilExactlyOneExists(hasContentDescription(fixture.coverlessSite.title), 8_000)
     }
 
     @Test
