@@ -10,6 +10,7 @@ import ai.okou.android.OkouSwitch
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SettingsModal
+import ai.okou.android.SettingsModalSnackbar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ContentReadFeedback
@@ -17,7 +18,6 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.settingsPanelContentPadding
 import ai.okou.android.updates.updateFocusOutline
-import ai.okou.android.workspaceFeedbackMessageHeight
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -580,15 +580,14 @@ internal fun ConnectorSheet(
     actions: (@Composable () -> Unit)? = null,
     feedback: SnackbarHostState? = null,
     actionFeedback: SnackbarHostState? = null,
-    inContentFeedbackMessage: String? = null,
+    overlayReadFeedback: Boolean = false,
     centerCompactContent: Boolean = false,
     retainedScroll: androidx.compose.foundation.ScrollState? = null,
     content: @Composable ColumnScope.(bodyHeight: Dp) -> Unit,
 ) {
     val shortWindow = isShortWindowHeight()
     val fullScreen = (expandInShortWindow || compactForm) && shortWindow
-    val overlayFeedback =
-        actionFeedback ?: feedback.takeIf { fullScreen || inContentFeedbackMessage != null }
+    val overlayFeedback = actionFeedback ?: feedback.takeIf { fullScreen || overlayReadFeedback }
     val scroll = retainedScroll ?: key(title) { rememberScrollState() }
     val titleStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp)
     SettingsModal(
@@ -618,13 +617,7 @@ internal fun ConnectorSheet(
                         maxOf(48.dp, 20.sp.toDp() + 16.dp) * 2 +
                         16.dp
                 }
-            // Keep the Snackbar clear of the scroll viewport and leave the footer in place.
-            val feedbackSpace =
-                if (inContentFeedbackMessage != null) {
-                    workspaceFeedbackMessageHeight(inContentFeedbackMessage, maxWidth) +
-                        connectorFeedbackBottomInset
-                } else 0.dp
-            val scrollAll = actions != null && maxHeight < minimumControlsHeight + feedbackSpace
+            val scrollAll = actions != null && maxHeight < minimumControlsHeight
             Column(
                 when {
                     scrollAll -> Modifier.fillMaxWidth().verticalScroll(scroll)
@@ -668,11 +661,9 @@ internal fun ConnectorSheet(
                     else Modifier.weight(1f, fill = fullScreen).fillMaxWidth(),
                     propagateMinConstraints = true,
                 ) {
-                    val bodyHeight =
-                        if (scrollAll) 0.dp else (maxHeight - feedbackSpace).coerceAtLeast(0.dp)
+                    val bodyHeight = if (scrollAll) 0.dp else maxHeight
                     Column(
-                        Modifier.padding(bottom = feedbackSpace)
-                            .then(if (scrollAll) Modifier else Modifier.verticalScroll(scroll)),
+                        if (scrollAll) Modifier else Modifier.verticalScroll(scroll),
                         verticalArrangement =
                             if (fullScreen && centerCompactContent && !scrollAll)
                                 Arrangement.spacedBy(8.dp, BiasAlignment.Vertical(-0.2f))
@@ -680,7 +671,15 @@ internal fun ConnectorSheet(
                     ) {
                         content(bodyHeight)
                     }
-                    if (overlayFeedback != null) {
+                    if (overlayReadFeedback && actionFeedback == null && overlayFeedback != null) {
+                        val bodyWidth = maxWidth
+                        Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
+                            // Anchor above the footer without measuring the Snackbar into the body.
+                            Box(Modifier.fillMaxWidth()) {
+                                SettingsModalSnackbar(overlayFeedback, bodyWidth, above = true)
+                            }
+                        }
+                    } else if (overlayFeedback != null) {
                         Box(
                             Modifier.matchParentSize()
                                 .padding(bottom = connectorFeedbackBottomInset),

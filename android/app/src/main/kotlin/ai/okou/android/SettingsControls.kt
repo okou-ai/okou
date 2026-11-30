@@ -524,7 +524,7 @@ private fun SettingsSheetBackHandler(onBack: () -> Unit) {
 }
 
 @Composable
-private fun SettingsModalSnackbar(state: SnackbarHostState, width: Dp, above: Boolean) {
+internal fun SettingsModalSnackbar(state: SnackbarHostState, width: Dp, above: Boolean) {
     var hasContent by remember(state) { mutableStateOf(false) }
     if (state.currentSnackbarData == null && !hasContent) return
 
