@@ -212,13 +212,15 @@ function mockPool(initial: SuggestionCard[] = [makeSuggestion()]) {
     },
   );
   context.mocks.api(feedContract.summary, ({ respond }) => {
+    const unreadCount = sources.suggestions
+      ? items.filter((item) => {
+          return !read.has(item.id);
+        }).length
+      : 0;
     return respond(200, {
       firstItem: items[0] ?? null,
-      hasUnread:
-        sources.suggestions &&
-        items.some((item) => {
-          return !read.has(item.id);
-        }),
+      unreadCount,
+      hasUnread: unreadCount > 0,
     });
   });
   context.mocks.api(feedContract.markRead, ({ params, respond }) => {
