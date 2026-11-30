@@ -18,6 +18,7 @@ import {
 } from "@okouai/api-contracts/contracts/run-routes";
 import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { runnerVncContract } from "@okouai/api-contracts/contracts/runner-vnc";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
@@ -46,6 +47,7 @@ import { computerUseRoutes } from "../computer-use";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
+import { remoteDevicesRoutes } from "../remote-devices";
 import { runDetailRoutes } from "../run-detail";
 import { runnerAppStateRoutes } from "../runner-app-state";
 import { runnerSshRoutes } from "../runner-ssh";
@@ -186,6 +188,10 @@ describe("Runner runtime operations", () => {
     context,
     routes: computerUseRoutes,
   })(computerUseSessionHostsContract);
+  const remoteDevicesApi = setupAppWithRoutes({
+    context,
+    routes: remoteDevicesRoutes,
+  })(remoteDevicesContract);
   const featureSwitchesApi = setupAppWithRoutes({
     context,
     routes: featureSwitchesRoutes,
@@ -1542,6 +1548,16 @@ describe("Runner runtime operations", () => {
         });
 
         await setDirectTransferSwitch(false);
+        // #51904 gives staff workspaces device-level access. The synthetic
+        // staff org only matches the in-process staff hash, so the member's
+        // own switch states the same device-level mode for SQL access checks.
+        await accept(
+          featureSwitchesApi.update({
+            headers: sessionHeadersFor(actor),
+            body: { switches: { [FeatureSwitchKey.RemoteDevices]: true } },
+          }),
+          [200],
+        );
 
         const sent = await accept(
           chatEventsApi.send({
@@ -1549,7 +1565,6 @@ describe("Runner runtime operations", () => {
             body: {
               prompt: "Inspect TextEdit on the bound Mac",
               clientEventId: randomUUID(),
-              computerUseHostId: hostId,
               model: null,
               hasTextContent: true,
               userMessage: {
@@ -1571,6 +1586,29 @@ describe("Runner runtime operations", () => {
         }
         registerRunCleanup(actor, runId, execution.sandboxToken);
 
+        // #51904: staff workspaces use device-level access, so the member
+        // approves the registered Mac's Remote Device for this Chat.
+        const devices = await accept(
+          remoteDevicesApi.list({ headers: sessionHeadersFor(actor) }),
+          [200],
+        );
+        const macDevice = devices.body.devices.find(({ channels }) => {
+          return channels.some(({ id, kind }) => {
+            return id === hostId && kind === "desktop";
+          });
+        });
+        if (!macDevice) {
+          throw new Error("Expected the registered Mac's Remote Device");
+        }
+        await accept(
+          remoteDevicesApi.approve({
+            headers: sessionHeadersFor(actor),
+            params: { threadId: sent.body.threadId },
+            body: { deviceId: macDevice.id },
+          }),
+          [200],
+        );
+
         const s3Fake = computerUse.installComputerUseS3Fake();
         const runnerHeaders = officialRunnerAuthHeaders();
         const agentHeaders = () => {
@@ -1584,6 +1622,7 @@ describe("Runner runtime operations", () => {
             headers: agentHeaders(),
             body: {
               kind: "app.state",
+              hostId,
               app: "TextEdit",
               timeoutMs: 60_000,
               appStateRunner: runnerIdentity,
@@ -1633,6 +1672,7 @@ describe("Runner runtime operations", () => {
             headers: agentHeaders(),
             body: {
               kind: "app.state",
+              hostId,
               app: "TextEdit",
               timeoutMs: 60_000,
               appStateRunner: runnerIdentity,
@@ -1775,6 +1815,7 @@ describe("Runner runtime operations", () => {
             headers: agentHeaders(),
             body: {
               kind: "app.state",
+              hostId,
               app: "TextEdit",
               timeoutMs: 60_000,
               appStateRunner: runnerIdentity,
