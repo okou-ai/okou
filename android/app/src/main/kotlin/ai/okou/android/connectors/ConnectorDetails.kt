@@ -341,7 +341,7 @@ internal fun ConnectorDetails(
                     }
                 }
                 if (detail != null && hasAccountContent) {
-                    Spacer(Modifier.height(8.dp))
+                    if (accounts.isNotEmpty() || !showsAddAccount) Spacer(Modifier.height(8.dp))
                     if (showsAddAccount) {
                         val label =
                             if (accounts.isEmpty()) R.string.connector_connect
@@ -353,10 +353,7 @@ internal fun ConnectorDetails(
                                 accountId = null
                                 panel = ConnectorPanel.Authorize
                             },
-                            modifier =
-                                (if (wide) Modifier else Modifier.fillMaxWidth()).focusRequester(
-                                    addFocus,
-                                ),
+                            modifier = Modifier.focusRequester(addFocus),
                             enabled = canModify,
                             treatment =
                                 if (accounts.isEmpty()) ConnectorButtonTreatment.Primary
