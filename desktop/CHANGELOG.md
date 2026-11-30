@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.58.1](https://github.com/okou-ai/okou/compare/desktop-v0.58.0...desktop-v0.58.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **desktop:** prevent inherited startup locks from blocking relaunch ([#51952](https://github.com/okou-ai/okou/issues/51952)) ([9f368d8](https://github.com/okou-ai/okou/commit/9f368d8852ba0b6ae315ebd65a0d7941779dd129))
+
 ## [0.58.0](https://github.com/okou-ai/okou/compare/desktop-v0.57.0...desktop-v0.58.0) (2026-11-25)
 
 
