@@ -6,8 +6,8 @@
 // Usage (from turbo/apps/api, PostgreSQL reachable through DATABASE_URL):
 //   node test-rebuild/measure-cold.mjs <test file> [--runs N] [--hot N] [--only ID,...]
 //
-// Samples run with CI=true so the 3x grace keeps a slow case alive long enough
-// to be measured; the suggestion is still against the local 400/600/800/1000.
+// Samples run with local timeout tiers. Use the 1000 ms tier for initial
+// measurements; a local timeout indicates that the case needs a smaller Given.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -95,6 +95,8 @@ const escape = (value) => {
 function vitest(extra) {
   const directory = mkdtempSync(join(tmpdir(), "measure-cold-"));
   const output = join(directory, "report.json");
+  const env = { ...process.env };
+  delete env.CI;
   try {
     spawnSync(
       "pnpm",
@@ -110,7 +112,7 @@ function vitest(extra) {
       ],
       {
         cwd: turboDir,
-        env: { ...process.env, CI: "true" },
+        env,
         stdio: "ignore",
       },
     );
