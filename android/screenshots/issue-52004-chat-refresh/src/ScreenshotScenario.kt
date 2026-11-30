@@ -241,6 +241,7 @@ class ScreenshotScenario {
                         lease.saveArtifactCatalog(
                             CHAT_PERSONAL,
                             ConfirmedArtifactCatalog(page, confirmedAt),
+                            appendedTo = null,
                         )
                     }
                 }
