@@ -653,3 +653,13 @@ The first sweep covered 64 IDs. Email contributed 13, Wallet 19, general integra
 The Stripe fixture retest queue is in `round-69-retests.tsv`. All nine affected Email IDs were retested after the final changes. Eight had originally used a 400 ms timeout. One ID split into independently prepared actions, yielding ten accepted execution rows at 600 ms (6) and 800 ms (4). The remaining 138 execution rows are listed by file and ID. `round-69-cold.tsv` holds the three-process samples, including the oversized Slack and Email drafts that were split. The combined external Slack reply and Stop also timed out at 1079.4 ms in local shuffle seed 188119. Their final independent Givens peaked at 835.9 and 821.9 ms.
 
 Wallet approval continuation and cron recovery still require the private Worker. The Slack billing retry needs a verified plan cancellation instead of an expired invoice. The WeChat tests cover member QR binding, welcome history, and date/cursor handling. A private Worker callback is still required to construct the frozen inbound scenarios, so their specific blockers are in the ledger. The existing cleanup entries for the ledger size and unused test fixtures remain open.
+
+### Round 70 Browser, Teams, template, Feishu and Lark coverage
+
+The first sweep covered 53 IDs. Browser contributed 16, Teams Bot 12, Template Guidance Publication 9, Feishu Conversation 9, and Feishu Files History 7. The frozen ledger has 2,851 rewritten and 168 revisit. This round rewrote 47 IDs and kept six for follow-up. The 50 new Run test rows use local tiers of 800 ms (26) and 1000 ms (24). One ordinary Teams rejection uses the default timeout.
+
+The comparable outstanding pool decreased from 554 to 502. The separate pool above 1000 ms increased from 12 to 17. The five new entries are the 34 MiB template publication, Feishu model recovery, Feishu queued continuation, Feishu multi-member reply attribution, and the Feishu group rich post. `round-70-cold.tsv` keeps both the original and narrowed measurements. The Teams suspended-plan rejection remains a normal-budget follow-up at 210.5 ms after narrowing.
+
+The Stripe retest queue separately records 3 existing IDs and 4 accepted execution rows in 1 file(s). Local tiers are 600 ms (3), 800 ms (1). 134 execution rows remain across 9 files. The queue includes the individual file and ID for each remaining row.
+
+Main advanced through the Runner idle-tail refactor (#52175) and the Runner rootfs fixture change (#52176). The sync introduced no API files or post-freeze IDs. The file-size and Knip cleanup entries remain open while the working evidence is needed. Each accepted file passed its gate and one seeded shuffle. The five whole-pool shuffles are due when the first sweep finishes.

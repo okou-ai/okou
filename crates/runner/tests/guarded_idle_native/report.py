@@ -223,6 +223,20 @@ def validate_witness_phases(events, phases, message):
         raise ValueError(message)
 
 
+def validate_monotonic_tail_witnesses(terminal, witnesses, identity, message):
+    """Check original-identity witnesses from required tail start to case completion."""
+    clocks = [
+        terminal[3]["monotonic_ns"],
+        *(witness["monotonic_ns"] for witness in witnesses),
+        terminal[-1]["monotonic_ns"],
+    ]
+    if (
+        any(earlier >= later for earlier, later in zip(clocks, clocks[1:]))
+        or witness_identity_changed(witnesses, identity)
+    ):
+        raise ValueError(message)
+
+
 def validate_witness_clock_order(events, message):
     """Require strict two-clock order in an already-admitted witness sequence."""
     for field in ("monotonic_ns", "unix_ns"):
