@@ -202,8 +202,7 @@ internal fun ChatArtifactResources(
     val workflowRows = workflows?.confirmed?.items.orEmpty().filter { it.id in workflowIds }
     val showWorkflowSkeleton =
         rememberContentReadSkeleton(
-            hasContent = workflows?.confirmed != null,
-            awaitingRead = workflows?.checking == true,
+            workflows?.readStart.takeIf { workflows?.confirmed == null },
         )
     val external = references?.origin as? ChatResourceOrigin.External
     val externalTitle = external?.let { resourceSourceTitle(it) }
@@ -228,8 +227,9 @@ internal fun ChatArtifactResources(
         }
     val showRelatedSkeleton =
         rememberContentReadSkeleton(
-            hasContent = related?.confirmed != null,
-            awaitingRead = related?.checking == true && (result != null || failure != null),
+            related?.readStart.takeIf {
+                related?.confirmed == null && (result != null || failure != null)
+            },
         )
     val showSkeleton = rememberArtifactCatalogSkeleton(state.takeIf { matchesQuery })
     val historyStale =

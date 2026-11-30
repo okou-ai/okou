@@ -231,8 +231,14 @@ internal constructor(
                     reading = null,
                     initialReadRound = null,
                     refreshFailure = null,
-                    relatedChats = it.relatedChats.copy(syncingStale = false),
-                    workflows = it.workflows.copy(checking = false, syncingStale = false),
+                    relatedChats =
+                        it.relatedChats.copy(
+                            checking = false,
+                            syncingStale = false,
+                            readStart = null,
+                        ),
+                    workflows =
+                        it.workflows.copy(checking = false, syncingStale = false, readStart = null),
                 )
             }
         }
@@ -575,7 +581,12 @@ internal constructor(
         relatedRead = viewModelScope.launch {
             val base = mutable.value.relatedChats.confirmed ?: restoreRelatedChats(threadId)
             currentCoroutineContext().ensureActive()
-            val state = RelatedChatResourcesState(confirmed = base, checking = true)
+            val state =
+                RelatedChatResourcesState(
+                    confirmed = base,
+                    checking = true,
+                    readStart = MemorySnapshotClock.markNow(),
+                )
             mutable.update { it.copy(relatedChats = state) }
             val progress =
                 base?.oldestConfirmation?.let { confirmedAt ->
@@ -700,6 +711,7 @@ internal constructor(
             WorkflowResourcesState(
                 confirmed = baseline,
                 checking = true,
+                readStart = MemorySnapshotClock.markNow(),
                 confirmedIds = previous.confirmedIds.takeIf { it == ids },
             )
         mutable.update { it.copy(workflows = state) }

@@ -1,8 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.ThreadDetail
+import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -40,7 +42,7 @@ data class ConversationUiState(
     val initialReadFailed: Boolean = false,
     val syncProgressDelayMillis: Long? = null,
     val consecutiveReadFailures: Int = 0,
-    val readRound: Any? = null,
+    val readRound: TimeMark? = null,
 )
 
 /** A completed network read, distinct from both selection identity and the event cursor. */
@@ -214,7 +216,7 @@ class ConversationHistoryModel(
         if (retired || !authorized() || job?.isActive == true) return
         val ticket = generation
         val eviction = accessEvictions[thread.id]
-        val readRound = Any()
+        val readRound = state.readRound ?: MemorySnapshotClock.markNow()
         publish(
             state.copy(
                 phase = if (eviction == null) HistoryPhase.Loading else HistoryPhase.Missing,
@@ -315,16 +317,16 @@ class ConversationHistoryModel(
                     reportAuthorization(error)
                     if (current(ticket) && eviction == null) {
                         val state = mutable.value
+                        val retryable = chatReadRetryDelayMillis(error, 0) != null
                         publish(
                             state.copy(
                                 phase = HistoryPhase.Failed,
                                 // A transient read can end before the visible visit starts its
                                 // retries. Keep the same initial feedback across that handoff.
-                                initialReadFailed =
-                                    state.transcript == null &&
-                                        chatReadRetryDelayMillis(error, 0) == null,
+                                initialReadFailed = state.transcript == null && !retryable,
                                 syncProgressDelayMillis = null,
-                                readRound = null,
+                                readRound =
+                                    readRound.takeIf { state.transcript == null && retryable },
                                 consecutiveReadFailures = 0,
                             ),
                         )

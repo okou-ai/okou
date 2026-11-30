@@ -293,6 +293,10 @@ private fun EarlierReplyArtifacts(
     }
 }
 
+internal val ReplyHeaderMinimumHeight = 48.dp
+internal val ReplyHeaderItemSpacing = 8.dp
+internal val ReplyHeaderBodyGap = 4.dp
+
 @Composable
 internal fun ConversationReplyHeader(
     message: HistoryMessage? = null,
@@ -316,10 +320,10 @@ internal fun ConversationReplyHeader(
         restoreFocus = keyboardFocused
         menuMessage = copyableReply
     }
-    Box(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+    Box(Modifier.fillMaxWidth().padding(bottom = ReplyHeaderBodyGap)) {
         Row(
             Modifier.fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = ReplyHeaderMinimumHeight)
                 .testTag("conversation_reply_header")
                 .then(
                     if (copyableReply == null) Modifier
@@ -328,7 +332,7 @@ internal fun ConversationReplyHeader(
                             detectTapGestures(onLongPress = { openMenu() })
                         },
                 ),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(ReplyHeaderItemSpacing),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ConversationReplyAvatar(phase, animateAvatarIn)
