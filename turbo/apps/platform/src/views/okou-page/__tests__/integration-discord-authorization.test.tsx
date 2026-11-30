@@ -285,7 +285,7 @@ test("discord-oauth-compatibility-001 approving and closing consent connects the
   service.approve();
   tab.close();
   await waitFor(() => {
-    return expect(card).toHaveTextContent(/\bConnected\b/u);
+    return expect(within(card).getByText("Connected")).toBeInTheDocument();
   });
   expect(location.pathname).toBe("/works");
   expect(tab.closed).toBeTruthy();
@@ -305,7 +305,7 @@ test("discord-oauth-compatibility-002 a ready consent tab receives the matching 
   expect(tab.location.href).toBe(authorizeUrl);
   service.approve();
   await waitFor(() => {
-    return expect(card).toHaveTextContent(/\bConnected\b/u);
+    return expect(within(card).getByText("Connected")).toBeInTheDocument();
   });
   const ready = { type: "discord-oauth-ready", state: consentState };
   context.mocks.browser.message(ready, {

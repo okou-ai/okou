@@ -3,7 +3,10 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import {
+  featureSwitchDefault,
+  featureSwitches$,
+} from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { ChatThreadSharingSignals } from "../../signals/chat-page/chat-thread-sharing.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -11,8 +14,8 @@ import { detach, Reason } from "../../signals/utils.ts";
 /** Whether chat sharing uses the `ChatShareRefresh` design. */
 export function useChatShareRefresh(): boolean {
   return (
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatShareRefresh] ===
-    true
+    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatShareRefresh] ??
+    featureSwitchDefault(FeatureSwitchKey.ChatShareRefresh)
   );
 }
 

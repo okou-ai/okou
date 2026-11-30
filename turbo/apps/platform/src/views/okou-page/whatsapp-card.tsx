@@ -1,4 +1,7 @@
-import { worksChannelCards$ } from "../../signals/works-page/works-channel-cards.ts";
+import {
+  worksChannelCards$,
+  worksChannelCardsDefault,
+} from "../../signals/works-page/works-channel-cards.ts";
 import { WorksChannelCardContent } from "./components/works-channel-card-content.tsx";
 import { Link2 } from "lucide-react";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
@@ -135,7 +138,8 @@ export function WhatsappConnectContent({
 }
 
 export function WhatsappCard() {
-  const compact = useLastResolved(worksChannelCards$);
+  const compact =
+    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   return compact ? <CompactWhatsappCard /> : <ClassicWhatsappCard />;
 }
 

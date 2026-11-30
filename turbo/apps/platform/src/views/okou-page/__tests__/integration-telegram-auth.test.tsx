@@ -291,13 +291,10 @@ test("telegram-oauth-connect-004 A denied browser window leaves Works ready to t
 test("telegram-oauth-connect-012 Closing the provider tab releases the in-progress Works control", async () => {
   botState(context);
   await openTelegram(context, "/works");
-  const button = await connectControl();
-  const { tab } = await authorize(context, button);
-  expect(button).toBeDisabled();
+  const { tab } = await authorize(context, await connectControl());
+  expect(screen.getByTestId("telegram-connect-button")).toBeDisabled();
   tab.close();
-  await waitFor(() => {
-    expect(button).toBeEnabled();
-  });
+  await connectControl();
   expect(screen.queryByText("Connected to Telegram!")).toBeNull();
   expect(location.pathname).toBe("/works");
 });

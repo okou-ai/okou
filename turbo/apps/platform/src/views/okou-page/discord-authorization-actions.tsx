@@ -1,4 +1,7 @@
-import { worksChannelCards$ } from "../../signals/works-page/works-channel-cards.ts";
+import {
+  worksChannelCards$,
+  worksChannelCardsDefault,
+} from "../../signals/works-page/works-channel-cards.ts";
 import type { DiscordOrgStatus } from "@okouai/api-contracts/contracts/integrations-discord";
 import { Button } from "@okouai/ui";
 import { Link2 } from "lucide-react";
@@ -37,7 +40,8 @@ export function DiscordAuthorizationActions({
   data: DiscordOrgStatus | null;
   disabled: boolean;
 }) {
-  const compact = useLastResolved(worksChannelCards$);
+  const compact =
+    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   const { t } = useTranslation();
   const [authorizationState, authorize] = useLoadableSet(
     connectDiscordFromWorks$,
