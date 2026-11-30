@@ -16,6 +16,7 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.settingsPanelContentPadding
+import ai.okou.android.state.rememberSettingsChoiceFocus
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -202,14 +203,18 @@ internal fun ModelPickerSheet(
 ) {
     val fullScreen = isShortWindowHeight()
     val scroll = rememberScrollState()
-    // Retain focus across panel presentations. A restored picker opens at the restored selection.
-    val focusedModel = remember { mutableStateOf<String?>(null) }
+    val focusedModel = rememberSettingsChoiceFocus()
     val contentPadding = settingsPanelContentPadding(compactHeight = fullScreen)
     var footerHeight by remember { mutableIntStateOf(0) }
     val selected = choices?.firstOrNull { it.id == selectedId }
     val advancedModel = selected?.takeIf { it.canSelect }
     val showEffort = advancedModel != null && advancedModel.efforts.isNotEmpty()
     val fastMultiplier = advancedModel?.fastMultiplier
+    fun activateModel(id: String?) {
+        // A pointer activation can select a row without a keyboard focus event.
+        focusedModel.value = id.orEmpty()
+        select(id)
+    }
     val panel: @Composable (Boolean) -> Unit = { centered ->
         val selectedFocus = remember { FocusRequester() }
         val backFocus = remember { FocusRequester() }
@@ -306,7 +311,7 @@ internal fun ModelPickerSheet(
                             enabled = true,
                             supportingText = stringResource(R.string.settings_auto_model_detail),
                             modifier = rowFocus(null),
-                            onClick = { select(null) },
+                            onClick = { activateModel(null) },
                         )
                         for (choice in choices) {
                             key(choice.id) {
@@ -319,7 +324,7 @@ internal fun ModelPickerSheet(
                                         else
                                             stringResource(R.string.settings_model_plan_restricted),
                                     modifier = rowFocus(choice.id, choice.canSelect),
-                                    onClick = { select(choice.id) },
+                                    onClick = { activateModel(choice.id) },
                                 )
                             }
                         }
