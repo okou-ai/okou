@@ -146,7 +146,6 @@ class ScreenshotScenario {
                     else {
                         val fileRow =
                             By.clickable(true)
-                                .pkg(app.packageName)
                                 .hasDescendant(By.text(fixture.galleryImages.first().title))
                                 .hasDescendant(By.textStartsWith("File ·"))
                         node(fileRow)
