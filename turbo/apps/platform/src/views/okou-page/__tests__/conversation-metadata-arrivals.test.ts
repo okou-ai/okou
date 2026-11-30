@@ -188,16 +188,12 @@ test.each(["deliver", "withhold"] as const)(
       history.back();
     });
     await live.missingRead.promise;
-    try {
-      await waitFor(() => {
-        expect(location.pathname).toBe("/chats/" + live.first.id);
-        expect(screen.queryByRole("heading", { name: "Workflows" })).toBeNull();
-      });
-      expect(screen.queryByRole("region", { name: "Chat thread" })).toBeNull();
-      expect(screen.queryByText(stale)).toBeNull();
-    } finally {
-      notFound.resolve();
-    }
+    await waitFor(() => {
+      expect(location.pathname).toBe("/chats/" + live.first.id);
+      expect(screen.queryByRole("heading", { name: "Workflows" })).toBeNull();
+    });
+    expect(screen.queryByRole("region", { name: "Chat thread" })).toBeNull();
+    expect(screen.queryByText(stale)).toBeNull();
     await screen.findByText(
       /thread not found|chat not found|conversation not found/i,
     );
@@ -220,19 +216,15 @@ test("An outstanding metadata body supplies the original conversation title whil
   const late = "Coastal navigation archive";
   const held = holdTitle(late);
   const tail = context.mocks.deferred<void>();
-  try {
-    await details(late, tail.promise);
-    await held.received.promise;
-    expect(document.title).not.toContain(late);
-    held.release.resolve();
-    await held.consumed.promise;
-    await waitFor(() => {
-      expect(document.title).toContain(late);
-    });
-    await expect(findComposerEditor()).resolves.toBeVisible();
-  } finally {
-    tail.resolve();
-  }
+  await details(late, tail.promise);
+  await held.received.promise;
+  expect(document.title).not.toContain(late);
+  held.release.resolve();
+  await held.consumed.promise;
+  await waitFor(() => {
+    expect(document.title).toContain(late);
+  });
+  await expect(findComposerEditor()).resolves.toBeVisible();
 });
 
 const left = Object.freeze(continuityThread(179, 1, "Quarterly review"));

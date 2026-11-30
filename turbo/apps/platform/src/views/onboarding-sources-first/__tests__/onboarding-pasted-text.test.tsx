@@ -230,30 +230,26 @@ test("onboarding-pasted-text-009 a reserved final attachment slot leaves the nex
   await setupPage({ context, path: "/onboarding?handoff=" + hash });
   const editor = await screen.findByLabelText("Onboarding prompt");
   const fallback = "Q".repeat(10_001);
-  try {
-    await user.click(editor);
-    await user.keyboard("{End}");
-    await user.paste("K".repeat(10_001));
-    await held.promise;
-    const remove = await findAction("button", "Remove Pasted text-1.txt");
-    await user.click(editor);
-    await user.keyboard("{End}");
-    await user.paste(fallback);
-    await expect(
-      screen.findByText(/up to 10 files.*remains in the prompt/i),
-    ).resolves.toBeVisible();
-    expect(editor).toHaveValue(task + fallback);
-    expect(getAction("button", "Next")).toBeDisabled();
-    click(remove);
-    await waitFor(() => {
-      return expect(getAction("button", "Next")).toBeEnabled();
-    });
-    expect(screen.queryByText(/Pasted text-\d+\.txt/i)).not.toBeInTheDocument();
-    for (const file of files) {
-      expect(screen.getByText(file.filename)).toBeVisible();
-    }
-  } finally {
-    release.resolve();
+  await user.click(editor);
+  await user.keyboard("{End}");
+  await user.paste("K".repeat(10_001));
+  await held.promise;
+  const remove = await findAction("button", "Remove Pasted text-1.txt");
+  await user.click(editor);
+  await user.keyboard("{End}");
+  await user.paste(fallback);
+  await expect(
+    screen.findByText(/up to 10 files.*remains in the prompt/i),
+  ).resolves.toBeVisible();
+  expect(editor).toHaveValue(task + fallback);
+  expect(getAction("button", "Next")).toBeDisabled();
+  click(remove);
+  await waitFor(() => {
+    return expect(getAction("button", "Next")).toBeEnabled();
+  });
+  expect(screen.queryByText(/Pasted text-\d+\.txt/i)).not.toBeInTheDocument();
+  for (const file of files) {
+    expect(screen.getByText(file.filename)).toBeVisible();
   }
 });
 test("onboarding-pasted-text-010 a ten-megabyte UTF-8 document uploads intact at the inclusive limit", async () => {
@@ -337,24 +333,18 @@ test("onboarding-pasted-text-015 preview Skip cancels the ongoing text upload an
   });
   const editor = await screen.findByLabelText("Onboarding prompt");
   await user.click(editor);
-  try {
-    await user.paste("W".repeat(12_500));
-    const req = await ingress.promise;
-    expect(req.signal.aborted).toBeFalsy();
-    click(await findAction("button", "Skip"));
-    await expect(
-      screen.findByRole("textbox", { name: "Message" }),
-    ).resolves.toBeVisible();
-    await waitFor(() => {
-      return expect(req.signal.aborted).toBeTruthy();
-    });
-    expect(
-      screen.queryByLabelText("Onboarding prompt"),
-    ).not.toBeInTheDocument();
-    expect(location.pathname).toBe("/");
-  } finally {
-    release.resolve();
-  }
+  await user.paste("W".repeat(12_500));
+  const req = await ingress.promise;
+  expect(req.signal.aborted).toBeFalsy();
+  click(await findAction("button", "Skip"));
+  await expect(
+    screen.findByRole("textbox", { name: "Message" }),
+  ).resolves.toBeVisible();
+  await waitFor(() => {
+    return expect(req.signal.aborted).toBeTruthy();
+  });
+  expect(screen.queryByLabelText("Onboarding prompt")).not.toBeInTheDocument();
+  expect(location.pathname).toBe("/");
 });
 test("onboarding-pasted-text-014 the German Document instruction counts against the same submitted task limit", async () => {
   const english =

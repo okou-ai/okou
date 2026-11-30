@@ -371,39 +371,35 @@ test("browser-automatic-recovery-019 A locally edited address survives settings 
     await lease.promise;
     return respond(200, { browser: d.viewer.browser });
   });
-  try {
-    await ready(d);
-    const pending = d.cdp.holdTargetFrames("main-tab");
-    imageError(d);
-    await pending.received;
-    d.cdp.setAutoOpen(false);
-    const member = d.cdp.holdNextMembership("main-tab");
-    refresh(d);
-    d.cdp.duplicate("notes-tab");
-    await fill(field(), "draft-to-keep.example");
-    click(await findFastControl("button", "Browser settings"));
-    await screen.findByText("Connection mode");
-    await userEvent.setup({ delay: null }).keyboard("{Escape}");
-    expect(field()).toHaveValue("draft-to-keep.example");
-    await member.received;
-    await member.release();
-    pending.release();
-    await waitFor(() => {
-      return expect(input()).toBeEnabled();
-    });
-    expect(field()).toHaveValue("draft-to-keep.example");
-    await typeOn(d, "main-tab", "After settings");
-    const recovered = d.cdp.holdTargetFrames("main-tab");
-    imageError(d);
-    await recovered.received;
-    recovered.release();
-    await waitFor(() => {
-      return expect(input()).toBeEnabled();
-    });
-    expect(d.reports).toStrictEqual([]);
-  } finally {
-    lease.resolve();
-  }
+  await ready(d);
+  const pending = d.cdp.holdTargetFrames("main-tab");
+  imageError(d);
+  await pending.received;
+  d.cdp.setAutoOpen(false);
+  const member = d.cdp.holdNextMembership("main-tab");
+  refresh(d);
+  d.cdp.duplicate("notes-tab");
+  await fill(field(), "draft-to-keep.example");
+  click(await findFastControl("button", "Browser settings"));
+  await screen.findByText("Connection mode");
+  await userEvent.setup({ delay: null }).keyboard("{Escape}");
+  expect(field()).toHaveValue("draft-to-keep.example");
+  await member.received;
+  await member.release();
+  pending.release();
+  await waitFor(() => {
+    return expect(input()).toBeEnabled();
+  });
+  expect(field()).toHaveValue("draft-to-keep.example");
+  await typeOn(d, "main-tab", "After settings");
+  const recovered = d.cdp.holdTargetFrames("main-tab");
+  imageError(d);
+  await recovered.received;
+  recovered.release();
+  await waitFor(() => {
+    return expect(input()).toBeEnabled();
+  });
+  expect(d.reports).toStrictEqual([]);
 });
 test("browser-discovery-startup-023 A late first frame cannot displace the surviving tab after its owner leaves the window", async () => {
   const d = desktop(),

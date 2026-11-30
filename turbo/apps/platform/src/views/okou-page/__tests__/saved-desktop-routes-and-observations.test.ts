@@ -162,23 +162,19 @@ test("vnc-settings-007 Changing the SSH carrier generation clears its desktop fa
       return respond(200, { observations: [observations(host)] });
     },
   );
-  try {
-    await setupPage({ context, path: detail(host.id) });
-    await screen.findByText(warning);
-    refresh = true;
-    inventory.ssh = [
-      { ...carrier, generation: 2, displayName: "Rotated gateway" },
-    ];
-    context.mocks.ably.trigger("ssh:changed", { orgId: "org_default" });
-    await arrived.promise;
-    await screen.findByText(/Rotated gateway/);
-    await waitFor(() => {
-      return expect(screen.queryByText(warning)).toBeNull();
-    });
-    expect(screen.getByText(host.displayName)).toBeVisible();
-  } finally {
-    release.resolve();
-  }
+  await setupPage({ context, path: detail(host.id) });
+  await screen.findByText(warning);
+  refresh = true;
+  inventory.ssh = [
+    { ...carrier, generation: 2, displayName: "Rotated gateway" },
+  ];
+  context.mocks.ably.trigger("ssh:changed", { orgId: "org_default" });
+  await arrived.promise;
+  await screen.findByText(/Rotated gateway/);
+  await waitFor(() => {
+    return expect(screen.queryByText(warning)).toBeNull();
+  });
+  expect(screen.getByText(host.displayName)).toBeVisible();
 });
 test("vnc-settings-011 Changing signed-in owners clears the previous desktop warning before the new owner sees their host", async () => {
   const old = vncHost(11, "Former studio"),

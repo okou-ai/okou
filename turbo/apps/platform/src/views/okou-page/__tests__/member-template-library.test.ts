@@ -275,21 +275,17 @@ test("chat-composer-custom-templates-009 Returning from Website keeps the loaded
     await gate.promise;
     return respond(200, []);
   });
-  try {
-    const types = await screen.findByRole("radiogroup", { name: "Create" });
-    click(await within(types).findByText("Website"));
-    const website = await screen.findByRole("group", {
-      name: "Website templates",
-    });
-    expect(within(website).queryByText(board.title)).toBeNull();
-    click(await within(types).findByText("Presentation"));
-    const returned = await screen.findByRole("group", {
-      name: "Presentation templates",
-    });
-    await button(returned, "Preview template Q3 board review");
-  } finally {
-    gate.resolve();
-  }
+  const types = await screen.findByRole("radiogroup", { name: "Create" });
+  click(await within(types).findByText("Website"));
+  const website = await screen.findByRole("group", {
+    name: "Website templates",
+  });
+  expect(within(website).queryByText(board.title)).toBeNull();
+  click(await within(types).findByText("Presentation"));
+  const returned = await screen.findByRole("group", {
+    name: "Presentation templates",
+  });
+  await button(returned, "Preview template Q3 board review");
 });
 test("chat-composer-custom-templates-012 Using a board template carries its cover into the composer and sends its row identifier", async () => {
   const { picker, chat, user } = await library("Presentation");

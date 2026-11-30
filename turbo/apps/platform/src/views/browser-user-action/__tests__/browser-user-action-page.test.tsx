@@ -336,14 +336,10 @@ test("browser-user-action-page-016 email can be applied and its chat notified du
   await request.open();
   await started.promise;
   await screen.findByLabelText("Checking this request…");
-  try {
-    await fill(screen.getByLabelText(account.label), email);
-    await expect(submit(request)).resolves.toStrictEqual([
-      { key: account.key, value: email },
-    ]);
-  } finally {
-    checked.resolve();
-  }
+  await fill(screen.getByLabelText(account.label), email);
+  await expect(submit(request)).resolves.toStrictEqual([
+    { key: account.key, value: email },
+  ]);
 });
 
 test("browser-user-action-page-017 preflight supplies a multiple-address input and preserves line breaks from the notes area", async () => {
@@ -688,14 +684,10 @@ test("browser-user-action-page-053 the target thread signals an uncertain outcom
   });
   subscription.attach();
   await initialCheck.promise;
-  try {
-    changed = true;
-    request.announce();
-    await screen.findByText("Check the browser");
-    expect(screen.queryByRole("form")).not.toBeInTheDocument();
-  } finally {
-    release.resolve();
-  }
+  changed = true;
+  request.announce();
+  await screen.findByText("Check the browser");
+  expect(screen.queryByRole("form")).not.toBeInTheDocument();
 });
 
 test("An email-only request shows the fallback heading and notifies its chat", async () => {
