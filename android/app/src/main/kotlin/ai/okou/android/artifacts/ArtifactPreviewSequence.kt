@@ -363,7 +363,13 @@ internal fun ArtifactPreviewSequence(
                                                 preview?.problem.isImageUnavailable)
                                     if (focusOnEntry || sourceUnavailable) {
                                         LaunchedEffect(viewportFocus) {
-                                            viewportFocus.requestFocus()
+                                            if (
+                                                viewportFocus.requestFocus() &&
+                                                    sourceUnavailable &&
+                                                    page.restoreSourceArtifactId == entry.source
+                                            ) {
+                                                page.restoreSourceArtifactId = null
+                                            }
                                         }
                                     }
                                     Modifier.focusRequester(viewportFocus).focusable().semantics {

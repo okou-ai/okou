@@ -3435,7 +3435,23 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
 
         awaitText("Open in browser")
         compose.onNode(source).assertDoesNotExist()
-        compose.onNodeWithContentDescription(fixture.site.title).assertIsFocused()
+        val viewport = compose.onNodeWithContentDescription(fixture.site.title).assertIsFocused()
+        val browser = compose.onNodeWithText("Open in browser")
+        browser.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        remote.add(
+            25L to
+                chatEventWire(
+                    UUID.randomUUID().toString(),
+                    25,
+                    kind = "sort_touched",
+                    extra = ",\"hidden\":false",
+                ),
+        )
+        compose.runOnIdle { ready.chats.refresh() }
+
+        compose.waitUntilExactlyOneExists(source, 8_000)
+        browser.assertIsFocused()
+        viewport.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
         compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionRight) }
         compose.waitUntilExactlyOneExists(hasContentDescription(fixture.coverlessSite.title), 8_000)
     }
