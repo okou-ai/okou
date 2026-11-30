@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { orgOpenrouterPresetContract } from "@okouai/api-contracts/contracts/org-openrouter-preset";
+import {
+  type OrgOpenrouterPreset,
+  orgOpenrouterPresetContract,
+} from "@okouai/api-contracts/contracts/org-openrouter-preset";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -21,32 +24,38 @@ const {
   completeSandboxFirstPiRun,
 } = createChatEventsFixture(context);
 
+async function workspaceWithPreset(openrouterPreset: OrgOpenrouterPreset) {
+  const orgId = `org_${randomUUID()}`;
+  const actor = bdd.user({ orgId, orgRole: "org:admin" });
+  const owner = await publicChatActor(context, { actor });
+  owner.ownsFeatureSwitches();
+  await updateFeatureSwitchesForUser(
+    context,
+    { ...actor, orgId },
+    {
+      [FeatureSwitchKey.OkouDebug]: true,
+    },
+  );
+  const presets = setupApp({ context, routes: orgOpenrouterPresetRoutes })(
+    orgOpenrouterPresetContract,
+  );
+  await accept(
+    presets.update({
+      headers: { authorization: "Bearer clerk-session" },
+      body: { openrouterPreset },
+    }),
+    [200],
+  );
+  return owner;
+}
+
 describe("Auto native routing", () => {
   it("rejects an Auto Run when its workspace preset is missing prices", async () => {
-    const orgId = `org_${randomUUID()}`;
-    const actor = bdd.user({ orgId, orgRole: "org:admin" });
-    const owner = await publicChatActor(context, { actor });
-    owner.ownsFeatureSwitches();
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...actor, orgId },
-      {
-        [FeatureSwitchKey.OkouDebug]: true,
-      },
+    const { actor, requestSendEvent } = await workspaceWithPreset(
+      "@preset/okou-experimental",
     );
-    const presets = setupApp({ context, routes: orgOpenrouterPresetRoutes })(
-      orgOpenrouterPresetContract,
-    );
-    await accept(
-      presets.update({
-        headers: { authorization: "Bearer clerk-session" },
-        body: { openrouterPreset: "@preset/okou-experimental" },
-      }),
-      [200],
-    );
-
     const clientEventId = randomUUID();
-    const sent = await owner.requestSendEvent(
+    const sent = await requestSendEvent(
       actor,
       { prompt: "start with Auto", model: "auto", clientEventId },
       [201],
@@ -63,6 +72,22 @@ describe("Auto native routing", () => {
         error: "model_provider_unavailable",
       }),
     );
+  });
+
+  it("creates an Auto Run with its fully priced workspace preset", async () => {
+    const preset = "@preset/okou-1-0-dsf";
+    const { actor, sendChatRun, runExecution } =
+      await workspaceWithPreset(preset);
+
+    const { runId } = await sendChatRun(actor, {
+      prompt: "start with the workspace Auto preset",
+      model: "auto",
+    });
+    const { execution } = await runExecution(runId);
+    expect(execution).toMatchObject({
+      piModelConfig: { model: preset },
+      modelUsageProvider: preset,
+    });
   });
 
   it("claims the OpenRouter preset for a completed initial run and its successor", async () => {
