@@ -13,6 +13,7 @@ import ai.okou.android.testPreferences
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
@@ -55,11 +56,12 @@ class ScreenshotScenario {
         val oldComposer = app.composerService
         val oldWorkflows = app.workflows
         val oldConnectors = app.connectorService
-        val oldConnectivity = app.connectivity.value
         val oldPreferences = app.initialPreferences
         val oldPreferenceData = app.snapshotApiPreferences()
         val gate = CountDownLatch(1)
         val failures = mutableListOf<Throwable>()
+        val label = if (workflows) "Workflows" else "Connectors"
+        val file = "$window-${label.lowercase()}"
         try {
             device.executeShellCommand("wm density 160")
             device.executeShellCommand("wm size ${width}x$height")
@@ -72,7 +74,6 @@ class ScreenshotScenario {
                     app.composerService = workflow.service
                     app.workflows = workflow.service
                     app.connectorService = connector.service
-                    app.connectivity.value = true
                     app.restoreApiPreferences(emptyMap())
                     app.initialPreferences = testPreferences().copy(
                         locale = UserPreferencesLocale.EN_US,
@@ -83,9 +84,7 @@ class ScreenshotScenario {
                     ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                         try {
                             awaitConfiguration(scenario, width, height, scale)
-                            val label = if (workflows) "Workflows" else "Connectors"
-                            val file = "$window-${label.lowercase()}"
-                            node(By.desc(label).clickable(true)).click()
+                            clickNavigation(label)
                             val loading =
                                 if (workflows) By.desc(label).clazz("android.widget.ProgressBar")
                                 else By.desc("Loading connectors…")
@@ -94,6 +93,16 @@ class ScreenshotScenario {
                             gate.countDown()
                             node(By.text(if (workflows) workflow.releaseTitle else "Google Calendar"))
                             ScreenshotCapture.capture("$file-loaded.png")
+                        } catch (error: Throwable) {
+                            try {
+                                TestStorage().openOutputFile("$file-hierarchy.xml").use {
+                                    device.dumpWindowHierarchy(it)
+                                }
+                                ScreenshotCapture.capture("$file-failure.png")
+                            } catch (diagnostic: Throwable) {
+                                error.addSuppressed(diagnostic)
+                            }
+                            throw error
                         } finally {
                             gate.countDown()
                         }
@@ -109,7 +118,6 @@ class ScreenshotScenario {
             app.composerService = oldComposer
             app.workflows = oldWorkflows
             app.connectorService = oldConnectors
-            app.connectivity.value = oldConnectivity
             app.initialPreferences = oldPreferences
             app.restoreApiPreferences(oldPreferenceData)
             for (command in listOf(
@@ -136,6 +144,12 @@ class ScreenshotScenario {
         checkNotNull(device.wait(Until.findObject(By.copy(selector).pkg(app.packageName)), 10_000)) {
             "Missing $selector"
         }
+
+    private fun clickNavigation(label: String) {
+        val target = node(By.desc(label).enabled(true))
+        val clickable = generateSequence(target) { it.parent }.firstOrNull { it.isClickable }
+        checkNotNull(clickable) { "Missing clickable navigation item for $label" }.click()
+    }
 
     private fun awaitConfiguration(
         scenario: ActivityScenario<MainActivity>,
