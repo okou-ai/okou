@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.12.45](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.44...runner-storage-v0.12.45) (2026-11-30)
+
 ## [0.12.44](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.43...runner-storage-v0.12.44) (2026-11-29)
 
 

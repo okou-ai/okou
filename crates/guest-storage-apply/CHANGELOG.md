@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.70](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.69...guest-storage-apply-v0.32.70) (2026-11-30)
+
+
+### Performance Improvements
+
+* **guest-storage-apply:** isolate stale children during selective cleanup ([#51977](https://github.com/okou-ai/okou/issues/51977)) ([3c49e28](https://github.com/okou-ai/okou/commit/3c49e288d6d7df03078fbeb1a61cc6322222029a))
+
 ## [0.32.69](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.68...guest-storage-apply-v0.32.69) (2026-11-28)
 
 

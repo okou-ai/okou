@@ -13,6 +13,34 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1202.0](https://github.com/okou-ai/okou/compare/app-v0.1201.1...app-v0.1202.0) (2026-11-30)
+
+
+### Features
+
+* **feature-switch:** enable chat share refresh, workflow list redesign and works channel cards ([#51948](https://github.com/okou-ai/okou/issues/51948)) ([6ba5e0b](https://github.com/okou-ai/okou/commit/6ba5e0bd898a5009fab4f736d12d6071c3917757))
+
+
+### Bug Fixes
+
+* **app:** align remote device approvals with connector access cards ([#51975](https://github.com/okou-ai/okou/issues/51975)) ([31ebb59](https://github.com/okou-ai/okou/commit/31ebb59ff5258053682e9f46d00de226f64a42c3))
+* **app:** compute project deletion threads from local event state ([#51953](https://github.com/okou-ai/okou/issues/51953)) ([c406ef1](https://github.com/okou-ai/okou/commit/c406ef1b7ffbadf9f40a445f820f64f045f1f59d))
+* **browser:** drop keydown events without a logical key ([#51949](https://github.com/okou-ai/okou/issues/51949)) ([62d7661](https://github.com/okou-ai/okou/commit/62d7661070f1808031fa00b65d9c230d42385e8e))
+
+
+### Refactoring
+
+* remove the artifact user sharing feature switch ([#51961](https://github.com/okou-ai/okou/issues/51961)) ([4825fea](https://github.com/okou-ai/okou/commit/4825fea0498ae97e3954fde06a44ce5869a1dc9a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.147.1
+    * @okouai/core bumped to 8.891.0
+    * @okouai/ui bumped to 1.22.62
+
 ## [0.1201.1](https://github.com/okou-ai/okou/compare/app-v0.1201.0...app-v0.1201.1) (2026-11-30)
 
 

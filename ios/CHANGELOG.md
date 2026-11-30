@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.74.4](https://github.com/okou-ai/okou/compare/ios-v0.74.3...ios-v0.74.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ios:** load thread connectors in one request with skeleton rows ([#51642](https://github.com/okou-ai/okou/issues/51642)) ([99b56cf](https://github.com/okou-ai/okou/commit/99b56cf94094fbc6fb13b4ef3c9f6b588f85b43e))
+
 ## [0.74.3](https://github.com/okou-ai/okou/compare/ios-v0.74.2...ios-v0.74.3) (2026-11-30)
 
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## [10.47.4](https://github.com/okou-ai/okou/compare/cli-v10.47.3...cli-v10.47.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **phone:** send voice memos and their captions separately ([#51967](https://github.com/okou-ai/okou/issues/51967)) ([95ed7f4](https://github.com/okou-ai/okou/commit/95ed7f4bfb1e1ca82e54e0039917351b0daa8c34))
+* target remote desktop channels from the cli ([#51957](https://github.com/okou-ai/okou/issues/51957)) ([1ecea6f](https://github.com/okou-ai/okou/commit/1ecea6fb838fafd0bbb0ff25d257b0300e5e28e8))
+
+
+### Refactoring
+
+* remove the artifact user sharing feature switch ([#51961](https://github.com/okou-ai/okou/issues/51961)) ([4825fea](https://github.com/okou-ai/okou/commit/4825fea0498ae97e3954fde06a44ce5869a1dc9a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.147.1
+    * @okouai/core bumped to 8.891.0
+    * @okouai/pi-agent-runtime bumped to 1.52.118
+
 ## [10.47.3](https://github.com/okou-ai/okou/compare/cli-v10.47.2...cli-v10.47.3) (2026-11-30)
 
 
