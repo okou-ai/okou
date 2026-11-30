@@ -478,7 +478,7 @@ internal fun OkouApp(
     val forYouVisible =
         target == WorkspaceTarget.ForYou &&
             settings == null &&
-            !searchActive &&
+            (!searchActive || listWidth != null) &&
             !showArtifacts &&
             !showWorkflows &&
             !showingConnectors

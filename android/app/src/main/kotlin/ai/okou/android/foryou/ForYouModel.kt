@@ -356,7 +356,7 @@ internal constructor(
                     is ForYouAction.Respond -> {
                         val suggestion = card as ForYouCard.Suggestion
                         val id = feedbackIds.getOrPut(card.id to action.kind) { action.requestId }
-                        settleIfGone {
+                        val saved = settleIfGone {
                             service.feedback(
                                 card.id,
                                 ForYouFeedbackRequest(
@@ -366,7 +366,7 @@ internal constructor(
                                 ),
                             )
                         }
-                        remove(card, R.string.for_you_feedback_saved)
+                        remove(card, R.string.for_you_feedback_saved.takeIf { saved })
                     }
                     is ForYouAction.Automation -> {
                         val event = card as ForYouCard.Automation
@@ -492,14 +492,14 @@ internal constructor(
         if (visible) mutable.update { it.copy(openChat = source.id) }
     }
 
-    private suspend fun remove(card: ForYouCard, message: Int) {
+    private suspend fun remove(card: ForYouCard, message: Int?) {
         requireCurrent()
         composer.finishSuggestion(ComposerTarget(suggestionId = card.id))
         feedbackIds.keys.removeAll { it.first == card.id }
         mutable.update { state ->
             state
                 .withCards(state.cards.orEmpty().filterNot { it.id == card.id })
-                .copy(notice = FeedbackReceipt(ForYouNotice(message)))
+                .copy(notice = message?.let { FeedbackReceipt(ForYouNotice(it)) })
         }
         refreshSummary()
         deckDirty = true
@@ -509,13 +509,14 @@ internal constructor(
         mutable.update { it.copy(notice = FeedbackReceipt(ForYouNotice(message, retry, inPanel))) }
     }
 
-    private suspend fun settleIfGone(write: suspend () -> Unit) {
+    private suspend fun settleIfGone(write: suspend () -> Unit): Boolean =
         try {
             write()
+            true
         } catch (error: ApiFailure.Http) {
             if (error.status !in setOf(404, 409)) throw error
+            false
         }
-    }
 
     private fun report(error: Exception) {
         if (

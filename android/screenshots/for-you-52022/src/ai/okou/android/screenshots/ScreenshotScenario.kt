@@ -12,8 +12,11 @@ import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.awaitChatList
+import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.testAuthenticationState
 import android.content.res.Configuration
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
@@ -84,6 +87,10 @@ class ScreenshotScenario {
             val model = ViewModelProvider(activity)[SessionModel::class.java]
             model.uiState.value.ready?.forYou?.state?.value?.unreadCount == count
         }
+        fun ime(visible: Boolean) = waitForActivity { activity ->
+            val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+            (insets?.isVisible(WindowInsetsCompat.Type.ime()) == true) == visible
+        }
         try {
             device.executeShellCommand("cmd uimode night no")
             scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -111,9 +118,24 @@ class ScreenshotScenario {
             text(label(R.string.settings_cancel)).click()
             text(label(R.string.for_you_write)).click()
             text(label(R.string.for_you_target, "Personal chat"))
-            button(R.string.for_you_note).setText(SUGGESTION_NOTE)
-            if (device.hasObject(By.pkg("com.android.inputmethod.latin"))) device.pressBack()
-            text(SUGGESTION_NOTE)
+            val editText = By.pkg(app.packageName).clazz("android.widget.EditText").enabled(true)
+            node(editText).click()
+            ime(true)
+            node(editText).text = SUGGESTION_NOTE
+            waitForActivity {
+                ViewModelProvider(it)[SessionModel::class.java]
+                    .uiState
+                    .value
+                    .ready
+                    ?.composer
+                    ?.uiState
+                    ?.value
+                    ?.entry(ComposerTarget(suggestionId = FIRST_SUGGESTION))
+                    ?.text == SUGGESTION_NOTE
+            }
+            device.pressBack()
+            ime(false)
+            check(node(editText).text.contains(SUGGESTION_NOTE))
             ScreenshotCapture.capture("direction-light.png")
             button(R.string.for_you_hide_editor).click()
             device.executeShellCommand("wm size 1000x1000")
