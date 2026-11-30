@@ -1,11 +1,90 @@
-import { integrationsSlackUploadCompleteContract } from "@okouai/api-contracts/contracts/integrations";
+import { createHash } from "node:crypto";
+import {
+  integrationsSlackUploadCompleteContract,
+  integrationsSlackUploadInitContract,
+  integrationsSlackUploadMaterializeContract,
+} from "@okouai/api-contracts/contracts/integrations";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
+import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { integrationsSlackUploadInitRoutes } from "../integrations-slack-upload-init";
+import { integrationsSlackUploadMaterializeRoutes } from "../integrations-slack-upload-materialize";
 import { integrationsSlackUploadCompleteRoutes } from "../integrations-slack-upload-complete";
+import { createBddApi } from "./helpers/api-bdd";
+import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
+
+import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
+import { mockSharedSlackConversations } from "./helpers/slack-conversation-access";
+import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
 
 const context = testContext();
+const runs = createRunExecutionCredentials(context, {
+  plan: "limited-free",
+  preferences: false,
+});
+
+function completeClient() {
+  return setupApp({ context, routes: integrationsSlackUploadCompleteRoutes })(
+    integrationsSlackUploadCompleteContract,
+  );
+}
+
+async function installedUpload() {
+  const slack = createPublicSlackOrgApi(context);
+  context.mocks.slack.chat.postMessage.mockResolvedValue({
+    ok: true,
+    channel: "D-CONNECTED",
+    ts: "1.0",
+  });
+  const { actor, slackUserId } = await slack.installOrg({
+    withConnection: true,
+  });
+  await flushWaitUntilForTest();
+  context.mocks.slack.conversations.open.mockClear();
+  const run = await runs.forActor(actor);
+  mockSharedSlackConversations();
+  context.mocks.slack.files.completeUploadExternal.mockResolvedValue({
+    ok: true,
+  });
+  return {
+    headers: { authorization: `Bearer ${run.token}` },
+    slackUserId,
+  };
+}
+
+function successfulFile(
+  fileId: string,
+  fields: {
+    name?: string;
+    mimetype?: string;
+    filetype?: string;
+    size?: number;
+    channels?: string[];
+  } = {},
+) {
+  const permalink = `https://slack.example/files/${fileId}`;
+  context.mocks.slack.files.info.mockResolvedValue({
+    ok: true,
+    file: {
+      id: fileId,
+      name: "report.csv",
+      mimetype: "text/csv",
+      filetype: "csv",
+      size: 42,
+      permalink,
+      ...fields,
+    },
+  });
+  return { fileId, permalink };
+}
 
 describe("POST /api/integrations/slack/upload-file/complete", () => {
   it("integrations-slack-upload-complete-029 returns 401 when no auth token is provided", async () => {
@@ -27,4 +106,327 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
 
     expect(response.body.error.code).toBe("UNAUTHORIZED");
   });
+  it(
+    "integrations-slack-upload-complete-030 refuses a sandbox token without slack:write",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const actor = createBddApi(context).user({ orgRole: "org:admin" });
+      const sandboxToken = await runs.sandboxToken(actor);
+
+      const response = await accept(
+        completeClient().complete({
+          headers: { authorization: `Bearer ${sandboxToken}` },
+          body: { fileId: "F123", channel: "C123" },
+        }),
+        [403],
+      );
+
+      expect(response.body.error.message).toContain("slack:write");
+    },
+  );
+
+  it(
+    "integrations-slack-upload-complete-031 returns 404 when the organization has no Slack installation",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const actor = createBddApi(context).user({ orgRole: "org:admin" });
+      const token = await runs.okouToken(actor);
+
+      const response = await accept(
+        completeClient().complete({
+          headers: { authorization: `Bearer ${token}` },
+          body: { fileId: "F123", channel: "C123" },
+        }),
+        [404],
+      );
+
+      expect(response.body.error.message).toContain("No Slack installation");
+    },
+  );
+  it(
+    "integrations-slack-upload-complete-032 returns the Slack file-info failure to the caller",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const upload = await installedUpload();
+      context.mocks.slack.files.info.mockRejectedValue(
+        Object.assign(new Error("file_not_found"), {
+          data: { ok: false, error: "file_not_found" },
+        }),
+      );
+
+      const result = await accept(
+        completeClient().complete({
+          headers: upload.headers,
+          body: { fileId: "F-MISSING", channel: "C123" },
+        }),
+        [400],
+      );
+
+      expect(result.body.error.code).toBe("SLACK_ERROR");
+      expect(result.body.error.message).toContain("file_not_found");
+    },
+  );
+
+  it(
+    "integrations-slack-upload-complete-033 completes a Slack upload with its channel, thread and title",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const upload = await installedUpload();
+      const { fileId, permalink } = successfulFile("F-REPORT");
+      const result = await accept(
+        completeClient().complete({
+          headers: upload.headers,
+          body: {
+            fileId,
+            channel: "C123",
+            threadTs: "123.456",
+            title: "Quarterly report",
+            initialComment: "Uploaded from a run",
+          },
+        }),
+        [200],
+      );
+      expect(result.body).toMatchObject({ fileId, permalink });
+      expect(
+        context.mocks.slack.files.completeUploadExternal,
+      ).toHaveBeenLastCalledWith({
+        files: [{ id: fileId, title: "Quarterly report" }],
+        channel_id: "C123",
+        thread_ts: "123.456",
+        initial_comment: `Uploaded from a run\n\nTriggered by <@${upload.slackUserId}>`,
+      });
+    },
+  );
+
+  async function verifyDirectMessage(target: "me" | "U_OTHER_USER") {
+    const upload = await installedUpload();
+    const recipient = target === "me" ? upload.slackUserId : target;
+    mockSharedSlackConversations([], recipient);
+    context.mocks.slack.conversations.open.mockResolvedValue({
+      ok: true,
+      channel: { id: "D-SELF" },
+    });
+    const { fileId, permalink } = successfulFile("F-DIRECT");
+
+    const result = await accept(
+      completeClient().complete({
+        headers: upload.headers,
+        body: { fileId, user: target, title: "Self report" },
+      }),
+      [200],
+    );
+
+    expect(result.body).toStrictEqual({ fileId, permalink, channel: "D-SELF" });
+    expect(context.mocks.slack.conversations.open).toHaveBeenLastCalledWith({
+      users: recipient,
+    });
+    expect(
+      context.mocks.slack.files.completeUploadExternal,
+    ).toHaveBeenLastCalledWith({
+      files: [{ id: fileId, title: "Self report" }],
+      channel_id: "D-SELF",
+      thread_ts: undefined,
+      initial_comment: `Triggered by <@${upload.slackUserId}>`,
+    });
+  }
+
+  it(
+    "integrations-slack-upload-complete-034 resolves me to the caller's Slack direct message",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await verifyDirectMessage("me");
+    },
+  );
+
+  it(
+    "integrations-slack-upload-complete-035 opens the selected Slack user's direct message",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await verifyDirectMessage("U_OTHER_USER");
+    },
+  );
+
+  async function pendingUpload(
+    recipient: { channel: string } | { user: string },
+  ) {
+    const upload = await installedUpload();
+    if ("user" in recipient) {
+      mockSharedSlackConversations([], recipient.user);
+      context.mocks.slack.conversations.open.mockResolvedValue({
+        ok: true,
+        channel: { id: "D-SELF" },
+      });
+    }
+    const storage = createChatCallbacksApi(context).acceptChatObjectStorage();
+    const bytes = Buffer.alloc(42, "a");
+    const init = setupApp({
+      context,
+      routes: integrationsSlackUploadInitRoutes,
+    })(integrationsSlackUploadInitContract);
+    const initialized = await accept(
+      init.init({
+        headers: upload.headers,
+        body: {
+          filename: "report.csv",
+          length: bytes.length,
+          canonical: {
+            contentType: "text/csv",
+            checksumSha256: createHash("sha256").update(bytes).digest("hex"),
+            ...recipient,
+          },
+        },
+      }),
+      [200],
+    );
+    if (!("kind" in initialized.body)) {
+      throw new Error("Expected canonical Slack upload");
+    }
+    const { assetId, url, channel } = initialized.body;
+    storage.addObject({
+      bucket: "test-private-artifacts",
+      key: `private-artifacts/${assetId}/report.csv`,
+      size: bytes.length,
+      body: bytes,
+      metadata: { "artifact-id": assetId },
+    });
+    context.mocks.slack.files.getUploadURLExternal.mockResolvedValue({
+      ok: true,
+      file_id: "F-MATERIALIZED",
+      upload_url: "https://files.slack.com/upload/v1/materialized",
+    });
+    const { fileId, permalink } = successfulFile("F-MATERIALIZED", {
+      channels: [channel],
+    });
+    const client = setupApp({
+      context,
+      routes: integrationsSlackUploadMaterializeRoutes,
+    })(integrationsSlackUploadMaterializeContract);
+    return {
+      ...upload,
+      request: { headers: upload.headers, body: { assetId, channel } },
+      url,
+      channel,
+      fileId,
+      permalink,
+      client,
+    };
+  }
+
+  it(
+    "integrations-slack-upload-complete-001 forwards the canonical bytes and returns the Slack file receipt",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const upload = await pendingUpload({ channel: "C123" });
+      const transferred: string[] = [];
+      server.use(
+        http.post(
+          "https://files.slack.com/upload/v1/materialized",
+          async ({ request }) => {
+            transferred.push(await request.text());
+            return new HttpResponse("OK");
+          },
+        ),
+      );
+      const completed = await accept(
+        upload.client.deliver(upload.request),
+        [200],
+      );
+      expect(completed.body).toMatchObject({
+        assetId: upload.request.body.assetId,
+        url: upload.url,
+        delivery: {
+          status: "delivered",
+          fileId: upload.fileId,
+          permalink: upload.permalink,
+        },
+      });
+      expect(transferred).toStrictEqual(["a".repeat(42)]);
+      expect(
+        context.mocks.slack.files.completeUploadExternal,
+      ).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it(
+    "integrations-slack-upload-complete-003 retries Slack byte rejection before finalizing",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const upload = await pendingUpload({ channel: "C123" });
+      const transferred: string[] = [];
+      server.use(
+        http.post(
+          "https://files.slack.com/upload/v1/materialized",
+          async ({ request }) => {
+            transferred.push(await request.text());
+            return new HttpResponse(null, {
+              status: transferred.length === 1 ? 403 : 200,
+            });
+          },
+        ),
+      );
+      const failed = await accept(upload.client.deliver(upload.request), [200]);
+      expect(failed.body.delivery).toMatchObject({
+        status: "failed",
+        message: "Slack file byte upload failed (HTTP 403)",
+      });
+      expect(
+        context.mocks.slack.files.completeUploadExternal,
+      ).not.toHaveBeenCalled();
+
+      const retried = await accept(
+        upload.client.deliver(upload.request),
+        [200],
+      );
+      expect(retried.body.delivery).toMatchObject({
+        status: "delivered",
+        fileId: upload.fileId,
+      });
+      expect(transferred).toStrictEqual(["a".repeat(42), "a".repeat(42)]);
+      expect(
+        context.mocks.slack.files.getUploadURLExternal,
+      ).toHaveBeenCalledTimes(2);
+      expect(
+        context.mocks.slack.files.completeUploadExternal,
+      ).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it(
+    "integrations-slack-upload-complete-037 retains a canonical upload's selected direct-message channel",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const target = "U_OTHER_USER";
+      const upload = await pendingUpload({ user: target });
+      expect(upload.channel).toBe("D-SELF");
+      expect(context.mocks.slack.conversations.open).toHaveBeenLastCalledWith({
+        users: target,
+      });
+      server.use(
+        http.post("https://files.slack.com/upload/v1/materialized", () => {
+          return new HttpResponse("OK");
+        }),
+      );
+      const completed = await accept(
+        upload.client.deliver(upload.request),
+        [200],
+      );
+      expect(completed.body).toMatchObject({
+        assetId: upload.request.body.assetId,
+        delivery: {
+          status: "delivered",
+          fileId: upload.fileId,
+          permalink: upload.permalink,
+        },
+      });
+      expect(
+        context.mocks.slack.files.completeUploadExternal,
+      ).toHaveBeenLastCalledWith({
+        files: [{ id: upload.fileId, title: undefined }],
+        channel_id: "D-SELF",
+        thread_ts: undefined,
+        initial_comment: `Triggered by <@${upload.slackUserId}>`,
+      });
+      expect(context.mocks.slack.conversations.open).toHaveBeenCalledTimes(1);
+    },
+  );
 });
