@@ -13,6 +13,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1203.1](https://github.com/okou-ai/okou/compare/app-v0.1203.0...app-v0.1203.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **app:** align remote form action button heights ([#52011](https://github.com/okou-ai/okou/issues/52011)) ([9a4bb66](https://github.com/okou-ai/okou/commit/9a4bb66e86841281227520271d336db5e6fcc336))
+
 ## [0.1203.0](https://github.com/okou-ai/okou/compare/app-v0.1202.0...app-v0.1203.0) (2026-11-30)
 
 
