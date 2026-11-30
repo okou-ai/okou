@@ -27,6 +27,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
@@ -50,8 +51,14 @@ import org.robolectric.annotation.GraphicsMode
 
 class ForYouRootApplication : TestOkouApplication() {
     internal val feed = ForYouApiFixture()
+    internal val summaryRequested = CountDownLatch(1)
+    internal val releaseSummary = CountDownLatch(1)
 
     override fun onCreate() {
+        feed.beforeSummary = {
+            summaryRequested.countDown()
+            releaseSummary.await()
+        }
         chatService = feed.composer.service
         composerService = feed.composer.service
         forYouService = feed.service
@@ -74,6 +81,7 @@ class ForYouRootTest {
 
     @After
     fun close() {
+        application.releaseSummary.countDown()
         feed.use {
             try {
                 val jobs =
@@ -101,8 +109,17 @@ class ForYouRootTest {
     }
 
     @Test
-    fun inboxCountFollowsVisibleCardsAndBackKeepsPosition() {
+    fun inboxOpensWhileSummaryIsPendingAndCountFollowsVisibleCards() {
         val fixture = feed
+        compose.waitUntil(10_000) { application.summaryRequested.count == 0L }
+        awaitText("Personal chat")
+        compose
+            .onNodeWithTag("for_you_entry")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        assertEquals(0, fixture.listVisits)
+        assertTrue(fixture.reads.isEmpty())
+        application.releaseSummary.countDown()
         compose.waitUntil(10_000) {
             compose.onNodeWithTag("for_you_entry").fetchSemanticsNodeOrNull()?.config?.getOrElse(
                 SemanticsProperties.StateDescription,
@@ -110,8 +127,6 @@ class ForYouRootTest {
                 ""
             } == "3 unread cards"
         }
-        assertEquals(0, fixture.listVisits)
-        assertTrue(fixture.reads.isEmpty())
         compose.onNodeWithTag("for_you_entry").performClick()
         awaitText(FIRST_SUGGESTION_TITLE)
         compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION) }
@@ -134,6 +149,62 @@ class ForYouRootTest {
             .performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(listOf(FIRST_SUGGESTION, NEXT_SUGGESTION), fixture.reads)
+    }
+
+    @Test
+    fun aClickRetainedFromThePreviousCardCannotSubmitFeedbackForTheCurrentCard() {
+        openFeed()
+        val later = compose.onNodeWithText(label(R.string.for_you_later)).performScrollTo()
+        val staleClick =
+            checkNotNull(later.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val next = compose.onNodeWithContentDescription(label(R.string.for_you_next))
+        val nextClick =
+            checkNotNull(next.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        // Both actions arrive before recomposition can update the click targets.
+        compose.runOnIdle {
+            assertTrue(nextClick())
+            assertTrue(staleClick())
+        }
+        awaitText(NEXT_SUGGESTION_TITLE)
+
+        compose.onNodeWithText(label(R.string.for_you_feedback)).performScrollTo().performClick()
+        compose
+            .onNodeWithText(label(R.string.for_you_feedback_done))
+            .performScrollTo()
+            .performClick()
+        awaitText(label(R.string.for_you_automation_paused, "Interview summary"))
+        val feedback = feed.feedback.single()
+        assertEquals("already_done", feedback.getValue("kind").jsonPrimitive.content)
+        assertEquals(
+            NEXT_SUGGESTION,
+            feedback.getValue("snapshot").jsonObject.getValue("id").jsonPrimitive.content,
+        )
+    }
+
+    @Test
+    fun failedFeedbackRestartsTheRefreshInterruptedByTheAction() {
+        openFeed()
+        val fixture = feed
+        val refreshStarted = CountDownLatch(1)
+        val releaseRefresh = CountDownLatch(1)
+        fixture.beforeCards = {
+            refreshStarted.countDown()
+            releaseRefresh.await()
+        }
+        try {
+            compose.runOnIdle {
+                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                checkNotNull(session.uiState.value.ready?.forYou).load()
+            }
+            compose.waitUntil(10_000) { refreshStarted.count == 0L }
+            fixture.empty = true
+            fixture.failFeedback = true
+            compose.onNodeWithText(label(R.string.for_you_later)).performScrollTo().performClick()
+            compose.waitUntil(10_000) { fixture.feedback.isNotEmpty() }
+        } finally {
+            releaseRefresh.countDown()
+        }
+        awaitText(label(R.string.for_you_empty))
     }
 
     @Test
@@ -296,6 +367,7 @@ class ForYouRootTest {
     }
 
     private fun openFeed() {
+        application.releaseSummary.countDown()
         compose.waitUntil(10_000) {
             compose.onNodeWithTag("for_you_entry").fetchSemanticsNodeOrNull() != null
         }

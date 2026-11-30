@@ -195,9 +195,9 @@ internal constructor(
         }
     }
 
-    internal fun browse(offset: Int) {
+    internal fun browse(cardId: String, offset: Int) {
         val old = mutable.value
-        if (old.busy || old.feedbackOpen) return
+        if (old.selectedId != cardId || old.busy || old.feedbackOpen) return
         val card = old.cards?.getOrNull(old.position + offset) ?: return
         mutable.value =
             old.copy(
@@ -254,13 +254,16 @@ internal constructor(
         }
     }
 
-    internal fun showFeedback(show: Boolean) {
-        if (mutable.value.busy) return
+    internal fun showFeedback(cardId: String, show: Boolean) {
+        val state = mutable.value
+        if (state.selectedId != cardId || state.busy) return
         mutable.update { it.copy(feedbackOpen = show, notice = null) }
     }
 
-    internal fun closeDirection() {
-        if (!mutable.value.busy) mutable.update { it.copy(direction = null, notice = null) }
+    internal fun closeDirection(cardId: String) {
+        val state = mutable.value
+        if (state.direction?.cardId != cardId || state.busy) return
+        mutable.update { it.copy(direction = null, notice = null) }
     }
 
     internal fun dismissNotice(notice: FeedbackReceipt<ForYouNotice>) {
@@ -268,7 +271,10 @@ internal constructor(
     }
 
     internal fun retry(notice: FeedbackReceipt<ForYouNotice>) {
-        if (mutable.value.notice === notice) notice.value.retry?.let(::act)
+        val action = notice.value.retry ?: return
+        val state = mutable.value
+        val cardId = state.selectedId ?: return
+        if (state.notice === notice) act(cardId, action)
     }
 
     internal fun takeOpenChat(id: String) {
@@ -277,9 +283,9 @@ internal constructor(
 
     internal fun chatUnavailable() = announce(R.string.for_you_chat_failed)
 
-    internal fun act(action: ForYouAction) {
+    internal fun act(cardId: String, action: ForYouAction) {
         val state = mutable.value
-        val card = state.current ?: return
+        val card = state.current?.takeIf { it.id == cardId } ?: return
         if (!authorized() || !visible || !foreground || state.busy) return
         val attempt = composer.uiState.value.entry(ComposerTarget(suggestionId = card.id))
         val option =
@@ -297,6 +303,8 @@ internal constructor(
             announce(R.string.for_you_pending_action, inPanel = state.feedbackOpen)
             return
         }
+        // Keep the interrupted refresh pending until this action settles.
+        deckDirty = deckDirty || deck?.isActive == true
         deck?.cancel()
         deck = null
         mutable.value = state.copy(busy = true, notice = null)

@@ -27,6 +27,7 @@ internal class ForYouApiFixture : Closeable {
     val reads = CopyOnWriteArrayList<String>()
     val feedback = CopyOnWriteArrayList<JsonObject>()
     val consumes = CopyOnWriteArrayList<JsonObject>()
+    @Volatile var beforeSummary: () -> Unit = {}
     @Volatile var beforeCards: () -> Unit = {}
     @Volatile var presetSource: JsonObject? = null
     @Volatile var failCards = false
@@ -41,10 +42,12 @@ internal class ForYouApiFixture : Closeable {
         chat.commandResponse = { request ->
             val path = checkNotNull(request.requestUrl).encodedPath
             when {
-                path == "/api/feed/summary" ->
+                path == "/api/feed/summary" -> {
+                    beforeSummary()
                     jsonResponse(
                         """{"unreadCount":${available().count { it !in acknowledged }},"hasUnread":true}""",
                     )
+                }
                 path == "/api/feed/items" -> {
                     listVisits++
                     beforeCards()

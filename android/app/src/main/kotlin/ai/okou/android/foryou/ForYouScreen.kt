@@ -146,7 +146,7 @@ internal fun ForYouScreen(
                     snackbar,
                 )
             } else if (card != null) {
-                ForYouPager(model, state, width)
+                ForYouPager(model, state, card.id, width)
             }
         }
     }
@@ -271,7 +271,7 @@ private fun ForYouCardBody(
                         TextButton(
                             onClick = {
                                 focusReturn = ForYouFocusReturn.Source.takeIf { keyboard }
-                                model.act(ForYouAction.Source(sourceId))
+                                model.act(card.id, ForYouAction.Source(sourceId))
                             },
                             enabled = !state.busy,
                             modifier = Modifier.focusRequester(sourceFocus),
@@ -292,20 +292,20 @@ private fun ForYouCardBody(
                         directionFocus,
                         openDirection = {
                             focusReturn = ForYouFocusReturn.Direction.takeIf { keyboard }
-                            model.act(ForYouAction.OpenDirection)
+                            model.act(card.id, ForYouAction.OpenDirection)
                         },
                         feedback = {
                             focusReturn = ForYouFocusReturn.Feedback.takeIf { keyboard }
-                            model.showFeedback(true)
+                            model.showFeedback(card.id, true)
                         },
                     )
                 }
             }
-            is ForYouCard.Automation -> AutomationActions(model, state, card.content)
+            is ForYouCard.Automation -> AutomationActions(model, state, card)
         }
     }
     if (state.feedbackOpen && card is ForYouCard.Suggestion) {
-        ForYouFeedbackPanel(model, state)
+        ForYouFeedbackPanel(model, state, card.id)
     }
 }
 
@@ -342,7 +342,7 @@ private fun SuggestionActions(
                     else R.string.for_you_draft_option,
                 )
             ListItem(
-                onClick = { model.act(ForYouAction.Choose(option)) },
+                onClick = { model.act(card.id, ForYouAction.Choose(option)) },
                 enabled = !state.busy,
                 supportingContent = { Text(option.description.ifBlank { actionLabel }) },
                 trailingContent =
@@ -376,7 +376,10 @@ private fun SuggestionActions(
         }
         TextButton(
             onClick = {
-                model.act(ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, inPanel = false))
+                model.act(
+                    card.id,
+                    ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, inPanel = false),
+                )
             },
             enabled = !state.busy,
         ) {
@@ -393,7 +396,8 @@ private fun SuggestionActions(
 }
 
 @Composable
-private fun AutomationActions(model: ForYouModel, state: ForYouState, event: AutomationContent) {
+private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForYouCard.Automation) {
+    val event = card.content
     event.automationDescription?.let { ForYouParagraph(it) }
     ForYouParagraph(
         pluralStringResource(
@@ -405,10 +409,16 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, event: Aut
     if (event.recoveryScheduled)
         ForYouParagraph(stringResource(R.string.for_you_automation_recovery))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { model.act(ForYouAction.Automation(true)) }, enabled = !state.busy) {
+        TextButton(
+            onClick = { model.act(card.id, ForYouAction.Automation(true)) },
+            enabled = !state.busy,
+        ) {
             Text(stringResource(R.string.for_you_enable))
         }
-        TextButton(onClick = { model.act(ForYouAction.Automation(false)) }, enabled = !state.busy) {
+        TextButton(
+            onClick = { model.act(card.id, ForYouAction.Automation(false)) },
+            enabled = !state.busy,
+        ) {
             Text(stringResource(R.string.for_you_dismiss_reminder))
         }
     }
@@ -444,7 +454,10 @@ private fun ForYouDirectionEditor(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            IconButton(onClick = model::closeDirection, enabled = !state.busy) {
+            IconButton(
+                onClick = { model.closeDirection(direction.cardId) },
+                enabled = !state.busy,
+            ) {
                 Icon(
                     painterResource(R.drawable.ic_close),
                     stringResource(R.string.for_you_hide_editor),
@@ -453,7 +466,7 @@ private fun ForYouDirectionEditor(
         }
         if (pending && !state.busy && state.notice?.value?.retry !is ForYouAction.SendDirection) {
             TextButton(
-                onClick = { model.act(ForYouAction.SendDirection(null)) },
+                onClick = { model.act(direction.cardId, ForYouAction.SendDirection(null)) },
                 modifier = Modifier.padding(horizontal = 20.dp),
             ) {
                 Text(stringResource(R.string.retry))
@@ -469,13 +482,18 @@ private fun ForYouDirectionEditor(
             inputLabel = R.string.for_you_note,
             focusOnOpen = true,
             editAvailable = !state.busy && !pending,
-            submitInPlace = { model.act(ForYouAction.SendDirection(it)) },
+            submitInPlace = { model.act(direction.cardId, ForYouAction.SendDirection(it)) },
         )
     }
 }
 
 @Composable
-private fun ForYouPager(model: ForYouModel, state: ForYouState, modifier: Modifier) {
+private fun ForYouPager(
+    model: ForYouModel,
+    state: ForYouState,
+    cardId: String,
+    modifier: Modifier,
+) {
     val count = state.cards.orEmpty().size
     val position = state.position + 1
     val positionDescription = stringResource(R.string.for_you_position_description, position, count)
@@ -484,7 +502,7 @@ private fun ForYouPager(model: ForYouModel, state: ForYouState, modifier: Modifi
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = { model.browse(-1) }, enabled = position > 1 && !state.busy) {
+        IconButton(onClick = { model.browse(cardId, -1) }, enabled = position > 1 && !state.busy) {
             Icon(
                 painterResource(R.drawable.ic_arrow_back),
                 stringResource(R.string.for_you_previous),
@@ -497,7 +515,10 @@ private fun ForYouPager(model: ForYouModel, state: ForYouState, modifier: Modifi
         ) {
             Text(stringResource(R.string.for_you_position, position, count))
         }
-        IconButton(onClick = { model.browse(1) }, enabled = position < count && !state.busy) {
+        IconButton(
+            onClick = { model.browse(cardId, 1) },
+            enabled = position < count && !state.busy,
+        ) {
             Icon(
                 painterResource(R.drawable.ic_arrow_forward),
                 stringResource(R.string.for_you_next),
@@ -542,10 +563,10 @@ private val feedbackChoices =
     )
 
 @Composable
-private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState) {
+private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: String) {
     val snackbar = remember { SnackbarHostState() }
     ForYouFeedbackMessage(model, snackbar, state.notice?.takeIf { it.value.inPanel })
-    val dismiss = { model.showFeedback(false) }
+    val dismiss = { model.showFeedback(cardId, false) }
     SettingsSheet(
         title = stringResource(R.string.for_you_feedback_title),
         onDismiss = dismiss,
@@ -566,7 +587,9 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState) {
         Column {
             feedbackChoices.forEach { choice ->
                 ListItem(
-                    onClick = { model.act(ForYouAction.Respond(choice.kind, inPanel = true)) },
+                    onClick = {
+                        model.act(cardId, ForYouAction.Respond(choice.kind, inPanel = true))
+                    },
                     enabled = !state.busy,
                     leadingContent = {
                         Icon(painterResource(choice.icon), contentDescription = null)
