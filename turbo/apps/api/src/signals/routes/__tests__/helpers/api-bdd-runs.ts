@@ -43,7 +43,10 @@ import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/use
 import { webhookStripeContract } from "@okouai/api-contracts/contracts/webhooks";
 import type StripeSDK from "stripe";
 import type { input, infer as zInfer } from "zod";
-import { apiTestS3PresignedUrl } from "../../../../__tests__/mocks";
+import {
+  apiTestS3PresignedUrl,
+  apiTestStripeCustomerId,
+} from "../../../../__tests__/mocks";
 import { setupAppWithRoutes } from "../../../../__tests__/test-app";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { createAppWithRoutes } from "../../../../app-factory-core";
@@ -633,7 +636,8 @@ export function createRunsApi(context: TestContext) {
 
       // Stripe identities persist across files in the shared test database.
       const suffix = randomUUID();
-      const customerId = options.customerId ?? `cus_bdd_${suffix}`;
+      const customerId =
+        options.customerId ?? apiTestStripeCustomerId(actor.orgId ?? suffix);
       const subscriptionId = options.subscriptionId ?? `sub_bdd_${suffix}`;
       const invoiceId = `in_bdd_${suffix}`;
       const periodEndUnix =

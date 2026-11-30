@@ -10,6 +10,9 @@ import { getStartedContract } from "@okouai/api-contracts/contracts/get-started"
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { now } from "../../../lib/time";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { billingPortalRoutes } from "../billing-portal";
 import { billingStatusRoutes } from "../billing-status";
 import { getStartedRoutes } from "../get-started";
@@ -56,6 +59,80 @@ beforeEach(() => {
   context.mocks.stripe.billingPortal.sessions.create.mockResolvedValue({
     url: portalUrl,
   });
+});
+
+async function workspaceCreated(data: unknown, status: 200 | 503 = 200) {
+  const webhook = createWebhookCallbackApi(context);
+  webhook.configureClerkWebhookSecret();
+  webhook.verifyNextClerkWebhook({ type: "organization.created", data });
+  await webhook.requestClerkWebhook("{}", {}, [status]);
+  await flushWaitUntilForTest();
+}
+
+test("binds the Stripe customer at workspace creation and reuses it on redelivery and first billing access", async () => {
+  const { orgId, userId } = signIn();
+  const event = { id: orgId, created_by: userId, created_at: now() };
+  const customerId = `cus_${randomUUID()}`;
+  context.mocks.stripe.customers.create.mockResolvedValueOnce({
+    id: customerId,
+  });
+
+  await workspaceCreated(event);
+  expect(context.mocks.stripe.customers.create).toHaveBeenCalledExactlyOnceWith(
+    { metadata: { orgId } },
+    { idempotencyKey: `stripe-customer:development::${orgId}` },
+  );
+  await workspaceCreated(event);
+  const api = clients();
+  await accept(api.portal.create({ headers, body: { returnUrl } }), [200]);
+  expect(context.mocks.stripe.customers.create).toHaveBeenCalledTimes(1);
+  expect(
+    context.mocks.stripe.billingPortal.sessions.create,
+  ).toHaveBeenCalledWith(expect.objectContaining({ customer: customerId }));
+  expect((await accept(api.status.get({ headers }), [200])).body.tier).toBe(
+    "limited-free-1",
+  );
+  expect(context.mocks.stripe.subscriptions.create).not.toHaveBeenCalled();
+});
+
+test("returns a retryable response after Stripe failure and binds the customer on the next Clerk delivery", async () => {
+  const { orgId, userId } = signIn();
+  const event = { id: orgId, created_by: userId, created_at: now() };
+  const customerId = `cus_${randomUUID()}`;
+  context.mocks.stripe.customers.create
+    .mockRejectedValueOnce(new Error("Stripe temporarily unavailable"))
+    .mockResolvedValueOnce({ id: customerId });
+  await workspaceCreated(event, 503);
+  const api = clients();
+  const free = (await accept(api.status.get({ headers }), [200])).body;
+  expect(free.tier).toBe("limited-free-1");
+  await workspaceCreated(event);
+  await accept(api.portal.create({ headers, body: { returnUrl } }), [200]);
+  const expected = [
+    { metadata: { orgId } },
+    { idempotencyKey: `stripe-customer:development::${orgId}` },
+  ];
+  expect(context.mocks.stripe.customers.create.mock.calls).toStrictEqual([
+    expected,
+    expected,
+  ]);
+  expect(
+    context.mocks.stripe.billingPortal.sessions.create,
+  ).toHaveBeenCalledWith(expect.objectContaining({ customer: customerId }));
+  expect((await accept(api.status.get({ headers }), [200])).body).toStrictEqual(
+    free,
+  );
+});
+
+test("can provision a verified organization without a creator and ignores a missing organization ID", async () => {
+  const { orgId } = signIn();
+  await workspaceCreated({ created_at: now() });
+  expect(context.mocks.stripe.customers.create).not.toHaveBeenCalled();
+  await workspaceCreated({ id: orgId, created_by: null, created_at: now() });
+  expect(context.mocks.stripe.customers.create).toHaveBeenCalledExactlyOnceWith(
+    { metadata: { orgId } },
+    { idempotencyKey: `stripe-customer:development::${orgId}` },
+  );
 });
 
 test("initializes the default Plan through a fresh payment-method portal and reuses its customer", async () => {
