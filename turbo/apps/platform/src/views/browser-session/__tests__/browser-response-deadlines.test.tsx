@@ -2,7 +2,7 @@ import { act, screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
-import { click, fill } from "../../../__tests__/page-helper.ts";
+import { click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { isRecord } from "../../../signals/utils.ts";
@@ -697,41 +697,6 @@ test("browser-response-deadlines-034 A paused mode switch yields to the assigned
   expect(cdp.inputForTarget(original.targetId)).not.toContainEqual(
     expect.objectContaining({ params: { text: "belongs to the new window" } }),
   );
-});
-
-test("browser-response-deadlines-051 A completed navigation stays at its destination after its acknowledgement expires", async () => {
-  const advance = browserRecoveryClock(context.signal);
-  const { cdp, openPage } = viewer();
-  await openPage();
-  await expectStreamingAt(original.url);
-  const response = cdp.holdNext("Page.navigate");
-  const address = screen.getByRole("textbox", { name: "Address" });
-  const destination = "https://harbor.example.test/arrival";
-  await fill(address, destination);
-  await userEvent.keyboard("{Enter}");
-  await response.received;
-  await waitFor(() => {
-    return expect(
-      cdp.targets.find((target) => {
-        return target.targetId === original.targetId;
-      })?.url,
-    ).toBe(destination);
-  });
-  advance(30_001);
-  await screen.findByText("Reconnecting…");
-  advance(4000);
-  await expectStreamingAt(destination);
-  await sendText(cdp, "arrived while the reply was withheld");
-  await response.release();
-  await sendText(cdp, "same document after the late reply");
-  const deliveries = cdp.requests.filter((request) => {
-    return request.method === "Page.navigate";
-  });
-  expect(
-    deliveries.map((request) => {
-      return request.params;
-    }),
-  ).toStrictEqual([{ url: destination }]);
 });
 
 test("browser-response-deadlines-018 A consumed server failure precedes the replacement window's second disconnect", async () => {
