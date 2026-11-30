@@ -1,3 +1,10 @@
 test_file	case_id	evidence	cold_samples_ms	cold_median_ms	cold_max_ms	selected_timeout_ms	failures
 src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-025	initial-split	1212.5,1172.9,1118.2	1172.9	1212.5	-	2
 src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-025	prior-revisit	1038.5,928.4,926.9	928.4	1038.5	-	0
+src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-conversation-parity-002	first-sweep	798.1,763.1,812.9	798.1	812.9	1000	0
+src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-conversation-parity-004	first-sweep	752.2,793.4,786.3	786.3	793.4	800	0
+src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-conversation-parity-005	first-sweep	758.6,759.5,715.4	758.6	759.5	800	0
+src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-conversation-parity-011	first-sweep	791.6,814.4,852.6	814.4	852.6	1000	0
+src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-conversation-parity-001	first-sweep	778.0,792.1,776.8	778.0	792.1	800	0
+src/signals/routes/__tests__/discord-conversation-public-run.test.ts	internal-callbacks-discord-022	first-sweep	818.0,851.5,818.4	818.4	851.5	1000	0
+src/signals/routes/__tests__/discord-conversation-public-run.test.ts	internal-callbacks-discord-023	first-sweep	820.7,809.0,854.1	820.7	854.1	1000	0

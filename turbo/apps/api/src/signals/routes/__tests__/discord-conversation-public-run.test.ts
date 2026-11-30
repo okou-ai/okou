@@ -1,0 +1,566 @@
+import { createHmac } from "node:crypto";
+import {
+  discordGatewayContract,
+  discordGatewaySigningPayload,
+  type DiscordGatewayEnvelope,
+} from "@okouai/api-contracts/contracts/discord-gateway";
+import { integrationsDiscordMessageContract } from "@okouai/api-contracts/contracts/integrations-discord-message";
+import { integrationsDiscordReadContract } from "@okouai/api-contracts/contracts/integrations-discord-read";
+import { http, HttpResponse } from "msw";
+import { expect, test } from "vitest";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
+import {
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
+import { now } from "../../../lib/time";
+import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { discordGatewayRoutes } from "../discord-gateway";
+import { integrationsDiscordMessageRoutes } from "../integrations-discord-message";
+import { integrationsDiscordReadRoutes } from "../integrations-discord-read";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
+import { createRouteMocks } from "./helpers/route-test";
+import {
+  executionEnvironment,
+  okouTokenFromExecution,
+} from "./helpers/chat-events-fixture";
+import {
+  mockDiscordApplication,
+  uniqueDiscordSnowflake,
+} from "./helpers/discord";
+import {
+  discordMessageForTest,
+  DISCORD_TEST_APPLICATION_ID,
+  DISCORD_TEST_GATEWAY_SECRET,
+  mockDiscordProvider,
+  setupConnectedDiscordActor,
+} from "./helpers/discord-fixture";
+import { captureConnectorExternalState } from "./helpers/public-connector-actor";
+import { publicRunOwner } from "./helpers/public-run-owner";
+
+const context = testContext();
+const runs = createRunsApi(context);
+
+async function discordInbox() {
+  const linked = await setupConnectedDiscordActor(context);
+  const provider = mockDiscordProvider(linked);
+  mockDiscordApplication(1 << 18);
+  const owner = publicRunOwner(context, linked.actor, {
+    restoreEnvironment: captureConnectorExternalState(context, [
+      "DISCORD_APPLICATION_ID",
+      "DISCORD_BOT_TOKEN",
+      "DISCORD_GATEWAY_SECRET",
+      "DISCORD_PUBLIC_KEY",
+    ]),
+  });
+  const gateway = setupApp({ context, routes: discordGatewayRoutes })(
+    discordGatewayContract,
+  );
+  function message(options: Parameters<typeof discordMessageForTest>[1]) {
+    return discordMessageForTest(linked, options);
+  }
+  function receive(
+    payload: ReturnType<typeof message>,
+    eventId = `MESSAGE_CREATE:${payload.id}`,
+  ) {
+    const body: DiscordGatewayEnvelope = {
+      version: 1,
+      applicationId: DISCORD_TEST_APPLICATION_ID,
+      eventType: "MESSAGE_CREATE",
+      eventId,
+      payload,
+    };
+    const timestamp = Math.floor(now() / 1000).toString();
+    const signature = createHmac("sha256", DISCORD_TEST_GATEWAY_SECRET)
+      .update(discordGatewaySigningPayload(timestamp, JSON.stringify(body)))
+      .digest("hex");
+    return owner.run(() => {
+      return accept(
+        gateway.post({
+          extraHeaders: {
+            "x-discord-gateway-timestamp": timestamp,
+            "x-discord-gateway-signature": signature,
+          },
+          body,
+        }),
+        [200],
+      );
+    });
+  }
+  function nextExecution() {
+    return owner.run(async () => {
+      const execution = await runs.nextReceivedExecution(linked.runnerGroup);
+      owner.rememberExecution(execution.runId, execution.sandboxToken);
+      return execution;
+    });
+  }
+  return { linked, provider, message, receive, nextExecution };
+}
+
+type DiscordInbox = Awaited<ReturnType<typeof discordInbox>>;
+
+async function activeDiscordGuild() {
+  const inbox = await discordInbox();
+  const channelId = inbox.provider.guildChannelId;
+  const mention = inbox.message({
+    channelId,
+    content: `<@${inbox.linked.botUserId}> Review the release tasks`,
+  });
+  expect((await inbox.receive(mention)).body.outcome).toBe("accepted");
+  const execution = await inbox.nextExecution();
+  const headers = {
+    authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+  };
+  const write = setupApp({ context, routes: integrationsDiscordMessageRoutes })(
+    integrationsDiscordMessageContract,
+  );
+  const read = setupApp({ context, routes: integrationsDiscordReadRoutes })(
+    integrationsDiscordReadContract,
+  );
+  return { ...inbox, channelId, headers, write, read, execution };
+}
+
+async function completeDiscordRun(
+  execution: Awaited<ReturnType<DiscordInbox["nextExecution"]>>,
+) {
+  await createWebhookCallbackApi(context).requestAgentComplete(
+    {
+      runId: execution.runId,
+      exitCode: 0,
+      completion: {
+        cliAgentType: "claude-code",
+        cliAgentSessionId: `discord-context-${execution.runId}`,
+        cliAgentSessionHistoryDisposition: "native_only",
+      },
+    },
+    { authorization: `Bearer ${execution.sandboxToken}` },
+    [200],
+  );
+  await flushWaitUntilForTest();
+}
+
+function store(
+  inbox: DiscordInbox,
+  channelId: string,
+  id: string,
+  content: string,
+) {
+  const message = inbox.message({ channelId, id, content, guild: false });
+  inbox.provider.messages.set(id, message);
+  return message;
+}
+
+test(
+  "discord-conversation-parity-002 presents ten prior channel messages with resolved mentions",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await discordInbox();
+    const channelId = inbox.provider.guildChannelId;
+    const firstSnowflake = BigInt(uniqueDiscordSnowflake());
+    const referencedUser = uniqueDiscordSnowflake();
+    for (const index of Array.from({ length: 14 }, (_, index) => {
+      return index;
+    })) {
+      const id = String(firstSnowflake + BigInt(index));
+      const entry = store(
+        inbox,
+        channelId,
+        id,
+        `Decision ${String(index).padStart(2, "0")}\nAsk <@${referencedUser}>`,
+      );
+      inbox.provider.messages.set(id, {
+        ...entry,
+        mentions: [
+          {
+            id: referencedUser,
+            username: "reviewer",
+            global_name: "Release Reviewer",
+          },
+        ],
+      });
+    }
+    const mention = inbox.message({
+      id: String(firstSnowflake + 12n),
+      channelId,
+      content: `<@${inbox.linked.botUserId}> Summarize the release decisions`,
+    });
+    expect((await inbox.receive(mention)).body.outcome).toBe("accepted");
+    const execution = await inbox.nextExecution();
+    expect(execution.prompt).toContain("Summarize the release decisions");
+    const history = execution.appendSystemPrompt ?? "";
+    expect(history.match(/Decision \d{2}/gu)).toStrictEqual(
+      Array.from({ length: 10 }, (_, index) => {
+        return `Decision ${String(index + 2).padStart(2, "0")}`;
+      }),
+    );
+    expect(history).toContain("Decision 11\nAsk");
+    expect(history).toContain("Release Reviewer");
+    expect(history).toContain(referencedUser);
+    expect(history).toContain(
+      `- SENDER: {id: ${inbox.linked.discordUserId}, name: member}`,
+    );
+    expect(history.match(/- RELATIVE_INDEX: -\d+/gu)).toStrictEqual(
+      Array.from({ length: 10 }, (_, index) => {
+        return `- RELATIVE_INDEX: ${index - 10}`;
+      }),
+    );
+    expect(history).not.toContain("# Discord Thread Context");
+    expect(history).not.toContain("Summarize the release decisions");
+    await completeDiscordRun(execution);
+  },
+);
+
+test(
+  "discord-conversation-parity-004 retains readable thread history when parent history is denied",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await discordInbox();
+    const thread = inbox.provider.createThread(uniqueDiscordSnowflake());
+    const unrelated = uniqueDiscordSnowflake();
+    const firstSnowflake = BigInt(uniqueDiscordSnowflake());
+    store(
+      inbox,
+      inbox.provider.guildChannelId,
+      String(firstSnowflake),
+      "Unavailable parent discussion",
+    );
+    store(
+      inbox,
+      thread.id,
+      String(firstSnowflake + 1n),
+      "Approved rollback checklist",
+    );
+    const foreign = store(
+      inbox,
+      unrelated,
+      String(firstSnowflake + 2n),
+      "Unrelated team draft",
+    );
+    inbox.provider.channels.set(unrelated, {
+      id: unrelated,
+      type: 0,
+      guild_id: inbox.linked.guildId,
+      name: "other-team",
+      permission_overwrites: [],
+    });
+    server.use(
+      http.get(
+        `https://discord.com/api/v10/channels/${inbox.provider.guildChannelId}/messages`,
+        () => {
+          return HttpResponse.json(
+            { message: "Missing Access", code: 50_001 },
+            { status: 403 },
+          );
+        },
+      ),
+    );
+    const mention = inbox.message({
+      id: String(firstSnowflake + 3n),
+      channelId: thread.id,
+      content: `<@${inbox.linked.botUserId}> Summarize my thread`,
+    });
+    const referenced = {
+      ...mention,
+      message_reference: { channel_id: unrelated, message_id: foreign.id },
+    };
+    expect((await inbox.receive(referenced)).body.outcome).toBe("accepted");
+    const execution = await inbox.nextExecution();
+    expect(execution.appendSystemPrompt).toContain(
+      "Approved rollback checklist",
+    );
+    expect(execution.appendSystemPrompt).not.toMatch(
+      /Unavailable parent discussion|Unrelated team draft/u,
+    );
+    await completeDiscordRun(execution);
+  },
+);
+
+test(
+  "discord-conversation-parity-005 does not import another workspace's referenced content into a DM",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await discordInbox();
+    const otherWorkspace = uniqueDiscordSnowflake();
+    const otherChannel = uniqueDiscordSnowflake();
+    inbox.provider.channels.set(otherChannel, {
+      id: otherChannel,
+      type: 0,
+      guild_id: otherWorkspace,
+      name: "private",
+      permission_overwrites: [],
+    });
+    const foreign = store(
+      inbox,
+      otherChannel,
+      uniqueDiscordSnowflake(),
+      "Other workspace private notes",
+    );
+    const direct = inbox.message({
+      channelId: inbox.provider.dmChannelId,
+      content: "Summarize my own plan",
+      guild: false,
+    });
+    const referenced = {
+      ...direct,
+      message_reference: { channel_id: otherChannel, message_id: foreign.id },
+    };
+    expect((await inbox.receive(referenced)).body.outcome).toBe("accepted");
+    const execution = await inbox.nextExecution();
+    expect(execution.prompt).toBe("Summarize my own plan");
+    expect(execution.appendSystemPrompt).not.toContain(foreign.content);
+    await completeDiscordRun(execution);
+  },
+);
+
+test(
+  "discord-conversation-parity-011 requires history permission for a reply and still allows ordinary writes",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await activeDiscordGuild();
+    const guildId = inbox.linked.guildId;
+    const target = store(
+      inbox,
+      inbox.channelId,
+      uniqueDiscordSnowflake(),
+      "Previous decision",
+    );
+    // VIEW_CHANNEL + SEND_MESSAGES + SEND_MESSAGES_IN_THREADS, without READ_MESSAGE_HISTORY.
+    inbox.provider.state.everyonePermissions = String(
+      (1n << 10n) | (1n << 11n) | (1n << 38n),
+    );
+    await accept(
+      inbox.read.history({
+        headers: inbox.headers,
+        query: { guildId, channelId: inbox.channelId },
+      }),
+      [404],
+    );
+    const denied = await accept(
+      inbox.write.sendMessage({
+        headers: inbox.headers,
+        body: {
+          guildId,
+          channelId: inbox.channelId,
+          text: "Rejected reference",
+          replyToMessageId: target.id,
+        },
+      }),
+      [404],
+    );
+    expect(denied.body.error.deliveredMessages).toStrictEqual([]);
+    const permitted = await accept(
+      inbox.write.sendMessage({
+        headers: inbox.headers,
+        body: {
+          guildId,
+          channelId: inbox.channelId,
+          text: "New deployment announcement",
+        },
+      }),
+      [200],
+    );
+    expect(permitted.body.messages).toStrictEqual([
+      {
+        id: expect.any(String),
+        channelId: inbox.channelId,
+        url: expect.any(String),
+      },
+    ]);
+    expect(
+      inbox.provider.sentMessages
+        .filter(({ channel_id: channelId }) => {
+          return channelId === inbox.channelId;
+        })
+        .map(({ content }) => {
+          return content;
+        }),
+    ).toStrictEqual([expect.stringContaining("New deployment announcement")]);
+    await completeDiscordRun(inbox.execution);
+  },
+);
+
+async function completeInLockedThread(moderator: boolean) {
+  const inbox = await discordInbox();
+  const thread = inbox.provider.createThread(uniqueDiscordSnowflake());
+  const mention = inbox.message({
+    channelId: thread.id,
+    content: `<@${inbox.linked.botUserId}> Collect the release risks`,
+  });
+  expect((await inbox.receive(mention)).body.outcome).toBe("accepted");
+  const execution = await inbox.nextExecution();
+  const metadata = thread.thread_metadata;
+  if (!metadata) {
+    throw new Error("Expected native thread metadata");
+  }
+  thread.thread_metadata = { ...metadata, archived: true, locked: true };
+  inbox.provider.state.everyonePermissions = String(
+    (1n << 10n) |
+      (1n << 11n) |
+      (1n << 16n) |
+      (1n << 38n) |
+      (moderator ? 1n << 34n : 0n),
+  );
+  const answer = "Release risk: the cache migration needs approval.";
+  const callbacks = createWebhookCallbackApi(context);
+  const headers = { authorization: `Bearer ${execution.sandboxToken}` };
+  await callbacks.requestAgentEvents(
+    {
+      runId: execution.runId,
+      events: [
+        {
+          type: "assistant",
+          sequenceNumber: 1,
+          message: { content: [{ type: "text", text: answer }] },
+        },
+      ],
+    },
+    headers,
+    [200],
+  );
+  await callbacks.requestAgentComplete(
+    {
+      runId: execution.runId,
+      exitCode: 0,
+      lastEventSequence: 1,
+      completion: {
+        cliAgentType: "claude-code",
+        cliAgentSessionId: `discord-native-${execution.runId}`,
+        cliAgentSessionHistoryDisposition: "native_only",
+      },
+    },
+    headers,
+    [200],
+  );
+  await flushWaitUntilForTest();
+  const threadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
+  if (!threadId) {
+    throw new Error("Missing thread ID in execution");
+  }
+  const { userId, orgId } = inbox.linked;
+  createRouteMocks(context).clerk.session(userId, orgId, "org:admin");
+  const events = await readProjectedChatEvents(context, {
+    threadId,
+    headers: { authorization: "Bearer clerk-session" },
+  });
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      eventType: "run.completed",
+      runId: execution.runId,
+    }),
+  );
+  const replies = inbox.provider.sentMessages.filter(
+    ({ channel_id: channelId }) => {
+      return channelId === thread.id;
+    },
+  );
+  return { replies, answer };
+}
+
+test(
+  "internal-callbacks-discord-022 suppresses a reply to a locked thread for a member without Manage Threads",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { replies } = await completeInLockedThread(false);
+    expect(replies).toHaveLength(0);
+  },
+);
+
+test(
+  "internal-callbacks-discord-023 delivers a reply to a locked thread for a moderator",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { replies, answer } = await completeInLockedThread(true);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.content).toContain(answer);
+  },
+);
+
+test(
+  "discord-conversation-parity-001 preserves a starter, older quote, and attachment in bounded thread context",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await discordInbox();
+    const base = BigInt(uniqueDiscordSnowflake());
+    const parent = inbox.provider.guildChannelId;
+    for (let index = 0; index < 12; index += 1) {
+      store(
+        inbox,
+        parent,
+        String(base + BigInt(index)),
+        `Prior planning ${String(index).padStart(2, "0")}`,
+      );
+    }
+    const thread = inbox.provider.createThread(String(base + 12n));
+    store(inbox, parent, thread.id, "Release decision thread starter");
+    const quote = store(
+      inbox,
+      thread.id,
+      String(base + 13n),
+      "The earlier checkpoint decision",
+    );
+    for (let index = 14; index < 116; index += 1) {
+      store(
+        inbox,
+        thread.id,
+        String(base + BigInt(index)),
+        `Checkpoint ${index}\nSecond line of the update`,
+      );
+    }
+    const fileId = uniqueDiscordSnowflake();
+    const entry = store(inbox, thread.id, String(base + 116n), "");
+    const attachmentUrl =
+      "https://cdn.discordapp.com/attachments/private-checklist.pdf";
+    inbox.provider.messages.set(entry.id, {
+      ...entry,
+      attachments: [
+        {
+          id: fileId,
+          filename: "checklist.pdf",
+          content_type: "application/pdf",
+          size: 173,
+          url: attachmentUrl,
+          proxy_url: attachmentUrl,
+        },
+      ],
+    });
+    const prompt = "Summarize checkpoint approvals";
+    const mention = inbox.message({
+      id: String(base + 117n),
+      channelId: thread.id,
+      content: `<@${inbox.linked.botUserId}> ${prompt}`,
+    });
+    const referenced = {
+      ...mention,
+      message_reference: { channel_id: thread.id, message_id: quote.id },
+    };
+    expect((await inbox.receive(referenced)).body.outcome).toBe("accepted");
+    const execution = await inbox.nextExecution();
+    expect(execution.prompt).toContain(prompt);
+    const [parentHistory, threadHistory] = (
+      execution.appendSystemPrompt ?? ""
+    ).split("# Discord Thread Context");
+    expect(parentHistory).toContain("# Recent Channel Messages");
+    expect(parentHistory?.match(/Prior planning \d{2}/gu)).toHaveLength(10);
+    expect(threadHistory?.match(/- RELATIVE_INDEX: -\d+/gu)).toHaveLength(100);
+    expect(threadHistory).toContain("Release decision thread starter");
+    expect(threadHistory).toContain(
+      "[Referenced by current message]\nThe earlier checkpoint decision",
+    );
+    expect(threadHistory).toContain(
+      "Checkpoint 114\nSecond line of the update",
+    );
+    expect(threadHistory).toContain(
+      "[Discord file] checklist.pdf (application/pdf)",
+    );
+    expect(threadHistory).toContain(`[ID] ${fileId}`);
+    expect(threadHistory).toContain(`[Channel ID] ${thread.id}`);
+    expect(threadHistory).toContain(`[Message ID] ${entry.id}`);
+    expect(execution.appendSystemPrompt).not.toContain(attachmentUrl);
+    expect(execution.appendSystemPrompt).not.toContain(prompt);
+    await completeDiscordRun(execution);
+  },
+);
