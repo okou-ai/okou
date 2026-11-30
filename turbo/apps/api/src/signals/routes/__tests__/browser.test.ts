@@ -6,7 +6,7 @@ import {
 import { browserUserActionsContract } from "@okouai/api-contracts/contracts/browser-user-actions";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { HttpResponse, http } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -17,7 +17,6 @@ import { env, mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
 import { browserRoutes } from "../browser";
 import { browserAuthorizationRoutes } from "../browser-authorization";
 import { browserUserActionRoutes } from "../browser-user-actions";
@@ -799,14 +798,6 @@ function browserUserActionChangedCount(threadId: string): number {
 }
 
 describe("Browser user-action, preference, isolation, and authorization routes", () => {
-  beforeAll(async () => {
-    await settleIncludingAbort(async () => {
-      const warmupUser = createBddApi(context).user();
-      await runsApi.grantProEntitlement(warmupUser);
-      await runsApi.configureRunnerGroup();
-    });
-  });
-
   it(
     "browser-002 keeps all native input operations within the request owner for another user",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

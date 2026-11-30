@@ -5,7 +5,7 @@ import {
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -36,46 +36,6 @@ const threadsApi = app(chatThreadsContract);
 const threadEventsApi = app(chatThreadEventsContract);
 const chatEventsApi = app(chatEventsContract);
 const runsCancelApi = app(runsCancelContract);
-
-// File-level route & schema warm-up (unauthenticated 401s: zero DB access, zero side effects).
-beforeAll(async () => {
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  await Promise.all([
-    accept(
-      threadsApi.create({ headers: {}, body: { title: "warmup" } }),
-      [401],
-    ),
-    accept(
-      threadEventsApi.rows({
-        headers: {},
-        params: { threadId: randomUUID() },
-        query: { sinceSeqId: 0, limit: 1 },
-      }),
-      [401],
-    ),
-    accept(
-      chatEventsApi.send({
-        headers: {},
-        body: {
-          prompt: "warmup",
-          hasTextContent: true,
-          clientEventId: randomUUID(),
-          userMessage: {
-            version: 1,
-            parts: [{ type: "text", text: "warmup" }],
-          },
-        },
-      }),
-      [401],
-    ),
-    accept(
-      runsCancelApi.cancel({ headers: {}, params: { id: randomUUID() } }),
-      [401],
-    ),
-  ]);
-});
 
 function signIn(user: ApiTestUser) {
   createRouteMocks(context).clerk.session(

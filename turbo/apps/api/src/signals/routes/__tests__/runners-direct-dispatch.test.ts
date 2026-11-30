@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
-import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   cliAuthApproveContract,
   cliAuthDeviceContract,
@@ -23,7 +22,7 @@ import {
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import type { infer as zInfer } from "zod";
 
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
@@ -33,13 +32,12 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockOptionalEnv, optionalEnv } from "../../../lib/env";
+import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
-import { chatThreadRoutes } from "../chat-threads";
 import { cliAuthRoutes } from "../cli-auth";
 import { instructionsRoutes } from "../instructions";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -114,10 +112,6 @@ const chatEventsApi = setupApp({
   context,
   routes: chatEventsRoutes,
 })(chatEventsContract);
-const chatThreadEventsApi = setupApp({
-  context,
-  routes: chatThreadRoutes,
-})(chatThreadEventsContract);
 const runnersHeartbeatApi = setupApp({
   context,
   routes: runnersRoutes,
@@ -647,106 +641,6 @@ function acceptedResponse(dispatch: CapturedDispatch): Response {
 }
 
 describe("Direct Runner dispatch", () => {
-  beforeAll(async () => {
-    const previousClerkSecret = optionalEnv("CLERK_WEBHOOK_SIGNING_SECRET");
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-    context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-      new Error("warmup"),
-    );
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    const warmed = await settleIncludingAbort(async () => {
-      await Promise.all([
-        accept(webhooksClerkApi.post({ body: "{}", extraHeaders: {} }), [401]),
-        accept(
-          personalModelProvidersApi.upsert({
-            headers: {},
-            body: { type: "claude-code-oauth-token", secret: "warmup" },
-          }),
-          [401],
-        ),
-        accept(
-          instructionsApi.update({
-            headers: {},
-            body: { content: "warmup" },
-          }),
-          [401],
-        ),
-        accept(
-          chatEventsApi.send({
-            headers: {},
-            body: {
-              prompt: "warmup",
-              hasTextContent: true,
-              clientEventId: randomUUID(),
-              userMessage: {
-                version: 1,
-                parts: [{ type: "text", text: "warmup" }],
-              },
-            },
-          }),
-          [401],
-        ),
-        accept(
-          chatThreadEventsApi.rows({
-            headers: {},
-            params: { threadId: warmupId },
-            query: { sinceSeqId: 0, limit: 10 },
-          }),
-          [401],
-        ),
-        accept(
-          runnersHeartbeatApi.heartbeat({
-            headers: {},
-            body: heartbeatPayload({
-              runnerId: warmupId,
-              runnerHostname: `runner-${warmupId}.okou.app`,
-              group: "vm0/warmup",
-            }),
-          }),
-          [401],
-        ),
-        accept(
-          runsByIdApi.getById({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          runRunnerApi.getRunner({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(runsQueueApi.getQueue({ headers: {} }), [401]),
-        accept(
-          runContextApi.getContext({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          runsCancelApi.cancel({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          webhooksAgentCompleteApi.complete({
-            headers: {},
-            body: { runId: warmupId, exitCode: 0 },
-          }),
-          [401],
-        ),
-        accept(
-          cliAuthApproveApi.approve({
-            headers: {},
-            body: { device_code: "warmup" },
-          }),
-          [401],
-        ),
-      ]);
-    });
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", previousClerkSecret);
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
-
   it(
     "runners-direct-dispatch-007 persists preparation failure and releases admission before another Run",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

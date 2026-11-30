@@ -12,13 +12,12 @@ import {
   runsByIdContract,
   runsCancelContract,
 } from "@okouai/api-contracts/contracts/run-routes";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
 import {
   webhookClerkContract,
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -26,12 +25,7 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import {
-  clearMockedEnv,
-  env,
-  mockEnv,
-  mockOptionalEnv,
-} from "../../../lib/env";
+import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
@@ -39,7 +33,6 @@ import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { projectRoutes } from "../projects";
-import { runnersRoutes } from "../runners";
 import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -77,10 +70,6 @@ describe("project reference admission through chat send", () => {
     context,
     routes: webhooksClerkRoutes,
   })(webhookClerkContract);
-  const runnersHeartbeatClient = setupAppWithRoutes({
-    context,
-    routes: runnersRoutes,
-  })(runnersHeartbeatContract);
   const agentCompleteClient = setupAppWithRoutes({
     context,
     routes: webhooksAgentCompleteRoutes,
@@ -286,92 +275,6 @@ describe("project reference admission through chat send", () => {
     }
     throw new Error(`Unexpected cliAgentType: ${cliAgentType}`);
   }
-
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-    context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-      new Error("warmup"),
-    );
-    const warmupId = randomUUID();
-    await Promise.all([
-      accept(projectsClient.list({ headers: {} }), [401]),
-      accept(
-        chatEventsClient.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-            hasTextContent: true,
-          },
-        }),
-        [401],
-      ),
-      accept(
-        chatThreadsClient.create({ headers: {}, body: { model: null } }),
-        [401],
-      ),
-      accept(
-        chatThreadEventsClient.rows({
-          headers: {},
-          params: { threadId: warmupId },
-          query: { sinceSeqId: 0, limit: 1 },
-        }),
-        [401],
-      ),
-      accept(clerkWebhookClient.post({ body: "{}" }), [401]),
-      accept(
-        runnersHeartbeatClient.heartbeat({
-          headers: {},
-          body: {
-            runnerId: warmupId,
-            group: "vm0/warmup",
-            snapshotGeneration: 1,
-            snapshotSequence: 1,
-            totalVcpu: 2,
-            totalMemoryMb: 4096,
-            maxConcurrent: 1,
-            allocatedVcpu: 0,
-            allocatedMemoryMb: 0,
-            runningCount: 0,
-            admittableProfiles: ["vm0/default"],
-            heldSandboxStates: [],
-            heldHomeStates: [],
-            activeReuseProducers: [],
-            mode: "running",
-          },
-        }),
-        [401],
-      ),
-      accept(
-        agentCompleteClient.complete({
-          headers: {},
-          body: { runId: warmupId, exitCode: 0 },
-        }),
-        [401],
-      ),
-      accept(
-        runsCancelClient.cancel({
-          headers: {},
-          params: { id: warmupId },
-        }),
-        [401],
-      ),
-      accept(
-        runsByIdClient.getById({
-          headers: {},
-          params: { id: warmupId },
-        }),
-        [401],
-      ),
-    ]);
-    clearMockedEnv();
-  });
 
   it("project-reference-validation-009 rejects a batch containing a foreign organization project without leaking its existence", async () => {
     const member = bdd.user();

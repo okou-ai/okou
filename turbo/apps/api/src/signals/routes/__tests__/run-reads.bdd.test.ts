@@ -1,62 +1,14 @@
 import { randomUUID } from "node:crypto";
-
-import { authContract } from "@okouai/api-contracts/contracts/auth";
-import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { instructionsContract } from "@okouai/api-contracts/contracts/instructions";
-import {
-  logsByIdContract,
-  logsListContract,
-} from "@okouai/api-contracts/contracts/logs";
-import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
-import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import {
-  runsByIdContract,
-  runsCancelContract,
-  runsQueueContract,
-} from "@okouai/api-contracts/contracts/run-routes";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
-import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
-import {
-  webhookClerkContract,
-  webhookCompleteContract,
-  webhookStripeContract,
-} from "@okouai/api-contracts/contracts/webhooks";
-import {
-  workflowAutomationsContract,
-  workflowsCollectionContract,
-} from "@okouai/api-contracts/contracts/workflows";
-import { beforeAll, describe, expect, it } from "vitest";
-
-import { setupAppWithRoutes } from "../../../__tests__/test-app";
+import { describe, expect, it } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { createAppWithRoutes } from "../../../app-factory-core";
-import { mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
-import { authMeRoutes } from "../auth-me";
-import { billingStatusRoutes } from "../billing-status";
-import { chatEventsRoutes } from "../chat-events";
-import { instructionsRoutes } from "../instructions";
-import { logsRoutes } from "../logs";
-import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { onboardingCompleteRoutes } from "../onboarding-complete";
-import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
-import { runsCancelRoutes } from "../runs-cancel";
-import { userModelPreferenceRoutes } from "../user-model-preference";
-import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
-import { webhooksClerkRoutes } from "../webhooks-clerk";
-import { webhooksStripeRoutes } from "../webhooks-stripe";
-import { webhooksWorkflowAutomationsRoutes } from "../webhooks-workflow-automations";
-import { workflowAutomationsRoutes } from "../workflow-automations";
-import { workflowsRoutes } from "../workflows";
 import {
   createBddApi,
   expectApiError,
@@ -82,27 +34,6 @@ import {
   refreshConcurrencyEntitlement,
 } from "./helpers/stripe-billing-webhook";
 
-const WARMUP_RUN_ID = "00000000-0000-4000-8000-000000000001";
-const WARMUP_WORKFLOW_ID = "00000000-0000-4000-8000-000000000002";
-
-const WARMUP_HEARTBEAT_BODY = Object.freeze({
-  runnerId: "00000000-0000-4000-8000-000000000003",
-  group: "vm0/warmup",
-  snapshotGeneration: 1,
-  snapshotSequence: 1,
-  totalVcpu: 8,
-  totalMemoryMb: 16_384,
-  maxConcurrent: 2,
-  allocatedVcpu: 0,
-  allocatedMemoryMb: 0,
-  runningCount: 0,
-  admittableProfiles: Object.freeze(["vm0/default"]),
-  heldSandboxStates: Object.freeze([]),
-  heldHomeStates: Object.freeze([]),
-  activeReuseProducers: Object.freeze([]),
-  mode: "running" as const,
-});
-
 function clerkProfile(actor: ApiTestUser) {
   const emailId = `email_${actor.userId}`;
   return {
@@ -123,162 +54,6 @@ describe("run-reads.bdd", () => {
   const webhooks = createWebhookCallbackApi(context);
   const workflows = createWorkflowsBddApi(context);
   const fixture = createChatEventsFixture(context);
-
-  const authMeWarmup = setupAppWithRoutes({ context, routes: authMeRoutes })(
-    authContract,
-  );
-  const onboardingWarmup = setupAppWithRoutes({
-    context,
-    routes: onboardingCompleteRoutes,
-  })(onboardingCompleteContract);
-  const billingStatusWarmup = setupAppWithRoutes({
-    context,
-    routes: billingStatusRoutes,
-  })(billingStatusContract);
-  const providersWarmup = setupAppWithRoutes({
-    context,
-    routes: meModelProvidersUpsertRoutes,
-  })(personalModelProvidersMainContract);
-  const modelPrefWarmup = setupAppWithRoutes({
-    context,
-    routes: userModelPreferenceRoutes,
-  })(userModelPreferenceContract);
-  const instructionsWarmup = setupAppWithRoutes({
-    context,
-    routes: instructionsRoutes,
-  })(instructionsContract);
-  const chatEventsWarmup = setupAppWithRoutes({
-    context,
-    routes: chatEventsRoutes,
-  })(chatEventsContract);
-  const logsListWarmup = setupAppWithRoutes({ context, routes: logsRoutes })(
-    logsListContract,
-  );
-  const logsByIdWarmup = setupAppWithRoutes({ context, routes: logsRoutes })(
-    logsByIdContract,
-  );
-  const runsByIdWarmup = setupAppWithRoutes({ context, routes: runsRoutes })(
-    runsByIdContract,
-  );
-  const runsQueueWarmup = setupAppWithRoutes({ context, routes: runsRoutes })(
-    runsQueueContract,
-  );
-  const runsCancelWarmup = setupAppWithRoutes({
-    context,
-    routes: runsCancelRoutes,
-  })(runsCancelContract);
-  const runnersWarmup = setupAppWithRoutes({ context, routes: runnersRoutes })(
-    runnersHeartbeatContract,
-  );
-  const completeWarmup = setupAppWithRoutes({
-    context,
-    routes: webhooksAgentCompleteRoutes,
-  })(webhookCompleteContract);
-  const clerkWebhookWarmup = setupAppWithRoutes({
-    context,
-    routes: webhooksClerkRoutes,
-  })(webhookClerkContract);
-  const stripeWebhookWarmup = setupAppWithRoutes({
-    context,
-    routes: webhooksStripeRoutes,
-  })(webhookStripeContract);
-  const workflowsWarmup = setupAppWithRoutes({
-    context,
-    routes: workflowsRoutes,
-  })(workflowsCollectionContract);
-  const automationsWarmup = setupAppWithRoutes({
-    context,
-    routes: workflowAutomationsRoutes,
-  })(workflowAutomationsContract);
-
-  beforeAll(async () => {
-    const previousClerkSecret = optionalEnv("CLERK_WEBHOOK_SIGNING_SECRET");
-    const previousStripeSecret = optionalEnv("STRIPE_WEBHOOK_SECRET");
-    const warmed = await settleIncludingAbort(async () => {
-      context.mocks.clerk.authenticateRequest.mockResolvedValue({
-        isAuthenticated: false,
-      });
-      mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup_clerk");
-      mockOptionalEnv("STRIPE_WEBHOOK_SECRET", "whsec_warmup_stripe");
-      context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-        new Error("warmup"),
-      );
-
-      await Promise.all([
-        authMeWarmup.me({ headers: {} }),
-        onboardingWarmup.complete({ headers: {}, body: {} }),
-        billingStatusWarmup.get({ headers: {} }),
-        providersWarmup.upsert({
-          headers: {},
-          body: { type: "claude-code-oauth-token", secret: "warmup" },
-        }),
-        modelPrefWarmup.update({
-          headers: {},
-          body: { selectedModel: "claude-fable-5-1", serviceTier: null },
-        }),
-        instructionsWarmup.update({ headers: {}, body: { content: "warmup" } }),
-        chatEventsWarmup.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            hasTextContent: true,
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-          },
-        }),
-        logsListWarmup.list({ headers: {}, query: {} }),
-        logsByIdWarmup.getById({ headers: {}, params: { id: WARMUP_RUN_ID } }),
-        runsByIdWarmup.getById({ headers: {}, params: { id: WARMUP_RUN_ID } }),
-        runsQueueWarmup.getQueue({ headers: {} }),
-        runsCancelWarmup.cancel({ headers: {}, params: { id: WARMUP_RUN_ID } }),
-        runnersWarmup.heartbeat({
-          headers: {},
-          body: {
-            ...WARMUP_HEARTBEAT_BODY,
-            admittableProfiles: [...WARMUP_HEARTBEAT_BODY.admittableProfiles],
-            heldSandboxStates: [...WARMUP_HEARTBEAT_BODY.heldSandboxStates],
-            heldHomeStates: [...WARMUP_HEARTBEAT_BODY.heldHomeStates],
-            activeReuseProducers: [
-              ...WARMUP_HEARTBEAT_BODY.activeReuseProducers,
-            ],
-          },
-        }),
-        completeWarmup.complete({
-          headers: {},
-          body: { runId: WARMUP_RUN_ID, exitCode: 0 },
-        }),
-        clerkWebhookWarmup.post({ body: "{}", extraHeaders: {} }),
-        stripeWebhookWarmup.post({ body: "{}", extraHeaders: {} }),
-        workflowsWarmup.create({
-          headers: {},
-          body: { name: "warmup", visibility: "public" },
-        }),
-        automationsWarmup.create({
-          headers: {},
-          params: { workflowId: WARMUP_WORKFLOW_ID },
-          body: { kind: "event", eventType: "webhook-received" },
-        }),
-        createAppWithRoutes({
-          signal: context.signal,
-          routes: webhooksWorkflowAutomationsRoutes,
-        }).request("/api/webhooks/workflow-automations/warmup-token", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "content-length": "9999999",
-          },
-          body: "{}",
-        }),
-      ]);
-    });
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", previousClerkSecret);
-    mockOptionalEnv("STRIPE_WEBHOOK_SECRET", previousStripeSecret);
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
 
   async function onboardWorkspaceMember(orgId: string) {
     const member = bdd.user({ orgId, orgRole: "org:member" });

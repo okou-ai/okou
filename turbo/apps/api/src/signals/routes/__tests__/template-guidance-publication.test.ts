@@ -7,7 +7,7 @@ import { presentationTemplatesContract } from "@okouai/api-contracts/contracts/p
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
 import { formatUserPresentationTemplateId } from "@okouai/core/presentation-template-selection";
 import { readTemplateGuidanceBundle } from "@okouai/core/template-guidance-bundle";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -130,14 +130,6 @@ describe("POST /api/user-templates", () => {
 });
 
 describe("template guidance publication in Runs", () => {
-  beforeAll(async () => {
-    await settleIncludingAbort(async () => {
-      const warmupUser = createBddApi(context).user();
-      await runs.grantProEntitlement(warmupUser);
-      await runs.configureRunnerGroup();
-    });
-  });
-
   function signIn(actor: ApiTestUser) {
     createRouteMocks(context).clerk.session(
       actor.userId,

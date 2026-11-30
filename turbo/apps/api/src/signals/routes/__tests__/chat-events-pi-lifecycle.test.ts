@@ -7,38 +7,23 @@ import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat-events";
 import {
   chatEventsContract,
-  chatThreadMetadataContract,
   resolveChatEventRecommendedFollowups,
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  DISABLED_PAID_TOOLS_ENV_VAR,
-  paidToolsContract,
-} from "@okouai/api-contracts/contracts/paid-tools";
+import { DISABLED_PAID_TOOLS_ENV_VAR } from "@okouai/api-contracts/contracts/paid-tools";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
-import {
-  runContextContract,
-  runsByIdContract,
-} from "@okouai/api-contracts/contracts/run-routes";
 import {
   CANONICAL_PI_MEMORY_MOUNT_PATH,
   type ExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
-import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
-import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
-import {
-  webhookCompleteContract,
-  webhookEventsContract,
-  webhookUsageEventContract,
-} from "@okouai/api-contracts/contracts/webhooks";
 import {
   materializePiAgentModelConfig,
   runPiSubagent,
 } from "@okouai/pi-agent-runtime/node";
 import { http, HttpResponse } from "msw";
 import { Header, x as extractTar } from "tar";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import {
   accept,
@@ -57,17 +42,8 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
-import { chatThreadGetRoutes } from "../chat-threads-get";
-import { paidToolsRoutes } from "../paid-tools";
 import { proactiveSuggestionsRoutes } from "../proactive-preferences";
-import { runDetailRoutes } from "../run-detail";
-import { runsRoutes } from "../runs";
-import { usageRecordRoutes } from "../usage-record";
-import { userModelPreferenceRoutes } from "../user-model-preference";
 import { userPreferencesRoutes } from "../user-preferences";
-import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
-import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -112,8 +88,6 @@ const BROWSER_ENABLED_PROMPT_SNIPPET =
 
 const BROWSER_DISABLED_PROMPT_SNIPPET =
   "Okou Browser is currently off for this chat thread.";
-
-const WARMUP_UUID = "00000000-0000-4000-8000-000000000001";
 
 const MEMORY_RECALL_TOOL_CALLS = Object.freeze([
   Object.freeze({ name: "memories_list", arguments: {} }),
@@ -479,172 +453,14 @@ describe("chat-events-pi-lifecycle", () => {
     context,
     routes: chatEventsRoutes,
   })(chatEventsContract);
-  const chatThreadMetaClient = setupAppWithRoutes({
-    context,
-    routes: chatThreadGetRoutes,
-  })(chatThreadMetadataContract);
   const userPreferencesClient = setupAppWithRoutes({
     context,
     routes: userPreferencesRoutes,
   })(userPreferencesContract);
-  const userModelPreferenceClient = setupAppWithRoutes({
-    context,
-    routes: userModelPreferenceRoutes,
-  })(userModelPreferenceContract);
-  const paidToolsClient = setupAppWithRoutes({
-    context,
-    routes: paidToolsRoutes,
-  })(paidToolsContract);
   const proactiveSuggestionsClient = setupAppWithRoutes({
     context,
     routes: proactiveSuggestionsRoutes,
   })(proactiveSuggestionsContract);
-  const runsByIdClient = setupAppWithRoutes({
-    context,
-    routes: runsRoutes,
-  })(runsByIdContract);
-  const runContextClient = setupAppWithRoutes({
-    context,
-    routes: runDetailRoutes,
-  })(runContextContract);
-  const usageRecordClient = setupAppWithRoutes({
-    context,
-    routes: usageRecordRoutes,
-  })(usageRecordContract);
-  const webhookEventsClient = setupAppWithRoutes({
-    context,
-    routes: webhooksAgentEventsRoutes,
-  })(webhookEventsContract);
-  const webhookCompleteClient = setupAppWithRoutes({
-    context,
-    routes: webhooksAgentCompleteRoutes,
-  })(webhookCompleteContract);
-  const webhookUsageClient = setupAppWithRoutes({
-    context,
-    routes: webhooksAgentHealthUsageTelemetryRoutes,
-  })(webhookUsageEventContract);
-
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    await Promise.all([
-      accept(
-        chatEventsClient.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            hasTextContent: true,
-            clientEventId: WARMUP_UUID,
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-          },
-        }),
-        [401],
-      ),
-      accept(
-        chatThreadMetaClient.get({
-          headers: {},
-          params: { id: WARMUP_UUID },
-        }),
-        [401],
-      ),
-      accept(
-        userPreferencesClient.update({
-          headers: {},
-          body: { cloudBrowserEnabledByDefault: true },
-        }),
-        [401],
-      ),
-      accept(
-        userModelPreferenceClient.updateImageModel({
-          headers: {},
-          body: { selectedImageModel: "gpt-image-2.5-flare" },
-        }),
-        [401],
-      ),
-      accept(
-        paidToolsClient.update({
-          headers: {},
-          params: { toolId: "web-search" },
-          body: { disabled: false },
-        }),
-        [401],
-      ),
-      accept(
-        proactiveSuggestionsClient.update({
-          headers: {},
-          body: { enabled: false },
-        }),
-        [401],
-      ),
-      accept(
-        runsByIdClient.getById({
-          headers: {},
-          params: { id: WARMUP_UUID },
-        }),
-        [401],
-      ),
-      accept(
-        runContextClient.getContext({
-          headers: {},
-          params: { id: WARMUP_UUID },
-        }),
-        [401],
-      ),
-      accept(
-        usageRecordClient.get({
-          headers: {},
-          query: { scope: "mine", range: "24h", tz: "UTC" },
-        }),
-        [401],
-      ),
-      accept(
-        webhookEventsClient.send({
-          headers: {},
-          body: {
-            runId: WARMUP_UUID,
-            events: [
-              {
-                type: "system",
-                subtype: "init",
-                session_id: WARMUP_UUID,
-                sequenceNumber: 1,
-              },
-            ],
-          },
-        }),
-        [401],
-      ),
-      accept(
-        webhookCompleteClient.complete({
-          headers: {},
-          body: { runId: WARMUP_UUID, exitCode: 0 },
-        }),
-        [401],
-      ),
-      accept(
-        webhookUsageClient.send({
-          headers: {},
-          body: {
-            runId: WARMUP_UUID,
-            events: [
-              {
-                idempotencyKey: WARMUP_UUID,
-                kind: "model",
-                provider: "gpt-6-luna",
-                category: "input_tokens",
-                quantity: 1,
-              },
-            ],
-          },
-        }),
-        [401],
-      ),
-    ]);
-  });
 
   function installBaseChatMocks(): void {
     fixture.chatCallbacks.acceptChatObjectStorage();

@@ -6,7 +6,7 @@ import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
 import { createStore } from "ccstate";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -498,18 +498,6 @@ async function raceRenames(admin: Actor, configId: string) {
 }
 
 describe("Cloudflare Access concurrency", () => {
-  beforeAll(() => {
-    setupApp({
-      context,
-      routes: [
-        ...cloudflareAccessRoutes,
-        ...sshConnectionsRoutes,
-        ...chatRemoteAccessRoutes,
-        ...runnerSshRoutes,
-      ],
-    });
-  });
-
   it("cloudflare-access-concurrency-001 competing members of one workspace cannot both own one personal configuration ID", async () => {
     const first = signedIn("org:admin");
     const second = signedIn("org:admin", first.orgId);

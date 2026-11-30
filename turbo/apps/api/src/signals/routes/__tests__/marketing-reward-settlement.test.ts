@@ -1,31 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { marketingRewardSettlementContract } from "@okouai/api-contracts/contracts/marketing-reward-settlement";
-import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { orgInviteContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import {
   runsByIdContract,
   runsCancelContract,
 } from "@okouai/api-contracts/contracts/run-routes";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
-import {
-  webhookClerkContract,
-  webhookCompleteContract,
-  webhookStripeContract,
-} from "@okouai/api-contracts/contracts/webhooks";
+import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import {
   workflowsCollectionContract,
   workflowsDetailContract,
 } from "@okouai/api-contracts/contracts/workflows";
 import { http, HttpResponse } from "msw";
-import {
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-} from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -35,16 +21,11 @@ import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
-import { billingStatusRoutes } from "../billing-status";
 import { marketingRewardSettlementRoutes } from "../marketing-reward-settlement";
-import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { orgInviteRoutes } from "../org-invite";
-import { runnersRoutes } from "../runners";
 import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
-import { webhooksClerkRoutes } from "../webhooks-clerk";
-import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
@@ -69,14 +50,6 @@ const context = testContext();
 const api = createAuthOrgBddApi(context);
 const bdd = createBddApi(context);
 const runs = createRunsApi(context);
-const billingStatusClient = setupApp({
-  context,
-  routes: billingStatusRoutes,
-})(billingStatusContract);
-const onboardingCompleteClient = setupApp({
-  context,
-  routes: onboardingCompleteRoutes,
-})(onboardingCompleteContract);
 const orgInviteClient = setupApp({ context, routes: orgInviteRoutes })(
   orgInviteContract,
 );
@@ -92,22 +65,10 @@ const workflowsDetailClient = setupApp({
   context,
   routes: workflowsRoutes,
 })(workflowsDetailContract);
-const webhooksClerkClient = setupApp({
-  context,
-  routes: webhooksClerkRoutes,
-})(webhookClerkContract);
-const webhooksStripeClient = setupApp({
-  context,
-  routes: webhooksStripeRoutes,
-})(webhookStripeContract);
 const webhooksAgentCompleteClient = setupApp({
   context,
   routes: webhooksAgentCompleteRoutes,
 })(webhookCompleteContract);
-const runnersHeartbeatClient = setupApp({
-  context,
-  routes: runnersRoutes,
-})(runnersHeartbeatContract);
 const runDetailClient = setupApp({
   context,
   routes: runsRoutes,
@@ -218,132 +179,6 @@ async function prepareAcceptedInviteSettlement() {
 }
 
 describe("Marketing reward settlement", () => {
-  beforeAll(async () => {
-    const previousClerkSecret = optionalEnv("CLERK_WEBHOOK_SIGNING_SECRET");
-    const previousStripeSecret = optionalEnv("STRIPE_WEBHOOK_SECRET");
-    const previousSettlementSecret = env("MARKETING_REWARDS_SETTLEMENT_SECRET");
-    const result = await settleIncludingAbort(async () => {
-      mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup_clerk");
-      mockOptionalEnv("STRIPE_WEBHOOK_SECRET", "whsec_warmup_stripe");
-      mockEnv("MARKETING_REWARDS_SETTLEMENT_SECRET", SETTLEMENT_SECRET);
-      context.mocks.clerk.authenticateRequest.mockResolvedValue({
-        isAuthenticated: false,
-      });
-      context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-        new Error("warmup"),
-      );
-      const warmupId = randomUUID();
-      await Promise.all([
-        accept(
-          orgInviteClient.invite({
-            headers: {},
-            body: { email: "warmup@example.test", role: "member" },
-          }),
-          [401],
-        ),
-        accept(
-          workflowsCollectionClient.create({
-            headers: {},
-            body: { name: "warmup-workflow", visibility: "public" },
-          }),
-          [401],
-        ),
-        accept(
-          workflowsDetailClient.run({
-            headers: {},
-            params: { workflowId: warmupId },
-          }),
-          [401],
-        ),
-        accept(
-          workflowsDetailClient.delete({
-            headers: {},
-            params: { workflowId: warmupId },
-          }),
-          [401],
-        ),
-        accept(billingStatusClient.get({ headers: {} }), [401]),
-        accept(
-          onboardingCompleteClient.complete({ headers: {}, body: {} }),
-          [401],
-        ),
-        accept(
-          runDetailClient.getById({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          runsCancelClient.cancel({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          webhooksAgentCompleteClient.complete({
-            headers: {},
-            body: { runId: warmupId, exitCode: 0 },
-          }),
-          [401],
-        ),
-        accept(
-          webhooksClerkClient.post({ body: "{}", extraHeaders: {} }),
-          [401],
-        ),
-        accept(
-          webhooksStripeClient.post({ body: "{}", extraHeaders: {} }),
-          [401],
-        ),
-        accept(
-          runnersHeartbeatClient.heartbeat({
-            headers: {},
-            body: {
-              runnerId: warmupId,
-              group: "vm0/warmup",
-              snapshotGeneration: 1,
-              snapshotSequence: 1,
-              totalVcpu: 8,
-              totalMemoryMb: 16_384,
-              maxConcurrent: 2,
-              allocatedVcpu: 0,
-              allocatedMemoryMb: 0,
-              runningCount: 0,
-              admittableProfiles: ["vm0/default"],
-              heldSandboxStates: [],
-              heldHomeStates: [],
-              activeReuseProducers: [],
-              mode: "running",
-            },
-          }),
-          [401],
-        ),
-        accept(
-          settlementClient.settle({
-            headers: {},
-            body: campaignRequest({
-              version: 1,
-              environment: "development",
-              policy: "get-started-v1",
-              sourceEventId: warmupId,
-              questKey: "workflow",
-              sourceKey: warmupId,
-              rewardKey: "workflow:warmup",
-              orgId: "org_warmup",
-              actorUserId: "user_warmup_actor",
-              beneficiaryUserId: "user_warmup_creator",
-              rewardTarget: "user",
-              rewardAmount: 1000,
-              completedAt: "2026-01-01T00:00:00.000Z",
-            }),
-          }),
-          [401],
-        ),
-      ]);
-    });
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", previousClerkSecret);
-    mockOptionalEnv("STRIPE_WEBHOOK_SECRET", previousStripeSecret);
-    mockEnv("MARKETING_REWARDS_SETTLEMENT_SECRET", previousSettlementSecret);
-    if (!result.ok) {
-      throw result.error;
-    }
-  });
-
   afterEach(() => {
     clearMockNow();
   });

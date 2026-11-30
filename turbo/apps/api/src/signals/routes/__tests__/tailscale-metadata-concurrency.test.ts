@@ -12,7 +12,7 @@ import {
   type UpdateTailscaleRequest,
 } from "@okouai/api-contracts/contracts/tailscale";
 import { createStore } from "ccstate";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -289,18 +289,6 @@ async function memberView(member: Actor, config: TailscaleConfig) {
 }
 
 describe("Tailscale metadata concurrency", () => {
-  beforeAll(() => {
-    setupApp({
-      context,
-      routes: [
-        ...tailscaleRoutes,
-        ...sshConnectionsRoutes,
-        ...chatRemoteAccessRoutes,
-        ...runnerSshRoutes,
-      ],
-    });
-  });
-
   it("tailscale-metadata-concurrency-004 commits one concurrent rename for the same revision", async () => {
     const admin = await person("admin");
     const config = await createSharedConfig(admin);

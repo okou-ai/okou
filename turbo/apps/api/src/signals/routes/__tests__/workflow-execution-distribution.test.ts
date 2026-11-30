@@ -3,12 +3,11 @@ import { randomUUID } from "node:crypto";
 import type { ExecutionContext } from "@okouai/api-contracts/contracts/runners";
 import {
   workflowAutomationsContract,
-  workflowsCollectionContract,
   workflowsDetailContract,
   workflowVisibilityContract,
 } from "@okouai/api-contracts/contracts/workflows";
 import { BUILT_IN_SKILLS } from "@okouai/core/built-in-skills";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -18,7 +17,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -46,7 +44,6 @@ const appFor = setupApp({
   context,
   routes: [...workflowsRoutes, ...workflowAutomationsRoutes],
 });
-const workflowsApi = appFor(workflowsCollectionContract);
 const workflowDetailApi = appFor(workflowsDetailContract);
 const workflowVisibilityApi = appFor(workflowVisibilityContract);
 const automationsApi = appFor(workflowAutomationsContract);
@@ -172,34 +169,6 @@ function registerRunCleanup(
 }
 
 describe("workflow execution distribution", () => {
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    const warmed = await settleIncludingAbort(async () => {
-      const warmupUser = bdd.user();
-      await runsApi.grantProEntitlement(warmupUser);
-      await runsApi.configureRunnerGroup();
-      await Promise.all([
-        accept(
-          workflowsApi.create({
-            headers: {},
-            body: { name: "warmup-dist", visibility: "private" },
-          }),
-          [401],
-        ),
-        accept(
-          automationsApi.get({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-      ]);
-    });
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
-
   it(
     "workflow-execution-distribution-006 keeps the accepted Workflow after sharing withdrawal during startup",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

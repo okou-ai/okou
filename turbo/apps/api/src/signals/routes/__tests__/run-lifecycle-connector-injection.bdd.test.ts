@@ -15,17 +15,14 @@ import {
   runsCancelContract,
   runsQueueContract,
 } from "@okouai/api-contracts/contracts/run-routes";
-import {
-  runnersConnectorRuntimeSyncContract,
-  runnersHeartbeatContract,
-} from "@okouai/api-contracts/contracts/runners";
+import { runnersConnectorRuntimeSyncContract } from "@okouai/api-contracts/contracts/runners";
 import {
   runWebhookContract,
   webhookClerkContract,
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -119,7 +116,6 @@ const connectorAccountsApi = app(connectorAccountsContract);
 const codexDeviceAuthApi = app(codexDeviceAuthContract);
 const personalModelProvidersApi = app(personalModelProvidersMainContract);
 const onboardingCompleteApi = app(onboardingCompleteContract);
-const runnerHeartbeatApi = app(runnersHeartbeatContract);
 const runnerSyncApi = app(runnersConnectorRuntimeSyncContract);
 const runsByIdApi = app(runsByIdContract);
 const runsQueueApi = app(runsQueueContract);
@@ -127,152 +123,6 @@ const runsCancelApi = app(runsCancelContract);
 const agentCompleteApi = app(webhookCompleteContract);
 const firewallAuthApi = app(runWebhookContract);
 const clerkWebhookApi = app(webhookClerkContract);
-
-beforeAll(async () => {
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(new Error("warmup"));
-  mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-  const missingId = randomUUID();
-  await Promise.all([
-    accept(
-      chatEventsApi.send({
-        headers: {},
-        body: {
-          prompt: "warmup",
-          hasTextContent: true,
-          userMessage: {
-            version: 1,
-            parts: [{ type: "text", text: "warmup" }],
-          },
-        },
-      }),
-      [401],
-    ),
-    accept(
-      accessApi.updateAccountDefault({
-        headers: {},
-        params: { connectionId: missingId },
-        body: { target: X_TARGET, enabled: false },
-      }),
-      [401],
-    ),
-    accept(
-      builtinManualGrantApi.connect({
-        headers: {},
-        params: { connectorSlug: "gitlab" },
-        body: {
-          authMethod: "api-token",
-          values: { accessToken: "warmup" },
-          account: { intent: "add", displayName: "Warmup" },
-        },
-      }),
-      [401],
-    ),
-    accept(
-      oauthStartApi.start({
-        headers: {},
-        params: { connectorSlug: "x" },
-        body: { authMethod: "oauth", account: { intent: "add" } },
-      }),
-      [401],
-    ),
-    accept(
-      connectorAccountsApi.setDefault({
-        headers: {},
-        params: { connectionId: missingId },
-        body: { target: LARK_TARGET },
-      }),
-      [401],
-    ),
-    accept(
-      codexDeviceAuthApi.start({
-        headers: {},
-        body: { scope: "personal", mode: "add" },
-      }),
-      [401],
-    ),
-    accept(
-      personalModelProvidersApi.upsert({
-        headers: {},
-        body: {
-          type: "claude-code-oauth-token",
-          secret: "warmup-token",
-        },
-      }),
-      [401],
-    ),
-    accept(
-      onboardingCompleteApi.complete({
-        headers: {},
-        body: {},
-      }),
-      [401],
-    ),
-    accept(
-      runnerHeartbeatApi.heartbeat({
-        headers: {},
-        body: {
-          runnerId: missingId,
-          group: "vm0/warmup",
-          snapshotGeneration: 1,
-          snapshotSequence: 1,
-          totalVcpu: 1,
-          totalMemoryMb: 1024,
-          maxConcurrent: 1,
-          allocatedVcpu: 0,
-          allocatedMemoryMb: 0,
-          runningCount: 0,
-          admittableProfiles: ["vm0/default"],
-          heldSandboxStates: [],
-          heldHomeStates: [],
-          activeReuseProducers: [],
-          mode: "running",
-        },
-      }),
-      [401],
-    ),
-    accept(
-      runnerSyncApi.sync({
-        headers: {},
-        params: { runId: missingId },
-        body: { targets: [LARK_TARGET] },
-      }),
-      [401],
-    ),
-    accept(
-      runsByIdApi.getById({ headers: {}, params: { id: missingId } }),
-      [401],
-    ),
-    accept(runsQueueApi.getQueue({ headers: {} }), [401]),
-    accept(
-      runsCancelApi.cancel({ headers: {}, params: { id: missingId } }),
-      [401],
-    ),
-    accept(
-      agentCompleteApi.complete({
-        headers: {},
-        body: { runId: missingId, exitCode: 1, error: "warmup" },
-      }),
-      [401],
-    ),
-    accept(
-      firewallAuthApi.firewallAuth({
-        headers: {},
-        body: { authHeaders: {} },
-      }),
-      [401],
-    ),
-    accept(
-      clerkWebhookApi.post({
-        body: "{}",
-        extraHeaders: {},
-      }),
-      [401],
-    ),
-  ]);
-});
 
 function signIn(actor: ApiTestUser) {
   createRouteMocks(context).clerk.session(

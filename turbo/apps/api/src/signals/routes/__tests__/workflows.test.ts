@@ -11,7 +11,7 @@ import {
   workflowVisibilityContract,
 } from "@okouai/api-contracts/contracts/workflows";
 import { readContentBundle } from "@okouai/core/content-bundle";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import {
@@ -21,7 +21,6 @@ import {
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { workflowAutomationsRoutes } from "../workflow-automations";
@@ -1003,13 +1002,6 @@ describe("workflows execution", () => {
   const webhooksApi = createWebhookCallbackApi(context);
   const chatCallbacks = createChatCallbacksApi(context);
   const publicAutomationRun = createPublicAutomationRunApi(context);
-
-  beforeAll(async () => {
-    await settleIncludingAbort(async () => {
-      await workflowsBdd.setupWorkflowOrg({ tier: "pro" });
-      await runsApi.configureRunnerGroup();
-    });
-  });
 
   function asUser(actor: ApiTestUser) {
     createRouteMocks(context).clerk.session(

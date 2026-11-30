@@ -2,36 +2,16 @@ import { randomUUID } from "node:crypto";
 
 import {
   chatEventsContract,
-  chatThreadEventsContract,
-  chatThreadMetadataContract,
   chatThreadsContract,
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
-import {
-  computerUseSessionHostsContract,
-  computerUseWriteCommandContract,
-} from "@okouai/api-contracts/contracts/computer-use";
 import { cronSteerRunTimeBudgetContract } from "@okouai/api-contracts/contracts/cron";
 import { getModelProviderPiEndpoint } from "@okouai/api-contracts/contracts/model-providers";
-import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
-import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
 import {
   PI_MODEL_CONFIG_CURRENT_GENERATION,
   PI_MODEL_CONFIG_DIALECT_TIER_GENERATION,
-  runnersSteerContract,
 } from "@okouai/api-contracts/contracts/runners";
-import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
-import {
-  runWebhookContract,
-  webhookCompleteContract,
-  webhookHeartbeatContract,
-} from "@okouai/api-contracts/contracts/webhooks";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -44,20 +24,8 @@ import { env, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
-import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
-import { codexDeviceAuthRoutes } from "../codex-device-auth";
-import { computerUseRoutes } from "../computer-use";
 import { cronSteerRunTimeBudgetRoutes } from "../cron-steer-run-time-budget";
-import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { onboardingCompleteRoutes } from "../onboarding-complete";
-import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
-import { runsCancelRoutes } from "../runs-cancel";
-import { usageRecordRoutes } from "../usage-record";
-import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
-import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
 import {
   createBddApi,
   type ApiTestUser,
@@ -101,212 +69,10 @@ const chatThreadCreateClient = setupApp({
   context,
   routes: chatThreadCreateRoutes,
 })(chatThreadsContract);
-const runnersSteerClient = setupApp({
-  context,
-  routes: runnersRoutes,
-})(runnersSteerContract);
-const webhookHeartbeatClient = setupApp({
-  context,
-  routes: webhooksAgentHealthUsageTelemetryRoutes,
-})(webhookHeartbeatContract);
-const webhookCompleteClient = setupApp({
-  context,
-  routes: webhooksAgentCompleteRoutes,
-})(webhookCompleteContract);
-const firewallAuthClient = setupApp({
-  context,
-  routes: webhooksAgentFirewallAuthRoutes,
-})(runWebhookContract);
 const cronSteerClient = setupApp({
   context,
   routes: cronSteerRunTimeBudgetRoutes,
 })(cronSteerRunTimeBudgetContract);
-const computerUseWriteClient = setupApp({
-  context,
-  routes: computerUseRoutes,
-})(computerUseWriteCommandContract);
-const computerUseSessionHostsClient = setupApp({
-  context,
-  routes: computerUseRoutes,
-})(computerUseSessionHostsContract);
-const onboardingCompleteClient = setupApp({
-  context,
-  routes: onboardingCompleteRoutes,
-})(onboardingCompleteContract);
-const personalModelProviderClient = setupApp({
-  context,
-  routes: meModelProvidersUpsertRoutes,
-})(personalModelProvidersMainContract);
-const codexDeviceAuthClient = setupApp({
-  context,
-  routes: codexDeviceAuthRoutes,
-})(codexDeviceAuthContract);
-const chatThreadMetadataClient = setupApp({
-  context,
-  routes: chatThreadRoutes,
-})(chatThreadMetadataContract);
-const chatThreadEventsClient = setupApp({
-  context,
-  routes: chatThreadRoutes,
-})(chatThreadEventsContract);
-const usageRecordClient = setupApp({
-  context,
-  routes: usageRecordRoutes,
-})(usageRecordContract);
-const runsByIdClient = setupApp({
-  context,
-  routes: runsRoutes,
-})(runsByIdContract);
-const runsCancelClient = setupApp({
-  context,
-  routes: runsCancelRoutes,
-})(runsCancelContract);
-
-beforeAll(async () => {
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  const warmupRunId = randomUUID();
-  const warmupThreadId = randomUUID();
-  await Promise.all([
-    accept(
-      chatEventsClient.send({
-        headers: {},
-        body: {
-          prompt: "warmup",
-          hasTextContent: true,
-          clientEventId: randomUUID(),
-          userMessage: {
-            version: 1,
-            parts: [{ type: "text", text: "warmup" }],
-          },
-        },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadCreateClient.create({
-        headers: {},
-        body: { title: "warmup", model: null },
-      }),
-      [401],
-    ),
-    accept(
-      runnersSteerClient.next({
-        headers: {},
-        params: { runId: warmupRunId },
-      }),
-      [401],
-    ),
-    accept(
-      webhookHeartbeatClient.send({
-        headers: {},
-        body: { runId: warmupRunId },
-      }),
-      [401],
-    ),
-    accept(
-      webhookCompleteClient.complete({
-        headers: {},
-        body: { runId: warmupRunId, exitCode: 0 },
-      }),
-      [401],
-    ),
-    accept(
-      firewallAuthClient.firewallAuth({
-        headers: {},
-        body: { authHeaders: {} },
-      }),
-      [401],
-    ),
-    accept(cronSteerClient.steer({ headers: {} }), [401]),
-    accept(
-      computerUseWriteClient.create({
-        headers: {},
-        body: { kind: "app.open", app: "Safari", timeoutMs: 60_000 },
-      }),
-      [401],
-    ),
-    accept(
-      computerUseSessionHostsClient.register({
-        headers: {},
-        body: {
-          installationId: randomUUID(),
-          hostName: "warmup",
-          appVersion: "0.52.1",
-          osVersion: "macOS 15",
-          supportedCapabilities: ["app.open"],
-          permissions: { accessibility: true, screenRecording: true },
-        },
-      }),
-      [401],
-    ),
-    accept(onboardingCompleteClient.complete({ headers: {}, body: {} }), [401]),
-    accept(
-      personalModelProviderClient.upsert({
-        headers: {},
-        body: { type: "claude-code-oauth-token", secret: "warmup" },
-      }),
-      [401],
-    ),
-    accept(
-      codexDeviceAuthClient.start({
-        headers: {},
-        body: { scope: "personal" },
-      }),
-      [401],
-    ),
-    accept(
-      codexDeviceAuthClient.complete({
-        headers: {},
-        body: { sessionToken: "warmup" },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadMetadataClient.get({
-        headers: {},
-        params: { id: warmupThreadId },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadEventsClient.rows({
-        headers: {},
-        params: { threadId: warmupThreadId },
-        query: { sinceSeqId: 0 },
-      }),
-      [401],
-    ),
-    accept(
-      usageRecordClient.get({
-        headers: {},
-        query: {
-          scope: "mine",
-          range: "24h",
-          tz: "UTC",
-          page: 1,
-          pageSize: 10,
-        },
-      }),
-      [401],
-    ),
-    accept(
-      runsByIdClient.getById({
-        headers: {},
-        params: { id: warmupRunId },
-      }),
-      [401],
-    ),
-    accept(
-      runsCancelClient.cancel({
-        headers: {},
-        params: { id: warmupRunId },
-      }),
-      [401],
-    ),
-  ]);
-});
 
 function configureSharedRunMocks(openrouterKey: string | undefined): void {
   fixture.chatCallbacks.acceptChatObjectStorage();

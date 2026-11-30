@@ -6,8 +6,6 @@ import {
   randomUUID,
 } from "node:crypto";
 import { gunzipSync } from "node:zlib";
-
-import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
@@ -25,7 +23,7 @@ import {
   workflowsCollectionContract,
 } from "@okouai/api-contracts/contracts/workflows";
 import { HttpResponse, http } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { array, literal, object, string } from "zod";
 
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
@@ -37,7 +35,6 @@ import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
-import { chatThreadRoutes } from "../chat-threads";
 import { githubOauthRoutes } from "../github-oauth";
 import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -250,10 +247,6 @@ describe("POST /api/webhooks/github for workflow automations", () => {
   const bdd = createBddApi(context);
   const runsApi = createRunsApi(context);
   const chatCallbacks = createChatCallbacksApi(context);
-  const chatThreadEventsApi = setupApp({
-    context,
-    routes: chatThreadRoutes,
-  })(chatThreadEventsContract);
   const logsApi = setupApp({
     context,
     routes: logsRoutes,
@@ -285,110 +278,6 @@ describe("POST /api/webhooks/github for workflow automations", () => {
   const githubWebhookRaw = setupRawAppRequest({
     context,
     routes: webhooksGithubRoutes,
-  });
-
-  beforeAll(async () => {
-    const previousWebhookSecret = optionalEnv("GITHUB_APP_WEBHOOK_SECRET");
-    mockOptionalEnv("GITHUB_APP_WEBHOOK_SECRET", "warmup-secret");
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    const warmed = await settleIncludingAbort(async () => {
-      await Promise.all([
-        accept(
-          chatThreadEventsApi.catchUp({
-            headers: {},
-            body: [[warmupId, 0]],
-          }),
-          [401],
-        ),
-        accept(logsApi.list({ headers: {}, query: {} }), [401]),
-        accept(
-          personalModelProvidersApi.upsert({
-            headers: {},
-            body: { type: "claude-code-oauth-token", secret: "warmup" },
-          }),
-          [401],
-        ),
-        accept(
-          runnersHeartbeatApi.heartbeat({
-            headers: {},
-            body: {
-              runnerId: warmupId,
-              runnerHostname: `runner-${warmupId}.okou.app`,
-              group: "vm0/warmup",
-              snapshotGeneration: 1,
-              snapshotSequence: 1,
-              totalVcpu: 8,
-              totalMemoryMb: 16_384,
-              maxConcurrent: 2,
-              allocatedVcpu: 0,
-              allocatedMemoryMb: 0,
-              runningCount: 0,
-              admittableProfiles: ["vm0/default"],
-              heldSandboxStates: [],
-              heldHomeStates: [],
-              activeReuseProducers: [],
-              mode: "running",
-              ingressServiceActive: true,
-            },
-          }),
-          [401],
-        ),
-        accept(
-          userModelPreferenceApi.update({
-            headers: {},
-            body: { selectedModel: CLAUDE_MODEL, serviceTier: null },
-          }),
-          [401],
-        ),
-        accept(
-          webhooksAgentCompleteApi.complete({
-            headers: {},
-            body: { runId: warmupId, exitCode: 0 },
-          }),
-          [401],
-        ),
-        accept(
-          workflowsApi.create({
-            headers: {},
-            body: { name: "warmup-wf", visibility: "private" },
-          }),
-          [401],
-        ),
-        accept(
-          workflowAutomationsApi.create({
-            headers: {},
-            params: { workflowId: warmupId },
-            body: {
-              kind: "event",
-              eventType: "github-pull-request",
-              eventConfig: {
-                provider: "github",
-                event: "pull_request",
-                repository: "okou-ai/okou",
-                action: "closed",
-                filters: {},
-              },
-            },
-          }),
-          [401],
-        ),
-        accept(
-          githubWebhookRaw(webhookGithubContract.post.path, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: "{}",
-          }),
-          [401],
-        ),
-      ]);
-    });
-    mockOptionalEnv("GITHUB_APP_WEBHOOK_SECRET", previousWebhookSecret);
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
   });
 
   it("webhooks-github-workflow-010 rejects a workflow job event signed with another secret", async () => {

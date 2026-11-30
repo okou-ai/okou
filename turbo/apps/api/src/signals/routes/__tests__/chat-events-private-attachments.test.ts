@@ -30,7 +30,7 @@ import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/use
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { webhookClerkContract } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import {
   accept,
   testContext,
@@ -39,7 +39,7 @@ import {
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { createAppWithRoutes } from "../../../app-factory-core";
-import { clearMockedEnv, mockOptionalEnv } from "../../../lib/env";
+import { mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -62,7 +62,6 @@ import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { projectChatEventRows } from "./helpers/chat-event-test-reader";
 import { userMessages } from "./helpers/chat-events-fixture";
 import { createRouteMocks } from "./helpers/route-test";
@@ -470,7 +469,6 @@ describe("private attachments through normal chat send", () => {
   const runs = createRunsApi(context);
   const chat = createChatFilesBddApi(context);
   const chatCallbacks = createChatCallbacksApi(context);
-  const webhooks = createWebhookCallbackApi(context);
   const routeMocks = createRouteMocks(context);
 
   const uploadsClient = setupAppWithRoutes({
@@ -541,137 +539,6 @@ describe("private attachments through normal chat send", () => {
     context,
     routes: webhooksClerkRoutes,
   })(webhookClerkContract);
-
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    webhooks.configureClerkWebhookSecret();
-    context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-      new Error("warmup"),
-    );
-
-    const warmupId = randomUUID();
-    const warmupRawSend = createAppWithRoutes({
-      signal: context.signal,
-      routes: chatEventsRoutes,
-    }).request("/api/chat/events", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prompt: "warmup" }),
-    });
-    await Promise.all([
-      accept(webhookClerkClient.post({ body: "{}" }), [401]),
-      accept(onboardingClient.complete({ headers: {}, body: {} }), [401]),
-      accept(
-        personalProvidersClient.upsert({
-          headers: {},
-          body: {
-            type: "claude-code-oauth-token",
-            secret: "warmup-token",
-          },
-        }),
-        [401],
-      ),
-      accept(
-        modelPreferenceClient.update({
-          headers: {},
-          body: { selectedModel: FABLE_MODEL, serviceTier: null },
-        }),
-        [401],
-      ),
-      accept(
-        uploadsClient.prepare({
-          headers: {},
-          body: {
-            filename: "warmup.png",
-            contentType: "image/png",
-            size: 8,
-          },
-        }),
-        [401],
-      ),
-      accept(
-        uploadsClient.complete({
-          headers: {},
-          body: { id: warmupId },
-        }),
-        [401],
-      ),
-      accept(
-        uploadsClient.completeMultipart({
-          headers: {},
-          body: {
-            id: warmupId,
-            filename: "warmup.bin",
-            uploadId: "warmup-upload",
-            partCount: 1,
-          },
-        }),
-        [401],
-      ),
-      warmupRawSend,
-      accept(
-        chatEventsClient.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            hasTextContent: true,
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-          },
-        }),
-        [401],
-      ),
-      chat.requestCreateThread(null, { model: null }, [401]),
-      accept(
-        threadByIdClient.get({ headers: {}, params: { id: warmupId } }),
-        [401],
-      ),
-      accept(
-        chatThreadEventsClient.rows({
-          headers: {},
-          params: { threadId: warmupId },
-          query: { sinceSeqId: 0, limit: 1 },
-        }),
-        [401],
-      ),
-      accept(
-        webFilesClient.fileUrl({
-          headers: {},
-          query: { file_id: warmupId },
-        }),
-        [401],
-      ),
-      accept(
-        artifactCatalogClient.list({
-          headers: {},
-          query: {},
-        }),
-        [401],
-      ),
-      accept(
-        artifactCatalogClient.delete({
-          headers: {},
-          params: { artifactId: warmupId },
-        }),
-        [401],
-      ),
-      accept(
-        runsByIdClient.getById({ headers: {}, params: { id: warmupId } }),
-        [401],
-      ),
-      accept(
-        runsCancelClient.cancel({ headers: {}, params: { id: warmupId } }),
-        [401],
-      ),
-      runs.requestHeartbeatRunner(false, [401]),
-      accept(logsListClient.list({ headers: {}, query: { limit: 1 } }), [401]),
-    ]);
-    clearMockedEnv();
-  });
 
   function sessionHeaders(actor: ApiTestUser): {
     readonly authorization: string;

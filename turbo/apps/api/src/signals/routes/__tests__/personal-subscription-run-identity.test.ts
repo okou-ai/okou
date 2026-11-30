@@ -3,7 +3,7 @@ import { personalModelProvidersMainContract } from "@okouai/api-contracts/contra
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -185,14 +185,6 @@ describe("personal subscription run identity", () => {
   const authDevice = createAuthDeviceApiActions(context);
   const authDeviceSupport = createAuthDeviceSupportApi(context);
   const firewall = createFirewallApi(context);
-
-  beforeAll(async () => {
-    await settleIncludingAbort(async () => {
-      const warmupUser = createBddApi(context).user();
-      await runsApi.grantProEntitlement(warmupUser);
-      await runsApi.configureRunnerGroup();
-    });
-  });
 
   function registerRunCleanup(
     actor: ApiTestUser,

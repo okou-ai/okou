@@ -10,7 +10,7 @@ import {
 } from "@okouai/core/resource-registry";
 import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
 import { WORKFLOW_TEMPLATE_ITEMS } from "@okouai/core/workflow-template-items";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
 import {
@@ -21,8 +21,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
-import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { createRunsApi } from "./helpers/api-bdd-runs";
+import type { ApiTestUser } from "./helpers/api-bdd";
 import { chatEventDisplayText } from "./helpers/chat-event";
 import {
   createChatEventsFixture,
@@ -92,15 +91,6 @@ function findRunPromptEvent(
 describe("CHAT-02: generation templates and attachments", () => {
   const context = testContext();
   const fixture = createChatEventsFixture(context);
-  const runsApi = createRunsApi(context);
-
-  beforeAll(async () => {
-    await settleIncludingAbort(async () => {
-      const warmupUser = createBddApi(context).user();
-      await runsApi.grantProEntitlement(warmupUser);
-      await runsApi.configureRunnerGroup();
-    });
-  });
 
   function createRunTracker(actor: ApiTestUser) {
     const activeRuns = new Map<string, string | undefined>();

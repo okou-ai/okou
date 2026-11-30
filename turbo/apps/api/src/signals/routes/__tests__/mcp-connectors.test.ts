@@ -4,7 +4,6 @@ import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/cha
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
-import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import {
   runsByIdContract,
@@ -17,7 +16,7 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import type { ExecutionFirewallEntry } from "@okouai/connectors/firewall-types";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -35,7 +34,6 @@ import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { connectorAccountRoutes } from "../connector-accounts";
-import { customConnectorOAuth2Routes } from "../custom-connectors-oauth2";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
 import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -83,10 +81,6 @@ const connectorAccountsApi = setupApp({
   context,
   routes: connectorAccountRoutes,
 })(connectorAccountsContract);
-const customOAuth2Api = setupApp({
-  context,
-  routes: customConnectorOAuth2Routes,
-})(customConnectorOAuth2Contract);
 const runByIdApi = setupApp({ context, routes: runsRoutes })(runsByIdContract);
 const runCancelApi = setupApp({ context, routes: runsCancelRoutes })(
   runsCancelContract,
@@ -426,99 +420,6 @@ function manualMcpBody(args: {
       : { storageVersion: args.storageVersion }),
   };
 }
-
-beforeAll(async () => {
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  const missingId = randomUUID();
-  const warmed = await settleIncludingAbort(async () => {
-    await Promise.all([
-      accept(mcpApi.list({ headers: {} }), [401]),
-      accept(
-        mcpApi.reauthorizeOAuth({
-          headers: {},
-          body: {
-            target: { kind: "custom", customConnectorId: missingId },
-            scopes: ["read"],
-          },
-        }),
-        [401],
-      ),
-      accept(
-        chatThreadsApi.create({ headers: {}, body: { title: "w" } }),
-        [401],
-      ),
-      accept(
-        chatConnectorAccessApi.setThreadCurrent({
-          headers: {},
-          params: { threadId: missingId },
-          body: {
-            target: { kind: "custom", customConnectorId: missingId },
-            connectionId: missingId,
-          },
-        }),
-        [401],
-      ),
-      accept(
-        connectorAccountsApi.delete({
-          headers: {},
-          params: { connectionId: missingId },
-          body: { target: { kind: "custom", customConnectorId: missingId } },
-        }),
-        [401],
-      ),
-      accept(
-        customOAuth2Api.start({
-          headers: {},
-          params: { id: missingId },
-          body: { account: { intent: "add" } },
-        }),
-        [401],
-      ),
-      accept(
-        chatEventsApi.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            clientEventId: randomUUID(),
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-            hasTextContent: true,
-          },
-        }),
-        [401],
-      ),
-      accept(
-        runByIdApi.getById({ headers: {}, params: { id: missingId } }),
-        [401],
-      ),
-      accept(
-        runCancelApi.cancel({ headers: {}, params: { id: missingId } }),
-        [401],
-      ),
-      accept(
-        runAgentCompleteApi.complete({
-          headers: {},
-          body: { runId: missingId, exitCode: 0 },
-        }),
-        [401],
-      ),
-      accept(
-        runFirewallAuthApi.firewallAuth({
-          headers: {},
-          body: { authHeaders: {} },
-        }),
-        [401],
-      ),
-    ]);
-  });
-  if (!warmed.ok) {
-    throw warmed.error;
-  }
-});
 
 describe("GET /api/mcp-connectors", () => {
   it("mcp-connectors-004 requires an agent token to read connectors", async () => {

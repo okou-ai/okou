@@ -21,7 +21,7 @@ import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-th
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -587,14 +587,6 @@ describe("artifact catalog with dispatched Runs", () => {
     readonly sandboxToken: string;
     done: boolean;
   }
-
-  beforeAll(async () => {
-    await settleIncludingAbort(async () => {
-      const warmupUser = createBddApi(context).user();
-      await runsApi.grantProEntitlement(warmupUser);
-      await runsApi.configureRunnerGroup();
-    });
-  });
 
   function etagOf(bytes: Buffer): string {
     return `"${createHash("sha256").update(bytes).digest("hex")}"`;

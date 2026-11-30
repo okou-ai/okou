@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -10,7 +10,6 @@ import { buildArtifactKey } from "../../../lib/file-url";
 import { mockNow } from "../../../lib/time";
 import { webFileUrlRoutes } from "../web-file-url";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
 
@@ -88,10 +87,6 @@ function readSignedCall(index: number): {
 }
 
 describe("GET /api/web/file-url", () => {
-  beforeAll(async () => {
-    await createRunsApi(context).configureRunnerGroup();
-  });
-
   it(
     "web-file-url-004 signs the resolved object key for the owning user",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

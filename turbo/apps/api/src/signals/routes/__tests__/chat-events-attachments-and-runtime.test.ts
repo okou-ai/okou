@@ -33,7 +33,7 @@ import {
 } from "@okouai/api-contracts/contracts/workflows";
 import { MsgPack } from "ably/modular";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { array, literal, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -414,115 +414,6 @@ async function prepareAndCompletePrivateUpload(
   }
   return prepared.body;
 }
-
-beforeAll(async () => {
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  const missingId = randomUUID();
-  await Promise.all([
-    accept(
-      chatEventsApi.send({
-        headers: {},
-        body: {
-          prompt: "warmup",
-          hasTextContent: true,
-          clientEventId: randomUUID(),
-          userMessage: {
-            version: 1,
-            parts: [{ type: "text", text: "warmup" }],
-          },
-        },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadsApi.create({
-        headers: {},
-        body: { title: "warmup" },
-      }),
-      [401],
-    ),
-    accept(
-      uploadsApi.prepare({
-        headers: {},
-        body: { filename: "warmup.png", contentType: "image/png", size: 1 },
-      }),
-      [401],
-    ),
-    accept(
-      uploadsApi.complete({
-        headers: {},
-        body: { id: missingId },
-      }),
-      [401],
-    ),
-    accept(
-      workflowsApi.create({
-        headers: {},
-        body: { name: "warmup-workflow", visibility: "private" },
-      }),
-      [401],
-    ),
-    accept(
-      workflowAutomationsApi.listWorkspace({
-        headers: {},
-      }),
-      [401],
-    ),
-    accept(
-      customConnectorsApi.list({
-        headers: {},
-      }),
-      [401],
-    ),
-    accept(
-      customConnectorByIdApi.delete({
-        headers: {},
-        params: { id: missingId },
-      }),
-      [401],
-    ),
-    accept(
-      runsByIdApi.getById({
-        headers: {},
-        params: { id: missingId },
-      }),
-      [401],
-    ),
-    accept(
-      runsCancelApi.cancel({
-        headers: {},
-        params: { id: missingId },
-      }),
-      [401],
-    ),
-    accept(
-      webhookEventsApi.send({
-        headers: {},
-        body: {
-          runId: missingId,
-          events: [{ type: "result", sequenceNumber: 0, result: "warmup" }],
-        },
-      }),
-      [401],
-    ),
-    accept(
-      webhookCompleteApi.complete({
-        headers: {},
-        body: { runId: missingId, exitCode: 0 },
-      }),
-      [401],
-    ),
-    accept(
-      firewallWebhookApi.firewallAuth({
-        headers: {},
-        body: { authHeaders: {} },
-      }),
-      [401],
-    ),
-  ]);
-});
 
 describe("thread-bound Pi Automation execution and effort", () => {
   it(

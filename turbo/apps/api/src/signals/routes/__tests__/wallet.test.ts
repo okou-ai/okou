@@ -7,7 +7,7 @@ import {
   type WalletCreateSpend,
 } from "@okouai/api-contracts/contracts/wallet";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import {
@@ -18,11 +18,9 @@ import { mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
 import { walletRoutes } from "../wallet";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { createRunsApi } from "./helpers/api-bdd-runs";
 import {
   okouTokenFromExecution,
   requireOrgId,
@@ -31,7 +29,6 @@ import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-const runsApi = createRunsApi(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
 describe("Link wallet settings", () => {
@@ -329,20 +326,6 @@ async function connectWalletViaRun(
 }
 
 describe("Link wallet Run flows", () => {
-  beforeAll(async () => {
-    await settleIncludingAbort(async () => {
-      const warmupUser = createBddApi(context).user();
-      await runsApi.grantProEntitlement(warmupUser);
-      await runsApi.configureRunnerGroup();
-      await createChatFilesBddApi(context).requestThreadEvents(
-        warmupUser,
-        {},
-        [200],
-      );
-      walletClients();
-    });
-  });
-
   it(
     "wallet-066 rejects run tokens on settings endpoints",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

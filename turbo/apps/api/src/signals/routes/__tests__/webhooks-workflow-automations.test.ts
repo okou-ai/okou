@@ -1,7 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
-
-import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import {
@@ -19,7 +17,7 @@ import {
   workflowsCollectionContract,
 } from "@okouai/api-contracts/contracts/workflows";
 import { HttpResponse, http } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -73,7 +71,6 @@ const stripeWebhook = appFor(webhookStripeContract);
 const workflows = appFor(workflowsCollectionContract);
 const automations = appFor(workflowAutomationsContract);
 const workflowWebhook = appFor(webhookWorkflowAutomationContract);
-const chatThreadEventsApi = appFor(chatThreadEventsContract);
 const personalModelProvidersApi = appFor(personalModelProvidersMainContract);
 const runnersHeartbeatApi = appFor(runnersHeartbeatContract);
 const userModelPreferenceApi = appFor(userModelPreferenceContract);
@@ -194,86 +191,6 @@ describe("POST /api/webhooks/workflow-automations/:token", () => {
   const bdd = createBddApi(context);
   const runsApi = createRunsApi(context);
   const chatCallbacks = createChatCallbacksApi(context);
-
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    const warmed = await settleIncludingAbort(async () => {
-      await Promise.all([
-        accept(
-          workflows.create({
-            headers: {},
-            body: { name: "warmup-hook", visibility: "private" },
-          }),
-          [401],
-        ),
-        accept(
-          automations.get({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          chatThreadEventsApi.catchUp({
-            headers: {},
-            body: [[warmupId, 0]],
-          }),
-          [401],
-        ),
-        accept(
-          personalModelProvidersApi.upsert({
-            headers: {},
-            body: { type: "claude-code-oauth-token", secret: "warmup" },
-          }),
-          [401],
-        ),
-        accept(
-          runnersHeartbeatApi.heartbeat({
-            headers: {},
-            body: {
-              runnerId: warmupId,
-              runnerHostname: `runner-${warmupId}.okou.app`,
-              group: "vm0/warmup",
-              snapshotGeneration: 1,
-              snapshotSequence: 1,
-              totalVcpu: 8,
-              totalMemoryMb: 16_384,
-              maxConcurrent: 2,
-              allocatedVcpu: 0,
-              allocatedMemoryMb: 0,
-              runningCount: 0,
-              admittableProfiles: ["vm0/default"],
-              heldSandboxStates: [],
-              heldHomeStates: [],
-              activeReuseProducers: [],
-              mode: "running",
-              ingressServiceActive: true,
-            },
-          }),
-          [401],
-        ),
-        accept(
-          userModelPreferenceApi.update({
-            headers: {},
-            body: { selectedModel: CLAUDE_MODEL, serviceTier: null },
-          }),
-          [401],
-        ),
-        accept(
-          webhooksAgentCompleteApi.complete({
-            headers: {},
-            body: { runId: warmupId, exitCode: 0 },
-          }),
-          [401],
-        ),
-        bdd.requestReadMe(null, [401]),
-      ]);
-      runnerDispatchEnvelopeSchema.safeParse({});
-    });
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
 
   it("webhooks-workflow-automations-004 keeps webhooks enabled through a scheduled cancellation period", async () => {
     const {

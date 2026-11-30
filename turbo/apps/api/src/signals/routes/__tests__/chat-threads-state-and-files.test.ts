@@ -17,14 +17,9 @@ import {
   chatThreadsContract,
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
+import { runsByIdContract } from "@okouai/api-contracts/contracts/run-routes";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
   webhookClerkContract,
@@ -38,7 +33,7 @@ import {
 } from "@okouai/api-contracts/contracts/workflows";
 import { replayChatThreadEvents } from "@okouai/core/chat-thread-event-replay";
 import { comparePinnedThreads } from "@okouai/core/chat-thread-pin-order";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { boolean, literal, object as zObject } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -53,12 +48,9 @@ import { now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
-import { runnersRoutes } from "../runners";
 import { runsRoutes } from "../runs";
-import { runsCancelRoutes } from "../runs-cancel";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -117,10 +109,6 @@ const onboardingCompleteClient = setupApp({
   context,
   routes: onboardingCompleteRoutes,
 })(onboardingCompleteContract);
-const runnersHeartbeatClient = setupApp({
-  context,
-  routes: runnersRoutes,
-})(runnersHeartbeatContract);
 const chatEventsClient = setupApp({
   context,
   routes: chatEventsRoutes,
@@ -165,14 +153,6 @@ const runsByIdClient = setupApp({
   context,
   routes: runsRoutes,
 })(runsByIdContract);
-const runsCancelClient = setupApp({
-  context,
-  routes: runsCancelRoutes,
-})(runsCancelContract);
-const logsListClient = setupApp({
-  context,
-  routes: logsRoutes,
-})(logsListContract);
 
 function signIn(user: ApiTestUser) {
   routeMocks.clerk.session(user.userId, user.orgId, user.orgRole);
@@ -428,204 +408,6 @@ async function preparePaidClaudeRunActor(tier: "pro" | "team") {
   });
   return { actor, owner };
 }
-
-beforeAll(async () => {
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(new Error("warmup"));
-  const warmupThreadId = randomUUID();
-  const warmupRunId = randomUUID();
-  const warmupWorkflowId = randomUUID();
-  await Promise.all([
-    accept(onboardingCompleteClient.complete({ headers: {}, body: {} }), [401]),
-    accept(
-      runnersHeartbeatClient.heartbeat({
-        headers: {},
-        body: {
-          runnerId: randomUUID(),
-          group: "vm0/warmup",
-          snapshotGeneration: 1,
-          snapshotSequence: 1,
-          totalVcpu: 8,
-          totalMemoryMb: 16_384,
-          maxConcurrent: 2,
-          allocatedVcpu: 0,
-          allocatedMemoryMb: 0,
-          runningCount: 0,
-          admittableProfiles: ["vm0/default"],
-          heldSandboxStates: [],
-          heldHomeStates: [],
-          activeReuseProducers: [],
-          mode: "running",
-        },
-      }),
-      [401],
-    ),
-    accept(
-      chatEventsClient.send({
-        headers: {},
-        body: {
-          prompt: "warmup",
-          hasTextContent: true,
-          clientEventId: randomUUID(),
-          userMessage: textUserMessage("warmup"),
-        },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadsClient.create({
-        headers: {},
-        body: { title: "warmup", model: null },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadDraftClient.readComposer({
-        headers: {},
-        params: { id: warmupThreadId },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadEventsClient.rows({
-        headers: {},
-        params: { threadId: warmupThreadId },
-        query: { sinceSeqId: 0 },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadMetadataClient.get({
-        headers: {},
-        params: { id: warmupThreadId },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadModelSelectionClient.update({
-        headers: {},
-        params: { id: warmupThreadId },
-        body: { model: null },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadPinClient.pin({
-        headers: {},
-        params: { id: warmupThreadId },
-        query: {},
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadPinOrderClient.reorder({
-        headers: {},
-        params: { id: warmupThreadId },
-        body: { pinOrder: "a0", eventId: randomUUID() },
-      }),
-      [401],
-    ),
-    accept(
-      uploadsClient.prepare({
-        headers: {},
-        body: {
-          filename: "warmup.txt",
-          contentType: "text/plain",
-          size: 12,
-        },
-      }),
-      [401],
-    ),
-    accept(
-      uploadsClient.complete({
-        headers: {},
-        body: { id: randomUUID() },
-      }),
-      [401],
-    ),
-    accept(
-      personalModelProvidersClient.upsert({
-        headers: {},
-        body: { type: "claude-code-oauth-token", secret: "warmup" },
-      }),
-      [401],
-    ),
-    accept(
-      workflowsCollectionClient.create({
-        headers: {},
-        body: { name: "warmup-workflow", visibility: "public" },
-      }),
-      [401],
-    ),
-    accept(
-      workflowAutomationsClient.create({
-        headers: {},
-        params: { workflowId: warmupWorkflowId },
-        body: { kind: "event", eventType: "webhook-received" },
-      }),
-      [401],
-    ),
-    workflowWebhookRequest("/api/webhooks/workflow-automations/warmup-token", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    }),
-    accept(
-      webhookEventsClient.send({
-        headers: {},
-        body: {
-          runId: warmupRunId,
-          events: [{ type: "assistant", sequenceNumber: 1 }],
-        },
-      }),
-      [401],
-    ),
-    accept(
-      webhookCompleteClient.complete({
-        headers: {},
-        body: { runId: warmupRunId, exitCode: 0 },
-      }),
-      [401],
-    ),
-    accept(
-      webhookClerkClient.post({
-        body: "{}",
-        extraHeaders: {},
-      }),
-      [401],
-    ),
-    accept(
-      webhookStripeClient.post({
-        body: "{}",
-        extraHeaders: {},
-      }),
-      [401, 503],
-    ),
-    accept(
-      runsByIdClient.getById({
-        headers: {},
-        params: { id: warmupRunId },
-      }),
-      [401],
-    ),
-    accept(
-      runsCancelClient.cancel({
-        headers: {},
-        params: { id: warmupRunId },
-      }),
-      [401],
-    ),
-    accept(
-      logsListClient.list({
-        headers: {},
-        query: { limit: 1 },
-      }),
-      [401],
-    ),
-  ]);
-});
 
 describe("conversation history deletion", () => {
   it(

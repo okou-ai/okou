@@ -1,43 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "@okouai/api-contracts/contracts/model-provider-firewalls";
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
-import {
-  runnersHeartbeatContract,
-  runnersSteerContract,
-} from "@okouai/api-contracts/contracts/runners";
+import { runnersSteerContract } from "@okouai/api-contracts/contracts/runners";
 import { VOICE_TRANSCRIPTION_MODEL } from "@okouai/api-contracts/contracts/voice-clips";
-import {
-  webhookClerkContract,
-  webhookCompleteContract,
-  webhookStripeContract,
-} from "@okouai/api-contracts/contracts/webhooks";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { env, mockOptionalEnv, optionalEnv } from "../../../lib/env";
+import { env, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { settleIncludingAbort } from "../../utils";
 import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
-import { chatEventsRoutes } from "../chat-events";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
-import { runsCancelRoutes } from "../runs-cancel";
-import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
-import { webhooksClerkRoutes } from "../webhooks-clerk";
-import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import {
@@ -67,42 +45,10 @@ const antigravityDeviceAuthApi = setupApp({
   context,
   routes: antigravityDeviceAuthRoutes,
 })(antigravityDeviceAuthContract);
-const chatEventsApi = setupApp({
-  context,
-  routes: chatEventsRoutes,
-})(chatEventsContract);
-const featureSwitchesApi = setupApp({
-  context,
-  routes: featureSwitchesRoutes,
-})(featureSwitchesContract);
-const runnersHeartbeatApi = setupApp({
-  context,
-  routes: runnersRoutes,
-})(runnersHeartbeatContract);
 const runnersSteerApi = setupApp({
   context,
   routes: runnersRoutes,
 })(runnersSteerContract);
-const runsByIdApi = setupApp({
-  context,
-  routes: runsRoutes,
-})(runsByIdContract);
-const runsCancelApi = setupApp({
-  context,
-  routes: runsCancelRoutes,
-})(runsCancelContract);
-const webhooksAgentCompleteApi = setupApp({
-  context,
-  routes: webhooksAgentCompleteRoutes,
-})(webhookCompleteContract);
-const webhooksClerkApi = setupApp({
-  context,
-  routes: webhooksClerkRoutes,
-})(webhookClerkContract);
-const webhooksStripeApi = setupApp({
-  context,
-  routes: webhooksStripeRoutes,
-})(webhookStripeContract);
 
 /** Google issues the sign-in grant once and a fresh access token per run. */
 function mockGoogle() {
@@ -200,125 +146,6 @@ function prepareAntigravityMember() {
 }
 
 describe("Antigravity execution", () => {
-  beforeAll(async () => {
-    const previousClerkSecret = optionalEnv("CLERK_WEBHOOK_SIGNING_SECRET");
-    const previousStripeSecret = optionalEnv("STRIPE_WEBHOOK_SECRET");
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-    mockOptionalEnv("STRIPE_WEBHOOK_SECRET", "whsec_warmup");
-    context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-      new Error("warmup"),
-    );
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    const warmed = await settleIncludingAbort(async () => {
-      await Promise.all([
-        accept(webhooksClerkApi.post({ body: "{}", extraHeaders: {} }), [401]),
-        accept(webhooksStripeApi.post({ body: "{}", extraHeaders: {} }), [401]),
-        accept(
-          antigravityDeviceAuthApi.start({ headers: {}, body: {} }),
-          [401],
-        ),
-        accept(
-          antigravityDeviceAuthApi.complete({
-            headers: {},
-            body: { sessionToken: "warmup", authorizationCode: "warmup" },
-          }),
-          [401],
-        ),
-        accept(
-          featureSwitchesApi.update({
-            headers: {},
-            body: { switches: { [FeatureSwitchKey.GeminiAntigravity]: true } },
-          }),
-          [401],
-        ),
-        accept(
-          chatEventsApi.send({
-            headers: {},
-            body: {
-              prompt: "warmup",
-              hasTextContent: true,
-              clientEventId: randomUUID(),
-              userMessage: {
-                version: 1,
-                parts: [{ type: "text", text: "warmup" }],
-              },
-            },
-          }),
-          [401],
-        ),
-        accept(
-          runnersHeartbeatApi.heartbeat({
-            headers: {},
-            body: {
-              runnerId: warmupId,
-              runnerHostname: `runner-${warmupId}.okou.app`,
-              group: "vm0/warmup",
-              snapshotGeneration: 1,
-              snapshotSequence: 1,
-              totalVcpu: 8,
-              totalMemoryMb: 16_384,
-              maxConcurrent: 2,
-              allocatedVcpu: 0,
-              allocatedMemoryMb: 0,
-              runningCount: 0,
-              admittableProfiles: ["vm0/default"],
-              heldSandboxStates: [],
-              heldHomeStates: [],
-              activeReuseProducers: [],
-              mode: "running",
-              ingressServiceActive: true,
-            },
-          }),
-          [401],
-        ),
-        accept(
-          runnersSteerApi.next({
-            headers: {},
-            params: { runId: warmupId },
-          }),
-          [401],
-        ),
-        accept(
-          runnersSteerApi.steered({
-            headers: {},
-            params: { runId: warmupId, eventId: warmupId },
-            body: {},
-          }),
-          [401],
-        ),
-        accept(
-          runsByIdApi.getById({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          runsCancelApi.cancel({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          webhooksAgentCompleteApi.complete({
-            headers: {},
-            body: { runId: warmupId, exitCode: 0 },
-          }),
-          [401],
-        ),
-        fixture.chat.requestPrepareUpload(
-          null,
-          { filename: "warmup.wav", contentType: "audio/wav", size: 8 },
-          [401],
-        ),
-        fixture.chat.requestCompleteUpload(null, { id: warmupId }, [401]),
-      ]);
-    });
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", previousClerkSecret);
-    mockOptionalEnv("STRIPE_WEBHOOK_SECRET", previousStripeSecret);
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
-
   beforeEach(mockSecretKmsHttp);
 
   it(

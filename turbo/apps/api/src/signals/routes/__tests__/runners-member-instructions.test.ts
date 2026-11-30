@@ -1,32 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { instructionsContract } from "@okouai/api-contracts/contracts/instructions";
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
-import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
-import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import { setupAppWithRoutes } from "../../../__tests__/test-app";
-import {
-  accept,
-  testContext,
-  type TestContext,
-} from "../../../__tests__/test-context";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { testContext, type TestContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { createDeferredPromise } from "../../utils";
-import { chatEventsRoutes } from "../chat-events";
-import { instructionsRoutes } from "../instructions";
-import { logsRoutes } from "../logs";
-import { onboardingCompleteRoutes } from "../onboarding-complete";
-import { runnersRoutes } from "../runners";
-import { uploadsCompleteRoutes } from "../uploads-complete";
-import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
@@ -71,116 +53,6 @@ function capturePublishedBundles(context: TestContext): Map<string, Buffer> {
 
 describe("Published member instructions in direct Runs", () => {
   const context = testContext();
-
-  const chatEventsApi = setupAppWithRoutes({
-    context,
-    routes: chatEventsRoutes,
-  })(chatEventsContract);
-  const instructionsApi = setupAppWithRoutes({
-    context,
-    routes: instructionsRoutes,
-  })(instructionsContract);
-  const uploadsApi = setupAppWithRoutes({
-    context,
-    routes: [...uploadsPrepareRoutes, ...uploadsCompleteRoutes],
-  })(uploadsContract);
-  const onboardingCompleteApi = setupAppWithRoutes({
-    context,
-    routes: onboardingCompleteRoutes,
-  })(onboardingCompleteContract);
-  const logsApi = setupAppWithRoutes({
-    context,
-    routes: logsRoutes,
-  })(logsListContract);
-  const runnersHeartbeatApi = setupAppWithRoutes({
-    context,
-    routes: runnersRoutes,
-  })(runnersHeartbeatContract);
-
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    await Promise.all([
-      accept(
-        chatEventsApi.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            hasTextContent: true,
-            clientEventId: randomUUID(),
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-          },
-        }),
-        [401],
-      ),
-      accept(
-        instructionsApi.update({
-          headers: {},
-          body: { content: "warmup" },
-        }),
-        [401],
-      ),
-      accept(
-        uploadsApi.prepare({
-          headers: {},
-          body: {
-            filename: "warmup.txt",
-            contentType: "text/plain",
-            size: 16,
-          },
-        }),
-        [401],
-      ),
-      accept(
-        uploadsApi.complete({
-          headers: {},
-          body: { id: randomUUID() },
-        }),
-        [401],
-      ),
-      accept(
-        onboardingCompleteApi.complete({
-          headers: {},
-          body: {},
-        }),
-        [401],
-      ),
-      accept(
-        logsApi.list({
-          headers: {},
-          query: {},
-        }),
-        [401],
-      ),
-      accept(
-        runnersHeartbeatApi.heartbeat({
-          headers: {},
-          body: {
-            runnerId: randomUUID(),
-            group: "vm0/warmup",
-            snapshotGeneration: 1,
-            snapshotSequence: 1,
-            totalVcpu: 1,
-            totalMemoryMb: 1024,
-            maxConcurrent: 1,
-            allocatedVcpu: 0,
-            allocatedMemoryMb: 0,
-            runningCount: 0,
-            admittableProfiles: ["vm0/default"],
-            heldSandboxStates: [],
-            heldHomeStates: [],
-            activeReuseProducers: [],
-            mode: "running",
-          },
-        }),
-        [401],
-      ),
-    ]);
-  });
 
   it(
     "runners-member-instructions-001 keeps each Run's published instruction bytes across later edits",

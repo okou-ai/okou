@@ -7,7 +7,7 @@ import { sshHostsContract } from "@okouai/api-contracts/contracts/ssh-access";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
 import { createStore } from "ccstate";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -319,19 +319,6 @@ function clearPublications() {
 }
 
 describe("Cloudflare Access owner configuration", () => {
-  beforeAll(() => {
-    setupApp({
-      context,
-      routes: [
-        ...cloudflareAccessRoutes,
-        ...sshConnectionsRoutes,
-        ...chatRemoteAccessRoutes,
-        ...runnerSshRoutes,
-        ...sshAccessRoutes,
-      ],
-    });
-  });
-
   it("cloudflare-access-012 a second workspace user cannot reuse or reach another user's configuration ID", async () => {
     const owner = actor("org:admin");
     const other = actor("org:admin", owner.orgId);

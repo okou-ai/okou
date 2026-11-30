@@ -11,13 +11,12 @@ import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifac
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { createStore } from "ccstate";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactReferenceRoutes } from "../artifact-references";
@@ -320,84 +319,6 @@ async function publishPrivateSiteArtifact(
 }
 
 describe("Unified artifact access API", () => {
-  beforeAll(async () => {
-    const warmed = await settleIncludingAbort(async () => {
-      context.mocks.clerk.authenticateRequest.mockResolvedValue({
-        isAuthenticated: false,
-      });
-      const warmupId = randomUUID();
-      await Promise.all([
-        accept(
-          accessClient.getVisibility({
-            headers: {},
-            params: { artifactId: warmupId },
-          }),
-          [401],
-        ),
-        accept(
-          accessClient.updateVisibility({
-            headers: {},
-            params: { artifactId: warmupId },
-            body: { visibility: "private" },
-          }),
-          [401],
-        ),
-        accept(
-          accessClient.listShares({
-            headers: {},
-            params: { artifactId: warmupId },
-          }),
-          [401],
-        ),
-        accept(
-          accessClient.searchShareAccounts({
-            headers: {},
-            params: { artifactId: warmupId },
-            query: { query: "wa" },
-          }),
-          [401],
-        ),
-        accept(
-          accessClient.addShare({
-            headers: {},
-            params: { artifactId: warmupId },
-            body: { userId: "user_warmup" },
-          }),
-          [401],
-        ),
-        accept(
-          accessClient.removeShare({
-            headers: {},
-            params: { artifactId: warmupId, userId: "user_warmup" },
-          }),
-          [401],
-        ),
-        accept(
-          uploadsClient.prepare({
-            headers: {},
-            body: {
-              filename: "warmup.pdf",
-              contentType: "application/pdf",
-              size: 16,
-              purpose: "artifact",
-            },
-          }),
-          [401],
-        ),
-        accept(
-          uploadsClient.complete({
-            headers: {},
-            body: { id: warmupId },
-          }),
-          [401],
-        ),
-      ]);
-    });
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
-
   it("pf-158 unified artifact visibility updates file artifacts across private, organization, and public", async () => {
     const storage = installFileStorage();
     const owner = await seedMember();

@@ -4,7 +4,7 @@ import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
 import { createStore } from "ccstate";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -164,17 +164,6 @@ async function enableAndResolveOnRun(actor: Actor, connectionId: string) {
 }
 
 describe("SSH host edits overlapping credential rotation", () => {
-  beforeAll(() => {
-    setupApp({
-      context,
-      routes: [
-        ...sshConnectionsRoutes,
-        ...chatRemoteAccessRoutes,
-        ...runnerSshRoutes,
-      ],
-    });
-  });
-
   it(
     "ssh-credential-rotation-race-002 keeps the published credential usable with host first ordering",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

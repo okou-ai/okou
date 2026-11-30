@@ -1,36 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
 import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
 import { sshHostsContract } from "@okouai/api-contracts/contracts/ssh-access";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
-import {
-  webhookClerkContract,
-  webhookCompleteContract,
-  webhookEventsContract,
-  webhookStripeContract,
-} from "@okouai/api-contracts/contracts/webhooks";
-import {
-  workflowAutomationsContract,
-  workflowsCollectionContract,
-} from "@okouai/api-contracts/contracts/workflows";
+import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-} from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 
 import {
   accept,
@@ -43,27 +20,17 @@ import {
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockOptionalEnv, optionalEnv } from "../../../lib/env";
+import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
-import { chatEventsRoutes } from "../chat-events";
 import { chatRemoteAccessRoutes } from "../chat-remote-access";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { logsRoutes } from "../logs";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { runnerSshRoutes } from "../runner-ssh";
-import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
-import { runsCancelRoutes } from "../runs-cancel";
 import { sshAccessRoutes } from "../ssh-access";
 import { sshConnectionsRoutes } from "../ssh-connections";
-import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
-import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
-import { webhooksClerkRoutes } from "../webhooks-clerk";
-import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { workflowAutomationsRoutes } from "../workflow-automations";
-import { workflowsRoutes } from "../workflows";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -224,46 +191,6 @@ describe("runner-ssh authority, invalidation and observations", () => {
     context,
     routes: remoteDevicesRoutes,
   })(remoteDevicesContract);
-  const featureSwitchesApi = setupApp({
-    context,
-    routes: featureSwitchesRoutes,
-  })(featureSwitchesContract);
-  const chatEventsApi = setupApp({
-    context,
-    routes: chatEventsRoutes,
-  })(chatEventsContract);
-  const runnersHeartbeatApi = setupApp({
-    context,
-    routes: runnersRoutes,
-  })(runnersHeartbeatContract);
-  const runsByIdApi = setupApp({
-    context,
-    routes: runsRoutes,
-  })(runsByIdContract);
-  const runsCancelApi = setupApp({
-    context,
-    routes: runsCancelRoutes,
-  })(runsCancelContract);
-  const webhookCompleteApi = setupApp({
-    context,
-    routes: webhooksAgentCompleteRoutes,
-  })(webhookCompleteContract);
-  const webhookEventsApi = setupApp({
-    context,
-    routes: webhooksAgentEventsRoutes,
-  })(webhookEventsContract);
-  const webhookClerkApi = setupApp({
-    context,
-    routes: webhooksClerkRoutes,
-  })(webhookClerkContract);
-  const webhookStripeApi = setupApp({
-    context,
-    routes: webhooksStripeRoutes,
-  })(webhookStripeContract);
-  const workflowsApi = setupApp({
-    context,
-    routes: workflowsRoutes,
-  })(workflowsCollectionContract);
   const workflowAutomationsApi = setupApp({
     context,
     routes: workflowAutomationsRoutes,
@@ -272,126 +199,6 @@ describe("runner-ssh authority, invalidation and observations", () => {
     context,
     routes: logsRoutes,
   })(logsListContract);
-
-  beforeAll(async () => {
-    const previousClerkSecret = optionalEnv("CLERK_WEBHOOK_SIGNING_SECRET");
-    const previousStripeSecret = optionalEnv("STRIPE_WEBHOOK_SECRET");
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-    mockOptionalEnv("STRIPE_WEBHOOK_SECRET", "whsec_warmup");
-    context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-      new Error("warmup"),
-    );
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    const warmed = await settleIncludingAbort(async () => {
-      await Promise.all([
-        accept(
-          webhookClerkApi.post({
-            body: "{}",
-            extraHeaders: {},
-          }),
-          [401],
-        ),
-        accept(
-          webhookStripeApi.post({
-            body: "{}",
-            extraHeaders: {},
-          }),
-          [401],
-        ),
-        accept(sshConnectionsApi.list({ headers: {} }), [401]),
-        accept(chatRemoteAccessApi.listHostDefaults({ headers: {} }), [401]),
-        accept(
-          runnerSshApi.resolve({
-            headers: {},
-            params: { runId: warmupId },
-            body: {
-              connectionId: warmupId,
-              runnerIdentity: { runnerId: warmupId, heartbeatGeneration: 1 },
-            },
-          }),
-          [401],
-        ),
-        accept(sshAccessApi.list({ headers: {} }), [401]),
-        accept(remoteDevicesApi.list({ headers: {} }), [401]),
-        accept(featureSwitchesApi.get({ headers: {} }), [401]),
-        accept(
-          chatEventsApi.send({
-            headers: {},
-            body: {
-              prompt: "warmup",
-              hasTextContent: true,
-              userMessage: {
-                version: 1,
-                parts: [{ type: "text", text: "warmup" }],
-              },
-            },
-          }),
-          [401],
-        ),
-        accept(
-          runnersHeartbeatApi.heartbeat({
-            headers: {},
-            body: {
-              runnerId: warmupId,
-              group: "vm0/warmup",
-              snapshotGeneration: 1,
-              snapshotSequence: 1,
-              totalVcpu: 8,
-              totalMemoryMb: 16_384,
-              maxConcurrent: 2,
-              allocatedVcpu: 0,
-              allocatedMemoryMb: 0,
-              runningCount: 0,
-              admittableProfiles: ["vm0/default"],
-              heldSandboxStates: [],
-              heldHomeStates: [],
-              activeReuseProducers: [],
-              mode: "running",
-            },
-          }),
-          [401],
-        ),
-        accept(
-          runsByIdApi.getById({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          runsCancelApi.cancel({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          webhookCompleteApi.complete({
-            headers: {},
-            body: { runId: warmupId, exitCode: 0 },
-          }),
-          [401],
-        ),
-        accept(
-          webhookEventsApi.send({
-            headers: {},
-            body: {
-              runId: warmupId,
-              events: [{ type: "system", sequenceNumber: 0 }],
-            },
-          }),
-          [401],
-        ),
-        accept(workflowsApi.list({ headers: {} }), [401]),
-        accept(
-          workflowAutomationsApi.get({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-      ]);
-    });
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", previousClerkSecret);
-    mockOptionalEnv("STRIPE_WEBHOOK_SECRET", previousStripeSecret);
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
 
   afterEach(() => {
     clearMockNow();

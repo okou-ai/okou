@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -13,10 +13,9 @@ import {
 import { createAppWithRoutes } from "../../../app-factory-core";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { createDeferredPromise, settleIncludingAbort } from "../../utils";
+import { createDeferredPromise } from "../../utils";
 import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
-import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { createRunsApi } from "./helpers/api-bdd-runs";
+import type { ApiTestUser } from "./helpers/api-bdd";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import {
@@ -28,21 +27,12 @@ import {
 
 describe("thread activity summary", () => {
   const context = testContext();
-  const runsApi = createRunsApi(context);
   const webhooks = createWebhookCallbackApi(context);
   const fixture = createChatEventsFixture(context);
   const summaryClient = setupAppWithRoutes({
     context,
     routes: chatThreadActivitySummaryRoutes,
   })(chatThreadActivitySummaryContract);
-
-  beforeAll(async () => {
-    await settleIncludingAbort(async () => {
-      const warmupUser = createBddApi(context).user();
-      await runsApi.grantProEntitlement(warmupUser);
-      await runsApi.configureRunnerGroup();
-    });
-  });
 
   function mockSummaryModel(
     handler: (

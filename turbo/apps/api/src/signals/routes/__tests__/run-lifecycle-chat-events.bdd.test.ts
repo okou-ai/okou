@@ -5,7 +5,6 @@ import {
   chatSearchContract,
   chatThreadEventsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
   runRunnerContract,
@@ -18,17 +17,15 @@ import type {
   SandboxStartupPath,
 } from "@okouai/api-contracts/contracts/runner-primitives";
 import { runnersRunStartupContract } from "@okouai/api-contracts/contracts/runner-startup";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import {
-  webhookClerkContract,
   webhookCompleteContract,
   webhookEventsContract,
   webhookTelemetryContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { HttpResponse } from "msw";
 import { v5 as uuidv5 } from "uuid";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -44,8 +41,6 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { onboardingCompleteRoutes } from "../onboarding-complete";
-import { runnersRoutes } from "../runners";
 import { runnersStartupRoutes } from "../runners-startup";
 import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -53,7 +48,6 @@ import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
-import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -78,8 +72,6 @@ interface DispatchedStartupRun {
   readonly cliAgentType: string;
   readonly markCompleted: () => void;
 }
-
-const WARMUP_UUID = "00000000-0000-4000-8000-000000000001";
 const ASSISTANT_EVENT_ID_NAMESPACE = "bfec4fb6-d5b8-43e4-a72a-9f58f87d7e01";
 const SESSION_HEADERS = Object.freeze({
   authorization: "Bearer clerk-session",
@@ -108,10 +100,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
     context,
     routes: chatThreadRoutes,
   })(chatSearchContract);
-  const onboardingCompleteClient = setupAppWithRoutes({
-    context,
-    routes: onboardingCompleteRoutes,
-  })(onboardingCompleteContract);
   const runsByIdClient = setupAppWithRoutes({
     context,
     routes: runsRoutes,
@@ -128,14 +116,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
     context,
     routes: meModelProvidersUpsertRoutes,
   })(personalModelProvidersMainContract);
-  const runnersHeartbeatClient = setupAppWithRoutes({
-    context,
-    routes: runnersRoutes,
-  })(runnersHeartbeatContract);
-  const webhookClerkClient = setupAppWithRoutes({
-    context,
-    routes: webhooksClerkRoutes,
-  })(webhookClerkContract);
   const webhookEventsClient = setupAppWithRoutes({
     context,
     routes: webhooksAgentEventsRoutes,
@@ -493,178 +473,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
     );
     return actor;
   }
-
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-      new Error("warmup"),
-    );
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-    await Promise.all([
-      accept(
-        chatEventsClient.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            hasTextContent: true,
-            clientEventId: WARMUP_UUID,
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-          },
-        }),
-        [401],
-      ),
-      accept(
-        chatThreadEventsClient.rows({
-          headers: {},
-          params: { threadId: WARMUP_UUID },
-          query: { sinceSeqId: 0 },
-        }),
-        [401],
-      ),
-      accept(
-        chatSearchClient.search({
-          headers: {},
-          query: { keyword: "warmup" },
-        }),
-        [401],
-      ),
-      accept(
-        onboardingCompleteClient.complete({
-          headers: {},
-          body: {},
-        }),
-        [401],
-      ),
-      accept(
-        runsByIdClient.getById({
-          headers: {},
-          params: { id: WARMUP_UUID },
-        }),
-        [401],
-      ),
-      accept(
-        runsCancelClient.cancel({
-          headers: {},
-          params: { id: WARMUP_UUID },
-        }),
-        [401],
-      ),
-      accept(
-        userModelPreferenceClient.update({
-          headers: {},
-          body: { selectedModel: "gpt-6-astra", serviceTier: null },
-        }),
-        [401],
-      ),
-      accept(
-        personalModelProvidersClient.upsert({
-          headers: {},
-          body: {
-            type: "claude-code-oauth-token",
-            secret: "warmup-token",
-          },
-        }),
-        [401],
-      ),
-      accept(
-        runnersHeartbeatClient.heartbeat({
-          headers: {},
-          body: {
-            runnerId: WARMUP_UUID,
-            group: "vm0/warmup",
-            snapshotGeneration: 1,
-            snapshotSequence: 1,
-            totalVcpu: 8,
-            totalMemoryMb: 16_384,
-            maxConcurrent: 2,
-            allocatedVcpu: 0,
-            allocatedMemoryMb: 0,
-            runningCount: 0,
-            admittableProfiles: ["vm0/default"],
-            heldSandboxStates: [],
-            heldHomeStates: [],
-            activeReuseProducers: [],
-            mode: "running",
-          },
-        }),
-        [401],
-      ),
-      accept(
-        webhookClerkClient.post({
-          body: "{}",
-          extraHeaders: {},
-        }),
-        [401],
-      ),
-      accept(
-        webhookEventsClient.send({
-          headers: {},
-          body: {
-            runId: WARMUP_UUID,
-            events: [
-              {
-                type: "assistant",
-                sequenceNumber: 1,
-                message: { content: [{ type: "text", text: "warmup" }] },
-              },
-            ],
-          },
-        }),
-        [401],
-      ),
-      accept(
-        webhookCompleteClient.complete({
-          headers: {},
-          body: { runId: WARMUP_UUID, exitCode: 0 },
-        }),
-        [401],
-      ),
-      accept(
-        startupApi.setStartup({
-          headers: {},
-          params: { runId: WARMUP_UUID },
-          body: { sandboxStartupPath: "blank" },
-        }),
-        [401],
-      ),
-      accept(
-        runRunnerApi.getRunner({
-          headers: {},
-          params: { id: WARMUP_UUID },
-        }),
-        [401],
-      ),
-      accept(
-        webhookTelemetryApi.send({
-          headers: {},
-          body: {
-            sandboxOperations: [
-              {
-                ts: nowDate().toISOString(),
-                action_type: "sandbox_ready",
-                duration_ms: 1,
-                success: true,
-              },
-            ],
-          },
-        }),
-        [401],
-      ),
-      accept(
-        rawCompleteRequest("/api/webhooks/run/complete", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ runId: WARMUP_UUID, exitCode: 0 }),
-        }),
-        [401],
-      ),
-    ]);
-  });
 
   describe("HOOK-02/CHAT-02: assistant events reach optional chat consumers", () => {
     it(

@@ -1,10 +1,7 @@
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
-import {
-  chatThreadConnectorSelectionContract,
-  chatThreadEventsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
@@ -26,7 +23,7 @@ import {
   workflowsDetailContract,
 } from "@okouai/api-contracts/contracts/workflows";
 import { HttpResponse, http } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -40,7 +37,6 @@ import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
-import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
@@ -102,10 +98,6 @@ const chatSelectionsApi = setupApp({
   context,
   routes: chatThreadConnectorSelectionRoutes,
 })(chatThreadConnectorSelectionContract);
-const chatThreadEventsApi = setupApp({
-  context,
-  routes: chatThreadRoutes,
-})(chatThreadEventsContract);
 const meetOauthStartApi = setupApp({
   context,
   routes: builtinConnectorsRoutes,
@@ -393,132 +385,6 @@ describe("Google Workspace Events subscription lifecycle", () => {
   const bdd = createBddApi(context);
   const runsApi = createRunsApi(context);
   const chatCallbacks = createChatCallbacksApi(context);
-
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    const warmed = await settleIncludingAbort(async () => {
-      await Promise.all([
-        accept(
-          workflowsApi.create({
-            headers: {},
-            body: { name: "warmup-meet", visibility: "private" },
-          }),
-          [401],
-        ),
-        accept(
-          workflowsDetailApi.copy({
-            headers: {},
-            params: { workflowId: warmupId },
-            body: {},
-          }),
-          [401],
-        ),
-        accept(
-          automationsApi.get({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          accountsApi.connections({ headers: {}, query: MEET_TARGET }),
-          [401],
-        ),
-        accept(
-          chatSelectionsApi.get({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          chatThreadEventsApi.catchUp({
-            headers: {},
-            body: [[warmupId, 0]],
-          }),
-          [401],
-        ),
-        accept(
-          meetOauthStartApi.start({
-            headers: {},
-            params: { connectorSlug: "google-meet" },
-            body: { authMethod: "oauth", account: { intent: "add" } },
-          }),
-          [401],
-        ),
-        accept(
-          workspaceWebhookApi.post({
-            body: "{}",
-          }),
-          [401, 503],
-        ),
-        accept(
-          personalModelProvidersApi.upsert({
-            headers: {},
-            body: { type: "claude-code-oauth-token", secret: "warmup" },
-          }),
-          [401],
-        ),
-        accept(
-          runnersHeartbeatApi.heartbeat({
-            headers: {},
-            body: {
-              runnerId: warmupId,
-              runnerHostname: `runner-${warmupId}.okou.app`,
-              group: "vm0/warmup",
-              snapshotGeneration: 1,
-              snapshotSequence: 1,
-              totalVcpu: 8,
-              totalMemoryMb: 16_384,
-              maxConcurrent: 2,
-              allocatedVcpu: 0,
-              allocatedMemoryMb: 0,
-              runningCount: 0,
-              admittableProfiles: ["vm0/default"],
-              heldSandboxStates: [],
-              heldHomeStates: [],
-              activeReuseProducers: [],
-              mode: "running",
-              ingressServiceActive: true,
-            },
-          }),
-          [401],
-        ),
-        accept(
-          userModelPreferenceApi.update({
-            headers: {},
-            body: { selectedModel: CLAUDE_MODEL, serviceTier: null },
-          }),
-          [401],
-        ),
-        accept(
-          webhooksAgentCompleteApi.complete({
-            headers: {},
-            body: { runId: warmupId, exitCode: 0 },
-          }),
-          [401],
-        ),
-        accept(
-          firewallAuthApi.resolve({
-            headers: {},
-            body: { authHeaders: {} },
-          }),
-          [401],
-        ),
-        bdd.requestReadMe(null, [401]),
-      ]);
-      configureWorkspaceEventsPubSub();
-      await accept(
-        workspaceWebhookApi.post({
-          body: "{}",
-          extraHeaders: { authorization: `Bearer ${workspacePubSubToken()}` },
-        }),
-        [400],
-      );
-      server.resetHandlers();
-      runnerDispatchEnvelopeSchema.safeParse({});
-    });
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
 
   function createDirectRunnerForMeet() {
     const group = `vm0/meet-${randomUUID().slice(0, 8)}`;

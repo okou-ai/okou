@@ -7,7 +7,7 @@ import {
 import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { createStore } from "ccstate";
 import { HttpResponse, http } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { array, number, object, optional, string, union } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -25,7 +25,7 @@ import { settleIncludingAbort } from "../../utils";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
 import { integrationsTelegramLinkRoutes } from "../integrations-telegram-link";
 import { logsRoutes } from "../logs";
-import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import type { ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -670,14 +670,6 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
   const runsApi = createRunsApi(context);
   const webhooksApi = createWebhookCallbackApi(context);
   const chatApi = createChatFilesBddApi(context);
-
-  beforeAll(async () => {
-    await settleIncludingAbort(async () => {
-      const warmupUser = createBddApi(context).user();
-      await runsApi.grantProEntitlement(warmupUser);
-      await runsApi.configureRunnerGroup();
-    });
-  });
 
   async function setupLinkedTelegramRunActor(nextMessageIdStart = 700) {
     configureOfficialBot(OFFICIAL_RUN_BOT_NUMERIC_ID);

@@ -17,7 +17,7 @@ import {
   workflowsCollectionContract,
   type ChatRunFinishedEventConfig,
 } from "@okouai/api-contracts/contracts/workflows";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -126,96 +126,6 @@ async function grantProPlan(user: ApiTestUser): Promise<void> {
 }
 
 describe("chat-run-finished workflow automations", () => {
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    await Promise.all([
-      accept(
-        threadsApi.create({
-          headers: {},
-          body: { title: "warmup" },
-        }),
-        [401],
-      ),
-      accept(
-        workflowsApi.create({
-          headers: {},
-          body: { name: "warmup-wf", visibility: "private" },
-        }),
-        [401],
-      ),
-      accept(
-        automationsApi.get({
-          headers: {},
-          params: { id: warmupId },
-        }),
-        [401],
-      ),
-      accept(
-        chatEventsApi.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            hasTextContent: true,
-            clientEventId: warmupId,
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-          },
-        }),
-        [401],
-      ),
-      accept(
-        threadEventsApi.rows({
-          headers: {},
-          params: { threadId: warmupId },
-          query: { sinceSeqId: 0 },
-        }),
-        [401],
-      ),
-      accept(
-        logsListApi.list({
-          headers: {},
-          query: { status: "running" },
-        }),
-        [401],
-      ),
-      accept(
-        runsCancelApi.cancel({
-          headers: {},
-          params: { id: warmupId },
-        }),
-        [401],
-      ),
-      accept(
-        webhookEventsApi.send({
-          headers: {},
-          body: {
-            runId: warmupId,
-            events: [
-              {
-                type: "assistant",
-                sequenceNumber: 1,
-                message: { content: [{ type: "text", text: "warmup" }] },
-              },
-            ],
-          },
-        }),
-        [401],
-      ),
-      accept(
-        webhookCompleteApi.complete({
-          headers: {},
-          body: { runId: warmupId, exitCode: 0 },
-        }),
-        [401],
-      ),
-    ]);
-  });
-
   it(
     "chat-run-finished-automations.bdd-011 reports no failure reason when a cancelled run triggers recovery",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

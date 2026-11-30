@@ -27,7 +27,7 @@ import {
 import { ARTIFACT_OG_BRAND } from "@okouai/core/artifact-og";
 import { createStore } from "ccstate";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -40,7 +40,6 @@ import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { mockStripeClient } from "../../external/stripe-client";
-import { settleIncludingAbort } from "../../utils";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactDownloadRoutes } from "../artifact-downloads";
@@ -57,7 +56,6 @@ import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
-import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { projectChatEventRows } from "./helpers/chat-event-test-reader";
 import { mockClerkUsers } from "./helpers/clerk-users";
@@ -70,7 +68,6 @@ const ARTIFACT_LINK_PATTERN =
 
 const context = testContext();
 const bdd = createBddApi(context);
-const runsApi = createRunsApi(context);
 const chatCallbacks = createChatCallbacksApi(context);
 const webhooks = createWebhookCallbackApi(context);
 
@@ -659,14 +656,6 @@ async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
 }
 
 describe("shared-thread-artifacts", () => {
-  beforeAll(async () => {
-    await settleIncludingAbort(async () => {
-      const warmupUser = createBddApi(context).user();
-      await runsApi.grantProEntitlement(warmupUser);
-      await runsApi.configureRunnerGroup();
-    });
-  });
-
   it(
     "shared-thread-artifacts-004 preserves existing snapshot links and qualifies hostless ones when sharing them again",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

@@ -33,7 +33,7 @@ import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/wor
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { PRESENTATION_DELIVERY_INSTRUCTION } from "@okouai/core/presentation-generation-instructions";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { array, literal, object, string, type infer as zInfer } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -42,7 +42,7 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
+import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
@@ -654,131 +654,6 @@ const STAFF_ORG_ID_012 = createUniqueStaffOrgIdFixture();
 const STAFF_ORG_ID_013 = createUniqueStaffOrgIdFixture();
 
 describe("RUN-01: agent runner context, queue promotion, and skills", () => {
-  beforeAll(async () => {
-    const previousClerkSecret = optionalEnv("CLERK_WEBHOOK_SIGNING_SECRET");
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-    context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-      new Error("warmup"),
-    );
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    const warmed = await settleIncludingAbort(async () => {
-      await Promise.all([
-        accept(authMeApi.me({ headers: {} }), [401]),
-        accept(webhooksClerkApi.post({ body: "{}", extraHeaders: {} }), [401]),
-        accept(
-          personalModelProvidersApi.upsert({
-            headers: {},
-            body: { type: "claude-code-oauth-token", secret: "warmup" },
-          }),
-          [401],
-        ),
-        accept(
-          chatEventsApi.send({
-            headers: {},
-            body: {
-              prompt: "warmup",
-              hasTextContent: true,
-              clientEventId: randomUUID(),
-              userMessage: {
-                version: 1,
-                parts: [{ type: "text", text: "warmup" }],
-              },
-            },
-          }),
-          [401],
-        ),
-        accept(
-          runnersHeartbeatApi.heartbeat({
-            headers: {},
-            body: heartbeatPayload({
-              runnerId: warmupId,
-              runnerHostname: `runner-${warmupId}.okou.app`,
-              group: "vm0/warmup",
-            }),
-          }),
-          [401],
-        ),
-        accept(
-          runnersSteerApi.next({
-            headers: {},
-            params: { runId: warmupId },
-          }),
-          [401],
-        ),
-        accept(
-          runnersSteerApi.steered({
-            headers: {},
-            params: { runId: warmupId, eventId: warmupId },
-            body: {},
-          }),
-          [401],
-        ),
-        accept(
-          runsByIdApi.getById({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          runsCancelApi.cancel({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          webhooksAgentCompleteApi.complete({
-            headers: {},
-            body: { runId: warmupId, exitCode: 0 },
-          }),
-          [401],
-        ),
-        accept(
-          paidToolsApi.update({
-            headers: {},
-            params: { toolId: "web-search" },
-            body: { disabled: true },
-          }),
-          [401],
-        ),
-        accept(
-          featureSwitchesApi.update({
-            headers: {},
-            body: { switches: { [FeatureSwitchKey.Banking]: true } },
-          }),
-          [401],
-        ),
-        accept(
-          connectorPermissionsApi.apply({
-            headers: {},
-            body: {
-              target: { kind: "builtin", connectorSlug: "slack" },
-              mode: "patch",
-              grants: [{ permission: "chat:write", action: "allow" }],
-            },
-          }),
-          [401],
-        ),
-        accept(
-          userPreferencesApi.update({
-            headers: {},
-            body: { timezone: "UTC" },
-          }),
-          [401],
-        ),
-        accept(
-          workflowsApi.create({
-            headers: {},
-            body: { name: "warmup-workflow", visibility: "private" },
-          }),
-          [401],
-        ),
-      ]);
-    });
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", previousClerkSecret);
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
-
   it(
     "run-lifecycle-runner-context.bdd-001 injects agent identity, tool hints, and user info into the runner context",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

@@ -16,7 +16,6 @@ import {
   runsCancelContract,
 } from "@okouai/api-contracts/contracts/run-routes";
 import {
-  runnersHeartbeatContract,
   runnersSteerContract,
   STEERED_INPUT_ALREADY_CONSUMED_ERROR_CODE,
 } from "@okouai/api-contracts/contracts/runners";
@@ -25,7 +24,7 @@ import { findDocumentTemplateItem } from "@okouai/core/document-template-items";
 import { findWebsiteTemplatePackage } from "@okouai/core/resource-registry";
 import { websiteImageInstructions } from "@okouai/core/website-generation-instructions";
 import { findWebsiteTemplateItem } from "@okouai/core/website-template-items";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -55,8 +54,6 @@ import { createRouteMocks } from "./helpers/route-test";
 const SESSION_HEADERS = Object.freeze({
   authorization: "Bearer clerk-session",
 });
-
-const WARMUP_UUID = "00000000-0000-4000-8000-000000000001";
 
 const BLACK_SLABS_TEMPLATE_ID = "website-template:black-slabs" as const;
 const SIMPLE_INVOICE_TEMPLATE_ID = "document-template:simple-invoice" as const;
@@ -90,124 +87,10 @@ const cliDeviceApi = app(cliAuthDeviceContract);
 const cliApproveApi = app(cliAuthApproveContract);
 const cliTokenApi = app(cliAuthTokenContract);
 const paidToolsApi = app(paidToolsContract);
-const runnerHeartbeatApi = app(runnersHeartbeatContract);
 const runnersSteerApi = app(runnersSteerContract);
 const runsByIdApi = app(runsByIdContract);
 const runsCancelApi = app(runsCancelContract);
 const clerkWebhookApi = app(webhookClerkContract);
-
-beforeAll(async () => {
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(new Error("warmup"));
-  mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-  await Promise.all([
-    accept(
-      chatEventsApi.send({
-        headers: {},
-        body: {
-          prompt: "warmup",
-          hasTextContent: true,
-          clientEventId: WARMUP_UUID,
-          userMessage: {
-            version: 1,
-            parts: [{ type: "text", text: "warmup" }],
-          },
-        },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadEventsApi.rows({
-        headers: {},
-        params: { threadId: WARMUP_UUID },
-        query: { sinceSeqId: 0 },
-      }),
-      [401],
-    ),
-    accept(
-      cliApproveApi.approve({
-        headers: {},
-        body: { device_code: "ABCD-EFGH" },
-      }),
-      [401],
-    ),
-    accept(
-      cliTokenApi.exchange({
-        body: { device_code: "" },
-      }),
-      [400],
-    ),
-    accept(
-      paidToolsApi.update({
-        headers: {},
-        params: { toolId: "image-generation" },
-        body: { disabled: false },
-      }),
-      [401],
-    ),
-    accept(
-      runnerHeartbeatApi.heartbeat({
-        headers: {},
-        body: {
-          runnerId: WARMUP_UUID,
-          group: "vm0/warmup",
-          snapshotGeneration: 1,
-          snapshotSequence: 1,
-          totalVcpu: 1,
-          totalMemoryMb: 1024,
-          maxConcurrent: 1,
-          allocatedVcpu: 0,
-          allocatedMemoryMb: 0,
-          runningCount: 0,
-          admittableProfiles: ["vm0/default"],
-          heldSandboxStates: [],
-          heldHomeStates: [],
-          activeReuseProducers: [],
-          mode: "running",
-        },
-      }),
-      [401],
-    ),
-    accept(
-      runnersSteerApi.next({
-        headers: {},
-        params: { runId: WARMUP_UUID },
-      }),
-      [401],
-    ),
-    accept(
-      runnersSteerApi.steered({
-        headers: {},
-        params: { runId: WARMUP_UUID, eventId: WARMUP_UUID },
-        body: {},
-      }),
-      [401],
-    ),
-    accept(
-      runsByIdApi.getById({
-        headers: {},
-        params: { id: WARMUP_UUID },
-      }),
-      [401],
-    ),
-    accept(
-      runsCancelApi.cancel({
-        headers: {},
-        params: { id: WARMUP_UUID },
-      }),
-      [401],
-    ),
-    accept(
-      clerkWebhookApi.post({
-        body: "{}",
-        extraHeaders: {},
-      }),
-      [401],
-    ),
-  ]);
-});
 
 function signIn(actor: ApiTestUser) {
   routeMocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);

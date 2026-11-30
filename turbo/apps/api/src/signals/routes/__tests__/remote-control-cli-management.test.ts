@@ -7,7 +7,7 @@ import {
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
 import { createStore } from "ccstate";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
@@ -62,10 +62,6 @@ const credentials = () => {
 };
 
 describe("remote control CLI management authorization", () => {
-  beforeAll(() => {
-    setupApp({ context, routes: [...cliAuthRoutes, ...sshConnectionsRoutes] });
-  });
-
   it("remote-control-cli-management-004 keeps another organization member from accessing or modifying owned credentials", async () => {
     const orgId = `org_${randomUUID()}`;
     const ownerToken = await issueDeviceToken(orgId, `user_${randomUUID()}`);

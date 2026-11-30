@@ -3,7 +3,7 @@ import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-r
 import { vncHostsContract } from "@okouai/api-contracts/contracts/vnc-access";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
 import { createStore } from "ccstate";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -142,17 +142,6 @@ async function startAgentRun(
 }
 
 describe("live chat VNC Run inventory", () => {
-  beforeAll(() => {
-    setupApp({
-      context,
-      routes: [
-        ...vncConnectionsRoutes,
-        ...chatRemoteAccessRoutes,
-        ...vncAccessRoutes,
-      ],
-    });
-  });
-
   it(
     "vnc-access-011 isolates a shared Agent's inventory by the Run owner",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

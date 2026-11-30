@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { chatRelationsContract } from "@okouai/api-contracts/contracts/chat-relations";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
@@ -8,16 +7,12 @@ import { notificationsContract } from "@okouai/api-contracts/contracts/notificat
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
-import {
-  runnersHeartbeatContract,
-  runnersSteerContract,
-} from "@okouai/api-contracts/contracts/runners";
+import { runnersSteerContract } from "@okouai/api-contracts/contracts/runners";
 import {
   webhookClerkContract,
   webhookCompleteContract,
-  webhookStripeContract,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -29,7 +24,6 @@ import {
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
-import { billingStatusRoutes } from "../billing-status";
 import { chatEventsRoutes } from "../chat-events";
 import { chatRelationsRoutes } from "../chat-relations";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
@@ -41,7 +35,6 @@ import { runnersRoutes } from "../runners";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
-import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -51,8 +44,6 @@ import {
 } from "./helpers/chat-events-fixture";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
-
-const WARMUP_UUID = "00000000-0000-4000-8000-000000000000";
 
 interface TrackedRun {
   readonly actor: ApiTestUser;
@@ -136,22 +127,10 @@ describe("chat relations and mail notifications", () => {
     context,
     routes: runnersRoutes,
   })(runnersSteerContract);
-  const runsHeartbeatClient = setupAppWithRoutes({
-    context,
-    routes: runnersRoutes,
-  })(runnersHeartbeatContract);
   const onboardingCompleteClient = setupAppWithRoutes({
     context,
     routes: onboardingCompleteRoutes,
   })(onboardingCompleteContract);
-  const billingStatusClient = setupAppWithRoutes({
-    context,
-    routes: billingStatusRoutes,
-  })(billingStatusContract);
-  const stripeWebhookClient = setupAppWithRoutes({
-    context,
-    routes: webhooksStripeRoutes,
-  })(webhookStripeContract);
   const personalModelProvidersClient = setupAppWithRoutes({
     context,
     routes: meModelProvidersUpsertRoutes,
@@ -416,165 +395,6 @@ describe("chat relations and mail notifications", () => {
     );
     await flushWaitUntilForTest();
   }
-
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-      new Error("warmup"),
-    );
-    await Promise.all([
-      accept(
-        chatEventsClient.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            hasTextContent: true,
-            userMessage: textUserMessage("warmup"),
-          },
-        }),
-        [401],
-      ),
-      accept(
-        chatThreadsCreateClient.create({
-          headers: {},
-          body: { title: "warmup" },
-        }),
-        [401],
-      ),
-      accept(
-        chatRelationsClient.children({
-          headers: {},
-          params: { id: WARMUP_UUID },
-        }),
-        [401],
-      ),
-      accept(
-        chatRelationsClient.communications({
-          headers: {},
-          params: { id: WARMUP_UUID },
-        }),
-        [401],
-      ),
-      accept(
-        chatRelationsClient.messages({
-          headers: {},
-          params: { id: WARMUP_UUID, peerId: WARMUP_UUID },
-        }),
-        [401],
-      ),
-      accept(
-        notificationsClient.mail({
-          headers: {},
-          body: {
-            kind: "notification",
-            to: "me",
-            subject: "warmup",
-            text: "warmup",
-            idempotencyKey: "warmup",
-          },
-        }),
-        [401],
-      ),
-      accept(
-        notificationsClient.get({
-          headers: {},
-          params: { id: WARMUP_UUID },
-        }),
-        [401],
-      ),
-      accept(
-        emailSubscriptionClient.update({
-          headers: {},
-          body: { subscribed: false },
-        }),
-        [401],
-      ),
-      accept(
-        clerkWebhookClient.post({
-          body: "{}",
-          extraHeaders: {},
-        }),
-        [401],
-      ),
-      accept(
-        runsCancelClient.cancel({
-          headers: {},
-          params: { id: WARMUP_UUID },
-        }),
-        [401],
-      ),
-      accept(
-        agentCompleteClient.complete({
-          headers: {},
-          body: { runId: WARMUP_UUID, exitCode: 1, error: "warmup" },
-        }),
-        [401],
-      ),
-      accept(
-        runsSteerClient.steered({
-          headers: {},
-          params: { runId: WARMUP_UUID, eventId: WARMUP_UUID },
-          body: {},
-        }),
-        [401],
-      ),
-      accept(
-        runsHeartbeatClient.heartbeat({
-          headers: {},
-          body: {
-            runnerId: WARMUP_UUID,
-            group: "vm0/warmup",
-            snapshotGeneration: 1,
-            snapshotSequence: 1,
-            totalVcpu: 8,
-            totalMemoryMb: 16_384,
-            maxConcurrent: 2,
-            allocatedVcpu: 0,
-            allocatedMemoryMb: 0,
-            runningCount: 0,
-            admittableProfiles: ["vm0/default"],
-            heldSandboxStates: [],
-            heldHomeStates: [],
-            activeReuseProducers: [],
-            mode: "running",
-          },
-        }),
-        [401],
-      ),
-      accept(
-        onboardingCompleteClient.complete({
-          headers: {},
-          body: {},
-        }),
-        [401],
-      ),
-      accept(
-        billingStatusClient.get({
-          headers: {},
-        }),
-        [401],
-      ),
-      accept(
-        stripeWebhookClient.post({
-          body: "{}",
-          extraHeaders: {},
-        }),
-        [401, 503],
-      ),
-      accept(
-        personalModelProvidersClient.upsert({
-          headers: {},
-          body: {
-            type: "claude-code-oauth-token",
-            secret: "warmup",
-          },
-        }),
-        [401],
-      ),
-    ]);
-  });
 
   describe("chat relationships", () => {
     it(

@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorCheckContract } from "@okouai/api-contracts/contracts/connector-check";
 import { builtinConnectorAutomaticContract } from "@okouai/api-contracts/contracts/connectors";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
@@ -8,7 +6,7 @@ import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { usageMembersContract } from "@okouai/api-contracts/contracts/usage";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
@@ -19,7 +17,6 @@ import {
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { chatEventsRoutes } from "../chat-events";
 import { connectorCheckRoutes } from "../connector-check";
 import { builtinConnectorsAutomaticRoutes } from "../connectors-automatic";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
@@ -149,10 +146,6 @@ describe("run lifecycle and context", () => {
   const firewall = createFirewallApi(context);
   const webhooks = createWebhookCallbackApi(context);
   const routeMocks = createRouteMocks(context);
-
-  const chatEventsApi = setupApp({ context, routes: chatEventsRoutes })(
-    chatEventsContract,
-  );
   const projectsApi = setupApp({ context, routes: projectRoutes })(
     projectsContract,
   );
@@ -408,60 +401,6 @@ describe("run lifecycle and context", () => {
       },
     };
   }
-
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const dummyId = "00000000-0000-4000-8000-000000000000";
-    await Promise.all([
-      accept(
-        chatEventsApi.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            hasTextContent: true,
-            clientEventId: randomUUID(),
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-          },
-        }),
-        [401],
-      ),
-      accept(projectsApi.list({ headers: {} }), [401]),
-      accept(usageMembersApi.get({ headers: {}, query: {} }), [401]),
-      accept(usageRecordApi.get({ headers: {}, query: {} }), [401]),
-      accept(
-        automaticConnectorApi.start({
-          headers: {},
-          params: { connectorSlug: "automatic-mcp-none" },
-          body: { authMethod: "smart-connect", account: { intent: "add" } },
-        }),
-        [401],
-      ),
-      accept(
-        connectorCheckApi.check({
-          headers: {},
-          body: {
-            mode: "url",
-            method: "POST",
-            url: "https://automatic-mcp.example.test/server",
-          },
-        }),
-        [401],
-      ),
-      accept(mcpConnectorsApi.list({ headers: {} }), [401]),
-      rawRunDetail(`/api/runs/${dummyId}/context`, { method: "GET" }),
-      chat.requestPrepareUpload(
-        null,
-        { filename: "warmup.txt", contentType: "text/plain", size: 6 },
-        [401],
-      ),
-      chat.requestCompleteUpload(null, { id: dummyId }, [401]),
-    ]);
-  });
 
   describe("run-bootstrap.catalog-generation", () => {
     it(

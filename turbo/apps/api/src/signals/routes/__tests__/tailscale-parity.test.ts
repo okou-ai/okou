@@ -6,7 +6,7 @@ import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-conn
 import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
 import { tailscaleContract } from "@okouai/api-contracts/contracts/tailscale";
 import { createStore } from "ccstate";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -268,19 +268,6 @@ async function createTailscaleHost(configId: string, host = "100.64.0.10") {
 }
 
 describe("Tailscale configuration parity", () => {
-  beforeAll(() => {
-    setupApp({
-      context,
-      routes: [
-        ...tailscaleRoutes,
-        ...cloudflareAccessRoutes,
-        ...sshConnectionsRoutes,
-        ...chatRemoteAccessRoutes,
-        ...runnerSshRoutes,
-      ],
-    });
-  });
-
   it("tailscale-parity-003 allows another current admin to adopt shared configuration but hides the resulting Personal configuration from its former creator", async () => {
     const creator = await createMember({ role: "admin" });
     const secondAdmin = await createMember({

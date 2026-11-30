@@ -1,27 +1,6 @@
 import { randomUUID } from "node:crypto";
-import {
-  chatEventsContract,
-  chatThreadByIdContract,
-  chatThreadEventsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
-import { instructionsContract } from "@okouai/api-contracts/contracts/instructions";
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "@okouai/api-contracts/contracts/model-provider-firewalls";
-import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
-import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import {
-  runsByIdContract,
-  runsCancelContract,
-  runsQueueContract,
-} from "@okouai/api-contracts/contracts/run-routes";
-import {
-  runnersBuiltinFirewallsResolveContract,
-  runnersHeartbeatContract,
-} from "@okouai/api-contracts/contracts/runners";
-import {
-  webhookCompleteContract,
-  webhookEventsContract,
-} from "@okouai/api-contracts/contracts/webhooks";
+import { runnersBuiltinFirewallsResolveContract } from "@okouai/api-contracts/contracts/runners";
 import { AUTOMATIC_MCP_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@okouai/connectors/connector-catalog/artifacts/mcp-auth";
 import { connectorCredentialPlaceholder } from "@okouai/connectors/firewall-metadata/credential-placeholder";
 import {
@@ -29,24 +8,14 @@ import {
   projectRunnerConnectorFirewall,
   projectRunnerRuntimeFirewall,
 } from "@okouai/connectors/firewall-metadata/runner-runtime-catalog";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { chatEventsRoutes } from "../chat-events";
-import { chatThreadRoutes } from "../chat-threads";
-import { instructionsRoutes } from "../instructions";
-import { logsRoutes } from "../logs";
-import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
-import { runsCancelRoutes } from "../runs-cancel";
-import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
-import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { secretTemplate } from "./helpers/api-bdd-firewall";
@@ -81,207 +50,10 @@ describe("Runner execution and builtin firewalls", () => {
   const bdd = createBddApi(context);
   const runsApi = createRunsApi(context);
   const fixture = createChatEventsFixture(context);
-
-  const chatEventsApi = setupAppWithRoutes({
-    context,
-    routes: chatEventsRoutes,
-  })(chatEventsContract);
-  const chatThreadByIdApi = setupAppWithRoutes({
-    context,
-    routes: chatThreadRoutes,
-  })(chatThreadByIdContract);
-  const chatThreadEventsApi = setupAppWithRoutes({
-    context,
-    routes: chatThreadRoutes,
-  })(chatThreadEventsContract);
-  const instructionsApi = setupAppWithRoutes({
-    context,
-    routes: instructionsRoutes,
-  })(instructionsContract);
-  const logsApi = setupAppWithRoutes({
-    context,
-    routes: logsRoutes,
-  })(logsListContract);
-  const onboardingCompleteApi = setupAppWithRoutes({
-    context,
-    routes: onboardingCompleteRoutes,
-  })(onboardingCompleteContract);
-  const personalModelProvidersApi = setupAppWithRoutes({
-    context,
-    routes: meModelProvidersUpsertRoutes,
-  })(personalModelProvidersMainContract);
-  const runsByIdApi = setupAppWithRoutes({
-    context,
-    routes: runsRoutes,
-  })(runsByIdContract);
-  const runsCancelApi = setupAppWithRoutes({
-    context,
-    routes: runsCancelRoutes,
-  })(runsCancelContract);
-  const runsQueueApi = setupAppWithRoutes({
-    context,
-    routes: runsRoutes,
-  })(runsQueueContract);
   const builtinFirewallsApi = setupAppWithRoutes({
     context,
     routes: runnersRoutes,
   })(runnersBuiltinFirewallsResolveContract);
-  const runnersHeartbeatApi = setupAppWithRoutes({
-    context,
-    routes: runnersRoutes,
-  })(runnersHeartbeatContract);
-  const webhookEventsApi = setupAppWithRoutes({
-    context,
-    routes: webhooksAgentEventsRoutes,
-  })(webhookEventsContract);
-  const webhookCompleteApi = setupAppWithRoutes({
-    context,
-    routes: webhooksAgentCompleteRoutes,
-  })(webhookCompleteContract);
-
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    await Promise.all([
-      accept(
-        chatEventsApi.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            hasTextContent: true,
-            clientEventId: randomUUID(),
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-          },
-        }),
-        [401],
-      ),
-      accept(
-        chatThreadByIdApi.get({
-          headers: {},
-          params: { id: warmupId },
-        }),
-        [401],
-      ),
-      accept(
-        chatThreadEventsApi.rows({
-          headers: {},
-          params: { threadId: warmupId },
-          query: { sinceSeqId: 0 },
-        }),
-        [401],
-      ),
-      accept(
-        instructionsApi.update({
-          headers: {},
-          body: { content: "warmup" },
-        }),
-        [401],
-      ),
-      accept(
-        logsApi.list({
-          headers: {},
-          query: {},
-        }),
-        [401],
-      ),
-      accept(
-        onboardingCompleteApi.complete({
-          headers: {},
-          body: {},
-        }),
-        [401],
-      ),
-      accept(
-        personalModelProvidersApi.upsert({
-          headers: {},
-          body: {
-            type: "claude-code-oauth-token",
-            secret: "warmup-secret",
-          },
-        }),
-        [401],
-      ),
-      accept(
-        runsByIdApi.getById({
-          headers: {},
-          params: { id: warmupId },
-        }),
-        [401],
-      ),
-      accept(
-        runsCancelApi.cancel({
-          headers: {},
-          params: { id: warmupId },
-        }),
-        [401],
-      ),
-      accept(
-        runsQueueApi.getQueue({
-          headers: {},
-        }),
-        [401],
-      ),
-      accept(
-        builtinFirewallsApi.resolve({
-          headers: {},
-          body: { names: ["github"] },
-        }),
-        [401],
-      ),
-      accept(
-        runnersHeartbeatApi.heartbeat({
-          headers: {},
-          body: {
-            runnerId: warmupId,
-            group: "vm0/warmup",
-            snapshotGeneration: 1,
-            snapshotSequence: 1,
-            totalVcpu: 1,
-            totalMemoryMb: 1024,
-            maxConcurrent: 1,
-            allocatedVcpu: 0,
-            allocatedMemoryMb: 0,
-            runningCount: 0,
-            admittableProfiles: ["vm0/default"],
-            heldSandboxStates: [],
-            heldHomeStates: [],
-            activeReuseProducers: [],
-            mode: "running",
-          },
-        }),
-        [401],
-      ),
-      accept(
-        webhookEventsApi.send({
-          headers: {},
-          body: {
-            runId: warmupId,
-            events: [
-              {
-                type: "system",
-                subtype: "init",
-                session_id: warmupId,
-                sequenceNumber: 0,
-              },
-            ],
-          },
-        }),
-        [401],
-      ),
-      accept(
-        webhookCompleteApi.complete({
-          headers: {},
-          body: { runId: warmupId, exitCode: 0 },
-        }),
-        [401],
-      ),
-    ]);
-  });
 
   async function dispatchChatRun(args: {
     readonly actor: ApiTestUser;

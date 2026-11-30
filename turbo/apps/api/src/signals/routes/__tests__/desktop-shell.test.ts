@@ -1,35 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import {
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-} from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import type { infer as zInfer } from "zod";
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
-import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 import { desktopShellAuthorizationContract } from "@okouai/api-contracts/contracts/desktop-shell-authorization";
 import type { desktopShellSessionSchema } from "@okouai/api-contracts/contracts/desktop-shell-schemas";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
   computerUseCommandResultChangedEvent,
   computerUseCommandResultChannelName,
   computerUseCommandsChangedEvent,
   computerUseHostChannelName,
 } from "@okouai/api-contracts/contracts/realtime";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import {
-  webhookClerkContract,
-  webhookCompleteContract,
-} from "@okouai/api-contracts/contracts/webhooks";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import {
@@ -43,7 +24,7 @@ import {
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
+import { mockOptionalEnv } from "../../../lib/env";
 import {
   clearMockNow,
   mockNow,
@@ -51,16 +32,8 @@ import {
   withMockNowForTest,
 } from "../../../lib/time";
 import { settleIncludingAbort } from "../../utils";
-import { chatEventsRoutes } from "../chat-events";
-import { computerUseRoutes } from "../computer-use";
 import { desktopShellAuthorizationRoutes } from "../desktop-shell-authorization";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { remoteDevicesRoutes } from "../remote-devices";
-import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
-import { runsCancelRoutes } from "../runs-cancel";
-import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
-import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -368,9 +341,6 @@ describe("Desktop Shell command pipeline", () => {
     webhooks: createWebhookCallbackApi(context),
     authOrg: createAuthOrgBddApi(context),
   };
-  const computerUseClient = setupApp({ context, routes: computerUseRoutes })(
-    computerUseHostsContract,
-  );
   const shellAuthClient = setupApp({
     context,
     routes: desktopShellAuthorizationRoutes,
@@ -379,116 +349,6 @@ describe("Desktop Shell command pipeline", () => {
     context,
     routes: remoteDevicesRoutes,
   })(remoteDevicesContract);
-  const chatEventsClient = setupApp({ context, routes: chatEventsRoutes })(
-    chatEventsContract,
-  );
-  const featureSwitchesClient = setupApp({
-    context,
-    routes: featureSwitchesRoutes,
-  })(featureSwitchesContract);
-  const runnersHeartbeatClient = setupApp({ context, routes: runnersRoutes })(
-    runnersHeartbeatContract,
-  );
-  const runsByIdClient = setupApp({ context, routes: runsRoutes })(
-    runsByIdContract,
-  );
-  const runsCancelClient = setupApp({ context, routes: runsCancelRoutes })(
-    runsCancelContract,
-  );
-  const webhookCompleteClient = setupApp({
-    context,
-    routes: webhooksAgentCompleteRoutes,
-  })(webhookCompleteContract);
-  const webhookClerkClient = setupApp({
-    context,
-    routes: webhooksClerkRoutes,
-  })(webhookClerkContract);
-
-  beforeAll(async () => {
-    const previousClerkSecret = optionalEnv("CLERK_WEBHOOK_SIGNING_SECRET");
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-    context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-      new Error("warmup"),
-    );
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    const warmed = await settleIncludingAbort(async () => {
-      await Promise.all([
-        accept(
-          webhookClerkClient.post({
-            body: "{}",
-            extraHeaders: {},
-          }),
-          [401],
-        ),
-        accept(computerUseClient.list({ headers: {} }), [401]),
-        accept(
-          shellAuthClient.get({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(remoteDevicesClient.list({ headers: {} }), [401]),
-        accept(featureSwitchesClient.get({ headers: {} }), [401]),
-        accept(
-          chatEventsClient.send({
-            headers: {},
-            body: {
-              prompt: "warmup",
-              hasTextContent: true,
-              userMessage: {
-                version: 1,
-                parts: [{ type: "text", text: "warmup" }],
-              },
-            },
-          }),
-          [401],
-        ),
-        accept(
-          runnersHeartbeatClient.heartbeat({
-            headers: {},
-            body: {
-              runnerId: warmupId,
-              group: "vm0/warmup",
-              snapshotGeneration: 1,
-              snapshotSequence: 1,
-              totalVcpu: 8,
-              totalMemoryMb: 16_384,
-              maxConcurrent: 2,
-              allocatedVcpu: 0,
-              allocatedMemoryMb: 0,
-              runningCount: 0,
-              admittableProfiles: ["vm0/default"],
-              heldSandboxStates: [],
-              heldHomeStates: [],
-              activeReuseProducers: [],
-              mode: "running",
-            },
-          }),
-          [401],
-        ),
-        accept(
-          runsByIdClient.getById({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          runsCancelClient.cancel({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          webhookCompleteClient.complete({
-            headers: {},
-            body: { runId: warmupId, exitCode: 0 },
-          }),
-          [401],
-        ),
-      ]);
-    });
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", previousClerkSecret);
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
 
   afterEach(() => {
     clearMockNow();

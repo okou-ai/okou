@@ -37,14 +37,13 @@ import {
   webhookHeartbeatContract,
   webhookStoragesCommitContract,
   webhookStoragesPrepareContract,
-  webhookStripeContract,
   webhookTelemetryContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { array, literal, object, string, type infer as zInfer } from "zod";
 
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
@@ -55,7 +54,7 @@ import {
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
+import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -77,7 +76,6 @@ import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
-import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
@@ -135,10 +133,6 @@ const webhooksClerkApi = setupApp({
   context,
   routes: webhooksClerkRoutes,
 })(webhookClerkContract);
-const webhooksStripeApi = setupApp({
-  context,
-  routes: webhooksStripeRoutes,
-})(webhookStripeContract);
 const personalModelProvidersApi = setupApp({
   context,
   routes: meModelProvidersUpsertRoutes,
@@ -813,194 +807,6 @@ async function setupNativeRunMember(
 }
 
 describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks", () => {
-  beforeAll(async () => {
-    const previousClerkSecret = optionalEnv("CLERK_WEBHOOK_SIGNING_SECRET");
-    const previousStripeSecret = optionalEnv("STRIPE_WEBHOOK_SECRET");
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-    mockOptionalEnv("STRIPE_WEBHOOK_SECRET", "whsec_warmup");
-    context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-      new Error("warmup"),
-    );
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    const warmed = await settleIncludingAbort(async () => {
-      await Promise.all([
-        accept(webhooksClerkApi.post({ body: "{}", extraHeaders: {} }), [401]),
-        accept(webhooksStripeApi.post({ body: "{}", extraHeaders: {} }), [401]),
-        accept(
-          personalModelProvidersApi.upsert({
-            headers: {},
-            body: { type: "claude-code-oauth-token", secret: "warmup" },
-          }),
-          [401],
-        ),
-        accept(
-          userModelPreferenceApi.update({
-            headers: {},
-            body: { selectedModel: CLAUDE_MODEL, serviceTier: null },
-          }),
-          [401],
-        ),
-        accept(
-          featureSwitchesApi.update({
-            headers: {},
-            body: { switches: { [FeatureSwitchKey.LarkIntegration]: true } },
-          }),
-          [401],
-        ),
-        accept(
-          workflowsApi.create({
-            headers: {},
-            body: { name: "warmup-workflow", visibility: "private" },
-          }),
-          [401],
-        ),
-        accept(
-          customConnectorsApi.create({
-            headers: {},
-            body: {
-              kind: "http",
-              displayName: "Warmup Connector",
-              prefixTemplates: ["https://warmup.example.test/"],
-              authMode: "none",
-              fields: [],
-              headerInjections: [],
-              queryInjections: [],
-            },
-          }),
-          [401],
-        ),
-        accept(
-          customConnectorValuesApi.set({
-            headers: {},
-            params: { id: warmupId },
-            body: { values: [], account: { intent: "add" } },
-          }),
-          [401],
-        ),
-        accept(
-          builtinConnectorsSearchApi.search({
-            headers: {},
-            query: { keyword: "youtube" },
-          }),
-          [401],
-        ),
-        accept(
-          builtinConnectorOauthStartApi.start({
-            headers: {},
-            params: { connectorSlug: "x" },
-            body: { authMethod: "oauth", account: { intent: "add" } },
-          }),
-          [401],
-        ),
-        accept(
-          builtinConnectorOauthCallbackApi.callback({
-            headers: {},
-            params: { connectorSlug: "x" },
-            query: { error: "access_denied" },
-          }),
-          [307],
-        ),
-        accept(
-          chatEventsApi.send({
-            headers: {},
-            body: {
-              prompt: "warmup",
-              hasTextContent: true,
-              clientEventId: randomUUID(),
-              userMessage: {
-                version: 1,
-                parts: [{ type: "text", text: "warmup" }],
-              },
-            },
-          }),
-          [401],
-        ),
-        accept(
-          runnersHeartbeatApi.heartbeat({
-            headers: {},
-            body: heartbeatPayload({
-              runnerId: warmupId,
-              runnerHostname: `runner-${warmupId}.okou.app`,
-              group: "vm0/warmup",
-            }),
-          }),
-          [401],
-        ),
-        accept(
-          runsByIdApi.getById({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(runsQueueApi.getQueue({ headers: {} }), [401]),
-        accept(
-          runsCancelApi.cancel({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          runContextApi.getContext({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          webhooksAgentCompleteApi.complete({
-            headers: {},
-            body: { runId: warmupId, exitCode: 0 },
-          }),
-          [401],
-        ),
-        accept(
-          webhooksAgentEventsApi.send({
-            headers: {},
-            body: {
-              runId: warmupId,
-              events: [{ type: "system", sequenceNumber: 0 }],
-            },
-          }),
-          [401],
-        ),
-        accept(
-          webhooksAgentHeartbeatApi.send({
-            headers: {},
-            body: { runId: warmupId },
-          }),
-          [401],
-        ),
-        accept(
-          webhooksAgentTelemetryApi.send({
-            headers: {},
-            body: {},
-          }),
-          [400],
-        ),
-        accept(
-          webhooksAgentStoragePrepareApi.prepare({
-            headers: {},
-            body: { runId: warmupId, storageId: warmupId, files: [] },
-          }),
-          [401],
-        ),
-        accept(
-          webhooksAgentStorageCommitApi.commit({
-            headers: {},
-            body: {
-              runId: warmupId,
-              storageId: warmupId,
-              versionId: "v0",
-              files: [],
-            },
-          }),
-          [401],
-        ),
-      ]);
-    });
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", previousClerkSecret);
-    mockOptionalEnv("STRIPE_WEBHOOK_SECRET", previousStripeSecret);
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
-
   it(
     "run-lifecycle-chain.bdd-024 resumes thread sessions only on the same runtime and family",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

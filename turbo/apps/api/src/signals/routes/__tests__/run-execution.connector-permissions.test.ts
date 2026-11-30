@@ -15,7 +15,7 @@ import {
   webhookClerkContract,
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -90,91 +90,6 @@ const runnerSyncApi = app(runnersConnectorRuntimeSyncContract);
 const runsCancelApi = app(runsCancelContract);
 const agentCompleteApi = app(webhookCompleteContract);
 const clerkWebhookApi = app(webhookClerkContract);
-
-beforeAll(async () => {
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  const missingId = randomUUID();
-  await Promise.all([
-    accept(threadsApi.create({ headers: {}, body: { model: null } }), [401]),
-    accept(
-      chatEventsApi.send({
-        headers: {},
-        body: {
-          prompt: "warmup",
-          hasTextContent: true,
-          userMessage: {
-            version: 1,
-            parts: [{ type: "text", text: "warmup" }],
-          },
-        },
-      }),
-      [401],
-    ),
-    accept(
-      oauthStartApi.start({
-        headers: {},
-        params: { connectorSlug: "github" },
-        body: { authMethod: "oauth", account: { intent: "add" } },
-      }),
-      [401],
-    ),
-    accept(
-      permissionsApi.apply({
-        headers: {},
-        body: {
-          target: GITHUB_TARGET,
-          mode: "replace",
-          grants: [],
-        },
-      }),
-      [401],
-    ),
-    accept(
-      runnerHeartbeatApi.heartbeat({
-        headers: {},
-        body: {
-          runnerId: missingId,
-          group: "vm0/warmup",
-          snapshotGeneration: 1,
-          snapshotSequence: 1,
-          totalVcpu: 1,
-          totalMemoryMb: 1024,
-          maxConcurrent: 1,
-          allocatedVcpu: 0,
-          allocatedMemoryMb: 0,
-          runningCount: 0,
-          admittableProfiles: ["vm0/default"],
-          heldSandboxStates: [],
-          heldHomeStates: [],
-          activeReuseProducers: [],
-          mode: "running",
-        },
-      }),
-      [401],
-    ),
-    accept(
-      runnerSyncApi.sync({
-        headers: {},
-        params: { runId: missingId },
-        body: { targets: [SLACK_TARGET] },
-      }),
-      [401],
-    ),
-    accept(
-      runsCancelApi.cancel({ headers: {}, params: { id: missingId } }),
-      [401],
-    ),
-    accept(
-      agentCompleteApi.complete({
-        headers: {},
-        body: { runId: missingId, exitCode: 1, error: "warmup" },
-      }),
-      [401],
-    ),
-  ]);
-});
 
 function signIn(actor: ApiTestUser) {
   createRouteMocks(context).clerk.session(

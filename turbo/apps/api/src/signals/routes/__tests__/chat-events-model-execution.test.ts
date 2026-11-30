@@ -1,34 +1,15 @@
 import { randomUUID } from "node:crypto";
-
-import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat-events";
 import {
-  chatThreadEventsContract,
-  chatThreadMetadataContract,
-  chatThreadModelSelectionContract,
   chatThreadUsageContract,
   type ChatRunOptionsRequest,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
-import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import { runsByIdContract } from "@okouai/api-contracts/contracts/run-routes";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
-import {
-  webhookClerkContract,
-  webhookCompleteContract,
-  webhookEventsContract,
-} from "@okouai/api-contracts/contracts/webhooks";
-import {
-  workflowAutomationsContract,
-  workflowsCollectionContract,
-} from "@okouai/api-contracts/contracts/workflows";
+import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { boolean, literal, object as zObject } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -39,30 +20,16 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { createAppWithRoutes } from "../../../app-factory-core";
-import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
+import { mockOptionalEnv } from "../../../lib/env";
 import { computeHmacSignature } from "../../../lib/event-consumer/hmac";
 import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
-import { billingStatusRoutes } from "../billing-status";
 import { chatEventsRoutes } from "../chat-events";
-import { chatThreadRoutes } from "../chat-threads";
-import { chatThreadModelSelectionRoutes } from "../chat-threads-model-selection";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
-import { codexDeviceAuthRoutes } from "../codex-device-auth";
-import { featureSwitchesRoutes } from "../feature-switches";
-import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { onboardingCompleteRoutes } from "../onboarding-complete";
-import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { userPreferencesRoutes } from "../user-preferences";
-import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
-import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
-import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { webhooksWorkflowAutomationsRoutes } from "../webhooks-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
-import { workflowsRoutes } from "../workflows";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
@@ -89,42 +56,12 @@ const webhooks = createWebhookCallbackApi(context);
 const workflows = createWorkflowsBddApi(context);
 const authDevice = createAuthDeviceApiActions(context);
 const routeMocks = createRouteMocks(context);
-
-const billingStatusApi = setupApp({ context, routes: billingStatusRoutes })(
-  billingStatusContract,
-);
 const chatEventsApi = setupApp({ context, routes: chatEventsRoutes })(
   chatEventsContract,
 );
-const chatThreadEventsApi = setupApp({ context, routes: chatThreadRoutes })(
-  chatThreadEventsContract,
-);
-const chatThreadMetadataApi = setupApp({ context, routes: chatThreadRoutes })(
-  chatThreadMetadataContract,
-);
-const chatThreadModelSelectionApi = setupApp({
-  context,
-  routes: chatThreadModelSelectionRoutes,
-})(chatThreadModelSelectionContract);
 const chatThreadUsageApi = setupApp({ context, routes: chatThreadUsageRoutes })(
   chatThreadUsageContract,
 );
-const codexDeviceAuthApi = setupApp({
-  context,
-  routes: codexDeviceAuthRoutes,
-})(codexDeviceAuthContract);
-const onboardingCompleteApi = setupApp({
-  context,
-  routes: onboardingCompleteRoutes,
-})(onboardingCompleteContract);
-const personalModelProvidersApi = setupApp({
-  context,
-  routes: meModelProvidersUpsertRoutes,
-})(personalModelProvidersMainContract);
-const runnersHeartbeatApi = setupApp({ context, routes: runnersRoutes })(
-  runnersHeartbeatContract,
-);
-const runsByIdApi = setupApp({ context, routes: runsRoutes })(runsByIdContract);
 const userModelPreferenceApi = setupApp({
   context,
   routes: userModelPreferenceRoutes,
@@ -133,168 +70,14 @@ const userPreferencesApi = setupApp({
   context,
   routes: userPreferencesRoutes,
 })(userPreferencesContract);
-const webhooksAgentCompleteApi = setupApp({
-  context,
-  routes: webhooksAgentCompleteRoutes,
-})(webhookCompleteContract);
-const webhooksAgentEventsApi = setupApp({
-  context,
-  routes: webhooksAgentEventsRoutes,
-})(webhookEventsContract);
-const webhooksClerkApi = setupApp({
-  context,
-  routes: webhooksClerkRoutes,
-})(webhookClerkContract);
-const workflowsCollectionApi = setupApp({ context, routes: workflowsRoutes })(
-  workflowsCollectionContract,
-);
 const workflowAutomationsApi = setupApp({
   context,
   routes: workflowAutomationsRoutes,
 })(workflowAutomationsContract);
-const featureSwitchesApi = setupApp({
-  context,
-  routes: featureSwitchesRoutes,
-})(featureSwitchesContract);
 
 const automationWebhookResponseSchema = zObject({
   success: literal(true),
   duplicate: boolean(),
-});
-
-beforeAll(async () => {
-  const previousClerkSecret = optionalEnv("CLERK_WEBHOOK_SIGNING_SECRET");
-  mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-  context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(new Error("warmup"));
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  const warmed = await settleIncludingAbort(async () => {
-    await Promise.all([
-      accept(
-        webhooksClerkApi.post({
-          body: "{}",
-          extraHeaders: {},
-        }),
-        [401],
-      ),
-      accept(billingStatusApi.get({ headers: {} }), [401]),
-      accept(
-        chatEventsApi.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            hasTextContent: true,
-            clientEventId: randomUUID(),
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-          },
-        }),
-        [401],
-      ),
-      accept(
-        chatThreadEventsApi.rows({
-          headers: {},
-          params: { threadId: randomUUID() },
-          query: { sinceSeqId: 0 },
-        }),
-        [401],
-      ),
-      accept(userModelPreferenceApi.get({ headers: {} }), [401]),
-      accept(userPreferencesApi.get({ headers: {} }), [401]),
-      accept(
-        chatThreadMetadataApi.get({
-          headers: {},
-          params: { id: randomUUID() },
-        }),
-        [401],
-      ),
-      accept(
-        chatThreadModelSelectionApi.update({
-          headers: {},
-          params: { id: randomUUID() },
-          body: { model: null },
-        }),
-        [401],
-      ),
-      accept(
-        codexDeviceAuthApi.start({
-          headers: {},
-          body: { scope: "personal" },
-        }),
-        [401],
-      ),
-      accept(onboardingCompleteApi.complete({ headers: {}, body: {} }), [401]),
-      accept(
-        personalModelProvidersApi.upsert({
-          headers: {},
-          body: { type: "claude-code-oauth-token", secret: "warmup" },
-        }),
-        [401],
-      ),
-      accept(
-        runnersHeartbeatApi.heartbeat({
-          headers: {},
-          body: {
-            runnerId: randomUUID(),
-            group: "vm0/warmup",
-            snapshotGeneration: 1,
-            snapshotSequence: 1,
-            totalVcpu: 8,
-            totalMemoryMb: 16_384,
-            maxConcurrent: 2,
-            allocatedVcpu: 0,
-            allocatedMemoryMb: 0,
-            runningCount: 0,
-            admittableProfiles: ["vm0/default"],
-            heldSandboxStates: [],
-            heldHomeStates: [],
-            activeReuseProducers: [],
-            mode: "running",
-          },
-        }),
-        [401],
-      ),
-      accept(
-        runsByIdApi.getById({ headers: {}, params: { id: randomUUID() } }),
-        [401],
-      ),
-      accept(
-        webhooksAgentCompleteApi.complete({
-          headers: {},
-          body: { runId: randomUUID(), exitCode: 0 },
-        }),
-        [401],
-      ),
-      accept(
-        webhooksAgentEventsApi.send({
-          headers: {},
-          body: {
-            runId: randomUUID(),
-            events: [{ type: "result", sequenceNumber: 1, result: "warmup" }],
-          },
-        }),
-        [401],
-      ),
-      accept(workflowsCollectionApi.list({ headers: {}, query: {} }), [401]),
-      accept(workflowAutomationsApi.listWorkspace({ headers: {} }), [401]),
-      accept(
-        chatThreadUsageApi.read({
-          headers: {},
-          params: { id: randomUUID() },
-          body: { runIds: [randomUUID()] },
-        }),
-        [401],
-      ),
-      accept(featureSwitchesApi.get({ headers: {} }), [401]),
-    ]);
-  });
-  mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", previousClerkSecret);
-  if (!warmed.ok) {
-    throw warmed.error;
-  }
 });
 
 function signIn(actor: ApiTestUser): void {

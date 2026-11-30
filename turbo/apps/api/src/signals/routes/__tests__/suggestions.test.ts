@@ -4,17 +4,15 @@ import {
   feedContract,
   type SuggestionCreate,
 } from "@okouai/api-contracts/contracts/feed";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
 import { feedRoutes } from "../feed";
-import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { createRunsApi } from "./helpers/api-bdd-runs";
+import type { ApiTestUser } from "./helpers/api-bdd";
 import {
   createChatEventsFixture,
   okouTokenFromExecution,
@@ -90,20 +88,11 @@ function buildSuggestion(
 
 describe("Agent suggestions", () => {
   const context = testContext();
-  const runsApi = createRunsApi(context);
   const fixture = createChatEventsFixture(context);
   const feedClient = setupAppWithRoutes({
     context,
     routes: feedRoutes,
   })(feedContract);
-
-  beforeAll(async () => {
-    await settleIncludingAbort(async () => {
-      const warmupUser = createBddApi(context).user();
-      await runsApi.grantProEntitlement(warmupUser);
-      await runsApi.configureRunnerGroup();
-    });
-  });
 
   function memberHeaders(actor: ApiTestUser | null) {
     if (!actor) {

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { HttpResponse, http } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { TEST_BROWSER_EXTENSION } from "../../../__tests__/browser-extension";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -13,11 +13,8 @@ import {
 import { clearMockNow, mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
 import { browserRoutes } from "../browser";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
-import { createBddApi } from "./helpers/api-bdd";
-import { createRunsApi } from "./helpers/api-bdd-runs";
 import { controlBrowserDeadline } from "./helpers/browser-deadline";
 import {
   createBrowserFixtures,
@@ -28,7 +25,6 @@ import {
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 
 const context = testContext();
-const runsApi = createRunsApi(context);
 const browserFixtures = createBrowserFixtures(context);
 const sessionHeaders = Object.freeze({
   authorization: "Bearer clerk-session",
@@ -91,14 +87,6 @@ function browserSessionChangedEvents() {
 }
 
 describe("Browser reuse, expiry, and viewer acquisition", () => {
-  beforeAll(async () => {
-    await settleIncludingAbort(async () => {
-      const warmupUser = createBddApi(context).user();
-      await runsApi.grantProEntitlement(warmupUser);
-      await runsApi.configureRunnerGroup();
-    });
-  });
-
   it(
     "browser-reuse-004 opens a new run window without probing an unrelated live sibling",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

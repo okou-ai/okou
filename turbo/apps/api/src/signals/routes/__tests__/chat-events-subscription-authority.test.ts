@@ -1,56 +1,16 @@
 import { randomUUID } from "node:crypto";
-
-import { chatThreadModelSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
-import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
-import {
-  personalModelProviderAccountsByIdContract,
-  personalModelProvidersMainContract,
-} from "@okouai/api-contracts/contracts/personal-model-providers";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
-import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
-import {
-  runWebhookContract,
-  webhookClerkContract,
-  webhookCompleteContract,
-} from "@okouai/api-contracts/contracts/webhooks";
 import { HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
-import { accept, testContext } from "../../../__tests__/test-context";
-import { setupAppWithRoutes } from "../../../__tests__/test-app";
+import { testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import {
-  clearMockedEnv,
-  env,
-  mockEnv,
-  mockOptionalEnv,
-  optionalEnv,
-} from "../../../lib/env";
+import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
-import { chatEventsRoutes } from "../chat-events";
-import { chatThreadRoutes } from "../chat-threads";
-import { chatThreadModelSelectionRoutes } from "../chat-threads-model-selection";
-import { logsRoutes } from "../logs";
-import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
-import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { onboardingCompleteRoutes } from "../onboarding-complete";
-import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
-import { runsCancelRoutes } from "../runs-cancel";
-import { usageRecordRoutes } from "../usage-record";
-import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
-import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth";
-import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
   makeCodexAuthJson,
@@ -67,24 +27,6 @@ import { expectThreadModelCredits } from "./helpers/public-thread-usage";
 
 const LUNA_MODEL = "gpt-6-luna";
 const FABLE_MODEL = "claude-fable-5-1";
-const WARMUP_UUID = "00000000-0000-4000-8000-000000000001";
-
-const WARMUP_ROUTES = Object.freeze([
-  ...webhooksClerkRoutes,
-  ...onboardingCompleteRoutes,
-  ...runnersRoutes,
-  ...meModelProvidersUpsertRoutes,
-  ...meModelProviderAccountRoutes,
-  ...chatEventsRoutes,
-  ...chatThreadRoutes,
-  ...chatThreadModelSelectionRoutes,
-  ...webhooksAgentCompleteRoutes,
-  ...webhooksAgentFirewallAuthRoutes,
-  ...usageRecordRoutes,
-  ...runsRoutes,
-  ...runsCancelRoutes,
-  ...logsRoutes,
-]);
 
 describe("chat-events-subscription-authority", () => {
   const context = testContext();
@@ -92,160 +34,6 @@ describe("chat-events-subscription-authority", () => {
   const fixture = createChatEventsFixture(context);
   const firewall = createFirewallApi(context);
   const runReads = createRunReadsApi(context);
-
-  const warmupApp = setupAppWithRoutes({
-    context,
-    routes: WARMUP_ROUTES,
-  });
-
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup_sub_auth");
-    context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-      new Error("warmup"),
-    );
-
-    const warmed = await settleIncludingAbort(async () => {
-      await Promise.all([
-        accept(
-          warmupApp(webhookClerkContract).post({
-            body: "{}",
-            extraHeaders: {},
-          }),
-          [401],
-        ),
-        accept(
-          warmupApp(onboardingCompleteContract).complete({
-            headers: {},
-            body: {},
-          }),
-          [401],
-        ),
-        accept(
-          warmupApp(runnersHeartbeatContract).heartbeat({
-            headers: {},
-            body: {
-              runnerId: WARMUP_UUID,
-              group: "vm0/warmup",
-              snapshotGeneration: 1,
-              snapshotSequence: 1,
-              totalVcpu: 8,
-              totalMemoryMb: 16_384,
-              maxConcurrent: 2,
-              allocatedVcpu: 0,
-              allocatedMemoryMb: 0,
-              runningCount: 0,
-              admittableProfiles: ["vm0/default"],
-              heldSandboxStates: [],
-              heldHomeStates: [],
-              activeReuseProducers: [],
-              mode: "running",
-            },
-          }),
-          [401],
-        ),
-        accept(
-          warmupApp(personalModelProvidersMainContract).upsert({
-            headers: {},
-            body: {
-              type: "claude-code-oauth-token",
-              secret: "warmup",
-            },
-          }),
-          [401],
-        ),
-        accept(
-          warmupApp(personalModelProviderAccountsByIdContract).delete({
-            headers: {},
-            params: { id: WARMUP_UUID },
-          }),
-          [401],
-        ),
-        accept(
-          fixture.chatEventsClient().send({
-            headers: {},
-            body: {
-              prompt: "warmup",
-              hasTextContent: true,
-              userMessage: {
-                version: 1,
-                parts: [{ type: "text", text: "warmup" }],
-              },
-            },
-          }),
-          [401],
-        ),
-        accept(
-          fixture.chatThreadsClient().snapshot({
-            headers: {},
-          }),
-          [401],
-        ),
-        accept(
-          warmupApp(chatThreadModelSelectionContract).update({
-            headers: {},
-            params: { id: WARMUP_UUID },
-            body: { model: LUNA_MODEL },
-          }),
-          [401],
-        ),
-        accept(
-          warmupApp(webhookCompleteContract).complete({
-            headers: {},
-            body: { runId: WARMUP_UUID, exitCode: 0 },
-          }),
-          [401],
-        ),
-        accept(
-          warmupApp(runWebhookContract).firewallAuth({
-            headers: {},
-            body: { authHeaders: {} },
-          }),
-          [401],
-        ),
-        accept(
-          warmupApp(usageRecordContract).get({
-            headers: {},
-            query: {
-              scope: "mine",
-              range: "24h",
-              tz: "UTC",
-              page: 1,
-              pageSize: 10,
-            },
-          }),
-          [401],
-        ),
-        accept(
-          warmupApp(runsByIdContract).getById({
-            headers: {},
-            params: { id: WARMUP_UUID },
-          }),
-          [401],
-        ),
-        accept(
-          warmupApp(runsCancelContract).cancel({
-            headers: {},
-            params: { id: WARMUP_UUID },
-          }),
-          [401],
-        ),
-        accept(
-          warmupApp(logsListContract).list({
-            headers: {},
-            query: { limit: 1 },
-          }),
-          [401],
-        ),
-      ]);
-    });
-    clearMockedEnv();
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
 
   function createRunTracker(actor: ApiTestUser) {
     const activeRuns = new Map<string, string | undefined>();

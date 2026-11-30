@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { cliAuthApproveContract } from "@okouai/api-contracts/contracts/cli-auth";
 import {
   computerUseCommandContract,
   computerUseSessionHostsContract,
@@ -9,8 +8,6 @@ import {
   runnerAppStateContract,
 } from "@okouai/api-contracts/contracts/computer-use";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
-import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
   runContextContract,
   runsByIdContract,
@@ -19,7 +16,6 @@ import {
 import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { runnerVncContract } from "@okouai/api-contracts/contracts/runner-vnc";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
 import {
@@ -28,7 +24,7 @@ import {
   webhookTelemetryContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -42,17 +38,13 @@ import { now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
 import { chatRemoteAccessRoutes } from "../chat-remote-access";
-import { cliAuthRoutes } from "../cli-auth";
 import { computerUseRoutes } from "../computer-use";
 import { featureSwitchesRoutes } from "../feature-switches";
-import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { runDetailRoutes } from "../run-detail";
 import { runnerAppStateRoutes } from "../runner-app-state";
 import { runnerSshRoutes } from "../runner-ssh";
 import { runnerVncRoutes } from "../runner-vnc";
-import { runnersRoutes } from "../runners";
 import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { sshConnectionsRoutes } from "../ssh-connections";
@@ -166,7 +158,6 @@ describe("Runner runtime operations", () => {
   const vncRuntime = createVncRuntimeApi(context);
   const routeMocks = createRouteMocks(context);
   const staffOrgSuffixTable = new Map<number, string>();
-  const preparedStaffOrgIds: string[] = [];
 
   const chatEventsApi = setupAppWithRoutes({
     context,
@@ -176,10 +167,6 @@ describe("Runner runtime operations", () => {
     context,
     routes: chatRemoteAccessRoutes,
   })(chatRemoteAccessContract);
-  const cliAuthApproveApi = setupAppWithRoutes({
-    context,
-    routes: cliAuthRoutes,
-  })(cliAuthApproveContract);
   const computerUseCommandApi = setupAppWithRoutes({
     context,
     routes: computerUseRoutes,
@@ -196,14 +183,6 @@ describe("Runner runtime operations", () => {
     context,
     routes: featureSwitchesRoutes,
   })(featureSwitchesContract);
-  const onboardingCompleteApi = setupAppWithRoutes({
-    context,
-    routes: onboardingCompleteRoutes,
-  })(onboardingCompleteContract);
-  const personalModelProvidersApi = setupAppWithRoutes({
-    context,
-    routes: meModelProvidersUpsertRoutes,
-  })(personalModelProvidersMainContract);
   const runContextApi = setupAppWithRoutes({
     context,
     routes: runDetailRoutes,
@@ -220,10 +199,6 @@ describe("Runner runtime operations", () => {
     context,
     routes: runnerVncRoutes,
   })(runnerVncContract);
-  const runnersHeartbeatApi = setupAppWithRoutes({
-    context,
-    routes: runnersRoutes,
-  })(runnersHeartbeatContract);
   const runsByIdApi = setupAppWithRoutes({
     context,
     routes: runsRoutes,
@@ -281,9 +256,13 @@ describe("Runner runtime operations", () => {
   }
 
   function nextUniqueStaffOrgId(): string {
-    return (
-      preparedStaffOrgIds.pop() ?? solveUniqueStaffOrgId(staffOrgSuffixTable)
-    );
+    // The suffix table is pure arithmetic; build it on first use, no DB.
+    if (staffOrgSuffixTable.size === 0) {
+      for (const [key, value] of buildStaffOrgSuffixTable()) {
+        staffOrgSuffixTable.set(key, value);
+      }
+    }
+    return solveUniqueStaffOrgId(staffOrgSuffixTable);
   }
 
   function sessionHeadersFor(actor: ApiTestUser) {
@@ -403,276 +382,6 @@ describe("Runner runtime operations", () => {
       await flushWaitUntilForTest();
     });
   }
-
-  beforeAll(async () => {
-    for (const [key, value] of buildStaffOrgSuffixTable()) {
-      staffOrgSuffixTable.set(key, value);
-    }
-    preparedStaffOrgIds.push(solveUniqueStaffOrgId(staffOrgSuffixTable));
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    await Promise.all([
-      accept(
-        webhookCompleteApi.complete({
-          headers: {},
-          body: { runId: warmupId, exitCode: 0 },
-        }),
-        [401],
-      ),
-      accept(
-        webhookTelemetryApi.send({
-          headers: {},
-          body: {
-            sandboxOperations: [
-              {
-                ts: "2026-01-01T00:00:00.000Z",
-                action_type: "runner_home_image_removal",
-                duration_ms: 1,
-                success: true,
-              },
-            ],
-          },
-        }),
-        [401],
-      ),
-      accept(
-        cliAuthApproveApi.approve({
-          headers: {},
-          body: { device_code: "warmup-device-code" },
-        }),
-        [401],
-      ),
-      accept(
-        chatEventsApi.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            hasTextContent: true,
-            clientEventId: randomUUID(),
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-          },
-        }),
-        [401],
-      ),
-      accept(
-        chatRemoteAccessApi.updateHostDefault({
-          headers: {},
-          params: { protocol: "vnc", connectionId: warmupId },
-          body: { enabled: true },
-        }),
-        [401],
-      ),
-      accept(
-        chatRemoteAccessApi.setThreadOverride({
-          headers: {},
-          params: {
-            threadId: warmupId,
-            protocol: "vnc",
-            connectionId: warmupId,
-          },
-          body: { enabled: false },
-        }),
-        [401],
-      ),
-      accept(
-        chatRemoteAccessApi.clearThreadOverride({
-          headers: {},
-          params: {
-            threadId: warmupId,
-            protocol: "vnc",
-            connectionId: warmupId,
-          },
-        }),
-        [401],
-      ),
-      accept(
-        computerUseCommandApi.create({
-          headers: {},
-          body: { kind: "apps.list", timeoutMs: 60_000 },
-        }),
-        [401],
-      ),
-      accept(
-        computerUseCommandApi.get({
-          headers: {},
-          params: { commandId: warmupId },
-        }),
-        [401],
-      ),
-      accept(
-        computerUseSessionHostsApi.register({
-          headers: {},
-          body: {
-            installationId: warmupId,
-            hostName: "Warmup Desktop",
-            appVersion: "0.54.0",
-            osVersion: "macOS 15",
-            supportedCapabilities: ["apps.list", "app.state"],
-            permissions: { accessibility: true, screenRecording: true },
-          },
-        }),
-        [401],
-      ),
-      accept(
-        computerUseSessionHostsApi.next({
-          headers: {},
-          params: { hostId: warmupId },
-          body: {
-            connectionGeneration: 1,
-            supportedCapabilities: ["apps.list", "app.state"],
-          },
-        }),
-        [401],
-      ),
-      accept(
-        computerUseSessionHostsApi.complete({
-          headers: {},
-          params: { hostId: warmupId, commandId: warmupId },
-          body: {
-            connectionGeneration: 1,
-            status: "succeeded",
-            result: { apps: [] },
-          },
-        }),
-        [401],
-      ),
-      accept(
-        computerUseSessionHostsApi.stop({
-          headers: {},
-          params: { hostId: warmupId },
-          body: { connectionGeneration: 1 },
-        }),
-        [401],
-      ),
-      accept(
-        featureSwitchesApi.update({
-          headers: {},
-          body: {
-            switches: {
-              [FeatureSwitchKey.ComputerUseAppStateDirectTransfer]: true,
-            },
-          },
-        }),
-        [401],
-      ),
-      accept(
-        onboardingCompleteApi.complete({
-          headers: {},
-          body: {},
-        }),
-        [401],
-      ),
-      accept(
-        personalModelProvidersApi.upsert({
-          headers: {},
-          body: {
-            type: "claude-code-oauth-token",
-            secret: "warmup-secret",
-          },
-        }),
-        [401],
-      ),
-      accept(
-        runContextApi.getContext({
-          headers: {},
-          params: { id: warmupId },
-        }),
-        [401],
-      ),
-      accept(
-        runnerAppStateApi.check({
-          headers: {},
-          params: { runId: warmupId, commandId: warmupId },
-          body: { runnerId: warmupId, heartbeatGeneration: 1 },
-        }),
-        [401],
-      ),
-      accept(
-        runnerSshApi.resolve({
-          headers: {},
-          params: { runId: warmupId },
-          body: {
-            connectionId: warmupId,
-            runnerIdentity: { runnerId: warmupId, heartbeatGeneration: 1 },
-          },
-        }),
-        [401],
-      ),
-      accept(
-        runnerVncApi.resolve({
-          headers: {},
-          params: { runId: warmupId },
-          body: {
-            connectionId: warmupId,
-            runnerIdentity: { runnerId: warmupId, heartbeatGeneration: 1 },
-            supportedProfiles: [...vncProfiles],
-          },
-        }),
-        [401],
-      ),
-      accept(
-        runnersHeartbeatApi.heartbeat({
-          headers: {},
-          body: {
-            runnerId: warmupId,
-            group: "vm0/warmup",
-            snapshotGeneration: 1,
-            snapshotSequence: 1,
-            totalVcpu: 1,
-            totalMemoryMb: 1024,
-            maxConcurrent: 1,
-            allocatedVcpu: 0,
-            allocatedMemoryMb: 0,
-            runningCount: 0,
-            admittableProfiles: ["vm0/default"],
-            heldSandboxStates: [],
-            heldHomeStates: [],
-            activeReuseProducers: [],
-            mode: "running",
-          },
-        }),
-        [401],
-      ),
-      accept(
-        runsByIdApi.getById({
-          headers: {},
-          params: { id: warmupId },
-        }),
-        [401],
-      ),
-      accept(
-        runsCancelApi.cancel({
-          headers: {},
-          params: { id: warmupId },
-        }),
-        [401],
-      ),
-      accept(
-        sshConnectionsApi.create({
-          headers: {},
-          body: {
-            id: warmupId,
-            displayName: "Warmup Bastion",
-            host: "bastion.example.com",
-            credential: inlineSshKey("ops", "warmup-key"),
-          },
-        }),
-        [401],
-      ),
-      accept(
-        vncConnectionsApi.create({
-          headers: {},
-          body: vncConnectionBody(warmupId),
-        }),
-        [401],
-      ),
-    ]);
-  });
 
   describe("Runner sandbox operations without a Run", () => {
     it("runner-home-operations-001 accepts GC from a real user Runner token and rejects unowned Run correlation", async () => {

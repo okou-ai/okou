@@ -5,8 +5,6 @@ import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-s
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import {
   builtinConnectorExternalCodeSessionContract,
-  builtinConnectorManualGrantContract,
-  builtinConnectorOauthStartContract,
   builtinConnectorOpenIdStartContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
@@ -22,7 +20,7 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished, test } from "vitest";
+import { describe, expect, it, onTestFinished, test } from "vitest";
 import { object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -113,8 +111,6 @@ const app = setupApp({
 });
 
 const openIdStartApi = app(builtinConnectorOpenIdStartContract);
-const oauthStartApi = app(builtinConnectorOauthStartContract);
-const manualGrantApi = app(builtinConnectorManualGrantContract);
 const connectorCallbackApi = app(builtinConnectorsSlugCallbackContract);
 const externalCodeApi = app(builtinConnectorExternalCodeSessionContract);
 const chatEventsApi = app(chatEventsContract);
@@ -471,100 +467,6 @@ function prepareCatalogRunEnv(options?: {
     completeRunOk,
   };
 }
-
-beforeAll(async () => {
-  const missingId = randomUUID();
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  const warmed = await settleIncludingAbort(async () => {
-    await Promise.all([
-      accept(
-        openIdStartApi.start({
-          headers: {},
-          params: { connectorSlug: "steam" },
-          body: { authMethod: "openid", account: { intent: "add" } },
-        }),
-        [401],
-      ),
-      accept(
-        oauthStartApi.start({
-          headers: {},
-          params: { connectorSlug: "slack" },
-          body: { authMethod: "oauth", account: { intent: "add" } },
-        }),
-        [401],
-      ),
-      accept(
-        manualGrantApi.connect({
-          headers: {},
-          params: { connectorSlug: "gitlab" },
-          body: {
-            authMethod: "api-token",
-            account: { intent: "add" },
-            values: { accessToken: "warmup" },
-          },
-        }),
-        [401],
-      ),
-      accept(
-        externalCodeApi.create({
-          headers: {},
-          params: { connectorSlug: "aws" },
-          body: { authMethod: "cli", account: { intent: "add" } },
-        }),
-        [401],
-      ),
-      accept(
-        connectorAccountsApi.connections({
-          headers: {},
-          query: { kind: "builtin", connectorSlug: "aws" },
-        }),
-        [401],
-      ),
-      accept(
-        chatEventsApi.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            clientEventId: randomUUID(),
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-            hasTextContent: true,
-          },
-        }),
-        [401],
-      ),
-      accept(
-        runByIdApi.getById({ headers: {}, params: { id: missingId } }),
-        [401],
-      ),
-      accept(
-        runCancelApi.cancel({ headers: {}, params: { id: missingId } }),
-        [401],
-      ),
-      accept(
-        agentCompleteApi.complete({
-          headers: {},
-          body: { runId: missingId, exitCode: 0 },
-        }),
-        [401],
-      ),
-      accept(
-        firewallAuthApi.firewallAuth({
-          headers: {},
-          body: { authHeaders: {} },
-        }),
-        [401],
-      ),
-    ]);
-  });
-  if (!warmed.ok) {
-    throw warmed.error;
-  }
-});
 
 /** Holds Slack's token exchange until the case releases it. */
 function holdSlackTokenExchange() {

@@ -8,12 +8,11 @@ import {
   runsByIdContract,
   runsCancelContract,
 } from "@okouai/api-contracts/contracts/run-routes";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
 import {
   webhookClerkContract,
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
@@ -25,7 +24,6 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { paidToolsRoutes } from "../paid-tools";
 import { runsRoutes } from "../runs";
-import { runnersRoutes } from "../runners";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
@@ -44,16 +42,10 @@ const paidTools = setupApp({ context, routes: paidToolsRoutes })(
 const chatEventsClient = setupApp({ context, routes: chatEventsRoutes })(
   chatEventsContract,
 );
-const webhooksClerkClient = setupApp({ context, routes: webhooksClerkRoutes })(
-  webhookClerkContract,
-);
 const webhooksAgentCompleteClient = setupApp({
   context,
   routes: webhooksAgentCompleteRoutes,
 })(webhookCompleteContract);
-const runnersHeartbeatClient = setupApp({ context, routes: runnersRoutes })(
-  runnersHeartbeatContract,
-);
 const runDetailClient = setupApp({ context, routes: runsRoutes })(
   runsByIdContract,
 );
@@ -98,92 +90,6 @@ async function setDisabled(
 }
 
 describe("paid tool preferences", () => {
-  beforeAll(async () => {
-    const previousClerkSecret = optionalEnv("CLERK_WEBHOOK_SIGNING_SECRET");
-    const result = await settleIncludingAbort(async () => {
-      mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup_clerk");
-      context.mocks.clerk.authenticateRequest.mockResolvedValue({
-        isAuthenticated: false,
-      });
-      context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-        new Error("warmup"),
-      );
-      const warmupId = randomUUID();
-      await Promise.all([
-        accept(paidTools.get({ headers: {} }), [401]),
-        accept(
-          paidTools.update({
-            headers: {},
-            params: { toolId: "web-search" },
-            body: { disabled: true },
-          }),
-          [401],
-        ),
-        accept(
-          webhooksClerkClient.post({ body: "{}", extraHeaders: {} }),
-          [401],
-        ),
-        accept(
-          chatEventsClient.send({
-            headers: {},
-            body: chatEventsContract.send.body.parse({
-              prompt: "warmup",
-              model: null,
-              userMessage: {
-                version: 1,
-                parts: [{ type: "text", text: "warmup" }],
-              },
-              hasTextContent: true,
-            }),
-          }),
-          [401],
-        ),
-        accept(
-          runDetailClient.getById({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          runsCancelClient.cancel({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          webhooksAgentCompleteClient.complete({
-            headers: {},
-            body: { runId: warmupId, exitCode: 0 },
-          }),
-          [401],
-        ),
-        accept(
-          runnersHeartbeatClient.heartbeat({
-            headers: {},
-            body: {
-              runnerId: warmupId,
-              group: "vm0/warmup",
-              snapshotGeneration: 1,
-              snapshotSequence: 1,
-              totalVcpu: 8,
-              totalMemoryMb: 16_384,
-              maxConcurrent: 2,
-              allocatedVcpu: 0,
-              allocatedMemoryMb: 0,
-              runningCount: 0,
-              admittableProfiles: ["vm0/default"],
-              heldSandboxStates: [],
-              heldHomeStates: [],
-              activeReuseProducers: [],
-              mode: "running",
-            },
-          }),
-          [401],
-        ),
-      ]);
-    });
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", previousClerkSecret);
-    if (!result.ok) {
-      throw result.error;
-    }
-  });
-
   it(
     "paid-tools-011 requires a workspace session and rejects run credentials",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

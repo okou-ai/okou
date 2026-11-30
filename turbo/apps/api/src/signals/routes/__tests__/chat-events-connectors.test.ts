@@ -19,7 +19,6 @@ import {
   runsByIdContract,
   runsCancelContract,
 } from "@okouai/api-contracts/contracts/run-routes";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import {
   runWebhookContract,
@@ -27,7 +26,7 @@ import {
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -79,10 +78,6 @@ const OPENAI_TARGET = Object.freeze({
   kind: "builtin" as const,
   connectorSlug: "openai" as const,
 });
-const FIGMA_TARGET = Object.freeze({
-  kind: "builtin" as const,
-  connectorSlug: "figma" as const,
-});
 
 const app = setupApp({
   context,
@@ -119,232 +114,12 @@ const customConnectorByIdApi = app(customConnectorByIdContract);
 const customConnectorValuesApi = app(customConnectorValuesContract);
 const personalModelProvidersApi = app(personalModelProvidersMainContract);
 const onboardingCompleteApi = app(onboardingCompleteContract);
-const runnerHeartbeatApi = app(runnersHeartbeatContract);
 const runsByIdApi = app(runsByIdContract);
 const runsCancelApi = app(runsCancelContract);
 const userModelPreferenceApi = app(userModelPreferenceContract);
 const agentCompleteApi = app(webhookCompleteContract);
 const firewallAuthApi = app(runWebhookContract);
 const clerkWebhookApi = app(webhookClerkContract);
-
-beforeAll(async () => {
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(new Error("warmup"));
-  mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-  const missingId = randomUUID();
-  await Promise.all([
-    accept(threadsApi.create({ headers: {}, body: { model: null } }), [401]),
-    accept(
-      threadConnectorSelectionApi.get({
-        headers: {},
-        params: { id: missingId },
-      }),
-      [401],
-    ),
-    accept(
-      threadConnectorSelectionApi.update({
-        headers: {},
-        params: { id: missingId },
-        body: { target: OPENAI_TARGET, connectionId: missingId },
-      }),
-      [401],
-    ),
-    accept(
-      chatEventsApi.send({
-        headers: {},
-        body: {
-          prompt: "warmup",
-          hasTextContent: true,
-          userMessage: {
-            version: 1,
-            parts: [{ type: "text", text: "warmup" }],
-          },
-        },
-      }),
-      [401],
-    ),
-    accept(
-      accessApi.updateAccountDefault({
-        headers: {},
-        params: { connectionId: missingId },
-        body: { target: OPENAI_TARGET, enabled: false },
-      }),
-      [401],
-    ),
-    accept(
-      connectorAccountsApi.inspect({
-        headers: {},
-        body: {
-          selections: [{ target: OPENAI_TARGET, connectionId: missingId }],
-        },
-      }),
-      [401],
-    ),
-    accept(
-      builtinManualGrantApi.connect({
-        headers: {},
-        params: { connectorSlug: "openai" },
-        body: {
-          authMethod: "api-token",
-          values: { apiKey: "warmup" },
-          account: { intent: "add", displayName: "Warmup" },
-        },
-      }),
-      [401],
-    ),
-    accept(
-      permissionsApi.apply({
-        headers: {},
-        body: {
-          target: FIGMA_TARGET,
-          mode: "replace",
-          grants: [],
-        },
-      }),
-      [401],
-    ),
-    accept(
-      customConnectorsApi.create({
-        headers: {},
-        body: {
-          displayName: "Warmup HTTP",
-          prefixTemplates: ["https://warmup.example.test/api"],
-          fields: [
-            {
-              key: "secret",
-              label: "Secret",
-              kind: "secret",
-              required: true,
-            },
-          ],
-          headerInjections: [
-            {
-              name: "Authorization",
-              valueTemplate: "Bearer {{secrets.secret}}",
-            },
-          ],
-          queryInjections: [],
-        },
-      }),
-      [401],
-    ),
-    accept(
-      customConnectorByIdApi.update({
-        headers: {},
-        params: { id: missingId },
-        body: {
-          displayName: "Warmup HTTP",
-          prefixTemplates: ["https://warmup.example.test/api"],
-          fields: [
-            {
-              key: "secret",
-              label: "Secret",
-              kind: "secret",
-              required: true,
-            },
-          ],
-          headerInjections: [
-            {
-              name: "Authorization",
-              valueTemplate: "Bearer {{secrets.secret}}",
-            },
-          ],
-          queryInjections: [],
-        },
-      }),
-      [401],
-    ),
-    accept(
-      customConnectorValuesApi.set({
-        headers: {},
-        params: { id: missingId },
-        body: {
-          values: [{ key: "secret", kind: "secret", value: "warmup" }],
-          account: { intent: "add", displayName: "Warmup" },
-        },
-      }),
-      [401],
-    ),
-    accept(
-      personalModelProvidersApi.upsert({
-        headers: {},
-        body: {
-          type: "claude-code-oauth-token",
-          secret: "warmup-token",
-        },
-      }),
-      [401],
-    ),
-    accept(
-      onboardingCompleteApi.complete({
-        headers: {},
-        body: {},
-      }),
-      [401],
-    ),
-    accept(
-      runnerHeartbeatApi.heartbeat({
-        headers: {},
-        body: {
-          runnerId: missingId,
-          group: "vm0/warmup",
-          snapshotGeneration: 1,
-          snapshotSequence: 1,
-          totalVcpu: 1,
-          totalMemoryMb: 1024,
-          maxConcurrent: 1,
-          allocatedVcpu: 0,
-          allocatedMemoryMb: 0,
-          runningCount: 0,
-          admittableProfiles: ["vm0/default"],
-          heldSandboxStates: [],
-          heldHomeStates: [],
-          activeReuseProducers: [],
-          mode: "running",
-        },
-      }),
-      [401],
-    ),
-    accept(
-      runsByIdApi.getById({ headers: {}, params: { id: missingId } }),
-      [401],
-    ),
-    accept(
-      runsCancelApi.cancel({ headers: {}, params: { id: missingId } }),
-      [401],
-    ),
-    accept(
-      userModelPreferenceApi.update({
-        headers: {},
-        body: { selectedModel: "claude-fable-5-1", serviceTier: null },
-      }),
-      [401],
-    ),
-    accept(
-      agentCompleteApi.complete({
-        headers: {},
-        body: { runId: missingId, exitCode: 1, error: "warmup" },
-      }),
-      [401],
-    ),
-    accept(
-      firewallAuthApi.firewallAuth({
-        headers: {},
-        body: { authHeaders: {} },
-      }),
-      [401],
-    ),
-    accept(
-      clerkWebhookApi.post({
-        body: "{}",
-        extraHeaders: {},
-      }),
-      [401],
-    ),
-  ]);
-});
 
 function signIn(actor: ApiTestUser) {
   createRouteMocks(context).clerk.session(

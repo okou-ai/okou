@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
-import { beforeAll } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -12,7 +11,6 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
@@ -248,10 +246,6 @@ function installUploadStorage(
 }
 
 describe("POST /api/uploads/complete", () => {
-  beforeAll(async () => {
-    await createRunsApi(context).configureRunnerGroup();
-  });
-
   it("uploads-complete-005 completes an ordinary session upload without a run artifact association", async () => {
     context.mocks.s3.getSignedUrl.mockResolvedValue(
       "https://r2.example.com/uploads/plain.txt",

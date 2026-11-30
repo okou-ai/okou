@@ -5,7 +5,7 @@ import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-conn
 import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
 import { tailscaleContract } from "@okouai/api-contracts/contracts/tailscale";
 import { createStore } from "ccstate";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
@@ -233,18 +233,6 @@ async function inventory() {
 }
 
 describe("Tailscale configuration and saved-host authority", () => {
-  beforeAll(() => {
-    setupApp({
-      context,
-      routes: [
-        ...tailscaleRoutes,
-        ...sshConnectionsRoutes,
-        ...chatRemoteAccessRoutes,
-        ...runnerSshRoutes,
-      ],
-    });
-  });
-
   it("tailscale-009 rejects the non-peer target 10.0.0.1 without saving resources", async () => {
     signIn(await member());
     const before = await inventory();

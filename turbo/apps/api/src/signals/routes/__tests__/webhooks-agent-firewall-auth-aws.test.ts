@@ -1,4 +1,3 @@
-import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -9,10 +8,9 @@ import {
   runWebhookContract,
   webhookClerkContract,
   webhookCompleteContract,
-  webhookStripeContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -98,7 +96,6 @@ const runsCancelApi = app(runsCancelContract);
 const agentCompleteApi = app(webhookCompleteContract);
 const firewallAuthApi = app(runWebhookContract);
 const clerkWebhookApi = app(webhookClerkContract);
-const stripeWebhookApi = app(webhookStripeContract);
 
 function bearerHeaders(token: string) {
   return { authorization: `Bearer ${token}` };
@@ -270,112 +267,6 @@ function createAwsSigninMock() {
     },
   };
 }
-
-beforeAll(async () => {
-  const previousClerkSecret = optionalEnv("CLERK_WEBHOOK_SIGNING_SECRET");
-  const previousStripeSecret = optionalEnv("STRIPE_WEBHOOK_SECRET");
-  const missingId = randomUUID();
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(new Error("warmup"));
-  mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-  mockOptionalEnv("STRIPE_WEBHOOK_SECRET", "whsec_stripe_warmup");
-
-  const warmupResult = await settleIncludingAbort(async () => {
-    await Promise.all([
-      accept(
-        chatEventsApi.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            hasTextContent: true,
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-          },
-        }),
-        [401],
-      ),
-      accept(
-        connectorAccountsApi.connections({
-          headers: {},
-          query: AWS_TARGET,
-        }),
-        [401],
-      ),
-      accept(
-        connectorAccountsApi.connection({
-          headers: {},
-          params: { connectionId: missingId },
-          query: AWS_TARGET,
-        }),
-        [401],
-      ),
-      accept(
-        connectorAccountsApi.setDefault({
-          headers: {},
-          params: { connectionId: missingId },
-          body: { target: AWS_TARGET },
-        }),
-        [401],
-      ),
-      accept(
-        externalCodeApi.create({
-          headers: {},
-          params: { connectorSlug: "aws" },
-          body: { authMethod: "cli", account: { intent: "add" } },
-        }),
-        [401],
-      ),
-      accept(
-        externalCodeApi.complete({
-          headers: {},
-          params: { connectorSlug: "aws", sessionId: missingId },
-          body: {
-            sessionToken: "warmup-session-token",
-            code: Buffer.from("state=warmup&code=warmup").toString("base64"),
-          },
-        }),
-        [401],
-      ),
-      accept(
-        personalModelProvidersApi.upsert({
-          headers: {},
-          body: { type: "claude-code-oauth-token", secret: "warmup" },
-        }),
-        [401],
-      ),
-      accept(
-        runsCancelApi.cancel({ headers: {}, params: { id: missingId } }),
-        [401],
-      ),
-      accept(
-        agentCompleteApi.complete({
-          headers: {},
-          body: { runId: missingId, exitCode: 1, error: "warmup" },
-        }),
-        [401],
-      ),
-      accept(
-        firewallAuthApi.firewallAuth({
-          headers: {},
-          body: { authHeaders: {} },
-        }),
-        [401],
-      ),
-      accept(clerkWebhookApi.post({ body: "{}", extraHeaders: {} }), [401]),
-      accept(stripeWebhookApi.post({ body: "{}", extraHeaders: {} }), [401]),
-    ]);
-  });
-
-  mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", previousClerkSecret);
-  mockOptionalEnv("STRIPE_WEBHOOK_SECRET", previousStripeSecret);
-  if (!warmupResult.ok) {
-    throw warmupResult.error;
-  }
-});
 
 interface TrackedRun {
   readonly runId: string;

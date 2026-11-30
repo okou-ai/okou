@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { computerUseAuditEventsContract } from "@okouai/api-contracts/contracts/computer-use";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import {
   accept,
@@ -100,10 +100,6 @@ async function launchBoundRun(
 }
 
 describe("Computer Use audit events", () => {
-  beforeAll(async () => {
-    await createRunsApi(context).configureRunnerGroup();
-  });
-
   it(
     "computer-use-audit-events-001 preserves session, Clerk OAuth session, PAT, organization and sandbox-token auth controls",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

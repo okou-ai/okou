@@ -46,7 +46,7 @@ import {
   chatSearchContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -1131,74 +1131,6 @@ async function checkNativeConversion(
   expect(readback.readFileIds).toStrictEqual([file.id]);
   expect(readback.trashedFileIds).toStrictEqual([]);
 }
-
-beforeAll(async () => {
-  // Initialize the public enrollment and admission paths without dispatching
-  // a Run. The scenarios below build their own workspaces and credentials.
-  const warmupActor = fixture.bdd.user();
-  await grantArtifactPlan(warmupActor);
-  await fixture.bdd.completeOnboarding(warmupActor);
-  const unfunded = fixture.bdd.user();
-  fixture.chatCallbacks.acceptChatObjectStorage();
-  const rejected = await accept(
-    fixture.chat.requestSendEvent(
-      unfunded,
-      {
-        model: null,
-        prompt: "Initialize unfunded admission",
-        clientEventId: randomUUID(),
-      },
-      [201],
-    ),
-    [201],
-  );
-  await flushWaitUntilForTest();
-  const { events: history } = await fixture.chat.listThreadEvents(
-    unfunded,
-    rejected.body.threadId,
-  );
-  if (
-    !history.some((event) => {
-      return (
-        event.eventType === "input.rejected" &&
-        event.error === "insufficient_credits"
-      );
-    })
-  ) {
-    throw new Error(
-      "Expected unfunded initialization to reject without dispatch",
-    );
-  }
-  const id = randomUUID();
-  await Promise.all([
-    fixture.chat.requestPrepareUpload(
-      null,
-      { filename: "report.txt", contentType: "text/plain", size: 1 },
-      [401],
-    ),
-    fixture.chat.requestUploadArtifactToGoogleDrive(
-      null,
-      id,
-      { chatThreadId: id, mode: "original" },
-      [401],
-    ),
-    fixture.chat.requestPrepareHostedSite(
-      null,
-      {
-        site: "schema-warmup",
-        title: "Schema warmup",
-        artifactKind: "hosted-site",
-        visibility: "private",
-        spaFallback: false,
-        files: [hostedTextFile("/index.html", "Warmup")],
-      },
-      [401],
-    ),
-    fixture.connectors.requestOauthStart(null, "google-drive", "oauth", {
-      statuses: [401],
-    }),
-  ]);
-});
 
 describe("Chat artifact exports to Drive", () => {
   it(

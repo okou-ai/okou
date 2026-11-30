@@ -1,31 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
-import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
-import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
-import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
-import {
-  runnersHeartbeatContract,
-  runnersSteerContract,
-} from "@okouai/api-contracts/contracts/runners";
-import {
-  webhookCompleteContract,
-  webhookEventsContract,
-} from "@okouai/api-contracts/contracts/webhooks";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import {
   accept,
   testContext,
   type TestContext,
 } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -33,18 +14,7 @@ import {
 import { mockOptionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
-import { billingStatusRoutes } from "../billing-status";
-import { chatEventsRoutes } from "../chat-events";
-import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
-import { codexDeviceAuthRoutes } from "../codex-device-auth";
-import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { onboardingCompleteRoutes } from "../onboarding-complete";
-import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
-import { runsCancelRoutes } from "../runs-cancel";
-import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
-import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { createBddApi } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { chatEventDisplayText } from "./helpers/chat-event";
@@ -67,163 +37,6 @@ const summaryClient = setupAppWithRoutes({
   context,
   routes: chatThreadActivitySummaryRoutes,
 })(chatThreadActivitySummaryContract);
-const warmupApp = setupApp({
-  context,
-  routes: [
-    ...billingStatusRoutes,
-    ...chatEventsRoutes,
-    ...chatThreadRoutes,
-    ...codexDeviceAuthRoutes,
-    ...meModelProvidersUpsertRoutes,
-    ...onboardingCompleteRoutes,
-    ...runnersRoutes,
-    ...runsRoutes,
-    ...runsCancelRoutes,
-    ...webhooksAgentCompleteRoutes,
-    ...webhooksAgentEventsRoutes,
-  ],
-});
-const warmupBillingStatusApi = warmupApp(billingStatusContract);
-const warmupChatEventsApi = warmupApp(chatEventsContract);
-const warmupThreadEventsApi = warmupApp(chatThreadEventsContract);
-const warmupCodexDeviceAuthApi = warmupApp(codexDeviceAuthContract);
-const warmupModelProvidersApi = warmupApp(personalModelProvidersMainContract);
-const warmupOnboardingApi = warmupApp(onboardingCompleteContract);
-const warmupRunnersHeartbeatApi = warmupApp(runnersHeartbeatContract);
-const warmupRunnersSteerApi = warmupApp(runnersSteerContract);
-const warmupRunsByIdApi = warmupApp(runsByIdContract);
-const warmupRunsCancelApi = warmupApp(runsCancelContract);
-const warmupWebhookEventsApi = warmupApp(webhookEventsContract);
-const warmupWebhookCompleteApi = warmupApp(webhookCompleteContract);
-
-// File-level route & schema warm-up (unauthenticated 401s: zero DB access, zero side effects).
-beforeAll(async () => {
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  const warmupId = randomUUID();
-  await Promise.all([
-    accept(
-      warmupChatEventsApi.send({
-        headers: {},
-        body: {
-          prompt: "warmup",
-          hasTextContent: true,
-          clientEventId: randomUUID(),
-          userMessage: {
-            version: 1,
-            parts: [{ type: "text", text: "warmup" }],
-          },
-        },
-      }),
-      [401],
-    ),
-    accept(
-      warmupThreadEventsApi.rows({
-        headers: {},
-        params: { threadId: warmupId },
-        query: { sinceSeqId: 0, limit: 1 },
-      }),
-      [401],
-    ),
-    accept(
-      warmupCodexDeviceAuthApi.start({
-        headers: {},
-        body: { scope: "personal" },
-      }),
-      [401],
-    ),
-    accept(
-      warmupCodexDeviceAuthApi.complete({
-        headers: {},
-        body: { sessionToken: "warmup" },
-      }),
-      [401],
-    ),
-    accept(
-      warmupModelProvidersApi.upsert({
-        headers: {},
-        body: { type: "claude-code-oauth-token", secret: "warmup" },
-      }),
-      [401],
-    ),
-    accept(warmupOnboardingApi.complete({ headers: {}, body: {} }), [401]),
-    accept(
-      summaryClient.summarize({
-        headers: {},
-        params: { id: warmupId },
-        body: { runId: warmupId },
-      }),
-      [401],
-    ),
-    accept(
-      warmupRunnersSteerApi.next({
-        headers: {},
-        params: { runId: warmupId },
-      }),
-      [401],
-    ),
-    accept(
-      warmupRunsByIdApi.getById({
-        headers: {},
-        params: { id: warmupId },
-      }),
-      [401],
-    ),
-    accept(
-      warmupRunsCancelApi.cancel({ headers: {}, params: { id: warmupId } }),
-      [401],
-    ),
-    accept(
-      warmupWebhookEventsApi.send({
-        headers: { authorization: "Bearer invalid-warmup-token" },
-        body: {
-          runId: warmupId,
-          events: [
-            {
-              type: "system",
-              subtype: "init",
-              session_id: warmupId,
-              sequenceNumber: 1,
-            },
-          ],
-        },
-      }),
-      [401],
-    ),
-    accept(
-      warmupWebhookCompleteApi.complete({
-        headers: { authorization: "Bearer invalid-warmup-token" },
-        body: { runId: warmupId, exitCode: 0 },
-      }),
-      [401],
-    ),
-    accept(warmupBillingStatusApi.get({ headers: {} }), [401]),
-    accept(
-      warmupRunnersHeartbeatApi.heartbeat({
-        headers: {},
-        body: {
-          runnerId: warmupId,
-          group: "vm0/warmup",
-          snapshotGeneration: 1,
-          snapshotSequence: 1,
-          totalVcpu: 8,
-          totalMemoryMb: 16_384,
-          maxConcurrent: 2,
-          allocatedVcpu: 0,
-          allocatedMemoryMb: 0,
-          runningCount: 0,
-          admittableProfiles: ["vm0/default"],
-          heldSandboxStates: [],
-          heldHomeStates: [],
-          activeReuseProducers: [],
-          mode: "running",
-        },
-      }),
-      [401],
-    ),
-  ]);
-});
 
 async function createPiCodexChatActor(
   ctx: TestContext,

@@ -20,10 +20,7 @@ import {
   runsByIdContract,
   runsCancelContract,
 } from "@okouai/api-contracts/contracts/run-routes";
-import {
-  runnersHeartbeatContract,
-  runnersSteerContract,
-} from "@okouai/api-contracts/contracts/runners";
+import { runnersSteerContract } from "@okouai/api-contracts/contracts/runners";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import {
   runWebhookContract,
@@ -32,7 +29,7 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import { HttpResponse } from "msw";
 import { Header } from "tar";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import type { ApiTestMocks } from "../../../__tests__/mocks";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import {
@@ -76,8 +73,6 @@ import {
 } from "./helpers/chat-events-fixture";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
-
-const WARMUP_UUID = "00000000-0000-4000-8000-000000000001";
 const CLERK_SESSION_HEADERS = Object.freeze({
   authorization: "Bearer clerk-session",
 });
@@ -243,10 +238,6 @@ describe("chat-events-bootstrap-prefetch", () => {
     context,
     routes: runsCancelRoutes,
   })(runsCancelContract);
-  const runnersHeartbeatClient = setupAppWithRoutes({
-    context,
-    routes: runnersRoutes,
-  })(runnersHeartbeatContract);
   const runnersSteerClient = setupAppWithRoutes({
     context,
     routes: runnersRoutes,
@@ -295,189 +286,6 @@ describe("chat-events-bootstrap-prefetch", () => {
     context,
     routes: webhooksAgentStorageRoutes,
   })(runWebhookContract);
-
-  beforeAll(async () => {
-    const previousClerkSecret = optionalEnv("CLERK_WEBHOOK_SIGNING_SECRET");
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-    context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-      new Error("warmup"),
-    );
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmed = await settleIncludingAbort(async () => {
-      await Promise.all([
-        accept(
-          webhookClerkClient.post({
-            body: "{}",
-            extraHeaders: {},
-          }),
-          [401],
-        ),
-        accept(
-          onboardingCompleteClient.complete({
-            headers: {},
-            body: {},
-          }),
-          [401],
-        ),
-        accept(
-          chatEventsClient.send({
-            headers: {},
-            body: {
-              prompt: "warmup",
-              hasTextContent: true,
-              clientEventId: WARMUP_UUID,
-              userMessage: {
-                version: 1,
-                parts: [{ type: "text", text: "warmup" }],
-              },
-            },
-          }),
-          [401],
-        ),
-        accept(
-          chatThreadMetaClient.get({
-            headers: {},
-            params: { id: WARMUP_UUID },
-          }),
-          [401],
-        ),
-        accept(
-          chatThreadEventsClient.rows({
-            headers: {},
-            params: { threadId: WARMUP_UUID },
-            query: { sinceSeqId: 0 },
-          }),
-          [401],
-        ),
-        accept(
-          runsByIdClient.getById({
-            headers: {},
-            params: { id: WARMUP_UUID },
-          }),
-          [401],
-        ),
-        accept(
-          runsCancelClient.cancel({
-            headers: {},
-            params: { id: WARMUP_UUID },
-          }),
-          [401],
-        ),
-        accept(
-          runnersHeartbeatClient.heartbeat({
-            headers: {},
-            body: {
-              runnerId: WARMUP_UUID,
-              group: "vm0/warmup",
-              snapshotGeneration: 1,
-              snapshotSequence: 1,
-              totalVcpu: 1,
-              totalMemoryMb: 1024,
-              maxConcurrent: 1,
-              allocatedVcpu: 0,
-              allocatedMemoryMb: 0,
-              runningCount: 0,
-              admittableProfiles: ["vm0/default"],
-              heldSandboxStates: [],
-              heldHomeStates: [],
-              activeReuseProducers: [],
-              mode: "running",
-            },
-          }),
-          [401],
-        ),
-        accept(
-          runnersSteerClient.next({
-            headers: {},
-            params: { runId: WARMUP_UUID },
-          }),
-          [401],
-        ),
-        accept(
-          userModelPreferenceClient.update({
-            headers: {},
-            body: { selectedModel: "claude-sonnet-5-5", serviceTier: null },
-          }),
-          [401],
-        ),
-        accept(
-          personalModelProvidersClient.upsert({
-            headers: {},
-            body: {
-              type: "claude-code-oauth-token",
-              secret: "warmup-secret",
-            },
-          }),
-          [401],
-        ),
-        accept(
-          builtinManualGrantClient.connect({
-            headers: {},
-            params: { connectorSlug: "openai" },
-            body: {
-              authMethod: "api-token",
-              values: { apiKey: "sk-warmup" },
-              account: { intent: "add" },
-            },
-          }),
-          [401],
-        ),
-        accept(
-          connectorAccountsClient.setDefault({
-            headers: {},
-            params: { connectionId: WARMUP_UUID },
-            body: { target: { kind: "builtin", connectorSlug: "openai" } },
-          }),
-          [401],
-        ),
-        accept(
-          cliAuthApproveClient.approve({
-            headers: {},
-            body: { device_code: "warmup-device-code" },
-          }),
-          [401],
-        ),
-        accept(
-          webhookCompleteClient.complete({
-            headers: {},
-            body: { runId: WARMUP_UUID, exitCode: 0 },
-          }),
-          [401],
-        ),
-        accept(
-          webhookStorageClient.storagePrepare({
-            headers: {},
-            body: {
-              runId: WARMUP_UUID,
-              storageId: WARMUP_UUID,
-              parentVersionId: WARMUP_UUID,
-              files: [],
-            },
-          }),
-          [401],
-        ),
-        accept(
-          webhookStorageClient.storageCommit({
-            headers: {},
-            body: {
-              runId: WARMUP_UUID,
-              storageId: WARMUP_UUID,
-              parentVersionId: WARMUP_UUID,
-              versionId: WARMUP_UUID,
-              files: [],
-            },
-          }),
-          [401],
-        ),
-      ]);
-    });
-    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", previousClerkSecret);
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
 
   function authenticateActor(actor: ApiTestUser): {
     readonly authorization: string;

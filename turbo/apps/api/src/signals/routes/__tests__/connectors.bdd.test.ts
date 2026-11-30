@@ -10,8 +10,6 @@ import {
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   customConnectorByIdContract,
-  customConnectorOAuth2Contract,
-  customConnectorValuesContract,
   customConnectorsContract,
   type CreateCustomConnectorBody,
   type SaveCustomConnectorProposalBody,
@@ -20,10 +18,7 @@ import {
   runsByIdContract,
   runsCancelContract,
 } from "@okouai/api-contracts/contracts/run-routes";
-import {
-  runnersConnectorRuntimeSyncContract,
-  runnersHeartbeatContract,
-} from "@okouai/api-contracts/contracts/runners";
+import { runnersConnectorRuntimeSyncContract } from "@okouai/api-contracts/contracts/runners";
 import {
   runWebhookContract,
   webhookClerkContract,
@@ -32,7 +27,7 @@ import {
 import type { ExecutionFirewallEntry } from "@okouai/connectors/firewall-types";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -4103,9 +4098,6 @@ const runCloudflareAccessApi = runApp(cloudflareAccessContract);
 const runConnectorAccountsApi = runApp(connectorAccountsContract);
 const runCustomConnectorsApi = runApp(customConnectorsContract);
 const runCustomConnectorByIdApi = runApp(customConnectorByIdContract);
-const runCustomConnectorValuesApi = runApp(customConnectorValuesContract);
-const runCustomConnectorOAuth2Api = runApp(customConnectorOAuth2Contract);
-const runRunnerHeartbeatApi = runApp(runnersHeartbeatContract);
 const runRunnerSyncApi = runApp(runnersConnectorRuntimeSyncContract);
 const runByIdApi = runApp(runsByIdContract);
 const runCancelApi = runApp(runsCancelContract);
@@ -4201,120 +4193,6 @@ function findCustomSkillBundle(
     return skill.name === skillName;
   });
 }
-
-beforeAll(async () => {
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  const missingId = randomUUID();
-  const warmed = await settleIncludingAbort(async () => {
-    await Promise.all([
-      accept(
-        runChatEventsApi.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            clientEventId: randomUUID(),
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-            hasTextContent: true,
-          },
-        }),
-        [401],
-      ),
-      accept(runCloudflareAccessApi.list({ headers: {}, query: {} }), [401]),
-      accept(
-        runConnectorAccountsApi.connections({
-          headers: {},
-          query: { kind: "custom", customConnectorId: missingId },
-        }),
-        [401],
-      ),
-      accept(runCustomConnectorsApi.list({ headers: {} }), [401]),
-      accept(
-        runCustomConnectorByIdApi.delete({
-          headers: {},
-          params: { id: missingId },
-        }),
-        [401],
-      ),
-      accept(
-        runCustomConnectorValuesApi.set({
-          headers: {},
-          params: { id: missingId },
-          body: { values: [], account: { intent: "add" } },
-        }),
-        [401],
-      ),
-      accept(
-        runCustomConnectorOAuth2Api.start({
-          headers: {},
-          params: { id: missingId },
-          body: { account: { intent: "add" } },
-        }),
-        [401],
-      ),
-      accept(
-        runRunnerHeartbeatApi.heartbeat({
-          headers: {},
-          body: {
-            runnerId: missingId,
-            group: "vm0/warmup",
-            snapshotGeneration: 1,
-            snapshotSequence: 1,
-            totalVcpu: 1,
-            totalMemoryMb: 1024,
-            maxConcurrent: 1,
-            allocatedVcpu: 0,
-            allocatedMemoryMb: 0,
-            runningCount: 0,
-            admittableProfiles: ["vm0/default"],
-            heldSandboxStates: [],
-            heldHomeStates: [],
-            activeReuseProducers: [],
-            mode: "running",
-          },
-        }),
-        [401],
-      ),
-      accept(
-        runRunnerSyncApi.sync({
-          headers: {},
-          params: { runId: missingId },
-          body: { targets: [{ kind: "builtin", connectorSlug: "slack" }] },
-        }),
-        [401],
-      ),
-      accept(
-        runByIdApi.getById({ headers: {}, params: { id: missingId } }),
-        [401],
-      ),
-      accept(
-        runCancelApi.cancel({ headers: {}, params: { id: missingId } }),
-        [401],
-      ),
-      accept(
-        runAgentCompleteApi.complete({
-          headers: {},
-          body: { runId: missingId, exitCode: 1, error: "warmup" },
-        }),
-        [401],
-      ),
-      accept(
-        runFirewallAuthApi.firewallAuth({
-          headers: {},
-          body: { authHeaders: {} },
-        }),
-        [401],
-      ),
-    ]);
-  });
-  if (!warmed.ok) {
-    throw warmed.error;
-  }
-});
 
 describe("connectors BDD Run flows", () => {
   const runsApi = createRunsApi(context);

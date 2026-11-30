@@ -3,15 +3,9 @@ import { randomUUID } from "node:crypto";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import type { ChatEvent } from "@okouai/api-contracts/contracts/chat-threads";
 import { personalModelProvidersByTypeContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import {
-  webhookCompleteContract,
-  webhookWorkflowAutomationContract,
-} from "@okouai/api-contracts/contracts/webhooks";
-import {
-  workflowAutomationsContract,
-  workflowsCollectionContract,
-} from "@okouai/api-contracts/contracts/workflows";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { webhookWorkflowAutomationContract } from "@okouai/api-contracts/contracts/webhooks";
+import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -23,14 +17,13 @@ import { mockOptionalEnv } from "../../../lib/env";
 import { computeHmacSignature } from "../../../lib/event-consumer/hmac";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
 import { chatInputStatusRoutes } from "../chat-input-status";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksWorkflowAutomationsRoutes } from "../webhooks-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
-import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import type { ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -64,12 +57,10 @@ const appFor = setupApp({
     ...webhooksAgentCompleteRoutes,
   ],
 });
-const workflowsApi = appFor(workflowsCollectionContract);
 const automationsApi = appFor(workflowAutomationsContract);
 const workflowWebhookApi = appFor(webhookWorkflowAutomationContract);
 const inputStatusApi = appFor(chatInputStatusContract);
 const providersByTypeApi = appFor(personalModelProvidersByTypeContract);
-const completeApi = appFor(webhookCompleteContract);
 
 function asUser(actor: ApiTestUser) {
   createRouteMocks(context).clerk.session(
@@ -285,48 +276,6 @@ async function setupWebhookAutomation(
 }
 
 describe("workflow queue", () => {
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    const warmed = await settleIncludingAbort(async () => {
-      const warmupUser = createBddApi(context).user();
-      await runsApi.grantProEntitlement(warmupUser);
-      await runsApi.configureRunnerGroup();
-      await Promise.all([
-        accept(
-          workflowsApi.create({
-            headers: {},
-            body: { name: "warmup-queue", visibility: "private" },
-          }),
-          [401],
-        ),
-        accept(
-          automationsApi.get({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(
-          inputStatusApi.get({
-            headers: {},
-            params: { threadId: warmupId, eventId: warmupId },
-          }),
-          [401],
-        ),
-        accept(
-          completeApi.complete({
-            headers: {},
-            body: { runId: warmupId, exitCode: 0 },
-          }),
-          [401],
-        ),
-      ]);
-    });
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
-
   it(
     "workflow-queue-007 executes an admitted automation event after the automation is paused",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

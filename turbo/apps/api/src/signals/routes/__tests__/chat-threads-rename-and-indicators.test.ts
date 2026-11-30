@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-
-import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import {
   chatEventsContract,
   chatThreadByIdContract,
@@ -12,15 +10,10 @@ import {
   chatThreadsContract,
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -30,17 +23,13 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { billingStatusRoutes } from "../billing-status";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadGetRoutes } from "../chat-threads-get";
 import { chatThreadMarkReadRoutes } from "../chat-threads-mark-read";
 import { chatThreadMarkUnreadRoutes } from "../chat-threads-mark-unread";
 import { chatThreadRenameRoutes } from "../chat-threads-rename";
-import { logsRoutes } from "../logs";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
-import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import {
@@ -99,26 +88,10 @@ const chatThreadMarkUnreadClient = setupApp({
   context,
   routes: chatThreadMarkUnreadRoutes,
 })(chatThreadMarkUnreadContract);
-const billingStatusClient = setupApp({
-  context,
-  routes: billingStatusRoutes,
-})(billingStatusContract);
-const logsListClient = setupApp({
-  context,
-  routes: logsRoutes,
-})(logsListContract);
 const onboardingCompleteClient = setupApp({
   context,
   routes: onboardingCompleteRoutes,
 })(onboardingCompleteContract);
-const runnersHeartbeatClient = setupApp({
-  context,
-  routes: runnersRoutes,
-})(runnersHeartbeatContract);
-const runsByIdClient = setupApp({
-  context,
-  routes: runsRoutes,
-})(runsByIdContract);
 const runsCancelClient = setupApp({
   context,
   routes: runsCancelRoutes,
@@ -127,130 +100,6 @@ const webhookCompleteClient = setupApp({
   context,
   routes: webhooksAgentCompleteRoutes,
 })(webhookCompleteContract);
-
-beforeAll(async () => {
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  const warmupThreadId = randomUUID();
-  const warmupRunId = randomUUID();
-  await Promise.all([
-    accept(
-      chatEventsClient.send({
-        headers: {},
-        body: {
-          prompt: "warmup",
-          hasTextContent: true,
-          clientEventId: randomUUID(),
-          userMessage: {
-            version: 1,
-            parts: [{ type: "text", text: "warmup" }],
-          },
-        },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadsClient.create({
-        headers: {},
-        body: { title: "warmup", model: null },
-      }),
-      [401],
-    ),
-    accept(chatThreadsClient.indicators({ headers: {}, query: {} }), [401]),
-    accept(
-      chatThreadByIdClient.get({
-        headers: {},
-        params: { id: warmupThreadId },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadEventsClient.rows({
-        headers: {},
-        params: { threadId: warmupThreadId },
-        query: { sinceSeqId: 0 },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadMetadataClient.get({
-        headers: {},
-        params: { id: warmupThreadId },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadRenameClient.rename({
-        headers: {},
-        params: { id: warmupThreadId },
-        body: { title: "warmup" },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadMarkReadClient.markRead({
-        headers: {},
-        params: { id: warmupThreadId },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadMarkUnreadClient.markUnread({
-        headers: {},
-        params: { id: warmupThreadId },
-      }),
-      [401],
-    ),
-    accept(billingStatusClient.get({ headers: {} }), [401]),
-    accept(logsListClient.list({ headers: {}, query: { limit: 1 } }), [401]),
-    accept(onboardingCompleteClient.complete({ headers: {}, body: {} }), [401]),
-    accept(
-      runnersHeartbeatClient.heartbeat({
-        headers: {},
-        body: {
-          runnerId: warmupRunId,
-          group: "vm0/test",
-          snapshotGeneration: 1,
-          snapshotSequence: 1,
-          totalVcpu: 8,
-          totalMemoryMb: 16_384,
-          maxConcurrent: 2,
-          allocatedVcpu: 0,
-          allocatedMemoryMb: 0,
-          runningCount: 0,
-          admittableProfiles: ["vm0/default"],
-          heldSandboxStates: [],
-          heldHomeStates: [],
-          activeReuseProducers: [],
-          mode: "running",
-        },
-      }),
-      [401],
-    ),
-    accept(
-      runsByIdClient.getById({
-        headers: {},
-        params: { id: warmupRunId },
-      }),
-      [401],
-    ),
-    accept(
-      runsCancelClient.cancel({
-        headers: {},
-        params: { id: warmupRunId },
-      }),
-      [401],
-    ),
-    accept(
-      webhookCompleteClient.complete({
-        headers: {},
-        body: { runId: warmupRunId, exitCode: 0 },
-      }),
-      [401],
-    ),
-  ]);
-});
 
 function configureClerkDirectory(actors: readonly ApiTestUser[]): void {
   const uniqueUsers = new Map<string, ApiTestUser>();

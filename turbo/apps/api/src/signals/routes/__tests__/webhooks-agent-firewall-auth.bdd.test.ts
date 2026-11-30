@@ -23,11 +23,10 @@ import {
   runWebhookContract,
   webhookClerkContract,
   webhookCompleteContract,
-  webhookStripeContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -137,7 +136,6 @@ const runsCancelApi = app(runsCancelContract);
 const agentCompleteApi = app(webhookCompleteContract);
 const firewallAuthApi = app(runWebhookContract);
 const clerkWebhookApi = app(webhookClerkContract);
-const stripeWebhookApi = app(webhookStripeContract);
 
 function bearerHeaders(token: string) {
   return { authorization: `Bearer ${token}` };
@@ -209,154 +207,6 @@ function testOAuthDeviceFirewallBody(sourceId: string) {
     },
   };
 }
-
-beforeAll(async () => {
-  const previousClerkSecret = optionalEnv("CLERK_WEBHOOK_SIGNING_SECRET");
-  const previousStripeSecret = optionalEnv("STRIPE_WEBHOOK_SECRET");
-  const warmupId = randomUUID();
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(new Error("warmup"));
-  mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_warmup");
-  mockOptionalEnv("STRIPE_WEBHOOK_SECRET", "whsec_stripe_warmup");
-
-  const warmed = await settleIncludingAbort(async () => {
-    await Promise.all([
-      accept(
-        firewallAuthApi.firewallAuth({
-          headers: {},
-          body: { authHeaders: {} },
-        }),
-        [401],
-      ),
-      accept(
-        automaticApi.start({
-          headers: {},
-          params: { connectorSlug: "automatic-mcp-oauth" },
-          body: { authMethod: "smart-connect", account: { intent: "add" } },
-        }),
-        [401],
-      ),
-      accept(
-        oauthStartApi.start({
-          headers: {},
-          params: { connectorSlug: "test-oauth" },
-          body: { authMethod: "oauth", account: { intent: "add" } },
-        }),
-        [401],
-      ),
-      accept(
-        deviceAuthApi.create({
-          headers: {},
-          params: { connectorSlug: "test-oauth-device" },
-          body: { authMethod: "oauth", account: { intent: "add" } },
-        }),
-        [401],
-      ),
-      accept(
-        connectorAccountsApi.connections({
-          headers: {},
-          query: TEST_OAUTH_TARGET,
-        }),
-        [401],
-      ),
-      accept(
-        connectorAccountsApi.scopeDiff({
-          headers: {},
-          params: { connectionId: warmupId },
-          query: { connectorSlug: "test-oauth" },
-        }),
-        [401],
-      ),
-      accept(
-        connectorAccountsApi.delete({
-          headers: {},
-          params: { connectionId: warmupId },
-          body: { target: TEST_OAUTH_DEVICE_TARGET },
-        }),
-        [401],
-      ),
-      accept(
-        featureSwitchesApi.update({
-          headers: {},
-          body: { switches: { [FeatureSwitchKey.TestOauthConnector]: true } },
-        }),
-        [401],
-      ),
-      accept(
-        personalModelProvidersApi.upsert({
-          headers: {},
-          body: { type: "claude-code-oauth-token", secret: "warmup" },
-        }),
-        [401],
-      ),
-      accept(
-        chatEventsApi.send({
-          headers: {},
-          body: {
-            prompt: "warmup",
-            hasTextContent: true,
-            clientEventId: randomUUID(),
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: "warmup" }],
-            },
-          },
-        }),
-        [401],
-      ),
-      accept(
-        runnersHeartbeatApi.heartbeat({
-          headers: {},
-          body: {
-            runnerId: warmupId,
-            runnerHostname: `runner-${warmupId}.okou.app`,
-            group: "vm0/warmup",
-            snapshotGeneration: 1,
-            snapshotSequence: 1,
-            totalVcpu: 8,
-            totalMemoryMb: 16_384,
-            maxConcurrent: 2,
-            allocatedVcpu: 0,
-            allocatedMemoryMb: 0,
-            runningCount: 0,
-            admittableProfiles: ["vm0/default"],
-            heldSandboxStates: [],
-            heldHomeStates: [],
-            activeReuseProducers: [],
-            mode: "running",
-            ingressServiceActive: true,
-          },
-        }),
-        [401],
-      ),
-      accept(
-        runsByIdApi.getById({ headers: {}, params: { id: warmupId } }),
-        [401],
-      ),
-      accept(
-        runsCancelApi.cancel({ headers: {}, params: { id: warmupId } }),
-        [401],
-      ),
-      accept(
-        agentCompleteApi.complete({
-          headers: {},
-          body: { runId: warmupId, exitCode: 1, error: "warmup" },
-        }),
-        [401],
-      ),
-      accept(clerkWebhookApi.post({ body: "{}", extraHeaders: {} }), [401]),
-      accept(stripeWebhookApi.post({ body: "{}", extraHeaders: {} }), [401]),
-    ]);
-  });
-
-  mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", previousClerkSecret);
-  mockOptionalEnv("STRIPE_WEBHOOK_SECRET", previousStripeSecret);
-  if (!warmed.ok) {
-    throw warmed.error;
-  }
-});
 
 interface TrackedRun {
   readonly runId: string;

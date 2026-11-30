@@ -2,12 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import { chatThreadMuteContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
-import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
-import {
-  workflowAutomationsContract,
-  workflowsCollectionContract,
-} from "@okouai/api-contracts/contracts/workflows";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -15,7 +11,6 @@ import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__te
 import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
 import { chatThreadMuteRoutes } from "../chat-threads-mute";
 import { feedRoutes } from "../feed";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -50,11 +45,9 @@ const appFor = setupApp({
     ...webhooksAgentCompleteRoutes,
   ],
 });
-const workflowsApi = appFor(workflowsCollectionContract);
 const automationsApi = appFor(workflowAutomationsContract);
 const feedApi = appFor(feedContract);
 const chatMuteApi = appFor(chatThreadMuteContract);
-const completeApi = appFor(webhookCompleteContract);
 
 function asUser(actor: ApiTestUser) {
   createRouteMocks(context).clerk.session(
@@ -158,42 +151,6 @@ async function triggerAndFailManualRun(args: {
 }
 
 describe("recurring automation auto-disable platform feed events", () => {
-  beforeAll(async () => {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const warmupId = randomUUID();
-    const warmed = await settleIncludingAbort(async () => {
-      const warmupUser = bdd.user();
-      await runsApi.grantProEntitlement(warmupUser);
-      await runsApi.configureRunnerGroup();
-      await Promise.all([
-        accept(
-          workflowsApi.create({
-            headers: {},
-            body: { name: "warmup-feed", visibility: "private" },
-          }),
-          [401],
-        ),
-        accept(
-          automationsApi.get({ headers: {}, params: { id: warmupId } }),
-          [401],
-        ),
-        accept(feedApi.list({ headers: {}, query: {} }), [401]),
-        accept(
-          completeApi.complete({
-            headers: {},
-            body: { runId: warmupId, exitCode: 1 },
-          }),
-          [401],
-        ),
-      ]);
-    });
-    if (!warmed.ok) {
-      throw warmed.error;
-    }
-  });
-
   it(
     "automation-disabled-feed-events-001 keeps platform events intact when an Agent reuses their identity for a suggestion",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

@@ -20,13 +20,10 @@ import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { HttpResponse, http } from "msw";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
-
-import { createApiTestKmsClient } from "../../../__tests__/secret-kms";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { clearMockedEnv, mockEnv, mockOptionalEnv } from "../../../lib/env";
-import { setSecretKmsClientForTests } from "../../../lib/secret-kms-client";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -2374,34 +2371,6 @@ function expectContactCard(
     mediaUrls: [expect.stringMatching(/\/okou\.vcf$/u)],
   });
 }
-
-beforeAll(async () => {
-  // Initialize enrollment and Runner registration through the public routes.
-  // Each scenario links its own actor and dispatches into its own group.
-  const suite = createAgentPhoneSuite();
-  const actor = suite.bdd.user();
-  const runs = createRunsApi(context);
-  mockEnv("SECRETS_KMS_KEY_ID", "alias/okou-secrets-test");
-  setSecretKmsClientForTests(createApiTestKmsClient());
-  await (async () => {
-    await Promise.all([
-      runs.configureRunnerGroup(),
-      suite.provisionProMember(actor),
-    ]);
-    await runs.ensurePersonalSubscriptionModel(actor);
-    await addRecoverySubscription(context, actor, "codex-oauth-token");
-    await addRecoverySubscription(context, actor, "claude-code-oauth-token");
-    await suite.linkWithCode(actor, `warmup-${randomUUID()}@example.test`);
-    await createWebhookCallbackApi(context).requestAgentComplete(
-      { runId: randomUUID(), exitCode: 0 },
-      { authorization: "Bearer invalid-sandbox-token" },
-      [401],
-    );
-  })().finally(() => {
-    clearMockedEnv();
-    setSecretKmsClientForTests(undefined);
-  });
-});
 
 describe("AgentPhone linked Run outcomes", () => {
   it(

@@ -7,14 +7,7 @@ import { integrationsDiscordContract } from "@okouai/api-contracts/contracts/int
 import { integrationsDiscordMessageContract } from "@okouai/api-contracts/contracts/integrations-discord-message";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { http, HttpResponse } from "msw";
-import {
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-} from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -26,11 +19,9 @@ import { mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { integrationsDiscordRoutes } from "../integrations-discord";
 import { integrationsDiscordMessageRoutes } from "../integrations-discord-message";
-import { createBddApi } from "./helpers/api-bdd";
 import {
   createAuthOrgBddApi,
   type ApiTestUser,
@@ -537,14 +528,6 @@ describe("canonical Discord ingress", () => {
 describe("canonical Discord ingress runs", () => {
   const SESSION = Object.freeze({ authorization: "Bearer clerk-session" });
   const runsApi = createRunsApi(context);
-
-  beforeAll(async () => {
-    await settleIncludingAbort(async () => {
-      const warmupUser = createBddApi(context).user();
-      await runsApi.grantProEntitlement(warmupUser);
-      await runsApi.configureRunnerGroup();
-    });
-  });
 
   function discordApi() {
     return setupApp({ context, routes: integrationsDiscordRoutes })(

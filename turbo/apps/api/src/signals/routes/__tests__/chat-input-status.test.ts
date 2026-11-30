@@ -16,19 +16,13 @@ import {
   chatThreadEventsContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import { mcpSendChatMessageOutputSchema } from "@okouai/api-contracts/contracts/mcp-chat-tools";
 import { mcpServerContract } from "@okouai/api-contracts/contracts/mcp-server";
-import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
-import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
-import {
-  runnersHeartbeatContract,
-  runnersSteerContract,
-} from "@okouai/api-contracts/contracts/runners";
+import { runnersSteerContract } from "@okouai/api-contracts/contracts/runners";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { createStore } from "ccstate";
 import { http, HttpResponse } from "msw";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   array,
   boolean,
@@ -52,11 +46,8 @@ import { chatEventsRoutes } from "../chat-events";
 import { chatInputStatusRoutes } from "../chat-input-status";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
-import { logsRoutes } from "../logs";
 import { mcpServerRoutes } from "../mcp-server";
-import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { runnersRoutes } from "../runners";
-import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
@@ -125,14 +116,6 @@ const chatThreadEventsClient = setupApp({
   context,
   routes: chatThreadRoutes,
 })(chatThreadEventsContract);
-const onboardingCompleteClient = setupApp({
-  context,
-  routes: onboardingCompleteRoutes,
-})(onboardingCompleteContract);
-const runnersHeartbeatClient = setupApp({
-  context,
-  routes: runnersRoutes,
-})(runnersHeartbeatContract);
 const runnersSteerClient = setupApp({
   context,
   routes: runnersRoutes,
@@ -141,141 +124,6 @@ const webhookCompleteClient = setupApp({
   context,
   routes: webhooksAgentCompleteRoutes,
 })(webhookCompleteContract);
-const runsCancelClient = setupApp({
-  context,
-  routes: runsCancelRoutes,
-})(runsCancelContract);
-const logsListClient = setupApp({
-  context,
-  routes: logsRoutes,
-})(logsListContract);
-
-beforeAll(async () => {
-  context.mocks.clerk.authenticateRequest.mockResolvedValue({
-    isAuthenticated: false,
-  });
-  const warmupThreadId = randomUUID();
-  const warmupEventId = randomUUID();
-  const warmupRunId = randomUUID();
-  await Promise.all([
-    accept(
-      inputStatusClient.get({
-        headers: {},
-        params: { threadId: warmupThreadId, eventId: warmupEventId },
-      }),
-      [401],
-    ),
-    accept(
-      mcpClient.request({
-        extraHeaders: {},
-        body: {
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/list",
-          params: {},
-        },
-      }),
-      [401, 503],
-    ),
-    accept(
-      chatEventsClient.send({
-        headers: {},
-        body: {
-          prompt: "warmup",
-          hasTextContent: true,
-          clientEventId: randomUUID(),
-          userMessage: {
-            version: 1,
-            parts: [{ type: "text", text: "warmup" }],
-          },
-        },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadCreateClient.create({
-        headers: {},
-        body: { title: "warmup", model: null },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadByIdClient.get({
-        headers: {},
-        params: { id: warmupThreadId },
-      }),
-      [401],
-    ),
-    accept(
-      chatThreadEventsClient.rows({
-        headers: {},
-        params: { threadId: warmupThreadId },
-        query: { sinceSeqId: 0 },
-      }),
-      [401],
-    ),
-    accept(onboardingCompleteClient.complete({ headers: {}, body: {} }), [401]),
-    accept(
-      runnersHeartbeatClient.heartbeat({
-        headers: {},
-        body: {
-          runnerId: randomUUID(),
-          group: "vm0/warmup",
-          snapshotGeneration: 1,
-          snapshotSequence: 1,
-          totalVcpu: 8,
-          totalMemoryMb: 16_384,
-          maxConcurrent: 2,
-          allocatedVcpu: 0,
-          allocatedMemoryMb: 0,
-          runningCount: 0,
-          admittableProfiles: ["vm0/default"],
-          heldSandboxStates: [],
-          heldHomeStates: [],
-          activeReuseProducers: [],
-          mode: "running",
-        },
-      }),
-      [401],
-    ),
-    accept(
-      runnersSteerClient.next({
-        headers: {},
-        params: { runId: warmupRunId },
-      }),
-      [401],
-    ),
-    accept(
-      runnersSteerClient.steered({
-        headers: {},
-        params: { runId: warmupRunId, eventId: warmupEventId },
-        body: {},
-      }),
-      [401],
-    ),
-    accept(
-      webhookCompleteClient.complete({
-        headers: {},
-        body: { runId: warmupRunId, exitCode: 0 },
-      }),
-      [401],
-    ),
-    accept(
-      runsCancelClient.cancel({
-        headers: {},
-        params: { id: warmupRunId },
-      }),
-      [401],
-    ),
-    accept(
-      logsListClient.list({
-        headers: {},
-        query: { limit: 1 },
-      }),
-      [401],
-    ),
-  ]);
-});
 
 function signIn(actor: ApiTestUser) {
   routeMocks.clerk.session(
