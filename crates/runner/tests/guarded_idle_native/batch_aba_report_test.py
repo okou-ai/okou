@@ -104,8 +104,7 @@ class BatchAbaReportTests(unittest.TestCase):
         return aba.validate(self.root)
 
     def refused(self, changes):
-        original = copy.deepcopy(self.witnesses)
-        report_test.assert_indexed_witness_refusals(self, original, changes)
+        report_test.assert_indexed_witness_refusals(self, changes)
 
     def test_both_cases_preserve_explicit_native_measurement_limits(self):
         value = self.validate()

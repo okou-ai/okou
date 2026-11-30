@@ -28,11 +28,7 @@ class SpeculativeFaultReportTests(unittest.TestCase):
         return fault.validate(self.root)
 
     def refused(self, changes):
-        original = copy.deepcopy(self.witnesses)
-        try:
-            report_test.assert_indexed_witness_refusals(self, original, changes)
-        finally:
-            self.witnesses = original
+        report_test.assert_indexed_witness_refusals(self, changes)
         self.validate()
 
     def test_all_modes_require_callback_loss_and_preserve_stronger_boundaries(self):
