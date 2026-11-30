@@ -162,8 +162,10 @@ export async function completePhoneFileUpload(
   ) {
     throw new PhoneUploadDeliveryError(result.body, result.status);
   }
-  if (result.status >= 500) {
-    throw unknownPhoneUploadOutcome(result.status);
+  // A gateway can return statuses outside the API contract before we get a receipt.
+  const httpStatus: number = result.status;
+  if (httpStatus === 408 || httpStatus >= 500) {
+    throw unknownPhoneUploadOutcome(httpStatus);
   }
   handleError(result, "Failed to complete phone file upload");
 }

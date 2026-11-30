@@ -119,6 +119,10 @@ export function resolveAudioUploadContentType(
   ) {
     return contentType;
   }
-  const extension = filename.slice(filename.lastIndexOf(".") + 1).toLowerCase();
+  const dot = filename.lastIndexOf(".");
+  if (dot <= 0) {
+    return contentType;
+  }
+  const extension = filename.slice(dot + 1).toLowerCase();
   return AUDIO_TYPES_BY_EXTENSION.get(extension) ?? contentType;
 }

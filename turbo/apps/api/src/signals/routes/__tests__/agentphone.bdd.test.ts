@@ -1895,13 +1895,14 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     expect(init.body.contentType).toBe(file.expectedType);
     const { uploadId } = init.body;
     storage.addArtifactObject({ uploadId, filename: file.filename, size: 7 });
-    return (caption: string, status: 200 | 400 | 502) => {
+    const complete = (caption: string, status: 200 | 400 | 502) => {
       return integrations.requestPhoneUploadComplete(
         actor,
         { uploadId, caption, agentphoneAgentId: AGENTPHONE_BDD_AGENT_ID },
         [status],
       );
     };
+    return { actor, ap, complete };
   }
 
   // Every response corresponds to a single POST. Extra sends remain observable.
@@ -1933,10 +1934,12 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
         kind === "iMessage handle"
           ? `voice-${randomUUID()}@example.com`
           : uniquePhoneHandle();
-      const complete = await preparePhoneUpload(handle);
+      const { ap, complete } = await preparePhoneUpload(handle);
+      const audioId = `apmsg_${randomUUID()}`;
+      const captionId = `apmsg_${randomUUID()}`;
       const responses = [
-        HttpResponse.json({ id: "audio-id", channel: "imessage" }),
-        HttpResponse.json({ id: "caption-id", channel: "imessage" }),
+        HttpResponse.json({ id: audioId, channel: "imessage" }),
+        HttpResponse.json({ id: captionId, channel: "imessage" }),
       ];
       if (kind === "phone number") {
         responses.unshift(
@@ -1946,10 +1949,13 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
       const sends = observeUploadSends(responses);
       const done = await complete(voiceCaption, 200);
       expect(done.body).toMatchObject({
-        messageId: "audio-id",
-        captionMessageId: "caption-id",
+        messageId: audioId,
+        captionMessageId: captionId,
         toNumber: handle,
       });
+      const download = await ap.downloadPhoneFileRaw("clerk-session", audioId);
+      expect(download.status).toBe(302);
+      expect(download.headers.get("x-file-name")).toBe("memo.M4A");
       const target = { agent_id: AGENTPHONE_BDD_AGENT_ID, to_number: handle };
       const media = { ...target, media_url: expect.any(String) };
       expect(sends).toStrictEqual([
@@ -1960,8 +1966,61 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     },
   );
 
+  it("keeps an extensionless binary named mp3 and its caption together", async () => {
+    const { complete } = await preparePhoneUpload(
+      `voice-${randomUUID()}@example.com`,
+      {
+        filename: "mp3",
+        contentType: "application/octet-stream",
+        expectedType: "application/octet-stream",
+      },
+    );
+    const id = `apmsg_${randomUUID()}`;
+    const sends = observeUploadSends([
+      HttpResponse.json({ id, channel: "imessage" }),
+    ]);
+    const done = await complete("Meeting notes", 200);
+    expect(done.body).toMatchObject({
+      messageId: id,
+      mimetype: "application/octet-stream",
+    });
+    expect(sends).toMatchObject([
+      { body: "Meeting notes", media_url: expect.any(String) },
+    ]);
+  });
+
+  it("stops before sending the replacement voice memo if the linked number is disconnected", async () => {
+    const { actor, complete } = await preparePhoneUpload(uniquePhoneHandle());
+    const integrations = createBddIntegrationApi(context);
+    const bodies: unknown[] = [];
+    server.use(
+      http.post(
+        "https://api.agentphone.test/v1/messages",
+        async ({ request }) => {
+          bodies.push(await request.json());
+          if (bodies.length === 1) {
+            await integrations.requestUnlinkAgentPhone(actor, [204]);
+            return HttpResponse.json(
+              { detail: voiceConflict },
+              { status: 400 },
+            );
+          }
+          return HttpResponse.json({ id: `apmsg_${randomUUID()}` });
+        },
+      ),
+    );
+    const result = await complete(voiceCaption, 502);
+    expect(result.body).toMatchObject({
+      delivery: "not_sent",
+      acceptedMessages: [],
+    });
+    expect(bodies).toMatchObject([
+      { body: voiceCaption, media_url: expect.any(String) },
+    ]);
+  });
+
   it("does not replay an ordinary attachment on a voice memo rejection", async () => {
-    const complete = await preparePhoneUpload(uniquePhoneHandle(), {
+    const { complete } = await preparePhoneUpload(uniquePhoneHandle(), {
       filename: "notes.pdf",
       contentType: "application/pdf",
       expectedType: "application/pdf",
@@ -1979,12 +2038,13 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
 
   it("keeps an accepted captioned audio upload to a phone number in one message", async () => {
     const handle = uniquePhoneHandle();
-    const complete = await preparePhoneUpload(handle);
+    const { complete } = await preparePhoneUpload(handle);
+    const mmsId = `apmsg_${randomUUID()}`;
     const sends = observeUploadSends([
-      HttpResponse.json({ id: "mms-id", channel: "mms" }),
+      HttpResponse.json({ id: mmsId, channel: "mms" }),
     ]);
     const done = await complete(voiceCaption, 200);
-    expect(done.body).toMatchObject({ messageId: "mms-id", channel: "mms" });
+    expect(done.body).toMatchObject({ messageId: mmsId, channel: "mms" });
     expect(sends).toStrictEqual([
       {
         agent_id: AGENTPHONE_BDD_AGENT_ID,
@@ -2045,7 +2105,7 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
   ] as const)(
     "stops a combined upload after a $name",
     async ({ response, status, delivery }) => {
-      const complete = await preparePhoneUpload(uniquePhoneHandle());
+      const { complete } = await preparePhoneUpload(uniquePhoneHandle());
       const sends = observeUploadSends([response()]);
       const result = await complete(voiceCaption, status);
       expect(result.body).toMatchObject({ acceptedMessages: [], delivery });
@@ -2076,16 +2136,17 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
   ] as const)(
     "preserves the voice memo receipt when the separate caption is $name",
     async ({ status, response, delivery }) => {
-      const complete = await preparePhoneUpload(
+      const { complete } = await preparePhoneUpload(
         `voice-${randomUUID()}@example.com`,
       );
+      const audioId = `apmsg_${randomUUID()}`;
       const sends = observeUploadSends([
-        HttpResponse.json({ id: "accepted-audio" }),
+        HttpResponse.json({ id: audioId }),
         response(),
       ]);
       const result = await complete(voiceCaption, status);
       expect(result.body).toMatchObject({
-        acceptedMessages: [{ id: "accepted-audio" }],
+        acceptedMessages: [{ id: audioId }],
         delivery,
         error: { message: expect.stringContaining("Do not resend the audio.") },
       });

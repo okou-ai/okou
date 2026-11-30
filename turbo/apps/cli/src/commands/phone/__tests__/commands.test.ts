@@ -413,6 +413,12 @@ describe("okou phone commands", () => {
       },
     },
     {
+      name: "an HTTP request timeout",
+      response: () => {
+        return new HttpResponse("Request timed out", { status: 408 });
+      },
+    },
+    {
       name: "a gateway error",
       response: () => {
         return new HttpResponse(null, { status: 504 });

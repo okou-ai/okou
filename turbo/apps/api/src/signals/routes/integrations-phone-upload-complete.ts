@@ -270,15 +270,17 @@ function uploadSendFailure(error: unknown, audioId?: string) {
   };
 }
 
-function captionNotSent(audioId: string, reason: string) {
+function uploadPartNotSent(reason: string, audioId?: string) {
   return {
     status: 502 as const,
     body: {
       error: {
-        code: "PHONE_CAPTION_NOT_SENT",
-        message: `Audio accepted (id: ${audioId}). ${reason} The caption was not sent. Do not resend the audio.`,
+        code: audioId ? "PHONE_CAPTION_NOT_SENT" : "PHONE_UPLOAD_NOT_SENT",
+        message: audioId
+          ? `Audio accepted (id: ${audioId}). ${reason} The caption was not sent. Do not resend the audio.`
+          : `${reason} Neither the audio nor the caption was sent.`,
       },
-      acceptedMessages: [{ id: audioId }],
+      acceptedMessages: audioId ? [{ id: audioId }] : [],
       delivery: "not_sent" as const,
     },
   };
@@ -404,17 +406,14 @@ const resolvePhoneFileDestination$ = command(
   },
 );
 
-const deliverCaption$ = command(
+const recheckPhoneFileDestination$ = command(
   async (
     { get, set },
     destination: PhoneFileDestination,
-    receipt: PhoneUploadCompleteResponse,
-    caption: string,
     signal: AbortSignal,
   ) => {
     const auth = get(organizationAuthContext$);
-    // The text is a second external effect. Recheck the original binding
-    // and group roster, including visibility grants for this specific part.
+    // Each follow-up send needs the original binding and its current grants.
     const current = await settleIncludingAbort(
       set(
         resolvePhoneFileDestination$,
@@ -428,29 +427,49 @@ const deliverCaption$ = command(
       ),
     );
     if (signal.aborted) {
-      return captionNotSent(receipt.messageId, "The request ended.");
+      return { ok: false as const, reason: "The request ended." };
     }
     if (!current.ok || !current.value.ok) {
-      return captionNotSent(
-        receipt.messageId,
-        "The original destination could not be verified.",
-      );
+      return {
+        ok: false as const,
+        reason: "The original destination could not be verified.",
+      };
     }
-    const captionTarget = current.value.destination;
+    const target = current.value.destination;
     if (
-      captionTarget.userLinkId !== destination.userLinkId ||
-      captionTarget.toNumber !== destination.toNumber ||
-      captionTarget.agentphoneAgentId !== destination.agentphoneAgentId ||
-      captionTarget.group?.conversationId !== destination.group?.conversationId
+      target.userLinkId !== destination.userLinkId ||
+      target.toNumber !== destination.toNumber ||
+      target.agentphoneAgentId !== destination.agentphoneAgentId ||
+      target.group?.conversationId !== destination.group?.conversationId
     ) {
-      return captionNotSent(
-        receipt.messageId,
-        "The original destination changed.",
-      );
+      return {
+        ok: false as const,
+        reason: "The original destination changed.",
+      };
+    }
+    return { ok: true as const, destination: target };
+  },
+);
+
+const deliverCaption$ = command(
+  async (
+    { set },
+    destination: PhoneFileDestination,
+    receipt: PhoneUploadCompleteResponse,
+    caption: string,
+    signal: AbortSignal,
+  ) => {
+    const current = await set(
+      recheckPhoneFileDestination$,
+      destination,
+      signal,
+    );
+    if (!current.ok) {
+      return uploadPartNotSent(current.reason, receipt.messageId);
     }
     const text = await set(
       deliverUploadPart$,
-      captionTarget,
+      current.destination,
       caption,
       undefined,
       signal,
@@ -475,10 +494,7 @@ const complete$ = command(
     signal: AbortSignal,
   ) => {
     const auth = get(organizationAuthContext$);
-    const runId =
-      "runId" in auth && typeof auth.runId === "string"
-        ? auth.runId
-        : undefined;
+    const runId = "runId" in auth ? auth.runId : undefined;
 
     const object = await set(
       materializeUploadedArtifact$,
@@ -540,9 +556,22 @@ const complete$ = command(
     ) {
       // A phone number alone does not identify the transport. This exact 400
       // rejected the combined message before accepting either part.
-      signal.throwIfAborted();
+      const current = await set(
+        recheckPhoneFileDestination$,
+        destination,
+        signal,
+      );
+      if (!current.ok) {
+        return uploadPartNotSent(current.reason);
+      }
       separateCaption = true;
-      file = await set(deliverUploadPart$, destination, "", media, signal);
+      file = await set(
+        deliverUploadPart$,
+        current.destination,
+        "",
+        media,
+        signal,
+      );
     }
     if (!file.ok) {
       return uploadSendFailure(file.error);
