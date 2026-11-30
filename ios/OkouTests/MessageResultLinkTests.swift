@@ -66,4 +66,19 @@ final class MessageResultLinkTests: XCTestCase {
     let content = try AttributedString(markdown: "Open https://okou-404-options.sites.vm0.io/ now.")
     XCTAssertEqual(content.repairingEmphasizedAutolinks(), content)
   }
+
+  func testRemainingArtifactsExtractHiddenDeliverablesExcludingFinalAnswer() throws {
+    let step1 = try AttributedString(
+      markdown:
+        "Drafted [Landing Page](https://site-a.okou.app/) and [Summary](https://shared.okou.app/).")
+    let step2 = try AttributedString(
+      markdown:
+        "Updated [Landing Page](https://site-a.okou.app/) and added [Metrics Deck](https://deck-b.okou.app/)."
+    )
+    let finalAnswer = try AttributedString(
+      markdown: "See [Summary](https://shared.okou.app/) for the final report.")
+    let remaining = MessageRemainingArtifacts.extract(
+      hiddenContents: [step1, step2], finalContent: finalAnswer, resolve: resolve)
+    XCTAssertEqual(remaining.map(\.displayTitle), ["Landing Page", "Metrics Deck"])
+  }
 }

@@ -295,6 +295,11 @@ final class ConversationProjectionTests: XCTestCase {
       for: .running, showsAvatar: true, traits: standard)
     let standardWithoutAvatar = ConversationFooterView.measuredHeight(
       for: .running, showsAvatar: false, traits: standard)
+    XCTAssertEqual(
+      ConversationFooterView.topPadding(for: .running, showsAvatar: true),
+      ConversationFooterView.topPadding)
+    XCTAssertEqual(
+      ConversationFooterView.topPadding(for: .running, showsAvatar: false), OkouSpace.md)
     XCTAssertGreaterThan(standardWithAvatar, standardWithoutAvatar)
     let accessibleWithAvatar = ConversationFooterView.measuredHeight(
       for: .running, showsAvatar: true, traits: accessible)
@@ -319,6 +324,141 @@ final class ConversationProjectionTests: XCTestCase {
       content: .footer(.queued, showsAvatar: true), animatesAvatar: true)
     XCTAssertTrue(animatedFooter.hasSameMeasuredLayout(as: stillFooter))
     XCTAssertFalse(animatedFooter.hasSameMeasuredLayout(as: queuedFooter))
+  }
+
+  func testQueuedOnlyConversationCanBeStoppedAndRevokesQueuedInput() async throws {
+    let fixture = ConversationHistoryFixture(
+      rows: [try row(1, type: "input.prompt", text: "Queued question", runID: nil)],
+      send: { _ in
+        ChatHTTPResponse(body: #"{"threadId":"\#(ConversationHistoryFixture.threadID)"}"#)
+      })
+    let conversation = fixture.conversation()
+    defer { conversation.close() }
+    await conversation.refresh()
+
+    XCTAssertEqual(conversation.history?.executionState, .queued)
+    XCTAssertEqual(conversation.history?.canStop, true)
+    await conversation.stop()
+
+    let payloads = fixture.requests.sentMessages.withLock { $0 }
+    XCTAssertEqual(payloads.count, 1)
+    let body = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: try XCTUnwrap(payloads.first)) as? [String: Any])
+    XCTAssertEqual(body["revokesEventId"] as? String, ConversationHistoryFixture.id(1))
+    XCTAssertEqual(conversation.currentTranscript.history?.canStop, false)
+  }
+
+  func testPartialAnswerKeepsActionsBeforeFailureAndPausedStatusCardsWhileHistoricalFailureRetires()
+    async throws
+  {
+    let fixture = ConversationHistoryFixture(rows: [
+      try row(1, type: "input.prompt", text: "Analyze"),
+      try row(2, text: "Step one"),
+      try row(3, text: "Partial answer\nwith multiple lines"),
+      try row(4, type: "run.failed")
+    ])
+    let conversation = fixture.conversation()
+    defer { conversation.close() }
+    await conversation.refresh()
+
+    func projectedRows() -> [ConversationCollectionRow] {
+      ConversationRowProjection(
+        conversation: conversation, transcript: conversation.currentTranscript,
+        window: conversation.currentWindow, isSending: false, models: nil
+      ).rows
+    }
+
+    let failedRows = projectedRows()
+    let partialActions = failedRows.contains { row in
+      if case .message(let message, _, _, _, _, false, true, _) = row.content {
+        return message.id == ConversationHistoryFixture.id(3)
+      }
+      return false
+    }
+    XCTAssertTrue(partialActions)
+    XCTAssertTrue(failedRows.contains { $0.id == ConversationHistoryFixture.id(4) })
+
+    let nextRun = "60000000-0000-4000-8000-000000000005"
+    fixture.append(try row(5, type: "input.prompt", text: "Next turn", runID: nextRun))
+    fixture.append(try row(6, text: "Second partial", runID: nextRun))
+    fixture.append(try row(7, type: "control.interrupt", runID: nextRun))
+    await conversation.refresh()
+
+    let retiredRows = projectedRows()
+    XCTAssertFalse(retiredRows.contains { $0.id == ConversationHistoryFixture.id(4) })
+    XCTAssertTrue(conversation.messages.contains { $0.id == ConversationHistoryFixture.id(4) })
+    let pausedActions = retiredRows.contains { row in
+      if case .message(let message, _, _, _, _, false, true, _) = row.content {
+        return message.id == ConversationHistoryFixture.id(6)
+      }
+      return false
+    }
+    XCTAssertTrue(pausedActions)
+    XCTAssertTrue(
+      retiredRows.contains {
+        $0.id == ConversationHistoryFixture.id(7) && $0.message?.isCancelled == true
+      })
+  }
+
+  func testPartialUsagePrecedesFailureAndLocalFollowupRetiresTheFailure() async throws {
+    let fixture = ConversationHistoryFixture(
+      rows: [
+        try row(1, type: "input.prompt", text: "Analyze"),
+        try row(2, text: "Partial answer\nwith details"),
+        try row(3, type: "run.failed"), try row(4, type: "usage.recorded")
+      ], usage: { _ in ChatHTTPResponse(body: #"{"runs":[]}"#) })
+    let conversation = fixture.conversation()
+    defer { conversation.close() }
+    await conversation.refresh()
+    let rows = ConversationRowProjection(
+      conversation: conversation, transcript: conversation.currentTranscript,
+      window: conversation.currentWindow, isSending: false, models: nil
+    ).rows
+    let usage = try XCTUnwrap(
+      rows.firstIndex { row in
+        if case .usage(_, let answer) = row.content {
+          return answer?.id == ConversationHistoryFixture.id(2)
+        }
+        return false
+      })
+    XCTAssertEqual(rows[usage + 1].id, ConversationHistoryFixture.id(3))
+    conversation.draft = "Continue"
+    await conversation.send()
+    XCTAssertTrue(conversation.visibleMessages.contains { $0.text == "Continue" })
+    XCTAssertFalse(
+      conversation.visibleMessages.contains { $0.id == ConversationHistoryFixture.id(3) })
+  }
+
+  func testCollapsedWorkSectionPassesHiddenSourcesToAnchorAndClearsWhenExpanded() async throws {
+    let fixture = ConversationHistoryFixture(rows: [
+      try row(1, type: "input.prompt", text: "Build"),
+      try row(2, text: "Drafted [Site](https://site.okou.app/)"),
+      try row(3, text: "All done."),
+      try row(4, type: "run.completed")
+    ])
+    let conversation = fixture.conversation()
+    defer { conversation.close() }
+    await conversation.refresh()
+
+    func anchorHiddenSources() -> [String] {
+      let rows = ConversationRowProjection(
+        conversation: conversation, transcript: conversation.currentTranscript,
+        window: conversation.currentWindow, isSending: false, models: nil
+      ).rows
+      for row in rows {
+        if case .message(let message, _, _, _, _, false, _, let sources) = row.content,
+          message.id == ConversationHistoryFixture.id(3)
+        {
+          return sources
+        }
+      }
+      return []
+    }
+
+    XCTAssertEqual(anchorHiddenSources(), ["Drafted [Site](https://site.okou.app/)"])
+    let section = try XCTUnwrap(conversation.history?.workSections.first)
+    conversation.toggleWorkHistory(section.id)
+    XCTAssertEqual(anchorHiddenSources(), [])
   }
 
   private func row(

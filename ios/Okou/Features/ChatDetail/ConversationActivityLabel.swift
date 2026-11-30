@@ -27,10 +27,14 @@ struct ConversationFooterView: View {
     sendTransition?.hidesBubbleID != nil
   }
 
+  static func topPadding(for state: ChatExecutionState, showsAvatar: Bool) -> CGFloat {
+    showsActivity(for: state) && !showsAvatar ? OkouSpace.md : topPadding
+  }
+
   static func measuredHeight(
     for state: ChatExecutionState, showsAvatar: Bool, traits: UITraitCollection
   ) -> CGFloat {
-    var height = topPadding + anchorHeight + bottomPadding
+    var height = topPadding(for: state, showsAvatar: showsAvatar) + anchorHeight + bottomPadding
     if showsActivity(for: state) {
       let lineHeight = UIFontMetrics(forTextStyle: .subheadline).scaledValue(
         for: activityLineHeight, compatibleWith: traits)
@@ -65,7 +69,8 @@ struct ConversationFooterView: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(
       EdgeInsets(
-        top: Self.topPadding, leading: ConversationCollectionRow.messageHorizontalInset,
+        top: Self.topPadding(for: state, showsAvatar: showsAvatar),
+        leading: ConversationCollectionRow.messageHorizontalInset,
         bottom: Self.bottomPadding, trailing: ConversationCollectionRow.messageHorizontalInset))
   }
 }

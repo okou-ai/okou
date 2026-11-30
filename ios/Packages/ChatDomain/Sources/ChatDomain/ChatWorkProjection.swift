@@ -10,6 +10,7 @@ enum ChatWorkProjection {
     let messages: [ChatMessage]
     let sections: [ChatWorkSection]
     let usageAnchors: [String: String]
+    let retiredFailureIDs: Set<String>
   }
 
   static func build(rows: [ChatEvent], messages: [ChatMessage]) -> Result {
@@ -48,7 +49,9 @@ enum ChatWorkProjection {
     var statusIDs = Set<String>()
     var latestStatusIDs = Set<String>()
     var historicalFailureIDs = Set<String>()
+    var seenRuns = Set<String>()
     for (index, phase) in phases.enumerated() {
+      let startsRun = phase.runID.map { seenRuns.insert($0).inserted } ?? false
       let outputs = phase.events.filter { $0.eventType == .outputMessage && byID[$0.id] != nil }
       let anchor = outputs.last
       let anchorIndex = anchor.flatMap { anchor in phase.events.firstIndex { $0.id == anchor.id } }
@@ -80,28 +83,44 @@ enum ChatWorkProjection {
         }
         return event.id
       }
+      // A completed run can hand off to another without a new user turn.
+      if startsRun, index > 0, first.eventType == .outputMessage,
+        phases[index - 1].events.contains(where: { $0.eventType == .runCompleted }),
+        let previous = sections.last,
+        phases[index - 1].events.contains(where: { $0.id == previous.anchorMessageID })
+      {
+        sections[sections.count - 1] = ChatWorkSection(
+          id: previous.id, anchorMessageID: anchor.id,
+          hiddenMessageIDs: previous.hiddenMessageIDs + [previous.anchorMessageID] + hidden,
+          stepCount: previous.stepCount + outputs.count,
+          startTime: previous.startTime, endTime: endTimes[index])
+        continue
+      }
       sections.append(
         ChatWorkSection(
           id: "work:\(runID):\(first.id)", anchorMessageID: anchor.id,
           hiddenMessageIDs: hidden, stepCount: outputs.count - 1,
           startTime: eventTime(first), endTime: endTimes[index]))
     }
+    let retiredFailureIDs = historicalFailureIDs.subtracting(latestStatusIDs)
     let visibleMessages = messages.filter {
       !statusIDs.contains($0.id) || latestStatusIDs.contains($0.id)
         || historicalFailureIDs.contains($0.id)
     }
-    let visibleIDs = Set(visibleMessages.map(\.id))
+    let renderedIDs = Set(visibleMessages.map(\.id)).subtracting(retiredFailureIDs)
     var usageAnchors: [String: String] = [:]
     for phase in phases {
       let assistant = phase.events.filter {
-        visibleIDs.contains($0.id) && byID[$0.id]?.role != .user
+        renderedIDs.contains($0.id) && byID[$0.id]?.role != .user
       }
       // A visible terminal fact is an outcome even without diagnostic text.
       // A steer without output leaves the preceding phase's anchor intact.
       guard let runID = phase.runID, let anchor = assistant.last else { continue }
       usageAnchors[runID] = anchor.id
     }
-    return Result(messages: visibleMessages, sections: sections, usageAnchors: usageAnchors)
+    return Result(
+      messages: visibleMessages, sections: sections, usageAnchors: usageAnchors,
+      retiredFailureIDs: retiredFailureIDs)
   }
 
   private static func isInput(_ type: ChatEventType) -> Bool {
