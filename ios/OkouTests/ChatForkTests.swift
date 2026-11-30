@@ -135,6 +135,31 @@ final class ChatForkTests: XCTestCase {
     XCTAssertEqual(sent.userMessage.text, "An independent question")
   }
 
+  func testForkTracksVoiceRecordingAndVoiceClipAsEdits() async throws {
+    let fixture = ForkFixture(recordAsMessage: true)
+    let capture = VoiceCaptureFixture()
+    let workspace = try await fixture.workspace(owner: self, voiceCapture: { _ in capture })
+    workspace.setPhase(.active)
+    let source = try XCTUnwrap(workspace.selectedConversation)
+    workspace.startFork(try fixture.selection(in: source), from: source)
+    let fork = try XCTUnwrap(workspace.fork)
+    XCTAssertFalse(fork.hasEdits)
+    let host = UIHostingController(rootView: MentionComposerHarness(state: fork.composer))
+    let window = try await mountMentionHost(host)
+    defer { unmount(window) }
+
+    let voice = try XCTUnwrap(fork.composer.voice)
+    await voice.start(choosesOutput: true)
+    XCTAssertEqual(voice.phase, .recording)
+    XCTAssertTrue(fork.hasEdits)
+
+    capture.speak(seconds: 1)
+    await voice.finish(asAudio: true)
+    XCTAssertEqual(voice.phase, .idle)
+    XCTAssertTrue(fork.composer.document.parts.contains { $0["type"]?.string == "voice" })
+    XCTAssertTrue(fork.hasEdits)
+  }
+
   private struct ForkCreate: Decodable {
     let clientThreadId: String
     let projectId: String?
@@ -158,7 +183,7 @@ private final class ForkFixture: Sendable {
   let writes = ForkWrites()
   let history: ConversationHistoryFixture
 
-  init(firstSendStatus: Int? = nil, projectID: String? = nil) {
+  init(firstSendStatus: Int? = nil, projectID: String? = nil, recordAsMessage: Bool = false) {
     let writes = writes
     history = ConversationHistoryFixture(
       rows: [
@@ -190,7 +215,25 @@ private final class ForkFixture: Sendable {
         let createdThreadID = writes.value.withLock { $0.threadID }
         switch (request.httpMethod, path) {
         case ("GET", "/api/feature-switches"):
-          return ChatHTTPResponse(body: #"{"effectiveSwitches":{}}"#)
+          return try ChatHTTPResponse(json: [
+            "effectiveSwitches": ["composerVoiceMessages": recordAsMessage]
+          ])
+        case ("POST", "/api/uploads/prepare/private"):
+          let url = try XCTUnwrap(
+            request.url?.deletingLastPathComponent().appendingPathComponent("voice-object"))
+          return try ChatHTTPResponse(json: [
+            "id": MessageJSON.string("73000000-0000-4000-8000-000000000002"),
+            "filename": .string("Voice recording.wav"), "uploadHeaders": .object([:]),
+            "contentType": .string("audio/wav"), "uploadUrl": .string(url.absoluteString)
+          ])
+        case ("PUT", "/api/uploads/prepare/voice-object"):
+          return ChatHTTPResponse(body: "")
+        case ("POST", "/api/uploads/complete"):
+          return try ChatHTTPResponse(json: [
+            "id": MessageJSON.string("73000000-0000-4000-8000-000000000002"),
+            "filename": .string("Voice recording.wav"), "contentType": .string("audio/wav"),
+            "size": .number(32044), "url": .string("/artifacts/voice.wav")
+          ])
         case ("GET", "/api/indicators"):
           return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
         case ("GET", "/api/user-model-preference"):
@@ -218,8 +261,12 @@ private final class ForkFixture: Sendable {
   }
 
   @MainActor
-  func workspace(owner: XCTestCase) async throws -> WorkspaceStore {
-    let workspace = WorkspaceStore(client: history.http.client, webURL: history.http.baseURL)
+  func workspace(
+    owner: XCTestCase,
+    voiceCapture: (@MainActor (ChatDraftTarget) -> any VoiceAudioCapture)? = nil
+  ) async throws -> WorkspaceStore {
+    let workspace = WorkspaceStore(
+      client: history.http.client, webURL: history.http.baseURL, voiceCapture: voiceCapture)
     owner.addTeardownBlock { @MainActor in await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     await workspace.list.refresh()

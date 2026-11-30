@@ -89,11 +89,14 @@ final class ChatForkStore: Identifiable {
       lifecycleTasks: lifecycleTasks, preservesFeedbackNotes: true)
     let draftValue = composer.signals.value
     let uploadsValue = composer.attachments.value
+    let voicePhase = composer.voice?.phaseValue ?? ComposerVoiceInputStore.idlePhase
     composerEdits = Computed { get in
       let draft = try get(draftValue)
       let uploads = try get(uploadsValue)
-      return !draft.document.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        || uploads.hasAttachments
+      let recording = try get(voicePhase)
+      return recording != .idle || uploads.hasAttachments
+        || !draft.document.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        || draft.document.parts.contains { $0["type"]?.string == "voice" }
     }
     let modelSettings = CCState.State(
       ChatModelSelectionStore(models: models, lifecycleTasks: lifecycleTasks))
@@ -119,7 +122,8 @@ final class ChatForkStore: Identifiable {
     }
   }
 
-  /// Typed text or files in the fork's composer. The source quote alone is not an edit.
+  /// Typed text, files, voice clips or active/saved voice recordings in the fork's composer.
+  /// The source quote alone is not an edit.
   let composerEdits: Computed<Bool>
 
   var hasEdits: Bool {
