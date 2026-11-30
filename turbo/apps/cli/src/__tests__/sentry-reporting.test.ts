@@ -102,7 +102,9 @@ beforeEach(() => {
 });
 
 aroundEach(async (runTest) => {
-  await Sentry.withIsolationScope(() => Sentry.withScope(runTest));
+  await Sentry.withIsolationScope(() => {
+    return Sentry.withScope(runTest);
+  });
 });
 
 afterEach(async () => {

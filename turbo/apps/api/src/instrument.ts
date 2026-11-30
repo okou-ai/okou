@@ -95,7 +95,9 @@ function setupSentry() {
 
   init({
     dsn,
-    beforeSendLog: () => null,
+    beforeSendLog: () => {
+      return null;
+    },
     environment,
     initialScope: {
       tags: {

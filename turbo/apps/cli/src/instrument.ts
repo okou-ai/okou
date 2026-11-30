@@ -117,7 +117,9 @@ try {
     Sentry.init({
       dsn: DSN,
       attachStacktrace: false,
-      beforeSendLog: () => null,
+      beforeSendLog: () => {
+        return null;
+      },
       environment,
       release: __CLI_VERSION__,
       tracesSampleRate: 0,
