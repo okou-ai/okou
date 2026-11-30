@@ -269,14 +269,16 @@ export function createAgentRunContextSignals(
     requestInputs.newThread ? undefined : scope.chatThreadId,
     requestInputs.requireVisibleThread,
   );
+  const context = createIdentityContext(
+    scope,
+    undefined,
+    requestInputs,
+    memberContext,
+  );
   return {
-    context: createIdentityContext(
-      scope,
-      undefined,
-      requestInputs,
-      memberContext,
-    ),
+    context,
     existingThread$: memberContext.existingThread$,
+    globalModelCatalog$: context[globalModelOwner].catalog$,
   };
 }
 
