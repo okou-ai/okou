@@ -2,6 +2,8 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.chat.ComposerTarget
+import android.net.Uri
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -26,6 +28,8 @@ import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.IOException
+import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -296,6 +300,57 @@ class ForYouRootTest {
         val attempts = fixture.composer.requests.filter { it.path == "/api/chat/events" }
         assertEquals(2, attempts.size)
         assertEquals(attempts[0].body.clone().readUtf8(), attempts[1].body.clone().readUtf8())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun customDirectionCanSendToExistingChatWithoutTheFailedAttachment() {
+        openFeed()
+        compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
+        awaitText(label(R.string.for_you_target, "Personal chat"))
+        compose.onNodeWithTag("message_input").performTextInput(SUGGESTION_NOTE)
+
+        val selection = Uri.parse("content://unavailable-test-document/unavailable.txt")
+        shadowOf(application.contentResolver)
+            .registerInputStream(
+                selection,
+                object : InputStream() {
+                    override fun read(): Int = throw IOException("The file is unreadable")
+                },
+            )
+        val target = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = FIRST_SUGGESTION)
+        compose.runOnIdle {
+            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            checkNotNull(session.uiState.value.ready?.composer)
+                .addAttachments(target.key, target.key, listOf(selection))
+        }
+        val attachment = compose.onNodeWithContentDescription("unavailable.txt")
+        val reselect = label(R.string.chat_attachment_reselect)
+        compose.waitUntil(10_000) {
+            attachment.fetchSemanticsNodeOrNull()?.config?.getOrElse(
+                SemanticsProperties.StateDescription,
+            ) {
+                ""
+            } == reselect
+        }
+        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
+        awaitText(label(R.string.composer_skip_attachments_title))
+        compose.onNodeWithText(label(R.string.composer_skip_attachments_send)).performClick()
+
+        val nextCard = compose.onNodeWithText(NEXT_SUGGESTION_TITLE)
+        val failure = compose.onNodeWithText(label(R.string.for_you_action_failed))
+        compose.waitUntil(10_000) {
+            nextCard.fetchSemanticsNodeOrNull() != null ||
+                failure.fetchSemanticsNodeOrNull() != null
+        }
+        nextCard.assertIsDisplayed()
+        assertEquals(1, feed.composer.requests.count { it.path == "/api/chat/events" })
+        val send = feed.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, send.getValue("threadId").jsonPrimitive.content)
+        val parts = send.getValue("userMessage").jsonObject.getValue("parts").jsonArray
+        assertTrue(parts.none { it.jsonObject.getValue("type").jsonPrimitive.content == "file" })
+        val note = parts[1].jsonObject.getValue("note").jsonArray.single().jsonObject
+        assertEquals(SUGGESTION_NOTE, note.getValue("text").jsonPrimitive.content)
     }
 
     @Test

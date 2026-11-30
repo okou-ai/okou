@@ -814,7 +814,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             model.send(existing)
             assertTrue(service.requests.isEmpty())
             val confirmation = checkNotNull(unavailable.attachmentSkip(existing))
-            model.send(existing, null, confirmation.copy(target = other))
+            model.send(existing, null, confirmation.copy(targetKey = other.key))
             assertTrue(service.requests.isEmpty())
             model.edit(existing, "")
             assertFalse(model.uiState.value.canSend(existing))

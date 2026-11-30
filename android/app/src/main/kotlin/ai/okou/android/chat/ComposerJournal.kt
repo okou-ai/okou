@@ -179,7 +179,7 @@ enum class RecoveryOperationPhase {
 }
 
 internal data class AttachmentSkip(
-    val target: ComposerTarget,
+    val targetKey: String,
     val draftKey: String,
     val attachments: List<DraftChatAttachment>,
 )
@@ -242,7 +242,7 @@ data class ComposerState(
         attachments(target)
             .filter { it.reference == null && it.failure != null }
             .takeIf { it.isNotEmpty() }
-            ?.let { AttachmentSkip(target, draftKey(target), it) }
+            ?.let { AttachmentSkip(target.key, draftKey(target), it) }
 
     internal fun canEditDraftModel(target: ComposerTarget) =
         journal != null &&
