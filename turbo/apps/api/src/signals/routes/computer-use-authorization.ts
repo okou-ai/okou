@@ -1,5 +1,6 @@
 import { command } from "ccstate";
 import { computerUseAuthorizationRequestsContract } from "@okouai/api-contracts/contracts/computer-use";
+import { COMPUTER_USE_REMOTE_DEVICE_GUIDANCE } from "@okouai/api-contracts/contracts/errors";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -64,7 +65,15 @@ const createAuthorizationRequestInner$ = command(
       );
     }
     if (await set(remoteDeviceMode$, auth, signal)) {
-      return notFound("Computer Use authorization request not found");
+      return {
+        status: 409 as const,
+        body: {
+          error: {
+            code: "REMOTE_DEVICE_ACCESS_REQUIRED",
+            message: `${COMPUTER_USE_REMOTE_DEVICE_GUIDANCE} If the current Run lacks computer-use:write, start a new Run.`,
+          },
+        },
+      };
     }
     const result = await set(
       createComputerUseAuthorizationRequest$,

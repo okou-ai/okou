@@ -238,7 +238,7 @@ describe("computer-use command visibility", () => {
     },
   );
 
-  it("should guide missing computer-use capability errors to delegated authorization", async () => {
+  it("guides missing computer-use capability errors in both device modes", async () => {
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     vi.stubEnv("OKOU_TOKEN", "run-token-without-computer-use");
 
@@ -262,6 +262,11 @@ describe("computer-use command visibility", () => {
 
     const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
     expect(errorOutput).toContain("Computer Use authorization required");
+    expect(errorOutput).toContain(
+      "With Remote Devices enabled, start a new Run",
+    );
+    expect(errorOutput).toContain("okou remote list --json");
+    expect(errorOutput).toContain("--channel-id");
     expect(errorOutput).toContain(
       "ask the user to select an Okou Desktop host for this chat or Slack thread",
     );

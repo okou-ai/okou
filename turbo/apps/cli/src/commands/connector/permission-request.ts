@@ -164,6 +164,13 @@ async function printComputerUsePermissionRequestMessage(
     if (callbackPrompt !== undefined) printCallbackTurnInstruction();
   } catch (error) {
     if (error instanceof ApiRequestError) {
+      if (
+        error.status === 409 &&
+        error.code === "REMOTE_DEVICE_ACCESS_REQUIRED"
+      ) {
+        console.log(error.message);
+        return;
+      }
       console.log(
         `Computer Use authorization link unavailable: ${error.message}`,
       );

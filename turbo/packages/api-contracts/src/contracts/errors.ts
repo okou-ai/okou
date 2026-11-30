@@ -106,6 +106,9 @@ export const PLAN_UPGRADE_RUN_GUIDANCE =
   "Return the plan upgrade link to the user.";
 export const PLAN_UPGRADE_CLI_HINT = "okou upgrade pro";
 
+export const COMPUTER_USE_REMOTE_DEVICE_GUIDANCE =
+  "Find the Desktop channel with okou remote list --json. If access is needed, use okou remote request-access <device-id> --reason <purpose>. Pass the Desktop channel ID as --channel-id to Computer Use.";
+
 /**
  * Centralized guidance registry for run error codes.
  * All client surfaces (Web, CLI, Slack, Telegram) use this to render
@@ -118,10 +121,7 @@ export const RUN_ERROR_GUIDANCE: Record<
 > = {
   COMPUTER_USE_AUTHORIZATION_REQUIRED: {
     title: "Computer Use authorization required",
-    guidance:
-      "Request a delegated Computer Use authorization link, ask the user to select an Okou Desktop host for this chat or Slack thread, then start a new run. Existing run tokens cannot be upgraded in place.",
-    cliHint:
-      "okou connector permission-request computer-use --permission computer-use:write",
+    guidance: `With Remote Devices enabled, start a new Run to get the Computer Use capability. ${COMPUTER_USE_REMOTE_DEVICE_GUIDANCE} With Remote Devices disabled, run okou connector permission-request computer-use --permission computer-use:write, ask the user to select an Okou Desktop host for this chat or Slack thread, then start a new Run. Existing run tokens cannot be upgraded in place.`,
   },
   NO_MODEL_PROVIDER: {
     title: "No model provider is available for this run",

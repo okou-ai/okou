@@ -67,7 +67,7 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     return error(
       403,
       "SHELL_CONTEXT_UNSUPPORTED",
-      "The requested Desktop does not match the computer selected for this chat",
+      "The requested Desktop does not match this Run's computer. To use a different Desktop, select it in this Web Chat and start a new Run before requesting Shell access.",
     );
   }
   if (auth.tokenType !== "agent" || !target) {
@@ -96,7 +96,7 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
       "CONFLICT",
       deviceMode
         ? "Request Shell access from the current Web Chat. Check that the Desktop channel belongs to a device you can access with okou remote list --json."
-        : "Shell access requests require the current Web Chat and selected computer; refresh and retry",
+        : "Request Shell access from the current Web Chat. If you changed the selected Desktop, start a new Run before requesting Shell access.",
     );
   }
   const result = await set(readDesktopShellAuthorization$, auth, id, signal);
