@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -46,16 +48,18 @@ class ComposerDestinationOverlayTest {
 
     @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
 
-    private fun showComposer(project: State<String?>) {
+    private fun showComposer(project: State<String?>, onConfirmationApplied: () -> Unit = {}) {
         compose.setContent {
+            val destination = project.value
             MaterialTheme(colorScheme = lightColorScheme(surfaceContainerLow = Color.Black)) {
                 Column(Modifier.fillMaxSize().background(Color.White).testTag("composer_host")) {
                     Box(Modifier.weight(1f).fillMaxWidth().testTag("transcript"))
-                    ComposerDestinationOverlay(project.value) { cardAnchor ->
+                    ComposerDestinationOverlay(destination) { cardAnchor ->
                         Box(Modifier.fillMaxWidth().height(56.dp).then(cardAnchor).testTag("card"))
                     }
                 }
             }
+            if (destination == null) SideEffect(onConfirmationApplied)
         }
     }
 
@@ -111,13 +115,15 @@ class ComposerDestinationOverlayTest {
     fun reducedMotionRemovesTheDestinationOnTheConfirmationFrame() {
         animationScale.floatValue = 0f
         val project = mutableStateOf<String?>("Research")
-        showComposer(project)
+        val confirmationApplied = AtomicBoolean()
+        showComposer(project) { confirmationApplied.set(true) }
         val hint = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
         hint.assertIsDisplayed()
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle { project.value = null }
-            compose.mainClock.advanceTimeByFrame()
+            // The state write and the composition that applies it can be on different frames.
+            compose.mainClock.advanceTimeUntil(100) { confirmationApplied.get() }
             hint.assertDoesNotExist()
         } finally {
             compose.mainClock.autoAdvance = true
