@@ -48,7 +48,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -73,10 +72,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
@@ -98,17 +94,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -127,7 +117,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1242,82 +1231,6 @@ private fun WorkflowDetailHeader(detail: WorkflowDetail, modifier: Modifier = Mo
                 small = true,
             )
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun WorkflowTabs(
-    current: WorkflowTab,
-    pick: (WorkflowTab) -> Unit,
-    modifier: Modifier = Modifier,
-    historyFocus: FocusRequester,
-) {
-    val colors = MaterialTheme.colorScheme
-    val tabs = WorkflowTab.entries
-    val tabFocus =
-        remember(historyFocus) {
-            WorkflowTab.entries.map {
-                if (it == WorkflowTab.History) historyFocus else FocusRequester()
-            }
-        }
-    val stepRight = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
-    Column(modifier.fillMaxWidth().background(colors.background)) {
-        PrimaryTabRow(
-            selectedTabIndex = current.ordinal,
-            containerColor = colors.background,
-            indicator = {
-                TabRowDefaults.PrimaryIndicator(
-                    Modifier.tabIndicatorOffset(current.ordinal, matchContentSize = true),
-                    width = Dp.Unspecified,
-                    shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
-                )
-            },
-        ) {
-            tabs.forEachIndexed { index, tab ->
-                Tab(
-                    selected = tab == current,
-                    onClick = { pick(tab) },
-                    modifier =
-                        Modifier.heightIn(min = 48.dp)
-                            .focusRequester(tabFocus[index])
-                            .updateFocusOutline(RoundedCornerShape(8.dp), colors.onBackground)
-                            .onPreviewKeyEvent { event ->
-                                val next =
-                                    when (event.key) {
-                                        Key.DirectionLeft ->
-                                            (index - stepRight + tabs.size) % tabs.size
-                                        Key.DirectionRight ->
-                                            (index + stepRight + tabs.size) % tabs.size
-                                        Key.MoveHome -> 0
-                                        Key.MoveEnd -> tabs.lastIndex
-                                        else -> return@onPreviewKeyEvent false
-                                    }
-                                if (event.type == KeyEventType.KeyDown) {
-                                    tabFocus[next].requestFocus()
-                                    pick(tabs[next])
-                                }
-                                true
-                            }
-                            .testTag("workflow_tab_${tab.name.lowercase()}"),
-                    unselectedContentColor = colors.onSurfaceVariant,
-                ) {
-                    Text(
-                        stringResource(
-                            when (tab) {
-                                WorkflowTab.Instructions -> R.string.workflow_instructions
-                                WorkflowTab.Automations -> R.string.workflow_automations
-                                WorkflowTab.History -> R.string.workflow_history
-                            },
-                        ),
-                        Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
     }
 }
 

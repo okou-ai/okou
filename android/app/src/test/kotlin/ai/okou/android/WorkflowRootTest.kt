@@ -59,7 +59,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -223,6 +225,96 @@ internal abstract class WorkflowRootTestFixture {
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp")
+    fun largeDetailTabsKeepEqualWidthsAndRevealTheKeyboardSelection() {
+        val originalScale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            withHardwareKeyboard {
+                val detailRead = CountDownLatch(1)
+                app.fixture.beforeReleaseDetailRead = { detailRead.await() }
+                val pendingTabHeight =
+                    try {
+                        app.gate.countDown()
+                        compose.onNodeWithContentDescription("Workflows").performClick()
+                        val row = "workflow_row_$WORKFLOW_RELEASE"
+                        waitForTag(row)
+                        compose.onNodeWithTag(row).performClick()
+                        waitForTag("workflow_loading_tabs")
+                        compose
+                            .onNodeWithTag("workflow_loading_tabs")
+                            .getUnclippedBoundsInRoot()
+                            .height
+                    } finally {
+                        detailRead.countDown()
+                    }
+                waitForTag("workflow_detail_title")
+                val instructions = compose.onNodeWithTag("workflow_tab_instructions")
+                val automations = compose.onNodeWithTag("workflow_tab_automations")
+                val history = compose.onNodeWithTag("workflow_tab_history")
+
+                fun verifyTab(tab: SemanticsNodeInteraction, label: String) {
+                    tab.assertIsSelected().assertIsFocused().assertIsDisplayed()
+                    val text = compose.onNodeWithText(label, useUnmergedTree = true)
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                        it(layouts)
+                    }
+                    assertEquals(label, 1, layouts.single().lineCount)
+                    val fullWidth =
+                        with(compose.density) { text.getUnclippedBoundsInRoot().width.toPx() }
+                    assertEquals(label, fullWidth, text.fetchSemanticsNode().boundsInRoot.width, 1f)
+                }
+
+                instructions.performSemanticsAction(SemanticsActions.RequestFocus)
+                verifyTab(instructions, "Instructions")
+                val instructionBounds = instructions.getUnclippedBoundsInRoot()
+                assertEquals(pendingTabHeight, instructionBounds.height)
+                instructions.performKeyInput { pressKey(Key.DirectionRight) }
+                verifyTab(automations, "Automations")
+                automations.performKeyInput { pressKey(Key.MoveEnd) }
+                verifyTab(history, "Run history")
+
+                for (tab in listOf(automations, history)) {
+                    val bounds = tab.getUnclippedBoundsInRoot()
+                    assertEquals(instructionBounds.width, bounds.width)
+                    assertTrue(bounds.height >= 48.dp)
+                }
+                history.performKeyInput { pressKey(Key.MoveHome) }
+                verifyTab(instructions, "Instructions")
+                compose.onNodeWithTag("workflow_use").assertIsDisplayed().assertIsEnabled()
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+
+    @Test
+    fun pinnedDetailTabsRestoreTheReadingPositionWhenReturningToInstructions() {
+        val body = (1..35).joinToString("\n") { "Check release item $it." }
+        app.fixture.instruction = body
+        openWorkflowDetail()
+        val use = compose.onNodeWithTag("workflow_use")
+        val useBounds = use.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val instructions = compose.onNodeWithTag("workflow_tab_instructions")
+        val tabTop = instructions.getUnclippedBoundsInRoot().top
+        val text = compose.onNodeWithText(body)
+
+        compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() }
+        instructions.assertIsDisplayed()
+        assertTrue(instructions.getUnclippedBoundsInRoot().top < tabTop)
+        val readingTop = text.getUnclippedBoundsInRoot().top
+        assertTrue(readingTop < instructions.getUnclippedBoundsInRoot().bottom)
+        assertEquals(useBounds, use.getUnclippedBoundsInRoot())
+
+        compose.onNodeWithTag("workflow_tab_automations").performClick().assertIsSelected()
+        compose.onNodeWithText("Trigger rules").assertIsDisplayed()
+        instructions.performClick().assertIsSelected()
+        assertEquals(readingTop, text.getUnclippedBoundsInRoot().top)
+        assertEquals(useBounds, use.getUnclippedBoundsInRoot())
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w900dp-h720dp")
     fun wideDirectoryKeepsTheFullTitleAndNewActionAtLargeTextSize() {
