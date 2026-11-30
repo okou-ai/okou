@@ -107,8 +107,9 @@ final class ConversationRowMeasurer<Content: View> {
   ) -> ConversationHeightDiskCache.Key? {
     // A row showing the message actions is taller; only rows without them share cached heights.
     guard
-      case .message(let message, let avatar, let spacing, nil, false, let work, false, let sources) =
-        row.content,
+      case .message(
+        let message, let avatar, let spacing, nil, false, let work, false, let sources
+      ) = row.content,
       sources.isEmpty,
       message.attachments.isEmpty, message.modelChange == nil, message.inputError == nil,
       !message.isError, message.role != .system
@@ -144,7 +145,9 @@ final class ConversationRowMeasurer<Content: View> {
     var unitSessions: [MessageUnitMeasurements.Session] = []
     let hosts = rows.map { row in
       let unitSession: MessageUnitMeasurements.Session?
-      if case .message(let answer, _, _, _, _, false, _, _) = row.content, answer.role == .assistant {
+      if case .message(let answer, _, _, _, _, false, _, _) = row.content,
+        answer.role == .assistant
+      {
         let session = MessageUnitMeasurements.Session(
           cache: source.markdown.unitMeasurements, layout: layout)
         unitSessions.append(session)

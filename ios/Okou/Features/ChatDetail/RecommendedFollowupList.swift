@@ -191,8 +191,8 @@ final class RecommendedFollowupRailView: UIScrollView {
   }
 }
 
-private extension ChatRecommendedFollowup {
-  var symbolName: String? {
+extension ChatRecommendedFollowup {
+  fileprivate var symbolName: String? {
     if kind == .talk { return nil }
     if kind == .workflow { return "workflow" }
     if kind == .email { return "mail" }
@@ -204,7 +204,7 @@ private extension ChatRecommendedFollowup {
     }
   }
 
-  var accessibilityKindLabel: String {
+  fileprivate var accessibilityKindLabel: String {
     if kind == .workflow { return "Workflow suggestion" }
     if kind == .email { return "Email reply reminder" }
     guard kind == .generate else { return "Follow-up question" }

@@ -194,25 +194,23 @@ public actor ChatCommands {
   public func stop(thread: ChatThread) async throws {
     let current = try await sync.history(threadID: thread.id)
     // Stop is explicit. Changing saved settings does not revoke an admitted run.
-    let revoked = Dictionary(
-      uniqueKeysWithValues: current.queuedEventIDs.map { ($0, UUID().uuidString.lowercased()) })
+    let revoked = current.queuedEventIDs.map {
+      (eventID: $0, clientEventID: UUID().uuidString.lowercased())
+    }
     try await revoke(threadID: thread.id, events: revoked)
     let events = Dictionary(
       uniqueKeysWithValues: current.activeRunIDs.map { ($0, UUID().uuidString.lowercased()) })
     try await interrupt(threadID: thread.id, events: events)
   }
 
-  public func revoke(threadID: String, events: [String: String]) async throws {
-    try await withThrowingTaskGroup(of: Void.self) { group in
-      for (revokedEventID, clientEventID) in events {
-        group.addTask { [client] in
-          let body = RevokeBody(
-            threadId: threadID, revokesEventId: revokedEventID, clientEventId: clientEventID)
-          let _: ChatSendResponse = try await client.request(
-            "/api/chat/events", method: "POST", body: JSONEncoder().encode(body))
-        }
-      }
-      try await group.waitForAll()
+  public func revoke(
+    threadID: String, events: [(eventID: String, clientEventID: String)]
+  ) async throws {
+    for (revokedEventID, clientEventID) in events {
+      let body = RevokeBody(
+        threadId: threadID, revokesEventId: revokedEventID, clientEventId: clientEventID)
+      let _: ChatSendResponse = try await client.request(
+        "/api/chat/events", method: "POST", body: JSONEncoder().encode(body))
     }
   }
 

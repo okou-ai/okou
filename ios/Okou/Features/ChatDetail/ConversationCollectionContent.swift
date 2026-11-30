@@ -221,8 +221,9 @@ final class ConversationCollectionContent<Content: View> {
     let below = Array(ids.dropFirst(last + 1).prefix(12))
     let nearby = above + below
     let rich = nearby.filter { id in
-      guard case .message(let message, _, _, nil, false, false, _, let sources) =
-        displayedRows[id]?.content,
+      guard
+        case .message(let message, _, _, nil, false, false, _, let sources) =
+          displayedRows[id]?.content,
         sources.isEmpty,
         message.role == .assistant, message.attachments.isEmpty,
         (250...8_192).contains(message.text.utf8.count),
@@ -232,8 +233,9 @@ final class ConversationCollectionContent<Content: View> {
       return plan.hasStableHeight && plan.resources.isEmpty
     }
     let plain = nearby.filter { id in
-      guard case .message(let message, _, _, nil, false, false, _, let sources) =
-        displayedRows[id]?.content,
+      guard
+        case .message(let message, _, _, nil, false, false, _, let sources) =
+          displayedRows[id]?.content,
         sources.isEmpty,
         message.role == .user, message.attachments.isEmpty, message.modelChange == nil,
         message.inputError == nil, let document = message.userMessage,

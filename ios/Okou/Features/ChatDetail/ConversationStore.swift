@@ -425,8 +425,11 @@ final class ConversationStore {
     updateDelivery { $0.stopIssue = nil }
     let runEvents = Dictionary(
       uniqueKeysWithValues: current.activeRunIDs.map { ($0, UUID().uuidString.lowercased()) })
+    let queuedRevocations = current.queuedEventIDs.map {
+      (eventID: $0, clientEventID: UUID().uuidString.lowercased())
+    }
     let queuedEvents = Dictionary(
-      uniqueKeysWithValues: current.queuedEventIDs.map { ($0, UUID().uuidString.lowercased()) })
+      uniqueKeysWithValues: queuedRevocations.map { ($0.eventID, $0.clientEventID) })
     projection.stopWork(runs: runEvents, queued: queuedEvents)
     reconcileActivitySummary()
     reconcileProjection()
@@ -437,8 +440,8 @@ final class ConversationStore {
         didSettle()
       }
       do {
-        if !queuedEvents.isEmpty {
-          try await commands.revoke(threadID: thread.id, events: queuedEvents)
+        if !queuedRevocations.isEmpty {
+          try await commands.revoke(threadID: thread.id, events: queuedRevocations)
           try Task.checkCancellation()
           guard !closed else { return }
         }
