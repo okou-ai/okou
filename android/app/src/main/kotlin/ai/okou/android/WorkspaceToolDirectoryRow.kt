@@ -99,13 +99,18 @@ internal fun WorkspaceToolDirectoryRowSkeleton(
 }
 
 @Composable
-internal fun WorkspaceToolDirectorySkeletonLine(lineHeight: TextUnit, bar: Modifier) {
+internal fun WorkspaceToolDirectorySkeletonLine(
+    lineHeight: TextUnit,
+    modifier: Modifier = Modifier,
+) {
     val slotHeight = with(LocalDensity.current) { lineHeight.toDp() }
     Box(
-        Modifier.fillMaxWidth().heightIn(min = slotHeight),
+        modifier.heightIn(min = slotHeight),
         contentAlignment = Alignment.CenterStart,
     ) {
-        ChatSkeletonBlock(bar.height(14.dp).testTag("workspace_tool_skeleton_text"))
+        ChatSkeletonBlock(
+            Modifier.fillMaxWidth().height(14.dp).testTag("workspace_tool_skeleton_text"),
+        )
     }
 }
 
