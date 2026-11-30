@@ -10,11 +10,13 @@ import {
 } from "@okouai/core/single-agent-migration";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { command, computed } from "ccstate";
+import { sql } from "drizzle-orm";
 import {
   prepareWorkflowAttachmentBundle,
   normalizeWorkflowAttachmentFiles,
   workflowAttachmentMetadata,
   verifyWorkflowAttachmentBundle,
+  type WorkflowAttachmentFile,
 } from "@okouai/core/workflow-attachment-bundle";
 import {
   workflowAttachmentsSchema,
@@ -33,7 +35,13 @@ import {
 } from "../external/s3";
 import { settle } from "../utils";
 import {
+  BACKGROUND_JOB_LEASE_MS,
+  backgroundJobDatabaseNow,
+} from "./background-job.service";
+import {
   assertWorkflowAttachmentOwner,
+  BACKFILL_ATTACHMENT_CLEANUP_KIND,
+  type WorkflowAttachmentCleanupKind,
   workflowAttachmentCleanupValues,
 } from "./workflow-attachment-cleanup.service";
 
@@ -135,27 +143,20 @@ export function workflowAttachmentFiles(input: {
 }
 
 /** Register exact durable cleanup before any multipart body can be uploaded. */
-export const prepareWorkflowAttachments$ = command(
+export const prepareWorkflowAttachmentFiles$ = command(
   async (
     { get, set },
     input: {
       readonly orgId: string;
       readonly workflowId: string;
       readonly userId: string;
-      readonly files: readonly {
-        readonly path: string;
-        readonly content: string;
-      }[];
+      readonly files: readonly WorkflowAttachmentFile[];
       readonly current?: WorkflowAttachments | null;
+      readonly cleanupKind?: WorkflowAttachmentCleanupKind;
     },
     signal: AbortSignal,
   ): Promise<PreparedWorkflowAttachments> => {
-    const files = input.files.map((file) => {
-      return {
-        path: file.path,
-        content: Buffer.from(file.content, "utf8"),
-      };
-    });
+    const files = input.files;
     const metadata = workflowAttachmentMetadata(files);
     if (input.current?.kind === "empty" && metadata.length === 0) {
       return { attachments: input.current, cleanupJobId: null };
@@ -202,9 +203,17 @@ export const prepareWorkflowAttachments$ = command(
         workflowId: input.workflowId,
         objectKey,
         uploadId,
+        cleanupKind: input.cleanupKind,
       });
       const registered = await settle(
-        set(writeDb$).insert(backgroundJobs).values(job),
+        set(writeDb$)
+          .insert(backgroundJobs)
+          .values({
+            ...job,
+            ...(job.kind === BACKFILL_ATTACHMENT_CLEANUP_KIND && {
+              availableAt: sql`${backgroundJobDatabaseNow} + ${BACKGROUND_JOB_LEASE_MS} * interval '1 millisecond'`,
+            }),
+          }),
         signal,
       );
       if (!registered.ok) {
@@ -260,6 +269,37 @@ export const prepareWorkflowAttachments$ = command(
       return { attachments: prepared.descriptor, cleanupJobId: job.id };
     }
     return { attachments: prepared.descriptor, cleanupJobId: null };
+  },
+);
+
+export const prepareWorkflowAttachments$ = command(
+  async (
+    { set },
+    input: {
+      readonly orgId: string;
+      readonly workflowId: string;
+      readonly userId: string;
+      readonly files: readonly {
+        readonly path: string;
+        readonly content: string;
+      }[];
+      readonly current?: WorkflowAttachments | null;
+    },
+    signal: AbortSignal,
+  ): Promise<PreparedWorkflowAttachments> => {
+    return await set(
+      prepareWorkflowAttachmentFiles$,
+      {
+        ...input,
+        files: input.files.map((file) => {
+          return {
+            path: file.path,
+            content: Buffer.from(file.content, "utf8"),
+          };
+        }),
+      },
+      signal,
+    );
   },
 );
 

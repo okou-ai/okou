@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.14](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.13...runner-executor-v0.27.14) (2026-11-30)
+
+
+### Performance Improvements
+
+* **runner:** overlap cold guest start with storage selection ([#52088](https://github.com/okou-ai/okou/issues/52088)) ([da6cd91](https://github.com/okou-ai/okou/commit/da6cd91197f6e17abf03e41ea429ade53b986c44))
+
 ## [0.27.13](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.12...runner-executor-v0.27.13) (2026-11-30)
 
 ## [0.27.12](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.11...runner-executor-v0.27.12) (2026-11-30)

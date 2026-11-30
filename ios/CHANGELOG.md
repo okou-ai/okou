@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.75.1](https://github.com/okou-ai/okou/compare/ios-v0.75.0...ios-v0.75.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ios:** preserve sources in for you draft handoffs ([#52078](https://github.com/okou-ai/okou/issues/52078)) ([8f07e2a](https://github.com/okou-ai/okou/commit/8f07e2a6aa63c402d7cfd7438cf2c2b7394c4dfd))
+* **ios:** upload chat attachment parts concurrently and retry transient failures ([#52073](https://github.com/okou-ai/okou/issues/52073)) ([61dd9a8](https://github.com/okou-ai/okou/commit/61dd9a878452e587a37a9467337159977f712fc3))
+
 ## [0.75.0](https://github.com/okou-ai/okou/compare/ios-v0.74.4...ios-v0.75.0) (2026-11-30)
 
 

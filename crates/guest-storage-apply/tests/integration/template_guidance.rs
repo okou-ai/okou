@@ -177,6 +177,10 @@ fn template_guidance_remote_archive_above_skill_and_host_cache_limits_is_verifie
         then.respond_with(move |_| response.clone());
     });
     assert!(apply(&expected_manifest));
+    request.assert_calls(1);
+    // Release the shared archive before reading back the extracted files.
+    request.delete();
+
     let mut buffer = [0; 64 * 1024];
     for name in ["first.bin", "second.bin"] {
         let mut file = fs::File::open(mount.join(name)).unwrap();
@@ -187,9 +191,6 @@ fn template_guidance_remote_archive_above_skill_and_host_cache_limits_is_verifie
         }
         assert_eq!(file.read(&mut [0]).unwrap(), 0, "{name}: extra bytes");
     }
-    request.assert_calls(1);
-    // Release the shared archive before the mock server returns to its pool.
-    request.delete();
 }
 
 #[test]
