@@ -22,12 +22,13 @@ import { projectRoutes } from "../../projects";
 import { chatEventsRoutes } from "../../chat-events";
 import { chatThreadRoutes } from "../../chat-threads";
 import { mcpServerRoutes } from "../../mcp-server";
+import { meThirdPartySubscriptionsListRoutes } from "../../me-model-providers-list";
 import { runModelsRoutes } from "../../run-models";
 import { runsCancelRoutes } from "../../runs-cancel";
 import type { ApiTestUser } from "./api-bdd";
 
 export const MCP_WEB_SCOPES =
-  "user:org:read okou:chat:read okou:project:read okou:chat:send okou:chat:manage okou:run:cancel";
+  "user:org:read okou:chat:read okou:project:read okou:subscription:read okou:chat:send okou:chat:manage okou:run:cancel";
 const version = "2026-07-28";
 
 export function createMcpWebApi(context: TestContext) {
@@ -159,6 +160,7 @@ export function createMcpWebApi(context: TestContext) {
     routes: [
       ...projectRoutes,
       ...runModelsRoutes,
+      ...meThirdPartySubscriptionsListRoutes,
       ...billingStatusRoutes,
       ...chatThreadRoutes,
       ...chatEventsRoutes,

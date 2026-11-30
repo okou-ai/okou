@@ -29,6 +29,7 @@ import { mcpProjectChatSearchContract } from "@okouai/api-contracts/contracts/mc
 import { mcpServerContract } from "@okouai/api-contracts/contracts/mcp-server";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
+import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import type { AppRoute } from "@okouai/api-contracts/contracts/trpc-contract";
 import { command, computed } from "ccstate";
 import { createAppWithRoutes } from "../../app-factory-core";
@@ -56,6 +57,7 @@ import {
 import { sendValidatedChatEvent$ } from "./chat-events";
 import { projectRoutes } from "./projects";
 import { chatThreadRoutes } from "./chat-threads";
+import { meThirdPartySubscriptionsListRoutes } from "./me-model-providers-list";
 import { runModelsRoutes } from "./run-models";
 import { runsCancelRoutes } from "./runs-cancel";
 
@@ -193,6 +195,7 @@ const toolContracts: ReadonlySet<AppRoute> = Object.freeze(
     projectsContract.list,
     projectsContract.threads,
     runModelsMainContract.list,
+    thirdPartySubscriptionsMainContract.list,
     mcpThreadSnapshotContract.get,
     chatThreadsContract.events,
     chatThreadsContract.indicators,
@@ -216,6 +219,7 @@ const toolRoutes = [
   ...transcribeRoutes,
   ...projectRoutes,
   ...runModelsRoutes,
+  ...meThirdPartySubscriptionsListRoutes,
   ...chatThreadRoutes,
   {
     route: mcpThreadSnapshotContract.get,
