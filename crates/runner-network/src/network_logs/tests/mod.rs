@@ -905,7 +905,7 @@ async fn upload_network_logs_completes_incident_sized_file_within_batch_budget()
     let path = network_log_file(&dir);
     let run_id = RunId::from(uuid::Uuid::nil());
     let body = "x".repeat(INCIDENT_BODY_BYTES);
-    let mut original_lengths = Vec::with_capacity(INCIDENT_ENTRY_COUNT);
+    let mut first_record_bytes = 0;
     let source_bytes = {
         let mut file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
         let mut line = String::new();
@@ -918,8 +918,9 @@ async fn upload_network_logs_completes_incident_sized_file_within_batch_budget()
             )
             .unwrap();
             file.write_all(line.as_bytes()).unwrap();
-            // Match the original lines() oracle: exclude only writeln's newline.
-            original_lengths.push(line.len() - 1);
+            if sequence == 0 {
+                first_record_bytes = line.len() - 1;
+            }
             source_bytes += line.len();
         }
         file.flush().unwrap();
@@ -934,7 +935,6 @@ async fn upload_network_logs_completes_incident_sized_file_within_batch_budget()
     let server_task = tokio::spawn(async move {
         let mut received_batch_count = 0;
         let mut received_entry_count = 0;
-        let mut original_line_lengths = original_lengths.into_iter();
         loop {
             let (mut stream, _) = tokio::select! {
                 () = server_stop.notified() => break,
@@ -951,8 +951,9 @@ async fn upload_network_logs_completes_incident_sized_file_within_batch_budget()
                 assert_eq!(log.sequence, received_entry_count + offset);
                 assert_eq!(log.body.as_ref(), body.as_str());
                 assert_eq!(log.timestamp.as_ref(), "2026-02-15T10:00:00Z");
-                // These compact ASCII records have the same length in any key order.
-                let original_bytes = original_line_lengths.next().unwrap();
+                // Only the decimal sequence changes the width of these ASCII records.
+                let extra_digits = log.sequence.checked_ilog10().unwrap_or(0) as usize;
+                let original_bytes = first_record_bytes + extra_digits;
                 let entry_bytes = original_bytes + NETWORK_LOG_UPLOAD_ENTRY_OVERHEAD_BYTES;
                 estimated_bytes = estimated_bytes.saturating_add(entry_bytes);
             }
@@ -964,7 +965,6 @@ async fn upload_network_logs_completes_incident_sized_file_within_batch_budget()
                 .await
                 .unwrap();
         }
-        assert!(original_line_lengths.next().is_none());
         (received_batch_count, received_entry_count)
     });
 
