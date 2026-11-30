@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.74.3](https://github.com/okou-ai/okou/compare/ios-v0.74.2...ios-v0.74.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ios:** decouple ephemeral composer voice input and isolate for you cover ([#51928](https://github.com/okou-ai/okou/issues/51928)) ([b92bb42](https://github.com/okou-ai/okou/commit/b92bb42edabcb67ab466928f783a247114045f47))
+
 ## [0.74.2](https://github.com/okou-ai/okou/compare/ios-v0.74.1...ios-v0.74.2) (2026-11-29)
 
 
