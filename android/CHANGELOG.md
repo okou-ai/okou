@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.75.0](https://github.com/okou-ai/okou/compare/android-v0.74.3...android-v0.75.0) (2026-11-30)
+
+
+### Features
+
+* **android:** add a reasoning effort slider across model pickers ([#52087](https://github.com/okou-ai/okou/issues/52087)) ([be24d64](https://github.com/okou-ai/okou/commit/be24d6490411d92d359681e42624cd69f46d1019))
+* **android:** show trigger origins in conversation messages ([#52064](https://github.com/okou-ai/okou/issues/52064)) ([e5b40c8](https://github.com/okou-ai/okou/commit/e5b40c8657dd2b080b96cd370df1104a2e0eba87))
+
+
+### Bug Fixes
+
+* **android:** classify settings write conflicts by endpoint evidence ([#52100](https://github.com/okou-ai/okou/issues/52100)) ([7dbdf0c](https://github.com/okou-ai/okou/commit/7dbdf0c903690a30970b9932ee69cb62172c4401))
+* **android:** group connector browser authorization actions in the footer ([#52101](https://github.com/okou-ai/okou/issues/52101)) ([3074656](https://github.com/okou-ai/okou/commit/30746566b29865944206021d1e4f4b400cb4cd10))
+* **android:** restart workspace search feedback for a new scope ([#52071](https://github.com/okou-ai/okou/issues/52071)) ([8ed3299](https://github.com/okou-ai/okou/commit/8ed32992305f47ccab73c0a0ce3f48acf38e5b33))
+* **android:** restore artifact preview focus after external navigation ([#52069](https://github.com/okou-ai/okou/issues/52069)) ([b10cda8](https://github.com/okou-ai/okou/commit/b10cda818d97cd5b440e933463e99973ce9b79a3))
+
 ## [0.74.3](https://github.com/okou-ai/okou/compare/android-v0.74.2...android-v0.74.3) (2026-11-30)
 
 
