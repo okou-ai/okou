@@ -4,6 +4,7 @@ import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.NativeAboveLabelPadding
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.R
@@ -29,8 +30,12 @@ import ai.okou.android.okouFormSupportingTextStyle
 import ai.okou.android.preferences.TimezoneSelectionSheet
 import ai.okou.android.preferences.timezoneLabel
 import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.workspaceSearchFocusOutline
 import android.app.TimePickerDialog
+import android.icu.text.ListFormatter
+import android.os.Build
 import android.text.format.DateFormat as AndroidDateFormat
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +56,10 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -77,6 +85,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -99,6 +108,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.DateFormat
+import java.text.DateFormatSymbols
 import java.text.NumberFormat
 import java.util.Date
 import java.util.Locale
@@ -294,21 +304,42 @@ internal fun WorkflowEditorAction(
 private fun ruleTitle(rule: WorkflowAutomation): String =
     when (rule) {
         is WorkflowAutomationVariant1 -> {
-            val simple =
-                (rule.schedule as? WorkflowAutomationVariant1ScheduleVariant1)?.simpleRule()
-            if (simple == null) rule.scheduleSummary
-            else
-                stringResource(
-                    if (simple.weekdays) R.string.workflow_weekday_schedule
-                    else R.string.workflow_daily_schedule,
-                    simple.time,
-                )
+            val preset =
+                remember(rule.schedule) {
+                    (rule.schedule as? WorkflowAutomationVariant1ScheduleVariant1)?.calendarPreset()
+                }
+            if (preset == null) rule.scheduleSummary else scheduleTitle(preset)
         }
         is WorkflowAutomationVariant3 ->
             rule.eventConfig.match?.subject?.contains?.let {
                 stringResource(R.string.workflow_mail_subject_contains, it)
             } ?: stringResource(rule.eventLabel)
         else -> stringResource(rule.eventLabel)
+    }
+
+@Composable
+private fun scheduleTitle(schedule: RuleFields): String =
+    when (schedule.frequency) {
+        RuleFrequency.Weekdays -> stringResource(R.string.workflow_weekday_schedule, schedule.time)
+        RuleFrequency.Daily -> stringResource(R.string.workflow_daily_schedule, schedule.time)
+        RuleFrequency.Weekly -> {
+            val locale = LocalConfiguration.current.locales[0]
+            val days =
+                remember(locale, schedule.weeklyDays) {
+                    val names = DateFormatSymbols.getInstance(locale).shortWeekdays
+                    val selected = schedule.weeklyDays.sorted().map { names[it % 7 + 1] }
+                    if (Build.VERSION.SDK_INT >= 26)
+                        ListFormatter.getInstance(locale).format(selected)
+                    else selected.joinToString()
+                }
+            stringResource(R.string.workflow_weekly_schedule, days, schedule.time)
+        }
+        RuleFrequency.Monthly ->
+            stringResource(
+                R.string.workflow_monthly_schedule,
+                checkNotNull(schedule.monthDay),
+                schedule.time,
+            )
     }
 
 @Composable
@@ -702,25 +733,7 @@ private fun WorkflowRuleFields(
         }
     }
     when (fields.trigger) {
-        EditableTrigger.Schedule -> {
-            val frequency =
-                listOf(
-                    stringResource(R.string.workflow_weekdays),
-                    stringResource(R.string.workflow_daily),
-                )
-            WorkflowChoice(
-                R.string.workflow_frequency,
-                frequency,
-                if (fields.weekdays) 0 else 1,
-                enabled,
-            ) { chosen ->
-                editFields { it.copy(weekdays = chosen == 0) }
-            }
-            WorkflowTime(fields.time, enabled) { time -> editFields { it.copy(time = time) } }
-            WorkflowTimezone(fields.timezone, enabled) { timezone ->
-                editFields { it.copy(timezone = timezone) }
-            }
-        }
+        EditableTrigger.Schedule -> WorkflowScheduleFields(fields, enabled, ::editFields)
         EditableTrigger.Gmail ->
             WorkflowField(
                 R.string.workflow_match_subject,
@@ -748,6 +761,130 @@ private fun WorkflowRuleFields(
         small = true,
     )
 }
+
+@Composable
+private fun WorkflowScheduleFields(
+    fields: RuleFields,
+    enabled: Boolean,
+    edit: ((RuleFields) -> RuleFields) -> Unit,
+) {
+    val frequencies = RuleFrequency.entries
+    Column {
+        WorkflowChoice(
+            R.string.workflow_frequency,
+            frequencies.map { stringResource(it.label) },
+            fields.frequency.ordinal,
+            enabled,
+        ) { chosen ->
+            edit { it.copy(frequency = frequencies[chosen]) }
+        }
+        Box(Modifier.animateContentSize()) {
+            when (fields.frequency) {
+                RuleFrequency.Weekly ->
+                    WorkflowWeekdayField(
+                        fields.weeklyDays,
+                        enabled,
+                        Modifier.padding(top = OkouFormLayout.GroupGap),
+                    ) { day ->
+                        edit {
+                            val days = it.weeklyDays
+                            it.copy(weeklyDays = if (day in days) days - day else days + day)
+                        }
+                    }
+                RuleFrequency.Monthly ->
+                    Column(Modifier.padding(top = OkouFormLayout.GroupGap)) {
+                        WorkflowChoice(
+                            R.string.workflow_day_of_month,
+                            (1..31).map {
+                                stringResource(R.string.workflow_day_of_month_option, it)
+                            },
+                            fields.monthDay?.minus(1),
+                            enabled,
+                            placeholder = stringResource(R.string.workflow_choose_day),
+                            showSelectedOnOpen = true,
+                        ) { chosen ->
+                            edit { it.copy(monthDay = chosen + 1) }
+                        }
+                        OkouFormFieldSupport(
+                            stringResource(R.string.workflow_monthly_note),
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                            Modifier.padding(
+                                top = OkouFormLayout.SupportingTextGap,
+                                start = 16.dp,
+                                end = 16.dp,
+                            ),
+                        )
+                    }
+                RuleFrequency.Weekdays,
+                RuleFrequency.Daily -> Unit
+            }
+        }
+        Column(
+            Modifier.padding(top = OkouFormLayout.GroupGap),
+            verticalArrangement = Arrangement.spacedBy(OkouFormLayout.GroupGap),
+        ) {
+            WorkflowTime(fields.time, enabled) { time -> edit { it.copy(time = time) } }
+            WorkflowTimezone(fields.timezone, enabled) { timezone ->
+                edit { it.copy(timezone = timezone) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkflowWeekdayField(
+    days: Set<Int>,
+    enabled: Boolean,
+    modifier: Modifier,
+    onToggle: (Int) -> Unit,
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    val names = remember(locale) { DateFormatSymbols.getInstance(locale) }
+    val short = remember(names) { names.shortWeekdays }
+    val full = remember(names) { names.weekdays }
+    val colors = MaterialTheme.colorScheme
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(NativeAboveLabelPadding)) {
+        Text(
+            stringResource(R.string.workflow_days_of_week),
+            Modifier.padding(horizontal = NativeAboveLabelPadding).semantics { heading() },
+            style = MaterialTheme.typography.bodySmall,
+            color = if (enabled) colors.onSurfaceVariant else colors.onSurface.copy(alpha = .38f),
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (day in 1..7) {
+                val index = day % 7 + 1
+                val selected = day in days
+                FilterChip(
+                    selected = selected,
+                    onClick = { onToggle(day) },
+                    label = { Text(short[index], Modifier.clearAndSetSemantics {}) },
+                    modifier =
+                        Modifier.workspaceSearchFocusOutline(FilterChipDefaults.shape).semantics {
+                            contentDescription = full[index]
+                        },
+                    enabled = enabled,
+                    leadingIcon = {
+                        Box(Modifier.size(FilterChipDefaults.IconSize)) {
+                            if (selected) Icon(painterResource(R.drawable.ic_check), null)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+private val RuleFrequency.label: Int
+    get() =
+        when (this) {
+            RuleFrequency.Weekdays -> R.string.workflow_weekdays
+            RuleFrequency.Daily -> R.string.workflow_daily
+            RuleFrequency.Weekly -> R.string.workflow_weekly
+            RuleFrequency.Monthly -> R.string.workflow_monthly
+        }
 
 private enum class TriggerMode {
     Schedule,
@@ -935,8 +1072,10 @@ private fun workflowSupportingHeight(
 private fun WorkflowChoice(
     label: Int,
     options: List<String>,
-    selected: Int,
+    selected: Int?,
     enabled: Boolean,
+    placeholder: String = "",
+    showSelectedOnOpen: Boolean = false,
     pick: (Int) -> Unit,
 ) {
     val title = stringResource(label)
@@ -953,10 +1092,17 @@ private fun WorkflowChoice(
                             }
                         },
                     close = dismiss,
+                    showSelectedOnOpen = showSelectedOnOpen,
                 )
             },
         ) { trigger, open ->
-            OkouOutlinedSelectionField(title, options[selected], trigger, enabled, onClick = open)
+            OkouOutlinedSelectionField(
+                title,
+                selected?.let(options::get) ?: placeholder,
+                trigger,
+                enabled,
+                onClick = open,
+            )
         }
     }
 }

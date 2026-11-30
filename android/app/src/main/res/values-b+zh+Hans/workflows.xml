@@ -31,6 +31,15 @@
     <string name="workflow_form_submitted">表单收到回复</string>
     <string name="workflow_forms">Google Forms</string>
     <string name="workflow_frequency">执行频率</string>
+    <string name="workflow_weekly">每周</string>
+    <string name="workflow_monthly">每月</string>
+    <string name="workflow_days_of_week">执行日</string>
+    <string name="workflow_day_of_month">执行日期</string>
+    <string name="workflow_day_of_month_option">%1$d 日</string>
+    <string name="workflow_choose_day">选择日期</string>
+    <string name="workflow_monthly_note">只在有该日期的月份运行。</string>
+    <string name="workflow_weekly_schedule">每周 %1$s %2$s</string>
+    <string name="workflow_monthly_schedule">每月 %1$d 日 %2$s</string>
     <string name="workflow_github">GitHub</string>
     <string name="workflow_github_commented">GitHub 议题收到评论</string>
     <string name="workflow_github_deployed">GitHub 部署状态变化</string>

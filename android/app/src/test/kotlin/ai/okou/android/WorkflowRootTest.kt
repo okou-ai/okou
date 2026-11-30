@@ -1174,6 +1174,98 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun schedulePresetsKeepTheirDraftsAndReturnToTheConfirmedRule() = withHardwareKeyboard {
+        openWorkflowDetail(WORKFLOW_SHARED)
+        compose.onNodeWithTag("workflow_tab_automations").performClick()
+        compose.onNodeWithText("Add automation").pressEnter()
+
+        val frequency = compose.onNodeWithContentDescription("Frequency")
+        val monthDay = compose.onNodeWithContentDescription("Day of month")
+        val monday = compose.onNodeWithContentDescription("Monday")
+        val wednesday = compose.onNodeWithContentDescription("Wednesday")
+        val save = compose.onNodeWithTag("workflow_save")
+        val inMenu = hasAnyAncestor(hasTestTag("workspace_popup"))
+        val firstDay = compose.onNode(hasText("Day 1") and inMenu)
+        val lastDay = compose.onNode(hasText("Day 31") and inMenu)
+        fun chooseFrequency(label: String) {
+            frequency.pressEnter()
+            compose.onNode(hasText(label) and inMenu).performClick()
+            frequency.assertIsFocused().assertTextContains(label)
+        }
+        fun chooseLastDay() {
+            monthDay.pressEnter()
+            firstDay.assertIsFocused().performKeyInput { pressKey(Key.MoveEnd) }
+            lastDay.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            monthDay.assertIsFocused().assertTextContains("Day 31")
+        }
+
+        chooseFrequency("Weekly")
+        save.assertIsNotEnabled()
+        val neighbor = wednesday.getUnclippedBoundsInRoot()
+        monday.pressEnter().assertIsFocused().assertIsSelected()
+        assertEquals(neighbor, wednesday.getUnclippedBoundsInRoot())
+        save.assertIsEnabled()
+        wednesday.pressEnter().assertIsFocused().assertIsSelected()
+
+        chooseFrequency("Monthly")
+        save.assertIsNotEnabled()
+        chooseLastDay()
+        monthDay.pressEnter()
+        lastDay.assertIsDisplayed().assertIsSelected().assertIsFocused().performKeyInput {
+            pressKey(Key.Escape)
+        }
+        monthDay.assertIsFocused().assertTextContains("Day 31")
+
+        chooseFrequency("Weekly")
+        monday.assertIsSelected()
+        wednesday.assertIsSelected()
+        chooseFrequency("Monthly")
+        monthDay.assertTextContains("Day 31")
+        chooseFrequency("Weekly")
+        save.assertIsEnabled().pressEnter()
+
+        val rule = "workflow_rule_shared-weekday"
+        val edit = compose.onNode(hasText("Edit") and hasAnyAncestor(hasTestTag(rule)))
+        waitForTag(rule)
+        edit.assertIsFocused()
+        compose
+            .onNode(hasText("Weekly on Mon and Wed at 09:00") and hasAnyAncestor(hasTestTag(rule)))
+            .assertIsDisplayed()
+        val createPath = "/api/workflows/$WORKFLOW_SHARED/automations"
+        val create = app.fixture.requests.single { it.method == "POST" && it.path == createPath }
+        val created = Json.parseToJsonElement(create.body.clone().readUtf8()).jsonObject
+        assertFalse(created.getValue("enabled").jsonPrimitive.boolean)
+        val weekly = created.getValue("schedule").jsonObject
+        assertEquals("0 9 * * 1,3", weekly.getValue("cronExpression").jsonPrimitive.content)
+        assertEquals("UTC", weekly.getValue("timezone").jsonPrimitive.content)
+
+        edit.pressEnter()
+        monday.assertIsSelected()
+        wednesday.assertIsSelected()
+        save.assertIsNotEnabled()
+        monday.pressEnter().pressEnter()
+        save.assertIsNotEnabled()
+        chooseFrequency("Monthly")
+        save.assertIsNotEnabled()
+        chooseLastDay()
+        save.assertIsEnabled().pressEnter()
+
+        waitFor("Monthly on day 31 at 09:00")
+        edit.assertIsFocused()
+        val patch =
+            app.fixture.requests.single {
+                it.method == "PATCH" && it.path == "/api/workflow-automations/shared-weekday"
+            }
+        val updated = Json.parseToJsonElement(patch.body.clone().readUtf8()).jsonObject
+        assertEquals(setOf("schedule"), updated.keys)
+        val monthly = updated.getValue("schedule").jsonObject
+        assertEquals("0 9 31 * *", monthly.getValue("cronExpression").jsonPrimitive.content)
+        assertEquals("UTC", monthly.getValue("timezone").jsonPrimitive.content)
+        compose.onNodeWithText("Paused").assertIsDisplayed()
+    }
+
+    @Test
     fun newScheduleUsesTheLocalTimezoneBeforePreferencesSync() {
         openWorkflowDetail()
         val pendingWrite = CompletableDeferred<Unit>()
@@ -1551,7 +1643,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
 
         waitFor("Weekdays at 09:30")
         waitFor("Paused")
-        assertEquals(addBounds, add.assertIsFocused().getUnclippedBoundsInRoot())
+        assertEquals(addBounds, add.getUnclippedBoundsInRoot())
         val create =
             fixture.requests.single {
                 it.method == "POST" && it.requestUrl?.encodedPath == createPath
@@ -1566,6 +1658,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
             compose.onNode(
                 hasText("Edit") and hasAnyAncestor(hasTestTag("workflow_rule_shared-weekday")),
             )
+        edit.assertIsFocused()
         edit.pressEnter()
         pickWorkflowTime(time, 10, 0)
         save.assertIsEnabled().pressEnter()

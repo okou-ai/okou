@@ -202,12 +202,13 @@ internal sealed interface WorkflowEdit {
     ) : WorkflowEdit {
         override val changed
             get() =
-                if (
-                    original.trigger == EditableTrigger.Calendar &&
-                        value.trigger == original.trigger
-                )
-                    original.trimmedCalendarId != value.trimmedCalendarId
-                else original != value
+                when {
+                    original.trigger != value.trigger -> true
+                    value.trigger == EditableTrigger.Schedule -> !original.sameSchedule(value)
+                    value.trigger == EditableTrigger.Calendar ->
+                        original.trimmedCalendarId != value.trimmedCalendarId
+                    else -> original.subject != value.subject
+                }
 
         override val canSave
             get() = (id == null || changed) && value.valid
@@ -296,9 +297,19 @@ internal enum class EditableTrigger(val source: RuleSource) {
     Calendar(RuleSource.Calendar),
 }
 
+internal enum class RuleFrequency {
+    Weekdays,
+    Daily,
+    Weekly,
+    Monthly,
+}
+
 internal data class RuleFields(
     val trigger: EditableTrigger = EditableTrigger.Schedule,
-    val weekdays: Boolean = true,
+    val frequency: RuleFrequency = RuleFrequency.Weekdays,
+    // Use Monday-first weekday numbers, with Sunday as 7.
+    val weeklyDays: Set<Int> = emptySet(),
+    val monthDay: Int? = null,
     val time: String = "09:00",
     val timezone: String,
     val subject: String = "",
@@ -310,15 +321,41 @@ internal data class RuleFields(
     val valid
         get() =
             when (trigger) {
-                EditableTrigger.Schedule -> ruleTime.matches(time) && timezone.isNotBlank()
+                EditableTrigger.Schedule ->
+                    ruleTime.matches(time) &&
+                        timezone.isNotBlank() &&
+                        when (frequency) {
+                            RuleFrequency.Weekdays,
+                            RuleFrequency.Daily -> true
+                            RuleFrequency.Weekly ->
+                                weeklyDays.isNotEmpty() && weeklyDays.all { it in 1..7 }
+                            RuleFrequency.Monthly -> monthDay != null && monthDay in 1..31
+                        }
                 EditableTrigger.Gmail -> subject.isNotBlank()
                 EditableTrigger.Calendar ->
                     trimmedCalendarId.length in 1..WORKFLOW_CALENDAR_ID_LIMIT
             }
 
+    fun sameSchedule(other: RuleFields): Boolean =
+        frequency == other.frequency &&
+            time == other.time &&
+            timezone == other.timezone &&
+            when (frequency) {
+                RuleFrequency.Weekdays,
+                RuleFrequency.Daily -> true
+                RuleFrequency.Weekly -> weeklyDays == other.weeklyDays
+                RuleFrequency.Monthly -> monthDay == other.monthDay
+            }
+
     private fun cron(): String {
         val (hour, minute) = time.split(":").map(String::toInt)
-        return "$minute $hour * * ${if (weekdays) "1-5" else "*"}"
+        return when (frequency) {
+            RuleFrequency.Weekdays -> "$minute $hour * * 1-5"
+            RuleFrequency.Daily -> "$minute $hour * * *"
+            RuleFrequency.Weekly ->
+                "$minute $hour * * ${weeklyDays.sorted().joinToString(",") { (it % 7).toString() }}"
+            RuleFrequency.Monthly -> "$minute $hour ${checkNotNull(monthDay)} * *"
+        }
     }
 
     fun createRequest(): CreateWorkflowAutomationRequest =
@@ -401,18 +438,51 @@ internal data class RuleFields(
 }
 
 private val ruleTime = Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+private val cronWhitespace = Regex("\\s+")
+private val cronWeekdayRange = Regex("([0-7])(?:-([0-7]))?")
 
-internal fun WorkflowAutomationVariant1ScheduleVariant1.simpleRule(): RuleFields? {
-    val parts = cronExpression.trim().split(Regex("\\s+"))
-    if (parts.size != 5 || parts[2] != "*" || parts[3] != "*" || parts[4] !in setOf("*", "1-5"))
-        return null
-    val minute = parts[0].toIntOrNull()?.takeIf { it in 0..59 } ?: return null
-    val hour = parts[1].toIntOrNull()?.takeIf { it in 0..23 } ?: return null
-    return RuleFields(
-        weekdays = parts[4] == "1-5",
-        time = String.format(Locale.ROOT, "%02d:%02d", hour, minute),
-        timezone = timezone,
-    )
+internal fun WorkflowAutomationVariant1ScheduleVariant1.calendarPreset(): RuleFields? {
+    val parts = cronExpression.trim().split(cronWhitespace)
+    if (parts.size != 5 || parts[3] != "*") return null
+    val (minuteField, hourField, dayOfMonth, _, dayOfWeek) = parts
+    val minute = minuteField.cronNumber(0..59) ?: return null
+    val hour = hourField.cronNumber(0..23) ?: return null
+    val fields =
+        RuleFields(
+            time = String.format(Locale.ROOT, "%02d:%02d", hour, minute),
+            timezone = timezone,
+        )
+    return when {
+        dayOfMonth == "*" && dayOfWeek == "1-5" -> fields
+        dayOfMonth == "*" && dayOfWeek == "*" -> fields.copy(frequency = RuleFrequency.Daily)
+        dayOfMonth == "*" ->
+            fields.copy(
+                frequency = RuleFrequency.Weekly,
+                weeklyDays = parseWeeklyDays(dayOfWeek) ?: return null,
+            )
+        dayOfWeek == "*" ->
+            fields.copy(
+                frequency = RuleFrequency.Monthly,
+                monthDay = dayOfMonth.cronNumber(1..31) ?: return null,
+            )
+        else -> null
+    }
+}
+
+private fun String.cronNumber(range: IntRange): Int? = takeIf {
+    length in 1..2 && all { it in '0'..'9' }
+}
+    ?.toInt()
+    ?.takeIf { it in range }
+
+private fun parseWeeklyDays(field: String): Set<Int>? = buildSet {
+    for (segment in field.split(',')) {
+        val (_, start, end) = cronWeekdayRange.matchEntire(segment)?.groupValues ?: return null
+        val first = start.toInt()
+        val last = end.toIntOrNull() ?: first
+        if (last < first) return null
+        for (day in first..last) add(if (day == 0) 7 else day)
+    }
 }
 
 internal fun WorkflowAutomation.editableRule(timezone: String): WorkflowEdit.Rule? {
@@ -420,7 +490,7 @@ internal fun WorkflowAutomation.editableRule(timezone: String): WorkflowEdit.Rul
     val fields =
         when (this) {
             is WorkflowAutomationVariant1 ->
-                (schedule as? WorkflowAutomationVariant1ScheduleVariant1)?.simpleRule()
+                (schedule as? WorkflowAutomationVariant1ScheduleVariant1)?.calendarPreset()
             is WorkflowAutomationVariant3 -> {
                 val match = eventConfig.match
                 val subject = match?.subject

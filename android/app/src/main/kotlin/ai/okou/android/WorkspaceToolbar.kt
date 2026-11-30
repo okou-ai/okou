@@ -71,6 +71,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
@@ -96,6 +98,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import kotlin.math.roundToInt
 
 private val searchFieldEdge = 12.dp
 private val searchIconSize = 20.dp
@@ -565,6 +568,7 @@ internal fun WorkspaceMenu(
     close: () -> Unit,
     filter: Boolean = false,
     separatorBefore: Int? = null,
+    showSelectedOnOpen: Boolean = false,
     back: () -> Unit = close,
 ) {
     val window = currentWindowSizeDp()
@@ -591,7 +595,9 @@ internal fun WorkspaceMenu(
             tonalElevation = MenuDefaults.TonalElevation,
             shadowElevation = MenuDefaults.ShadowElevation,
         ) {
-            key(filter) { WorkspaceMenuItems(items, filter, close, back, separatorBefore) }
+            key(filter) {
+                WorkspaceMenuItems(items, filter, close, back, separatorBefore, showSelectedOnOpen)
+            }
         }
     }
 }
@@ -603,19 +609,35 @@ private fun WorkspaceMenuItems(
     close: () -> Unit,
     back: () -> Unit,
     separatorBefore: Int?,
+    showSelectedOnOpen: Boolean,
 ) {
     val inputMode = LocalInputModeManager.current.inputMode
     val popupFocus = remember { FocusRequester() }
     val itemFocus = remember(items.size) { List(items.size) { FocusRequester() } }
     val enabled = items.indices.filter { items[it].enabled }
-    val containerFocusable = inputMode == InputMode.Touch || enabled.isEmpty()
     var focusedIndex by remember { mutableIntStateOf(-1) }
+    val openingIndex = remember {
+        if (showSelectedOnOpen) items.indexOfFirst { it.selected == true } else -1
+    }
+    val scroll = rememberScrollState()
+    var selectedTop by remember { mutableIntStateOf(-1) }
+    var selectionPositioned by remember { mutableStateOf(openingIndex < 0) }
+    val containerFocusable =
+        inputMode == InputMode.Touch || enabled.isEmpty() || !selectionPositioned
+    LaunchedEffect(selectedTop) {
+        if (selectedTop >= 0) {
+            // Position a long menu before asking its selected item to take keyboard focus.
+            scroll.scrollTo(selectedTop)
+            selectionPositioned = true
+        }
+    }
     LaunchedEffect(containerFocusable, enabled) {
         if (containerFocusable) {
             // The popup can receive Back even before an option is available.
             popupFocus.requestFocus()
         } else if (focusedIndex !in enabled) {
-            itemFocus[enabled.first()].requestFocus()
+            val initial = openingIndex.takeIf { it in enabled } ?: enabled.first()
+            itemFocus[initial].requestFocus()
         }
     }
 
@@ -657,13 +679,21 @@ private fun WorkspaceMenuItems(
             .focusProperties { canFocus = containerFocusable }
             .focusRequester(popupFocus)
             .focusTarget()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(vertical = 8.dp),
     ) {
         val row: @Composable (Int) -> Unit = { index ->
+            val openAtItem =
+                if (index == openingIndex) {
+                    Modifier.onPlaced {
+                        if (selectedTop < 0) {
+                            selectedTop = it.positionInParent().y.roundToInt().coerceAtLeast(0)
+                        }
+                    }
+                } else Modifier
             WorkspaceMenuRow(
                 items[index],
-                Modifier.focusRequester(itemFocus[index]).onFocusChanged {
+                openAtItem.focusRequester(itemFocus[index]).onFocusChanged {
                     if (it.isFocused) focusedIndex = index
                     else if (focusedIndex == index) focusedIndex = -1
                 },

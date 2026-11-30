@@ -31,6 +31,15 @@
     <string name="workflow_form_submitted">Réponse au formulaire envoyée</string>
     <string name="workflow_forms">Google Forms</string>
     <string name="workflow_frequency">Fréquence</string>
+    <string name="workflow_weekly">Chaque semaine</string>
+    <string name="workflow_monthly">Chaque mois</string>
+    <string name="workflow_days_of_week">Jours d’exécution</string>
+    <string name="workflow_day_of_month">Jour du mois</string>
+    <string name="workflow_day_of_month_option">Jour %1$d</string>
+    <string name="workflow_choose_day">Sélectionner un jour</string>
+    <string name="workflow_monthly_note">S’exécute uniquement les mois où ce jour existe.</string>
+    <string name="workflow_weekly_schedule">Chaque semaine, %1$s à %2$s</string>
+    <string name="workflow_monthly_schedule">Le %1$d de chaque mois à %2$s</string>
     <string name="workflow_github">GitHub</string>
     <string name="workflow_github_commented">Commentaire ajouté à une issue GitHub</string>
     <string name="workflow_github_deployed">État du déploiement GitHub modifié</string>

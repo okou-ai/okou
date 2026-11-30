@@ -31,6 +31,15 @@
     <string name="workflow_form_submitted">フォームの回答を送信</string>
     <string name="workflow_forms">Google Forms</string>
     <string name="workflow_frequency">頻度</string>
+    <string name="workflow_weekly">毎週</string>
+    <string name="workflow_monthly">毎月</string>
+    <string name="workflow_days_of_week">実行曜日</string>
+    <string name="workflow_day_of_month">実行日</string>
+    <string name="workflow_day_of_month_option">%1$d日</string>
+    <string name="workflow_choose_day">日を選択</string>
+    <string name="workflow_monthly_note">この日付がある月にのみ実行します。</string>
+    <string name="workflow_weekly_schedule">毎週 %1$s %2$s</string>
+    <string name="workflow_monthly_schedule">毎月 %1$d日 %2$s</string>
     <string name="workflow_github">GitHub</string>
     <string name="workflow_github_commented">GitHub の Issue にコメントを追加</string>
     <string name="workflow_github_deployed">GitHub のデプロイ状態が変更</string>
