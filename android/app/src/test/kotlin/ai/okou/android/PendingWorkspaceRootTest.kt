@@ -21,6 +21,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.ChatCheckpoint
+import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatCursor
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatReadPhase
@@ -28,21 +29,26 @@ import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.SearchRead
+import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.cursor
 import ai.okou.android.preferences.CachedMemberPreferences
 import ai.okou.android.updates.ControlledUpdates
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.updateRelease
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -54,10 +60,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -229,6 +240,16 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
 
 open class FreshWorkspaceAccessApplication : PendingWorkspaceApplication() {
     override val selectedAccess = MembershipAccess("org-a", "org:member", emptyList())
+
+    override fun onCreate() {
+        composerService =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun newChatReady() = true
+
+                override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) {}
+            }
+        super.onCreate()
+    }
 }
 
 class UncachedWorkspaceApplication : FreshWorkspaceAccessApplication() {
@@ -266,6 +287,90 @@ class PendingWorkspaceRootTest {
             runBlocking { application.chatCache.close() }
             connectorFixture?.close()
         }
+    }
+
+    @Test
+    @Config(application = FreshWorkspaceAccessApplication::class)
+    fun startupNewChatKeepsTheDraftAndSelectionAsActionsBecomeAvailable() {
+        openStartupDraft()
+        val input = compose.onNodeWithTag("message_input")
+        val add = compose.onNodeWithTag("chat-options-button")
+        val send = compose.onNodeWithContentDescription("Send")
+        input.performClick().performTextReplacement("A startup draft")
+        add.performTouchInput { click() }
+        send.performTouchInput { click() }
+        input.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        input.performTextReplacement("A startup draft")
+        val selection = TextRange(2, 9)
+        input.performTextInputSelection(selection)
+        val inputBounds = input.getUnclippedBoundsInRoot()
+        val addBounds = add.getUnclippedBoundsInRoot()
+        val sendBounds = send.getUnclippedBoundsInRoot()
+
+        compose.runOnIdle {
+            app.authorizationResponse.complete(Unit)
+            app.organizationResponse.complete(Unit)
+        }
+        compose.waitUntil(10_000) { sessionState().opening is OpeningWorkspace.Authorized }
+        add.assertIsNotEnabled()
+        send.assertIsNotEnabled()
+        input.assertIsFocused()
+        compose.runOnIdle { app.preferencesResponse.complete(Unit) }
+        compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
+
+        add.assertIsEnabled()
+        send.assertIsEnabled()
+        input.assertIsFocused().assert(hasText("A startup draft"))
+        assertEquals(
+            selection,
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+        assertEquals(inputBounds, input.getUnclippedBoundsInRoot())
+        assertEquals(addBounds, add.getUnclippedBoundsInRoot())
+        assertEquals(sendBounds, send.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    @Config(
+        application = FreshWorkspaceAccessApplication::class,
+        qualifiers = "en-rUS-w1000dp-h800dp",
+    )
+    fun wideStartupNewChatKeepsEmptyDraftSendDisabled() {
+        openStartupDraft()
+        compose.onNodeWithTag("chat_list").assertIsDisplayed()
+        compose.runOnIdle {
+            app.authorizationResponse.complete(Unit)
+            app.organizationResponse.complete(Unit)
+            app.preferencesResponse.complete(Unit)
+        }
+        compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
+        compose.onNodeWithTag("chat-options-button").assertIsEnabled()
+        compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+    }
+
+    @Test
+    fun startupNewChatDoesNotNeedCachedWorkspacePermissions() {
+        compose.waitUntil(10_000) {
+            sessionState().opening is OpeningWorkspace.CheckingAccess
+        }
+        compose.onNodeWithText("New chat").assertIsEnabled().performClick()
+        val input = compose.onNodeWithTag("message_input")
+        input.performClick().performTextReplacement("Draft under the identified workspace")
+        compose.onNodeWithTag("chat-options-button").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+        compose.runOnIdle { app.organizationResponse.complete(Unit) }
+        compose.waitUntil(10_000) { sessionState().opening is OpeningWorkspace.Authorized }
+        input.assertIsFocused().assert(hasText("Draft under the identified workspace"))
+    }
+
+    private fun openStartupDraft() {
+        compose.waitUntil(10_000) {
+            sessionState().opening is OpeningWorkspace.Cached
+        }
+        compose.onNode(hasText("New chat") and hasClickAction()).assertIsEnabled().performClick()
+        compose.onNodeWithTag("message_input").assertIsDisplayed()
+        compose.onNodeWithTag("chat-options-button").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Send").assertIsDisplayed().assertIsNotEnabled()
     }
 
     @Test
@@ -506,6 +611,20 @@ class PendingWorkspaceRootTest {
 
     @Test
     @Config(application = FreshWorkspaceAccessApplication::class)
+    fun clerkDenialClosesTheStartupDraft() {
+        openStartupDraft()
+        compose.onNodeWithTag("message_input").performClick().performTextReplacement("Local draft")
+        compose.runOnIdle {
+            app.authorizationResponse.completeExceptionally(ApiFailure.Unauthenticated())
+        }
+        compose
+            .onNodeWithText(compose.activity.getString(R.string.auth_access_removed))
+            .assertIsDisplayed()
+        compose.onNodeWithTag("message_input").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(application = FreshWorkspaceAccessApplication::class)
     fun clerkDenialRetiresTheLocallyRestoredChatList() {
         awaitCachedRow()
         compose.runOnIdle {
@@ -559,7 +678,7 @@ class PendingWorkspaceRootTest {
         }
         compose.onNodeWithTag("message_input").assertDoesNotExist()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("New chat").assertIsNotEnabled()
+        compose.onNodeWithText("New chat").assertIsEnabled()
         compose.onNodeWithContentDescription("More actions").assertIsEnabled()
         compose.onNodeWithContentDescription("Search workspace").performClick()
         compose.onNodeWithTag("chat_search_query").performTextReplacement("startup")
@@ -692,7 +811,7 @@ class PendingWorkspaceRootTest {
             ),
         )
         compose.onNodeWithContentDescription("More actions").assertIsEnabled()
-        compose.onNodeWithText("New chat").assertIsNotEnabled()
+        compose.onNodeWithText("New chat").assertIsEnabled()
         row.performClick()
         compose.onNodeWithTag("conversation").assertExists()
         compose.onNodeWithText("Try again").assertDoesNotExist()

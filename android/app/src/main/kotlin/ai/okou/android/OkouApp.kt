@@ -312,28 +312,13 @@ internal fun OkouApp(
         memberPreferences?.showSettings(settings != null)
     }
     val requestedTarget = artifactSource?.let { WorkspaceTarget.Chat(it) } ?: navigation.target
-    val restoringFirstSend =
-        remember(workspaceReady, requestedTarget, composerInput) {
-                derivedStateOf(structuralEqualityPolicy()) {
-                    !workspaceReady &&
-                        requestedTarget is WorkspaceTarget.NewChat &&
-                        composerInput
-                            ?.value
-                            ?.entry(ComposerTarget(projectId = requestedTarget.projectId))
-                            ?.let { it.pending != null || it.createdThreadId != null } == true
-                }
-            }
-            .value
-    // Let protected destinations wait for preparation without blocking authorized chat navigation.
     val target =
-        if (
-            chats == null ||
-                (!workspaceReady &&
-                    requestedTarget is WorkspaceTarget.NewChat &&
-                    !restoringFirstSend)
-        )
-            WorkspaceTarget.List
-        else requestedTarget
+        when (requestedTarget) {
+            is WorkspaceTarget.Chat -> if (chats == null) WorkspaceTarget.List else requestedTarget
+            is WorkspaceTarget.NewChat ->
+                if (composer == null) WorkspaceTarget.List else requestedTarget
+            WorkspaceTarget.List -> requestedTarget
+        }
     LaunchedEffect(chatArtifacts, target) {
         (target as? WorkspaceTarget.Chat)?.let { chatArtifacts?.inlineImages?.revisit(it.id) }
     }
@@ -995,7 +980,7 @@ internal fun OkouApp(
     }
 
     fun startNewChat(projectId: String?) {
-        val activeComposer = composer?.takeIf { workspaceReady } ?: return
+        val activeComposer = composer ?: return
         leaveWorkflowChat()
         clearConversationLinks()
         closeResources()
@@ -1137,7 +1122,7 @@ internal fun OkouApp(
         }
     }
     val newChat = target as? WorkspaceTarget.NewChat
-    val wideWelcome = listWidth != null && target == WorkspaceTarget.List && workspaceReady
+    val wideWelcome = listWidth != null && target == WorkspaceTarget.List && composer != null
     val newTarget =
         when {
             newChat != null -> ComposerTarget(projectId = newChat.projectId)
@@ -1164,10 +1149,10 @@ internal fun OkouApp(
         chatConnectorVisit = ChatConnectorVisit(origin.key, account?.slug, account?.connectionId)
     }
     val submission by
-        remember(composerInput, newChat, newTarget) {
+        remember(composerInput, newChat, newTarget, chats) {
             derivedStateOf(structuralEqualityPolicy()) {
                 newTarget
-                    ?.takeIf { newChat != null }
+                    ?.takeIf { newChat != null && chats != null }
                     ?.let { composerInput?.value?.entry(it) }
                     ?.let { it.pending?.threadId to it.createdThreadId }
             }
@@ -2198,7 +2183,7 @@ internal fun OkouApp(
                                             (target as? WorkspaceTarget.Chat)?.id ?: provisionalId
                                         else null,
                                     wide = listWidth != null,
-                                    newChatEnabled = workspaceReady,
+                                    newChatEnabled = composer != null,
                                     chatActionsEnabled = chats != null,
                                     startupSyncPending =
                                         cachedStartupChats != null && startupRecovery == null,
@@ -2220,10 +2205,12 @@ internal fun OkouApp(
                     }
                     if (listWidth != null && showList) VerticalDivider()
                     if (
-                        chats != null &&
-                            (codeVisit != null ||
-                                listWidth != null ||
-                                (!searchActive && target != WorkspaceTarget.List))
+                        wideWelcome ||
+                            (!searchActive && target is WorkspaceTarget.NewChat) ||
+                            (chats != null &&
+                                (codeVisit != null ||
+                                    listWidth != null ||
+                                    (!searchActive && target != WorkspaceTarget.List)))
                     ) {
                         Column(
                             Modifier.weight(1f).fillMaxHeight(),
@@ -2232,7 +2219,7 @@ internal fun OkouApp(
                             if (codeVisit != null) {
                                 key(codeVisit.threadId, codeVisit.target) {
                                     ConversationFullCode(
-                                        chats.history,
+                                        checkNotNull(chats).history,
                                         runActions?.presentation,
                                         codeVisit,
                                         wide = listWidth != null,
@@ -2280,9 +2267,12 @@ internal fun OkouApp(
                             }
                             if (resourcesId != null && chatArtifacts != null) {
                                 val conversation by
-                                    chats.history.uiState.collectAsStateWithLifecycle()
-                                LifecycleStartEffect(chats.history, resourcesId) {
-                                    chats.history.invalidate(resourcesId)
+                                    checkNotNull(chats)
+                                        .history
+                                        .uiState
+                                        .collectAsStateWithLifecycle()
+                                LifecycleStartEffect(checkNotNull(chats).history, resourcesId) {
+                                    checkNotNull(chats).history.invalidate(resourcesId)
                                     onStopOrDispose {}
                                 }
                                 val availableChats =
@@ -2369,7 +2359,7 @@ internal fun OkouApp(
                                                     composer != null &&
                                                     controls != null
                                             ConversationRoute(
-                                                chats.history,
+                                                checkNotNull(chats).history,
                                                 target.id,
                                                 listState.value,
                                                 Modifier.weight(1f),
@@ -2517,7 +2507,7 @@ internal fun OkouApp(
                                         if (provisionalId != null) {
                                             conversations.Content(provisionalId) {
                                                 ConversationRoute(
-                                                    chats.history,
+                                                    checkNotNull(chats).history,
                                                     provisionalId,
                                                     listState.value,
                                                     Modifier.weight(1f),
@@ -2543,7 +2533,7 @@ internal fun OkouApp(
                                             }
                                         } else {
                                             Box(contentWidth.weight(1f)) {
-                                                if (workspaceReady) {
+                                                if (newTarget != null) {
                                                     val welcome =
                                                         if (wideWelcome)
                                                             Modifier.testTag("workspace_new_chat")
@@ -2558,6 +2548,8 @@ internal fun OkouApp(
                                                     ChatComposerField(
                                                         composer,
                                                         newTarget,
+                                                        sendAvailable = workspaceReady,
+                                                        optionsAvailable = workspaceReady,
                                                         stopPlacement = stopPlacement,
                                                         appBarHeight = appBarHeight,
                                                         attachmentPicker = attachmentPicker,

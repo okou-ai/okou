@@ -59,6 +59,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -116,6 +117,7 @@ internal fun ChatConnectorOptionsButton(
     pickAttachment: ((photos: Boolean) -> Unit)? = null,
     selectWorkflow: ((ComposerWorkflowsItem) -> Unit)? = null,
     buttonFocus: FocusRequester = remember { FocusRequester() },
+    enabled: Boolean = true,
 ) {
     var presentation by rememberComposerOptions(target.key)
     val entryFocus = remember { FocusRequester() }
@@ -170,13 +172,17 @@ internal fun ChatConnectorOptionsButton(
             focus.clearFocus()
             keyboard?.hide()
         },
+        enabled = enabled,
+        colors =
+            IconButtonDefaults.iconButtonColors(
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
         modifier = Modifier.focusRequester(buttonFocus).size(48.dp).testTag("chat-options-button"),
     ) {
         Icon(
             painterResource(R.drawable.ic_add),
             stringResource(R.string.chat_options_title),
             modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
     if (page == ComposerOptionsPage.Closed) return
