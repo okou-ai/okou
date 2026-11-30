@@ -4,6 +4,8 @@ const SETTINGS_ICON_ASSET_PATHS = {
   anthropic:
     "views/zero-page/components/settings/icons/anthropic-3fcfdf761a69.svg",
   github: "views/zero-page/components/settings/icons/github-4a739019d805.svg",
+  "google-one":
+    "views/okou-page/components/settings/icons/google-one-fbe79ef18c43.png",
   imessage:
     "views/zero-page/components/settings/icons/imessage-5275a5a9cb9a.svg",
   lark: "views/zero-page/components/settings/icons/lark-f5fdfb27067a.svg",

@@ -5872,7 +5872,7 @@
         "resetUsage": "重置用量"
       },
       "antigravity": {
-        "title": "Google AI（Antigravity）"
+        "title": "Google AI"
       },
       "deviceAuth": {
         "antigravity": {
@@ -5880,14 +5880,14 @@
           "addressPlaceholder": "http://localhost:51121/oauth-callback?…",
           "addressRequired": "請貼上瀏覽器中的網址以繼續。",
           "connectedToast": "已連接 Google AI 帳號",
-          "connectTitle": "連接 Google AI（Antigravity）",
+          "connectTitle": "連接 Google AI",
           "expired": "登入已過期，請重新開始。",
           "failed": "Google 登入失敗，請再試一次。",
           "instructions": "使用你的個人 Google AI Pro 或 Ultra 帳號授權存取。接著 Google 會開啟一個無法載入的頁面，請從瀏覽器複製該頁面的完整網址並貼到下方。",
           "openApproval": "開啟 Google 登入",
           "preparing": "正在準備 Google 登入…",
           "reconnectAction": "重新登入",
-          "reconnectTitle": "重新連接 Google AI（Antigravity）",
+          "reconnectTitle": "重新連接 Google AI",
           "signIn": "使用 Google 登入",
           "submit": "連接",
           "usageNotice": "內部員工試點。Google 可能會限制透過第三方用戶端使用的帳號。"

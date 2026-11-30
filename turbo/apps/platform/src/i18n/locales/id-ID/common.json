@@ -5872,7 +5872,7 @@
         "resetUsage": "Reset penggunaan"
       },
       "antigravity": {
-        "title": "Google AI (Antigravity)"
+        "title": "Google AI"
       },
       "deviceAuth": {
         "antigravity": {
@@ -5880,14 +5880,14 @@
           "addressPlaceholder": "http://localhost:51121/oauth-callback?…",
           "addressRequired": "Tempel alamat dari browser untuk melanjutkan.",
           "connectedToast": "Akun Google AI terhubung",
-          "connectTitle": "Hubungkan Google AI (Antigravity)",
+          "connectTitle": "Hubungkan Google AI",
           "expired": "Login kedaluwarsa. Mulai lagi.",
           "failed": "Login Google gagal. Coba lagi.",
           "instructions": "Setujui akses dengan akun Google AI Pro atau Ultra pribadi Anda. Google kemudian membuka halaman yang tidak dapat dimuat. Salin alamat lengkap halaman itu dari browser Anda dan tempel di bawah.",
           "openApproval": "Buka login Google",
           "preparing": "Menyiapkan login Google…",
           "reconnectAction": "Masuk lagi",
-          "reconnectTitle": "Hubungkan ulang Google AI (Antigravity)",
+          "reconnectTitle": "Hubungkan ulang Google AI",
           "signIn": "Masuk dengan Google",
           "submit": "Hubungkan",
           "usageNotice": "Uji coba internal untuk staf. Google dapat membatasi akun yang digunakan melalui klien pihak ketiga."
