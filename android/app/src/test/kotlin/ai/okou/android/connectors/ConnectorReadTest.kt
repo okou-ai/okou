@@ -222,6 +222,57 @@ class ConnectorReadTest {
     }
 
     @Test
+    fun reopeningAfterCacheExpiryReusesThePendingOverviewReadClock() = runBlocking {
+        ConnectorApiFixture().use { fixture ->
+            val clock = TestTimeSource()
+            val owner = SupervisorJob(coroutineContext.job)
+            val options =
+                ChatConnectorOptions(
+                    fixture.service,
+                    CoroutineScope(coroutineContext + owner),
+                    { true },
+                    clock,
+                ) {
+                    throw AssertionError(it)
+                }
+            val target = ComposerTarget()
+            val reply = CountDownLatch(1)
+            try {
+                options.activate(target.key)
+                options.showOverview(target, opening = true)
+                val confirmed =
+                    withTimeout(10.seconds) {
+                        options.state.first { it.overview.data != null }.overview
+                    }
+                clock += 9.minutes
+                fixture.overviewReplyGate = reply
+                options.showOverview(target, opening = true)
+                val pending =
+                    withTimeout(10.seconds) {
+                        options.state.first { it.overview.startedAt != null }.overview
+                    }
+                assertEquals(confirmed.data, pending.data)
+
+                clock += 1.minutes
+                options.showOverview(target, opening = true)
+                val expired = options.state.value.overview
+                assertNull(expired.data)
+                assertTrue(pending.startedAt === expired.startedAt)
+                assertEquals(1.minutes, expired.startedAt?.elapsedNow())
+                reply.countDown()
+                val renewed =
+                    withTimeout(10.seconds) {
+                        options.state.first { it.overview.data != null }.overview
+                    }
+                assertNull(renewed.startedAt)
+            } finally {
+                reply.countDown()
+                owner.cancelAndJoin()
+            }
+        }
+    }
+
+    @Test
     fun openingAServiceChecksAccountAndPolicyExpiryIndependently() = runBlocking {
         ConnectorApiFixture().use { fixture ->
             fixture.memberAccess = true
@@ -255,9 +306,18 @@ class ConnectorReadTest {
             try {
                 options.activate(target.key)
                 options.showOverview(target, opening = true)
+                val pendingOverview =
+                    withTimeout(10.seconds) {
+                        options.state.first { it.overview.startedAt != null }
+                    }
+                assertNull(pendingOverview.overview.data)
                 withTimeout(10.seconds) { options.state.first { it.overview.data != null } }
+                assertNull(options.state.value.overview.startedAt)
                 options.showAccounts(target, slug, opening = true)
+                val pendingAccounts = awaitDetails { it.accounts.startedAt != null }
+                assertNull(pendingAccounts.accounts.data)
                 val accountSnapshot = awaitDetails { it.accounts.data != null }.accounts
+                assertNull(accountSnapshot.startedAt)
                 clock += 1.minutes
                 gate.countDown()
                 val policySnapshot = awaitDetails { it.policies.data != null }.policies
@@ -354,26 +414,32 @@ class ConnectorReadTest {
     fun aPendingThirdReadDoesNotCountAsAFailure() = runTest {
         val thirdRead = CompletableDeferred<Unit>()
         var attempts = 0
-        var failure: ConnectorReadFailure? = null
+        var state = ConnectorRead<List<String>>()
         val read = launch {
-            retryConnectorRead<List<String>>(
-                read = {
-                    if (++attempts == 3) thirdRead.await()
-                    throw unavailable()
-                },
-                canRead = { true },
-                onError = {},
-                publish = { failure = it.failure },
-            )
+            withConnectorReadClock(TestTimeSource(), update = { state = it(state) }) {
+                retryConnectorRead<List<String>>(
+                    read = {
+                        if (++attempts == 3) thirdRead.await()
+                        throw unavailable()
+                    },
+                    canRead = { true },
+                    onError = {},
+                    publish = { state = it },
+                )
+            }
         }
+        runCurrent()
+        val startedAt = checkNotNull(state.startedAt)
         advanceTimeBy(30_000)
         runCurrent()
         assertEquals(3, attempts)
-        assertNull(failure)
+        assertNull(state.failure)
+        assertTrue(state.startedAt === startedAt)
 
         thirdRead.complete(Unit)
         runCurrent()
-        assertEquals(ConnectorReadFailure.Sustained, failure)
+        assertEquals(ConnectorReadFailure.Sustained, state.failure)
+        assertNull(state.startedAt)
         read.join()
         advanceTimeBy(60_000)
         assertEquals(3, attempts)

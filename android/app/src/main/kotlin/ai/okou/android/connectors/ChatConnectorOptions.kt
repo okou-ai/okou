@@ -127,10 +127,10 @@ internal class ChatConnectorOptions(
     fun invalidate(slug: String, changedConnection: String? = null) {
         changedConnection?.let { forgetPolicy(slug, it) }
         cancelDetails(slug)
-        val previous = mutable.value
-        if (previous.target == null) return
+        if (mutable.value.target == null) return
         overviewRequest?.cancel()
         overviewRequest = null
+        val previous = mutable.value
         mutable.value =
             previous.copy(
                 overview = previous.overview.copy(confirmedAt = null),
@@ -151,7 +151,15 @@ internal class ChatConnectorOptions(
         if (active) return
         val request =
             scope.launch(start = CoroutineStart.LAZY) {
-                readOverview(target, previous.data)
+                withConnectorReadClock<List<ChatConnectorSummary>>(
+                    clock,
+                    update = { transform ->
+                        val current = mutable.value
+                        mutable.value = current.copy(overview = transform(current.overview))
+                    },
+                ) {
+                    readOverview(target, previous.data)
+                }
             }
         overviewRequest = request
         request.start()
@@ -224,39 +232,46 @@ internal class ChatConnectorOptions(
             }
         val request =
             scope.launch(start = CoroutineStart.LAZY) {
-                retryConnectorRead(
-                    read = { service.chatAccounts(summary, memberAccess) },
-                    canRead = { canRead(target) },
-                    onError = onError,
-                    publish = { next ->
-                        val accounts = next.cached()
-                        if (next.data?.memberAccess == false) {
-                            recentPolicies.clear()
-                            policyRequests.values.toList().forEach { it.job.cancel() }
-                            policyRequests.clear()
-                        } else if (next.failure == ConnectorReadFailure.Unavailable) {
-                            recentPolicies.remove(slug)
-                            cancelPolicyRead(slug)
-                        }
-                        updateDetails(slug) {
-                            val policies =
-                                when {
-                                    next.failure == ConnectorReadFailure.Unavailable ||
-                                        next.data?.memberAccess == false -> ConnectorRead()
-                                    next.data != null ->
-                                        cachedPolicies(
-                                            slug,
-                                            next.data.accounts.map { it.account.id },
-                                        )
-                                    else -> it.policies
-                                }
-                            it.copy(
-                                accounts = accounts.retaining(it.accounts),
-                                policies = policies,
-                            )
-                        }
+                withConnectorReadClock<ChatConnectorAccounts>(
+                    clock,
+                    update = { transform ->
+                        updateDetails(slug) { it.copy(accounts = transform(it.accounts)) }
                     },
-                )
+                ) {
+                    retryConnectorRead(
+                        read = { service.chatAccounts(summary, memberAccess) },
+                        canRead = { canRead(target) },
+                        onError = onError,
+                        publish = { next ->
+                            val accounts = next.cached()
+                            if (next.data?.memberAccess == false) {
+                                recentPolicies.clear()
+                                policyRequests.values.toList().forEach { it.job.cancel() }
+                                policyRequests.clear()
+                            } else if (next.failure == ConnectorReadFailure.Unavailable) {
+                                recentPolicies.remove(slug)
+                                cancelPolicyRead(slug)
+                            }
+                            updateDetails(slug) {
+                                val policies =
+                                    when {
+                                        next.failure == ConnectorReadFailure.Unavailable ||
+                                            next.data?.memberAccess == false -> ConnectorRead()
+                                        next.data != null ->
+                                            cachedPolicies(
+                                                slug,
+                                                next.data.accounts.map { it.account.id },
+                                            )
+                                        else -> it.policies
+                                    }
+                                it.copy(
+                                    accounts = accounts.retaining(it.accounts),
+                                    policies = policies,
+                                )
+                            }
+                        },
+                    )
+                }
                 showPolicies(target, slug)
             }
         accountRequests[slug] = request
@@ -390,10 +405,11 @@ internal class ChatConnectorOptions(
         val key = target.key
         val first =
             ChatConnectorSave(changes.first().connectionId, ChatConnectorSavePhase.Saving, changes)
+        val afterCancellation = mutable.value
         mutable.value =
-            snapshot
+            afterCancellation
                 .withChatSave(key, first)
-                .copy(revision = snapshot.revision + 1, policySave = null)
+                .copy(revision = afterCancellation.revision + 1, policySave = null)
         scope.launch {
             for ((index, choice) in changes.withIndex()) {
                 if (!authorized()) return@launch
@@ -578,7 +594,9 @@ internal class ChatConnectorOptions(
     ) {
         val snapshot = mutable.value
         val current = snapshot.details[slug] ?: ChatConnectorDetails()
-        mutable.value = snapshot.copy(details = snapshot.details + (slug to update(current)))
+        val next = update(current)
+        if (next != current)
+            mutable.value = snapshot.copy(details = snapshot.details + (slug to next))
     }
 
     private fun canRead(target: ComposerTarget) =

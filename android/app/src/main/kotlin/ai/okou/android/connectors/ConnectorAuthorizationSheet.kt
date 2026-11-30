@@ -15,6 +15,7 @@ import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormLabelHeight
 import ai.okou.android.okouFormSupportingLineHeight
 import ai.okou.android.okouFormSupportingTextHeight
+import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.updates.updateFocusOutline
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -328,7 +329,11 @@ internal fun ConnectorAuthorizationSheet(
                         detail.failure != null ->
                             ContentReadFeedback(R.string.connector_load_failed)
                         else ->
-                            ConnectorSkeleton(stringResource(R.string.connector_loading), rows = 1)
+                            ConnectorSkeleton(
+                                stringResource(R.string.connector_loading),
+                                rows = 1,
+                                visible = rememberContentReadSkeleton(detail.startedAt),
+                            )
                     }
                 } else {
                     if (methods.size > 1) {

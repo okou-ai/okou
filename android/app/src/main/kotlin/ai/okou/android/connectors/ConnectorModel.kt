@@ -370,9 +370,12 @@ class ConnectorModel(
         previous.slug?.let { previousSlug ->
             val snapshot =
                 ServiceReadSnapshot(
-                    previous.detail.confirmed(),
-                    previous.accounts.confirmed().retaining(previous.cachedAccounts),
-                    previous.permissions.confirmed(),
+                    previous.detail.confirmed().copy(startedAt = null),
+                    previous.accounts
+                        .confirmed()
+                        .retaining(previous.cachedAccounts)
+                        .copy(startedAt = null),
+                    previous.permissions.confirmed().copy(startedAt = null),
                 )
             if (
                 snapshot.detail.isConfirmed ||
@@ -411,56 +414,62 @@ class ConnectorModel(
             clearColdReadFailure(mutableState.value.detail) {
                 it.copy(detail = it.detail.confirmed())
             }
-            detailJob = viewModelScope.launch {
-                load({ service.detail(slug) }) { read ->
-                    val unavailable = read.failure == ConnectorReadFailure.Unavailable
-                    if (unavailable) {
-                        invalidateRename(slug)
-                        permissionJob?.cancel()
-                        permissionJob = null
-                    }
-                    mutableState.update { state ->
-                        state.copy(
-                            detail = read.retaining(state.detail),
-                            selectedPreview = state.selectedPreview.takeUnless { unavailable },
-                            permissions =
-                                if (unavailable)
-                                    ConnectorRead(
-                                        failure = read.failure,
-                                        confirmedAt = read.confirmedAt,
-                                    )
-                                else state.permissions,
-                        )
+            detailJob =
+                launchTimedRead({ it.detail }, { state, read -> state.copy(detail = read) }) {
+                    load({ service.detail(slug) }) { read ->
+                        val unavailable = read.failure == ConnectorReadFailure.Unavailable
+                        if (unavailable) {
+                            invalidateRename(slug)
+                            permissionJob?.cancel()
+                            permissionJob = null
+                        }
+                        mutableState.update { state ->
+                            state.copy(
+                                detail = read.retaining(state.detail),
+                                selectedPreview = state.selectedPreview.takeUnless { unavailable },
+                                permissions =
+                                    if (unavailable)
+                                        ConnectorRead(
+                                            failure = read.failure,
+                                            confirmedAt = read.confirmedAt,
+                                        )
+                                    else state.permissions,
+                            )
+                        }
                     }
                 }
-            }
         }
         if (pendingAuthorizationTarget()?.slug != slug && accountsJob?.isActive != true) {
             val state = mutableState.value
             if (state.selectedAccountContent == null) {
                 clearColdReadFailure(state.accounts) { it.copy(accounts = it.accounts.confirmed()) }
             }
-            accountsJob = viewModelScope.launch {
-                load({ service.accounts(slug) }) { read ->
-                    if (read.data != null) publishAccounts(slug, read.data)
-                    else {
-                        val unavailable = read.failure == ConnectorReadFailure.Unavailable
-                        if (unavailable) invalidateRename(slug)
-                        mutableState.update { state ->
-                            state.copy(
-                                accounts = read.retaining(state.accounts),
-                                cachedAccounts = state.cachedAccounts.takeUnless { unavailable },
-                                connected =
-                                    if (unavailable)
-                                        state.connected.copy(
-                                            data = state.connected.data?.minus(slug),
-                                        )
-                                    else state.connected,
-                            )
+            accountsJob =
+                launchTimedRead(
+                    { it.accounts },
+                    { state, read -> state.copy(accounts = read) },
+                ) {
+                    load({ service.accounts(slug) }) { read ->
+                        if (read.data != null) publishAccounts(slug, read.data)
+                        else {
+                            val unavailable = read.failure == ConnectorReadFailure.Unavailable
+                            if (unavailable) invalidateRename(slug)
+                            mutableState.update { state ->
+                                state.copy(
+                                    accounts = read.retaining(state.accounts),
+                                    cachedAccounts =
+                                        state.cachedAccounts.takeUnless { unavailable },
+                                    connected =
+                                        if (unavailable)
+                                            state.connected.copy(
+                                                data = state.connected.data?.minus(slug),
+                                            )
+                                        else state.connected,
+                                )
+                            }
                         }
                     }
                 }
-            }
         }
     }
 
@@ -484,13 +493,17 @@ class ConnectorModel(
         clearColdReadFailure(mutableState.value.permissions) {
             it.copy(permissions = it.permissions.confirmed())
         }
-        permissionJob = viewModelScope.launch {
-            load({ service.permissions(slug) }) { read ->
-                mutableState.update { state ->
-                    state.copy(permissions = read.retaining(state.permissions))
+        permissionJob =
+            launchTimedRead(
+                { it.permissions },
+                { state, read -> state.copy(permissions = read) },
+            ) {
+                load({ service.permissions(slug) }) { read ->
+                    mutableState.update { state ->
+                        state.copy(permissions = read.retaining(state.permissions))
+                    }
                 }
             }
-        }
     }
 
     internal fun prepareDisconnect(id: String) {
@@ -1239,6 +1252,20 @@ class ConnectorModel(
     }
 
     private fun canLoad(): Boolean = authorized() && open && foreground
+
+    private fun <T> launchTimedRead(
+        state: (ConnectorUiState) -> ConnectorRead<T>,
+        replace: (ConnectorUiState, ConnectorRead<T>) -> ConnectorUiState,
+        read: suspend () -> Unit,
+    ): Job = viewModelScope.launch {
+        if (!canLoad()) return@launch
+        withConnectorReadClock<T>(
+            snapshotClock,
+            update = { transform -> mutableState.update { replace(it, transform(state(it))) } },
+        ) {
+            read()
+        }
+    }
 
     private suspend fun <T : Any> load(read: suspend () -> T, publish: (ConnectorRead<T>) -> Unit) =
         retryConnectorRead(
