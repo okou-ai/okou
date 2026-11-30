@@ -11,3 +11,14 @@ src/signals/routes/__tests__/chat-thread-run-authority.test.ts	chat-threads-get-
 src/signals/routes/__tests__/chat-thread-run-authority.test.ts	chat-threads-archive-001	first-sweep	600.3,622.0,595.9	600.3	622.0	800	0
 src/signals/routes/__tests__/chat-thread-run-authority.test.ts	chat-threads-model-selection-012	first-sweep	572.9,574.3,574.3	574.3	574.3	600	0
 src/signals/routes/__tests__/chat-thread-run-authority.test.ts	chat-threads-create-015	first-sweep	633.9,656.8,669.1	656.8	669.1	800	0
+src/signals/routes/__tests__/slack-model-recovery-journeys.test.ts	integration-model-recovery-slack-003	initial-split	1008.7,1031.6,1002.7	1008.7	1031.6	-	1
+src/signals/routes/__tests__/slack-model-recovery-journeys.test.ts	integration-model-recovery-slack-010	initial-split	1006.8,987.1,997.4	997.4	1006.8	-	0
+src/signals/routes/__tests__/slack-model-recovery-journeys.test.ts	integration-model-recovery-slack-012	initial-split	1041.0,1046.6,1029.8	1041.0	1046.6	-	3
+src/signals/routes/__tests__/slack-model-recovery-journeys.test.ts	integration-model-recovery-slack-001	first-sweep	982.1,988.7,999.5	988.7	999.5	1000	0
+src/signals/routes/__tests__/slack-model-recovery-journeys.test.ts	integration-model-recovery-slack-003	first-sweep	1011.0,1093.6,1047.1	1047.1	1093.6	-	1
+src/signals/routes/__tests__/slack-model-recovery-journeys.test.ts	integration-model-recovery-slack-004	first-sweep	855.7,893.8,815.7	855.7	893.8	1000	0
+src/signals/routes/__tests__/slack-model-recovery-journeys.test.ts	integration-model-recovery-slack-009	first-sweep	796.6,820.8,795.5	796.6	820.8	1000	0
+src/signals/routes/__tests__/slack-model-recovery-journeys.test.ts	integration-model-recovery-slack-010	first-sweep	955.9,1006.6,1078.9	1006.6	1078.9	-	0
+src/signals/routes/__tests__/slack-model-recovery-journeys.test.ts	integration-model-recovery-slack-012	first-sweep	1073.6,1041.3,1085.6	1073.6	1085.6	-	2
+src/signals/routes/__tests__/slack-model-recovery-journeys.test.ts	integration-model-recovery-slack-013	first-sweep	797.2,806.0,802.8	802.8	806.0	1000	0
+src/signals/routes/__tests__/slack-model-recovery-journeys.test.ts	integration-model-recovery-slack-014	first-sweep	945.2,932.1,951.6	945.2	951.6	1000	0
