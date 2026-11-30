@@ -37,6 +37,14 @@
     <string name="for_you_position">%1$d / %2$d</string>
     <string name="for_you_draft_option">Préparer un brouillon dans la conversation existante</string>
     <string name="for_you_new_option">Envoyer dans une nouvelle conversation</string>
-    <plurals name="for_you_unread"><item quantity="one">%s carte non lue</item><item quantity="other">%s cartes non lues</item></plurals>
-    <plurals name="for_you_automation_failures"><item quantity="one">Mis en pause après %d échec consécutif.</item><item quantity="other">Mis en pause après %d échecs consécutifs.</item></plurals>
+    <plurals name="for_you_unread">
+        <item quantity="one">%s carte non lue</item>
+        <item quantity="many">%s de cartes non lues</item>
+        <item quantity="other">%s cartes non lues</item>
+    </plurals>
+    <plurals name="for_you_automation_failures">
+        <item quantity="one">Mis en pause après %d échec consécutif.</item>
+        <item quantity="many">Mis en pause après %d d’échecs consécutifs.</item>
+        <item quantity="other">Mis en pause après %d échecs consécutifs.</item>
+    </plurals>
 </resources>

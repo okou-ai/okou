@@ -37,6 +37,14 @@
     <string name="for_you_position">%1$d / %2$d</string>
     <string name="for_you_draft_option">Preparar un borrador en el chat existente</string>
     <string name="for_you_new_option">Enviar a un chat nuevo</string>
-    <plurals name="for_you_unread"><item quantity="one">%s tarjeta sin leer</item><item quantity="other">%s tarjetas sin leer</item></plurals>
-    <plurals name="for_you_automation_failures"><item quantity="one">En pausa tras %d fallo consecutivo.</item><item quantity="other">En pausa tras %d fallos consecutivos.</item></plurals>
+    <plurals name="for_you_unread">
+        <item quantity="one">%s tarjeta sin leer</item>
+        <item quantity="many">%s tarjetas sin leer</item>
+        <item quantity="other">%s tarjetas sin leer</item>
+    </plurals>
+    <plurals name="for_you_automation_failures">
+        <item quantity="one">En pausa tras %d fallo consecutivo.</item>
+        <item quantity="many">En pausa tras %d fallos consecutivos.</item>
+        <item quantity="other">En pausa tras %d fallos consecutivos.</item>
+    </plurals>
 </resources>

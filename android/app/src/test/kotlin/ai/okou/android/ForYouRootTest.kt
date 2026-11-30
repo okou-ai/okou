@@ -3,20 +3,28 @@ package ai.okou.android
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import android.os.Looper
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
@@ -134,18 +142,19 @@ class ForYouRootTest {
     }
 
     @Test
-    fun feedbackRetainsCardAndReusesReceiptIdAfterFailure() {
+    fun feedbackRestoresFocusAndReusesReceiptIdAfterFailure() = withHardwareKeyboard {
         val fixture = feed
         fixture.failFeedback = true
         openFeed()
-        val feedback = label(R.string.for_you_feedback)
-        compose.onNodeWithText(feedback).performScrollTo().performClick()
+        val feedback = compose.onNodeWithText(label(R.string.for_you_feedback))
+        feedback.performScrollTo().pressEnter()
         awaitText(label(R.string.for_you_feedback_title))
-        compose.onNodeWithText(label(R.string.settings_cancel)).performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.settings_cancel)).performScrollTo().pressEnter()
+        feedback.assertIsFocused()
         // The title can remain above the viewport when the trigger was scrolled into view.
         compose.onNodeWithText(FIRST_SUGGESTION_TITLE).assertExists()
         assertTrue(fixture.feedback.isEmpty())
-        compose.onNodeWithText(feedback).performScrollTo().performClick()
+        feedback.performKeyInput { pressKey(Key.Enter) }
         compose
             .onNodeWithText(label(R.string.for_you_feedback_done))
             .performScrollTo()
@@ -241,6 +250,22 @@ class ForYouRootTest {
         compose.onNodeWithTag("for_you_entry").performClick()
         awaitText(FIRST_SUGGESTION_TITLE)
     }
+
+    private fun withHardwareKeyboard(run: () -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            run()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    private fun SemanticsNodeInteraction.pressEnter() =
+        performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused().performKeyInput {
+            pressKey(Key.Enter)
+        }
 
     private fun label(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
 

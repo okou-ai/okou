@@ -130,7 +130,9 @@ internal fun ForYouScreen(
                 }
                 if (state.busy)
                     LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
-                WorkspaceFeedbackHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                Box(Modifier.align(Alignment.BottomCenter)) {
+                    WorkspaceFeedbackHost(snackbar, Modifier)
+                }
             }
             val direction = state.direction?.takeIf { it.cardId == card?.id }
             if (direction != null) {

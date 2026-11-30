@@ -122,7 +122,7 @@ internal constructor(
                 mutable.update { it.copy(selectedId = savedCardId) }
             load()
         } else {
-            mutable.update { it.copy(feedbackOpen = false, openChat = null) }
+            mutable.update { it.copy(feedbackOpen = false, notice = null, openChat = null) }
         }
     }
 
@@ -499,14 +499,19 @@ internal constructor(
         mutable.update { state ->
             state
                 .withCards(state.cards.orEmpty().filterNot { it.id == card.id })
-                .copy(notice = message?.let { FeedbackReceipt(ForYouNotice(it)) })
+                .copy(
+                    notice = message?.takeIf { visible }?.let { FeedbackReceipt(ForYouNotice(it)) },
+                )
         }
         refreshSummary()
         deckDirty = true
     }
 
     private fun announce(message: Int, retry: ForYouAction? = null, inPanel: Boolean = false) {
-        mutable.update { it.copy(notice = FeedbackReceipt(ForYouNotice(message, retry, inPanel))) }
+        if (visible)
+            mutable.update {
+                it.copy(notice = FeedbackReceipt(ForYouNotice(message, retry, inPanel)))
+            }
     }
 
     private suspend fun settleIfGone(write: suspend () -> Unit): Boolean =

@@ -116,6 +116,12 @@ class ScreenshotScenario {
             text(label(R.string.for_you_action_failed))
             ScreenshotCapture.capture("action-failure.png")
             text(label(R.string.settings_cancel)).click()
+            text(label(R.string.for_you_later)).click()
+            val cardError = text(label(R.string.for_you_action_failed)).visibleBounds
+            val pager = button(R.string.for_you_next).visibleBounds
+            check(cardError.bottom <= pager.top && cardError.top > pager.top - pager.height() * 3)
+            ScreenshotCapture.capture("card-action-failure.png")
+            fixture.failFeedback = false
             text(label(R.string.for_you_write)).click()
             text(label(R.string.for_you_target, "Personal chat"))
             val editText = By.pkg(app.packageName).clazz("android.widget.EditText").enabled(true)
@@ -167,7 +173,9 @@ class ScreenshotScenario {
             ScreenshotCapture.capture("automation-dark.png")
             fixture.empty = true
             text(label(R.string.for_you_dismiss_reminder)).click()
-            text(label(R.string.for_you_empty))
+            val empty = text(label(R.string.for_you_empty)).visibleBounds
+            val confirmation = text(label(R.string.for_you_reminder_dismissed)).visibleBounds
+            check(confirmation.top >= empty.bottom)
             ScreenshotCapture.capture("empty-dark.png")
         } finally {
             holdCards.countDown()
