@@ -2030,6 +2030,7 @@ internal fun OkouApp(
                                     },
                                     remote = remote,
                                     workflowResults = workflowRead,
+                                    workflowReadStartedAt = workflowState?.catalogStartedAt,
                                     workspacePreparation =
                                         when {
                                             workspaceReady -> null
