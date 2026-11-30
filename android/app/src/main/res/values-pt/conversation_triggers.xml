@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_trigger_loop">Acionamento em ciclo</string>
+    <string name="conversation_trigger_once">Acionamento agendado único</string>
+    <string name="conversation_trigger_manual">Acionamento manual</string>
+    <string name="conversation_trigger_debug">Acionamento de depuração</string>
+    <string name="conversation_trigger_event">Acionamento por evento</string>
+    <string name="conversation_trigger_workflow">Acionamento de fluxo de trabalho</string>
+    <string name="conversation_trigger_chat">Da conversa</string>
+    <string name="conversation_trigger_external">De %1$s</string>
+    <string name="conversation_trigger_external_unknown">Origem externa</string>
+    <string name="conversation_trigger_body_scheduled">A execução agendada foi iniciada.</string>
+    <string name="conversation_trigger_body_loop">A próxima execução foi iniciada.</string>
+    <string name="conversation_trigger_body_once">A execução agendada única foi iniciada.</string>
+    <string name="conversation_trigger_body_manual">A execução manual foi iniciada.</string>
+    <string name="conversation_trigger_body_debug">O resumo de depuração foi solicitado.</string>
+    <string name="conversation_trigger_body_webhook">Uma solicitação de webhook assinada foi recebida.</string>
+    <string name="conversation_trigger_body_meet">Uma transcrição do Google Meet está disponível.</string>
+    <string name="conversation_trigger_body_chat_completed">A tarefa da conversa de origem foi concluída.</string>
+    <string name="conversation_trigger_body_chat_failed">A tarefa da conversa de origem falhou.</string>
+    <string name="conversation_trigger_body_chat_cancelled">A tarefa da conversa de origem foi cancelada.</string>
+</resources>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_trigger_loop">Schleifenauslöser</string>
+    <string name="conversation_trigger_once">Einmaliger Zeitplan</string>
+    <string name="conversation_trigger_manual">Manueller Auslöser</string>
+    <string name="conversation_trigger_debug">Debug-Auslöser</string>
+    <string name="conversation_trigger_event">Ereignisauslöser</string>
+    <string name="conversation_trigger_workflow">Workflow-Auslöser</string>
+    <string name="conversation_trigger_chat">Aus Chat</string>
+    <string name="conversation_trigger_external">Von %1$s</string>
+    <string name="conversation_trigger_external_unknown">Externe Quelle</string>
+    <string name="conversation_trigger_body_scheduled">Geplanter Lauf gestartet.</string>
+    <string name="conversation_trigger_body_loop">Der nächste Lauf wurde gestartet.</string>
+    <string name="conversation_trigger_body_once">Einmalig geplanter Lauf gestartet.</string>
+    <string name="conversation_trigger_body_manual">Manueller Lauf gestartet.</string>
+    <string name="conversation_trigger_body_debug">Debug-Briefing angefordert.</string>
+    <string name="conversation_trigger_body_webhook">Eine signierte Webhook-Anfrage ist eingegangen.</string>
+    <string name="conversation_trigger_body_meet">Ein Google-Meet-Transkript ist verfügbar.</string>
+    <string name="conversation_trigger_body_chat_completed">Die Aufgabe im Quellchat wurde abgeschlossen.</string>
+    <string name="conversation_trigger_body_chat_failed">Die Aufgabe im Quellchat ist fehlgeschlagen.</string>
+    <string name="conversation_trigger_body_chat_cancelled">Die Aufgabe im Quellchat wurde abgebrochen.</string>
+</resources>

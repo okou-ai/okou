@@ -569,13 +569,25 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
 
     @Test
     fun incompleteReceiptKeepsTheConfirmedAccountInDetailAndDirectory() =
-        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+        withModel(
+            CONNECTOR_CALENDAR,
+            configure = { it.inspectionReplyGate = CountDownLatch(1) },
+        ) { fixture, model ->
             val target = CONNECTOR_CALENDAR_SECONDARY
             val before = model.await { state ->
                 state.connected.data?.get(CONNECTOR_CALENDAR)?.accounts?.any {
                     it.id == target && it.status == ConnectorAccountStatus.UpdatePermissions
                 } == true
             }
+            assertEquals(
+                ConnectorAccountStatus.Unknown,
+                before.accountsFor("slack").single().status,
+            )
+            requireNotNull(fixture.inspectionReplyGate).countDown()
+            model.await {
+                it.accountsFor("slack").singleOrNull()?.status == ConnectorAccountStatus.Reauthorize
+            }
+
             suspend fun openAttempt() {
                 model.startAuthorization(target, "oauth", emptyMap())
                 model.await {
@@ -596,7 +608,10 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             }
             assertNull(incomplete.action?.result)
             assertEquals(before.accounts.data, incomplete.accounts.data)
-            assertEquals(before.connected.data, incomplete.connected.data)
+            assertEquals(
+                before.connected.data?.get(CONNECTOR_CALENDAR)?.accounts,
+                incomplete.connected.data?.get(CONNECTOR_CALENDAR)?.accounts,
+            )
 
             fixture.expiredExactAccountId = null
             openAttempt()
@@ -684,7 +699,7 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
     }
 
     @Test
-    fun aDeviceCodeAndItsProviderPageRemainUsableAfterForegrounding() {
+    fun aDeviceCodeCanRetryAFailedLaunchButOnlyOpensTheProviderOnce() {
         withModel(CONNECTOR_DEVICE_EXAMPLE, includeGrantExamples = true) { _, model ->
             model.startAuthorization(null, "device-auth", emptyMap())
             val ready = model.await {
@@ -695,13 +710,21 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
 
             model.pause()
             model.resume()
+            model.openBrowser { false }
+            val failed = requireNotNull(model.uiState.value.action)
+            assertEquals(ConnectorProblem.BrowserUnavailable, failed.problem)
+            assertFalse(failed.browserOpened)
+            assertEquals(attempt, failed.authorization)
+
             model.openBrowser { url ->
                 assertEquals(CONNECTOR_AUTHORIZATION_URL, url.toString())
                 true
             }
             val opened = requireNotNull(model.uiState.value.action)
             assertTrue(opened.browserOpened)
+            assertNull(opened.problem)
             assertEquals(attempt, opened.authorization)
+            model.openBrowser { error("The same device attempt must not reopen its provider") }
         }
     }
 

@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.254.14](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.13...runner-rs-v0.254.14) (2026-11-30)
+
+
+### Refactoring
+
+* **runner:** own managed json slicing in the preset document ([#52081](https://github.com/okou-ai/okou/issues/52081)) ([281393b](https://github.com/okou-ai/okou/commit/281393bf70996fb02be6c035ccd442c08f35151a))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.254.13](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.12...runner-rs-v0.254.13) (2026-11-30)
+
+
+### Bug Fixes
+
+* **runner:** add the python command to sandbox templates ([#52050](https://github.com/okou-ai/okou/issues/52050)) ([afd9084](https://github.com/okou-ai/okou/commit/afd908479ea1ada81f0d2ab7a928433f5ee531a0))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.254.12](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.11...runner-rs-v0.254.12) (2026-11-30)
+
+
+### Refactoring
+
+* **runner:** share guarded idle interrupted transition validation ([#52026](https://github.com/okou-ai/okou/issues/52026)) ([fea9ced](https://github.com/okou-ai/okou/commit/fea9ced40ef7f1e63b5eb0719e7ac771617bac5a))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.254.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.10...runner-rs-v0.254.11) (2026-11-30)
 
 ## [0.254.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.9...runner-rs-v0.254.10) (2026-11-30)

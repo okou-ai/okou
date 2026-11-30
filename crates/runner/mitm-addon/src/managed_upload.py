@@ -12,7 +12,6 @@ import flow_metadata_keys as keys
 import stream_capture
 
 _uploads: WeakSet[Upload] = WeakSet()
-PARSE_SLICE = 4096
 
 
 class UploadRejectedError(ValueError):
@@ -79,8 +78,7 @@ class Upload:
         if chunk:
             if self.received > self.length or self.validator is None:
                 raise UploadRejectedError("incomplete_body")
-            for offset in range(0, len(chunk), PARSE_SLICE):
-                self.validator.feed(chunk[offset : offset + PARSE_SLICE])
+            self.validator.feed(chunk)
             if self.received == self.length:
                 self.validator.finish()
                 self.validator = None

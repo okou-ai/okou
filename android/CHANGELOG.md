@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.74.3](https://github.com/okou-ai/okou/compare/android-v0.74.2...android-v0.74.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **android:** align the device authorization waiting state ([#52062](https://github.com/okou-ai/okou/issues/52062)) ([79b993f](https://github.com/okou-ai/okou/commit/79b993f3ad232fb4dc889c02f7e95a103830a0ce))
+* **android:** fit tool directory labels at large text sizes ([#52068](https://github.com/okou-ai/okou/issues/52068)) ([8374725](https://github.com/okou-ai/okou/commit/837472514e8c707cfd7e92abcdca9aff4f3ebe58))
+* **android:** preserve model picker focus across window changes ([#52065](https://github.com/okou-ai/okou/issues/52065)) ([508689d](https://github.com/okou-ai/okou/commit/508689d07bd7089de68dd70398c5f4d26363f7f2))
+
+## [0.74.2](https://github.com/okou-ai/okou/compare/android-v0.74.1...android-v0.74.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **android:** anchor workspace search feedback to active reads ([#52045](https://github.com/okou-ai/okou/issues/52045)) ([ddf42cf](https://github.com/okou-ai/okou/commit/ddf42cf5c11dc6783844e5ad32cdf02c3aa6963f))
+
+## [0.74.1](https://github.com/okou-ai/okou/compare/android-v0.74.0...android-v0.74.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **android:** align artifact preview continuation with design ([#52020](https://github.com/okou-ai/okou/issues/52020)) ([be2ca90](https://github.com/okou-ai/okou/commit/be2ca9070781159e9cd97c7c4fad8ec2b524cd3b))
+* **android:** align connector service account buttons ([#52019](https://github.com/okou-ai/okou/issues/52019)) ([bd29070](https://github.com/okou-ai/okou/commit/bd290702ea7d17a3ab274cf149a7e11911e622e5))
+* **android:** keep workspace switch feedback and focus visible ([#52025](https://github.com/okou-ai/okou/issues/52025)) ([d2dab03](https://github.com/okou-ai/okou/commit/d2dab03e7f4c0c1855d56e95266ba7fccb6a888c))
+* **android:** share tool directory skeleton text geometry ([#52021](https://github.com/okou-ai/okou/issues/52021)) ([231dc04](https://github.com/okou-ai/okou/commit/231dc046c7f5a2efc788e22a6bb8e3f218846e5f))
+* **android:** time remaining settings skeletons from active reads ([#51979](https://github.com/okou-ai/okou/issues/51979)) ([3aa8988](https://github.com/okou-ai/okou/commit/3aa89885d0dea0b7f6726b88a6e5c79702354bfe))
+
 ## [0.74.0](https://github.com/okou-ai/okou/compare/android-v0.73.5...android-v0.74.0) (2026-11-30)
 
 

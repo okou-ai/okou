@@ -10,6 +10,74 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.151.0](https://github.com/okou-ai/okou/compare/api-v2.150.0...api-v2.151.0) (2026-11-30)
+
+
+### Features
+
+* **api:** accept atom member usage pack grants on free plans ([#52061](https://github.com/okou-ai/okou/issues/52061)) ([04d3f3d](https://github.com/okou-ai/okou/commit/04d3f3decceb21b7dd362fab9526b25e7dcc8682))
+* **api:** provision stripe customers when workspaces are created ([#52077](https://github.com/okou-ai/okou/issues/52077)) ([01bc78f](https://github.com/okou-ai/okou/commit/01bc78f77104ff7e3082f115f825518bb5526163))
+
+
+### Performance Improvements
+
+* **api:** backfill legacy workflow bundles from cron ([#52059](https://github.com/okou-ai/okou/issues/52059)) ([c15dc68](https://github.com/okou-ai/okou/commit/c15dc6802f4eda806f212b52cc8c094157da9838))
+* **api:** bind connector catalog slugs as arrays ([#52027](https://github.com/okou-ai/okou/issues/52027)) ([8f1ff66](https://github.com/okou-ai/okou/commit/8f1ff66db283c094439281828620a1c9d37fd17f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.3
+    * @okouai/core bumped to 8.891.4
+    * @okouai/db bumped to 2.74.13
+    * @okouai/pi-agent-runtime bumped to 1.52.122
+
+## [2.150.0](https://github.com/okou-ai/okou/compare/api-v2.149.0...api-v2.150.0) (2026-11-30)
+
+
+### Features
+
+* **api:** force app.vm0.ai clients to upgrade to v0.1204.0 ([#52060](https://github.com/okou-ai/okou/issues/52060)) ([40ef99e](https://github.com/okou-ai/okou/commit/40ef99e65816cfd892d4b4f75c58c7d0b38b9a6c))
+
+
+### Bug Fixes
+
+* **api:** require iOS 0.75.0 for TestFlight clients ([#52066](https://github.com/okou-ai/okou/issues/52066)) ([d2c7861](https://github.com/okou-ai/okou/commit/d2c7861de80f9aa476b5b84b9aecc7b74e7fff8d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.2
+    * @okouai/core bumped to 8.891.3
+    * @okouai/db bumped to 2.74.12
+    * @okouai/pi-agent-runtime bumped to 1.52.121
+
+## [2.149.0](https://github.com/okou-ai/okou/compare/api-v2.148.0...api-v2.149.0) (2026-11-30)
+
+
+### Features
+
+* aggregate voice clips into single composer slot across web, ios, and api ([#52030](https://github.com/okou-ai/okou/issues/52030)) ([b507f40](https://github.com/okou-ai/okou/commit/b507f407c0f81744c208ab4e8a612b427b9145ba))
+
+
+### Bug Fixes
+
+* rename remote device channels to connections ([#52036](https://github.com/okou-ai/okou/issues/52036)) ([abb127a](https://github.com/okou-ai/okou/commit/abb127ab126568bb89f3fd4f3be938c4051e6e1e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.1
+    * @okouai/core bumped to 8.891.2
+    * @okouai/db bumped to 2.74.11
+    * @okouai/pi-agent-runtime bumped to 1.52.120
+
 ## [2.148.0](https://github.com/okou-ai/okou/compare/api-v2.147.3...api-v2.148.0) (2026-11-30)
 
 

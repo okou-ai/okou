@@ -159,6 +159,11 @@ The feature owner receives semantic text/document edits; rendering must not crea
 new business owners or imperatively start duplicate requests. Maintain accessibility
 names, font scaling, contrast and system inset/keyboard handling.
 
+Use `SettingsModal` for adaptive settings panels. Its centered dialog measures
+the panel within stable platform window bounds, even as a scroll body or size
+animation changes the panel height. Keep those content changes inside the panel
+and let the shared host own window sizing and outside dismissal.
+
 Retain editable text together with its native selection/composition value at
 the presentation owner. A business preview or submission is a separate immutable
 snapshot; do not synchronize two continuously editable strings with an effect.

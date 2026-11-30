@@ -1,5 +1,42 @@
 # Changelog
 
+## [8.891.4](https://github.com/okou-ai/okou/compare/core-v8.891.3...core-v8.891.4) (2026-11-30)
+
+
+### Performance Improvements
+
+* **api:** backfill legacy workflow bundles from cron ([#52059](https://github.com/okou-ai/okou/issues/52059)) ([c15dc68](https://github.com/okou-ai/okou/commit/c15dc6802f4eda806f212b52cc8c094157da9838))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.3
+
+## [8.891.3](https://github.com/okou-ai/okou/compare/core-v8.891.2...core-v8.891.3) (2026-11-30)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.2
+
+## [8.891.2](https://github.com/okou-ai/okou/compare/core-v8.891.1...core-v8.891.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* rename remote device channels to connections ([#52036](https://github.com/okou-ai/okou/issues/52036)) ([abb127a](https://github.com/okou-ai/okou/commit/abb127ab126568bb89f3fd4f3be938c4051e6e1e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.1
+
 ## [8.891.1](https://github.com/okou-ai/okou/compare/core-v8.891.0...core-v8.891.1) (2026-11-30)
 
 

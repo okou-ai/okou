@@ -874,45 +874,90 @@ internal data class WorkflowsRoute(
     val tab: WorkflowTab = WorkflowTab.Instructions,
     val scope: WorkflowScope = WorkflowScope.All,
     val draftReturn: WorkflowDraftReturn? = null,
-    val resourceReturnRow: String? = null,
+    val sourceReturnRow: String? = null,
+    val triggerSource: ConversationLinkSource? = null,
 )
+
+internal data class WorkflowChatReturn(val origin: WorkspaceNavigation, val route: WorkflowsRoute)
 
 @Composable
 internal fun rememberWorkflowsRoute(): MutableState<WorkflowsRoute> =
     rememberSaveable(
         stateSaver =
-            listSaver<WorkflowsRoute, String>(
-                save = {
-                    listOf(
-                        it.mode.name,
-                        it.id.orEmpty(),
-                        it.tab.name,
-                        it.scope.name,
-                        it.draftReturn?.action?.name.orEmpty(),
-                        (it.draftReturn?.restoreFocus == true).toString(),
-                        it.resourceReturnRow.orEmpty(),
-                    )
-                },
-                restore = { saved ->
-                    val (mode, id, tab, scope) = saved
-                    WorkflowsRoute(
-                        WorkflowsMode.valueOf(mode),
-                        id.ifEmpty { null },
-                        WorkflowTab.valueOf(tab),
-                        WorkflowScope.valueOf(scope),
-                        saved.getOrNull(4)?.takeIf(String::isNotEmpty)?.let { action ->
-                            WorkflowDraftReturn(
-                                WorkflowDraftAction.valueOf(action),
-                                saved.getOrNull(5).toBoolean(),
-                            )
-                        },
-                        resourceReturnRow = saved.getOrNull(6)?.ifEmpty { null },
-                    )
-                },
+            listSaver<WorkflowsRoute, Any>(
+                save = { it.savedFields() },
+                restore = ::restoreWorkflowsRoute,
             ),
     ) {
         mutableStateOf(WorkflowsRoute())
     }
+
+@Composable
+internal fun rememberWorkflowChatReturns(): MutableState<List<WorkflowChatReturn>> =
+    rememberSaveable(
+        stateSaver =
+            listSaver<List<WorkflowChatReturn>, Any>(
+                save = { returns ->
+                    returns.map {
+                        arrayListOf(
+                            ArrayList(it.origin.savedFields()),
+                            ArrayList(it.route.savedFields()),
+                        )
+                    }
+                },
+                restore = { returns ->
+                    returns.map { saved ->
+                        val (origin, route) = saved as List<*>
+                        WorkflowChatReturn(
+                            restoreWorkspaceNavigation(origin as List<*>),
+                            restoreWorkflowsRoute(route as List<*>),
+                        )
+                    }
+                },
+            ),
+    ) {
+        mutableStateOf(emptyList())
+    }
+
+private fun WorkflowsRoute.savedFields(): List<Any> =
+    listOf(
+        mode.name,
+        id.orEmpty(),
+        tab.name,
+        scope.name,
+        draftReturn?.action?.name.orEmpty(),
+        (draftReturn?.restoreFocus == true).toString(),
+        sourceReturnRow.orEmpty(),
+        triggerSource?.key.orEmpty(),
+        triggerSource?.anchor?.eventId.orEmpty(),
+        triggerSource?.anchor?.offsetDp ?: 0f,
+    )
+
+private fun restoreWorkflowsRoute(saved: List<Any?>): WorkflowsRoute {
+    val (mode, id, tab, scope) = saved
+    return WorkflowsRoute(
+        WorkflowsMode.valueOf(mode as String),
+        (id as String).ifEmpty { null },
+        WorkflowTab.valueOf(tab as String),
+        WorkflowScope.valueOf(scope as String),
+        (saved.getOrNull(4) as? String)?.takeIf(String::isNotEmpty)?.let { action ->
+            WorkflowDraftReturn(WorkflowDraftAction.valueOf(action), saved.getOrNull(5) == "true")
+        },
+        sourceReturnRow = (saved.getOrNull(6) as? String)?.ifEmpty { null },
+        triggerSource =
+            (saved.getOrNull(7) as? String)
+                ?.ifEmpty { null }
+                ?.let { key ->
+                    val anchor =
+                        (saved.getOrNull(8) as? String)
+                            ?.ifEmpty { null }
+                            ?.let {
+                                ConversationAnchor(it, saved[9] as Float)
+                            }
+                    ConversationLinkSource(key, anchor)
+                },
+    )
+}
 
 @Composable
 internal fun rememberWorkflowDiscardConfirmation(

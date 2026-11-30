@@ -659,7 +659,5 @@ def write_batch_replacement(test):
 
 
 def assert_unpark_witness_refusals(test, changes):
-    original = copy.deepcopy(test.witnesses)
-    report_test.assert_indexed_witness_refusals(test, original, changes)
-    test.witnesses = original
+    report_test.assert_indexed_witness_refusals(test, changes)
     test.validate()

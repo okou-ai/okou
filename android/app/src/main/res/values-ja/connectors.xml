@@ -69,6 +69,7 @@
     <string name="connector_authorization_unconfirmed">認可の結果は確認できていません。再試行する前にサービスのアカウントを確認してください。</string>
     <string name="connector_submitting">送信中…</string>
     <string name="connector_waiting_provider">サービスによる認可の確認を待っています…</string>
+    <string name="connector_waiting_authorization">認可の完了を待機中…</string>
     <string name="connector_change_failed">操作を完了できませんでした。アカウントを確認してもう一度お試しください。</string>
     <string name="connector_device_code">このコードを提供元のページに入力します</string>
     <string name="connector_external_code">認証コード</string>

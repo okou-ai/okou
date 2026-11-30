@@ -22,9 +22,11 @@ async function record(
   {
     vadProbability = 0.95,
     onWindowReceived,
+    onPolishRequested,
   }: {
     vadProbability?: number | ((frame: Float32Array) => number);
     onWindowReceived?: (count: number) => void;
+    onPolishRequested?: () => void;
   } = {},
 ) {
   const microphone = context.mocks.deferred<(samples: Float32Array) => void>();
@@ -69,6 +71,7 @@ async function record(
     });
   });
   context.mocks.api(voiceIoPolishSegmentsContract.post, ({ body, respond }) => {
+    onPolishRequested?.();
     return respond(200, { text: body.segments.join(" ") });
   });
   createChatCapabilityHelpers(context).installCapabilityChat({ events: [] });
@@ -79,8 +82,12 @@ async function record(
   return { editor, files, stop, microphone: await microphone.promise };
 }
 test("voice-draft-audio-014 A stopped 42-second recording transcribes four overlapping windows", async () => {
-  const { files, editor, stop } = await record(rate, 41 * rate);
+  const polishRequested = context.mocks.deferred<void>();
+  const { files, editor, stop } = await record(rate, 41 * rate, {
+    onPolishRequested: polishRequested.resolve,
+  });
   click(stop);
+  await polishRequested.promise;
   await waitFor(() => {
     return expect(editor).toHaveTextContent(
       "Window 1 Window 2 Window 3 Window 4",

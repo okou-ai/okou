@@ -120,14 +120,19 @@ def assert_scalar_refusals(test, witnesses, validate):
                 node[path[-1]] = value
 
 
-def assert_indexed_witness_refusals(test, original, changes):
-    """Check each mutation against a fresh copy of the saved witnesses."""
-    for index, change in enumerate(changes):
-        with test.subTest(change=index):
-            test.witnesses = copy.deepcopy(original)
-            change()
-            with test.assertRaises(ValueError):
-                test.validate()
+def assert_indexed_witness_refusals(test, changes):
+    """Check each mutation independently and restore the original witnesses."""
+    original = test.witnesses
+    witness_snapshot = json.dumps(original)
+    try:
+        for index, change in enumerate(changes):
+            with test.subTest(change=index):
+                test.witnesses = json.loads(witness_snapshot)
+                change()
+                with test.assertRaises(ValueError):
+                    test.validate()
+    finally:
+        test.witnesses = original
 
 
 def assert_witness_omission_and_duplication_refused(test):

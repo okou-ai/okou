@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_trigger_loop">반복 트리거</string>
+    <string name="conversation_trigger_once">일회성 예약 트리거</string>
+    <string name="conversation_trigger_manual">수동 트리거</string>
+    <string name="conversation_trigger_debug">디버그 트리거</string>
+    <string name="conversation_trigger_event">이벤트 트리거</string>
+    <string name="conversation_trigger_workflow">워크플로 트리거</string>
+    <string name="conversation_trigger_chat">채팅에서</string>
+    <string name="conversation_trigger_external">%1$s에서</string>
+    <string name="conversation_trigger_external_unknown">외부 출처</string>
+    <string name="conversation_trigger_body_scheduled">예약 실행이 시작되었습니다.</string>
+    <string name="conversation_trigger_body_loop">다음 실행이 시작되었습니다.</string>
+    <string name="conversation_trigger_body_once">일회성 예약 실행이 시작되었습니다.</string>
+    <string name="conversation_trigger_body_manual">수동 실행이 시작되었습니다.</string>
+    <string name="conversation_trigger_body_debug">디버그 브리핑을 요청했습니다.</string>
+    <string name="conversation_trigger_body_webhook">서명된 웹훅 요청을 받았습니다.</string>
+    <string name="conversation_trigger_body_meet">Google Meet 스크립트가 준비되었습니다.</string>
+    <string name="conversation_trigger_body_chat_completed">원본 채팅의 작업이 완료되었습니다.</string>
+    <string name="conversation_trigger_body_chat_failed">원본 채팅의 작업이 실패했습니다.</string>
+    <string name="conversation_trigger_body_chat_cancelled">원본 채팅의 작업이 취소되었습니다.</string>
+</resources>

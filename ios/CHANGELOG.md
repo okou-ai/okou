@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.75.1](https://github.com/okou-ai/okou/compare/ios-v0.75.0...ios-v0.75.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ios:** preserve sources in for you draft handoffs ([#52078](https://github.com/okou-ai/okou/issues/52078)) ([8f07e2a](https://github.com/okou-ai/okou/commit/8f07e2a6aa63c402d7cfd7438cf2c2b7394c4dfd))
+* **ios:** upload chat attachment parts concurrently and retry transient failures ([#52073](https://github.com/okou-ai/okou/issues/52073)) ([61dd9a8](https://github.com/okou-ai/okou/commit/61dd9a878452e587a37a9467337159977f712fc3))
+
+## [0.75.0](https://github.com/okou-ai/okou/compare/ios-v0.74.4...ios-v0.75.0) (2026-11-30)
+
+
+### Features
+
+* aggregate voice clips into single composer slot across web, ios, and api ([#52030](https://github.com/okou-ai/okou/issues/52030)) ([b507f40](https://github.com/okou-ai/okou/commit/b507f407c0f81744c208ab4e8a612b427b9145ba))
+
+
+### Bug Fixes
+
+* rename remote device channels to connections ([#52036](https://github.com/okou-ai/okou/issues/52036)) ([abb127a](https://github.com/okou-ai/okou/commit/abb127ab126568bb89f3fd4f3be938c4051e6e1e))
+
 ## [0.74.4](https://github.com/okou-ai/okou/compare/ios-v0.74.3...ios-v0.74.4) (2026-11-30)
 
 

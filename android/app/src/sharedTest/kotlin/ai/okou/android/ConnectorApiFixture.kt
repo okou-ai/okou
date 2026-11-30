@@ -92,6 +92,7 @@ internal class ConnectorApiFixture(
     @Volatile var rejectPolicyWrite: Int? = null
     val policyWriteReplyStarted = CountDownLatch(1)
     @Volatile var overviewReplyGate: CountDownLatch? = null
+    @Volatile var inspectionReplyGate: CountDownLatch? = null
     @Volatile var failChatOverview = false
     val chatConnectorReads = CopyOnWriteArrayList<Pair<String, String?>>()
     @Volatile var devicePollStatus = "pending"
@@ -286,6 +287,8 @@ internal class ConnectorApiFixture(
                         externalAccountReplyGate?.await()
                     }
                     val response = synchronized(accounts) { respond(request) }
+                    if (url.encodedPath == "/api/connector-accounts/inspect")
+                        inspectionReplyGate?.await()
                     if (url.encodedPath == "/api/connector-account-access/policies") {
                         val gate = policyReadReplyGate
                         policyReadReplyStarted.countDown()
@@ -856,6 +859,7 @@ internal class ConnectorApiFixture(
         discoveryGate?.countDown()
         detailReplyGate?.countDown()
         overviewReplyGate?.countDown()
+        inspectionReplyGate?.countDown()
         policyReadReplyGate?.countDown()
         policyWriteReplyGate?.countDown()
         devicePollReplyGate?.countDown()

@@ -224,6 +224,38 @@ internal abstract class WorkflowRootTestFixture {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
     @Test
+    @Config(qualifiers = "en-rUS-w900dp-h720dp")
+    fun wideDirectoryKeepsTheFullTitleAndNewActionAtLargeTextSize() {
+        val originalScale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            app.gate.countDown()
+            compose.onNodeWithContentDescription("Workflows").performClick()
+
+            val heading =
+                compose.onNode(
+                    hasText("Workflows") and
+                        SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading),
+                    useUnmergedTree = true,
+                )
+            val layouts = mutableListOf<TextLayoutResult>()
+            heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals(1, layouts.single().lineCount)
+            val newAction = compose.onNodeWithTag("workflow_create").assertIsEnabled()
+            assertTrue(
+                newAction.getUnclippedBoundsInRoot().top >=
+                    heading.getUnclippedBoundsInRoot().bottom,
+            )
+            compose.onNodeWithText("New").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithContentDescription("Workflows").assertIsDisplayed()
+        } finally {
+            RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+
+    @Test
     fun shortDirectoryKeepsFilteredResultsReachable() {
         val originalQualifiers = RuntimeEnvironment.getQualifiers()
         val originalScale = RuntimeEnvironment.getFontScale()
@@ -359,6 +391,74 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
             RuntimeEnvironment.setQualifiers(originalQualifiers)
             RuntimeEnvironment.setFontScale(originalScale)
         }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w412dp-h840dp",
+    application = WorkflowRootApplication::class,
+)
+internal class WorkflowTriggerRootTest : WorkflowRootTestFixture() {
+
+    @Test
+    fun triggerSourceOpensAutomationDetailsAndReturnsFocusToTheSource() = withHardwareKeyboard {
+        val id = "a2251dc3-8888-4888-8888-888888888888"
+        val payload =
+            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Release checklist","workflowId":"$WORKFLOW_RELEASE"},{"type":"text","text":"This workflow started on schedule."}]}}"""
+        app.fixture.chats.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(historyEventWire(id, 1, type = "input.automation", payload = payload)),
+        )
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_tab_history").performClick()
+        val sourceRun = hasTestTag("workflow_run_$WORKFLOW_SOURCE_RUN") and hasClickAction()
+        compose.waitUntilExactlyOneExists(sourceRun, 10_000)
+        compose.onNode(sourceRun).performClick()
+        val tag = "trigger_source_$id"
+        waitForTag(tag)
+        val source = compose.onNodeWithTag(tag)
+        val position = source.getUnclippedBoundsInRoot()
+        source.pressEnter()
+        waitForTag("workflow_detail_title")
+        compose.onNodeWithTag("workflow_detail_title").assertTextContains("Release checklist")
+        compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
+        compose.activityRule.scenario.recreate()
+        waitForTag("workflow_detail_title")
+        compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
+        back()
+        compose.waitUntilExactlyOneExists(hasTestTag(tag) and isFocused(), 10_000)
+        assertEquals(position, source.getUnclippedBoundsInRoot())
+        compose.onNodeWithText("Scheduled run started.").assertIsDisplayed()
+        back()
+        compose.onNodeWithTag("workflow_tab_history").assertIsSelected()
+    }
+
+    @Test
+    fun triggerCanOpenAWorkflowCreatedSinceTheCatalogWasRead() {
+        val id = "a2251dc3-9999-4999-8999-999999999999"
+        val payload =
+            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Release checklist","workflowId":"$WORKFLOW_RELEASE"},{"type":"text","text":"This workflow started on schedule."}]}}"""
+        app.fixture.chats.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(historyEventWire(id, 1, type = "input.automation", payload = payload)),
+        )
+        app.fixture.releaseInCatalog = false
+        app.gate.countDown()
+        compose.onNodeWithContentDescription("Workflows").performClick()
+        waitForTag("workflow_row_$WORKFLOW_SHARED")
+        back()
+
+        app.fixture.releaseInCatalog = true
+        waitFor("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        val source = hasTestTag("trigger_source_$id") and hasClickAction()
+        compose.waitUntilExactlyOneExists(source, 10_000)
+        compose.onNode(source).performClick()
+        waitForTag("workflow_detail_title")
+        compose.onNodeWithTag("workflow_detail_title").assertTextContains("Release checklist")
+        compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
     }
 }
 

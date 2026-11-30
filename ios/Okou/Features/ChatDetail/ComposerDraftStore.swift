@@ -429,9 +429,6 @@ final class ComposerDraftStore {
       let incoming = suggestion.draftUserMessage, incoming.isSupported
     else { throw ChatError.composerUnavailable }
     let existing = value
-    let suffix = existing.draftUserMessage?.parts ?? []
-    let separator: [MessageJSON] =
-      suffix.isEmpty ? [] : [.object(["type": .string("text"), "text": .string("\n\n")])]
     let files = existing.draftAttachments ?? []
     let existingIDs = Set(files.map(\.id))
     let added = (suggestion.draftAttachments ?? []).filter { !existingIDs.contains($0.id) }
@@ -440,8 +437,10 @@ final class ComposerDraftStore {
     guard referenced.isSubset(of: Set((files + added).map(\.id))) else {
       throw ChatError.composerUnavailable
     }
+    let merged = try (existing.draftUserMessage ?? ChatDraftDocument()).prependingSuggestion(
+      incoming)
     try attachments.appendRemoteFiles(added)
-    document = ChatDraftDocument(parts: incoming.parts + separator + suffix)
+    document = merged
     metadata = files + added
     resetEditors()
     changed()

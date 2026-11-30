@@ -4,6 +4,7 @@ import ai.okou.android.state.rememberSettingsChoiceFocus
 import ai.okou.android.state.rememberSettingsFlag
 import ai.okou.android.updates.updateFocusOutline
 import android.os.Build
+import android.view.WindowManager.LayoutParams.MATCH_PARENT
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.compose.BackHandler
@@ -40,6 +41,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -74,6 +77,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -91,6 +96,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -428,6 +434,16 @@ internal fun SettingsModal(
                     decorFitsSystemWindows = !fitContentInsets,
                 ),
         ) {
+            if (!fullScreen) {
+                val window = (LocalView.current.parent as DialogWindowProvider).window
+                SideEffect {
+                    // Keep window measurement independent of panel height and its animations.
+                    // Dialog still centers the measured panel and handles presses outside it.
+                    if (window.attributes.height != MATCH_PARENT) {
+                        window.setLayout(MATCH_PARENT, MATCH_PARENT)
+                    }
+                }
+            }
             Surface(
                 if (fullScreen) Modifier.fillMaxSize()
                 else Modifier.padding(horizontal = 24.dp).widthIn(max = 460.dp).fillMaxWidth(),
@@ -999,7 +1015,7 @@ internal fun SettingsChoicePanel(
     selectionPending: Boolean = false,
     content: @Composable ((String) -> Modifier) -> Unit,
 ) {
-    var focusedKey by rememberSettingsChoiceFocus()
+    val focusedKey = rememberSettingsChoiceFocus()
     val inputMode = LocalInputModeManager.current
     SettingsSheet(
         title,
@@ -1009,28 +1025,52 @@ internal fun SettingsChoicePanel(
         snackbar = snackbar,
         manageSnackbarTimeout = false,
     ) {
-        // The previous row can regain focus after activation re-enables the choices.
-        val openingKey =
-            remember(selectionPending) {
-                if (selectionPending) null else focusedKey?.takeIf(isAvailable) ?: initialKey
-            }
-        val focus = remember(openingKey) { FocusRequester() }
-        var positioned by remember(openingKey) { mutableStateOf(false) }
-        var coordinates by remember(openingKey) { mutableStateOf<LayoutCoordinates?>(null) }
-        LaunchedEffect(coordinates) {
-            if (!positioned && coordinates?.isAttached == true) {
-                positioned = true
-                if (inputMode.inputMode == InputMode.Keyboard) focus.requestFocus()
-            }
+        SettingsChoiceFocus(
+            focusedKey,
+            initialKey,
+            isAvailable,
+            inputMode,
+            selectionPending,
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal fun SettingsChoiceFocus(
+    focusedKey: MutableState<String?>,
+    initialKey: String?,
+    isAvailable: (String) -> Boolean,
+    inputMode: InputModeManager = LocalInputModeManager.current,
+    selectionPending: Boolean = false,
+    revealOnOpen: Boolean = false,
+    content: @Composable ((String) -> Modifier) -> Unit,
+) {
+    // Keep the last option outside the modal so a replacement panel can restore it.
+    val openingKey =
+        remember(selectionPending) {
+            if (selectionPending) null else focusedKey.value?.takeIf(isAvailable) ?: initialKey
         }
-        val anchor =
-            Modifier.focusRequester(focus).onGloballyPositioned {
+    val focus = remember(openingKey) { FocusRequester() }
+    val reveal = if (revealOnOpen) remember(openingKey) { BringIntoViewRequester() } else null
+    var positioned by remember(openingKey) { mutableStateOf(false) }
+    var coordinates by remember(openingKey) { mutableStateOf<LayoutCoordinates?>(null) }
+    LaunchedEffect(coordinates) {
+        if (!positioned && coordinates?.isAttached == true) {
+            positioned = true
+            if (inputMode.inputMode == InputMode.Keyboard) focus.requestFocus()
+            reveal?.bringIntoView()
+        }
+    }
+    val anchor =
+        Modifier.focusRequester(focus)
+            .then(if (reveal == null) Modifier else Modifier.bringIntoViewRequester(reveal))
+            .onGloballyPositioned {
                 if (!positioned && coordinates?.isAttached != true) coordinates = it
             }
-        content { key ->
-            (if (key == openingKey) anchor else Modifier).onFocusChanged {
-                if (it.isFocused) focusedKey = key
-            }
+    content { key ->
+        (if (key == openingKey) anchor else Modifier).onFocusChanged {
+            if (it.isFocused) focusedKey.value = key
         }
     }
 }

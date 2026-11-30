@@ -13,6 +13,54 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1204.2](https://github.com/okou-ai/okou/compare/app-v0.1204.1...app-v0.1204.2) (2026-11-30)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.3
+    * @okouai/core bumped to 8.891.4
+    * @okouai/ui bumped to 1.22.66
+
+## [0.1204.1](https://github.com/okou-ai/okou/compare/app-v0.1204.0...app-v0.1204.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **platform:** use google ai subscription branding ([#52055](https://github.com/okou-ai/okou/issues/52055)) ([a7cc5b9](https://github.com/okou-ai/okou/commit/a7cc5b92919933409dd1f7c0d8e421ea000b5d20))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.2
+    * @okouai/core bumped to 8.891.3
+    * @okouai/ui bumped to 1.22.65
+
+## [0.1204.0](https://github.com/okou-ai/okou/compare/app-v0.1203.1...app-v0.1204.0) (2026-11-30)
+
+
+### Features
+
+* aggregate voice clips into single composer slot across web, ios, and api ([#52030](https://github.com/okou-ai/okou/issues/52030)) ([b507f40](https://github.com/okou-ai/okou/commit/b507f407c0f81744c208ab4e8a612b427b9145ba))
+
+
+### Bug Fixes
+
+* rename remote device channels to connections ([#52036](https://github.com/okou-ai/okou/issues/52036)) ([abb127a](https://github.com/okou-ai/okou/commit/abb127ab126568bb89f3fd4f3be938c4051e6e1e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.1
+    * @okouai/core bumped to 8.891.2
+    * @okouai/ui bumped to 1.22.64
+
 ## [0.1203.1](https://github.com/okou-ai/okou/compare/app-v0.1203.0...app-v0.1203.1) (2026-11-30)
 
 
