@@ -45,6 +45,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -61,6 +62,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -197,7 +200,7 @@ class SavedUiStateTest {
 
     @Test
     fun searchReportsReadFailuresAndShowsConfirmedEmptyResults() {
-        val search = ChatSearchState(TextFieldValue("Release"))
+        val search = ChatSearchState(TextFieldValue("Release"), uptimeMillis = { 0L })
         val savedChat = searchResult("release", "Release notes")
         var chats by
             mutableStateOf(
@@ -313,6 +316,8 @@ class SavedUiStateTest {
                 )
         }
         compose.onNodeWithText("Release notes").assertIsDisplayed()
+        compose.onNode(searchProgress).assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(320)
         compose.onNode(searchProgress).assertIsDisplayed()
         compose.onNodeWithTag("chat_search_feedback").assertDoesNotExist()
     }
@@ -679,6 +684,54 @@ class SavedUiStateTest {
     @Test
     fun searchRestoresTheSameOffsetWhenTheSavedResultDisappears() {
         checkSearchRestoration("Result", "Result 5", replacementTitle = "Result 6")
+    }
+
+    @Test
+    fun searchRestoresTheRemainingFeedbackDelayAfterAFilterChange() {
+        val restoration = StateRestorationTester(compose)
+        val readClock = TestTimeSource()
+        val startedAt = readClock.markNow()
+        val remote =
+            WorkspaceSearchResults(
+                keyword = "Release",
+                messages = SearchRead.Retrying,
+                messagesReadStartedAt = startedAt,
+            )
+        restoration.setContent {
+            val search = rememberChatSearchState { startedAt.elapsedNow().inWholeMilliseconds }
+            OkouTheme(false) {
+                WorkspaceSearchScreen(
+                    state = ChatListUiState(confirmedAt = 1),
+                    search = search,
+                    widthDp = 400,
+                    listWidth = null,
+                    focusOnEntry = false,
+                    onFocused = {},
+                    onClose = {},
+                    onOpen = {},
+                    remote = remote,
+                )
+            }
+        }
+
+        val query = compose.onNodeWithTag("chat_search_query")
+        val messages = compose.onNodeWithTag("search_type_Messages")
+        val feedback = compose.onNodeWithContentDescription("Searching…")
+        query.performTextInput("Release")
+        compose.mainClock.advanceTimeBy(320)
+        feedback.assertIsDisplayed()
+        compose.runOnIdle { readClock += 320.milliseconds }
+        messages.performClick()
+        compose.runOnIdle { readClock += 160.milliseconds }
+
+        restoration.emulateSavedInstanceStateRestore()
+        query.assertTextContains("Release")
+        messages.assertIsSelected()
+        feedback.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(64)
+        feedback.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(96)
+        feedback.assertIsDisplayed()
     }
 
     @Test

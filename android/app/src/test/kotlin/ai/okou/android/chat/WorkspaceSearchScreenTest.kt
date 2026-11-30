@@ -741,8 +741,14 @@ class WorkspaceSearchScreenTest {
 
     @Test
     fun coldRemoteReadSkipsFeedbackWhenTheResponseIsFast() {
-        val search = ChatSearchState(TextFieldValue("Launch"), type = WorkspaceSearchType.Messages)
         val readClock = TestTimeSource()
+        val origin = readClock.markNow()
+        val search =
+            ChatSearchState(
+                TextFieldValue("Launch"),
+                type = WorkspaceSearchType.Messages,
+                uptimeMillis = { origin.elapsedNow().inWholeMilliseconds },
+            )
         var startedAt by mutableStateOf<TimeMark?>(null)
         var messages by mutableStateOf<SearchRead<SearchMessageHit>>(SearchRead.Scheduled)
         compose.setContent {
@@ -799,15 +805,34 @@ class WorkspaceSearchScreenTest {
     }
 
     @Test
-    fun aLateMountKeepsTheReadDeadlineThroughTypeChangesAndBackoff() {
-        val search = ChatSearchState(TextFieldValue("Launch"))
+    fun aLateMountKeepsTheDeadlineAndATypeChangeRestartsFeedbackForAnActiveRead() {
+        animationScale.floatValue = 0f
         val readClock = TestTimeSource()
+        val startedAt = readClock.markNow()
+        val search =
+            ChatSearchState(
+                TextFieldValue("Launch"),
+                type = WorkspaceSearchType.Messages,
+                uptimeMillis = { startedAt.elapsedNow().inWholeMilliseconds },
+            )
+        val date = "2026-11-30T00:00:00Z"
+        val chat =
+            ConfirmedChat(
+                id = "chat",
+                title = "Launch plan",
+                sortAt = date,
+                createdAt = date,
+                updatedAt = date,
+                pinnedAt = null,
+                archived = false,
+                renamedAt = null,
+            )
         var remote by
             mutableStateOf(
                 WorkspaceSearchResults(
                     "Launch",
                     messages = SearchRead.Retrying,
-                    messagesReadStartedAt = readClock.markNow(),
+                    messagesReadStartedAt = startedAt,
                 ),
             )
         readClock += 260.milliseconds
@@ -815,7 +840,7 @@ class WorkspaceSearchScreenTest {
         compose.setContent {
             OkouTheme(false) {
                 WorkspaceSearchScreen(
-                    state = ChatListUiState(confirmedAt = 1),
+                    state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)),
                     search = search,
                     widthDp = 400,
                     listWidth = null,
@@ -828,14 +853,46 @@ class WorkspaceSearchScreenTest {
             }
         }
         compose.mainClock.advanceTimeByFrame()
-        val skeleton = compose.onNodeWithContentDescription("Searching…")
-        skeleton.assertIsDisplayed()
-
-        compose.runOnIdle { search.selectType(WorkspaceSearchType.Messages) }
-        compose.mainClock.advanceTimeByFrame()
-        skeleton.assertIsDisplayed()
+        val feedback = compose.onNodeWithContentDescription("Searching…")
+        feedback.assertIsDisplayed()
 
         compose.runOnIdle {
+            search.selectType(WorkspaceSearchType.All)
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag("search_type_All").assertIsSelected()
+        feedback.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(192)
+        compose.onNodeWithText("Launch plan").assertIsDisplayed()
+        feedback.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(128)
+        feedback.assertIsDisplayed()
+
+        val all = compose.onNodeWithTag("search_type_All")
+        val chats = compose.onNodeWithTag("search_type_Chats")
+        val selectAll =
+            checkNotNull(all.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val selectChats =
+            checkNotNull(chats.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        compose.runOnIdle {
+            readClock += 320.milliseconds
+            // Dispatch both actions before the results have another frame.
+            assertTrue(selectChats())
+            assertTrue(selectAll())
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeByFrame()
+        all.assertIsSelected()
+        compose.onNodeWithText("Launch plan").assertIsDisplayed()
+        feedback.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(192)
+        feedback.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(128)
+        feedback.assertIsDisplayed()
+
+        compose.runOnIdle {
+            readClock += 320.milliseconds
             search.edit(TextFieldValue("Replacement"))
             remote =
                 WorkspaceSearchResults(
@@ -843,11 +900,65 @@ class WorkspaceSearchScreenTest {
                     messages = SearchRead.Loading,
                     messagesReadStartedAt = readClock.markNow(),
                 )
+            Snapshot.sendApplyNotifications()
         }
         compose.mainClock.advanceTimeByFrame()
-        skeleton.assertDoesNotExist()
+        feedback.assertDoesNotExist()
         compose.mainClock.advanceTimeBy(320)
-        skeleton.assertIsDisplayed()
+        feedback.assertIsDisplayed()
+    }
+
+    @Test
+    fun chatListRetryProgressWaitsAfterAFilterChangeWithLocalMatches() {
+        val search = ChatSearchState(TextFieldValue("Launch"), uptimeMillis = { 0L })
+        val date = "2026-11-30T00:00:00Z"
+        val chat =
+            ConfirmedChat(
+                id = "chat",
+                title = "Launch plan",
+                sortAt = date,
+                createdAt = date,
+                updatedAt = date,
+                pinnedAt = null,
+                archived = false,
+                renamedAt = null,
+            )
+        val list =
+            ChatListUiState(
+                confirmedAt = 1,
+                threadsByRecency = listOf(chat),
+                listReadFailure = ChatListReadFailure.Retrying,
+                listRetryProgressVisible = true,
+            )
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceSearchScreen(
+                    state = list,
+                    search = search,
+                    widthDp = 400,
+                    listWidth = null,
+                    focusOnEntry = false,
+                    onFocused = {},
+                    onClose = {},
+                    onOpen = {},
+                )
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        val progress = compose.onNodeWithContentDescription("Searching…")
+        val row = compose.onNodeWithText("Launch plan")
+        row.assertIsDisplayed()
+        progress.assertIsDisplayed()
+
+        compose.runOnIdle { search.selectType(WorkspaceSearchType.Chats) }
+        compose.mainClock.advanceTimeByFrame()
+        row.assertIsDisplayed()
+        progress.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(192)
+        progress.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(96)
+        progress.assertIsDisplayed()
     }
 
     @Test

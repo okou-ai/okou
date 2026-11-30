@@ -587,18 +587,30 @@ private fun SearchResults(
                 list.listSkeletonStartedAt.takeIf { waitingForList },
             )
             .maxByOrNull { it.elapsedNow() }
+    val scopeStartedAt = search.scopeStartedAt
+    // A retained request starts contributing wait time when it enters the new filter or query.
+    val feedbackStart = activeReadStart?.let { startedAt ->
+        scopeStartedAt?.takeIf { it.elapsedNow() < startedAt.elapsedNow() } ?: startedAt
+    }
+    // Two selection changes can return to the same keyword and type before the next frame.
     val showDelayedFeedback =
-        key(keyword, type) {
+        key(keyword, type, scopeStartedAt) {
             rememberContentReadFeedbackAfter(
                 ContentReadFeedbackDelayMillis.takeIf { pending },
                 start = reading,
-                startedAt = activeReadStart,
+                startedAt = feedbackStart,
             )
         }
     val showSkeleton = showDelayedFeedback && items.isEmpty() && !showEmpty
+    val listRetryDelay = if (scopeStartedAt == null) 0L else ContentReadFeedbackDelayMillis
+    val showListRetryProgress =
+        rememberContentReadFeedbackAfter(
+            listRetryDelay.takeIf { needsChatList && list.listRetryProgressVisible },
+            readScope = scopeStartedAt,
+            startedAt = scopeStartedAt,
+        )
     val showProgress =
-        (items.isNotEmpty() || showEmpty) &&
-            (showDelayedFeedback || needsChatList && list.listRetryProgressVisible)
+        (items.isNotEmpty() || showEmpty) && (showDelayedFeedback || showListRetryProgress)
     val failureLabel =
         if (chatRefreshFailed && showChats && !grouped) R.string.chat_search_chats_failed
         else R.string.chat_list_first_load_failed
@@ -871,7 +883,7 @@ private fun SearchResults(
                 }
             }
         }
-        key(keyword, type) {
+        key(keyword, type, scopeStartedAt) {
             ContentReadProgress(R.string.chat_search_loading, visible = showProgress)
         }
         Box(Modifier.align(Alignment.BottomCenter)) {
