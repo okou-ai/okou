@@ -19,3 +19,13 @@ src/signals/routes/__tests__/browser-public-input.test.ts	browser-007 (2/2)	firs
 src/signals/routes/__tests__/browser-public-input.test.ts	browser-008 (1/2)	first-sweep	700.1,700.5,697.3	700.1	700.5	800	0
 src/signals/routes/__tests__/browser-public-input.test.ts	browser-008 (2/2)	first-sweep	753.7,714.8,732.9	732.9	753.7	800	0
 src/signals/routes/__tests__/browser-public-input.test.ts	browser-001	first-sweep	953.9,905.6,946.4	946.4	953.9	1000	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	teams-bot-001	first-sweep	756.5,738.2,739.3	739.3	756.5	800	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	teams-bot-019	first-sweep	811.7,814.5,762.1	811.7	814.5	1000	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	teams-bot-020	first-sweep	746.6,732.7,734.7	734.7	746.6	800	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	teams-bot-026	first-sweep	836.8,795.4,756.9	795.4	836.8	1000	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	teams-bot-027	first-sweep	982.6,987.3,962.2	982.6	987.3	1000	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	teams-bot-028	first-sweep	943.6,899.7,897.3	899.7	943.6	1000	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	teams-bot-030	first-sweep	752.8,708.8,717.5	717.5	752.8	800	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	teams-bot-031	first-sweep	700.8,712.9,695.6	700.8	712.9	800	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	teams-bot-032	first-sweep	766.2,757.6,766.4	766.2	766.4	800	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	teams-bot-033	first-sweep	726.7,774.7,698.1	726.7	774.7	800	0

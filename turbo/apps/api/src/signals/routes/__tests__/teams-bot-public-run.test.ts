@@ -1,0 +1,849 @@
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { integrationsTeamsDownloadFileContract } from "@okouai/api-contracts/contracts/integrations";
+import { teamsBotContract } from "@okouai/api-contracts/contracts/teams-bot";
+import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
+import { teamsOauthContract } from "@okouai/api-contracts/contracts/teams-oauth";
+import { http, HttpResponse } from "msw";
+import { expect, test, onTestFinished } from "vitest";
+import { array, object, string } from "zod";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { chatThreadRoutes } from "../chat-threads";
+import { integrationsTeamsDownloadFileRoutes } from "../integrations-teams-download-file";
+import { teamsBotRoutes } from "../teams-bot";
+import { teamsConnectRoutes } from "../teams-connect";
+import { teamsOauthRoutes } from "../teams-oauth";
+import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import {
+  createAuthDeviceApiActions,
+  mockCodexDeviceAuthProvider,
+} from "./helpers/api-bdd-auth-device";
+import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
+import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
+import {
+  executionEnvironment,
+  okouTokenFromExecution,
+  type RunnerExecutionInput,
+} from "./helpers/chat-events-fixture";
+import {
+  captureIntegrationInputUploads,
+  expectIntegrationInputPreview,
+} from "./helpers/integration-input-assets";
+import { publicChatActor } from "./helpers/public-chat-actor";
+import { createRouteMocks } from "./helpers/route-test";
+import {
+  removeTeamsForTest,
+  setupTeamsConnectTestEnv,
+  teamsActivityHeadersForTest,
+  teamsConnectFixture,
+  teamsMessageActivityForTest,
+} from "./helpers/teams-connect";
+import {
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
+
+const context = testContext();
+const bdd = createBddApi(context);
+const reads = createRunReadsApi(context);
+const runs = createRunsApi(context);
+const callbacks = createWebhookCallbackApi(context);
+const model = createBddIntegrationApi(context);
+const botTokenUrl = "https://teams-auth.test/token";
+const graphTokenUrl = "https://teams-graph-token.okou.test/oauth2/token";
+const graph = "https://graph.microsoft.com/v1.0";
+const providerToken = Object.freeze({
+  access_token: "fixture-teams-token",
+  token_type: "Bearer",
+  expires_in: 3600,
+});
+const optionalEnvironmentNames = Object.freeze([
+  "MICROSOFT_TEAMS_BOT_TOKEN_URL",
+  "MICROSOFT_TEAMS_GRAPH_TOKEN_URL",
+]);
+const downloadUrl = "https://release-docs.sharepoint.com/review/download.txt";
+const downloadInfo = "application/vnd.microsoft.teams.file.download.info";
+const sourceLink = "https://release-docs.sharepoint.com/review/spec.png";
+const outgoing = object({
+  type: string().optional(),
+  text: string().optional(),
+  attachments: array(
+    object({
+      content: object({
+        body: array(object({ text: string().optional() })).optional(),
+      }).optional(),
+    }),
+  ).optional(),
+});
+
+function session(actor: ApiTestUser) {
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
+  return { authorization: "Bearer clerk-session" };
+}
+
+async function deliver(activity: Record<string, unknown>) {
+  const response = await accept(
+    setupApp({ context, routes: teamsBotRoutes })(teamsBotContract).post({
+      body: activity,
+      extraHeaders: teamsActivityHeadersForTest(),
+    }),
+    [200],
+  );
+  await flushWaitUntilForTest();
+  return response.body;
+}
+
+function threadOf(execution: RunnerExecutionInput) {
+  const id = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
+  if (!id) {
+    throw new Error("Expected a user-visible Teams chat thread");
+  }
+  return id;
+}
+
+async function complete(execution: RunnerExecutionInput) {
+  await callbacks.requestAgentComplete(
+    {
+      runId: execution.runId,
+      exitCode: 0,
+      completion: {
+        cliAgentType: "claude-code",
+        cliAgentSessionId: `teams-native-${execution.runId}`,
+        cliAgentSessionHistoryDisposition: "native_only",
+      },
+    },
+    { authorization: `Bearer ${execution.sandboxToken}` },
+    [200],
+  );
+  await flushWaitUntilForTest();
+}
+
+function downloadAttachment(id: string, name: string) {
+  return { id, name, contentType: downloadInfo, content: { downloadUrl } };
+}
+
+function teamsInbox() {
+  const installation = teamsConnectFixture();
+  const actor = bdd.user({
+    userId: installation.userId,
+    orgId: installation.orgId,
+  });
+  const messages: {
+    id: string | undefined;
+    body: ReturnType<typeof outgoing.parse>;
+  }[] = [];
+  const reactions: { id: string; action: "add" | "remove" }[] = [];
+  const dmChat = `a:personal-${installation.fixtureId}`;
+  const appInstallation = `app-install-${installation.fixtureId}`;
+  const graphChat = `graph-chat-${installation.fixtureId}`;
+  let isMember = true;
+  function graphMessage(
+    id: string,
+    text: string,
+    minutes: number,
+    attachments: object[] = [],
+  ) {
+    return {
+      id,
+      createdDateTime: new Date(
+        Date.UTC(2026, 5, 30, 9, minutes),
+      ).toISOString(),
+      body: { contentType: "text", content: text },
+      from: {
+        user: {
+          id: installation.teamsAadObjectId,
+          displayName: "Ada Lovelace",
+        },
+      },
+      attachments,
+    };
+  }
+  const history = {
+    channel: [] as ReturnType<typeof graphMessage>[],
+    personal: [] as ReturnType<typeof graphMessage>[],
+    root: graphMessage(
+      installation.teamsThreadId,
+      "Review the deployment target",
+      2,
+    ),
+    replies: [] as ReturnType<typeof graphMessage>[],
+  };
+  function mockProvider() {
+    setupTeamsConnectTestEnv();
+    mockEnv("MICROSOFT_TEAMS_BOT_APP_PASSWORD", "fixture-bot-password");
+    mockEnv("MICROSOFT_OAUTH_CLIENT_ID", "teams-fixture-client");
+    mockEnv("MICROSOFT_OAUTH_CLIENT_SECRET", "teams-fixture-secret");
+    mockOptionalEnv("MICROSOFT_TEAMS_BOT_TOKEN_URL", botTokenUrl);
+    mockOptionalEnv("MICROSOFT_TEAMS_GRAPH_TOKEN_URL", graphTokenUrl);
+    context.mocks.ably.publish.mockResolvedValue(undefined);
+    const service = installation.serviceUrl;
+    const channel = `${graph}/teams/:team/channels/:channel/messages`;
+    const installedApps = `${graph}/users/:id/teamwork/installedApps`;
+    const activity = `${service}v3/conversations/:chat/activities`;
+    server.use(
+      http.post(botTokenUrl, () => {
+        return HttpResponse.json(providerToken);
+      }),
+      http.post(graphTokenUrl, () => {
+        return HttpResponse.json(providerToken);
+      }),
+      http.post(
+        `https://login.microsoftonline.com/${installation.teamsTenantId}/oauth2/v2.0/token`,
+        () => {
+          return HttpResponse.json(providerToken);
+        },
+      ),
+      http.post(
+        "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+        () => {
+          const claims = Buffer.from(
+            JSON.stringify({ tid: installation.teamsTenantId }),
+          ).toString("base64url");
+          return HttpResponse.json({
+            ...providerToken,
+            id_token: `e30.${claims}.provider`,
+          });
+        },
+      ),
+      http.get(`${graph}/me`, () => {
+        return HttpResponse.json({
+          id: installation.teamsAadObjectId,
+          displayName: "Ada Lovelace",
+          userPrincipalName: installation.teamsUserPrincipalName,
+        });
+      }),
+      http.get(`${graph}/users/:id`, () => {
+        return HttpResponse.json({
+          id: installation.teamsAadObjectId,
+          displayName: "Ada Lovelace",
+          userPrincipalName: installation.teamsUserPrincipalName,
+        });
+      }),
+      http.get(installedApps, () => {
+        return HttpResponse.json({
+          value: [
+            {
+              id: appInstallation,
+              teamsApp: { externalId: "00000000-0000-0000-0000-000000000001" },
+            },
+          ],
+        });
+      }),
+      http.get(`${installedApps}/${appInstallation}/chat`, () => {
+        return HttpResponse.json({ id: graphChat, chatType: "oneOnOne" });
+      }),
+      http.get(`${graph}/chats/${graphChat}/messages`, () => {
+        return HttpResponse.json({ value: history.personal });
+      }),
+      http.get(channel, () => {
+        return HttpResponse.json({ value: history.channel });
+      }),
+      http.get(`${channel}/:id`, () => {
+        return HttpResponse.json(history.root);
+      }),
+      http.get(`${channel}/:id/replies`, () => {
+        return HttpResponse.json({ value: history.replies });
+      }),
+      http.get(`${service}v3/conversations/:chat/members/:user`, () => {
+        if (!isMember) {
+          return HttpResponse.json(
+            { error: { code: "MemberNotFound" } },
+            { status: 404 },
+          );
+        }
+        return HttpResponse.json({
+          id: installation.teamsUserId,
+          tenantId: installation.teamsTenantId,
+          aadObjectId: installation.teamsAadObjectId,
+        });
+      }),
+      http.post(`${service}v3/conversations`, () => {
+        return HttpResponse.json({ id: `welcome-${installation.fixtureId}` });
+      }),
+      http.post(`${activity}/:id?`, async ({ params, request }) => {
+        messages.push({
+          id: typeof params.id === "string" ? params.id : undefined,
+          body: outgoing.parse(await request.json()),
+        });
+        return HttpResponse.json({ id: `reply-${messages.length}` });
+      }),
+      http.put(`${activity}/:id/reactions/:reaction`, ({ params }) => {
+        reactions.push({ id: String(params.id), action: "add" });
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.delete(`${activity}/:id/reactions/:reaction`, ({ params }) => {
+        reactions.push({ id: String(params.id), action: "remove" });
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+  }
+  function personal(
+    text: string,
+    id = installation.teamsActivityId,
+    conversationId = dmChat,
+    replyToId: string | null = null,
+  ) {
+    return teamsMessageActivityForTest(installation, {
+      id,
+      conversation: { id: conversationId, conversationType: "personal" },
+      channelData: {
+        tenant: {
+          id: installation.teamsTenantId,
+          name: installation.teamsTenantName,
+        },
+      },
+      text,
+      entities: [],
+      replyToId,
+    });
+  }
+  async function connect() {
+    await deliver(
+      teamsMessageActivityForTest(installation, {
+        id: `install-${installation.fixtureId}`,
+        text: "Install Teams",
+        entities: [],
+        replyToId: null,
+      }),
+    );
+    const headers = session(actor);
+    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
+      data: [{ organization: { id: installation.orgId }, role: "org:admin" }],
+      totalCount: 1,
+    });
+    const client = setupApp({ context, routes: teamsOauthRoutes })(
+      teamsOauthContract,
+    );
+    for (const flow of ["install", "connect"] as const) {
+      const start = await accept(
+        client.connect({ query: { flow }, extraHeaders: headers }),
+        [307],
+      );
+      const location = start.headers.get("location");
+      const state = location
+        ? new URL(location).searchParams.get("state")
+        : null;
+      if (!state) {
+        throw new Error(`Teams ${flow} did not return a public OAuth state`);
+      }
+      const confirmed = await accept(
+        client.callback({
+          query: { state, code: "verified-fixture-code" },
+          extraHeaders: headers,
+        }),
+        [307],
+      );
+      const redirect = confirmed.headers.get("location");
+      expect(
+        redirect && new URL(redirect).searchParams.get("error"),
+      ).toBeNull();
+      await flushWaitUntilForTest();
+    }
+    await deliver(personal("/connect", `identity-${installation.fixtureId}`));
+    messages.length = 0;
+    reactions.length = 0;
+  }
+  function userNotices() {
+    return messages.flatMap(({ body }) => {
+      return [
+        body.text,
+        ...(body.attachments ?? []).flatMap(({ content }) => {
+          return (content?.body ?? []).map(({ text }) => {
+            return text;
+          });
+        }),
+      ].filter(Boolean);
+    });
+  }
+  async function ready() {
+    return (
+      await accept(
+        setupApp({ context, routes: teamsConnectRoutes })(
+          teamsConnectContract,
+        ).getStatus({ headers: session(actor) }),
+        [200],
+      )
+    ).body;
+  }
+  function remove() {
+    mockProvider();
+    return removeTeamsForTest(context.signal, installation);
+  }
+  return {
+    actor,
+    installation,
+    history,
+    graphMessage,
+    messages,
+    reactions,
+    userNotices,
+    personal,
+    connect,
+    mockProvider,
+    ready,
+    remove,
+    revokeMembership() {
+      isMember = false;
+    },
+    async entitled() {
+      mockProvider();
+      const owner = await publicChatActor(context, {
+        actor,
+        optionalEnvironmentNames,
+        restoreEnvironment: mockProvider,
+        beforeWorkspaceCleanup: remove,
+      });
+      await owner.run(connect);
+      async function next() {
+        const execution = await runs.nextReceivedExecution(owner.runnerGroup);
+        owner.rememberExecution(execution.runId, execution.sandboxToken);
+        return execution;
+      }
+      return {
+        owner,
+        next,
+        async receive(activity: Record<string, unknown>) {
+          return await owner.run(async () => {
+            await deliver(activity);
+            return await next();
+          });
+        },
+      };
+    },
+  };
+}
+
+async function canonical(execution: RunnerExecutionInput, actor: ApiTestUser) {
+  return await readProjectedChatEvents(context, {
+    threadId: threadOf(execution),
+    headers: session(actor),
+  });
+}
+
+async function active(actor: ApiTestUser) {
+  return (
+    await reads.requestListLogs(
+      actor,
+      { triggerSource: "teams", limit: 20 },
+      [200],
+    )
+  ).body.data;
+}
+
+test(
+  "teams-bot-001 opens a historical Teams file only while the sender is a conversation member",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    inbox.history.replies.push(
+      inbox.graphMessage("history-note", "Review this attachment", 4, [
+        downloadAttachment("historical-attachment", "historical note.txt"),
+      ]),
+    );
+    const fixture = await inbox.entitled();
+    const execution = await fixture.receive(
+      teamsMessageActivityForTest(inbox.installation, {
+        text: "<at>Nova</at> read the historical note",
+      }),
+    );
+    const history = execution.appendSystemPrompt ?? "";
+    expect(history).toContain("[Teams file] historical note.txt (text/plain)");
+    expect(history).toContain("[Teams attachment ID] historical-attachment");
+    const fileId = /\[ID\] (teams_file_[\w-]+)/u.exec(history)?.[1];
+    if (!fileId) {
+      throw new Error("Expected a scoped Teams file ID");
+    }
+    const client = setupApp({
+      context,
+      routes: integrationsTeamsDownloadFileRoutes,
+    })(integrationsTeamsDownloadFileContract);
+    const headers = {
+      authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+    };
+    const download = await accept(
+      client.download({ headers, query: { file_id: fileId } }),
+      [302],
+    );
+    expect(download.headers.get("location")).toBe(downloadUrl);
+    expect(download.headers.get("cache-control")).toBe("private, no-store");
+    expect(download.headers.get("x-file-mimetype")).toBe("text/plain");
+    expect(download.headers.get("x-file-name")).toContain("historical");
+    const missing = await accept(
+      client.download({
+        headers,
+        query: { file_id: "teams_file_not_assigned" },
+      }),
+      [404],
+    );
+    expect(missing.body.error.code).toBe("NOT_FOUND");
+    inbox.revokeMembership();
+    await accept(
+      client.download({ headers, query: { file_id: fileId } }),
+      [404],
+    );
+  },
+);
+
+test(
+  "teams-bot-019 exposes a Graph reference image as a canonical chat file",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled();
+    const actualImage = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aIGsAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const files = captureIntegrationInputUploads(context);
+    server.use(
+      http.get(`${graph}/shares/:share/driveItem/content`, () => {
+        return HttpResponse.redirect(
+          "https://release-docs.sharepoint.com/review/image-bytes.png",
+          302,
+        );
+      }),
+      http.get(
+        "https://release-docs.sharepoint.com/review/image-bytes.png",
+        () => {
+          return new HttpResponse(new Uint8Array(actualImage), {
+            headers: { "content-type": "image/png" },
+          });
+        },
+      ),
+    );
+    const execution = await fixture.receive(
+      teamsMessageActivityForTest(inbox.installation, {
+        text: "<at>Nova</at> inspect this plan",
+        replyToId: null,
+        attachments: [
+          {
+            contentType: "reference",
+            contentUrl: sourceLink,
+            name: "spec.png",
+          },
+        ],
+      }),
+    );
+    expect(execution.prompt).toContain("[Web file] spec.png (image/png)");
+    expect(execution.prompt).not.toContain(sourceLink);
+    expect(execution.appendSystemPrompt).toContain(
+      "okou teams download-file -h",
+    );
+    const fileId = /\[ID\] ([\da-f-]{36})/u.exec(execution.prompt)?.[1];
+    if (!fileId) {
+      throw new Error("Expected a canonical file ID");
+    }
+    await expectIntegrationInputPreview(context, {
+      actor: inbox.actor,
+      fileId,
+      contentType: "image/png",
+      bytes: actualImage,
+      uploads: files,
+      okouToken: okouTokenFromExecution(execution),
+    });
+    expect(JSON.stringify(await canonical(execution, inbox.actor))).toContain(
+      "https://teams.microsoft.com/l/message/",
+    );
+  },
+);
+
+test(
+  "teams-bot-020 links a personal prompt back to the Teams bot chat",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled();
+    const execution = await fixture.receive(
+      inbox.personal("Review my meeting notes"),
+    );
+    const list = await accept(
+      setupApp({ context, routes: chatThreadRoutes })(
+        chatThreadsContract,
+      ).events({ headers: session(inbox.actor), query: {} }),
+      [200],
+    );
+    expect(list.body.events).toContainEqual(
+      expect.objectContaining({
+        kind: "created",
+        chatThreadId: threadOf(execution),
+      }),
+    );
+    const expected = new URL("https://teams.microsoft.com/l/chat/0/0");
+    expected.searchParams.set("tenantId", inbox.installation.teamsTenantId);
+    expected.searchParams.set("users", inbox.installation.teamsBotId);
+    const projected = await canonical(execution, inbox.actor);
+    expect(
+      JSON.stringify(
+        projected.filter((entry) => {
+          return entry.eventType === "input.prompt";
+        }),
+      ),
+    ).toContain(expected.toString());
+  },
+);
+
+test(
+  "teams-bot-026 accepts ordinary work between Teams connection commands",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled();
+    await deliver(inbox.personal("/help", "command-help"));
+    await deliver(inbox.personal("/connect", "command-connect"));
+    expect(inbox.userNotices()).toStrictEqual(
+      expect.arrayContaining([
+        expect.stringContaining("Teams Bot Help"),
+        expect.stringContaining("already connected"),
+      ]),
+    );
+    const execution = await fixture.receive(
+      inbox.personal("Run after connection commands"),
+    );
+    expect(execution.prompt).toBe("Run after connection commands");
+    expect(execution.appendSystemPrompt).toContain("Your name is Okou.");
+    await deliver(inbox.personal("/disconnect", "command-disconnect"));
+    expect(inbox.userNotices()).toContainEqual(
+      expect.stringContaining("agent access has been revoked"),
+    );
+    expect((await inbox.ready()).isConnected).toBeFalsy();
+  },
+);
+
+test(
+  "teams-bot-027 keeps the personal thread model after changing the workspace member default",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled();
+    const first = await fixture.receive(
+      inbox.personal(
+        "Start the deployment review",
+        "review-first",
+        undefined,
+        "review-root",
+      ),
+    );
+    expect(first.cliAgentType).toBe("claude-code");
+    await runs.requestCancelRun(inbox.actor, first.runId, [200]);
+    await complete(first);
+    mockCodexDeviceAuthProvider();
+    const auth = createAuthDeviceApiActions(context);
+    const start = await auth.requestCodexStart(inbox.actor, "personal", [200], {
+      mode: "add",
+    });
+    if (start.status !== 200) {
+      throw new Error("Expected a personal Codex device sign-in");
+    }
+    await auth.requestCodexComplete(
+      inbox.actor,
+      start.body.sessionToken,
+      [200],
+    );
+    await model.updateUserModelPreference(inbox.actor, "gpt-6-astra");
+    const next = await fixture.receive(
+      inbox.personal(
+        "Continue the deployment review",
+        "review-followup",
+        undefined,
+        "review-root",
+      ),
+    );
+    expect(next.cliAgentType).toBe(first.cliAgentType);
+    expect(executionEnvironment(next).ANTHROPIC_MODEL).toBe("claude-fable-5-1");
+    expect(next.appendSystemPrompt).toContain("Your name is Okou.");
+    expect(threadOf(next)).toBe(threadOf(first));
+  },
+);
+
+test(
+  "teams-bot-028 acknowledges a full workspace and launches a waiting Teams task when capacity frees",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled();
+    const blockingRun = await fixture.owner.sendChatRun(inbox.actor, {
+      prompt: "Occupy the workspace slot",
+    });
+    const first = await fixture.next();
+    expect(first.runId).toBe(blockingRun.runId);
+    await deliver(
+      inbox.personal("Wait until a slot frees", "capacity-waiting"),
+    );
+    await expect(active(inbox.actor)).resolves.toStrictEqual([]);
+    expect(inbox.userNotices()).toContainEqual(
+      expect.stringContaining(
+        "The workspace has reached its concurrent run limit",
+      ),
+    );
+    await runs.requestCancelRun(inbox.actor, first.runId, [200]);
+    await complete(first);
+    expect((await fixture.next()).prompt).toBe("Wait until a slot frees");
+  },
+);
+
+test(
+  "teams-bot-030 starts one Teams Run after a repeated provider delivery",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled();
+    const original = inbox.personal("Run this review only once");
+    const execution = await fixture.receive(original);
+    await deliver(original);
+    expect(
+      (await active(inbox.actor)).map(({ id }) => {
+        return id;
+      }),
+    ).toStrictEqual([execution.runId]);
+    expect(
+      inbox.messages.filter(({ body }) => {
+        return body.type === "typing";
+      }),
+    ).toHaveLength(1);
+    expect(inbox.reactions).toStrictEqual([]);
+  },
+);
+
+test(
+  "teams-bot-031 includes earlier top-level channel messages without mistaking them for a thread",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const { teamsActivityId } = inbox.installation;
+    inbox.history.channel.push(
+      inbox.graphMessage("earlier", "api channel planning", 3),
+      inbox.graphMessage(teamsActivityId, "start another topic", 10),
+      inbox.graphMessage("later", "future channel topic", 20),
+    );
+    const fixture = await inbox.entitled();
+    const execution = await fixture.receive(
+      teamsMessageActivityForTest(inbox.installation, {
+        text: "<at>Nova</at>",
+        replyToId: null,
+      }),
+    );
+    expect(execution.prompt).toBe("@Nova");
+    expect(execution.appendSystemPrompt).toContain("Recent Channel Messages");
+    expect(execution.appendSystemPrompt).toContain("api channel planning");
+    for (const excluded of [
+      "start another topic",
+      "Microsoft Teams Thread Context",
+    ]) {
+      expect(execution.appendSystemPrompt).not.toContain(excluded);
+    }
+    expect(inbox.messages).toStrictEqual([]);
+    expect(inbox.reactions).toStrictEqual([
+      { id: teamsActivityId, action: "add" },
+    ]);
+  },
+);
+
+test(
+  "teams-bot-032 keeps the current file separate from earlier conversation files",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const { installation, graphMessage, history } = inbox;
+    history.root = graphMessage(
+      installation.teamsThreadId,
+      "remember the deployment target",
+      2,
+    );
+    history.replies.push(
+      graphMessage("reply-plan", "Coordinate the launch", 4, [
+        downloadAttachment("prior-plan", "deployment-plan.pdf"),
+      ]),
+      graphMessage("reply-checklist", "", 5, [
+        downloadAttachment("prior-list", "release-checklist.txt"),
+      ]),
+    );
+    history.channel.push(
+      graphMessage("channel-planning", "api channel planning", 1),
+      history.root,
+    );
+    const fixture = await inbox.entitled();
+    const execution = await fixture.receive(
+      teamsMessageActivityForTest(installation, {
+        text: "<at>Nova</at> ship the Teams dispatch",
+        attachments: [downloadAttachment("current-task", "current-task.txt")],
+      }),
+    );
+    expect(execution.prompt).toContain(
+      "[Teams file] current-task.txt (text/plain)",
+    );
+    expect(execution.prompt).not.toContain("deployment-plan.pdf");
+    expect(execution.prompt).not.toContain("release-checklist.txt");
+    for (const expected of [
+      "Microsoft Teams Thread Context",
+      "Recent Channel Messages",
+      "remember the deployment target",
+      "deployment-plan.pdf",
+      "release-checklist.txt",
+      "api channel planning",
+      "prior-plan",
+      "prior-list",
+      installation.teamsUserPrincipalName,
+      installation.teamsThreadId,
+    ]) {
+      expect(execution.appendSystemPrompt).toContain(expected);
+    }
+    expect(inbox.reactions).toContainEqual({
+      id: installation.teamsActivityId,
+      action: "add",
+    });
+  },
+);
+
+test(
+  "teams-bot-033 reuses the earlier personal chat history without repeating the current message",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const prompt = "continue this private task";
+    const earlier = [
+      "the target is staging",
+      "unrelated private task",
+      "remember the private deployment target",
+    ];
+    inbox.history.personal.push(
+      ...earlier.map((text, index) => {
+        return inbox.graphMessage(`earlier-${index}`, text, 3 + index);
+      }),
+      inbox.graphMessage(inbox.installation.teamsActivityId, prompt, 10),
+    );
+    const fixture = await inbox.entitled();
+    const execution = await fixture.receive(inbox.personal(prompt));
+    expect(execution.prompt).toBe(prompt);
+    for (const text of earlier) {
+      expect(execution.appendSystemPrompt).toContain(text);
+    }
+    expect(execution.appendSystemPrompt).not.toContain(prompt);
+  },
+);
+
+test("teams-bot-035 gives the connected member a credits reply without creating a Run", async () => {
+  const inbox = teamsInbox();
+  inbox.mockProvider();
+  onTestFinished(inbox.remove);
+  await inbox.connect();
+  await deliver(
+    teamsMessageActivityForTest(inbox.installation, {
+      text: "<at>Nova</at> help with the release",
+    }),
+  );
+  expect(inbox.userNotices()).toContainEqual(
+    expect.stringContaining("Insufficient credits"),
+  );
+  await expect(active(inbox.actor)).resolves.toStrictEqual([]);
+});
