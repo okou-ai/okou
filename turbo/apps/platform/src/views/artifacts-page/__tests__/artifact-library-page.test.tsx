@@ -26,6 +26,7 @@ import {
   artifact,
   findArtifactAction,
   getButtonByName,
+  getCatalogMain,
   getCatalogViewport,
   queryButtonByName,
 } from "./artifact-catalog-test-helpers.ts";
@@ -78,7 +79,7 @@ function getSortHeading(name: string): HTMLElement {
 }
 
 function getCreatedSortButton(): HTMLElement {
-  const button = queryAllByRoleFast("button", getCatalogViewport()).find(
+  const button = queryAllByRoleFast("button", getCatalogMain()).find(
     (candidate) => {
       return candidate.textContent?.trim().startsWith("Created Sort ");
     },
@@ -90,7 +91,7 @@ function getCreatedSortButton(): HTMLElement {
 }
 
 async function showList() {
-  click(getButtonByName("List view", getCatalogViewport()));
+  click(getButtonByName("List view", getCatalogMain()));
   await waitFor(() => {
     expect(getSortHeading("Created")).toBeInTheDocument();
   });
@@ -158,14 +159,13 @@ test("The enabled Library defaults to the All category in grid view and supports
   await expect(
     findArtifactAction("legacy-plan.txt"),
   ).resolves.toBeInTheDocument();
-  const viewport = getCatalogViewport();
   expect(
     screen.getByRole("heading", { name: "Artifacts", level: 1 }),
   ).toBeInTheDocument();
   expect(
     screen.getByRole("searchbox", { name: "Search artifacts" }),
   ).toHaveValue("");
-  expect(getButtonByName("Grid view", viewport)).toHaveAttribute(
+  expect(getButtonByName("Grid view", getCatalogMain())).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -197,7 +197,7 @@ test("The enabled Library defaults to the All category in grid view and supports
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
   await showList();
 
-  expect(getButtonByName("List view", viewport)).toHaveAttribute(
+  expect(getButtonByName("List view", getCatalogMain())).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -205,9 +205,9 @@ test("The enabled Library defaults to the All category in grid view and supports
     "aria-sort",
     "descending",
   );
-  expect(getButtonByName("Created Sort ascending", viewport)).toHaveTextContent(
-    "Created",
-  );
+  expect(
+    getButtonByName("Created Sort ascending", getCatalogMain()),
+  ).toHaveTextContent("Created");
   expect(
     queryAllByRoleFast(
       "columnheader",
@@ -217,7 +217,7 @@ test("The enabled Library defaults to the All category in grid view and supports
     }),
   ).toStrictEqual(["Name", "Created", "Type", "More artifact actions"]);
   expect(
-    queryAllByRoleFast("button", getCatalogViewport()).filter((button) => {
+    queryAllByRoleFast("button", getCatalogMain()).filter((button) => {
       return button.textContent?.trim().startsWith("Created Sort ");
     }),
   ).toStrictEqual([getCreatedSortButton()]);
@@ -244,7 +244,7 @@ test("The enabled Library defaults to the All category in grid view and supports
     screen.getByRole("navigation", { name: "Sidebar" }),
   ).toBeInTheDocument();
 
-  click(getButtonByName("Grid view", viewport));
+  click(getButtonByName("Grid view", getCatalogMain()));
   await expect(
     screen.findByRole("article", { name: "legacy-plan.txt" }),
   ).resolves.toBeInTheDocument();
@@ -261,9 +261,8 @@ test("The view chooser keeps exactly one pressed choice through clicks and keybo
   await expect(
     findArtifactAction("View selection.txt"),
   ).resolves.toBeInTheDocument();
-  const viewport = getCatalogViewport();
-  const grid = getButtonByName("Grid view", viewport);
-  const list = getButtonByName("List view", viewport);
+  const grid = getButtonByName("Grid view", getCatalogMain());
+  const list = getButtonByName("List view", getCatalogMain());
   const user = userEvent.setup();
   expect(grid).toHaveAttribute("aria-pressed", "true");
   expect(list).toHaveAttribute("aria-pressed", "false");
@@ -401,7 +400,7 @@ test("Clearing search cancels an unsettled keyword rather than reviving it later
   ).resolves.toBeInTheDocument();
   const search = screen.getByRole("searchbox", { name: "Search artifacts" });
   fireEvent.change(search, { target: { value: "discarded" } });
-  click(getButtonByName("Clear search", getCatalogViewport()));
+  click(getButtonByName("Clear search", getCatalogMain()));
 
   await expect(
     findArtifactAction("Restored notes.txt"),
@@ -448,7 +447,7 @@ test("Whitespace-only search and clearing it omit the keyword from the productio
   ).resolves.toBeInTheDocument();
   expect(search).toHaveValue("   ");
   title = "Cleared unfiltered notes.txt";
-  click(getButtonByName("Clear search", getCatalogViewport()));
+  click(getButtonByName("Clear search", getCatalogMain()));
 
   await expect(
     findArtifactAction("Cleared unfiltered notes.txt"),
@@ -508,7 +507,7 @@ test("The Created toolbar control retains direction, kind and keyword across gri
   await showList();
   const compactSort = getButtonByName(
     "Created Sort descending",
-    getCatalogViewport(),
+    getCatalogMain(),
   );
   expect(compactSort).toHaveAccessibleName("Created Sort descending");
   compactSort.focus();
@@ -522,7 +521,7 @@ test("The Created toolbar control retains direction, kind and keyword across gri
     "aria-sort",
     "descending",
   );
-  click(getButtonByName("Grid view", getCatalogViewport()));
+  click(getButtonByName("Grid view", getCatalogMain()));
   await waitFor(() => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
@@ -724,7 +723,7 @@ test("Cards open with Enter and Space, switch previews, and return focus without
   ).resolves.toBeInTheDocument();
   expect(firstRow).toHaveAttribute("aria-current", "true");
   expect(
-    getButtonByName("Created Sort descending", viewport),
+    getButtonByName("Created Sort descending", getCatalogMain()),
   ).toHaveTextContent("Created");
   await waitFor(() => {
     expect(
@@ -755,7 +754,7 @@ test("Cards open with Enter and Space, switch previews, and return focus without
   ).resolves.toBeInTheDocument();
   const switchedPreview = screen.getByTestId("artifact-sidebar");
   expect(
-    getButtonByName("Created Sort descending", viewport),
+    getButtonByName("Created Sort descending", getCatalogMain()),
   ).toHaveTextContent("Created");
   expect(secondRow).toHaveAttribute("aria-current", "true");
   expect(firstRow).not.toHaveAttribute("aria-current");
@@ -769,7 +768,7 @@ test("Cards open with Enter and Space, switch previews, and return focus without
   });
   expect(viewport.scrollTop).toBe(320);
   expect(
-    getButtonByName("Created Sort descending", viewport),
+    getButtonByName("Created Sort descending", getCatalogMain()),
   ).toHaveTextContent("Created");
   expect(
     screen.getByRole("searchbox", { name: "Search artifacts" }),
@@ -810,7 +809,7 @@ test("A routed preview closes back to its original Library query", async () => {
     within(preview).findByText("Release preview"),
   ).resolves.toBeInTheDocument();
   expect(
-    getButtonByName("Created Sort descending", getCatalogViewport()),
+    getButtonByName("Created Sort descending", getCatalogMain()),
   ).toHaveTextContent("Created");
   expect(queryParams().get("artifact")).toBe(FIRST_ID);
   click(getButtonByName("Close artifact", preview));
@@ -827,7 +826,7 @@ test("A routed preview closes back to its original Library query", async () => {
     screen.getByRole("searchbox", { name: "Search artifacts" }),
   ).toHaveValue("release");
   expect(
-    getButtonByName("Created Sort descending", getCatalogViewport()),
+    getButtonByName("Created Sort descending", getCatalogMain()),
   ).toHaveTextContent("Created");
   expect(getCategoryTab("All")).toHaveAttribute("aria-selected", "true");
   expect(queryParams().get("tab")).toBe("file");
