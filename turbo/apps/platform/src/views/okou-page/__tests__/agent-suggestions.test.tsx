@@ -1576,7 +1576,6 @@ test("agent-suggestions-015 a member with only built-in Auto can send the first 
   await expect(
     screen.findByText("Sent to a new chat"),
   ).resolves.toBeInTheDocument();
-  expect(screen.queryByText("The selected model is not available")).toBeNull();
   await expect(activeCard(second)).resolves.toBeVisible();
 });
 

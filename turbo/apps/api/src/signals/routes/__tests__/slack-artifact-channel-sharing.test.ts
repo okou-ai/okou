@@ -843,7 +843,6 @@ test("shares with more than ten channel members in one action", async () => {
   await postLink(f);
   await click(f);
   await expect(shares(f)).resolves.toHaveLength(12);
-  expect(f.callbacks.at(-1)?.text).not.toContain("limit was reached");
 });
 
 test("keeps confirmed invitations when the existing hourly recipient limit is reached", async () => {

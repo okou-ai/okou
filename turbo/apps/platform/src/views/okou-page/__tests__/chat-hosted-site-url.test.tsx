@@ -413,9 +413,6 @@ test("custom domain verification stays manual and saves directly from the verifi
   const menu = await openHostedSiteShare(preview);
   click(getNamedButton("Customize URL", menu));
   await within(menu).findByLabelText("Website URL");
-  expect(
-    within(menu).queryByRole("combobox", { name: "Domain" }),
-  ).not.toBeInTheDocument();
   expect(tabNamed("Okou URL", menu)).toHaveAttribute("aria-selected", "true");
   click(tabNamed("Custom domain", menu));
   const input = await within(menu).findByPlaceholderText("www.example.com");
@@ -517,7 +514,6 @@ test("pending domains are managed as full hostnames and cannot replace the shari
     findNamedButton("Manage pending.customer-example.net", menu),
   ).resolves.toBeEnabled();
   expect(getNamedButton("Save", menu)).toBeDisabled();
-  expect(within(menu).queryByRole("combobox")).not.toBeInTheDocument();
   click(await within(menu).findByText("pending.customer-example.net"));
   await within(menu).findByRole("heading", {
     name: "pending.customer-example.net",

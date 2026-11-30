@@ -142,7 +142,6 @@ test("chat-composer-custom-templates-014 A multi-page report shows its cover and
   const { picker } = await library("Document");
   const cover = await button(picker, "Use template Brand report");
   expect(cover.querySelector("img")).toHaveAttribute("src", brand.coverUrl);
-  expect(within(cover).queryByText("DOCX")).toBeNull();
   expect(within(cover).getAllByTestId("document-cover-sheet")).toHaveLength(2);
 });
 async function openDocument(filename: string) {

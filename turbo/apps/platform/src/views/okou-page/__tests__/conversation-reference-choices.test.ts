@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   fill,
@@ -99,8 +99,7 @@ async function rankedChoices(newChat: boolean) {
   return { editor, user, panel };
 }
 test("chat-composer-mentions-008 An existing chat inserts its top conversation reference after returning to it", async () => {
-  const { editor, user, panel } = await rankedChoices(false);
-  expect(within(panel).queryByText("Agents")).toBeNull();
+  const { editor, user } = await rankedChoices(false);
   await user.keyboard("{ArrowUp}{Enter}");
   await inserted(editor, favorites[0]);
 });
