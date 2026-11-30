@@ -357,15 +357,15 @@ internal fun ArtifactPreviewSequence(
                                 if (active && visit.hasPaging) {
                                     val viewportFocus = remember { FocusRequester() }
                                     val focusOnEntry = remember { !restoreSourceFocus }
-                                    val sourceUnavailable =
+                                    val focusForMissingSource =
                                         source == null &&
-                                            (preview?.info != null ||
-                                                preview?.problem.isImageUnavailable)
-                                    if (focusOnEntry || sourceUnavailable) {
+                                            (preview?.problem.isImageUnavailable ||
+                                                (restoreSourceFocus && preview?.info != null))
+                                    if (focusOnEntry || focusForMissingSource) {
                                         LaunchedEffect(viewportFocus) {
                                             if (
                                                 viewportFocus.requestFocus() &&
-                                                    sourceUnavailable &&
+                                                    focusForMissingSource &&
                                                     page.restoreSourceArtifactId == entry.source
                                             ) {
                                                 page.restoreSourceArtifactId = null

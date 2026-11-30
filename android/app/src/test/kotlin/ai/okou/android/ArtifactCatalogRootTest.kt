@@ -3411,6 +3411,18 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = ArtifactApiFixture(app.fixture, includeCoverlessSite = true)
         fixture.install()
         val remote = app.fixture.rowEventTail()
+        fun setSourceHidden(sequence: Long, hidden: Boolean) {
+            remote.add(
+                sequence to
+                    chatEventWire(
+                        UUID.randomUUID().toString(),
+                        sequence,
+                        kind = "sort_touched",
+                        extra = ",\"hidden\":$hidden",
+                    ),
+            )
+            compose.runOnIdle { ready.chats.refresh() }
+        }
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         compose.onNodeWithContentDescription("Artifacts").performClick()
@@ -3422,35 +3434,20 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNode(source).performClick()
         compose.onNodeWithContentDescription("Back to artifact preview").assertIsDisplayed()
 
-        remote.add(
-            24L to
-                chatEventWire(
-                    UUID.randomUUID().toString(),
-                    24,
-                    kind = "sort_touched",
-                    extra = ",\"hidden\":true",
-                ),
-        )
-        compose.runOnIdle { ready.chats.refresh() }
-
+        setSourceHidden(24, true)
         awaitText("Open in browser")
         compose.onNode(source).assertDoesNotExist()
         val viewport = compose.onNodeWithContentDescription(fixture.site.title).assertIsFocused()
         val browser = compose.onNodeWithText("Open in browser")
         browser.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-        remote.add(
-            25L to
-                chatEventWire(
-                    UUID.randomUUID().toString(),
-                    25,
-                    kind = "sort_touched",
-                    extra = ",\"hidden\":false",
-                ),
-        )
-        compose.runOnIdle { ready.chats.refresh() }
-
+        setSourceHidden(25, false)
         compose.waitUntilExactlyOneExists(source, 8_000)
         browser.assertIsFocused()
+
+        setSourceHidden(26, true)
+        compose.waitUntilDoesNotExist(source, 8_000)
+        browser.assertIsFocused()
+
         viewport.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
         compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionRight) }
         compose.waitUntilExactlyOneExists(hasContentDescription(fixture.coverlessSite.title), 8_000)
