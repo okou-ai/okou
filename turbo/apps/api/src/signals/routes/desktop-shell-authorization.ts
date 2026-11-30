@@ -52,16 +52,17 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     await get(shellFeatures$),
   );
   signal.throwIfAborted();
+  const requestedHostId = body.data.hostId?.toLowerCase();
   const target =
     auth.tokenType === "agent"
       ? deviceMode
-        ? (body.data.hostId ?? auth.computerUseHostId)
+        ? (requestedHostId ?? auth.computerUseHostId)
         : auth.computerUseHostId
       : undefined;
   if (
     !deviceMode &&
-    body.data.hostId !== undefined &&
-    body.data.hostId !== target
+    requestedHostId !== undefined &&
+    requestedHostId !== target
   ) {
     return error(
       403,

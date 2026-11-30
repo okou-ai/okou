@@ -95,14 +95,15 @@ const commandTarget$ = command(
       return {};
     }
     const deviceMode = await set(remoteDeviceMode$, auth, signal);
+    const hostId = requestedHostId?.toLowerCase();
     const targetHostId = deviceMode
-      ? (requestedHostId ?? auth.computerUseHostId)
+      ? (hostId ?? auth.computerUseHostId)
       : auth.computerUseHostId;
     return {
       runId: auth.runId,
       deviceMode,
       targetHostId:
-        requestedHostId === undefined || requestedHostId === targetHostId
+        hostId === undefined || hostId === targetHostId
           ? targetHostId
           : undefined,
     };

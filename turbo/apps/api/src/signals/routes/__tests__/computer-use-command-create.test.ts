@@ -181,7 +181,10 @@ describe("Computer Use command creation", () => {
       }
       const request = {
         headers: { authorization: `Bearer ${run.token}` },
-        body: { kind: "apps.list" as const, hostId: connection.hostId },
+        body: {
+          kind: "apps.list" as const,
+          hostId: connection.hostId.toUpperCase(),
+        },
       };
       await accept(client.create(request), [404]);
       await accept(

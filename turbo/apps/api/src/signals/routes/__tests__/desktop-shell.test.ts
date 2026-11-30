@@ -1009,10 +1009,29 @@ describe("Desktop Shell command pipeline", () => {
         await expect(
           api.claimNextComputerUseCommand(host.connection, capabilities),
         ).resolves.toMatchObject({ status: "idle" });
+        const hostId = host.hostId.toUpperCase();
+        const authorization = setupApp({
+          context,
+          routes: desktopShellAuthorizationRoutes,
+        })(desktopShellAuthorizationContract);
+        const requested = await accept(
+          authorization.create({
+            headers: { authorization: `Bearer ${initial.token}` },
+            body: { hostId, reason: "Inspect the project in Terminal" },
+          }),
+          [200],
+        );
         const run = await approveAndResume(scenario, actor, initial);
+        expect(run.authorization.id).toBe(requested.body.id);
         const created = await api.requestCreateDesktopShellCommand(
           { bearer: run.token },
-          { kind: "shell.cmd", command: "pwd", waitMs: 1000, realtime: true },
+          {
+            hostId,
+            kind: "shell.cmd",
+            command: "pwd",
+            waitMs: 1000,
+            realtime: true,
+          },
           [200],
         );
         if (!("commandId" in created.body)) {
