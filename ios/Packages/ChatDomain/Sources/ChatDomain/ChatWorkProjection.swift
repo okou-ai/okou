@@ -49,7 +49,9 @@ enum ChatWorkProjection {
     var statusIDs = Set<String>()
     var latestStatusIDs = Set<String>()
     var historicalFailureIDs = Set<String>()
+    var seenRuns = Set<String>()
     for (index, phase) in phases.enumerated() {
+      let startsRun = phase.runID.map { seenRuns.insert($0).inserted } ?? false
       let outputs = phase.events.filter { $0.eventType == .outputMessage && byID[$0.id] != nil }
       let anchor = outputs.last
       let anchorIndex = anchor.flatMap { anchor in phase.events.firstIndex { $0.id == anchor.id } }
@@ -82,7 +84,7 @@ enum ChatWorkProjection {
         return event.id
       }
       // A completed run can hand off to another without a new user turn.
-      if index > 0, first.eventType == .outputMessage,
+      if startsRun, index > 0, first.eventType == .outputMessage,
         phases[index - 1].events.contains(where: { $0.eventType == .runCompleted }),
         let previous = sections.last,
         phases[index - 1].events.contains(where: { $0.id == previous.anchorMessageID })
