@@ -106,8 +106,12 @@ struct MessageRemainingArtifactsView: View, Equatable {
       && lhs.artifactGroup == rhs.artifactGroup && lhs.loadsContent == rhs.loadsContent
   }
 
+  private var currentEntries: [MessageRemainingArtifacts.Entry] {
+    resolved?.request == request ? (resolved?.entries ?? []) : []
+  }
+
   var body: some View {
-    let entries = resolved?.request == request ? (resolved?.entries ?? []) : []
+    let entries = currentEntries
     Group {
       if entries.count == 1, let entry = entries.first {
         MessageArtifactCard(
@@ -136,21 +140,9 @@ struct MessageRemainingArtifactsView: View, Equatable {
           }
         }
         .accessibilityIdentifier("remaining-artifacts-rail")
-        .sheet(
-          isPresented: $showsAllSheet,
-          onDismiss: {
-            guard let entry = pendingEntry else { return }
-            pendingEntry = nil
-            openEntry(entry, all: entries)
-          }
-        ) {
+        .sheet(isPresented: $showsAllSheet, onDismiss: openPendingEntry) {
           MessageRemainingArtifactsSheet(
-            entries: entries,
-            select: { entry in
-              pendingEntry = entry
-              showsAllSheet = false
-            },
-            dismiss: { showsAllSheet = false }
+            entries: entries, select: selectFromSheet, dismiss: dismissSheet
           )
           .presentationDetents([.medium, .large])
           .presentationDragIndicator(.visible)
@@ -202,6 +194,21 @@ struct MessageRemainingArtifactsView: View, Equatable {
     } else {
       viewer.open(entry.resource, images: all.map(\.resource), group: artifactGroup)
     }
+  }
+
+  private func selectFromSheet(_ entry: MessageRemainingArtifacts.Entry) {
+    pendingEntry = entry
+    showsAllSheet = false
+  }
+
+  private func dismissSheet() {
+    showsAllSheet = false
+  }
+
+  private func openPendingEntry() {
+    guard let entry = pendingEntry else { return }
+    pendingEntry = nil
+    openEntry(entry, all: currentEntries)
   }
 
   private static func cachedEntries(
