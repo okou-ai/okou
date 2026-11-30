@@ -11,6 +11,12 @@
 #   E2E_ACCOUNT  — Test email address (auto-generated if empty)
 #   VERCEL_AUTOMATION_BYPASS_SECRET — Seed preview bypass cookies
 
+# Bats uses fd 3 for TAP output and fd 4 for tracing. A detached browser
+# daemon must not keep those pipes open.
+browser_command() {
+  command agent-browser "$@" 3>&- 4>&-
+}
+
 # ---------------------------------------------------------------------------
 # url_is_on_app — Check if a URL's hostname matches the expected app hostname
 # Usage: url_is_on_app <url> [check_url]
@@ -35,7 +41,7 @@ url_is_on_app() {
 # ---------------------------------------------------------------------------
 capture_browser_page() {
   local tabs_json
-  tabs_json="$(agent-browser --json tab)" || return
+  tabs_json="$(browser_command --json tab)" || return
 
   BROWSER_PAGE_INDEX="$(
     jq -e -r '.data.tabs[] | select(.active == true) | .index' \
@@ -57,7 +63,7 @@ focus_browser_page() {
   local target_index="$BROWSER_PAGE_INDEX"
   if [[ -n "${BROWSER_PAGE_URL:-}" ]]; then
     local tabs_json
-    tabs_json="$(agent-browser --json tab)" || return
+    tabs_json="$(browser_command --json tab)" || return
 
     local -a matching_indexes=()
     local index candidate_url
@@ -78,7 +84,7 @@ focus_browser_page() {
     export BROWSER_PAGE_INDEX
   fi
 
-  agent-browser tab "$target_index" >/dev/null
+  browser_command tab "$target_index" >/dev/null
 }
 
 browser_page_url_matches() {
@@ -93,13 +99,13 @@ browser_page_url_matches() {
 
 agent_browser_on_page() {
   focus_browser_page || return
-  agent-browser "$@"
+  browser_command "$@"
 }
 
 open_browser_page() {
   local url="$1"
   focus_browser_page || return
-  agent-browser open "$url" || return
+  browser_command open "$url" || return
   BROWSER_PAGE_URL="$url"
   export BROWSER_PAGE_URL
 }
@@ -141,7 +147,7 @@ browser_setup() {
   fi
 
   AGENT_BROWSER_IGNORE_HTTPS_ERRORS=true \
-    agent-browser set viewport 1920 1080 || return
+    browser_command set viewport 1920 1080 || return
 
   capture_browser_page || return
   seed_preview_bypass_cookies || return
@@ -171,7 +177,7 @@ seed_preview_bypass_cookies() {
       cookie_args+=(--secure)
     fi
 
-    if ! agent-browser cookies set \
+    if ! browser_command cookies set \
       "x-vercel-protection-bypass" \
       "$VERCEL_AUTOMATION_BYPASS_SECRET" \
       "${cookie_args[@]}" >/dev/null 2>&1; then
@@ -189,7 +195,7 @@ report_auth_page_failure() {
   focus_browser_page >/dev/null 2>&1 || true
 
   echo "# Auth page state:" >&3
-  agent-browser eval \
+  browser_command eval \
     '({
       url: location.origin + location.pathname,
       readyState: document.readyState,
@@ -234,17 +240,17 @@ report_auth_page_failure() {
     })' >&3 2>&1 || true
 
   echo "# Browser errors:" >&3
-  agent-browser errors 2>&1 \
+  browser_command errors 2>&1 \
     | sed -E 's/(x-vercel-protection-bypass=)[^&[:space:]]+/\1[REDACTED]/g' \
     | tail -80 >&3 || true
 
   echo "# Failed network requests:" >&3
-  agent-browser network requests --status 400-599 2>&1 \
+  browser_command network requests --status 400-599 2>&1 \
     | sed -E 's/(x-vercel-protection-bypass=)[^&[:space:]]+/\1[REDACTED]/g' \
     | tail -80 >&3 || true
 
   echo "# Browser console:" >&3
-  agent-browser console 2>&1 \
+  browser_command console 2>&1 \
     | sed -E 's/(x-vercel-protection-bypass=)[^&[:space:]]+/\1[REDACTED]/g' \
     | tail -80 >&3 || true
 }
@@ -552,7 +558,7 @@ delete_e2e_account_if_exists() {
   local clerk_api_url="https://api.clerk.com"
 
   local users_payload
-  users_payload=$(curl -sS \
+  users_payload=$(curl -sS --max-time 20 \
     -w '\n%{http_code}' \
     --get "${clerk_api_url}/v1/users" \
     --data-urlencode "email_address[]=${E2E_ACCOUNT}" \
@@ -584,7 +590,7 @@ delete_e2e_account_if_exists() {
   while read -r user_id; do
     echo "Deleting E2E account: ${E2E_ACCOUNT} (${user_id})" >&2
     local delete_status
-    if ! delete_status=$(curl -sS \
+    if ! delete_status=$(curl -sS --max-time 20 \
       -o /dev/null \
       -w '%{http_code}' \
       -X DELETE \
@@ -687,14 +693,26 @@ wait_for_text_gone() {
 }
 
 # ---------------------------------------------------------------------------
-# browser_teardown — Kill agent-browser and any spawned browser processes
-# Call this in teardown_file() to prevent bats from hanging.
+# browser_teardown — Close the browser sessions owned by the auth suite.
 # ---------------------------------------------------------------------------
-browser_teardown() {
-  # Close browser gracefully first
-  agent-browser close 2>/dev/null || true
+close_browser_session() {
+  local session="$1"
+  if command -v timeout >/dev/null 2>&1; then
+    timeout --kill-after=5s 20s agent-browser --session "$session" close 3>&- 4>&-
+  else
+    browser_command --session "$session" close
+  fi
+}
 
-  # Kill any remaining agent-browser or chromium processes
-  pkill -f 'agent-browser' 2>/dev/null || true
-  pkill -f '[c]hrom(e|ium)' 2>/dev/null || true
+browser_teardown() {
+  local session close_status status=0
+  for session in "${BROWSER_SESSION_PREFIX}-sign-up" "${BROWSER_SESSION_PREFIX}-sign-in"; do
+    printf '# Closing browser session %s\n' "$session" >&3
+    close_browser_session "$session" || {
+      close_status=$?
+      printf '# Closing browser session %s failed (exit status %s)\n' "$session" "$close_status" >&3
+      status=$close_status
+    }
+  done
+  return "$status"
 }
