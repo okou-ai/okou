@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { orgOpenrouterPresetContract } from "@okouai/api-contracts/contracts/org-openrouter-preset";
+import {
+  type OrgOpenrouterPreset,
+  orgOpenrouterPresetContract,
+} from "@okouai/api-contracts/contracts/org-openrouter-preset";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -21,7 +24,7 @@ const {
   completeSandboxFirstPiRun,
 } = createChatEventsFixture(context);
 
-async function workspaceWithPreset(openrouterPreset: string) {
+async function workspaceWithPreset(openrouterPreset: OrgOpenrouterPreset) {
   const orgId = `org_${randomUUID()}`;
   const actor = bdd.user({ orgId, orgRole: "org:admin" });
   const owner = await publicChatActor(context, { actor });
