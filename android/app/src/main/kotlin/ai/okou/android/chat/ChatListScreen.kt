@@ -157,7 +157,7 @@ internal fun ChatListScreen(
     newChatEnabled: Boolean,
     chatActionsEnabled: Boolean,
     startupSyncPending: Boolean,
-    startupSkeletonStartedAt: kotlin.time.TimeMark?,
+    startupPending: Boolean,
     startupRecovery: @Composable (() -> Unit)?,
     dismissProjectRenameRejection: (ProjectRenameRejection) -> Unit,
     feedback: @Composable () -> Unit,
@@ -326,14 +326,18 @@ internal fun ChatListScreen(
             else -> state.listReadFailure == ChatListReadFailure.NeedsRetry
         }
     val hasUsableList = state.hasUsableList && !needsInboxProjects
-    val skeletonStartedAt =
-        when {
-            hasUsableList || pendingByProject.isNotEmpty() || firstLoadFailed -> null
-            needsInboxProjects -> state.projectList.skeletonStartedAt
-            missingUnread -> state.indicatorsSkeletonStartedAt
-            else -> state.listSkeletonStartedAt ?: startupSkeletonStartedAt
+    val skeletonVisible =
+        if (hasUsableList || pendingByProject.isNotEmpty() || firstLoadFailed) false
+        else {
+            val startedAt =
+                when {
+                    needsInboxProjects -> state.projectList.skeletonStartedAt
+                    missingUnread -> state.indicatorsSkeletonStartedAt
+                    else -> state.listSkeletonStartedAt
+                }
+            if (startedAt == null && startupPending) rememberContentReadSkeleton()
+            else rememberContentReadSkeleton(startedAt)
         }
-    val skeletonVisible = rememberContentReadSkeleton(skeletonStartedAt)
     val unreadFilter = state.filter == ChatListFilter.Unread
     val startupSyncVisible =
         remember(startupSyncPending, state.confirmedAt) {

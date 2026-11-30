@@ -225,12 +225,6 @@ internal fun OkouApp(
     cachedStartupChats: ChatListModel? = null,
 ) {
     val startupPhase = if (startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
-    val startupSkeletonStartedAt =
-        remember(chats, startupPhase) {
-            if (chats == null && startupPhase == ChatReadPhase.Loading)
-                kotlin.time.TimeSource.Monotonic.markNow()
-            else null
-        }
     val listOwner = chats ?: cachedStartupChats
     val listState =
         listOwner?.uiState?.collectAsStateWithLifecycle()
@@ -2130,7 +2124,7 @@ internal fun OkouApp(
                                     chatActionsEnabled = chats != null,
                                     startupSyncPending =
                                         cachedStartupChats != null && startupRecovery == null,
-                                    startupSkeletonStartedAt = startupSkeletonStartedAt,
+                                    startupPending = chats == null && startupRecovery == null,
                                     startupRecovery = startupRecovery,
                                     dismissProjectRenameRejection = {
                                         chats?.dismissProjectRenameRejection(it)
