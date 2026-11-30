@@ -170,8 +170,7 @@ public enum ChatEventProjection {
     }
     try document.validate()
     let attachments = try document.attachments()
-    let body = document.displayText
-    let text = row.inputError.map { body + "\n\n" + $0 } ?? body
+    let text = document.displayText
     let modelChange = context.tracker.modelChange(for: row, document: document)
     if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty
       && document.annotation == nil

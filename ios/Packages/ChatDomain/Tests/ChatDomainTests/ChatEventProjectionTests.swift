@@ -196,7 +196,7 @@ final class ChatEventProjectionTests: XCTestCase {
     XCTAssertEqual(history.messages[0].text, "")
     XCTAssertEqual(history.messages[0].attachments.map(\.id), ["image-id", "pdf-id"])
     XCTAssertEqual(history.messages[0].attachments.map(\.filename), ["image.png", "report.pdf"])
-    XCTAssertEqual(history.messages[1].text, "Review\n\nPlease try again")
+    XCTAssertEqual(history.messages[1].text, "Review")
     XCTAssertEqual(history.messages[1].attachments, history.messages[0].attachments)
     XCTAssertTrue(history.messages[1].isError)
   }
