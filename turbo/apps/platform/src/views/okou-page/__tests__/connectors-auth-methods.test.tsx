@@ -365,7 +365,7 @@ test("connectors-auth-methods-019 naming prompt fills the name from a preset and
     name: "Account name",
   });
   expect(firstInput).toHaveValue("");
-  const work = within(firstPrompt).getByRole("button", { name: "Work" });
+  const work = await findEnabledButton("Work", firstPrompt);
   expect(work).toHaveAttribute("aria-pressed", "false");
   click(work);
   expect(firstInput).toHaveValue("Work");
