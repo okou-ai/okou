@@ -7,6 +7,7 @@ const PROVIDER_ICONS: Readonly<Partial<Record<ModelProviderType, string>>> =
   Object.freeze({
     "claude-code-oauth-token": settingsIconAssetUrl("anthropic"),
     "codex-oauth-token": settingsIconAssetUrl("openai"),
+    antigravity: settingsIconAssetUrl("google-one"),
     "built-in": platformOkouMarkDarkImg,
   });
 

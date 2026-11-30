@@ -5963,7 +5963,7 @@
         "resetUsage": "Restablecer uso"
       },
       "antigravity": {
-        "title": "Google AI (Antigravity)"
+        "title": "Google AI"
       },
       "deviceAuth": {
         "antigravity": {
@@ -5971,14 +5971,14 @@
           "addressPlaceholder": "http://localhost:51121/oauth-callback?…",
           "addressRequired": "Pega la dirección del navegador para continuar.",
           "connectedToast": "Cuenta de Google AI conectada",
-          "connectTitle": "Conectar Google AI (Antigravity)",
+          "connectTitle": "Conectar Google AI",
           "expired": "El inicio de sesión ha caducado. Vuelve a empezar.",
           "failed": "No se pudo iniciar sesión con Google. Inténtalo de nuevo.",
           "instructions": "Aprueba el acceso con tu cuenta personal de Google AI Pro o Ultra. Después, Google abre una página que no carga. Copia la dirección completa de esa página desde el navegador y pégala abajo.",
           "openApproval": "Abrir inicio de sesión de Google",
           "preparing": "Preparando el inicio de sesión de Google…",
           "reconnectAction": "Volver a iniciar sesión",
-          "reconnectTitle": "Volver a conectar Google AI (Antigravity)",
+          "reconnectTitle": "Volver a conectar Google AI",
           "signIn": "Iniciar sesión con Google",
           "submit": "Conectar",
           "usageNotice": "Piloto interno del equipo. Google puede restringir las cuentas que se usan a través de clientes de terceros."

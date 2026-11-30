@@ -5872,7 +5872,7 @@
         "resetUsage": "重置用量"
       },
       "antigravity": {
-        "title": "Google AI（Antigravity）"
+        "title": "Google AI"
       },
       "deviceAuth": {
         "antigravity": {
@@ -5880,14 +5880,14 @@
           "addressPlaceholder": "http://localhost:51121/oauth-callback?…",
           "addressRequired": "请粘贴浏览器中的地址后继续。",
           "connectedToast": "已连接 Google AI 账号",
-          "connectTitle": "连接 Google AI（Antigravity）",
+          "connectTitle": "连接 Google AI",
           "expired": "登录已过期，请重新开始。",
           "failed": "Google 登录失败，请重试。",
           "instructions": "使用你的个人 Google AI Pro 或 Ultra 账号授权访问。随后 Google 会打开一个无法加载的页面，请从浏览器复制该页面的完整地址并粘贴到下方。",
           "openApproval": "打开 Google 登录",
           "preparing": "正在准备 Google 登录…",
           "reconnectAction": "重新登录",
-          "reconnectTitle": "重新连接 Google AI（Antigravity）",
+          "reconnectTitle": "重新连接 Google AI",
           "signIn": "使用 Google 登录",
           "submit": "连接",
           "usageNotice": "内部员工试点。Google 可能会限制通过第三方客户端使用的账号。"

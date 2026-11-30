@@ -5963,7 +5963,7 @@
         "resetUsage": "Reimposta l'utilizzo"
       },
       "antigravity": {
-        "title": "Google AI (Antigravity)"
+        "title": "Google AI"
       },
       "deviceAuth": {
         "antigravity": {
@@ -5971,14 +5971,14 @@
           "addressPlaceholder": "http://localhost:51121/oauth-callback?…",
           "addressRequired": "Incolla l'indirizzo dal browser per continuare.",
           "connectedToast": "Account Google AI connesso",
-          "connectTitle": "Connetti Google AI (Antigravity)",
+          "connectTitle": "Connetti Google AI",
           "expired": "L'accesso è scaduto. Ricomincia.",
           "failed": "Accesso a Google non riuscito. Riprova.",
           "instructions": "Approva l'accesso con il tuo account personale Google AI Pro o Ultra. Google apre poi una pagina che non si carica. Copia l'indirizzo completo di quella pagina dal browser e incollalo qui sotto.",
           "openApproval": "Apri l'accesso a Google",
           "preparing": "Preparazione dell'accesso a Google…",
           "reconnectAction": "Accedi di nuovo",
-          "reconnectTitle": "Riconnetti Google AI (Antigravity)",
+          "reconnectTitle": "Riconnetti Google AI",
           "signIn": "Accedi con Google",
           "submit": "Connetti",
           "usageNotice": "Pilota interno per il personale. Google può limitare gli account usati tramite client di terze parti."
