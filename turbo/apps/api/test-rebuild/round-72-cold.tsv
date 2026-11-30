@@ -1,0 +1,3 @@
+test_file	case_id	evidence	cold_samples_ms	cold_median_ms	cold_max_ms	selected_timeout_ms	failures
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-025	initial-split	1212.5,1172.9,1118.2	1172.9	1212.5	-	2
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-025	prior-revisit	1038.5,928.4,926.9	928.4	1038.5	-	0
