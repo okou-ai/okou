@@ -46,3 +46,6 @@ src/signals/routes/__tests__/shared-content-public-run.test.ts	shared-thread-att
 src/signals/routes/__tests__/shared-content-public-run.test.ts	shared-threads-014	first-sweep	847.5,819.7,823.8	823.8	847.5	1000	0
 src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-004	old-case-retest	561.5,597.7,710.0	597.7	710.0	800	0
 src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-007	old-case-retest	436.1,432.7,466.8	436.1	466.8	600	0
+src/signals/routes/__tests__/chat-followup-public-run.test.ts	notifications-002	first-sweep	636.7,581.9,591.9	591.9	636.7	-	0
+src/signals/routes/__tests__/chat-followup-public-run.test.ts	notifications-010	first-sweep	688.7,581.0,588.5	588.5	688.7	-	0
+src/signals/routes/__tests__/chat-followup-public-run.test.ts	suggestions-001	prior-revisit	759.1,741.3,721.4	741.3	759.1	800	0
