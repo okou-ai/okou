@@ -113,11 +113,30 @@ class ScreenshotScenario {
             }
             return null
         }
+        fun inputLabels(node: AccessibilityNodeInfo): List<String> = buildList {
+            node.contentDescription?.toString()?.let(::add)
+            for (index in 0 until node.childCount) {
+                node.getChild(index)?.let { addAll(inputLabels(it)) }
+            }
+        }
         fun destination(name: String?) {
-            val expected = name?.let { app.getString(R.string.composer_project_destination, it) }
-            waitFor("Expected editor destination $expected") {
-                val input = instrumentation.uiAutomation.rootInActiveWindow?.let(::findInput)
-                input != null && input.stateDescription?.toString() == expected
+            val label = app.getString(R.string.composer_message)
+            val expected =
+                name?.let {
+                    app.getString(R.string.composer_project_destination, label, it)
+                } ?: label
+            var observed = emptyList<String>()
+            try {
+                waitFor("Expected editor description $expected") {
+                    val input = instrumentation.uiAutomation.rootInActiveWindow?.let(::findInput)
+                    observed = input?.let(::inputLabels).orEmpty()
+                    expected in observed
+                }
+            } catch (error: AssertionError) {
+                throw AssertionError(
+                    "Expected editor description $expected, observed $observed",
+                    error,
+                )
             }
         }
         fun openProject(name: String) {
