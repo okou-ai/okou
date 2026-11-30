@@ -151,6 +151,12 @@ class MainActivity : AppCompatActivity() {
                     // Android 15 can retain the system tint for three-button navigation.
                     // Use its contrast backdrop with that tint.
                     enableEdgeToEdge(statusBarStyle = style)
+                    if (systemDark) {
+                        // The default dark scrim is too translucent over a light app surface.
+                        // Android 15 applies this color as a scrim only in button navigation.
+                        @Suppress("DEPRECATION")
+                        window.setNavigationBarColor(android.graphics.Color.BLACK)
+                    }
                 } else {
                     enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 }
