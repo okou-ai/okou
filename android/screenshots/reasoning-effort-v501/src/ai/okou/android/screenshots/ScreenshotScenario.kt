@@ -10,6 +10,8 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.awaitChatList
 import ai.okou.android.awaitKeyboardFocus
+import ai.okou.android.chatEventWire
+import ai.okou.android.jsonResponse
 import ai.okou.android.openChatListSettings
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
@@ -27,6 +29,7 @@ import androidx.test.uiautomator.Until
 import java.util.UUID
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
@@ -87,6 +90,28 @@ class ScreenshotScenario {
         }
     }
 
+    @Test
+    fun existingChatShowsItsSavedModelReasoningEffort() {
+        withModelFixture(configureChat = { api ->
+            val initialEvents = api.events
+            val created = Json.parseToJsonElement(chatEventWire()).jsonObject
+            val named = JsonObject(created + ("selectedModel" to JsonPrimitive(modelId)))
+            api.events = { request ->
+                if (request.requestUrl?.queryParameter("sinceSeqId") == null)
+                    jsonResponse("""{"events":[$named],"hasMore":false}""")
+                else initialEvents(request)
+            }
+        }) { models ->
+            await(text("Personal chat")).click()
+            await(By.pkg(app.packageName).desc(app.getString(R.string.chat_options_title))).click()
+            clickEnabled(text(app.getString(R.string.chat_options_model)))
+            assertChoice(modelLabel, checked = true)
+            await(By.pkg(app.packageName).desc(app.getString(R.string.settings_model_effort)))
+            ScreenshotCapture.capture("existing-chat-effort-phone.png")
+            check(models.writes.isEmpty()) { "Opening the conversation picker changed the default model" }
+        }
+    }
+
     private fun verifyResize(prefix: String, title: String, selected: String, moveFocus: () -> Unit) {
         try {
             assertChoice(selected, checked = true)
@@ -117,7 +142,10 @@ class ScreenshotScenario {
         }
     }
 
-    private fun withModelFixture(test: (DefaultModelApiFixture) -> Unit) {
+    private fun withModelFixture(
+        configureChat: (ChatListApiFixture) -> Unit = {},
+        test: (DefaultModelApiFixture) -> Unit,
+    ) {
         val auth = app.authentication as TestAuthentication
         val previousSession = auth.state.value
         val previousChat = app.chatService
@@ -137,6 +165,7 @@ class ScreenshotScenario {
                     "modelSettings" to JsonObject(savedEfforts + (modelId to highEffort)),
                 ),
             )
+            configureChat(api)
             try {
                 app.chatService = api.service
                 app.recoveryService = api.service
