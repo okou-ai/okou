@@ -8,6 +8,7 @@ import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 // from six o'clock, so equal values finish at the same height.
 const LEFT_ARC = "M 13.8 27.8 A 12 12 0 0 1 13.8 4.2";
 const RIGHT_ARC = "M 18.2 27.8 A 12 12 0 0 0 18.2 4.2";
+const THIRD_ARC = "M 17.9 4.2 A 12 12 0 0 1 27.2 20.3";
 const FULL_ARC = "M 16 4 A 12 12 0 0 1 16 28 A 12 12 0 0 1 16 4";
 
 function remainingPercent(row: AccountMenuSubscriptionUsageRow) {
@@ -39,16 +40,19 @@ export function SubscriptionUsageRing({
           fill="none"
           className="absolute inset-0 size-8!"
         >
-          {rows.map((row) => {
+          {rows.map((row, index) => {
             return (
               <UsageArc
                 key={row.type}
+                rotation={rows.length === 3 ? index * 120 : undefined}
                 path={
-                  single
-                    ? FULL_ARC
-                    : row.type === "codex-oauth-token"
-                      ? LEFT_ARC
-                      : RIGHT_ARC
+                  rows.length === 3
+                    ? THIRD_ARC
+                    : single
+                      ? FULL_ARC
+                      : index === 0
+                        ? LEFT_ARC
+                        : RIGHT_ARC
                 }
                 remaining={remainingPercent(row)}
               />
@@ -65,8 +69,7 @@ export function SubscriptionUsageRing({
         {rows
           .map((row) => {
             const remaining = remainingPercent(row);
-            const label =
-              row.type === "codex-oauth-token" ? "ChatGPT" : "Claude";
+            const { label } = row;
             const value =
               remaining === 0
                 ? t(($) => {
@@ -95,13 +98,21 @@ export function SubscriptionUsageRing({
 
 function UsageArc({
   path,
+  rotation,
   remaining,
 }: {
   readonly path: string;
+  readonly rotation?: number;
   readonly remaining: number | null;
 }) {
   return (
-    <g strokeWidth={2.5} strokeLinecap="round">
+    <g
+      transform={
+        rotation === undefined ? undefined : `rotate(${String(rotation)} 16 16)`
+      }
+      strokeWidth={2.5}
+      strokeLinecap="round"
+    >
       <path d={path} className="stroke-muted-foreground/25" />
       {remaining !== null && remaining > 0 && (
         <path

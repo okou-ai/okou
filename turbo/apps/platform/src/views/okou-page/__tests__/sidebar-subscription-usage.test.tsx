@@ -26,7 +26,7 @@ function quota(
   };
 }
 function account(
-  provider: "ChatGPT" | "Claude",
+  provider: "ChatGPT" | "Claude" | "Google AI",
   usage: ModelProviderResponse["subscriptionUsage"],
   extra: Partial<ModelProviderResponse> = {},
 ): ModelProviderResponse {
@@ -34,9 +34,14 @@ function account(
     id: crypto.randomUUID(),
     needsReconnect: false,
     lastRefreshErrorCode: null,
-    type:
-      provider === "Claude" ? "claude-code-oauth-token" : "codex-oauth-token",
-    framework: provider === "Claude" ? "claude-code" : "codex",
+    type: (
+      {
+        ChatGPT: "codex-oauth-token",
+        Claude: "claude-code-oauth-token",
+        "Google AI": "antigravity",
+      } as const
+    )[provider],
+    framework: provider === "ChatGPT" ? "codex" : "claude-code",
     createdAt: timestamp,
     updatedAt: timestamp,
     accountEmail: "robin@example.org",
@@ -332,4 +337,40 @@ test("sidebar-subscription-usage-019 An account without linked providers still s
   const menu = await screen.findByRole("menu");
   const balance = await within(menu).findByText("12,500 credits");
   expect(balance).toBeInTheDocument();
+});
+
+test("Three subscriptions show the Google AI plan and both quota windows", async () => {
+  context.mocks.data.personalModelProviders([
+    account("ChatGPT", { weekly: quota(55, 168), fiveHour: null }),
+    account("Claude", { weekly: quota(65, 168), fiveHour: quota(91, 5) }),
+    account(
+      "Google AI",
+      { weekly: quota(12, 168), fiveHour: quota(78, 5) },
+      {
+        planType: "ultra",
+      },
+    ),
+  ]);
+  await visit();
+  const { rail, panel } = await preview(low);
+  expect(rail).toHaveAccessibleDescription(
+    "ChatGPT: 55% left; Claude: 65% left; Google AI Ultra: 12% left",
+  );
+  const group = within(panel).getByRole("region", {
+    name: "Google AI Ultra usage",
+  });
+  expect(
+    within(group).getByRole("meter", { name: /5-hour limit/i }),
+  ).toHaveAttribute("aria-valuenow", "78");
+  expect(
+    within(group).getByRole("meter", { name: /weekly limit/i }),
+  ).toHaveAttribute("aria-valuenow", "12");
+});
+
+test("Connected Google AI remains visible before plan and quota data arrive", async () => {
+  context.mocks.data.personalModelProviders([account("Google AI", null)]);
+  await visit();
+  const { rail, panel } = await preview(ordinary);
+  expect(rail).toHaveAccessibleDescription("Google AI: —");
+  expect(within(panel).getByText("Usage unavailable")).toBeInTheDocument();
 });

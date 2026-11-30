@@ -5753,6 +5753,7 @@
         "resetTimeUnavailable": "Reset time unavailable",
         "usage": "{{provider}} usage",
         "usageRemaining": "{{provider}} {{window}} remaining",
+        "usageUnavailable": "Usage unavailable",
         "weeklyLimit": "Weekly limit"
       },
       "switchAccount": "Switch account",

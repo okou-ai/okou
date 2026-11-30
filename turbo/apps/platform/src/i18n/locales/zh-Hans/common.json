@@ -5732,6 +5732,7 @@
         "resetTimeUnavailable": "重置时间不可用",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩余用量",
+        "usageUnavailable": "暂无用量数据",
         "weeklyLimit": "每周额度"
       },
       "switchAccount": "切换账号",

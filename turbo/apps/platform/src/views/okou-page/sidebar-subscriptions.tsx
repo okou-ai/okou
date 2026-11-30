@@ -142,7 +142,7 @@ function AccountMenuSubscriptionProviderSection({
 }) {
   const { t } = useTranslation();
   const isCodex = row.type === "codex-oauth-token";
-  const label = isCodex ? "ChatGPT" : "Claude";
+  const { label } = row;
   const windows = subscriptionUsageWindows(row.usage).filter(({ kind }) => {
     return !isCodex || kind === "week";
   });
@@ -203,6 +203,13 @@ function AccountMenuSubscriptionProviderSection({
             showAction={onOpenUsage !== undefined}
           />
           <div className="flex flex-col gap-2">
+            {row.type === "antigravity" && windows.length === 0 && (
+              <span className="text-muted-foreground">
+                {t(($) => {
+                  return $.settings.accountMenu.subscriptions.usageUnavailable;
+                })}
+              </span>
+            )}
             {windows.map(({ kind, window }) => {
               return (
                 <AccountMenuSubscriptionUsageBar
