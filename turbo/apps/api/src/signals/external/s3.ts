@@ -817,6 +817,57 @@ function s3ErrorMetadata(error: unknown): {
   };
 }
 
+type ArtifactStorageReadOperation =
+  | "read_artifact_reference"
+  | "read_legacy_share_policy"
+  | "read_delivery_alias"
+  | "read_shared_thread_policy"
+  | "read_hosted_preview_html"
+  | "read_preview_image";
+
+export class ArtifactStorageAuthorizationError extends Error {
+  constructor(readonly storageOperation: ArtifactStorageReadOperation) {
+    super(`Object storage denied ${storageOperation}`);
+  }
+}
+
+/** A storage refusal is an operational failure even when the caller has artifact access. */
+export function artifactStorageReadError(
+  error: unknown,
+  storageOperation: ArtifactStorageReadOperation,
+): unknown {
+  const metadata = s3ErrorMetadata(error);
+  const sdk = error as {
+    readonly name?: unknown;
+    readonly Code?: unknown;
+    readonly $fault?: unknown;
+    readonly $metadata?: { readonly totalRetryDelay?: unknown };
+  } | null;
+  const accessDenied =
+    sdk?.name === "AccessDenied" || sdk?.Code === "AccessDenied";
+  if (!accessDenied && metadata.providerStatus !== 403) {
+    return error;
+  }
+  // SDK errors may contain object paths and raw responses. Keep only finite diagnostics.
+  return Object.assign(
+    new ArtifactStorageAuthorizationError(storageOperation),
+    {
+      name: accessDenied ? "AccessDenied" : "ArtifactStorageAuthorizationError",
+      ...(accessDenied ? { Code: "AccessDenied" } : {}),
+      ...(sdk?.$fault === "client" || sdk?.$fault === "server"
+        ? { $fault: sdk.$fault }
+        : {}),
+      $metadata: {
+        httpStatusCode: metadata.providerStatus,
+        attempts: metadata.providerAttempts,
+        ...(typeof sdk?.$metadata?.totalRetryDelay === "number"
+          ? { totalRetryDelay: sdk.$metadata.totalRetryDelay }
+          : {}),
+      },
+    },
+  );
+}
+
 function downloadS3BufferWithClient(
   client$: Computed<S3Client>,
   bucket: string,
@@ -952,6 +1003,36 @@ export function downloadHostedSitesS3Buffer(
     signal,
   );
 }
+
+export const readArtifactPreviewBytes$ = command(
+  async (
+    { get, set },
+    operation: "read_hosted_preview_html" | "read_preview_image",
+    source: { readonly bucket: string; readonly key: string },
+    signal: AbortSignal,
+  ) => {
+    const read =
+      operation === "read_hosted_preview_html"
+        ? get(
+            downloadHostedSitesS3Buffer(
+              source.bucket,
+              source.key,
+              { maxBytes: 4 * 1024 * 1024 },
+              signal,
+            ),
+          )
+        : set(
+            downloadS3BufferWithMaxBytes$,
+            { ...source, maxBytes: 10 * 1024 * 1024 },
+            signal,
+          );
+    const result = await settle(read, signal);
+    if (!result.ok) {
+      throw artifactStorageReadError(result.error, operation);
+    }
+    return result.value;
+  },
+);
 
 /**
  * Generate a presigned PUT URL so the browser/CLI can upload a file body

@@ -83,6 +83,7 @@ async function readAccessData(
         accept(
           fetch(args.url, {
             headers: { authorization: `Bearer ${args.token}` },
+            signal,
           }),
           [200],
         ),
@@ -135,6 +136,66 @@ async function readAccessData(
     );
   }
   return body.data;
+}
+
+/** The preview callback identifies the reader. The original message owns the sender identity. */
+export async function readFeishuArtifactMessageSender(
+  credentials: { readonly token: string; readonly apiOrigin: string },
+  args: {
+    readonly messageId: string;
+    readonly chatId: string;
+    readonly tenantKey: string;
+  },
+  signal: AbortSignal,
+): Promise<string | null> {
+  const url = new URL(
+    `${credentials.apiOrigin}/open-apis/im/v1/messages/${encodeURIComponent(args.messageId)}`,
+  );
+  url.searchParams.set("user_id_type", "open_id");
+  const read = await settle(
+    readAccessData({ token: credentials.token, url }, signal),
+    signal,
+  );
+  if (!read.ok) {
+    if (
+      read.error instanceof FeishuApiError &&
+      read.error.routeStatus === 403
+    ) {
+      return null;
+    }
+    throw read.error;
+  }
+  const messages = parseAccessData(
+    object({
+      items: array(
+        object({
+          message_id: string(),
+          chat_id: string(),
+          deleted: boolean().optional(),
+          sender: zUnknown().optional(),
+        }),
+      ),
+    }),
+    read.value,
+  );
+  const message = messages.items.find((item) => {
+    return (
+      item.message_id === args.messageId &&
+      item.chat_id === args.chatId &&
+      !item.deleted
+    );
+  });
+  const sender = object({
+    sender_type: literal("user"),
+    id_type: literal("open_id"),
+    id: string().min(1),
+    tenant_key: string().optional(),
+  }).safeParse(message?.sender);
+  return sender.success &&
+    (sender.data.tenant_key === undefined ||
+      sender.data.tenant_key === args.tenantKey)
+    ? sender.data.id
+    : null;
 }
 
 async function requireFeishuChatMember(

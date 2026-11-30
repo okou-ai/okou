@@ -12,6 +12,7 @@ import { uuid } from "zod";
 import { env } from "../../lib/env";
 import {
   isS3NotFoundError,
+  artifactStorageReadError,
   readArtifactSharePolicyObject,
 } from "../external/s3";
 import { settle } from "../utils";
@@ -60,7 +61,10 @@ export const probeLegacyArtifactSharePolicy$ = command(
         if (isS3NotFoundError(downloaded.error)) {
           continue;
         }
-        throw downloaded.error;
+        throw artifactStorageReadError(
+          downloaded.error,
+          "read_legacy_share_policy",
+        );
       }
       const policy = artifactSharePolicySchema.parse(
         JSON.parse(downloaded.value.buffer.toString("utf8")),

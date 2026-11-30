@@ -10,7 +10,7 @@ import type { ArtifactLinkPreview } from "../../lib/slack-artifact-preview";
 import { env } from "../../lib/env";
 import { db$ } from "../external/db";
 import {
-  downloadS3BufferWithMaxBytes$,
+  readArtifactPreviewBytes$,
   signPresignedGetUrl$,
 } from "../external/s3";
 import type { ChannelSharingResource } from "./artifact-channel-resource.service";
@@ -116,11 +116,11 @@ const siteChannelPreview$ = command(
     const html =
       index && index.size <= 4 * 1024 * 1024
         ? await set(
-            downloadS3BufferWithMaxBytes$,
+            readArtifactPreviewBytes$,
+            "read_hosted_preview_html",
             {
               bucket,
               key: `${deployment.r2Prefix}/index.html`,
-              maxBytes: 4 * 1024 * 1024,
             },
             signal,
           )

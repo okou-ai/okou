@@ -1500,10 +1500,13 @@ export const handleSlackInteractive$ = command(
     const payload = parsedPayload as SlackInteractivePayload;
 
     const artifactSharing = slackArtifactShareInteraction(parsedPayload);
-    if (artifactSharing?.kind === "invalid") {
+    if (artifactSharing && artifactSharing.kind !== "action") {
       return jsonResponse({
         response_type: "ephemeral",
-        text: "This sharing action has expired or belongs to another account. Share the link again.",
+        text:
+          artifactSharing.kind === "denied"
+            ? "You do not have permission to change access to this link."
+            : "This sharing action has expired or is no longer available. Share the link again.",
       });
     }
     if (artifactSharing?.kind === "action") {
