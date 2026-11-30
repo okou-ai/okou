@@ -4,6 +4,7 @@ use std::{
 };
 
 use base64::Engine;
+use raw_http_test_support::clock::advance_timer_phase;
 use serde_json::{Value, json};
 use tokio::time::{Instant, timeout};
 
@@ -109,10 +110,7 @@ async fn backpressured_input_does_not_block_output_and_timeout_never_replays_par
     let _resolve = h.resolve(h.credential(true)).await;
     let id = start(&h, json!({"type":"exec","command":"hold"}), false).await;
     state(&h, &id, "running").await;
-    let request = json!({"version":1,"method":"ssh.session.write","remaining_ms":3000,
-        "params":{"sessionId":id,"dataBase64":base64::engine::general_purpose::STANDARD.encode(vec![b'x';16384])}}).to_string();
-    let (frames, ()) = tokio::join!(h.raw(request), async {
-        wait_for(|| !h.observed.input.lock().unwrap().is_empty()).await;
+    let frames = backpressured_write(&h, &id, async {
         timeout(Duration::from_secs(5), async {
             loop {
                 let read = rpc(&h, "read", json!({"sessionId":id,"cursor":0})).await;
@@ -125,7 +123,8 @@ async fn backpressured_input_does_not_block_output_and_timeout_never_replays_par
         })
         .await
         .unwrap();
-    });
+    })
+    .await;
     assert_eq!(frames[0]["data"]["failure_reason"], "timed_out");
     assert_eq!(frames[0]["data"]["effects"], "unknown");
     let detail = crate::test_fixtures::diagnostic_text(&frames[0]["data"]);
@@ -261,6 +260,34 @@ pub(crate) async fn write(h: &Harness, id: &Value, text: &str, eof: bool) {
     let result = rpc(h, "write", json!({"sessionId":id,"dataBase64":base64::engine::general_purpose::STANDARD.encode(text),"eof":eof})).await;
     assert_eq!(result["type"], "submitted", "{result}");
     assert_eq!(result["effects"], "unknown");
+}
+
+pub(super) async fn backpressured_write(
+    h: &Harness,
+    id: &Value,
+    observe_peer: impl std::future::Future<Output = ()>,
+) -> Vec<Value> {
+    const REMAINING_MS: u64 = 3_000;
+    let request = json!({
+        "version": 1,
+        "method": "ssh.session.write",
+        "remaining_ms": REMAINING_MS,
+        "params": {
+            "sessionId": id,
+            "dataBase64": base64::engine::general_purpose::STANDARD.encode(vec![b'x'; 16_384]),
+        },
+    })
+    .to_string();
+    let guest = h.open().await;
+    let started = Instant::now();
+    let (frames, ()) = tokio::join!(harness::request_frames(guest, request), async {
+        wait_for(|| !h.observed.input.lock().unwrap().is_empty()).await;
+        observe_peer.await;
+        // Finish peer reads on running time before advancing to the work deadline.
+        let work_budget = Duration::from_millis(REMAINING_MS) - super::super::TERMINAL_RESERVE;
+        advance_timer_phase(work_budget.saturating_sub(started.elapsed())).await;
+    });
+    frames
 }
 
 pub(crate) fn bytes(read: &Value) -> Vec<u8> {

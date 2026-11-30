@@ -223,11 +223,7 @@ fn handle_request(
     )
     .map_err(to_io_error)?;
 
-    writer
-        .write_frame_after_lock_unless_cancelled(&frame, connection_cancel, || {
-            admission.finish_operation(&operation_guard);
-        })
-        .map(|_| ())
+    admission.write_terminal_frame(writer, &frame, connection_cancel, &operation_guard)
 }
 
 struct RunRestoreInput<'a> {

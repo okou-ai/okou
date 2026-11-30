@@ -177,6 +177,21 @@ pub(crate) struct SingleActivePermit {
 }
 
 impl SingleActivePermit {
+    /// Complete the operation under the frame writer lock before publishing its result.
+    pub(crate) fn write_terminal_frame(
+        self,
+        writer: &GuestWriter,
+        frame: &[u8],
+        connection_cancel: &AtomicBool,
+        operation_guard: &OperationGuard,
+    ) -> io::Result<()> {
+        writer
+            .write_frame_after_lock_unless_cancelled(frame, connection_cancel, || {
+                self.finish_operation(operation_guard);
+            })
+            .map(|_| ())
+    }
+
     /// Release the pending operation before admitting new work to this worker.
     pub(crate) fn finish_operation(self, operation_guard: &OperationGuard) {
         operation_guard.release();

@@ -673,3 +673,13 @@ The comparable outstanding pool went from 502 to 444. The separate pool above 10
 The Stripe retest queue recorded 3 existing IDs and 3 accepted execution rows. Their local tiers were 600 ms (2), 800 ms (1). The detailed queue retains 131 pending execution rows across 9 files, including 69 rows at their original 400 ms tier.
 
 Main was synchronized at `67458063`. The synchronized Runner SSH observation and Ably reconnect changes introduced no API test files or post-freeze IDs. The earlier PDF cross-Run replay gap remains open. The Feishu DM file send `integrations-feishu-message-025` passed its functional run and remains in the pool pending independent cold calibration. Timer-dependent Telegram multi-part sends remain deferred. Every accepted test file passed its gate and one shuffle. The five whole-pool shuffles are due when the first sweep finishes. The file-size and Knip cleanup entries remain open.
+
+### Round 72 public API journeys and Stripe retests
+
+The first sweep handled 42 of the targeted 50 IDs and rewrote 35. Accepted first-sweep Run tiers were 600 ms (5), 800 ms (23), 1000 ms (9). The round also revisited 2 older cases, with accepted tiers of 800 ms (1). The frozen ledger has 2,939 rewritten, 158 revisit and 454 skipped.
+
+The comparable outstanding pool went from 444 to 408. The separate pool above 1000 ms went from 23 to 24. Newly measured over-budget IDs are integrations-feishu-message-025. `round-72-cold.tsv` contains the independent samples for the round.
+
+The Stripe retest queue recorded 2 existing IDs and 2 accepted execution rows. Their local tiers were 600 ms (1), 800 ms (1). The detailed queue retains 129 pending execution rows across 9 files, including 67 rows at their original 400 ms tier.
+
+Main was synchronized at `dfab10be`. The synchronized Runner and guest-control updates introduced no API files or post-freeze API IDs. The earlier PDF cross-Run replay gap remains open. The Feishu DM file send `integrations-feishu-message-025` passed all three narrowed functional samples. The peak was 1038.5 ms, so it remains on the over-budget list with the immediate artifact-list gap. Timer-dependent Telegram multi-part sends remain deferred. Every accepted test file passed its gate and one shuffle. The five whole-pool shuffles are due when the first sweep finishes. The file-size and Knip cleanup entries remain open.
