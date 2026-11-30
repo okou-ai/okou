@@ -350,16 +350,12 @@ async fn protected_mixed_dns_and_known_host_mismatch_never_authenticate() {
 
 #[tokio::test]
 async fn access_backpressured_stdin_keeps_output_and_controls_responsive() {
-    use base64::Engine;
     let (mut h, gateway) =
         gateway::setup(Reply::BlockedInput, Mode::Proxy, "ssh.example.com").await;
     let _resolve = h.resolve(credential(&h, true, true)).await;
     let id = sessions::start(&h, json!({"type":"exec","command":"hold"}), false).await;
     sessions::state(&h, &id, "running").await;
-    let request = json!({"version":1,"method":"ssh.session.write","remaining_ms":3000,
-        "params":{"sessionId":id,"dataBase64":base64::engine::general_purpose::STANDARD.encode(vec![b'x';16384])}}).to_string();
-    let (frames, ()) = tokio::join!(h.raw(request), async {
-        wait_for(|| !h.observed.input.lock().unwrap().is_empty()).await;
+    let frames = sessions::backpressured_write(&h, &id, async {
         let read = sessions::rpc(
             &h,
             "read",
@@ -368,7 +364,8 @@ async fn access_backpressured_stdin_keeps_output_and_controls_responsive() {
         .await;
         assert_eq!(sessions::bytes(&read), b"output during blocked input");
         wait_for(|| gateway.observed.pongs.load(Ordering::SeqCst) == 1).await;
-    });
+    })
+    .await;
     assert_eq!(frames[0]["data"]["failure_reason"], "timed_out");
     assert_eq!(frames[0]["data"]["effects"], "unknown");
     assert_eq!(*h.observed.input.lock().unwrap(), b"x");
