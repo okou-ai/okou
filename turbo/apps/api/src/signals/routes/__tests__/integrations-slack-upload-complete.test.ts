@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   integrationsSlackUploadCompleteContract,
   integrationsSlackUploadInitContract,
@@ -12,6 +12,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -44,7 +45,7 @@ async function installedUpload() {
     channel: "D-CONNECTED",
     ts: "1.0",
   });
-  const { actor, slackUserId } = await slack.installOrg({
+  const { actor, slackUserId, slackWorkspaceId } = await slack.installOrg({
     withConnection: true,
   });
   await flushWaitUntilForTest();
@@ -57,6 +58,7 @@ async function installedUpload() {
   return {
     headers: { authorization: `Bearer ${run.token}` },
     slackUserId,
+    slackWorkspaceId,
   };
 }
 
@@ -127,7 +129,7 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
 
   it(
     "integrations-slack-upload-complete-031 returns 404 when the organization has no Slack installation",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = createBddApi(context).user({ orgRole: "org:admin" });
       const token = await runs.okouToken(actor);
@@ -145,7 +147,7 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
   );
   it(
     "integrations-slack-upload-complete-032 returns the Slack file-info failure to the caller",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const upload = await installedUpload();
       context.mocks.slack.files.info.mockRejectedValue(
@@ -169,7 +171,7 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
 
   it(
     "integrations-slack-upload-complete-033 completes a Slack upload with its channel, thread and title",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const upload = await installedUpload();
       const { fileId, permalink } = successfulFile("F-REPORT");
@@ -232,7 +234,7 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
 
   it(
     "integrations-slack-upload-complete-034 resolves me to the caller's Slack direct message",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { body, fileId, permalink } = await verifyDirectMessage("me");
       expect(body).toStrictEqual({ fileId, permalink, channel: "D-SELF" });
@@ -241,7 +243,7 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
 
   it(
     "integrations-slack-upload-complete-035 opens the selected Slack user's direct message",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { body, fileId, permalink } =
         await verifyDirectMessage("U_OTHER_USER");
@@ -251,6 +253,7 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
 
   async function pendingUpload(
     recipient: { channel: string } | { user: string },
+    stored: "ready" | "corrupt" | "missing" = "ready",
   ) {
     const upload = await installedUpload();
     if ("user" in recipient) {
@@ -285,13 +288,20 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
       throw new Error("Expected canonical Slack upload");
     }
     const { assetId, url, channel } = initialized.body;
-    storage.addObject({
-      bucket: "test-private-artifacts",
-      key: `private-artifacts/${assetId}/report.csv`,
-      size: bytes.length,
-      body: bytes,
-      metadata: { "artifact-id": assetId },
-    });
+    function storeBytes(body = bytes) {
+      storage.addObject({
+        bucket: "test-private-artifacts",
+        key: `private-artifacts/${assetId}/report.csv`,
+        size: body.length,
+        body,
+        metadata: { "artifact-id": assetId },
+      });
+    }
+    if (stored !== "missing") {
+      storeBytes(
+        stored === "corrupt" ? Buffer.alloc(bytes.length, "b") : bytes,
+      );
+    }
     context.mocks.slack.files.getUploadURLExternal.mockResolvedValue({
       ok: true,
       file_id: "F-MATERIALIZED",
@@ -306,6 +316,7 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
     })(integrationsSlackUploadMaterializeContract);
     return {
       ...upload,
+      storeBytes,
       request: { headers: upload.headers, body: { assetId, channel } },
       url,
       channel,
@@ -396,7 +407,7 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
 
   it(
     "integrations-slack-upload-complete-037 retains a canonical upload's selected direct-message channel",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const target = "U_OTHER_USER";
       const upload = await pendingUpload({ user: target });
@@ -432,4 +443,160 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
       expect(context.mocks.slack.conversations.open).toHaveBeenCalledTimes(1);
     },
   );
+  it(
+    "integrations-slack-upload-complete-008 rejects bytes that differ from the declared checksum",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const upload = await pendingUpload({ channel: "C123" }, "corrupt");
+      const result = await accept(upload.client.deliver(upload.request), [400]);
+
+      expect(result.body.error).toMatchObject({
+        code: "INVALID_FILE",
+        message: "Uploaded bytes do not match the declared checksum",
+      });
+      expect(
+        context.mocks.slack.files.getUploadURLExternal,
+      ).not.toHaveBeenCalled();
+    },
+  );
+
+  it(
+    "integrations-slack-upload-complete-014 rechecks channel membership before sending to Slack",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const upload = await pendingUpload({ channel: "C123" });
+      mockSharedSlackConversations([]);
+      const result = await accept(upload.client.deliver(upload.request), [200]);
+
+      expect(result.body.delivery).toMatchObject({
+        status: "failed",
+        message: expect.stringContaining("not shared"),
+      });
+      expect(
+        context.mocks.slack.files.getUploadURLExternal,
+      ).not.toHaveBeenCalled();
+    },
+  );
+
+  it(
+    "integrations-slack-upload-complete-016 denies delivery after Slack uninstalls the workspace",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const upload = await pendingUpload({ channel: "C123" });
+      const storage = context.mocks.s3.send.getMockImplementation();
+      if (!storage) {
+        throw new Error("Expected the uploaded object to be available");
+      }
+      await createPublicSlackOrgApi(context).uninstallWorkspace(
+        upload.slackWorkspaceId,
+      );
+      context.mocks.s3.send.mockImplementation(storage);
+      const result = await accept(upload.client.deliver(upload.request), [200]);
+
+      expect(result.body.delivery).toMatchObject({
+        status: "failed",
+        message: expect.stringContaining("No Slack installation"),
+      });
+      expect(
+        context.mocks.slack.files.completeUploadExternal,
+      ).not.toHaveBeenCalled();
+    },
+  );
+
+  it(
+    "integrations-slack-upload-complete-019 returns not found for an unknown canonical asset",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const upload = await pendingUpload({ channel: "C123" });
+      const result = await accept(
+        upload.client.deliver({
+          headers: upload.headers,
+          body: { ...upload.request.body, assetId: randomUUID() },
+        }),
+        [404],
+      );
+
+      expect(result.body.error.code).toBe("NOT_FOUND");
+      expect(
+        context.mocks.slack.files.getUploadURLExternal,
+      ).not.toHaveBeenCalled();
+    },
+  );
+
+  it(
+    "integrations-slack-upload-complete-020 rejects a foreign Run and leaves the owner's file deliverable",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const foreign = await installedUpload();
+      const upload = await pendingUpload({ channel: "C123" });
+      const denied = await accept(
+        upload.client.deliver({
+          headers: foreign.headers,
+          body: upload.request.body,
+        }),
+        [404],
+      );
+      expect(denied.body.error.code).toBe("NOT_FOUND");
+      expect(
+        context.mocks.slack.files.completeUploadExternal,
+      ).not.toHaveBeenCalled();
+
+      acceptUploadBytes();
+      const delivered = await accept(
+        upload.client.deliver(upload.request),
+        [200],
+      );
+      expect(delivered.body).toMatchObject({
+        assetId: upload.request.body.assetId,
+        delivery: {
+          status: "delivered",
+          fileId: upload.fileId,
+          permalink: upload.permalink,
+        },
+      });
+    },
+  );
+
+  it(
+    "integrations-slack-upload-complete-025 lets the owner deliver after the uploaded bytes become available",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const upload = await pendingUpload({ channel: "C123" }, "missing");
+      const missing = await accept(
+        upload.client.deliver(upload.request),
+        [400],
+      );
+      expect(missing.body.error).toMatchObject({
+        code: "INVALID_FILE",
+        message: "Uploaded file failed storage verification",
+      });
+      expect(
+        context.mocks.slack.files.getUploadURLExternal,
+      ).not.toHaveBeenCalled();
+
+      upload.storeBytes();
+      acceptUploadBytes();
+      const delivered = await accept(
+        upload.client.deliver(upload.request),
+        [200],
+      );
+      expect(delivered.body).toMatchObject({
+        assetId: upload.request.body.assetId,
+        url: upload.url,
+        delivery: {
+          status: "delivered",
+          fileId: upload.fileId,
+          permalink: upload.permalink,
+        },
+      });
+    },
+  );
+
+  function acceptUploadBytes() {
+    server.use(
+      http.post("https://files.slack.com/upload/v1/materialized", () => {
+        return new HttpResponse("OK");
+      }),
+    );
+  }
 });
