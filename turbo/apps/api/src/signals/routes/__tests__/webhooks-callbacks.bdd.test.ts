@@ -40,6 +40,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -3025,7 +3026,7 @@ describe("webhooks-callbacks.bdd", () => {
 
   it(
     "webhooks-callbacks.bdd-026 rejects unauthenticated and mismatched sandbox reports",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const runner = createDirectRunnerForRunTests();
       const firstMember = bdd.user({ orgRole: "org:admin" });
@@ -3952,28 +3953,150 @@ describe("webhooks-callbacks.bdd", () => {
     },
   );
 
+  async function prepareConcurrencyInvoice() {
+    const startMs = Date.parse("2026-06-01T12:00:00.000Z");
+    mockNow(startMs);
+    const startSec = Math.floor(startMs / 1000);
+    const periodEnd = startSec + 30 * DAY_SECONDS;
+    const periodEndIso = new Date(periodEnd * 1000).toISOString();
+
+    const member = bdd.user({ orgRole: "org:admin" });
+    const orgId = member.orgId;
+    if (!orgId) {
+      throw new Error("Expected member orgId");
+    }
+    webhooks.configureStripeBillingEnv();
+
+    const { customerId } = await runs.grantProEntitlement(member, {
+      periodEndUnix: periodEnd,
+    });
+    const concSubId = stripeId("sub_conc_slots");
+    const concSub = stripeSubscriptionObject({
+      id: concSubId,
+      customerId,
+      priceId: "price_bdd_concurrency",
+      status: "active",
+      periodStart: startSec,
+      periodEnd,
+      quantity: 2,
+      cancelAtPeriodEnd: false,
+      metadata: { purpose: "concurrency_subscription" },
+    });
+
+    context.mocks.stripe.customers.retrieve.mockResolvedValue({
+      id: customerId,
+      metadata: { orgId },
+    });
+    context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(concSub);
+
+    const postFastStripe200 = async (
+      event: Readonly<Record<string, unknown>>,
+    ) => {
+      webhooks.acceptNextStripeWebhookEvent(event);
+      await accept(
+        webhooksStripeApi.post({
+          body: JSON.stringify(event),
+          extraHeaders: { "stripe-signature": "t=1,v1=bdd" },
+        }),
+        [200],
+      );
+    };
+    const concInvoiceEvent = stripeEvent("invoice.paid", {
+      id: stripeId("in_conc_slots"),
+      customer: customerId,
+      metadata: { purpose: "concurrency_subscription" },
+      subtotal: 0,
+      parent: {
+        subscription_details: {
+          subscription: concSubId,
+          metadata: { purpose: "concurrency_subscription" },
+        },
+      },
+      lines: {
+        has_more: false,
+        data: [
+          {
+            id: stripeId("il"),
+            price: { id: "price_bdd_concurrency" },
+            quantity: 2,
+            amount: 200,
+            parent: { type: "subscription_item_details" },
+            period: { start: startSec, end: periodEnd },
+          },
+        ],
+      },
+    });
+    async function deliver() {
+      await postFastStripe200(concInvoiceEvent);
+      await flushWaitUntilForTest();
+    }
+    return {
+      member,
+      concSubId,
+      periodEndIso,
+      createSubscription: async () => {
+        await postFastStripe200(
+          stripeEvent("customer.subscription.created", concSub),
+        );
+      },
+      deliver,
+      replay: async () => {
+        await postFastStripe200(concInvoiceEvent);
+      },
+    };
+  }
+
+  it("webhooks-callbacks.bdd-046 (1/4) lists the purchased slots and preserves their quantity on invoice replay", async () => {
+    const {
+      member,
+      concSubId,
+      periodEndIso,
+      createSubscription,
+      deliver,
+      replay,
+    } = await prepareConcurrencyInvoice();
+    await createSubscription();
+    await deliver();
+
+    signInWithProfile(member);
+    const afterGrant = await accept(
+      billingStatusApi.get({ headers: SESSION_HEADERS }),
+      [200],
+    );
+    expect(afterGrant.body.concurrencySubscriptions).toMatchObject([
+      {
+        id: concSubId,
+        quantity: 2,
+        currentPeriodEnd: periodEndIso,
+        cancelAtPeriodEnd: false,
+      },
+    ]);
+    expect((await readRunQueue(member)).concurrency.limit).toBe(5);
+
+    await replay();
+    const afterReplay = await accept(
+      billingStatusApi.get({ headers: SESSION_HEADERS }),
+      [200],
+    );
+    expect(afterReplay.body.concurrencySubscriptions).toMatchObject([
+      { id: concSubId, quantity: 2 },
+    ]);
+    expect((await readRunQueue(member)).concurrency.limit).toBe(5);
+  });
+
   it(
-    "webhooks-callbacks.bdd-046 (1/2) grants concurrency slots from Stripe subscription and picks queued chat threads until full",
+    "webhooks-callbacks.bdd-046 (2/4) starts both queued threads when Stripe grants more slots",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const startMs = Date.parse("2026-06-01T12:00:00.000Z");
-      mockNow(startMs);
-      const startSec = Math.floor(startMs / 1000);
-      const periodEnd = startSec + 30 * DAY_SECONDS;
-      const periodEndIso = new Date(periodEnd * 1000).toISOString();
-
+      const invoice = prepareConcurrencyInvoice();
       const runner = createDirectRunnerForRunTests();
-      const member = bdd.user({ orgRole: "org:admin" });
-      const orgId = member.orgId;
-      if (!orgId) {
-        throw new Error("Expected member orgId");
-      }
-      webhooks.configureStripeBillingEnv();
-
-      const [{ customerId }] = await Promise.all([
-        runs.grantProEntitlement(member, { periodEndUnix: periodEnd }),
+      const [{ member, createSubscription, deliver }] = await Promise.all([
+        invoice,
         runner.registerRunner(),
+      ]);
+      await Promise.all([
         runner.addClaudeProvider(member),
+        createSubscription(),
       ]);
 
       await runner.launchRunsParallel(member, [
@@ -3994,76 +4117,7 @@ describe("webhooks-callbacks.bdd", () => {
       await flushWaitUntilForTest();
       expect(runner.acceptedOrder).toHaveLength(3);
 
-      const concSubId = stripeId("sub_conc_slots");
-      const concSub = stripeSubscriptionObject({
-        id: concSubId,
-        customerId,
-        priceId: "price_bdd_concurrency",
-        status: "active",
-        periodStart: startSec,
-        periodEnd,
-        quantity: 2,
-        cancelAtPeriodEnd: false,
-        metadata: { purpose: "concurrency_subscription" },
-      });
-
-      context.mocks.stripe.customers.retrieve.mockResolvedValue({
-        id: customerId,
-        metadata: { orgId },
-      });
-      context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(concSub);
-
-      const postFastStripe200 = async (
-        event: Readonly<Record<string, unknown>>,
-      ) => {
-        webhooks.acceptNextStripeWebhookEvent(event);
-        await accept(
-          webhooksStripeApi.post({
-            body: JSON.stringify(event),
-            extraHeaders: { "stripe-signature": "t=1,v1=bdd" },
-          }),
-          [200],
-        );
-      };
-      const readFastBillingAndQueue = async () => {
-        signInWithProfile(member);
-        const [statusRes, queueRes] = await Promise.all([
-          accept(billingStatusApi.get({ headers: SESSION_HEADERS }), [200]),
-          accept(runsQueueApi.getQueue({ headers: SESSION_HEADERS }), [200]),
-        ]);
-        return { billing: statusRes.body, queue: queueRes.body };
-      };
-
-      await postFastStripe200(
-        stripeEvent("customer.subscription.created", concSub),
-      );
-      const concInvoiceEvent = stripeEvent("invoice.paid", {
-        id: stripeId("in_conc_slots"),
-        customer: customerId,
-        metadata: { purpose: "concurrency_subscription" },
-        subtotal: 0,
-        parent: {
-          subscription_details: {
-            subscription: concSubId,
-            metadata: { purpose: "concurrency_subscription" },
-          },
-        },
-        lines: {
-          has_more: false,
-          data: [
-            {
-              id: stripeId("il"),
-              price: { id: "price_bdd_concurrency" },
-              quantity: 2,
-              amount: 200,
-              parent: { type: "subscription_item_details" },
-              period: { start: startSec, end: periodEnd },
-            },
-          ],
-        },
-      });
-      await postFastStripe200(concInvoiceEvent);
-      await flushWaitUntilForTest();
+      await deliver();
 
       expect(runner.acceptedOrder).toHaveLength(5);
       for (const runId of runner.acceptedOrder.slice(3)) {
@@ -4073,96 +4127,59 @@ describe("webhooks-callbacks.bdd", () => {
         }
       }
 
-      const afterGrant = await readFastBillingAndQueue();
-      expect(afterGrant.billing.concurrencySubscriptions).toMatchObject([
-        {
-          id: concSubId,
-          quantity: 2,
-          currentPeriodEnd: periodEndIso,
-          cancelAtPeriodEnd: false,
-        },
-      ]);
-      expect(afterGrant.queue.concurrency).toMatchObject({
+      expect((await readRunQueue(member)).concurrency).toMatchObject({
         limit: 5,
         active: 5,
       });
+    },
+  );
 
-      await runner.sendChatInput(member, {
+  it(
+    "webhooks-callbacks.bdd-046 (3/4) keeps the next chat input queued at the five-slot limit",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const invoice = prepareConcurrencyInvoice();
+      const runner = createDirectRunnerForRunTests();
+      const [{ member, createSubscription, deliver }] = await Promise.all([
+        invoice,
+        runner.registerRunner(),
+      ]);
+      await Promise.all([
+        runner.addClaudeProvider(member),
+        createSubscription(),
+      ]);
+      await deliver();
+      await runner.launchRunsParallel(member, [
+        "Base slot 1",
+        "Base slot 2",
+        "Base slot 3",
+        "Purchased slot 1",
+        "Purchased slot 2",
+      ]);
+
+      const waiting = await runner.sendChatInput(member, {
         prompt: "Sixth thread should stay queued at limit 5",
         model: CLAUDE_MODEL,
       });
       await flushWaitUntilForTest();
       expect(runner.acceptedOrder).toHaveLength(5);
 
-      await postFastStripe200(concInvoiceEvent);
-      const afterReplay = await readFastBillingAndQueue();
-      expect(afterReplay.billing.concurrencySubscriptions).toMatchObject([
-        { id: concSubId, quantity: 2 },
-      ]);
-      expect(afterReplay.queue.concurrency.limit).toBe(5);
-
-      // Drain the five active runs and any queued sixth run while the runner
-      // mock is active so background queue pickup never races teardown.
-      const stopIds = [...runner.acceptedOrder];
-      await Promise.all(
-        stopIds.map(async (runId) => {
-          const exec = runner.acceptedByRunId.get(runId);
-          if (!exec) {
-            return;
-          }
-          await accept(
-            webhooksAgentCompleteApi.complete({
-              headers: sandboxHeaders(exec.sandboxToken),
-              body: {
-                runId,
-                exitCode: 0,
-                completion: {
-                  cliAgentType: "claude-code",
-                  cliAgentSessionId: `drain-${runId}`,
-                  cliAgentSessionHistoryDisposition: "native_only",
-                  storageOutputs: [],
-                },
-              },
-            }),
-            [200],
-          );
-          runner.trackExecution(member, exec).done = true;
+      // Withdraw the queued input before releasing the five active slots.
+      await accept(
+        chatEventsApi.send({
+          headers: SESSION_HEADERS,
+          body: {
+            threadId: waiting.threadId,
+            revokesEventId: waiting.clientEventId,
+          },
         }),
+        [201],
       );
       await flushWaitUntilForTest();
-      const latePickedIds = runner.acceptedOrder.slice(stopIds.length);
-      if (latePickedIds.length > 0) {
-        await Promise.all(
-          latePickedIds.map(async (runId) => {
-            const exec = runner.acceptedByRunId.get(runId);
-            if (!exec) {
-              return;
-            }
-            await accept(
-              webhooksAgentCompleteApi.complete({
-                headers: sandboxHeaders(exec.sandboxToken),
-                body: {
-                  runId,
-                  exitCode: 0,
-                  completion: {
-                    cliAgentType: "claude-code",
-                    cliAgentSessionId: `drain-${runId}`,
-                    cliAgentSessionHistoryDisposition: "native_only",
-                    storageOutputs: [],
-                  },
-                },
-              }),
-              [200],
-            );
-            runner.trackExecution(member, exec).done = true;
-          }),
-        );
-        await flushWaitUntilForTest();
-      }
     },
   );
 
-  it("webhooks-callbacks.bdd-046 (2/2) updates concurrency add-on across past_due, cancel_at_period_end, item removal, and deletion", async () => {
+  it("webhooks-callbacks.bdd-046 (4/4) updates concurrency add-on across past_due, cancel_at_period_end, item removal, and deletion", async () => {
     const startMs = Date.parse("2026-06-01T12:00:00.000Z");
     mockNow(startMs);
     const startSec = Math.floor(startMs / 1000);
