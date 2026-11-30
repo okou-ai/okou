@@ -2167,6 +2167,10 @@ internal fun OkouApp(
                                             listState.value,
                                         )
                                     },
+                                    setProjectArchived = { id, archived ->
+                                        chats?.setProjectArchived(id, archived) == true
+                                    },
+                                    stepProject = { id, up -> chats?.stepProject(id, up) == true },
                                     renamingProjectId =
                                         (renameTarget as? WorkspaceRenameTarget.Project)?.id,
                                     renameFocus = renameFocus,

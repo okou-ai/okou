@@ -483,6 +483,20 @@ internal fun WorkspaceChatFeedback(
                         }
                     }
                 },
+                list.projectList.organizationFailure
+                    ?.takeIf { showChatList }
+                    ?.let { order ->
+                        PaneFeedbackError(order) {
+                            val message = stringResource(R.string.chat_project_organization_failed)
+                            LaunchedEffect(chats, listSnackbar, order, message) {
+                                try {
+                                    listSnackbar.showFeedbackFailure(message)
+                                } finally {
+                                    chats.dismissListRefreshFailure(order)
+                                }
+                            }
+                        }
+                    },
             ),
         undo =
             rememberChatUndoFeedback(

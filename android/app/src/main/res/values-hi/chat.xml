@@ -86,6 +86,11 @@
     <string name="chat_project_outside">प्रोजेक्ट से बाहर</string>
     <string name="chat_project_moved_named">%1$s में ले जाया गया</string>
     <string name="chat_project_moved_outside">प्रोजेक्ट से बाहर ले जाया गया</string>
+    <string name="chat_project_archive">प्रोजेक्ट आर्काइव करें</string>
+    <string name="chat_project_restore">प्रोजेक्ट वापस लाएँ</string>
+    <string name="chat_project_move_up">प्रोजेक्ट ऊपर ले जाएँ</string>
+    <string name="chat_project_move_down">प्रोजेक्ट नीचे ले जाएँ</string>
+    <string name="chat_project_organization_failed">प्रोजेक्ट अपडेट नहीं हो सका।</string>
     <string name="chat_project_delete">प्रोजेक्ट हटाएँ</string>
     <string name="chat_project_delete_title">प्रोजेक्ट हटाएँ?</string>
     <string name="chat_project_delete_description">“%1$s” की चैट प्रोजेक्ट से बाहर चली जाएँगी। चल रहे काम जारी रहेंगे।</string>

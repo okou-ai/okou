@@ -4112,6 +4112,64 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
     @Test
+    fun legacyProjectCacheRendersThenRepairsArchiveMetadataAtTheSameCursor() = runTest {
+        val root = temporary.newFolder()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val oldCache = cache(root, dispatcher)
+        val project = ConfirmedProject(CHAT_PROJECT, "Research", CHAT_DATE, CHAT_DATE, "a0")
+        val oldCheckpoint = ProjectCheckpoint(ProjectArchive(listOf(project), CHAT_EVENT, 17))
+        oldCache.open(identity) { true }.use { it.saveProjects(oldCheckpoint, 1234) }
+        oldCache.close()
+        execute(root, "ALTER TABLE project_scopes DROP COLUMN hasArchiveMetadata")
+        execute(root, "PRAGMA user_version = 6")
+
+        val snapshot = CompletableDeferred<Unit>()
+        var snapshotReads = 0
+        val service =
+            object : Service() {
+                override suspend fun projectSnapshot(): ProjectSnapshot {
+                    snapshotReads++
+                    snapshot.await()
+                    return json.decodeFromString<ProjectSnapshot>(
+                        """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","sortOrder":"a0","archived":true,"lastArchivedAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":"$CHAT_EVENT","latestSeqId":17}""",
+                    )
+                }
+            }
+        val upgraded = cache(root, dispatcher)
+        withCatchUpModel(service, chatCache = upgraded) { model ->
+            model.refresh()
+            advanceUntilIdle()
+            val cached = model.uiState.value
+            assertEquals(ChatListSource.Cache, cached.projectsSource)
+            assertEquals(listOf(project), cached.projects)
+            assertFalse(cached.projectList.canOrganize)
+            assertEquals(1, snapshotReads)
+
+            snapshot.complete(Unit)
+            advanceUntilIdle()
+            val updated = model.uiState.value
+            assertEquals(ChatListSource.Network, updated.projectsSource)
+            assertEquals(
+                project.copy(archived = true, lastArchivedAt = CHAT_DATE),
+                updated.projects.single(),
+            )
+            assertTrue(updated.projectList.canOrganize)
+
+            model.refreshMetadata()
+            advanceUntilIdle()
+            assertEquals(1, snapshotReads)
+        }
+        upgraded
+            .open(identity) { true }
+            .use {
+                val saved = checkNotNull(it.loadProjects())
+                assertTrue(saved.hasArchiveMetadata)
+                assertEquals(17L, saved.checkpoint.cursor.seqId)
+                assertEquals(true, saved.checkpoint.archive.projects.single().archived)
+            }
+    }
+
+    @Test
     fun unchangedProjectsSkipDiskButRetryAnEarlierFailedCommit() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)

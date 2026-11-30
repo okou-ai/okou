@@ -85,6 +85,11 @@
     <string name="chat_project_outside">プロジェクト外</string>
     <string name="chat_project_moved_named">%1$s に移動しました</string>
     <string name="chat_project_moved_outside">プロジェクト外に移動しました</string>
+    <string name="chat_project_archive">プロジェクトをアーカイブ</string>
+    <string name="chat_project_restore">プロジェクトを復元</string>
+    <string name="chat_project_move_up">プロジェクトを上に移動</string>
+    <string name="chat_project_move_down">プロジェクトを下に移動</string>
+    <string name="chat_project_organization_failed">プロジェクトを更新できませんでした。</string>
     <string name="chat_project_delete">プロジェクトを削除</string>
     <string name="chat_project_delete_title">プロジェクトを削除しますか？</string>
     <string name="chat_project_delete_description">「%1$s」内のチャットはプロジェクト外に移動します。実行中のタスクは続行されます。</string>

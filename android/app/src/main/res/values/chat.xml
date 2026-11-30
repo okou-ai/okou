@@ -87,6 +87,11 @@
     <string name="chat_project_outside">Outside Projects</string>
     <string name="chat_project_moved_named">Moved to %1$s</string>
     <string name="chat_project_moved_outside">Moved outside Projects</string>
+    <string name="chat_project_archive">Archive Project</string>
+    <string name="chat_project_restore">Restore Project</string>
+    <string name="chat_project_move_up">Move Project up</string>
+    <string name="chat_project_move_down">Move Project down</string>
+    <string name="chat_project_organization_failed">Could not update the Project.</string>
     <string name="chat_project_delete">Delete Project</string>
     <string name="chat_project_delete_title">Delete Project?</string>
     <string name="chat_project_delete_description">Chats in “%1$s” will move outside Projects. Running tasks will continue.</string>

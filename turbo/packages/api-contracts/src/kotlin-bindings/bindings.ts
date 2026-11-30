@@ -719,6 +719,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: projectsContract.update,
   },
   {
+    name: "reorderProject",
+    request: "ReorderProjectRequest",
+    response: "Unit",
+    route: projectsContract.reorder,
+  },
+  {
     name: "moveThreadToProject",
     request: "MoveThreadToProjectRequest",
     response: "ProjectMembership",
@@ -940,6 +946,11 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "RenameProjectRequest",
     schema: projectsContract.update.body,
+    direction: "input",
+  },
+  {
+    name: "ReorderProjectRequest",
+    schema: projectsContract.reorder.body,
     direction: "input",
   },
   {

@@ -128,20 +128,26 @@ internal fun chatListGroups(
     unreadChatIds: Set<String>,
     provisionalProjectIds: Set<String?>,
 ): List<ChatListGroup> {
+    val known = projects.associateBy { it.id }
     val matches: (ConfirmedChat) -> Boolean = { row ->
+        val projectArchived = known[row.projectId]?.archived == true
         when (filter) {
-            ChatListFilter.Inbox -> !row.archived
-            ChatListFilter.Archived -> row.archived
+            ChatListFilter.Inbox -> !row.archived && !projectArchived
+            ChatListFilter.Archived -> row.archived || projectArchived
             ChatListFilter.Muted -> row.muted == true
-            ChatListFilter.Unread -> row.muted != true && row.id in unreadChatIds
+            ChatListFilter.Unread ->
+                !projectArchived && row.muted != true && row.id in unreadChatIds
         }
     }
-    val known = projects.mapTo(hashSetOf()) { it.id }
     val byProject = threads.filter { it.hidden != true && matches(it) }.groupBy { it.projectId }
     return buildList {
         for (project in projects) {
             val rows = byProject[project.id].orEmpty()
-            if (rows.isNotEmpty() || filter == ChatListFilter.Inbox) {
+            if (
+                rows.isNotEmpty() ||
+                    (filter == ChatListFilter.Inbox && project.archived != true) ||
+                    (filter == ChatListFilter.Archived && project.archived == true)
+            ) {
                 add(ChatListGroup(project, rows))
             }
         }

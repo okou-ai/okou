@@ -86,6 +86,11 @@
     <string name="chat_project_outside">Außerhalb von Projekten</string>
     <string name="chat_project_moved_named">Nach %1$s verschoben</string>
     <string name="chat_project_moved_outside">Aus Projekten verschoben</string>
+    <string name="chat_project_archive">Projekt archivieren</string>
+    <string name="chat_project_restore">Projekt wiederherstellen</string>
+    <string name="chat_project_move_up">Projekt nach oben verschieben</string>
+    <string name="chat_project_move_down">Projekt nach unten verschieben</string>
+    <string name="chat_project_organization_failed">Projekt konnte nicht aktualisiert werden.</string>
     <string name="chat_project_delete">Projekt löschen</string>
     <string name="chat_project_delete_title">Projekt löschen?</string>
     <string name="chat_project_delete_description">Chats in „%1$s“ werden aus den Projekten verschoben. Laufende Aufgaben werden fortgesetzt.</string>

@@ -9628,6 +9628,19 @@ data class RenameProjectRequest(
 )
 
 @Serializable
+enum class ReorderProjectRequestSide {
+    @SerialName("before") BEFORE,
+    @SerialName("after") AFTER,
+}
+
+@Serializable
+data class ReorderProjectRequest(
+    val `eventId`: String,
+    val `targetId`: String,
+    val `side`: ReorderProjectRequestSide,
+)
+
+@Serializable
 data class ProjectRecord(
     val `id`: String,
     val `name`: String,

@@ -30,6 +30,7 @@ import ai.okou.android.api.generated.RealtimeTokenRequest
 import ai.okou.android.api.generated.RenameProjectRequest
 import ai.okou.android.api.generated.RenameThreadRequest
 import ai.okou.android.api.generated.ReorderPinnedThreadRequest
+import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.ResolveArtifactReferenceQuery
 import ai.okou.android.api.generated.RunActivityRequest
 import ai.okou.android.api.generated.SaveThreadDraft
@@ -417,6 +418,14 @@ class ApiClient(
 
     suspend fun renameProject(projectId: String, name: String, eventId: String) = write {
         renameProject(it, projectId, RenameProjectRequest(eventId = eventId, name = name))
+    }
+
+    suspend fun setProjectArchived(projectId: String, archived: Boolean, eventId: String) = write {
+        renameProject(it, projectId, RenameProjectRequest(eventId = eventId, archived = archived))
+    }
+
+    suspend fun reorderProject(projectId: String, request: ReorderProjectRequest) {
+        writeNoContent { reorderProject(it, projectId, request) }
     }
 
     suspend fun moveThreadToProject(threadId: String, projectId: String?, eventId: String) {

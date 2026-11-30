@@ -46,7 +46,11 @@ private const val HISTORY_RECORD_BATCH_SIZE = 128
 
 data class CachedChats(val checkpoint: ChatCheckpoint, val confirmedAt: Long)
 
-data class CachedProjects(val checkpoint: ProjectCheckpoint, val confirmedAt: Long)
+data class CachedProjects(
+    val checkpoint: ProjectCheckpoint,
+    val confirmedAt: Long,
+    internal val hasArchiveMetadata: Boolean,
+)
 
 // Keep the existing related chat fields at the top level for older cache records.
 @Serializable
@@ -803,7 +807,11 @@ internal constructor(
                                 replayProjects(checkpoint)
                                 currentCoroutineContext().ensureActive()
                                 checkCurrent()
-                                CachedProjects(checkpoint, scope.confirmedAt)
+                                CachedProjects(
+                                    checkpoint,
+                                    scope.confirmedAt,
+                                    scope.hasArchiveMetadata,
+                                )
                             }
                         }
                     } catch (cancelled: CancellationException) {
@@ -915,6 +923,7 @@ internal constructor(
                     val replacement =
                         rebuildProjects ||
                             !sameAuthorization ||
+                            !stored.hasArchiveMetadata ||
                             stored.snapshotEventId != checkpoint.snapshotCursor.eventId ||
                             stored.snapshotSeqId != checkpoint.snapshotCursor.seqId
                     dao.putProjectScope(
@@ -924,6 +933,7 @@ internal constructor(
                             confirmedAt,
                             checkpoint.snapshotCursor.eventId,
                             checkpoint.snapshotCursor.seqId,
+                            hasArchiveMetadata = true,
                         ),
                     )
                     if (replacement) {

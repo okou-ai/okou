@@ -85,6 +85,11 @@
     <string name="chat_project_outside">專案外</string>
     <string name="chat_project_moved_named">已移到 %1$s</string>
     <string name="chat_project_moved_outside">已移到專案外</string>
+    <string name="chat_project_archive">封存專案</string>
+    <string name="chat_project_restore">還原專案</string>
+    <string name="chat_project_move_up">上移專案</string>
+    <string name="chat_project_move_down">下移專案</string>
+    <string name="chat_project_organization_failed">無法更新專案。</string>
     <string name="chat_project_delete">刪除專案</string>
     <string name="chat_project_delete_title">刪除專案？</string>
     <string name="chat_project_delete_description">「%1$s」中的聊天將移到專案外，正在執行的任務會繼續。</string>

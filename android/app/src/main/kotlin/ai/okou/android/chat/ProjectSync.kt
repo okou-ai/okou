@@ -96,10 +96,13 @@ fun replayProjects(checkpoint: ProjectCheckpoint): List<ConfirmedProject> {
                         createdAt = existing?.createdAt ?: event.createdAt,
                         updatedAt = event.createdAt,
                         sortOrder = event.sortOrder ?: existing?.sortOrder,
+                        archived = event.archived ?: existing?.archived,
+                        lastArchivedAt = event.lastArchivedAt ?: existing?.lastArchivedAt,
                     )
             }
         }
     }
+    projects.values.forEach { it.lastArchivedAt?.let(::chatTime) }
     return projects.values.inProjectOrder()
 }
 
@@ -168,6 +171,8 @@ class ProjectSync(
                                 it.createdAt,
                                 it.updatedAt,
                                 it.sortOrder,
+                                it.archived,
+                                it.lastArchivedAt,
                             )
                         },
                         descriptor.latestEventId,

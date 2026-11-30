@@ -135,6 +135,7 @@ class ChatCacheStoreTest {
             it.execSQL("DROP TABLE chat_artifact_items")
             it.execSQL("DROP TABLE chat_artifact_catalogs")
             it.execSQL("DROP TABLE chat_related_resources")
+            it.execSQL("ALTER TABLE project_scopes DROP COLUMN hasArchiveMetadata")
             it.execSQL("PRAGMA user_version = 2")
         }
 
@@ -148,6 +149,7 @@ class ChatCacheStoreTest {
                 val savedProjects = checkNotNull(it.loadProjects())
                 assertEquals(projects, savedProjects.checkpoint)
                 assertEquals(2345L, savedProjects.confirmedAt)
+                assertFalse(savedProjects.hasArchiveMetadata)
             }
         upgraded.close()
     }

@@ -23,6 +23,7 @@ import ai.okou.android.api.generated.InputStatusVariant3Status
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.ProjectArchive
+import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.RunActivitySummaryStatus
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SendRequestVariant1
@@ -464,6 +465,13 @@ class CanonicalWorkspaceSession(
 
     override suspend fun renameProject(projectId: String, name: String, eventId: String) =
         api.renameProject(projectId, name, eventId).asConfirmedProject(projectId)
+
+    override suspend fun setProjectArchived(projectId: String, archived: Boolean, eventId: String) {
+        api.setProjectArchived(projectId, archived, eventId).asConfirmedProject(projectId)
+    }
+
+    override suspend fun reorderProject(projectId: String, request: ReorderProjectRequest) =
+        api.reorderProject(projectId, request)
 
     override suspend fun moveThreadToProject(
         threadId: String,
