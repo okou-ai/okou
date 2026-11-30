@@ -7,6 +7,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -31,7 +32,8 @@ async function proWorkspace() {
   const webhooks = createWebhookCallbackApi(context);
   webhooks.configureStripeBillingEnv();
   const runs = createRunsApi(context);
-  const customerId = stripeId("cus");
+  // #52077: the workspace already owns its Stripe customer.
+  const customerId = apiTestStripeCustomerId(admin.orgId ?? "");
   const subscriptionId = stripeId("sub");
   context.mocks.stripe.customers.retrieve.mockResolvedValue({
     id: customerId,

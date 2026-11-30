@@ -20,6 +20,7 @@ import {
   postOneTimePurchaseCompleted,
   postSubscriptionInvoicePaid,
 } from "./helpers/stripe-billing-webhook";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -204,7 +205,8 @@ async function adminWorkspace() {
 
   /** The workspace subscribes to Pro; Stripe records the customer and subscription. */
   async function subscribePlan() {
-    const customerId = stripeId("cus");
+    // #52077: the workspace already owns its Stripe customer.
+    const customerId = apiTestStripeCustomerId(orgId);
     const subscription = stripeSubscription({
       customer: customerId,
       price: livePrice("price_bdd_pro"),
@@ -250,14 +252,14 @@ async function adminWorkspace() {
   return { admin, orgId, subscribePlan, deleteOrg };
 }
 
-test("org-delete-billing-012 deletes an organization without billing references and no Stripe calls", async () => {
+test("org-delete-billing-012 deletes an organization without paid subscriptions and cancels or refunds nothing", async () => {
   const workspace = await adminWorkspace();
 
   const response = await workspace.deleteOrg();
 
   expect(response.body).toStrictEqual({ message: "Organization deleted" });
+  // #52077: every workspace owns a Stripe customer, so deletion looks it up.
   const stripe = context.mocks.stripe;
-  expect(stripe.subscriptions.list).not.toHaveBeenCalled();
   expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
   expect(stripe.creditNotes.create).not.toHaveBeenCalled();
 });
@@ -274,8 +276,8 @@ test("org-delete-billing-013 does not refund a one-time credit purchase", async 
   const response = await workspace.deleteOrg();
 
   expect(response.body).toStrictEqual({ message: "Organization deleted" });
+  // #52077: every workspace owns a Stripe customer, so deletion looks it up.
   const stripe = context.mocks.stripe;
-  expect(stripe.subscriptions.list).not.toHaveBeenCalled();
   expect(stripe.invoices.list).not.toHaveBeenCalled();
   expect(stripe.creditNotes.create).not.toHaveBeenCalled();
 });
@@ -485,7 +487,7 @@ test("org-delete-billing-005 refunds only the ordinary paid portion across pagin
 
 test("org-delete-billing-001 cancels and proportionally refunds every live organization subscription", async () => {
   const workspace = await adminWorkspace();
-  const customerId = stripeId("cus");
+  const customerId = apiTestStripeCustomerId(workspace.orgId);
   const planId = stripeId("sub");
   const concurrencyId = stripeId("sub");
   await postSubscriptionInvoicePaid(context.signal, {

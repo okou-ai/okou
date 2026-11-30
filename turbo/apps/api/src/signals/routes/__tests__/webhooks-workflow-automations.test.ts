@@ -19,7 +19,10 @@ import {
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
+import {
+  apiTestS3PresignedUrl,
+  apiTestStripeCustomerId,
+} from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { apiTestEnvironment } from "../../../__tests__/test-environment";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -92,7 +95,8 @@ function setupTeamWorkflowContext(actor?: {
 }) {
   const orgId = actor?.orgId ?? `org_${randomUUID()}`;
   const userId = actor?.userId ?? `user_${randomUUID()}`;
-  const customerId = `cus_${randomUUID().slice(0, 8)}`;
+  // #52077: the workspace already owns its Stripe customer.
+  const customerId = apiTestStripeCustomerId(orgId);
   const subscriptionId = `sub_${randomUUID().slice(0, 8)}`;
 
   createRouteMocks(context).clerk.session(userId, orgId, "org:admin");

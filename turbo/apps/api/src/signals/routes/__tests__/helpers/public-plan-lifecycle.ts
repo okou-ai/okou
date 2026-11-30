@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, onTestFinished } from "vitest";
+import { apiTestStripeCustomerId } from "../../../../__tests__/mocks";
 import type { TestContext } from "../../../../__tests__/test-context";
 import { now } from "../../../../lib/time";
 import { flushWaitUntilForTest } from "../../../context/wait-until";
@@ -14,7 +15,12 @@ export function publicPlanLifecycle(
   tier: "pro" | "team" = "pro",
   existing?: { readonly customerId: string; readonly subscriptionId: string },
 ) {
-  const customerId = existing?.customerId ?? `cus_plan_${randomUUID()}`;
+  // #52077: a workspace owns one Stripe customer from creation.
+  const customerId =
+    existing?.customerId ??
+    (actor.orgId
+      ? apiTestStripeCustomerId(actor.orgId)
+      : `cus_plan_${randomUUID()}`);
   let subscriptionId = existing?.subscriptionId ?? `sub_plan_${randomUUID()}`;
   let created = existing !== undefined;
   let canceled = false;
