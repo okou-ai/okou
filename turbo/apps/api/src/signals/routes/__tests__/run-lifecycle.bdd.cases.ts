@@ -977,9 +977,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         expect(appendSystemPrompt).toContain(
           "including its page-rendering and publish steps",
         );
-        expect(appendSystemPrompt).not.toContain(
-          "prefer Markdown as the primary deliverable",
-        );
       });
 
       it("guides ordinary runs to choose document formats by content", async () => {

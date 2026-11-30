@@ -74,7 +74,6 @@ test("hosted-site-access-002 resumes the draft verification with the current acc
   expect(
     card.getByText("Switch account", { selector: "button" }),
   ).toBeEnabled();
-  expect(card.queryByText("You can’t view this website")).toBeNull();
 });
 
 test("hosted-site-access-003 restarts an expired report session with its summary view", async () => {

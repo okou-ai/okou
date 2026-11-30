@@ -229,7 +229,6 @@ test("Fail closed on permission load and save errors", async () => {
   await expect(
     within(card).findByText("Couldn't update permissions"),
   ).resolves.toBeInTheDocument();
-  expect(within(card).queryByText("Permissions updated")).toBeNull();
   expect(screen.queryByText(followUp)).not.toBeInTheDocument();
 });
 

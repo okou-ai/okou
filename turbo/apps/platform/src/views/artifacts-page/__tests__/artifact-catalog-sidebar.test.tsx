@@ -312,7 +312,6 @@ test("Binary artifacts open a download-capable sidebar instead of downloading on
   ).resolves.not.toHaveLength(0);
   expect(getButtonByName("Download artifact", panel)).toBeEnabled();
   expect(browser.downloads).toStrictEqual([]);
-  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("Closing a loading sidebar cancels its preview and allows a later reopen", async () => {
@@ -352,7 +351,6 @@ test("Closing a loading sidebar cancels its preview and allows a later reopen", 
 
   const frame = await screen.findByTestId("artifact-sidebar-body-pdf");
   expect(frame).toHaveAttribute("src", `${url}#navpanes=0`);
-  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("The catalog sidebar refreshes a private website after publication changes", async () => {

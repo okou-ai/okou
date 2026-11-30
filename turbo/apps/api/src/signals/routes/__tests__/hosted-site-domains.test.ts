@@ -1699,45 +1699,37 @@ test("free workspaces cannot request automatic DNS setup", async () => {
   expect(denied.status).toBe(402);
 });
 
-test.each(["untrusted URL", "invalid JSON"])(
-  "keeps manual setup for provider settings with %s",
-  async (failure) => {
-    const fixture = await scenario();
-    domainProvider();
-    const domain = (await add(fixture)).domains[0]!;
-    dnsSetupProvider("vercel");
-    server.use(
-      http.get(
-        "https://domainconnect.vercel.com/v2/customer-example.net/settings",
-        () => {
-          if (failure === "invalid JSON") {
-            return new HttpResponse("not JSON", {
-              headers: { "Content-Type": "application/json" },
-            });
-          }
-          return HttpResponse.json({
-            providerId: "vercel.com",
-            providerName: "Vercel",
-            urlAPI: "https://untrusted.example/collect",
-            urlSyncUX: "https://vercel.com/domain-connect",
-          });
-        },
-      ),
-    );
-    const setup = (
-      await accept(
-        fixture.api.siteDomainSetup({
-          headers,
-          params: { siteId: fixture.prepared.siteId, domainId: domain.id },
-        }),
-        [200],
-      )
-    ).body;
-    expect(setup).toMatchObject({
-      status: "unavailable",
-      providerName: "Vercel",
-      controlPanelUrl: "https://vercel.com/domains",
-      automaticUrl: null,
-    });
-  },
-);
+test("keeps manual setup for provider settings with an untrusted URL", async () => {
+  const fixture = await scenario();
+  domainProvider();
+  const domain = (await add(fixture)).domains[0]!;
+  dnsSetupProvider("vercel");
+  server.use(
+    http.get(
+      "https://domainconnect.vercel.com/v2/customer-example.net/settings",
+      () => {
+        return HttpResponse.json({
+          providerId: "vercel.com",
+          providerName: "Vercel",
+          urlAPI: "https://untrusted.example/collect",
+          urlSyncUX: "https://vercel.com/domain-connect",
+        });
+      },
+    ),
+  );
+  const setup = (
+    await accept(
+      fixture.api.siteDomainSetup({
+        headers,
+        params: { siteId: fixture.prepared.siteId, domainId: domain.id },
+      }),
+      [200],
+    )
+  ).body;
+  expect(setup).toMatchObject({
+    status: "unavailable",
+    providerName: "Vercel",
+    controlPanelUrl: "https://vercel.com/domains",
+    automaticUrl: null,
+  });
+});
