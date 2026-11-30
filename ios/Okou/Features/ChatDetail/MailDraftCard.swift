@@ -69,7 +69,8 @@ private struct MailDraftCardContent: View {
   let store: MailDraftCardStore
   let attempt: MailDraftCardStore.Attempt
   let phase: Loadable<ChatMailDraft?>
-  @State private var expanded = false
+  @ScaledMetric(relativeTo: .subheadline) private var summaryHeight: CGFloat = 80
+  @State private var showsDetails = false
   @State private var confirmsSend = false
   @State private var confirmsDiscard = false
 
@@ -77,6 +78,56 @@ private struct MailDraftCardContent: View {
   private var isLoading: Bool { phase.state == .loading }
 
   var body: some View {
+    Button {
+      showsDetails = true
+    } label: {
+      HStack(spacing: OkouSpace.md) {
+        ChatCardHeader(title: summaryTitle, icon: "mail", titleLineLimit: 1) {
+          Text(summarySubtitle).lineLimit(1)
+          if let draft {
+            Text(statusText(draft)).lineLimit(1)
+          }
+        }
+        OkouIcon("chevron-right", size: OkouIconSize.inline)
+          .foregroundStyle(OkouColor.mutedForeground)
+          .accessibilityHidden(true)
+      }
+      .padding(.horizontal, OkouSpace.lg)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .frame(height: summaryHeight)
+      .modifier(ChatCardSurface())
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .disabled(draft == nil && isLoading)
+    .sheet(isPresented: $showsDetails) {
+      NavigationStack {
+        ScrollView {
+          details.padding(OkouSpace.lg)
+        }
+        .navigationTitle("Email")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { OkouCloseToolbarItem { showsDetails = false } }
+      }
+      .okouSheetBackground()
+    }
+    .accessibilityIdentifier("mail-draft-\(store.id)")
+  }
+
+  private var summaryTitle: String {
+    if let draft {
+      return draft.subject.isEmpty ? String(localized: "(No subject)") : draft.subject
+    }
+    if isLoading { return String(localized: "Loading email draft…") }
+    return String(localized: "Email draft unavailable")
+  }
+
+  private var summarySubtitle: String {
+    if let draft { return recipients(draft) }
+    return phase.error == nil ? "" : String(localized: "View details to try again")
+  }
+
+  private var details: some View {
     VStack(alignment: .leading, spacing: OkouSpace.md) {
       if let draft = draft {
         ChatCardHeader(
@@ -90,13 +141,8 @@ private struct MailDraftCardContent: View {
           Text(draft.body)
             .font(.okou(.subheadline))
             .foregroundStyle(OkouColor.foreground)
-            .lineLimit(expanded ? nil : 4)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-          if draft.body.count > 160 {
-            Button(expanded ? "Show less" : "Show full email") { expanded.toggle() }
-              .font(.okou(.caption))
-          }
           if !draft.attachments.isEmpty {
             Label(
               "\(draft.attachments.count) attachments", okouSymbol: "file",
@@ -130,10 +176,6 @@ private struct MailDraftCardContent: View {
       }
     }
     .buttonStyle(ChatCardButtonStyle())
-    .padding(.horizontal, OkouSpace.lg)
-    .padding(.vertical, OkouSpace.md)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .modifier(ChatCardSurface())
     .sensoryFeedback(.success, trigger: attempt.sentCount)
     .confirmationDialog(
       "Send this email?", isPresented: $confirmsSend, titleVisibility: .visible
@@ -149,7 +191,6 @@ private struct MailDraftCardContent: View {
       Button("Discard", role: .destructive) { Task { await store.discard() } }
       Button("Cancel", role: .cancel) {}
     }
-    .accessibilityIdentifier("mail-draft-\(store.id)")
   }
 
   @ViewBuilder private func actions(_ draft: ChatMailDraft) -> some View {
