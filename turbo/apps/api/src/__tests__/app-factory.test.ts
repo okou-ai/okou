@@ -187,9 +187,9 @@ describe("createApp", () => {
       expect(response.body).toStrictEqual({ error: "Client update required" });
     });
 
-    it("app-factory-039 allows the canonical web client floor 0.1180.0", async () => {
+    it("app-factory-039 allows the canonical web client floor 0.1204.0", async () => {
       await expect(
-        checkHealth({ "x-client-type": "App", "x-client-version": "0.1180.0" }),
+        checkHealth({ "x-client-type": "App", "x-client-version": "0.1204.0" }),
       ).resolves.toMatchObject({ status: 200 });
     });
 
@@ -220,7 +220,7 @@ describe("createApp", () => {
           code: "IOS_UPDATE_REQUIRED",
           message: "Update Okou in TestFlight to continue.",
         },
-        minimumSupportedVersion: "0.51.12",
+        minimumSupportedVersion: "0.75.0",
       });
     });
   });
