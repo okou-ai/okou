@@ -63,7 +63,7 @@ remoteCommand
         }
       }
       console.log(
-        "Use the exact channel ID with its protocol command. Request device access with okou remote request-access.",
+        "Use the exact channel ID with its protocol command. For Desktop, pass --channel-id to computer-use and computer-use shell. Request device access with okou remote request-access.",
       );
     }),
   );

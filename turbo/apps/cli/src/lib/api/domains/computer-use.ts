@@ -54,6 +54,7 @@ interface ComputerUseCommandParams<
   Kind extends ComputerUseReadCommandKind | ComputerUseWriteCommandKind,
 > {
   readonly kind: Kind;
+  readonly hostId?: string;
   readonly app?: string;
   readonly appStateRunner?: {
     readonly runnerId: string;
@@ -82,6 +83,7 @@ function commandBody<
     kind: params.kind,
     timeoutMs: params.timeoutMs ?? 15_000,
     realtime: true as const,
+    ...(params.hostId === undefined ? {} : { hostId: params.hostId }),
     ...(params.appStateRunner ? { appStateRunner: params.appStateRunner } : {}),
     ...(params.app ? { app: params.app } : {}),
     ...(params.snapshotId ? { snapshotId: params.snapshotId } : {}),
@@ -193,12 +195,13 @@ export async function createDesktopShellCommand(
 
 export async function requestDesktopShellAccess(
   reason: string,
+  hostId?: string,
 ): Promise<DesktopShellAuthorization> {
   const client = initClient(
     desktopShellAuthorizationContract,
     await getComputerUseClientConfig(),
   );
-  const result = await client.create({ body: { reason } });
+  const result = await client.create({ body: { reason, hostId } });
   if (result.status === 200) return result.body;
   handleError(result, "Failed to request Shell access");
 }

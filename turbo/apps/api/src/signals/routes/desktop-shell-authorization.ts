@@ -58,11 +58,24 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
         ? (body.data.hostId ?? auth.computerUseHostId)
         : auth.computerUseHostId
       : undefined;
+  if (
+    !deviceMode &&
+    body.data.hostId !== undefined &&
+    body.data.hostId !== target
+  ) {
+    return error(
+      403,
+      "SHELL_CONTEXT_UNSUPPORTED",
+      "The requested Desktop does not match the computer selected for this chat",
+    );
+  }
   if (auth.tokenType !== "agent" || !target) {
     return error(
       403,
       "SHELL_CONTEXT_UNSUPPORTED",
-      "Select a computer for this chat before starting a new Run",
+      deviceMode
+        ? "Pass --channel-id with the Desktop channel ID from okou remote list --json"
+        : "Select a computer for this chat before starting a new Run",
     );
   }
   const id = await set(
