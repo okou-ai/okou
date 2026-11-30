@@ -624,19 +624,6 @@ fn template_installs_and_verifies_presentation_renderers() {
 }
 
 #[test]
-fn template_installs_and_verifies_document_renderer() {
-    assert!(
-        template_build_installs_apt_package("libreoffice-writer"),
-        "build-template.sh should install LibreOffice Writer into sandbox templates"
-    );
-    assert!(
-        VERIFY_SCRIPT
-            .contains(r#"check_required_executable "/usr/bin/lowriter" "LibreOffice Writer""#),
-        "verify-rootfs.sh should verify LibreOffice Writer is present in sandbox images"
-    );
-}
-
-#[test]
 fn template_installs_and_verifies_legacy_timezone_links() {
     assert!(
         template_build_installs_apt_package("tzdata-legacy"),

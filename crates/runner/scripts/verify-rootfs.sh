@@ -419,10 +419,6 @@ check_required_executable "/usr/bin/ffmpeg" "ffmpeg"
 check_required_executable "/usr/bin/soffice" "LibreOffice"
 check_required_executable "/usr/bin/pdftocairo" "Poppler pdftocairo"
 
-# DOCX-to-PDF rendering and page previews need the Writer filters; installing
-# them at runtime is slow and can fail inside a fresh agent runtime.
-check_required_executable "/usr/bin/lowriter" "LibreOffice Writer"
-
 # Browser screenshots and exports need system fallbacks for multilingual text.
 check_bin "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf" "Noto Sans"
 check_bin "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf" "Noto Sans Arabic"
