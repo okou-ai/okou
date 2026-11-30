@@ -3,6 +3,7 @@ package ai.okou.android.settings
 import ai.okou.android.CompactPanelTopAppBar
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.R
+import ai.okou.android.SettingsChoiceFocus
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsModal
 import ai.okou.android.SettingsRadioRow
@@ -15,6 +16,7 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.settingsPanelContentPadding
+import ai.okou.android.state.rememberSettingsChoiceFocus
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +29,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,11 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -206,6 +203,7 @@ internal fun ModelPickerSheet(
 ) {
     val fullScreen = isShortWindowHeight()
     val scroll = rememberScrollState()
+    val focusedModel = rememberSettingsChoiceFocus()
     val contentPadding = settingsPanelContentPadding(compactHeight = fullScreen)
     var footerHeight by remember { mutableIntStateOf(0) }
     val selected = choices?.firstOrNull { it.id == selectedId }
@@ -287,47 +285,43 @@ internal fun ModelPickerSheet(
                         )
                     return@body
                 }
-                val initialModel = remember { selected?.takeIf { it.canSelect }?.id }
-                val reveal = remember { BringIntoViewRequester() }
-                val focus = remember { FocusRequester() }
-                val inputMode = LocalInputModeManager.current
-                var positioned by remember { mutableStateOf(false) }
-                val initialRow =
-                    Modifier.focusRequester(focus)
-                        .bringIntoViewRequester(reveal)
-                        .onGloballyPositioned { positioned = true }
-                LaunchedEffect(positioned) {
-                    if (positioned) {
-                        if (inputMode.inputMode == InputMode.Keyboard) focus.requestFocus()
-                        reveal.bringIntoView()
+                SettingsChoiceFocus(
+                    focusedModel,
+                    initialKey = advancedModel?.id.orEmpty(),
+                    isAvailable = { id ->
+                        id.isEmpty() || choices.any { it.id == id && it.canSelect }
+                    },
+                    revealOnOpen = true,
+                ) { optionFocus ->
+                    fun rowFocus(id: String?, enabled: Boolean = true): Modifier {
+                        val position = optionFocus(id.orEmpty())
+                        return if (id == selectedId && enabled)
+                            position.focusRequester(selectedFocus)
+                        else position
                     }
-                }
-                fun rowFocus(id: String?, enabled: Boolean = true): Modifier {
-                    val initial = if (id == initialModel) initialRow else Modifier
-                    return if (id == selectedId && enabled) initial.focusRequester(selectedFocus)
-                    else initial
-                }
-                Column(Modifier.fillMaxWidth().selectableGroup()) {
-                    SettingsRadioRow(
-                        stringResource(R.string.settings_auto_model),
-                        selected = selectedId == null,
-                        enabled = true,
-                        supportingText = stringResource(R.string.settings_auto_model_detail),
-                        modifier = rowFocus(null),
-                        onClick = { select(null) },
-                    )
-                    for (choice in choices) {
-                        key(choice.id) {
-                            SettingsRadioRow(
-                                choice.label,
-                                selected = choice.id == selected?.id,
-                                enabled = choice.canSelect,
-                                supportingText =
-                                    if (choice.canSelect) null
-                                    else stringResource(R.string.settings_model_plan_restricted),
-                                modifier = rowFocus(choice.id, choice.canSelect),
-                                onClick = { select(choice.id) },
-                            )
+                    Column(Modifier.fillMaxWidth().selectableGroup()) {
+                        SettingsRadioRow(
+                            stringResource(R.string.settings_auto_model),
+                            selected = selectedId == null,
+                            enabled = true,
+                            supportingText = stringResource(R.string.settings_auto_model_detail),
+                            modifier = rowFocus(null),
+                            onClick = { select(null) },
+                        )
+                        for (choice in choices) {
+                            key(choice.id) {
+                                SettingsRadioRow(
+                                    choice.label,
+                                    selected = choice.id == selected?.id,
+                                    enabled = choice.canSelect,
+                                    supportingText =
+                                        if (choice.canSelect) null
+                                        else
+                                            stringResource(R.string.settings_model_plan_restricted),
+                                    modifier = rowFocus(choice.id, choice.canSelect),
+                                    onClick = { select(choice.id) },
+                                )
+                            }
                         }
                     }
                 }
