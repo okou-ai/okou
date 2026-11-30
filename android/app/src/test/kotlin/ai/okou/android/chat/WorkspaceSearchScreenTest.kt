@@ -54,6 +54,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeMark
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -738,6 +741,8 @@ class WorkspaceSearchScreenTest {
     @Test
     fun coldRemoteReadSkipsFeedbackWhenTheResponseIsFast() {
         val search = ChatSearchState(TextFieldValue("Launch"), type = WorkspaceSearchType.Messages)
+        val readClock = TestTimeSource()
+        var startedAt by mutableStateOf<TimeMark?>(null)
         var messages by mutableStateOf<SearchRead<SearchMessageHit>>(SearchRead.Scheduled)
         compose.setContent {
             OkouTheme(false) {
@@ -750,7 +755,12 @@ class WorkspaceSearchScreenTest {
                     onFocused = {},
                     onClose = {},
                     onOpen = {},
-                    remote = WorkspaceSearchResults(search.keyword, messages),
+                    remote =
+                        WorkspaceSearchResults(
+                            search.keyword,
+                            messages,
+                            messagesReadStartedAt = startedAt,
+                        ),
                 )
             }
         }
@@ -761,21 +771,81 @@ class WorkspaceSearchScreenTest {
         skeleton.assertDoesNotExist()
         empty.assertDoesNotExist()
 
-        compose.runOnIdle { messages = SearchRead.Loading }
+        compose.runOnIdle {
+            startedAt = readClock.markNow()
+            messages = SearchRead.Loading
+        }
         compose.mainClock.advanceTimeBy(96)
         skeleton.assertDoesNotExist()
-        compose.runOnIdle { messages = SearchRead.Ready(emptyList()) }
+        compose.runOnIdle {
+            messages = SearchRead.Ready(emptyList())
+            startedAt = null
+        }
         empty.assertIsDisplayed()
         compose.mainClock.advanceTimeBy(280)
         skeleton.assertDoesNotExist()
 
         compose.runOnIdle {
             search.edit(TextFieldValue("Later"))
+            readClock += 300.milliseconds
+            startedAt = readClock.markNow()
             messages = SearchRead.Loading
         }
         skeleton.assertDoesNotExist()
         empty.assertDoesNotExist()
         compose.mainClock.advanceTimeBy(280)
+        skeleton.assertIsDisplayed()
+    }
+
+    @Test
+    fun aLateMountKeepsTheReadDeadlineThroughTypeChangesAndBackoff() {
+        val search = ChatSearchState(TextFieldValue("Launch"))
+        val readClock = TestTimeSource()
+        var remote by
+            mutableStateOf(
+                WorkspaceSearchResults(
+                    "Launch",
+                    messages = SearchRead.Retrying,
+                    messagesReadStartedAt = readClock.markNow(),
+                ),
+            )
+        readClock += 260.milliseconds
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceSearchScreen(
+                    state = ChatListUiState(confirmedAt = 1),
+                    search = search,
+                    widthDp = 400,
+                    listWidth = null,
+                    focusOnEntry = false,
+                    onFocused = {},
+                    onClose = {},
+                    onOpen = {},
+                    remote = remote,
+                )
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        val skeleton = compose.onNodeWithContentDescription("Searching…")
+        skeleton.assertIsDisplayed()
+
+        compose.runOnIdle { search.selectType(WorkspaceSearchType.Messages) }
+        compose.mainClock.advanceTimeByFrame()
+        skeleton.assertIsDisplayed()
+
+        compose.runOnIdle {
+            search.edit(TextFieldValue("Replacement"))
+            remote =
+                WorkspaceSearchResults(
+                    "Replacement",
+                    messages = SearchRead.Loading,
+                    messagesReadStartedAt = readClock.markNow(),
+                )
+        }
+        compose.mainClock.advanceTimeByFrame()
+        skeleton.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(320)
         skeleton.assertIsDisplayed()
     }
 

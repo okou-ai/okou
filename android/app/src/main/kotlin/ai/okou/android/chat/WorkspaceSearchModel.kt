@@ -5,12 +5,14 @@ import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.markContentReadStart
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
 import ai.okou.android.workflows.workflowDisplayTitle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
+import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -156,6 +158,8 @@ internal data class WorkspaceSearchResults(
     val messages: SearchRead<SearchMessageHit> = SearchRead.Scheduled,
     val artifacts: SearchRead<SearchArtifactHit> = SearchRead.Scheduled,
     val artifactPaging: ArtifactSearchPaging = ArtifactSearchPaging.Idle,
+    val messagesReadStartedAt: TimeMark? = null,
+    val artifactsReadStartedAt: TimeMark? = null,
 )
 
 internal enum class ArtifactSearchPaging(
@@ -221,6 +225,7 @@ internal constructor(
                 mutable.value.copy(
                     artifacts = SearchRead.Scheduled,
                     artifactPaging = ArtifactSearchPaging.Idle,
+                    artifactsReadStartedAt = null,
                 )
         }
         visibleType.value = type.takeIf { visible && keyword.isNotEmpty() }
@@ -230,8 +235,11 @@ internal constructor(
                 WorkspaceSearchType.Messages,
                 refresh = previousType?.includes(WorkspaceSearchType.Messages) != true,
                 read = { SearchRead.Ready(service.searchMessages(keyword)) },
-            ) { state, read ->
-                state.copy(messages = state.messages.updated(read))
+            ) { state, read, startedAt ->
+                state.copy(
+                    messages = state.messages.updated(read),
+                    messagesReadStartedAt = startedAt,
+                )
             }
         }
         if (artifactsAvailable && type.includes(WorkspaceSearchType.Artifacts)) {
@@ -252,9 +260,11 @@ internal constructor(
                     mutable.value.artifacts.hasFailure
             request(WorkspaceSearchType.Artifacts, retry, { artifactPage(keyword, null) }) {
                 state,
-                read ->
+                read,
+                startedAt ->
                 state.copy(
                     artifacts = state.artifacts.updated(read),
+                    artifactsReadStartedAt = startedAt,
                     artifactPaging =
                         if (read is SearchRead.Ready || read == SearchRead.AccessLost)
                             ArtifactSearchPaging.Idle
@@ -294,7 +304,7 @@ internal constructor(
             readSearch(
                 { it == WorkspaceSearchType.Artifacts },
                 { artifactPage(keyword, cursor) },
-            ) { next ->
+            ) { next, _ ->
                 if (next == SearchRead.Retrying) return@readSearch
                 val latest = mutable.value
                 if (next == SearchRead.Loading) {
@@ -329,14 +339,14 @@ internal constructor(
         type: WorkspaceSearchType,
         refresh: Boolean,
         read: suspend () -> SearchRead.Ready<T>,
-        publish: (WorkspaceSearchResults, SearchRead<T>) -> WorkspaceSearchResults,
+        publish: (WorkspaceSearchResults, SearchRead<T>, TimeMark?) -> WorkspaceSearchResults,
     ) {
         if (searches[type]?.let { it.isActive || !refresh } == true) return
-        mutable.value = publish(mutable.value, SearchRead.Scheduled)
+        mutable.value = publish(mutable.value, SearchRead.Scheduled, null)
         searches[type] = viewModelScope.launch {
             delay(SearchDebounceMillis)
-            readSearch({ it.includes(type) }, read) { result ->
-                mutable.value = publish(mutable.value, result)
+            readSearch({ it.includes(type) }, read) { result, startedAt ->
+                mutable.value = publish(mutable.value, result, startedAt)
             }
         }
     }
@@ -344,15 +354,19 @@ internal constructor(
     private suspend fun <T> readSearch(
         inScope: (WorkspaceSearchType) -> Boolean,
         read: suspend () -> SearchRead.Ready<T>,
-        publish: (SearchRead<T>) -> Unit,
+        publish: (SearchRead<T>, TimeMark?) -> Unit,
     ) {
         val context = currentCoroutineContext()
         var failures = 0
+        var startedAt: TimeMark? = null
         while (true) {
             visibleType.first { it != null && inScope(it) }
             context.ensureActive()
             if (!authorized()) return
-            if (failures == 0) publish(SearchRead.Loading)
+            if (startedAt == null) {
+                startedAt = markContentReadStart()
+                publish(SearchRead.Loading, startedAt)
+            }
             val result =
                 try {
                     read()
@@ -379,6 +393,7 @@ internal constructor(
                                 retryDelay == null -> SearchRead.Failed
                                 else -> SearchRead.Retrying
                             },
+                            startedAt.takeIf { retryDelay != null },
                         )
                     }
                     if (retryDelay == null) return
@@ -387,7 +402,7 @@ internal constructor(
                     continue
                 }
             context.ensureActive()
-            if (authorized()) publish(result)
+            if (authorized()) publish(result, null)
             return
         }
     }
