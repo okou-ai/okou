@@ -593,6 +593,7 @@ export const rustTypeBindings = [
         rustDoc: ["Known failure reason emitted by current Rust producers."],
         variants: {
           unknown: ["The run failed without a classified cause."],
+          finalization_failed: ["Required run output failed to persist."],
           session_history_limit: ["Session history exceeded its size limit."],
           guest_root_filesystem_full: [
             "The sandbox root filesystem ran out of free blocks or inodes.",

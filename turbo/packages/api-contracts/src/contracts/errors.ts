@@ -726,6 +726,7 @@ const STRUCTURED_RUN_ERROR_BEHAVIOR: Record<
   StructuredRunErrorBehavior
 > = {
   unknown: "generic",
+  finalization_failed: "generic",
   session_history_limit: "generic",
   guest_root_filesystem_full: "generic",
   guest_home_filesystem_full: "generic",

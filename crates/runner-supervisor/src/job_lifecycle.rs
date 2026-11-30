@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason;
 use chrono::{DateTime, Utc};
+use guest_contracts::diagnostics::FailureClass;
 use sandbox::SandboxId;
 use tracing::warn;
 
@@ -61,6 +62,15 @@ pub fn completion_failure_reason(
                     .and_then(|diagnostics| diagnostics.failure_kind)
                     == Some(ResourceFailureKind::GuestMemoryOomKilled))
                 .then_some(RequestFailureReason::GuestMemoryOomKilled)
+            })
+            .or_else(|| {
+                failure
+                    .diagnostic
+                    .as_ref()
+                    .is_some_and(|diagnostic| {
+                        diagnostic.failure_class == FailureClass::FinalizationFailed
+                    })
+                    .then_some(RequestFailureReason::FinalizationFailed)
             })
             .or(Some(RequestFailureReason::Unknown)),
         ExecutionFailureKind::RunnerJobTimeout { .. } => {

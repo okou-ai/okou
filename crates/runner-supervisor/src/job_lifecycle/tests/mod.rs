@@ -51,6 +51,45 @@ fn completion_reason_uses_diagnostic_for_generic_failure() {
 }
 
 #[test]
+fn completion_reason_preserves_finalization_failure_and_specific_causes() {
+    let diagnostic = FailureDiagnostic::new(
+        FailureClass::FinalizationFailed,
+        AgentFramework::Codex,
+        PromptMetadata::from_prompt("plain prompt"),
+    )
+    .with_cli_exit_code(0);
+    let failure = executor::ExecutionFailure::new(
+        1,
+        "artifact manifest upload failed",
+        Some(diagnostic.clone()),
+    );
+    assert_eq!(
+        completion_failure_reason(1, false, Some(&failure)),
+        Some(RequestFailureReason::FinalizationFailed)
+    );
+
+    let failure = failure.with_resource_diagnostics(Some(
+        executor::ResourceFailureDiagnostics::from_failure_kind(
+            executor::ResourceFailureKind::GuestMemoryOomKilled,
+        ),
+    ));
+    assert_eq!(
+        completion_failure_reason(1, false, Some(&failure)),
+        Some(RequestFailureReason::GuestMemoryOomKilled)
+    );
+
+    let failure = executor::ExecutionFailure::new(
+        1,
+        "session history exceeded its size limit",
+        Some(diagnostic.with_failure_reason(FailureReason::SessionHistoryLimit)),
+    );
+    assert_eq!(
+        completion_failure_reason(1, false, Some(&failure)),
+        Some(RequestFailureReason::SessionHistoryLimit)
+    );
+}
+
+#[test]
 fn completion_reason_reports_proven_rootfs_exhaustion() {
     let diagnostic = FailureDiagnostic::new(
         FailureClass::CliNonzero,
