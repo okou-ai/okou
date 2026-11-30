@@ -708,38 +708,39 @@ export function downloadS3BufferWithMaxBytes(
   );
 }
 
-const getS3Object$ = command(
-  async (
-    { get },
-    args: {
-      readonly bucket: string;
-      readonly key: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    return await get(s3ClientForBucket(args.bucket)).send(
-      new GetObjectCommand({ Bucket: args.bucket, Key: args.key }),
-      { abortSignal: signal },
-    );
-  },
-);
+interface BoundedS3Read {
+  readonly bucket: string;
+  readonly key: string;
+  readonly maxBytes: number;
+}
+
+async function readBoundedS3Object(
+  client: S3Client,
+  args: BoundedS3Read,
+  signal: AbortSignal,
+): Promise<Buffer> {
+  const response = await client.send(
+    new GetObjectCommand({ Bucket: args.bucket, Key: args.key }),
+    { abortSignal: signal },
+  );
+  return readS3ObjectBody(
+    response,
+    args.key,
+    { maxBytes: args.maxBytes },
+    signal,
+  );
+}
 
 /** Fixed reader retaining SDK failure and body validation/cancellation order. */
 export const downloadS3BufferWithMaxBytes$ = command(
   async (
-    { set },
-    args: {
-      readonly bucket: string;
-      readonly key: string;
-      readonly maxBytes: number;
-    },
+    { get },
+    args: BoundedS3Read,
     signal: AbortSignal,
   ): Promise<Buffer> => {
-    const response = await set(getS3Object$, args, signal);
-    return await readS3ObjectBody(
-      response,
-      args.key,
-      { maxBytes: args.maxBytes },
+    return await readBoundedS3Object(
+      get(s3ClientForBucket(args.bucket)),
+      args,
       signal,
     );
   },
@@ -1006,27 +1007,23 @@ export function downloadHostedSitesS3Buffer(
 
 export const readArtifactPreviewBytes$ = command(
   async (
-    { get, set },
+    { get },
     operation: "read_hosted_preview_html" | "read_preview_image",
     source: { readonly bucket: string; readonly key: string },
     signal: AbortSignal,
   ) => {
-    const read =
-      operation === "read_hosted_preview_html"
-        ? get(
-            downloadHostedSitesS3Buffer(
-              source.bucket,
-              source.key,
-              { maxBytes: 4 * 1024 * 1024 },
-              signal,
-            ),
-          )
-        : set(
-            downloadS3BufferWithMaxBytes$,
-            { ...source, maxBytes: 10 * 1024 * 1024 },
-            signal,
-          );
-    const result = await settle(read, signal);
+    const hostedHtml = operation === "read_hosted_preview_html";
+    const client = get(
+      hostedHtml ? hostedSitesS3Client$ : s3ClientForBucket(source.bucket),
+    );
+    const result = await settle(
+      readBoundedS3Object(
+        client,
+        { ...source, maxBytes: (hostedHtml ? 4 : 10) * 1024 * 1024 },
+        signal,
+      ),
+      signal,
+    );
     if (!result.ok) {
       throw artifactStorageReadError(result.error, operation);
     }

@@ -5,7 +5,7 @@ import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { http, HttpResponse } from "msw";
-import { array, object, string } from "zod";
+import { array, literal, object, string } from "zod";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
@@ -480,6 +480,24 @@ test("a provider refusal to identify the sender leaves a protected link plain", 
   await expect(shares(f)).resolves.toMatchObject({ shares: [] });
 });
 
+test("an invisible message stays plain while an installation missing message access surfaces a failure", async () => {
+  const f = await fixture();
+  let code = 230_050;
+  server.use(
+    http.get(`${f.apiOrigin}/open-apis/im/v1/messages/om_original`, () => {
+      return HttpResponse.json({ code }, { status: 400 });
+    }),
+  );
+  await expect(preview(f)).resolves.toStrictEqual({});
+  code = 230_027;
+  await expect(
+    preview(f, f.ownerOpenId, randomUUID(), 500),
+  ).resolves.toStrictEqual({ error: "Internal server error" });
+  expect(f.prompts).toHaveLength(0);
+  expect(f.uploadedImages).toHaveLength(0);
+  await expect(shares(f)).resolves.toMatchObject({ shares: [] });
+});
+
 test("an unbound viewer gets no protected title or image and stays unresolved after sharing", async () => {
   const f = await fixture();
   const unbound = `ou_${randomUUID()}`;
@@ -587,16 +605,33 @@ test("hosted websites use the same viewer checks and current-member sharing", as
   const f = await fixture("lark", "private", "site");
   const viewer = await member(f);
   await expect(preview(f, viewer.openId)).resolves.toStrictEqual({});
-  context.mocks.s3.requestConfig.mockClear();
+  const storage = context.mocks.s3.send.getMockImplementation()!;
+  const hostedPrincipal = object({
+    credentials: object({
+      accessKeyId: literal("test-hosted-sites-access-key"),
+    }),
+  });
+  context.mocks.s3.send.mockImplementation((command, ...options) => {
+    if (
+      command instanceof GetObjectCommand &&
+      command.input.Bucket === "test-hosted-sites" &&
+      command.input.Key?.endsWith("/index.html") &&
+      !hostedPrincipal.safeParse(
+        context.mocks.s3.requestConfig.mock.lastCall?.[0],
+      ).success
+    ) {
+      return Promise.reject(
+        Object.assign(new Error("Hosted storage denied the HTML read"), {
+          name: "AccessDenied",
+        }),
+      );
+    }
+    return storage(command, ...options);
+  });
   await expect(preview(f)).resolves.toMatchObject({
     inline: { title: "Confidential website" },
     card: { type: "raw" },
   });
-  expect(context.mocks.s3.requestConfig).not.toHaveBeenCalledWith(
-    expect.objectContaining({
-      credentials: expect.objectContaining({ accessKeyId: "test-access-key" }),
-    }),
-  );
   await click(f);
   await expect(shares(f)).resolves.toMatchObject({
     shares: [expect.objectContaining({ email: viewer.email })],
