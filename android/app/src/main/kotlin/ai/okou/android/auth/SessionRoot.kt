@@ -14,6 +14,7 @@ import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.WorkspaceWorkflows
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryBrandNameStyle
@@ -140,21 +141,25 @@ internal fun SessionRoot(
                                 )
                             }
                         } else null
+                    val workflowTimezone =
+                        ready?.preferences?.uiState?.collectAsStateWithLifecycle()?.value?.timezone
+                            ?: state.cachedPreferences?.timezone
+                            ?: java.util.TimeZone.getDefault().id
+                    val workspaceWorkflows =
+                        remember(ready, workflowTimezone) {
+                            ready?.workflows?.let { model ->
+                                WorkspaceWorkflows(
+                                    model,
+                                    checkNotNull(ready.workflowReadAnnouncements),
+                                    workflowTimezone,
+                                )
+                            }
+                        }
                     OkouApp(
                         ready?.chats ?: opened?.chats,
                         ready?.composer ?: opened?.composer,
                         ready?.controls,
-                        workflows = ready?.workflows,
-                        workflowReadAnnouncements = ready?.workflowReadAnnouncements,
-                        workflowTimezone =
-                            ready
-                                ?.preferences
-                                ?.uiState
-                                ?.collectAsStateWithLifecycle()
-                                ?.value
-                                ?.timezone
-                                ?: state.cachedPreferences?.timezone
-                                ?: java.util.TimeZone.getDefault().id,
+                        workspaceWorkflows = workspaceWorkflows,
                         projectExpansion =
                             ready?.projectExpansion
                                 ?: opened?.projectExpansion

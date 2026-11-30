@@ -185,7 +185,6 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
-import java.util.TimeZone
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -193,6 +192,12 @@ import kotlinx.coroutines.launch
 private data class ChatMoveTarget(val threadId: String, val fromList: Boolean)
 
 private data class WorkflowDraftError(val workflowId: String?, val message: Int)
+
+internal data class WorkspaceWorkflows(
+    val model: WorkflowModel,
+    val readAnnouncements: WorkflowReadAnnouncements,
+    val timezone: String,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -218,9 +223,7 @@ internal fun OkouApp(
     startupRecovery: @Composable (() -> Unit)? = null,
     workspaceReady: Boolean = composer != null,
     connectors: ConnectorModel? = null,
-    workflows: WorkflowModel? = null,
-    workflowReadAnnouncements: WorkflowReadAnnouncements? = null,
-    workflowTimezone: String = TimeZone.getDefault().id,
+    workspaceWorkflows: WorkspaceWorkflows? = null,
     defaultModel: DefaultModelSettings? = null,
     memberPreferences: MemberPreferencesModel? = null,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
@@ -256,6 +259,7 @@ internal fun OkouApp(
     val showingConnectors =
         canOpenConnectors &&
             (connectorsOpen || workflowConnectorVisit != null || chatConnectorVisit != null)
+    val workflows = workspaceWorkflows?.model
     var workflowOrigin by rememberWorkspaceNavigation()
     var workflowRoute by rememberWorkflowsRoute()
     var workflowChatReturns by rememberWorkflowChatReturns()
@@ -268,10 +272,10 @@ internal fun OkouApp(
             WorkflowTab.entries.map { tab -> key(tab) { rememberLazyListState() } }
         }
     val workflowInput = workflows?.state?.collectAsStateWithLifecycle()
-    val readAnnouncements =
-        workflowReadAnnouncements ?: remember(workflows) { WorkflowReadAnnouncements() }
     val showWorkflows =
-        workflows != null && !showingConnectors && workflowRoute.mode == WorkflowsMode.Directory
+        workspaceWorkflows != null &&
+            !showingConnectors &&
+            workflowRoute.mode == WorkflowsMode.Directory
     val chatFromWorkflows = workflows != null && workflowRoute.mode == WorkflowsMode.Chat
     val retainWorkflowVisit = workflowConnectionReturn != null
     fun syncWorkflowDestination(route: WorkflowsRoute, open: Boolean) {
@@ -1470,7 +1474,7 @@ internal fun OkouApp(
         val creation = stringResource(R.string.workflow_creation_prompt)
         workflowPageState.SaveableStateProvider("workflow") {
             WorkflowScreen(
-                model = workflows,
+                model = workspaceWorkflows.model,
                 state = workflowInput.value,
                 route = workflowRoute,
                 changeRoute = {
@@ -1481,12 +1485,12 @@ internal fun OkouApp(
                 query = workflowQuery,
                 positions = workflowPositions,
                 listWidth = listWidth,
-                timezone = workflowTimezone,
+                timezone = workspaceWorkflows.timezone,
                 handoffPending = handoffPending,
                 createError = workflowDraftError?.takeIf { it.workflowId == null }?.message,
                 useError =
                     workflowDraftError?.takeIf { it.workflowId == workflowRoute.id }?.message,
-                readAnnouncements = readAnnouncements,
+                readAnnouncements = workspaceWorkflows.readAnnouncements,
                 detailPaneFeedback = { readErrors, detailSnackbar ->
                     WorkspaceWorkflowFeedback(
                         chats,
