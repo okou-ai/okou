@@ -47,17 +47,7 @@ import {
   usagePackSubscriptions,
 } from "@okouai/db/schema/usage-pack-subscription";
 import { command } from "ccstate";
-import {
-  and,
-  eq,
-  exists,
-  gt,
-  inArray,
-  isNull,
-  or,
-  sql,
-  type SQL,
-} from "drizzle-orm";
+import { and, eq, exists, gt, isNull, or, sql, type SQL } from "drizzle-orm";
 
 import { env } from "../../lib/env";
 import {
@@ -67,7 +57,7 @@ import {
 } from "../../lib/db-structured-result";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { logger } from "../../lib/log";
-import { now, nowDate, nowDateSql } from "../../lib/time";
+import { now, nowDate } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { boolean, object } from "zod";
 import { clerk$ } from "../external/clerk";
@@ -1276,35 +1266,26 @@ const grantAtomMemberCredits$ = command(
   ): Promise<void> => {
     const db = set(writeDb$);
     const { invoiceId, details } = args;
+    const bound = await set(bindStripeCustomerFromMetadata$, {
+      customerId: details.customerId,
+      expectedOrgId: details.orgId,
+      invoiceId,
+    });
+    signal.throwIfAborted();
+    if (!bound) {
+      throw new Error(
+        "Atom member grant customer does not belong to the invoice workspace",
+      );
+    }
     const wallet = db
       .select({ customerId: orgMetadata.stripeCustomerId })
       .from(orgMetadata)
       .where(eq(orgMetadata.orgId, details.orgId))
       .for("update");
-    const activePlan = db
-      .select({ orgId: orgPlanEntitlements.orgId })
-      .from(orgPlanEntitlements)
-      .where(
-        and(
-          eq(orgPlanEntitlements.orgId, details.orgId),
-          inArray(orgPlanEntitlements.planKey, ["pro", "team"]),
-          eq(orgPlanEntitlements.status, "active"),
-          or(
-            isNull(orgPlanEntitlements.expiresAt),
-            gt(
-              orgPlanEntitlements.expiresAt,
-              sql`(SELECT admitted_at FROM atom_member_clock)`,
-            ),
-          ),
-          // Even an unexpiring plan takes its existing lock after the wallet.
-          sql`(SELECT count(*) FROM atom_member_clock) = 1`,
-        ),
-      )
-      .for("update");
     const eligibility = sql`EXISTS (
       SELECT 1 FROM atom_member_wallet
       WHERE stripe_customer_id = ${details.customerId}
-    ) AND EXISTS (SELECT 1 FROM atom_member_plan)`;
+    )`;
     const grant = eligibleInvoiceUsagePackCreditGrantSql(
       {
         orgId: details.orgId,
@@ -1316,17 +1297,9 @@ const grantAtomMemberCredits$ = command(
       },
       eligibility,
     );
-    // Keep wallet -> entitlement -> grant order. The clock is sampled only
-    // after the wallet lock, including a wait; nowDateSql retains mock clocks.
-    // A newly visible plan can require a webhook retry, never an unpaid grant.
     const results = parseRawRows(
       object({ eligible: boolean(), granted: boolean() }).strict(),
       await db.execute(sql`WITH atom_member_wallet AS MATERIALIZED (${wallet.getSQL()}),
-        atom_member_clock AS MATERIALIZED (
-          SELECT ${nowDateSql()} AS admitted_at
-          FROM (SELECT count(*) AS observed_count FROM atom_member_wallet) AS observed_wallet
-          WHERE observed_wallet.observed_count >= 0
-        ), atom_member_plan AS MATERIALIZED (${activePlan.getSQL()}),
         atom_member_grant AS (${grant})
         SELECT ${eligibility} AS eligible,
           EXISTS (SELECT 1 FROM atom_member_grant) AS granted`),
@@ -1337,7 +1310,7 @@ const grantAtomMemberCredits$ = command(
     }
     if (!result.eligible) {
       throw new Error(
-        `Atom usage pack grant ${invoiceId} requires an active Pro or Team plan`,
+        `Atom usage pack grant ${invoiceId} requires a matching workspace customer`,
       );
     }
     if (!result.granted) {
@@ -2364,11 +2337,13 @@ function metadataPlanEntitlementRows(orgId: string) {
 const bindStripeCustomerFromMetadata$ = command(
   async (
     { get, set },
-    args: {
-      readonly customerId: string;
-      readonly subscriptionId: string;
-    },
+    args: { readonly customerId: string } & (
+      | { readonly subscriptionId: string }
+      | { readonly invoiceId: string; readonly expectedOrgId: string }
+    ),
   ): Promise<boolean> => {
+    const expectedOrgId =
+      "expectedOrgId" in args ? args.expectedOrgId : undefined;
     const readDb = get(db$);
     const [knownCustomer] = await readDb
       .select({ orgId: orgMetadata.orgId })
@@ -2376,24 +2351,24 @@ const bindStripeCustomerFromMetadata$ = command(
       .where(eq(orgMetadata.stripeCustomerId, args.customerId))
       .limit(1);
     if (knownCustomer) {
-      return true;
+      return (
+        expectedOrgId === undefined || knownCustomer.orgId === expectedOrgId
+      );
     }
 
     const stripe = getStripeClient();
     const customer = await stripe.customers.retrieve(args.customerId);
     if ("deleted" in customer && customer.deleted) {
       L.warn("stripe customer was deleted before org binding", {
-        customerId: args.customerId,
-        subscriptionId: args.subscriptionId,
+        ...args,
       });
       return false;
     }
 
     const orgId = customer.metadata.orgId;
-    if (!orgId) {
-      L.warn("stripe customer has no org metadata", {
-        customerId: args.customerId,
-        subscriptionId: args.subscriptionId,
+    if (!orgId || (expectedOrgId !== undefined && orgId !== expectedOrgId)) {
+      L.warn("stripe customer has missing or mismatched org metadata", {
+        ...args,
       });
       return false;
     }
@@ -2405,8 +2380,7 @@ const bindStripeCustomerFromMetadata$ = command(
       .limit(1);
     if (!existingOrg && !(await clerkOrganizationExists(get(clerk$), orgId))) {
       L.warn("stripe customer metadata references missing Clerk org", {
-        customerId: args.customerId,
-        subscriptionId: args.subscriptionId,
+        ...args,
         orgId,
       });
       return false;
@@ -2467,8 +2441,7 @@ const bindStripeCustomerFromMetadata$ = command(
       .limit(1);
 
     L.warn("stripe customer metadata could not bind org", {
-      customerId: args.customerId,
-      subscriptionId: args.subscriptionId,
+      ...args,
       orgId,
       existingStripeCustomerId: org?.stripeCustomerId ?? null,
     });
