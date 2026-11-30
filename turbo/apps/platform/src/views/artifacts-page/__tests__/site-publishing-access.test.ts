@@ -10,7 +10,6 @@ import {
 } from "./artifact-catalog-test-helpers.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -100,7 +99,6 @@ async function openSite(
   await setupPage({
     context,
     path: "/artifacts",
-    featureSwitches: { [FeatureSwitchKey.HostedSiteShareRows]: true },
   });
   click(await findArtifactAction("Planning board"));
   if (!options.gate) {
@@ -314,7 +312,6 @@ test("owners search accounts in Share, grant access, and remove a named viewer",
   await openSharing(context, {
     siteId: invitedSiteId,
     audience: "private",
-    emailSharing: true,
   });
   const menu = await screen.findByRole("dialog", { name: "Share artifact" });
   const input = within(menu).getByRole("combobox", {
@@ -372,7 +369,6 @@ test("a complete email can be shared by email fallback and private access includ
   await openSharing(context, {
     siteId: invitedSiteId,
     audience: "private",
-    emailSharing: true,
   });
   const menu = await screen.findByRole("dialog", { name: "Share artifact" });
   expect(permission("Invited people")).toBeChecked();
@@ -392,14 +388,6 @@ test("a complete email can be shared by email fallback and private access includ
   expect(within(menu).queryByText("Can view")).not.toBeInTheDocument();
   expect(within(menu).queryByText("Invited")).not.toBeInTheDocument();
   expect(within(menu).getByText(email)).toBeInTheDocument();
-});
-
-test("email sharing stays hidden until its feature switch is enabled", async () => {
-  await openSharing(context, { siteId: invitedSiteId, audience: "private" });
-  expect(
-    screen.queryByRole("combobox", { name: "Share with people" }),
-  ).not.toBeInTheDocument();
-  expect(screen.getByRole("radio", { name: "Only me" })).toBeInTheDocument();
 });
 
 test("a limited member search shows a recoverable message while complete email sharing remains available", async () => {
@@ -422,7 +410,6 @@ test("a limited member search shows a recoverable message while complete email s
   await openSharing(context, {
     siteId: invitedSiteId,
     audience: "private",
-    emailSharing: true,
   });
   const menu = await screen.findByRole("dialog", { name: "Share artifact" });
   const input = within(menu).getByRole("combobox", {
@@ -463,7 +450,6 @@ test("a limited invitation keeps its email draft and shows no success confirmati
   await openSharing(context, {
     siteId: invitedSiteId,
     audience: "private",
-    emailSharing: true,
   });
   const menu = await screen.findByRole("dialog", { name: "Share artifact" });
   const input = within(menu).getByRole("combobox", {
@@ -513,7 +499,6 @@ test("people controls stay available in every audience and keep drafts and invit
   await openSharing(context, {
     siteId: invitedSiteId,
     audience: "private",
-    emailSharing: true,
   });
   const menu = await screen.findByRole("dialog", { name: "Share artifact" });
   await expectPermission("Invited people");

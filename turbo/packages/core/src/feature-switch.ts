@@ -55,7 +55,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ming@okou.ai",
     description:
       "Browse workflows with search, separate visibility and automation filters, and a flat list sorted by creation date.",
-    enabled: false,
+    enabled: true,
   },
   [FeatureSwitchKey.IosConnectorAppAuthorization]: {
     maintainer: "yuma@okou.ai",
@@ -75,7 +75,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ming@okou.ai",
     description:
       "Share messages from a card in the composer's place: Select all, one selection count, unselected messages faded back, and a Copy link action once the link exists.",
-    enabled: false,
+    enabled: true,
   },
   [FeatureSwitchKey.OnboardingMultipleOutputs]: {
     maintainer: "scarlettx@okou.ai",
@@ -257,20 +257,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ming@okou.ai",
     description:
       "Show Works channels in a compact grid with usage examples and icon actions for connecting and managing accounts.",
-    enabled: false,
+    enabled: true,
   },
   [FeatureSwitchKey.HostedSiteShareRows]: {
     maintainer: "ming@okou.ai",
     description:
       "Lay out the website Share menu's banner and Customize URL as menu rows under the access options, with the current address and a chevron on Customize URL and a full-width Copy link.",
     enabled: true,
-  },
-  [FeatureSwitchKey.ArtifactUserSharing]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Share artifacts with workspace members through the unified artifact access API.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.HostedSiteCustomDomains]: {
     maintainer: "yuma@okou.ai",

@@ -935,7 +935,12 @@ function createNativeKeyDown(graph: NativeGraph) {
       return;
     }
     event.stopPropagation();
-    if (event.key === "F8") {
+    // DOM listeners can receive keydown events without a logical key.
+    const key: unknown = event.key;
+    if (typeof key !== "string" || key === "") {
+      return;
+    }
+    if (key === "F8") {
       event.preventDefault();
       set(cancel$);
       set(releaseFocus$);
@@ -948,24 +953,22 @@ function createNativeKeyDown(graph: NativeGraph) {
     }
     const shortcut =
       (event.ctrlKey || event.metaKey) && !event.getModifierState("AltGraph");
-    if (shortcut && ["c", "v", "x"].includes(event.key.toLowerCase())) {
-      set(
-        clipboardKeys$,
-        new Set([...get(clipboardKeys$), event.code || event.key]),
-      );
+    if (shortcut && ["c", "v", "x"].includes(key.toLowerCase())) {
+      set(clipboardKeys$, new Set([...get(clipboardKeys$), event.code || key]));
     }
     // Actual clipboard events own activation and paste data; no remote C/V chord.
-    if (shortcut && ["c", "v"].includes(event.key.toLowerCase())) {
+    if (shortcut && ["c", "v"].includes(key.toLowerCase())) {
       return;
     }
-    if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) {
+    if (!["Shift", "Control", "Alt", "Meta"].includes(key)) {
       event.preventDefault();
     }
-    if (shortcut && event.key.toLowerCase() === "x") {
+    if (shortcut && key.toLowerCase() === "x") {
       return;
     }
-    set(forwarded$, new Set([...get(forwarded$), event.code || event.key]));
-    set(input.key$, remoteKey(event, shortcut));
+    const request = remoteKey(event, key, shortcut);
+    set(forwarded$, new Set([...get(forwarded$), event.code || key]));
+    set(input.key$, request);
   });
   return { keyDown$ };
 }
@@ -1383,18 +1386,15 @@ export function createNativeInput(
 
 function remoteKey(
   event: KeyboardEvent,
+  key: string,
   shortcut: boolean,
 ): Protocol.Input.DispatchKeyEventRequest {
-  const printable = Array.from(event.key).length === 1;
+  const printable = Array.from(key).length === 1;
   const text =
-    event.key === "Enter"
-      ? "\r"
-      : printable && !shortcut
-        ? event.key
-        : undefined;
-  const key: Protocol.Input.DispatchKeyEventRequest = {
+    key === "Enter" ? "\r" : printable && !shortcut ? key : undefined;
+  const request: Protocol.Input.DispatchKeyEventRequest = {
     type: text === undefined ? "rawKeyDown" : "keyDown",
-    key: event.key,
+    key,
     code: event.code,
     windowsVirtualKeyCode: event.keyCode,
     modifiers: modifiers(event),
@@ -1402,14 +1402,14 @@ function remoteKey(
     ...(text === undefined ? {} : { text, unmodifiedText: text }),
   };
   if (shortcut) {
-    const letter = event.key.toLowerCase();
+    const letter = key.toLowerCase();
     if (letter === "a") {
-      key.commands = ["selectAll"];
+      request.commands = ["selectAll"];
     } else if (letter === "z") {
-      key.commands = [event.shiftKey ? "redo" : "undo"];
+      request.commands = [event.shiftKey ? "redo" : "undo"];
     } else if (letter === "y") {
-      key.commands = ["redo"];
+      request.commands = ["redo"];
     }
   }
-  return key;
+  return request;
 }

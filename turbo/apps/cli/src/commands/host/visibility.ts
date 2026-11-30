@@ -2,7 +2,6 @@ import { Argument, Command } from "commander";
 import chalk from "chalk";
 import { hostedSitePublicSlugSchema } from "@okouai/api-contracts/contracts/host";
 import {
-  assertArtifactUserSharing,
   getHostedSiteVisibility,
   updateHostedSiteVisibility,
 } from "../../lib/api/domains/hosted-site-sharing";
@@ -48,9 +47,8 @@ Examples:
 
 Notes:
   - Requires OKOU_TOKEN with host:write; only the owner can change the audience
-  - Email sharing uses the same server-side switch as the App
   - Email visibility keeps general access private and requires at least one full email
-  - Recipients sign in with their invited, verified email; no workspace membership is added
+  - Recipients must already belong to this workspace and sign in with their verified email
   - Changing the general audience preserves existing email invitations and grants
   - A processed invitation does not confirm email delivery or account registration
   - Concurrent audience edits are rejected; read the setting before retrying`,
@@ -70,9 +68,6 @@ Notes:
             ...(options.email ?? []),
           ]);
           const publicSlug = hostedSitePublicSlugSchema.parse(site.trim());
-          if (visibility === "email") {
-            await assertArtifactUserSharing();
-          }
           const sharing =
             visibility === "email"
               ? await shareHostedSitePrivately(publicSlug, emails)

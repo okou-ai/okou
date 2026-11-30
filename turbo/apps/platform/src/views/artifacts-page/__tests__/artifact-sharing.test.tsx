@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   artifactAccessContract,
   type ArtifactVisibilityResponse,
@@ -35,10 +34,7 @@ function permissions(
   };
 }
 
-async function openOwnerMenu(
-  audience: "private" | "public",
-  invitations = false,
-) {
+async function openOwnerMenu(audience: "private" | "public") {
   const file = "https://media.example.test/coast.png";
   context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
     return respond(200, {
@@ -58,7 +54,6 @@ async function openOwnerMenu(
     context,
     host,
     path,
-    featureSwitches: { [FeatureSwitchKey.ArtifactUserSharing]: invitations },
   });
   await expect(
     screen.findByRole("heading", { name: "Coast.png" }),
@@ -70,15 +65,15 @@ async function openOwnerMenu(
 test("artifact-sharing-001 explains the three audiences to the private file owner", async () => {
   const menu = await openOwnerMenu("private");
   for (const [name, description, checked] of [
-    ["Only me", "Only you can open it", "true"],
-    ["Anyone at Acme", "Teammates can view", "false"],
-    ["Anyone with the link", "No sign-in needed", "false"],
+    ["Invited people", "Only you and invited people", "true"],
+    ["Workspace", "Acme members and invited people", "false"],
+    ["Anyone", "Anyone with the link", "false"],
   ] as const) {
     const choice = within(menu).getByLabelText(name);
     expect(choice).toHaveAccessibleDescription(description);
-    expect(within(menu).getByText(description)).toBeVisible();
     expect(choice).toHaveAttribute("aria-checked", checked);
   }
+  expect(screen.getByText("Only you and invited people")).toBeVisible();
   expect(getButtonByName("Copy link")).toBeEnabled();
 });
 
@@ -120,47 +115,36 @@ test("artifact-sharing-007 returns to the full artifact link after the visitor e
   });
 });
 
-test.each([false, true])(
-  "artifact-sharing-002 The owner copies the canonical link across all audiences (invitations %s)",
-  async (invitations) => {
-    const clipboard = context.mocks.browser.clipboardWriteText();
-    const amendments: ArtifactVisibilityValue[] = [];
-    context.mocks.api(
-      artifactAccessContract.updateVisibility,
-      ({ body, respond }) => {
-        amendments.push(body.visibility);
-        return respond(200, permissions(body.visibility));
-      },
-    );
-    context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
-      return respond(200, { shares: [] });
-    });
-    const menu = within(await openOwnerMenu("private", invitations));
+test("artifact-sharing-002 The owner copies the canonical link across all audiences", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const amendments: ArtifactVisibilityValue[] = [];
+  context.mocks.api(
+    artifactAccessContract.updateVisibility,
+    ({ body, respond }) => {
+      amendments.push(body.visibility);
+      return respond(200, permissions(body.visibility));
+    },
+  );
+  const menu = within(await openOwnerMenu("private"));
+  await expect(
+    screen.findByRole("combobox", { name: "Share with people" }),
+  ).resolves.toBeVisible();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByText(/link copied/i)).toBeNull();
+  const labels = ["Workspace", "Anyone", "Invited people"];
+  for (const [index, label] of labels.entries()) {
+    const option = menu.getByLabelText(label);
+    click(option);
     await waitFor(() => {
-      const people = screen.queryByRole("combobox", {
-        name: "Share with people",
-      });
-      expect(people !== null).toBe(invitations);
+      return expect(amendments).toHaveLength(index + 1);
     });
-    expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.queryByText(/link copied/i)).toBeNull();
-    const labels = invitations
-      ? ["Workspace", "Anyone", "Invited people"]
-      : ["Anyone at Acme", "Anyone with the link", "Only me"];
-    for (const [index, label] of labels.entries()) {
-      const option = menu.getByLabelText(label);
-      click(option);
-      await waitFor(() => {
-        return expect(amendments).toHaveLength(index + 1);
-      });
-      await waitFor(() => {
-        return expect(option).toHaveAttribute("aria-checked", "true");
-      });
-      click(getButtonByName("Copy link"));
-      await waitFor(() => {
-        return expect(clipboard.writes[index]).toBe(ownerUrl);
-      });
-    }
-    expect(amendments).toStrictEqual(["organization", "public", "private"]);
-  },
-);
+    await waitFor(() => {
+      return expect(option).toHaveAttribute("aria-checked", "true");
+    });
+    click(getButtonByName("Copy link"));
+    await waitFor(() => {
+      return expect(clipboard.writes[index]).toBe(ownerUrl);
+    });
+  }
+  expect(amendments).toStrictEqual(["organization", "public", "private"]);
+});

@@ -1,7 +1,5 @@
 import { command, computed } from "ccstate";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -18,7 +16,6 @@ import {
   updateArtifactVisibility$,
 } from "../services/artifact-access.service";
 import { sendEmailOutboxItem$ } from "../services/email-common.service";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { hostedSiteWorkspaceAccounts } from "../services/hosted-site-share-directory.service";
 import {
   consumeHostedSiteSharingQuota$,
@@ -117,27 +114,9 @@ const updateVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: result.body };
 });
 
-const requireArtifactUserSharingFeature$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "private, no-store");
-    const auth = get(organizationAuthContext$);
-    const context = await set(
-      loadUserFeatureSwitchContext$,
-      auth.orgId,
-      auth.userId,
-      signal,
-    );
-    return isFeatureEnabled(FeatureSwitchKey.ArtifactUserSharing, context)
-      ? auth
-      : null;
-  },
-);
-
 const listShares$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = await set(requireArtifactUserSharingFeature$, signal);
-  if (!auth) {
-    return notFound("Artifact not found");
-  }
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const auth = get(organizationAuthContext$);
   const { artifactId } = get(pathParamsOf(artifactAccessContract.listShares));
   const shares = await set(
     listArtifactShares$,
@@ -151,10 +130,8 @@ const listShares$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const searchShareAccounts$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const auth = await set(requireArtifactUserSharingFeature$, signal);
-    if (!auth) {
-      return notFound("Artifact not found");
-    }
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const auth = get(organizationAuthContext$);
     const { artifactId } = get(
       pathParamsOf(artifactAccessContract.searchShareAccounts),
     );
@@ -188,10 +165,8 @@ const searchShareAccounts$ = command(
 );
 
 const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = await set(requireArtifactUserSharingFeature$, signal);
-  if (!auth) {
-    return notFound("Artifact not found");
-  }
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const auth = get(organizationAuthContext$);
   const { artifactId } = get(pathParamsOf(artifactAccessContract.addShare));
   const input = await get(bodyResultOf(artifactAccessContract.addShare));
   signal.throwIfAborted();
@@ -262,10 +237,8 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const removeShare$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = await set(requireArtifactUserSharingFeature$, signal);
-  if (!auth) {
-    return notFound("Artifact not found");
-  }
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const auth = get(organizationAuthContext$);
   const { artifactId, userId } = get(
     pathParamsOf(artifactAccessContract.removeShare),
   );

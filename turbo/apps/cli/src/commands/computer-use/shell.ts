@@ -16,9 +16,11 @@ import {
 import { ApiRequestError } from "../../lib/api/core/client-factory";
 import { decodeSandboxTokenPayload } from "../../lib/api/sandbox-token";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
+import { addDesktopChannelOption } from "./desktop-channel-option";
 import { waitForComputerUseCommand } from "./wait-for-command";
 
 interface ShellOptions {
+  channelId?: string;
   session?: string;
   input?: string;
   key?: string;
@@ -64,6 +66,7 @@ async function run(
   }
   const parsed = desktopShellRequestSchema.safeParse({
     kind,
+    hostId: options.channelId,
     command,
     sessionId: options.session,
     input: options.input,
@@ -137,7 +140,7 @@ async function run(
 }
 
 export function createShellCommand(): Command {
-  const cmd = new Command("cmd")
+  const cmd = addDesktopChannelOption(new Command("cmd"))
     .description(
       "Run a command, send interactive input, or observe without sending input",
     )
@@ -190,6 +193,7 @@ An observation returning running is not command completion. Never replay uncerta
 Use the returned nextCursor to observe more output. list/status do not renew the 15-minute idle timer.
 Output and background jobs do not prevent idle closure. Desktop Stop, logout and Shell Access off close sessions.
 All Shell operations also require one-hour approval for this chat and computer.
+With Remote Devices, pass the same --channel-id from okou remote list --json to request-access and every Shell command.
 Use request-access, share its link, and end this Run. Add --callback-prompt only when Shell approval is the only access action in this turn; approval then starts the next round.
 Expiry or revocation blocks new operations without closing PTYs; existing idle cleanup still applies.
 
@@ -204,7 +208,7 @@ Examples:
   okou computer-use shell close --all`,
     )
     .addCommand(
-      new Command("request-access")
+      addDesktopChannelOption(new Command("request-access"))
         .description(
           "Ask the user to allow Shell access for this chat and computer for one hour",
         )
@@ -221,6 +225,7 @@ Examples:
           withErrorHandler(
             async (options: {
               reason: string;
+              channelId?: string;
               json?: boolean;
               callbackPrompt?: string;
             }) => {
@@ -231,6 +236,7 @@ Examples:
               );
               const requested = await requestDesktopShellAccess(
                 options.reason,
+                options.channelId,
               ).catch(throwShellAuthorizationGuidanceError);
               const result = {
                 ...requested,
@@ -273,7 +279,7 @@ Examples:
     )
     .addCommand(cmd)
     .addCommand(
-      new Command("list")
+      addDesktopChannelOption(new Command("list"))
         .description(
           "List this computer's live Okou shell sessions across runs",
         )
@@ -285,7 +291,7 @@ Examples:
         ),
     )
     .addCommand(
-      new Command("status")
+      addDesktopChannelOption(new Command("status"))
         .description("Inspect a session without renewing its idle timer")
         .argument("<session-id>", "Session ID")
         .option("--json", "Compact JSON")
@@ -296,7 +302,7 @@ Examples:
         ),
     )
     .addCommand(
-      new Command("close")
+      addDesktopChannelOption(new Command("close"))
         .description("Close a session or all sessions on this computer")
         .argument("[session-id]", "Session ID, or use --all")
         .option("--all", "Close all sessions for this account and workspace")

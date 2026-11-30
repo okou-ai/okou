@@ -1286,8 +1286,9 @@ test("only the saved domain serves a website and switching retains configured do
 
 function dnsSetupProvider(
   kind: "cloudflare" | "vercel",
-  options: { supported?: boolean; publicKey?: string } = {},
+  options: { supported?: boolean; publicKey?: string; zone?: string } = {},
 ) {
+  const zone = options.zone ?? "customer-example.net";
   const base =
     kind === "cloudflare"
       ? "https://api.cloudflare.com/client/v4/dns/domainconnect"
@@ -1302,7 +1303,7 @@ function dnsSetupProvider(
     http.get("https://cloudflare-dns.com/dns-query", ({ request }) => {
       const url = new URL(request.url);
       const name = url.searchParams.get("name")!;
-      const discovery = name === "_domainconnect.customer-example.net";
+      const discovery = name === `_domainconnect.${zone}`;
       const key = name === "_test.domainconnect.okou.ai";
       return HttpResponse.json({
         Status: 0,
@@ -1328,7 +1329,7 @@ function dnsSetupProvider(
             : [],
       });
     }),
-    http.get(`${base}/v2/customer-example.net/settings`, () => {
+    http.get(`${base}/v2/${zone}/settings`, () => {
       return HttpResponse.json({
         providerId: kind === "cloudflare" ? "cloudflare.com" : "vercel.com",
         providerName: kind,
@@ -1350,9 +1351,7 @@ function dnsSetupProvider(
 test.each(["cloudflare", "vercel"] as const)(
   "offers a signed %s apply URL only for the owned domain and supported Okou template",
   async (kind) => {
-    const fixture = await scenario();
-    domainProvider();
-    const domain = (await add(fixture)).domains[0]!;
+    const hostname = `setup-${randomUUID().slice(0, 8)}.customer-example.net`;
     const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
     mockEnv(
       "HOSTED_SITE_DOMAIN_CONNECT_PRIVATE_KEY_BASE64",
@@ -1362,6 +1361,12 @@ test.each(["cloudflare", "vercel"] as const)(
     );
     mockEnv("HOSTED_SITE_DOMAIN_CONNECT_KEY_HOST", "_test");
     mockEnv("APP_URL", "https://app.okou.ai");
+    if (kind === "cloudflare") {
+      mockEnv("HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES", hostname);
+    }
+    const fixture = await scenario();
+    domainProvider();
+    const domain = (await add(fixture, hostname)).domains[0]!;
     dnsSetupProvider(kind, {
       publicKey: keys.publicKey
         .export({ type: "spki", format: "der" })
@@ -1418,7 +1423,89 @@ test.each(["cloudflare", "vercel"] as const)(
   },
 );
 
+test.each([undefined, "another.customer-example.net"])(
+  "keeps Cloudflare manual outside configured acceptance hostnames (%s)",
+  async (allowed) => {
+    const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    mockEnv("HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES", allowed);
+    mockEnv(
+      "HOSTED_SITE_DOMAIN_CONNECT_PRIVATE_KEY_BASE64",
+      keys.privateKey
+        .export({ type: "pkcs8", format: "der" })
+        .toString("base64"),
+    );
+    mockEnv("HOSTED_SITE_DOMAIN_CONNECT_KEY_HOST", "_test");
+    const fixture = await scenario();
+    domainProvider();
+    const domain = (await add(fixture)).domains[0]!;
+    dnsSetupProvider("cloudflare", {
+      publicKey: keys.publicKey
+        .export({ type: "spki", format: "der" })
+        .toString("base64"),
+    });
+    const setup = (
+      await accept(
+        fixture.api.siteDomainSetup({
+          headers,
+          params: { siteId: fixture.prepared.siteId, domainId: domain.id },
+        }),
+        [200],
+      )
+    ).body;
+    expect(setup).toMatchObject({
+      status: "manual",
+      providerName: "Cloudflare",
+      controlPanelUrl: "https://dash.cloudflare.com/",
+      automaticUrl: null,
+    });
+  },
+);
+
+test.each(["subdomain", "apex"])(
+  "cloudflare live hostnames require an explicit subdomain (%s)",
+  async (level) => {
+    const zone = `connect-${randomUUID().slice(0, 8)}.net`;
+    const hostname = level === "apex" ? zone : `www.${zone}`;
+    const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    mockEnv("HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES", "*");
+    mockEnv(
+      "HOSTED_SITE_DOMAIN_CONNECT_PRIVATE_KEY_BASE64",
+      keys.privateKey
+        .export({ type: "pkcs8", format: "der" })
+        .toString("base64"),
+    );
+    mockEnv("HOSTED_SITE_DOMAIN_CONNECT_KEY_HOST", "_test");
+    const fixture = await scenario();
+    domainProvider();
+    const domain = (await add(fixture, hostname)).domains[0]!;
+    dnsSetupProvider("cloudflare", {
+      zone,
+      publicKey: keys.publicKey
+        .export({ type: "spki", format: "der" })
+        .toString("base64"),
+    });
+    const setup = (
+      await accept(
+        fixture.api.siteDomainSetup({
+          headers,
+          params: { siteId: fixture.prepared.siteId, domainId: domain.id },
+        }),
+        [200],
+      )
+    ).body;
+    if (level === "apex") {
+      expect(setup).toMatchObject({ status: "manual", automaticUrl: null });
+    } else {
+      expect(setup.status).toBe("supported");
+      const url = new URL(setup.automaticUrl!);
+      expect(url.searchParams.get("domain")).toBe(zone);
+      expect(url.searchParams.get("host")).toBe("www");
+    }
+  },
+);
+
 test("keeps manual DNS setup when only other templates are supported", async () => {
+  mockEnv("HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES", "*");
   const fixture = await scenario();
   domainProvider();
   const domain = (await add(fixture)).domains[0]!;
@@ -1565,6 +1652,7 @@ test("a supported template without a published signing key keeps manual setup av
 test.each(["connect.other.example", "nested.connect.okou.app"])(
   "does not offer a signed template for a target outside its fixed target pattern: %s",
   async (target) => {
+    mockEnv("HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES", "*");
     const fixture = await scenario();
     domainProvider();
     mockEnv("HOSTED_SITE_CUSTOM_DOMAIN_TARGET", target);

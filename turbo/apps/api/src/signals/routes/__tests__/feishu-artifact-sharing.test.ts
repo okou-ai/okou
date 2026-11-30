@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { http, HttpResponse } from "msw";
 import { array, literal, object, string } from "zod";
@@ -26,7 +25,6 @@ import {
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { installArtifactFeishuForTest } from "./helpers/feishu-artifact-install";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -112,9 +110,6 @@ async function fixture(
     owner,
     platform,
   );
-  await updateFeatureSwitchesForUser(context, owner, {
-    [FeatureSwitchKey.ArtifactUserSharing]: true,
-  });
   directory([owner]);
   installSharedThreadStorage(context);
   let resource: {

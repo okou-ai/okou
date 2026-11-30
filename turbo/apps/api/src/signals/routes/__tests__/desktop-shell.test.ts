@@ -704,6 +704,18 @@ describe("Desktop Shell command pipeline", () => {
           [403],
         );
         const differentChat = await scenario.launchRun(actor, host.hostId);
+        const secondHost = await api.startComputerUseHost(actor, {
+          supportedCapabilities: capabilities,
+        });
+        await accept(
+          setupApp({ context, routes: desktopShellAuthorizationRoutes })(
+            desktopShellAuthorizationContract,
+          ).create({
+            headers: { authorization: `Bearer ${differentChat.token}` },
+            body: { hostId: secondHost.hostId, reason: "Need Terminal" },
+          }),
+          [403],
+        );
         await api.requestCreateDesktopShellCommand(
           { bearer: differentChat.token },
           { kind: "shell.list", waitMs: 1000 },
@@ -717,9 +729,6 @@ describe("Desktop Shell command pipeline", () => {
           throw new Error("Expected request for second chat");
         }
         await scenario.cancelRun(actor, differentChat.runId);
-        const secondHost = await api.startComputerUseHost(actor, {
-          supportedCapabilities: capabilities,
-        });
         context.mocks.ably.publish.mockClear();
         await createChatFilesBddApi(context).updateThreadComputerUseHost(
           actor,

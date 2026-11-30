@@ -499,7 +499,7 @@ describe("Pi agent model adapter", () => {
     expect(model).toMatchObject({
       id: "gpt-6.1-sol",
       name: "GPT 6.1 Sol",
-      contextWindow: 272_000,
+      contextWindow: 500_000,
       maxTokens: 128_000,
       cost: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
     });

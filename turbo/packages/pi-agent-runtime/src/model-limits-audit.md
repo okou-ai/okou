@@ -18,9 +18,10 @@ pricing threshold, a summary budget, a promise that the model generates that
 many tokens, or a guarantee for every OpenRouter fallback endpoint.
 
 A Codex subscription has its own runtime policy: OpenAI's own catalog gives
-these models a 272,000 default context budget and a separate 872,000 maximum
-configurable context. Keep that official default rather than silently opting
-subscription runs into a larger budget or borrowing the API's total context.
+each model a default context budget (272,000 or 500,000 below) and a separate
+872,000 maximum configurable context. Follow that official default, including
+when the catalog changes it, rather than silently opting subscription runs into
+a larger budget or borrowing the API's total context.
 
 For OpenRouter, use the primary-provider context/output fields rather than the
 aggregate context when they differ. OpenRouter owns provider selection;
@@ -34,7 +35,7 @@ Grouped rows explicitly enumerate every catalog identity they cover.
 | Catalog provider | Exact model identities                                       | Context / output    | Disposition                                                                                                        |
 | ---------------- | ------------------------------------------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `openai-codex`   | `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-luna`     | 272,000 / 128,000   | Existing official subscription default retained.                                                                   |
-| `openai-codex`   | `gpt-6.1-sol`                                                | 272,000 / 128,000   | Correct the hand pin that copied the API's 1,050,000 context into a subscription binding.                          |
+| `openai-codex`   | `gpt-6.1-sol`                                                | 500,000 / 128,000   | Correct the hand pin's copied API 1,050,000 context; Codex raised this default from 272,000 on 2026-11-17.         |
 | `openai-codex`   | `gpt-6.1-terra`                                              | 500,000 / 128,000   | Added 2026-10-27 with the hand pin; Codex ships a 500,000 subscription default for this model.                     |
 | `openrouter`     | `deepseek/deepseek-v4.1-flash`                               | 1,048,576 / 943,718 | Correct the old output snapshot to the live primary-provider ceiling. This is not the direct DeepSeek API ceiling. |
 | `openrouter`     | product-owned `okou-1.0` / request preset `@preset/okou-1-0` | 1,050,000 / 128,000 | Existing backing-model metadata matches the OpenRouter GPT-6 Luna route.                                           |

@@ -91,7 +91,7 @@ test.each([
     );
     remote.approve();
     await expect(findDiscordButton("More options")).resolves.toBeEnabled();
-    expect(card()).toHaveTextContent(/\bConnected\b/u);
+    expect(within(card()).getByText("Connected")).toBeInTheDocument();
     expect(location.pathname + location.search).toBe("/works");
     expect(popup.closed).toBeFalsy();
     expect(popup.location.href).toBe(authorizeUrl);
@@ -633,7 +633,7 @@ test.each([
     await waitFor(() => {
       return expect(location.pathname).toBe("/works");
     });
-    const returningCard = await screen.findByText(description);
+    const returningCard = await waitFor(card);
     expect(returningCard).toBeInTheDocument();
     const cached = when === "on return";
     expect(queryAllByRoleFast("button", card())).toHaveLength(cached ? 1 : 0);

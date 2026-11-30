@@ -53,12 +53,7 @@ import {
   type HostedSiteShareSession,
 } from "../../signals/hosted-site-sharing.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import {
-  ShareCopyButton,
-  SharePermissionChoices,
-  ShareLoadError,
-  ShareSkeleton,
-} from "./artifact-share-menu.tsx";
+import { ShareCopyButton, ShareLoadError } from "./artifact-share-menu.tsx";
 
 interface ShareButtonProps {
   readonly ariaLabel: string;
@@ -77,10 +72,6 @@ function HostedSiteBannerSetting({
   const current = useLastResolved(session.banner$);
   const [operation, change] = useLoadableSet(session.changeBanner$);
   const signal = useGet(session.signal$);
-  const features = useLastResolved(featureSwitches$);
-  const rows =
-    features?.[FeatureSwitchKey.HostedSiteShareRows] ||
-    features?.[FeatureSwitchKey.ArtifactUserSharing];
   const paywallLocked = useLastResolved(artifactPaywallLocked$) === true;
   if (
     !signal ||
@@ -93,26 +84,16 @@ function HostedSiteBannerSetting({
   const saving = operation.state === "loading";
   const failed = banner.state === "hasError";
   return (
-    <div
-      className={
-        rows
-          ? "mt-1.5 border-t border-border pt-1.5"
-          : "mt-4 border-t border-border pt-3"
-      }
-    >
+    <div className="mt-1.5 border-t border-border pt-1.5">
       <div
         className={cn(
-          "flex items-center justify-between",
-          rows ? cn("gap-2", MENU_ROW_HEIGHT_CLASS) : "gap-3",
+          "flex items-center justify-between gap-2",
+          MENU_ROW_HEIGHT_CLASS,
         )}
       >
-        {rows && (
-          <PanelTop size={16} className="shrink-0 text-muted-foreground" />
-        )}
-        <span
-          className={cn("flex items-center gap-2", rows && "min-w-0 flex-1")}
-        >
-          <span className={cn("text-sm", rows && "min-w-0 truncate")}>
+        <PanelTop size={16} className="shrink-0 text-muted-foreground" />
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="min-w-0 truncate text-sm">
             {t(($) => {
               return $.artifacts.siteBanner.label;
             })}
@@ -149,18 +130,6 @@ function HostedSiteBannerSetting({
   );
 }
 
-function AccessHeading({ saving }: { readonly saving: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex items-center gap-2 px-2 pb-1 pt-1 text-xs font-medium text-muted-foreground">
-      {t(($) => {
-        return $.artifacts.sharing.accessLabel;
-      })}
-      {saving && <Loader2 size={14} className="animate-spin" />}
-    </div>
-  );
-}
-
 function HostedSitePermissions({
   session,
   children,
@@ -173,60 +142,35 @@ function HostedSitePermissions({
   const [operation, change] = useLoadableSet(session.changeVisibility$);
   const pending = useGet(session.pendingVisibility$);
   const organization = useLastResolved(currentOrgInfo$);
-  const emailSharing =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ArtifactUserSharing];
   const signal = useGet(session.signal$);
   if (!signal || (loadable.state === "hasData" && !loadable.data)) {
     return null;
   }
   const saving = operation.state === "loading";
   const failed = loadable.state === "hasError";
+  if (loadable.state === "loading" && !saving) {
+    return (
+      <div aria-busy="true" className="space-y-2">
+        <Skeleton className="h-9 w-full rounded-lg" />
+        <Skeleton className="h-5 w-48" />
+      </div>
+    );
+  }
   return (
     <>
-      {!emailSharing && <AccessHeading saving={saving} />}
-      {loadable.state === "loading" && !saving ? (
-        emailSharing ? (
-          <div aria-busy="true" className="space-y-2">
-            <Skeleton className="h-9 w-full rounded-lg" />
-            <Skeleton className="h-5 w-48" />
-          </div>
-        ) : (
-          <ShareSkeleton showCopyButton={false} />
-        )
-      ) : emailSharing ? (
-        <>
-          <ShareAudienceChoices
-            selected={current?.visibility}
-            pending={pending}
-            organizationName={organization?.name ?? null}
-            saving={saving}
-            unavailable={failed}
-            onChange={(visibility) => {
-              detach(change(visibility, signal), Reason.DomCallback);
-            }}
-          >
-            {children}
-          </ShareAudienceChoices>
-          {failed && <ShareLoadError />}
-        </>
-      ) : (
-        <>
-          <SharePermissionChoices
-            selected={
-              loadable.state === "hasData"
-                ? loadable.data?.visibility
-                : undefined
-            }
-            organizationName={organization?.name ?? null}
-            saving={saving}
-            unavailable={failed}
-            onChange={(visibility) => {
-              detach(change(visibility, signal), Reason.DomCallback);
-            }}
-          />
-          {failed && <ShareLoadError />}
-        </>
-      )}
+      <ShareAudienceChoices
+        selected={current?.visibility}
+        pending={pending}
+        organizationName={organization?.name ?? null}
+        saving={saving}
+        unavailable={failed}
+        onChange={(visibility) => {
+          detach(change(visibility, signal), Reason.DomCallback);
+        }}
+      >
+        {children}
+      </ShareAudienceChoices>
+      {failed && <ShareLoadError />}
     </>
   );
 }
@@ -862,10 +806,6 @@ function HostedSiteShareActions({
   const edit = useSet(session.edit$);
   const copy = useSet(session.copy$);
   const banner = useLoadable(session.banner$);
-  const features = useLastResolved(featureSwitches$);
-  const rows =
-    features?.[FeatureSwitchKey.HostedSiteShareRows] ||
-    features?.[FeatureSwitchKey.ArtifactUserSharing];
   const paywallLocked = useLastResolved(artifactPaywallLocked$) === true;
   if (!signal) {
     return null;
@@ -892,62 +832,26 @@ function HostedSiteShareActions({
       </span>
     </div>
   );
-  if (rows) {
-    return (
-      <>
-        {customizable && (
-          <CustomizeUrlRow
-            address={address}
-            autoFocus={returnFocus}
-            paywallLocked={paywallLocked}
-            onEdit={() => {
-              detach(edit(signal), Reason.DomCallback);
-            }}
-          />
-        )}
-        {loadFailedStatus}
-        <ShareCopyButton
-          className="mt-1.5 w-full"
-          size={
-            features?.[FeatureSwitchKey.ArtifactUserSharing] ? "default" : "sm"
-          }
-          copied={link !== null && copiedUrl === link}
-          disabled={link === null}
-          onCopy={copyLink}
-        />
-      </>
-    );
-  }
   return (
     <>
-      {loadFailedStatus}
-      <div className="mt-4 flex items-center gap-2">
-        {customizable && (
-          // `-ml-2` pulls the quiet button's padding into the gutter so its
-          // pencil lines up with the globe above it.
-          <Button
-            autoFocus={returnFocus}
-            variant="quiet"
-            size="sm"
-            className="-ml-2 px-2"
-            onClick={() => {
-              detach(edit(signal), Reason.DomCallback);
-            }}
-          >
-            <Pencil />
-            {t(($) => {
-              return $.artifacts.siteUrl.customize;
-            })}
-            {paywallLocked && <ProBadge />}
-          </Button>
-        )}
-        <ShareCopyButton
-          className="ml-auto"
-          copied={link !== null && copiedUrl === link}
-          disabled={link === null}
-          onCopy={copyLink}
+      {customizable && (
+        <CustomizeUrlRow
+          address={address}
+          autoFocus={returnFocus}
+          paywallLocked={paywallLocked}
+          onEdit={() => {
+            detach(edit(signal), Reason.DomCallback);
+          }}
         />
-      </div>
+      )}
+      {loadFailedStatus}
+      <ShareCopyButton
+        className="mt-1.5 w-full"
+        size="default"
+        copied={link !== null && copiedUrl === link}
+        disabled={link === null}
+        onCopy={copyLink}
+      />
     </>
   );
 }
@@ -972,10 +876,6 @@ function HostedSiteShareUrl({
   // settled actions instead of a loading frame.
   const details = useLoadable(session.details$);
   const editing = useGet(session.editing$);
-  const features = useLastResolved(featureSwitches$);
-  const rows =
-    features?.[FeatureSwitchKey.HostedSiteShareRows] ||
-    features?.[FeatureSwitchKey.ArtifactUserSharing];
   return (
     <>
       {editing ? (
@@ -989,13 +889,8 @@ function HostedSiteShareUrl({
       ) : link.state === "loading" ? (
         // Nothing can be copied or customized until the current address is
         // known, so the footer holds its place without offering either.
-        <div
-          aria-busy="true"
-          className={rows ? "mt-1.5 flex" : "mt-4 flex justify-end"}
-        >
-          <Skeleton
-            className={cn("h-8 rounded-lg", rows ? "w-full" : "w-28")}
-          />
+        <div aria-busy="true" className="mt-1.5 flex">
+          <Skeleton className="h-8 w-full rounded-lg" />
         </div>
       ) : (
         <HostedSiteShareActions
@@ -1029,24 +924,19 @@ function HostedSiteShareBody({
   session,
   permissions,
   banner,
-  padded,
   children,
 }: {
   readonly session: HostedSiteShareSession;
   readonly permissions: ReactNode;
   readonly banner: ReactNode;
-  /** The people layout holds a field, so it takes dialog padding throughout. */
-  readonly padded: boolean;
   readonly children: ReactNode;
 }) {
   const editing = useGet(session.editing$);
   return (
-    <div className={editing || padded ? "p-4" : "p-1.5"}>
+    <div className="p-4">
       {!editing && permissions}
-      <div className={cn(!editing && !padded && "px-2")}>
-        {!editing && banner}
-        {children}
-      </div>
+      {!editing && banner}
+      {children}
     </div>
   );
 }
@@ -1136,7 +1026,6 @@ function HostedSiteShareSessionMenu({
   const [sharing, share] = useLoadableSet(session.people.share$);
   const [removing, remove] = useLoadableSet(session.people.remove$);
   const features = useLastResolved(featureSwitches$);
-  const emailSharing = features?.[FeatureSwitchKey.ArtifactUserSharing];
   const domainEditor =
     domainOpen ||
     (editing && features?.[FeatureSwitchKey.HostedSiteCustomDomains]);
@@ -1164,14 +1053,11 @@ function HostedSiteShareSessionMenu({
           "max-w-[calc(100vw-2rem)] p-0",
           domainEditor
             ? "max-h-[var(--available-height)] w-105 overflow-y-auto overscroll-contain"
-            : emailSharing
-              ? "w-100"
-              : "w-90",
+            : "w-100",
         )}
       >
         <HostedSiteShareBody
           session={session}
-          padded={emailSharing === true}
           permissions={
             <HostedSitePermissions session={session}>
               <SharePeople

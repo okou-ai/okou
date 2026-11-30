@@ -68,7 +68,6 @@ async function flags(actor: ApiTestUser, library = true, star = true) {
     {
       [FeatureSwitchKey.ArtifactLibrary]: library,
       [FeatureSwitchKey.Star]: star,
-      [FeatureSwitchKey.ArtifactUserSharing]: true,
     },
   );
 }
