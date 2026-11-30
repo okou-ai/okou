@@ -20,6 +20,7 @@ import {
 export interface WorkflowAttachmentFile {
   readonly path: string;
   readonly content: Buffer;
+  readonly mode?: 0o755;
 }
 
 export function workflowAttachmentPath(path: string): string {
@@ -62,7 +63,11 @@ export function normalizeWorkflowAttachmentFiles(
     const path = workflowAttachmentPath(file.path);
     if (path === "SKILL.md" || path.startsWith("SKILL.md/"))
       throw new Error("Reserved Workflow attachment path");
-    seen.set(path, { path, content: file.content });
+    seen.set(path, {
+      path,
+      content: file.content,
+      ...(file.mode === undefined ? {} : { mode: file.mode }),
+    });
     size += file.content.length;
   }
   const normalized = [...seen.values()].sort((a, b) => {
@@ -87,7 +92,7 @@ export function normalizeWorkflowAttachmentFiles(
 }
 
 export function workflowAttachmentMetadata(
-  input: readonly WorkflowAttachmentFile[],
+  input: readonly Pick<WorkflowAttachmentFile, "path" | "content">[],
 ) {
   return normalizeWorkflowAttachmentFiles(input).map((file) => {
     return {
@@ -124,8 +129,9 @@ export async function prepareWorkflowAttachmentBundle(
     for (const file of files) {
       const target = join(root, "files", file.path);
       await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, file.content, { mode: 0o644 });
-      await chmod(target, 0o644);
+      const mode = file.mode ?? 0o644;
+      await writeFile(target, file.content, { mode });
+      await chmod(target, mode);
     }
     const archivePath = join(root, "archive.tar.gz");
     await create(
@@ -224,7 +230,13 @@ function readArchiveFiles(
           failure = new Error("Ambiguous duplicate Workflow archive entry");
         } else if (previous === undefined) {
           materialized.set(path, content);
-          if (path !== "SKILL.md") files.push({ path, content });
+          if (path !== "SKILL.md") {
+            files.push({
+              path,
+              content,
+              ...(!legacy && entry.mode === 0o755 ? { mode: 0o755 } : {}),
+            });
+          }
         }
       });
     },

@@ -116,6 +116,7 @@ import { notificationsRoutes } from "./routes/notifications";
 import { emailUnsubscribeRoutes } from "./routes/email-unsubscribe";
 import { featureSwitchesRoutes } from "./routes/feature-switches";
 import { featureGuidesRoutes } from "./routes/feature-guides";
+import { staffLegacyWorkflowBundleBackfillRoutes } from "./routes/staff-legacy-workflow-bundle-backfill";
 import { feishuBrowserConnectRoutes } from "./routes/feishu-browser-connect";
 import { feishuConnectRoutes } from "./routes/feishu-connect";
 import { feishuEventsRoutes } from "./routes/feishu-events";
@@ -386,6 +387,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...integrationsEmailSessionRoutes,
   ...featureSwitchesRoutes,
   ...featureGuidesRoutes,
+  ...staffLegacyWorkflowBundleBackfillRoutes,
   ...hostRoutes,
   ...artifactAccessRoutes,
   ...artifactReferenceRoutes,
