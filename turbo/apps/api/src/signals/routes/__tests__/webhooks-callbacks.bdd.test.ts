@@ -5999,18 +5999,16 @@ describe("Atom billing grants", () => {
 });
 
 describe("Atom member credit grants", () => {
-  it("delivers member credits once without changing a purchased Pro plan", async () => {
-    const actor = createBddApi(context).user();
-    const plan = await createRunsApi(context).grantProEntitlement(actor);
-    const billing = createBillingMediaApi(context);
-    const before = await billing.readBillingStatus(actor);
-    api.configureStripeBillingEnv();
-    const expiresAt = epochSeconds(7);
-    const invoice = stripeEvent({
+  function memberInvoice(
+    actor: ApiTestUser,
+    customerId: string,
+    expiresAt: number,
+  ) {
+    return stripeEvent({
       type: "invoice.paid",
       object: {
         id: `in_atom_member_${randomUUID()}`,
-        customer: plan.customerId,
+        customer: customerId,
         subtotal: 0,
         metadata: {
           type: "atom_grant",
@@ -6037,30 +6035,76 @@ describe("Atom member credit grants", () => {
         },
       },
     });
-    await api.postStripeEvent(invoice, [200]);
-    await api.postStripeEvent(invoice, [200]);
+  }
+
+  it.each(["limited-free-1", "pro"] as const)(
+    "delivers member credits once to a %s workspace",
+    async (tier) => {
+      const actor = createBddApi(context).user();
+      let customerId: string;
+      if (tier === "pro") {
+        customerId = (await createRunsApi(context).grantProEntitlement(actor))
+          .customerId;
+      } else {
+        await completeOnboardingWithoutCredits(actor);
+        customerId = `cus_atom_free_${randomUUID()}`;
+        context.mocks.stripe.customers.retrieve.mockResolvedValueOnce({
+          id: customerId,
+          metadata: { orgId: orgOf(actor) },
+        });
+      }
+      const billing = createBillingMediaApi(context);
+      const before = await billing.readBillingStatus(actor);
+      expect(before.tier).toBe(tier);
+      api.configureStripeBillingEnv();
+      const expiresAt = epochSeconds(7);
+      const invoice = memberInvoice(actor, customerId, expiresAt);
+      await api.postStripeEvent(invoice, [200]);
+      await api.postStripeEvent(invoice, [200]);
+      const result = await accept(
+        setupApp({ context, routes: billingUsagePackCreditsRoutes })(
+          billingUsagePackCreditsContract,
+        ).get({ headers: { authorization: "Bearer clerk-session" } }),
+        [200],
+      );
+      expect(result.body).toMatchObject({
+        totalCredits: 6000,
+        bonusCredits: 6000,
+        purchasedCredits: 0,
+        creditGrants: [
+          expect.objectContaining({
+            amount: 6000,
+            remaining: 6000,
+            expiresAt: isoOf(expiresAt),
+            grantType: "bonus",
+          }),
+        ],
+      });
+      await expect(billing.readBillingStatus(actor)).resolves.toStrictEqual(
+        before,
+      );
+    },
+  );
+  it("rejects a first grant when the Stripe customer belongs to another workspace", async () => {
+    const actor = createBddApi(context).user();
+    await completeOnboardingWithoutCredits(actor);
+    api.configureStripeBillingEnv();
+    const customerId = `cus_atom_wrong_${randomUUID()}`;
+    context.mocks.stripe.customers.retrieve.mockResolvedValueOnce({
+      id: customerId,
+      metadata: { orgId: "org_other" },
+    });
+    await api.postStripeEvent(
+      memberInvoice(actor, customerId, epochSeconds(7)),
+      [500],
+    );
     const result = await accept(
       setupApp({ context, routes: billingUsagePackCreditsRoutes })(
         billingUsagePackCreditsContract,
       ).get({ headers: { authorization: "Bearer clerk-session" } }),
       [200],
     );
-    expect(result.body).toMatchObject({
-      totalCredits: 6000,
-      bonusCredits: 6000,
-      purchasedCredits: 0,
-      creditGrants: [
-        expect.objectContaining({
-          amount: 6000,
-          remaining: 6000,
-          expiresAt: isoOf(expiresAt),
-          grantType: "bonus",
-        }),
-      ],
-    });
-    await expect(billing.readBillingStatus(actor)).resolves.toStrictEqual(
-      before,
-    );
+    expect(result.body.bonusCredits).toBe(0);
   });
 });
 
