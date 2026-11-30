@@ -254,9 +254,20 @@ class ConnectorSheetLayoutTest {
                 connectedRow.assertHeightIsAtLeast(72.dp)
                 connectedRow.performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Add account"), 10_000)
-                val touchBounds =
-                    compose.onNodeWithText("Add account").fetchSemanticsNode().touchBoundsInRoot
+                val addAccount = compose.onNodeWithText("Add account")
+                val touchBounds = addAccount.fetchSemanticsNode().touchBoundsInRoot
                 assertTrue(touchBounds.height >= with(compose.density) { 48.dp.toPx() })
+                val action = addAccount.getUnclippedBoundsInRoot()
+                val accountRow =
+                    compose
+                        .onNodeWithTag("connector-account-$CONNECTOR_CALENDAR_PRIMARY")
+                        .getUnclippedBoundsInRoot()
+                assertEquals(accountRow.left, action.left)
+                assertTrue(action.right < accountRow.right)
+                assertEquals(
+                    accountRow.bottom + 8.dp,
+                    with(compose.density) { touchBounds.top.toDp() },
+                )
                 compose
                     .onNodeWithText("Permissions this service can request")
                     .assertHeightIsAtLeast(56.dp)
