@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="for_you">为你推荐</string>
+    <string name="for_you_source">查看来源</string>
+    <string name="for_you_directions">接下来怎么做？</string>
+    <string name="for_you_write">自己写方向</string>
+    <string name="for_you_hide_editor">收起输入区</string>
+    <string name="for_you_note">你想怎么做？</string>
+    <string name="for_you_target">发送到 %1$s</string>
+    <string name="for_you_later">稍后再看</string>
+    <string name="for_you_feedback">反馈</string>
+    <string name="for_you_feedback_title">这条建议有用吗？</string>
+    <string name="for_you_feedback_done">我已经做了</string>
+    <string name="for_you_feedback_not_planned">我没打算做</string>
+    <string name="for_you_feedback_less">少推荐类似内容</string>
+    <string name="for_you_feedback_dismiss">关闭这条建议</string>
+    <string name="for_you_automation_paused">%1$s 已暂停</string>
+    <string name="for_you_automation_recovery">Okou 会尝试自动重新启用。</string>
+    <string name="for_you_enable">重新启用</string>
+    <string name="for_you_dismiss_reminder">关闭此提醒</string>
+    <string name="for_you_previous">上一条</string>
+    <string name="for_you_next">下一条</string>
+    <string name="for_you_position">%1$d / %2$d</string>
+    <string name="for_you_position_description">第 %1$d 条，共 %2$d 条</string>
+    <string name="for_you_loading">正在加载推荐</string>
+    <string name="for_you_empty">暂时没有新内容</string>
+    <string name="for_you_read_failed">暂时无法加载推荐</string>
+    <string name="for_you_chat_failed">暂时无法打开此聊天</string>
+    <string name="for_you_action_failed">操作未完成</string>
+    <string name="for_you_pending_action">请重试上一次操作以确认结果</string>
+    <string name="for_you_sent">消息已发送</string>
+    <string name="for_you_draft_ready">草稿已准备好</string>
+    <string name="for_you_feedback_saved">已记录反馈</string>
+    <string name="for_you_automation_enabled">自动化已启用</string>
+    <string name="for_you_reminder_dismissed">已关闭提醒</string>
+    <plurals name="for_you_unread"><item quantity="other">%s 条未读</item></plurals>
+    <plurals name="for_you_automation_failures"><item quantity="other">连续失败 %d 次后暂停。</item></plurals>
+    <string name="for_you_source_named">查看来源 · %1$s</string>
+    <string name="for_you_empty_detail">有新的建议或自动化事项时，会出现在这里。</string>
+    <string name="for_you_draft_option">把建议加入已有聊天的草稿</string>
+    <string name="for_you_new_option">新建聊天并发送</string>
+</resources>

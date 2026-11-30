@@ -14,6 +14,7 @@ import {
   chatThreadSnapshotArchiveSchema,
   chatThreadEventsContract,
   chatThreadByIdContract,
+  chatThreadMetadataContract,
   chatThreadMarkReadContract,
   chatThreadMarkUnreadContract,
   chatThreadMuteContract,
@@ -408,6 +409,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: workflowAutomationsContract.listWorkspace,
   },
   {
+    name: "workflowAutomation",
+    response: "WorkflowAutomation",
+    route: workflowAutomationsContract.get,
+  },
+  {
     name: "createWorkflowAutomation",
     request: "CreateWorkflowAutomationRequest",
     response: "WorkflowAutomation",
@@ -536,6 +542,35 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "suggestionFeedSources",
     response: "SuggestionFeedSources",
     route: feedContract.sources,
+  },
+  {
+    name: "forYouSummary",
+    response: "ForYouSummary",
+    route: feedContract.summary,
+  },
+  { name: "forYouCards", response: "ForYouCards", route: feedContract.list },
+  {
+    name: "markForYouRead",
+    response: "ForYouRead",
+    route: feedContract.markRead,
+  },
+  {
+    name: "forYouConsume",
+    request: "ForYouConsumeRequest",
+    response: "ForYouConsumedCard",
+    route: feedContract.consume,
+  },
+  {
+    name: "forYouFeedback",
+    request: "ForYouFeedbackRequest",
+    response: "ForYouFeedbackResult",
+    route: feedContract.feedback,
+  },
+  { name: "dismissForYouEvent", response: "Unit", route: feedContract.dismiss },
+  {
+    name: "chatThreadMetadata",
+    response: "ChatThreadMetadata",
+    route: chatThreadMetadataContract.get,
   },
   {
     name: "recoverySubscriptions",
@@ -1135,6 +1170,76 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "SuggestionFeedSources",
     schema: feedContract.sources.responses[200],
     readSchema: feedContract.sources.responses[200].pick({ suggestions: true }),
+    direction: "output",
+  },
+  {
+    name: "ForYouSummary",
+    schema: feedContract.summary.responses[200],
+    readSchema: feedContract.summary.responses[200].pick({ unreadCount: true }),
+    direction: "output",
+  },
+  {
+    name: "ForYouCardSnapshot",
+    schema: feedContract.list.responses[200].shape.items.element,
+    representation: "raw-object",
+    direction: "output",
+  },
+  {
+    name: "ForYouReceiptSnapshot",
+    schema: feedContract.list.responses[200].shape.receipts.unwrap().element,
+    representation: "raw-object",
+    direction: "output",
+  },
+  {
+    name: "ForYouCards",
+    schema: feedContract.list.responses[200],
+    readSchema: feedContract.list.responses[200].pick({
+      items: true,
+      receipts: true,
+    }),
+    direction: "output",
+  },
+  {
+    name: "ForYouRead",
+    schema: feedContract.markRead.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ForYouSignedSnapshot",
+    schema: feedContract.consume.body.shape.snapshot.unwrap(),
+    representation: "raw-object",
+    direction: "input",
+  },
+  {
+    name: "ForYouConsumeRequest",
+    schema: feedContract.consume.body,
+    direction: "input",
+  },
+  {
+    name: "ForYouConsumedCard",
+    schema: feedContract.consume.responses[200],
+    representation: "raw-object",
+    direction: "output",
+  },
+  {
+    name: "ForYouFeedbackRequest",
+    schema: feedContract.feedback.body,
+    direction: "input",
+  },
+  {
+    name: "ForYouFeedbackResult",
+    schema: feedContract.feedback.responses[200],
+    representation: "raw-object",
+    direction: "output",
+  },
+  {
+    name: "ChatThreadMetadata",
+    schema: chatThreadMetadataContract.get.responses[200],
+    readSchema: chatThreadMetadataContract.get.responses[200].pick({
+      id: true,
+      title: true,
+      hidden: true,
+    }),
     direction: "output",
   },
   {

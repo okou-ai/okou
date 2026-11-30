@@ -89,6 +89,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToJsonElement
@@ -108,6 +109,9 @@ interface WorkspaceSession :
     WorkspaceSearchService,
     AssistantRecoveryService {
     val artifacts: ArtifactService
+    val forYou: ai.okou.android.foryou.ForYouService?
+        get() = null
+
     val connectors: ConnectorService?
         get() = null
 
@@ -162,6 +166,10 @@ class CanonicalWorkspaceSession(
     private val timezone: String? = initialTimezone(),
     onUpdateRequired: (RequiredUpdate) -> Unit = {},
 ) : WorkspaceSession, WorkflowService, ChatAttachmentService, ComposerWorkflowService {
+    override val forYou: ai.okou.android.foryou.ForYouService by lazy {
+        ai.okou.android.foryou.CanonicalForYouService(api)
+    }
+
     override val attachmentService: ChatAttachmentService
         get() = this
 
@@ -316,6 +324,9 @@ class CanonicalWorkspaceSession(
 
     override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
         api.saveComposerDraft(target, text)
+
+    override suspend fun saveComposerDocument(target: ServerDraftTarget, document: JsonObject) =
+        api.saveComposerDocument(target, document)
 
     override suspend fun saveAttachmentDraft(
         target: ServerDraftTarget,

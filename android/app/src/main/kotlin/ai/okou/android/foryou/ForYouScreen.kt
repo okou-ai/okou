@@ -1,0 +1,598 @@
+package ai.okou.android.foryou
+
+import ai.okou.android.ContentEmpty
+import ai.okou.android.ContentIllustrationLayout
+import ai.okou.android.ContentReadFailure
+import ai.okou.android.FeedbackReceipt
+import ai.okou.android.R
+import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetScroll
+import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.api.generated.ForYouFeedbackRequestKind
+import ai.okou.android.chat.ChatAttachmentPicker
+import ai.okou.android.chat.ChatComposerField
+import ai.okou.android.chat.ChatComposerModel
+import ai.okou.android.chat.ChatSkeletonBlock
+import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.isBlankWebDraft
+import ai.okou.android.rememberContentReadSkeleton
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Badge
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
+
+@Composable
+internal fun ForYouScreen(
+    model: ForYouModel,
+    state: ForYouState,
+    composer: ChatComposerModel,
+    attachmentPicker: ChatAttachmentPicker?,
+    cardPositions: SaveableStateHolder,
+    wide: Boolean,
+) {
+    val card = state.current
+    val snackbar = remember { SnackbarHostState() }
+    val inset = if (wide) 32.dp else 20.dp
+    val width = Modifier.padding(horizontal = inset).widthIn(max = 560.dp).fillMaxWidth()
+    val resumed =
+        LocalLifecycleOwner.current.lifecycle
+            .currentStateAsState()
+            .value
+            .isAtLeast(Lifecycle.State.RESUMED)
+    val sourceIds =
+        remember(card) {
+            if (card is ForYouCard.Suggestion)
+                (listOfNotNull(card.source) + card.content.options.mapNotNull { it.threadId })
+                    .distinct()
+            else emptyList()
+        }
+    LaunchedEffect(card?.id, resumed) {
+        if (card != null && resumed) {
+            withFrameNanos {}
+            model.shown(card.id)
+        }
+    }
+    LaunchedEffect(card?.id, sourceIds, resumed) {
+        if (resumed) sourceIds.forEach(model::checkSource)
+    }
+    val cardNotice = state.notice?.takeUnless { state.feedbackOpen && it.value.inPanel }
+    ForYouFeedbackMessage(model, snackbar, cardNotice)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val editorHeight = (maxHeight * .65f).coerceIn(minOf(144.dp, maxHeight), maxHeight)
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                if (card == null) {
+                    ForYouReadState(model, state, width)
+                } else {
+                    cardPositions.SaveableStateProvider(card.id) {
+                        ForYouCardBody(model, state, card, width)
+                    }
+                }
+                if (state.busy)
+                    LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
+                WorkspaceFeedbackHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            }
+            val direction = state.direction?.takeIf { it.cardId == card?.id }
+            if (direction != null) {
+                ForYouDirectionEditor(
+                    model,
+                    state,
+                    composer,
+                    attachmentPicker,
+                    direction,
+                    width.heightIn(max = editorHeight),
+                    snackbar,
+                )
+            } else if (card != null) {
+                ForYouPager(model, state, width)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForYouReadState(model: ForYouModel, state: ForYouState, modifier: Modifier) {
+    val loading =
+        rememberContentReadSkeleton(awaitingRead = state.cards == null && !state.readFailed)
+    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        when {
+            state.readFailed ->
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    ContentReadFailure(
+                        R.string.for_you_read_failed,
+                        failureLayout = ContentIllustrationLayout.Section,
+                    )
+                    TextButton(onClick = model::load) { Text(stringResource(R.string.retry)) }
+                }
+            state.cards != null ->
+                ContentEmpty(
+                    R.string.for_you_empty,
+                    maxHeight,
+                    supportingText = R.string.for_you_empty_detail,
+                )
+            loading -> {
+                val label = stringResource(R.string.for_you_loading)
+                Column(
+                    Modifier.align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(top = 20.dp)
+                        .semantics { contentDescription = label },
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ChatSkeletonBlock(Modifier.fillMaxWidth(.7f).height(24.dp))
+                    ChatSkeletonBlock(Modifier.fillMaxWidth().height(14.dp))
+                    ChatSkeletonBlock(Modifier.fillMaxWidth(.72f).height(14.dp))
+                    ChatSkeletonBlock(Modifier.fillMaxWidth(.5f).height(48.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForYouCardBody(
+    model: ForYouModel,
+    state: ForYouState,
+    card: ForYouCard,
+    modifier: Modifier,
+) {
+    val slide = rememberScrollState()
+    val titleFocus = remember { FocusRequester() }
+    val sourceFocus = remember { FocusRequester() }
+    val feedbackFocus = remember { FocusRequester() }
+    val directionFocus = remember { FocusRequester() }
+    var restoreSource by rememberSaveable { mutableStateOf(false) }
+    var restoreFeedback by rememberSaveable { mutableStateOf(false) }
+    var restoreDirection by rememberSaveable { mutableStateOf(false) }
+    val input = LocalInputModeManager.current
+    val keyboard = input.inputMode == InputMode.Keyboard
+    val direction = state.direction?.cardId == card.id
+    val appearance = remember(card.id) { Animatable(0f) }
+    LaunchedEffect(appearance) { appearance.animateTo(1f, tween(150)) }
+    val sourceId =
+        (card as? ForYouCard.Suggestion)?.source?.takeUnless { it in state.unavailableSources }
+    LaunchedEffect(card.id) {
+        withFrameNanos {}
+        if (keyboard && !direction) {
+            when {
+                restoreSource && sourceId != null -> sourceFocus.requestFocus()
+                slide.value == 0 -> titleFocus.requestFocus()
+            }
+        }
+        restoreSource = false
+    }
+    LaunchedEffect(state.feedbackOpen, state.busy) {
+        if (!state.feedbackOpen && !state.busy && restoreFeedback) {
+            withFrameNanos {}
+            if (input.inputMode == InputMode.Keyboard) feedbackFocus.requestFocus()
+            restoreFeedback = false
+        }
+    }
+    LaunchedEffect(direction, state.busy) {
+        if (!direction && !state.busy && restoreDirection) {
+            withFrameNanos {}
+            if (input.inputMode == InputMode.Keyboard) directionFocus.requestFocus()
+            restoreDirection = false
+        }
+    }
+    val title =
+        when (card) {
+            is ForYouCard.Suggestion -> card.content.title
+            is ForYouCard.Automation ->
+                stringResource(R.string.for_you_automation_paused, card.content.automationName)
+        }
+    Column(
+        modifier
+            .graphicsLayer { alpha = appearance.value }
+            .verticalScroll(slide)
+            .padding(vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            title,
+            Modifier.focusRequester(titleFocus)
+                .focusable()
+                .testTag("for_you_card_title")
+                .semantics {
+                    heading()
+                    liveRegion = LiveRegionMode.Polite
+                },
+            style = MaterialTheme.typography.titleLarge,
+        )
+        when (card) {
+            is ForYouCard.Suggestion -> {
+                ForYouParagraph(card.content.rationale)
+                if (!direction) {
+                    if (sourceId != null) {
+                        TextButton(
+                            onClick = {
+                                restoreSource = keyboard
+                                model.act(ForYouAction.Source(sourceId))
+                            },
+                            enabled = !state.busy,
+                            modifier = Modifier.focusRequester(sourceFocus),
+                        ) {
+                            val title = state.sourceTitles[sourceId]
+                            Text(
+                                if (title == null) stringResource(R.string.for_you_source)
+                                else stringResource(R.string.for_you_source_named, title),
+                            )
+                        }
+                    }
+                    HorizontalDivider()
+                    SuggestionActions(
+                        model,
+                        state,
+                        card,
+                        feedbackFocus,
+                        directionFocus,
+                        openDirection = {
+                            restoreDirection = keyboard
+                            model.act(ForYouAction.OpenDirection)
+                        },
+                        feedback = {
+                            restoreFeedback = keyboard
+                            model.showFeedback(true)
+                        },
+                    )
+                }
+            }
+            is ForYouCard.Automation -> AutomationActions(model, state, card.content)
+        }
+    }
+    if (state.feedbackOpen && card is ForYouCard.Suggestion) {
+        ForYouFeedbackPanel(model, state)
+    }
+}
+
+@Composable
+private fun ForYouParagraph(text: String) {
+    Text(
+        text,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
+@Composable
+private fun SuggestionActions(
+    model: ForYouModel,
+    state: ForYouState,
+    card: ForYouCard.Suggestion,
+    feedbackFocus: FocusRequester,
+    directionFocus: FocusRequester,
+    openDirection: () -> Unit,
+    feedback: () -> Unit,
+) {
+    Text(
+        stringResource(R.string.for_you_directions),
+        Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleMedium,
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (option in card.content.options) {
+            if (option.threadId in state.unavailableSources) continue
+            val actionLabel =
+                stringResource(
+                    if (option.threadId == null) R.string.for_you_new_option
+                    else R.string.for_you_draft_option,
+                )
+            ListItem(
+                onClick = { model.act(ForYouAction.Choose(option)) },
+                enabled = !state.busy,
+                supportingContent = { Text(option.description.ifBlank { actionLabel }) },
+                trailingContent =
+                    if (option.threadId == null) null
+                    else {
+                        {
+                            Icon(
+                                painterResource(R.drawable.ic_chevron_right),
+                                contentDescription = null,
+                            )
+                        }
+                    },
+                modifier =
+                    Modifier.fillMaxWidth().semantics {
+                        role = Role.Button
+                        if (option.description.isNotBlank())
+                            onClick(label = actionLabel, action = null)
+                    },
+            ) {
+                Text(option.label)
+            }
+        }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(
+            onClick = openDirection,
+            enabled = !state.busy,
+            modifier = Modifier.focusRequester(directionFocus),
+        ) {
+            Text(stringResource(R.string.for_you_write))
+        }
+        TextButton(
+            onClick = {
+                model.act(ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, inPanel = false))
+            },
+            enabled = !state.busy,
+        ) {
+            Text(stringResource(R.string.for_you_later))
+        }
+        TextButton(
+            onClick = feedback,
+            enabled = !state.busy,
+            modifier = Modifier.focusRequester(feedbackFocus),
+        ) {
+            Text(stringResource(R.string.for_you_feedback))
+        }
+    }
+}
+
+@Composable
+private fun AutomationActions(model: ForYouModel, state: ForYouState, event: AutomationContent) {
+    event.automationDescription?.let { ForYouParagraph(it) }
+    ForYouParagraph(
+        pluralStringResource(
+            R.plurals.for_you_automation_failures,
+            event.consecutiveFailures,
+            event.consecutiveFailures,
+        ),
+    )
+    if (event.recoveryScheduled)
+        ForYouParagraph(stringResource(R.string.for_you_automation_recovery))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { model.act(ForYouAction.Automation(true)) }, enabled = !state.busy) {
+            Text(stringResource(R.string.for_you_enable))
+        }
+        TextButton(onClick = { model.act(ForYouAction.Automation(false)) }, enabled = !state.busy) {
+            Text(stringResource(R.string.for_you_dismiss_reminder))
+        }
+    }
+}
+
+@Composable
+private fun ForYouDirectionEditor(
+    model: ForYouModel,
+    state: ForYouState,
+    composer: ChatComposerModel,
+    attachmentPicker: ChatAttachmentPicker?,
+    direction: ForYouDirection,
+    modifier: Modifier,
+    snackbar: SnackbarHostState,
+) {
+    val composerState by composer.uiState.collectAsStateWithLifecycle()
+    val target = ComposerTarget(threadId = direction.chat?.id, suggestionId = direction.cardId)
+    val entry = composerState.entry(target)
+    val pending = entry.pending != null
+    val destination =
+        if (direction.chat == null) stringResource(R.string.composer_new)
+        else
+            direction.chat.title?.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.chat_untitled)
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.for_you_target, destination),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            IconButton(onClick = model::closeDirection, enabled = !state.busy) {
+                Icon(
+                    painterResource(R.drawable.ic_close),
+                    stringResource(R.string.for_you_hide_editor),
+                )
+            }
+        }
+        if (pending && !state.busy && state.notice?.value?.retry !is ForYouAction.SendDirection) {
+            TextButton(
+                onClick = { model.act(ForYouAction.SendDirection(null)) },
+                modifier = Modifier.padding(horizontal = 20.dp),
+            ) {
+                Text(stringResource(R.string.retry))
+            }
+        }
+        ChatComposerField(
+            composer,
+            target,
+            modifier = Modifier.weight(1f, fill = false),
+            sendAvailable = !state.busy && !entry.text.isBlankWebDraft(),
+            attachmentPicker = attachmentPicker.takeUnless { state.busy || pending },
+            conversationSnackbar = snackbar,
+            inputLabel = R.string.for_you_note,
+            focusOnOpen = true,
+            editAvailable = !state.busy && !pending,
+            submitInPlace = { model.act(ForYouAction.SendDirection(it)) },
+        )
+    }
+}
+
+@Composable
+private fun ForYouPager(model: ForYouModel, state: ForYouState, modifier: Modifier) {
+    val count = state.cards.orEmpty().size
+    val position = state.position + 1
+    val positionDescription = stringResource(R.string.for_you_position_description, position, count)
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = { model.browse(-1) }, enabled = position > 1 && !state.busy) {
+            Icon(
+                painterResource(R.drawable.ic_arrow_back),
+                stringResource(R.string.for_you_previous),
+            )
+        }
+        Badge(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.clearAndSetSemantics { contentDescription = positionDescription },
+        ) {
+            Text(stringResource(R.string.for_you_position, position, count))
+        }
+        IconButton(onClick = { model.browse(1) }, enabled = position < count && !state.busy) {
+            Icon(
+                painterResource(R.drawable.ic_arrow_forward),
+                stringResource(R.string.for_you_next),
+            )
+        }
+    }
+}
+
+private data class FeedbackChoice(
+    val kind: ForYouFeedbackRequestKind,
+    val label: Int,
+    val icon: Int,
+)
+
+private val feedbackChoices =
+    listOf(
+        FeedbackChoice(
+            ForYouFeedbackRequestKind.ALREADY_DONE,
+            R.string.for_you_feedback_done,
+            R.drawable.ic_check_circle,
+        ),
+        FeedbackChoice(
+            ForYouFeedbackRequestKind.NOT_PLANNED,
+            R.string.for_you_feedback_not_planned,
+            R.drawable.ic_block,
+        ),
+        FeedbackChoice(
+            ForYouFeedbackRequestKind.LATER,
+            R.string.for_you_later,
+            R.drawable.ic_schedule,
+        ),
+        FeedbackChoice(
+            ForYouFeedbackRequestKind.LESS_LIKE_THIS,
+            R.string.for_you_feedback_less,
+            R.drawable.ic_thumb_down,
+        ),
+        FeedbackChoice(
+            ForYouFeedbackRequestKind.DISMISSED,
+            R.string.for_you_feedback_dismiss,
+            R.drawable.ic_close,
+        ),
+    )
+
+@Composable
+private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState) {
+    val snackbar = remember { SnackbarHostState() }
+    ForYouFeedbackMessage(model, snackbar, state.notice?.takeIf { it.value.inPanel })
+    val dismiss = { model.showFeedback(false) }
+    SettingsSheet(
+        title = stringResource(R.string.for_you_feedback_title),
+        onDismiss = dismiss,
+        scroll = SettingsSheetScroll.Panel,
+        dismissible = !state.busy,
+        progress =
+            if (state.busy) {
+                { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            } else null,
+        actions = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = dismiss, enabled = !state.busy) {
+                    Text(stringResource(R.string.settings_cancel))
+                }
+            }
+        },
+    ) {
+        Column {
+            feedbackChoices.forEach { choice ->
+                ListItem(
+                    onClick = { model.act(ForYouAction.Respond(choice.kind, inPanel = true)) },
+                    enabled = !state.busy,
+                    leadingContent = {
+                        Icon(painterResource(choice.icon), contentDescription = null)
+                    },
+                    modifier = Modifier.fillMaxWidth().semantics { role = Role.Button },
+                ) {
+                    Text(stringResource(choice.label))
+                }
+            }
+        }
+        WorkspaceFeedbackHost(snackbar, Modifier)
+    }
+}
+
+@Composable
+private fun ForYouFeedbackMessage(
+    model: ForYouModel,
+    host: SnackbarHostState,
+    receipt: FeedbackReceipt<ForYouNotice>?,
+) {
+    if (receipt == null) return
+    val notice = receipt.value
+    val message = stringResource(notice.message)
+    val retry = notice.retry?.let { stringResource(R.string.retry) }
+    LaunchedEffect(host, receipt, message) {
+        val result = host.showSnackbar(message, retry, duration = SnackbarDuration.Indefinite)
+        if (result == SnackbarResult.ActionPerformed) model.retry(receipt)
+        else model.dismissNotice(receipt)
+    }
+}

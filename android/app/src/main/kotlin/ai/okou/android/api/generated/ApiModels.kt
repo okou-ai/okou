@@ -13532,6 +13532,65 @@ data class SuggestionFeedSources(
 )
 
 @Serializable
+data class ForYouSummary(
+    val `unreadCount`: Long,
+)
+
+typealias ForYouCardSnapshot = Map<String, JsonElement>
+
+typealias ForYouReceiptSnapshot = Map<String, JsonElement>
+
+@Serializable
+data class ForYouCards(
+    val `items`: List<Map<String, JsonElement>>,
+    val `receipts`: List<Map<String, JsonElement>>? = null,
+)
+
+@Serializable
+data class ForYouRead(
+    val `readAt`: String,
+)
+
+typealias ForYouSignedSnapshot = Map<String, JsonElement>
+
+@Serializable
+data class ForYouConsumeRequest(
+    val `optionId`: String?,
+    val `snapshot`: Map<String, JsonElement>? = null,
+)
+
+typealias ForYouConsumedCard = Map<String, JsonElement>
+
+@Serializable
+enum class ForYouFeedbackRequestKind {
+    @SerialName("already_done") ALREADY_DONE,
+    @SerialName("not_planned") NOT_PLANNED,
+    @SerialName("later") LATER,
+    @SerialName("less_like_this") LESS_LIKE_THIS,
+    @SerialName("dismissed") DISMISSED,
+    @SerialName("undo") UNDO,
+    @SerialName("reason") REASON,
+}
+
+@Serializable
+data class ForYouFeedbackRequest(
+    val `id`: String,
+    val `kind`: ForYouFeedbackRequestKind,
+    val `targetId`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `note`: String? = null,
+    val `snapshot`: Map<String, JsonElement>? = null,
+)
+
+typealias ForYouFeedbackResult = Map<String, JsonElement>
+
+@Serializable
+data class ChatThreadMetadata(
+    val `id`: String,
+    val `title`: String?,
+    val `hidden`: Boolean? = null,
+)
+
+@Serializable
 enum class RecoverySubscriptionsSubscriptionsItemType {
     @SerialName("claude-code-oauth-token") CLAUDE_CODE_OAUTH_TOKEN,
     @SerialName("openrouter-codex") OPENROUTER_CODEX,
@@ -17444,6 +17503,18 @@ enum class WorkflowsQueryScope {
 @Serializable
 data class WorkflowsQuery(
     val `scope`: WorkflowsQueryScope? = null,
+)
+
+@Serializable
+enum class ForYouCardsQueryType {
+    @SerialName("suggestion") SUGGESTION,
+    @SerialName("event") EVENT,
+}
+
+@Serializable
+data class ForYouCardsQuery(
+    val `type`: ForYouCardsQueryType? = null,
+    val `cursor`: String? = null,
 )
 
 @Serializable(with = HistoryRowsQuerySerializer::class) sealed interface HistoryRowsQuery

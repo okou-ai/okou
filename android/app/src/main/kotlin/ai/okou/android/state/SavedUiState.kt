@@ -47,6 +47,8 @@ import kotlin.time.TimeMark
 internal sealed interface WorkspaceTarget {
     data object List : WorkspaceTarget
 
+    data object ForYou : WorkspaceTarget
+
     data class Chat(val id: String) : WorkspaceTarget
 
     data class NewChat(val projectId: String?) : WorkspaceTarget
@@ -533,6 +535,7 @@ internal data class WorkspaceNavigation(
     val chatArtifactLink: String? = null,
     val chatArtifactFocusKey: String? = null,
     val searchMessageAnchor: SearchMessageAnchor? = null,
+    val forYouReturnThread: String? = null,
 )
 
 internal const val RetainedExternalImagePreview = "external-image"
@@ -570,6 +573,7 @@ private fun WorkspaceNavigation.savedFields(): List<Any> {
     val (kind, id) =
         when (val destination = target) {
             WorkspaceTarget.List -> "list" to ""
+            WorkspaceTarget.ForYou -> "for-you" to ""
             is WorkspaceTarget.Chat -> "chat" to destination.id
             is WorkspaceTarget.NewChat -> "new" to destination.projectId.orEmpty()
         }
@@ -587,6 +591,7 @@ private fun WorkspaceNavigation.savedFields(): List<Any> {
         artifacts?.searchResultId.orEmpty(),
         searchMessageAnchor?.range?.first ?: -1,
         searchMessageAnchor?.range?.last ?: -1,
+        forYouReturnThread.orEmpty(),
     )
 }
 
@@ -595,6 +600,7 @@ private fun restoreWorkspaceNavigation(fields: List<Any?>): WorkspaceNavigation 
     val target =
         when (kind) {
             "chat" -> WorkspaceTarget.Chat(id as String)
+            "for-you" -> WorkspaceTarget.ForYou
             "new" -> WorkspaceTarget.NewChat((id as String).ifEmpty { null })
             else -> WorkspaceTarget.List
         }
@@ -627,6 +633,7 @@ private fun restoreWorkspaceNavigation(fields: List<Any?>): WorkspaceNavigation 
         (fields.getOrNull(7) as? String)?.ifEmpty { null }?.restorableArtifactLink(),
         (fields.getOrNull(8) as? String)?.ifEmpty { null },
         searchMessageAnchor,
+        (fields.getOrNull(13) as? String)?.ifEmpty { null },
     )
 }
 
