@@ -523,10 +523,10 @@ class ConversationRouteTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun staleConversationShowsFixedProgressWithoutMovingMessages() {
+    fun staleHistoryUsesRecoveryFeedbackUntilTheBarIsVisible() {
         var now = System.currentTimeMillis()
         val model = createListModel(wallMillis = { now })
-        val showQueue = mutableStateOf(false)
+        val recovering = mutableStateOf(true)
         val controls = compose.runOnIdle {
             ViewModelProvider(
                 owners,
@@ -548,8 +548,8 @@ class ConversationRouteTest {
             val list by model.uiState.collectAsStateWithLifecycle()
             val state by model.history.uiState.collectAsStateWithLifecycle()
             val output by model.history.output.state.collectAsStateWithLifecycle()
-            val queuedControls =
-                if (showQueue.value) {
+            val recoveryControls =
+                if (recovering.value) {
                     val presentation =
                         conversationContent(
                             state.transcript,
@@ -558,14 +558,6 @@ class ConversationRouteTest {
                             emptyList(),
                             emptySet(),
                         )
-                    val queued =
-                        HistoryMessage(
-                            scrollEventId(40),
-                            null,
-                            HistoryRole.User,
-                            listOf(HistoryBlock(HistoryBlockKind.Text, "Check the rollout")),
-                            queued = true,
-                        )
                     ConversationRunControls(
                         controls,
                         CHAT_IN_PROJECT,
@@ -573,11 +565,12 @@ class ConversationRouteTest {
                         state,
                         null,
                         emptyList(),
-                        presentation.copy(queue = listOf(ConversationMessage(queued))),
+                        presentation,
+                        recoveryInProgress = true,
                     )
                 } else null
             OkouTheme {
-                ConversationRoute(model.history, CHAT_IN_PROJECT, list, controls = queuedControls)
+                ConversationRoute(model.history, CHAT_IN_PROJECT, list, controls = recoveryControls)
             }
         }
         compose.waitUntil(10_000) {
@@ -592,6 +585,8 @@ class ConversationRouteTest {
         val conversation = compose.onNodeWithTag("conversation")
         val reply = compose.onNodeWithTag("message_output").assertIsDisplayed()
         val syncLabel = compose.activity.getString(R.string.history_syncing)
+        val bounds = reply.getUnclippedBoundsInRoot()
+        val progress = hasContentDescription(syncLabel)
         val refreshRequested = CountDownLatch(1)
         val allowRefreshResponse = CountDownLatch(1)
         val historyRows = fixture.historyRows
@@ -600,18 +595,15 @@ class ConversationRouteTest {
             allowRefreshResponse.await()
             historyRows(request)
         }
-        val bounds = reply.getUnclippedBoundsInRoot()
-        val progress = hasContentDescription(syncLabel)
+
         try {
-            compose.mainClock.autoAdvance = false
             compose.runOnIdle {
-                now += 599_001
+                now += 600_001
                 model.history.refresh()
             }
             compose.waitUntil(5_000) { refreshRequested.count == 0L }
-            compose.mainClock.advanceTimeBy(100)
             compose.onNode(progress).assertDoesNotExist()
-            compose.mainClock.advanceTimeBy(1_000)
+            compose.runOnIdle { recovering.value = false }
             compose.onNode(progress).assertIsDisplayed()
             val bar = compose.onNodeWithTag("history_sync_progress").getUnclippedBoundsInRoot()
             val viewport = conversation.getUnclippedBoundsInRoot()
@@ -620,14 +612,13 @@ class ConversationRouteTest {
             assertEquals(viewport.right, bar.right)
             assertEquals(4.dp, bar.bottom - bar.top)
             assertEquals(bounds, reply.getUnclippedBoundsInRoot())
-            compose.runOnIdle { showQueue.value = true }
-            compose.mainClock.advanceTimeByFrame()
+            compose.runOnIdle { recovering.value = true }
             compose.onNode(progress).assertIsDisplayed()
         } finally {
-            compose.mainClock.autoAdvance = true
             allowRefreshResponse.countDown()
         }
         compose.waitUntilDoesNotExist(progress, 5_000)
+        assertEquals(bounds, reply.getUnclippedBoundsInRoot())
     }
 
     @Test
@@ -711,7 +702,7 @@ class ConversationRouteTest {
                 model.history.refresh()
             }
             compose.waitUntil(5_000) { refreshRequested.count == 0L }
-            assertEquals(0L, model.history.uiState.value.syncProgressDelayMillis)
+            assertTrue(model.history.uiState.value.refreshStartedStale)
             compose.onNode(hasContentDescription(syncLabel)).assertDoesNotExist()
             assertEquals(statusBounds, status.assertIsDisplayed().getUnclippedBoundsInRoot())
         } finally {
@@ -778,7 +769,7 @@ class ConversationRouteTest {
                 model.history.refresh()
             }
             compose.waitUntil(5_000) { refreshRequested.count == 0L }
-            assertEquals(0L, model.history.uiState.value.syncProgressDelayMillis)
+            assertTrue(model.history.uiState.value.refreshStartedStale)
             compose
                 .onNode(hasContentDescription(compose.activity.getString(R.string.history_syncing)))
                 .assertDoesNotExist()

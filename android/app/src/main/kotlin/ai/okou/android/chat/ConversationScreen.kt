@@ -8,7 +8,6 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
-import ai.okou.android.rememberContentReadFeedbackAfter
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.updates.updateFocusOutline
 import androidx.annotation.StringRes
@@ -248,18 +247,14 @@ internal fun ConversationRoute(
             transcript != null && state.phase == HistoryPhase.Loading
         }
     var historyProgressShown by remember(model, historyRound) { mutableStateOf(false) }
-    val historyStale =
-        rememberContentReadFeedbackAfter(
-            state.syncProgressDelayMillis.takeIf { historyRound != null },
-            historyRound,
-        )
     val showHistoryProgress =
         historyRound != null &&
             (historyProgressShown ||
                 state.consecutiveReadFailures >= 3 ||
-                historyStale &&
+                state.refreshStartedStale &&
                     activity == null &&
                     queue.isEmpty() &&
+                    controls?.recoveryInProgress != true &&
                     content.none { it.preview?.pendingDelivery != null })
     val window = currentWindowSizeDp()
     val messageInset = if (isAtLeastMediumWindowWidth(window.width)) 32.dp else 24.dp

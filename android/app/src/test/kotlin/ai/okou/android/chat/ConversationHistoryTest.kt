@@ -852,6 +852,50 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture() {
     @Test
+    fun delayedCacheAdoptionKeepsTheAgeAtTheStartOfTheHistoryRead() = runTest {
+        val lease = cache().open(identity) { true }
+        val confirmedAt = 1_000_000L
+        lease.saveHistory(checkpoint(), confirmedAt)
+        var now = confirmedAt + 600_000L
+        val requested = CompletableDeferred<HistoryCursor>()
+        val release = CompletableDeferred<Unit>()
+        val service = Service()
+        service.rowsRead = { _, cursor ->
+            requested.complete(cursor)
+            release.await()
+            HistoryPage(emptyList(), cursor, false)
+        }
+        val model =
+            ConversationHistoryModel(
+                service,
+                lease,
+                backgroundScope,
+                { true },
+                {},
+                {},
+                StandardTestDispatcher(testScheduler),
+                wallMillis = { now },
+            )
+        try {
+            model.open(thread())
+            // The clock crosses the boundary before the queued read can restore its cache.
+            now += 1_000
+            assertEquals(checkpoint().cursor, requested.await())
+            val reading = model.uiState.value
+            assertEquals(HistoryPhase.Loading, reading.phase)
+            assertEquals(ChatListSource.Cache, reading.source)
+            assertEquals("reply", reading.transcript?.messages?.single()?.blocks?.single()?.text)
+            assertFalse(reading.refreshStartedStale)
+            release.complete(Unit)
+            assertFalse(model.uiState.first { it.phase == HistoryPhase.Ready }.refreshStartedStale)
+        } finally {
+            release.complete(Unit)
+            model.close()
+            lease.close()
+        }
+    }
+
+    @Test
     fun visibleReadEffectsAreSeparateFromLoadingAndThreadFailuresStayLocal() = runTest {
         val service = Service()
         val lease = cache().open(identity) { true }

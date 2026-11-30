@@ -10,6 +10,7 @@ import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.rememberContentReadSkeleton
@@ -343,7 +344,7 @@ internal fun ChatListScreen(
         remember(startupSyncPending, state.confirmedAt) {
             startupSyncPending &&
                 state.confirmedAt?.let {
-                    chatSyncNoticeDelayMillis(it, System.currentTimeMillis()) == 0L
+                    contentReadCacheIsStale(it, System.currentTimeMillis())
                 } == true
         }
     val syncVisible =
