@@ -15,8 +15,7 @@ import response_streaming
 import stream_capture
 import usage
 from body_limits import LARGE_RESPONSE_DECOMPRESS_LIMIT, STREAM_BUFFER_LIMIT
-from tests.deferred_callback_helpers import cancel_on_next_loop_turn
-from tests.flow_helpers import response_stream
+from tests.flow_helpers import interrupt_buffered_response_inspection, response_stream
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.model_json_cooperative_helpers import make_model_json_pipeline_flow, model_json_body
 from usage.json_selective import JsonSelectiveExtractor
@@ -257,14 +256,7 @@ async def test_interruption_discards_uninspected_suffix_and_a_later_flow_recover
         completion = getattr(mitm_addon, terminal)(flow)
         assert completion is not None
         assert response_streaming.has_pending_response_inspection(flow)
-        if interruption == "cancel":
-            await cancel_on_next_loop_turn(completion)
-        else:
-            if interruption == "release":
-                response_streaming.release_response_stream_state(flow)
-            else:
-                response_streaming.abandon_response_inspection(flow)
-            await completion
+        await interrupt_buffered_response_inspection(flow, completion, interruption)
         assert mitm_addon.response(flow) is None
         assert mitm_addon.error(flow) is None
         usage.flush_usage_events(trigger="test")
