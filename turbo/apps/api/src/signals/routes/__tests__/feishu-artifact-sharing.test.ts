@@ -3,7 +3,6 @@ import { Readable } from "node:stream";
 import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { http, HttpResponse } from "msw";
 import { array, object, string } from "zod";
@@ -23,7 +22,6 @@ import { createHostBddApi } from "./helpers/api-bdd-host";
 import { hostedTextFile } from "./helpers/api-bdd-host-files";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { installArtifactFeishuForTest } from "./helpers/feishu-artifact-install";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -109,9 +107,6 @@ async function fixture(
     owner,
     platform,
   );
-  await updateFeatureSwitchesForUser(context, owner, {
-    [FeatureSwitchKey.ArtifactUserSharing]: true,
-  });
   directory([owner]);
   const stored = createHostBddApi(context).captureHostedSitesS3();
   const storage = context.mocks.s3.send.getMockImplementation()!;

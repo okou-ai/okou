@@ -1,3 +1,4 @@
+import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { chatRelationsContract } from "@okouai/api-contracts/contracts/chat-relations";
@@ -112,6 +113,10 @@ export const chatThreadHandlers = [
   // Canonical directory list, including thread-scoped resource panels.
   mockApi(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, { artifacts: [], nextCursor: null });
+  }),
+
+  mockApi(artifactAccessContract.listShares, ({ respond }) => {
+    return respond(200, { shares: [] });
   }),
 
   // A message URL can have a content reader without a managed catalog entry.

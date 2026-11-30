@@ -25,7 +25,6 @@ export async function openSharing(
   options: {
     audience?: HostedSiteVisibility;
     free?: boolean;
-    emailSharing?: boolean;
     siteId?: string;
     denyBanner?: boolean;
     denyVisibility?: boolean;
@@ -155,8 +154,6 @@ export async function openSharing(
     path: "/artifacts",
     host: "app.okou.ai",
     featureSwitches: {
-      [FeatureSwitchKey.HostedSiteShareRows]: true,
-      [FeatureSwitchKey.ArtifactUserSharing]: options.emailSharing ?? false,
       [FeatureSwitchKey.FreePlanArtifactPaywall]: options.free ?? false,
     },
   });

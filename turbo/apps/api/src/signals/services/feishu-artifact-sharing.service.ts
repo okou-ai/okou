@@ -2,8 +2,6 @@ import { command } from "ccstate";
 import { createHash } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { literal, object, string, url, enum as zEnum } from "zod";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { feishuOrgEvents } from "@okouai/db/schema/feishu-org-event";
@@ -40,7 +38,6 @@ import {
 } from "./artifact-channel-resource.service";
 import { grantArtifactChannelMembers$ } from "./artifact-channel-grants.service";
 import { consumeHostedSiteSharingQuota$ } from "./hosted-site-sharing-quota.service";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { updateArtifactVisibility$ } from "./artifact-access.service";
 import type { FeishuInstallationConfig } from "./feishu-config";
 import { settle } from "../utils";
@@ -78,18 +75,6 @@ const actor$ = command(
     }
     const user = await findClerkUser(get(clerk$), connection.userId, signal);
     return user && !user.banned ? connection : null;
-  },
-);
-
-const enabled$ = command(
-  async ({ set }, resource: ChannelSharingResource, signal: AbortSignal) => {
-    const context = await set(
-      loadUserFeatureSwitchContext$,
-      resource.orgId,
-      resource.userId,
-      signal,
-    );
-    return isFeatureEnabled(FeatureSwitchKey.ArtifactUserSharing, context);
   },
 );
 
@@ -227,8 +212,7 @@ export const promptFeishuArtifactSharing$ = command(
     if (
       !resource ||
       resource.orgId !== state.orgId ||
-      resource.audience === "public" ||
-      !(await set(enabled$, resource, signal))
+      resource.audience === "public"
     ) {
       return;
     }
@@ -344,7 +328,7 @@ export const prepareFeishuArtifactPreview$ = command(
       { url: event.context.url },
       signal,
     );
-    if (!resource || !(await set(enabled$, resource, signal))) {
+    if (!resource) {
       return { body: {}, resource: null, prompt: null };
     }
     const access = actor
@@ -506,11 +490,7 @@ export const applyFeishuArtifactSharing$ = command(
         ? await set(channelSharingResource$, state, signal)
         : null;
     const credentials = input.credentials;
-    if (
-      !resource ||
-      resource.orgId !== state.orgId ||
-      !(await set(enabled$, resource, signal))
-    ) {
+    if (!resource || resource.orgId !== state.orgId) {
       return {
         text: "This sharing action is no longer available. Share the link again.",
         outboxIds: [],

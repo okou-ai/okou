@@ -31,7 +31,6 @@ describe("hosted website email visibility", () => {
     directory = mkdtempSync(join(tmpdir(), "host-email-"));
     writeFileSync(join(directory, "index.html"), "<main>Private report</main>");
     events = [];
-    mockAvailability();
   });
 
   afterEach(() => {
@@ -40,19 +39,6 @@ describe("hosted website email visibility", () => {
     logs.mockClear();
     errors.mockClear();
   });
-
-  function mockAvailability(enabled = true) {
-    server.use(
-      http.get(`${base}/feature-switches`, ({ request }) => {
-        events.push("availability");
-        expect(request.headers.get("authorization")).toBe("Bearer test-token");
-        return HttpResponse.json({
-          switches: {},
-          effectiveSwitches: { artifactUserSharing: enabled },
-        });
-      }),
-    );
-  }
 
   function mockPublication(acknowledgement: HostedSiteVisibility = "private") {
     server.use(
@@ -275,20 +261,6 @@ describe("hosted website email visibility", () => {
     },
   );
 
-  it("checks the staff switch before publishing any site or files", async () => {
-    mockAvailability(false);
-    await expect(
-      createHostCommand().parseAsync([
-        ...publishArgs(),
-        "--email",
-        "person@example.com",
-      ]),
-    ).rejects.toThrow("process.exit called");
-    expect(events).toStrictEqual(["availability"]);
-    expect(errors.mock.calls.flat().join("\n")).toContain("not enabled");
-    expect(logs.mock.calls).toHaveLength(0);
-  });
-
   it("does not upload or invite when email visibility is acknowledged as public", async () => {
     mockPublication("public");
     await expect(
@@ -298,7 +270,7 @@ describe("hosted website email visibility", () => {
         "person@example.com",
       ]),
     ).rejects.toThrow("process.exit called");
-    expect(events).toStrictEqual(["availability", "prepare"]);
+    expect(events).toStrictEqual(["prepare"]);
     expect(errors.mock.calls.flat().join("\n")).toContain(
       "did not acknowledge",
     );
@@ -349,8 +321,7 @@ describe("hosted website email visibility", () => {
     expect(events).not.toContain("prepare");
   });
 
-  it("changes the general audience without requiring email sharing to be enabled", async () => {
-    mockAvailability(false);
+  it("changes an existing site to workspace visibility", async () => {
     mockSettings({ initial: "private" });
     await createHostCommand().parseAsync([
       "node",
@@ -400,7 +371,6 @@ describe("hosted website email visibility", () => {
         ]),
       ).rejects.toThrow("process.exit called");
       expect(events).toStrictEqual([
-        "availability",
         "resolve",
         "read-visibility",
         "visibility:private",
