@@ -331,8 +331,7 @@ internal val ChatListUiState.waitingForUnreadIndicators: Boolean
     get() {
         if (filter != ChatListFilter.Unread || displayUnreadAt != null) return false
         if (readIntents.isEmpty()) return true
-        val unread = unreadChatIds()
-        return threads.none { it.hidden != true && it.muted != true && it.id in unread }
+        return chatListGroups(this).none { it.threads.isNotEmpty() }
     }
 
 internal val ChatListUiState.hasUsableList: Boolean
@@ -360,29 +359,31 @@ internal fun ChatListUiState.isUnread(threadId: String): Boolean {
 }
 
 internal fun ChatListUiState.unreadChatIds(): Set<String> {
-    val unreadAt = displayUnreadAt.orEmpty()
-    val hasArchivedProjects = projects.any { it.archived == true || it.lastArchivedAt != null }
-    if (readIntents.isEmpty() && !hasArchivedProjects) return unreadAt.keys
-    return unreadAt.keys.toMutableSet().apply {
+    val serverUnread = displayUnreadAt.orEmpty().keys
+    if (readIntents.isEmpty()) return serverUnread
+    return serverUnread.toMutableSet().apply {
         for (id in readIntents.keys) {
             if (isUnread(id)) add(id) else remove(id)
         }
-        if (!hasArchivedProjects) return@apply
-        val archivedIds = projects.filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
-        val cutoffs =
-            projects
-                .mapNotNull { project ->
-                    project.lastArchivedAt?.let { project.id to chatTime(it) }
-                }
-                .toMap()
+    }
+}
+
+internal fun ChatListUiState.projectUnreadChatIds(
+    unreadIds: Set<String> = unreadChatIds(),
+): Set<String> {
+    if (unreadIds.isEmpty() || projects.none { it.lastArchivedAt != null }) return unreadIds
+    val cutoffs =
+        projects
+            .mapNotNull { project ->
+                project.lastArchivedAt?.let { project.id to chatTime(it) }
+            }
+            .toMap()
+    val unreadAt = displayUnreadAt.orEmpty()
+    return unreadIds.toMutableSet().apply {
         for (thread in threads) {
             if (thread.id !in this) continue
-            val cutoff = cutoffs[thread.projectId]
-            if (
-                thread.projectId in archivedIds ||
-                    (cutoff != null && unreadAt[thread.id]?.let { chatTime(it) > cutoff } != true)
-            )
-                remove(thread.id)
+            val cutoff = cutoffs[thread.projectId] ?: continue
+            if (unreadAt[thread.id]?.let { chatTime(it) > cutoff } != true) remove(thread.id)
         }
     }
 }

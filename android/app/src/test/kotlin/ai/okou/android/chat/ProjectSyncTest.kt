@@ -86,6 +86,12 @@ class ProjectSyncTest {
             assertEquals(listOf(muted), state.groups(ChatListFilter.Muted).single().threads)
             val recalled =
                 state.copy(projectList = ProjectListUiState(rows = listOf(restored, empty)))
+            assertTrue(old.id in recalled.unreadChatIds())
+            assertEquals(
+                1,
+                collapsedProjectActivity(threads, emptyMap(), recalled.projectUnreadChatIds())
+                    .unread,
+            )
             assertEquals(listOf(fresh), recalled.groups(ChatListFilter.Unread).single().threads)
             assertEquals(setOf(fresh.id), recalled.markAllReadTargets().keys)
             assertEquals(

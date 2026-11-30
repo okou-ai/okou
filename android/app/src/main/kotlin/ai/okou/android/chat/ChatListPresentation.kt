@@ -116,7 +116,7 @@ fun chatListGroups(
         state.threads,
         state.projects,
         filter,
-        if (filter == ChatListFilter.Unread) state.unreadChatIds() else emptySet(),
+        if (filter == ChatListFilter.Unread) state.projectUnreadChatIds() else emptySet(),
         provisionalProjectIds,
     )
 

@@ -211,16 +211,17 @@ internal fun ChatListScreen(
             }
         }
     val indicators = state.indicators?.threads.orEmpty()
-    val unreadChatIds =
-        remember(unreadAt, state.readIntents, state.threads, state.projects) {
-            state.unreadChatIds()
+    val unreadChatIds = remember(unreadAt, state.readIntents) { state.unreadChatIds() }
+    val projectUnreadChatIds =
+        remember(unreadAt, unreadChatIds, state.threads, state.projects) {
+            state.projectUnreadChatIds(unreadChatIds)
         }
     val groups =
         rememberChatListGroups(
             state.threads,
             state.projects,
             state.filter,
-            unreadChatIds,
+            projectUnreadChatIds,
             pendingByProject.keys,
         )
     val knownProjects = remember(state.projects) { state.projects.mapTo(hashSetOf()) { it.id } }
@@ -268,14 +269,18 @@ internal fun ChatListScreen(
             )
         }
     val collapsedActivity =
-        remember(sections, indicators, unreadChatIds) {
+        remember(sections, indicators, projectUnreadChatIds) {
             buildMap {
                 for (section in sections) {
                     if (section.collapsed) {
                         val group = section.group
                         put(
                             checkNotNull(group.project).id,
-                            collapsedProjectActivity(group.threads, indicators, unreadChatIds),
+                            collapsedProjectActivity(
+                                group.threads,
+                                indicators,
+                                projectUnreadChatIds,
+                            ),
                         )
                     }
                 }
