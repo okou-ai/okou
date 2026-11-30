@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.44](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.43...runner-storage-v0.12.44) (2026-11-29)
+
+
+### Refactoring
+
+* **runner-storage:** share guest staging batch ownership ([#51910](https://github.com/okou-ai/okou/issues/51910)) ([2005e36](https://github.com/okou-ai/okou/commit/2005e364b4a2ba14b5bdfa71613366596d7cd7cb))
+
 ## [0.12.43](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.42...runner-storage-v0.12.43) (2026-11-28)
 
 ## [0.12.42](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.41...runner-storage-v0.12.42) (2026-11-28)

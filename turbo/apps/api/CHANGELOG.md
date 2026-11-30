@@ -10,6 +10,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.147.0](https://github.com/okou-ai/okou/compare/api-v2.146.1...api-v2.147.0) (2026-11-29)
+
+
+### Features
+
+* limit for you feed to five cards ([#51925](https://github.com/okou-ai/okou/issues/51925)) ([6acb020](https://github.com/okou-ai/okou/commit/6acb0207af137d9027380242f4d8fb727c23ea4c))
+
+
+### Performance Improvements
+
+* **api:** reuse first-run preparation from enqueue ([#51886](https://github.com/okou-ai/okou/issues/51886)) ([63be871](https://github.com/okou-ai/okou/commit/63be8719697a1d9cdae6ff9ca1d2de670e61daef))
+* **api:** skip incomplete history queries for first runs ([#51876](https://github.com/okou-ai/okou/issues/51876)) ([30b5ded](https://github.com/okou-ai/okou/commit/30b5ded61a41efb48a09857bb07dee68a1e38acb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.147.0
+    * @okouai/core bumped to 8.890.2
+    * @okouai/db bumped to 2.74.7
+    * @okouai/pi-agent-runtime bumped to 1.52.116
+
 ## [2.146.1](https://github.com/okou-ai/okou/compare/api-v2.146.0...api-v2.146.1) (2026-11-29)
 
 

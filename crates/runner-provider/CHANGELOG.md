@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.3](https://github.com/okou-ai/okou/compare/runner-provider-v0.23.2...runner-provider-v0.23.3) (2026-11-29)
+
+
+### Refactoring
+
+* remove remaining ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN references ([#51899](https://github.com/okou-ai/okou/issues/51899)) ([cb2ea51](https://github.com/okou-ai/okou/commit/cb2ea515562ae243d59b5385504a536cec7ed70d))
+
 ## [0.23.2](https://github.com/okou-ai/okou/compare/runner-provider-v0.23.1...runner-provider-v0.23.2) (2026-11-29)
 
 ## [0.23.1](https://github.com/okou-ai/okou/compare/runner-provider-v0.23.0...runner-provider-v0.23.1) (2026-11-28)
