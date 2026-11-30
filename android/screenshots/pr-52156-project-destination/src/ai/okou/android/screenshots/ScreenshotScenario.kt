@@ -77,6 +77,16 @@ class ScreenshotScenario {
         var scenario: ActivityScenario<MainActivity>? = null
         val jobs = mutableListOf<Job>()
         val failures = mutableListOf<Throwable>()
+        fun displayOverride(setting: String): String? =
+            device
+                .executeShellCommand("wm $setting")
+                .lineSequence()
+                .firstOrNull { it.startsWith("Override ") }
+                ?.substringAfter(": ")
+                ?.trim()
+
+        val savedSize = displayOverride("size")
+        val savedDensity = displayOverride("density")
 
         fun find(selector: BySelector) =
             checkNotNull(device.wait(Until.findObject(selector), 10_000)) { "Missing $selector" }
@@ -154,6 +164,13 @@ class ScreenshotScenario {
         }
 
         try {
+            device.executeShellCommand("wm size 412x892")
+            device.executeShellCommand("wm density 160")
+            waitFor("The emulator matches the reference window") {
+                device.displayWidth == 412 &&
+                    device.displayHeight == 892 &&
+                    app.resources.displayMetrics.densityDpi == 160
+            }
             scenario = ActivityScenario.launch(MainActivity::class.java)
             device.awaitChatList(app)
             scenario.onActivity {
@@ -228,6 +245,8 @@ class ScreenshotScenario {
                         auth.state.value = oldAuth
                     },
                     { check(directory.deleteRecursively()) },
+                    { device.executeShellCommand("wm density ${savedDensity ?: "reset"}") },
+                    { device.executeShellCommand("wm size ${savedSize ?: "reset"}") },
                 )) {
                 try {
                     cleanup()
