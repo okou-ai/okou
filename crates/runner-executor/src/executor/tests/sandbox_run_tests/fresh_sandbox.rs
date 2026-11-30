@@ -465,8 +465,10 @@ async fn fresh_decoded_delivery_pins_before_prefetch_and_retires_only_after_spaw
         let config = test_executor_config(dir.path()).await;
         let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
         let sandbox_start_gate = MockLifecycleGate::new();
+        let storage_apply_gate = MockLifecycleGate::new();
         let agent_start_gate = MockLifecycleGate::new();
         overrides.set_start_lifecycle_gate(sandbox_start_gate.clone());
+        overrides.set_storage_manifest_lifecycle_gate(storage_apply_gate.clone());
         overrides.set_start_process_lifecycle_gate(agent_start_gate.clone());
         let factory = MockSandboxFactory::with_overrides(Arc::clone(&overrides));
         let server = httpmock::MockServer::start_async().await;
@@ -526,13 +528,19 @@ async fn fresh_decoded_delivery_pins_before_prefetch_and_retires_only_after_spaw
             .wait_entered(1, Duration::from_secs(5))
             .await
             .unwrap();
-        // The Guest waits for cache selection. Afterward eviction must preserve
+        assert!(overrides.storage_manifest_calls().is_empty());
+        sandbox_start_gate.release_one();
+        storage_apply_gate
+            .wait_entered(1, Duration::from_secs(5))
+            .await
+            .unwrap();
+        // Application has selected the cache entry. Eviction must preserve
         // the owned payload and avoid triggering archive delivery.
         if state == "replacement-evicted" {
             std::fs::rename(&replacement, dir.path().join("evicted")).unwrap();
         }
         get.assert_calls_async(0).await;
-        sandbox_start_gate.release_one();
+        storage_apply_gate.release_one();
         agent_start_gate
             .wait_entered(1, Duration::from_secs(5))
             .await
@@ -634,9 +642,11 @@ async fn cold_storage_lookup_failure_settles_factory_before_returning() {
             .to_string();
         assert!(error.contains("lookup extracted storage cache"), "{error}");
         assert_eq!(overrides.destroy_call_count(), u32::from(!fail_create));
-        assert!(overrides.run_control_bind_calls().is_empty());
-        assert!(overrides.start_run_control_ids().is_empty());
-        assert_no_telemetry_action(&telemetry, "sandbox_create");
+        assert!(overrides.storage_manifest_calls().is_empty());
+        let registry: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("proxy-registry.json")).unwrap())
+                .unwrap();
+        assert!(registry["sandboxes"].as_object().unwrap().is_empty());
         assert_telemetry_action(
             &telemetry,
             "runner_fresh_sandbox_factory_create",
@@ -652,6 +662,82 @@ async fn cold_storage_lookup_failure_settles_factory_before_returning() {
         config.background_fill.shutdown().await;
         config.decoded_cache.shutdown().await;
     }
+}
+
+#[tokio::test]
+async fn cold_activation_settles_started_guest_before_retiring_after_storage_failure() {
+    use crate::executor::sandbox_run::{FreshSandboxConfig, start_cold_sandbox_with_storage};
+    use tokio::sync::oneshot;
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = test_executor_config(dir.path()).await;
+    let ctx = minimal_context();
+    let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+    let start_gate = MockLifecycleGate::new();
+    overrides.set_start_lifecycle_gate(start_gate.clone());
+    let factory = MockSandboxFactory::with_overrides(Arc::clone(&overrides));
+    let mut controls = RunControls::new(CancellationToken::new(), None);
+    let mut telemetry = test_telemetry(&config, &ctx);
+    let sandbox_config = FreshSandboxConfig {
+        sandbox: SandboxConfig {
+            id: SandboxId::new_v4(),
+            resources: sandbox::ResourceLimits {
+                cpu_count: 2,
+                memory_mb: 2048,
+            },
+            device_rate_limits: None,
+            home_drive: None,
+        },
+        profile_name: "vm0/default",
+    };
+    let (release_lookup, lookup_pending) = oneshot::channel();
+    let (lookup_failed, failure_ready) = oneshot::channel();
+    let read_registry = || -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(dir.path().join("proxy-registry.json")).unwrap())
+            .unwrap()
+    };
+    let result = tokio::time::timeout(RUN_IN_SANDBOX_TEST_TIMEOUT, async {
+        let activation = start_cold_sandbox_with_storage(
+            &factory,
+            &ctx,
+            &config,
+            sandbox_config,
+            &mut controls,
+            &mut telemetry,
+            async |_, _| {
+                lookup_pending.await.unwrap();
+                lookup_failed.send(()).unwrap();
+                Err(RunnerError::Internal("decoded lookup failed".into()))
+            },
+        );
+        tokio::pin!(activation);
+        tokio::select! {
+            _ = &mut activation => panic!("activation exited before Guest start"),
+            entered = start_gate.wait_entered(1, RUN_IN_SANDBOX_TEST_TIMEOUT) => {
+                entered.unwrap();
+            }
+        }
+        assert_eq!(read_registry()["sandboxes"].as_object().unwrap().len(), 1);
+        release_lookup.send(()).unwrap();
+        tokio::select! {
+            _ = &mut activation => panic!("accepted Guest start was abandoned"),
+            ready = failure_ready => ready.unwrap(),
+        }
+        assert_future_pending(activation.as_mut());
+        assert_eq!(overrides.destroy_call_count(), 0);
+        start_gate.release_one();
+        activation.await
+    })
+    .await
+    .unwrap();
+    assert!(result.is_err());
+    assert!(controls.prepared_storage.is_none());
+    assert!(overrides.storage_manifest_calls().is_empty());
+    assert_eq!(overrides.destroy_call_count(), 1);
+    assert!(read_registry()["sandboxes"].as_object().unwrap().is_empty());
+    assert_telemetry_action(&telemetry, "runner_fresh_sandbox_start", true, None);
+    config.background_fill.shutdown().await;
+    config.decoded_cache.shutdown().await;
 }
 
 #[tokio::test]
