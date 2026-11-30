@@ -636,6 +636,13 @@ async fn cold_storage_lookup_failure_settles_factory_before_returning() {
         assert_eq!(overrides.destroy_call_count(), u32::from(!fail_create));
         assert!(overrides.run_control_bind_calls().is_empty());
         assert!(overrides.start_run_control_ids().is_empty());
+        assert_no_telemetry_action(&telemetry, "sandbox_create");
+        assert_telemetry_action(
+            &telemetry,
+            "runner_fresh_sandbox_factory_create",
+            !fail_create,
+            fail_create.then_some("sandbox_factory_create_failed"),
+        );
         assert_telemetry_action(
             &telemetry,
             "runner_storage_manifest_apply",
@@ -1490,6 +1497,9 @@ async fn execute_new_sandbox_drains_pending_downloads_on_terminal_preparation() 
 
         let error = result.err().expect("preparation must stop");
         assert_eq!(error.to_string(), expected_error);
+        if matches!(terminal, TerminalStage::Cancel) {
+            assert_no_telemetry_action(&telemetry, "sandbox_create");
+        }
         assert_eq!(overrides.create_configs().len(), 1);
         assert_eq!(
             overrides.destroy_call_count(),

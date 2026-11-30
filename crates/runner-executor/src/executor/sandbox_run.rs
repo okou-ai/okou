@@ -1124,19 +1124,20 @@ async fn create_sandbox(
     factory: &dyn SandboxFactory,
     config: SandboxConfig,
     telemetry: &mut JobTelemetry,
-) -> sandbox::Result<Box<dyn Sandbox>> {
+) -> (sandbox::Result<Box<dyn Sandbox>>, Duration) {
     let started = Instant::now();
     let result = {
         let mut observer = FreshSandboxFactoryCreateObserver { telemetry };
         factory.create_with_observer(config, &mut observer).await
     };
+    let elapsed = started.elapsed();
     telemetry.record(
         RUNNER_FRESH_SANDBOX_FACTORY_CREATE,
-        started.elapsed(),
+        elapsed,
         result.is_ok(),
         result.is_err().then_some(SANDBOX_FACTORY_CREATE_FAILED),
     );
-    result
+    (result, elapsed)
 }
 
 async fn create_started_sandbox(
@@ -1186,10 +1187,9 @@ async fn create_started_sandbox(
     };
 
     info!(run_id = %context.run_id, sandbox_id = %sandbox_id, "creating sandbox");
-    let t = Instant::now();
-    let create_result = if let Some(storage) = deferred_storage {
+    let (create_result, factory_elapsed) = if let Some(storage) = deferred_storage {
         // Both owners must settle before binding the Run or starting Guest work.
-        let (prepared, created) = {
+        let (prepared, (created, factory_elapsed)) = {
             let mut phase = telemetry.concurrent_phase();
             let (factory_telemetry, storage_telemetry) = phase.collectors();
             tokio::join!(
@@ -1206,12 +1206,6 @@ async fn create_started_sandbox(
             Err(error) => Some(error),
         };
         if let Some(error) = storage_failure {
-            telemetry.record(
-                "sandbox_create",
-                t.elapsed(),
-                false,
-                Some(&error.to_string()),
-            );
             let cleanup_completed = match created {
                 Ok(sandbox) => destroy_sandbox_panic_safe(factory, sandbox)
                     .await
@@ -1223,14 +1217,19 @@ async fn create_started_sandbox(
                 cleanup_completed,
             ));
         }
-        created
+        (created, factory_elapsed)
     } else {
         create_sandbox(factory, sandbox_config, telemetry).await
     };
     let mut sandbox = match create_result {
         Ok(sandbox) => sandbox,
         Err(e) => {
-            telemetry.record("sandbox_create", t.elapsed(), false, Some(&e.to_string()));
+            telemetry.record(
+                "sandbox_create",
+                factory_elapsed,
+                false,
+                Some(&e.to_string()),
+            );
             return Err(SandboxPrepareError::retry_without_home_image(
                 e.into(),
                 true,
@@ -1238,10 +1237,13 @@ async fn create_started_sandbox(
         }
     };
 
+    // Count sandbox work on either side of the Storage join.
+    let activation_started = Instant::now();
+    let sandbox_create_elapsed = || factory_elapsed + activation_started.elapsed();
     if let Err(error) = sandbox.bind_run_control(&context.run_id.to_string()) {
         telemetry.record(
             "sandbox_create",
-            t.elapsed(),
+            sandbox_create_elapsed(),
             false,
             Some(&error.to_string()),
         );
@@ -1283,7 +1285,12 @@ async fn create_started_sandbox(
                 proxy_register_elapsed,
                 &e.to_string(),
             );
-            telemetry.record("sandbox_create", t.elapsed(), false, Some(&e.to_string()));
+            telemetry.record(
+                "sandbox_create",
+                sandbox_create_elapsed(),
+                false,
+                Some(&e.to_string()),
+            );
             let _ = destroy_sandbox_panic_safe(factory, sandbox).await;
             return Err(SandboxPrepareError::fatal(e));
         }
@@ -1319,7 +1326,12 @@ async fn create_started_sandbox(
             false,
             Some(SANDBOX_START_FAILED),
         );
-        telemetry.record("sandbox_create", t.elapsed(), false, Some(&e.to_string()));
+        telemetry.record(
+            "sandbox_create",
+            sandbox_create_elapsed(),
+            false,
+            Some(&e.to_string()),
+        );
         let unregister_completed =
             match unregister_proxy_registry(config, &source_ip, context.run_id).await {
                 Ok(()) => true,
@@ -1374,7 +1386,7 @@ async fn create_started_sandbox(
         true,
         None,
     );
-    telemetry.record("sandbox_create", t.elapsed(), true, None);
+    telemetry.record("sandbox_create", sandbox_create_elapsed(), true, None);
 
     let (mut error, unregister_warning, prepared_guest_runtime) = 'prepare: {
         let prepared_guest_runtime = if codex_model_catalog_prefetch {
