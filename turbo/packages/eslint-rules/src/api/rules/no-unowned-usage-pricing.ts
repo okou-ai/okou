@@ -152,10 +152,9 @@ export const noUnownedUsagePricing = createRule({
         for (const property of current.properties) {
           if (
             property.type === AST_NODE_TYPES.Property &&
-            propertyName(property) === name &&
-            property.value.type !== AST_NODE_TYPES.AssignmentPattern
+            propertyName(property) === name
           ) {
-            return property.value as TSESTree.Expression;
+            return property.value;
           }
           if (property.type === AST_NODE_TYPES.SpreadElement) {
             const spread = objectPropertyExpression(
@@ -596,11 +595,8 @@ export const noUnownedUsagePricing = createRule({
           if (property.type === AST_NODE_TYPES.SpreadElement) {
             return providerExpressions(property.argument, nextSeen);
           }
-          if (
-            propertyName(property) === "provider" &&
-            property.value.type !== AST_NODE_TYPES.AssignmentPattern
-          ) {
-            return [property.value as TSESTree.Expression];
+          if (propertyName(property) === "provider") {
+            return [property.value];
           }
           return [];
         });

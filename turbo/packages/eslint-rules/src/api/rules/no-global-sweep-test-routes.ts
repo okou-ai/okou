@@ -392,14 +392,8 @@ export const noGlobalSweepTestRoutes = createRule({
           }
           continue;
         }
-        if (
-          propertyName(property) === "routes" &&
-          property.value.type !== AST_NODE_TYPES.AssignmentPattern
-        ) {
-          return isAggregateRoutes(
-            property.value as TSESTree.Expression,
-            nextSeen,
-          );
+        if (propertyName(property) === "routes") {
+          return isAggregateRoutes(property.value, nextSeen);
         }
       }
       return null;
@@ -609,12 +603,9 @@ export const noGlobalSweepTestRoutes = createRule({
           }
           continue;
         }
-        if (
-          propertyName(property) === name &&
-          property.value.type !== AST_NODE_TYPES.AssignmentPattern
-        ) {
+        if (propertyName(property) === name) {
           return factoryPathResolution(
-            property.value as TSESTree.Expression,
+            property.value,
             remainingPath,
             kind,
             nextSeen,

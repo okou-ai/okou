@@ -138,10 +138,9 @@ export const noProductionStaffEntitlementMutation = createRule({
         for (const property of current.properties) {
           if (
             property.type === AST_NODE_TYPES.Property &&
-            propertyName(property) === name &&
-            property.value.type !== AST_NODE_TYPES.AssignmentPattern
+            propertyName(property) === name
           ) {
-            return property.value as TSESTree.Expression;
+            return property.value;
           }
           if (property.type === AST_NODE_TYPES.SpreadElement) {
             const nested = expressionProperty(
