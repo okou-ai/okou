@@ -1,7 +1,10 @@
 import { processHostedDomainChecks$ } from "../services/hosted-domain-verification-jobs.service";
 import { recoverLinkApprovalWorkflows$ } from "../services/link-approval-workflow.service";
 import { command } from "ccstate";
-import { cronProcessBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
+import {
+  cronLegacyWorkflowBundleInventoryContract,
+  cronProcessBackgroundJobsContract,
+} from "@okouai/api-contracts/contracts/cron";
 import type { RouteEntry } from "../route-entry";
 import { executeDurableUserExportWork$ } from "../services/user-export-durable.service";
 import { cleanupDurableUserExports$ } from "../services/user-export-cleanup.service";
@@ -18,6 +21,7 @@ import { prepareMarketingRewardSources$ } from "../services/marketing-reward-sou
 import { queryOf } from "../context/request";
 import { env } from "../../lib/env";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
+import { inventoryLegacyWorkflowBundles$ } from "../services/legacy-workflow-bundle-inventory.service";
 
 const process$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!get(hasValidCronSecret$)) {
@@ -87,6 +91,26 @@ const process$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const inventory$ = command(async ({ get, set }, signal: AbortSignal) => {
+  if (!get(hasValidCronSecret$)) {
+    return cronUnauthorized();
+  }
+  const query = get(
+    queryOf(cronLegacyWorkflowBundleInventoryContract.inventory),
+  );
+  const inventory = await set(inventoryLegacyWorkflowBundles$, query, signal);
+  return inventory === null
+    ? createErrorResponse(
+        "REQUEST_DEADLINE_EXCEEDED",
+        "Workflow bundle inventory timed out before completing an item",
+      )
+    : { status: 200 as const, body: inventory };
+});
+
 export const cronProcessBackgroundJobsRoutes: readonly RouteEntry[] = [
   { route: cronProcessBackgroundJobsContract.process, handler: process$ },
+  {
+    route: cronLegacyWorkflowBundleInventoryContract.inventory,
+    handler: inventory$,
+  },
 ];

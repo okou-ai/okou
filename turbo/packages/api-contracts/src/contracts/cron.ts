@@ -693,3 +693,29 @@ export const cronProcessBackgroundJobsContract = c.router({
       "Resume compatible background jobs and reclaim terminal export resources",
   },
 });
+
+/** On-demand verification for the historical Workflow bundle migration. */
+export const cronLegacyWorkflowBundleInventoryContract = c.router({
+  inventory: {
+    method: "GET",
+    path: "/api/cron/legacy-workflow-bundle-inventory",
+    headers: authHeadersSchema,
+    query: object({
+      after: uuid().optional(),
+      limit: coerce.number().int().min(1).max(20).default(20),
+    }),
+    responses: {
+      200: object({
+        canonical: number().int().nonnegative(),
+        documentOnly: number().int().nonnegative(),
+        attachmentOnly: number().int().nonnegative(),
+        documentAndAttachment: number().int().nonnegative(),
+        unresolved: number().int().nonnegative(),
+        nextCursor: uuid().nullable(),
+      }),
+      401: apiErrorSchema,
+      503: apiErrorSchema,
+    },
+    summary: "Verify a page of legacy Workflow bundles without changing data",
+  },
+});
