@@ -3,6 +3,7 @@ package ai.okou.android
 import android.app.LocaleManager
 import android.app.UiModeManager
 import android.content.res.Configuration
+import android.os.Build
 import android.view.KeyEvent
 import androidx.core.view.WindowCompat
 import androidx.test.core.app.ActivityScenario
@@ -44,14 +45,16 @@ class NativeShellTest {
             var systemDark = false
             requireNotNull(scenario).onActivity { systemDark = isNight(it) }
             val manual = if (systemDark) R.string.appearance_light else R.string.appearance_dark
+            val useSystemNavigation = Build.VERSION.SDK_INT == Build.VERSION_CODES.VANILLA_ICE_CREAM
+            val lightNavigation = if (useSystemNavigation) !systemDark else systemDark
             device.openChatListSettings(app)
             openAppearance()
             awaitSelectable(R.string.appearance_system)
             selectAppearance(manual)
-            awaitBars(light = systemDark)
+            awaitBars(systemDark, lightNavigation, useSystemNavigation)
             closeActivity()
             launch()
-            awaitBars(light = systemDark)
+            awaitBars(systemDark, lightNavigation, useSystemNavigation)
             device.openChatListSettings(app)
             openAppearance()
             awaitSelected(manual)
@@ -238,12 +241,18 @@ class NativeShellTest {
             device.hasObject(appearanceOption(id).checked(true).enabled(true))
         }
 
-    private fun awaitBars(light: Boolean) =
-        awaitActivity("Native system bars follow the resolved app appearance") { activity ->
+    private fun awaitBars(
+        light: Boolean,
+        lightNavigation: Boolean = light,
+        navigationContrast: Boolean = false,
+    ) =
+        awaitActivity("Native system bars use the expected appearance and navigation contrast") {
+            activity ->
             val controller =
                 WindowCompat.getInsetsController(activity.window, activity.window.decorView)
             controller.isAppearanceLightStatusBars == light &&
-                controller.isAppearanceLightNavigationBars == light
+                controller.isAppearanceLightNavigationBars == lightNavigation &&
+                activity.window.isNavigationBarContrastEnforced == navigationContrast
         }
 
     private fun awaitActivity(description: String, check: (MainActivity) -> Boolean) =

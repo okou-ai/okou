@@ -136,7 +136,7 @@ class MainActivity : AppCompatActivity() {
             val systemDark = isSystemInDarkTheme()
             val theme = preferences?.theme ?: cachedPreferences?.theme
             val dark = theme?.resolveDark(systemDark) ?: systemDark
-            LaunchedEffect(dark) {
+            LaunchedEffect(dark, systemDark) {
                 val style =
                     if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     else
@@ -144,7 +144,16 @@ class MainActivity : AppCompatActivity() {
                             android.graphics.Color.TRANSPARENT,
                             android.graphics.Color.BLACK,
                         )
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                if (
+                    Build.VERSION.SDK_INT == Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+                        dark != systemDark
+                ) {
+                    // Android 15 can retain the system tint for three-button navigation.
+                    // Use its contrast backdrop with that tint.
+                    enableEdgeToEdge(statusBarStyle = style)
+                } else {
+                    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                }
             }
             OkouTheme(
                 dark,
