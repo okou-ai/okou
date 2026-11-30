@@ -10,6 +10,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.151.0](https://github.com/okou-ai/okou/compare/api-v2.150.0...api-v2.151.0) (2026-11-30)
+
+
+### Features
+
+* **api:** accept atom member usage pack grants on free plans ([#52061](https://github.com/okou-ai/okou/issues/52061)) ([04d3f3d](https://github.com/okou-ai/okou/commit/04d3f3decceb21b7dd362fab9526b25e7dcc8682))
+* **api:** provision stripe customers when workspaces are created ([#52077](https://github.com/okou-ai/okou/issues/52077)) ([01bc78f](https://github.com/okou-ai/okou/commit/01bc78f77104ff7e3082f115f825518bb5526163))
+
+
+### Performance Improvements
+
+* **api:** backfill legacy workflow bundles from cron ([#52059](https://github.com/okou-ai/okou/issues/52059)) ([c15dc68](https://github.com/okou-ai/okou/commit/c15dc6802f4eda806f212b52cc8c094157da9838))
+* **api:** bind connector catalog slugs as arrays ([#52027](https://github.com/okou-ai/okou/issues/52027)) ([8f1ff66](https://github.com/okou-ai/okou/commit/8f1ff66db283c094439281828620a1c9d37fd17f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.3
+    * @okouai/core bumped to 8.891.4
+    * @okouai/db bumped to 2.74.13
+    * @okouai/pi-agent-runtime bumped to 1.52.122
+
 ## [2.150.0](https://github.com/okou-ai/okou/compare/api-v2.149.0...api-v2.150.0) (2026-11-30)
 
 
