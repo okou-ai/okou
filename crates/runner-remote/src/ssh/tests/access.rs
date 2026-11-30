@@ -538,11 +538,10 @@ async fn sftp_files_preserve_bytes_through_bounded_origin_reads() {
         assert!(upload["residue"].is_null());
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
-        let (download, received) = super::files::download(&h, &path).await;
+        let download = super::files::download_exact(&h, &path, &bytes).await;
         assert_eq!(download["type"], "completed", "{download}");
         assert_eq!(download["bytes"], bytes.len());
         assert_eq!(download["sha256"], upload["sha256"]);
-        assert_eq!(received, bytes);
         wait_for(|| h.observed.reservations.load(Ordering::SeqCst) == 0).await;
         h.shutdown().await;
         wait_for(|| gateway.observed.closed.load(Ordering::SeqCst) == 2).await;
@@ -562,10 +561,9 @@ async fn sftp_files_roundtrip_over_access_with_real_bytes_and_hashes() {
         let upload = super::files::upload(&h, &path, &bytes, size != 0).await;
         assert_eq!(upload["type"], "completed", "{upload}");
         assert_eq!(upload["sha256"], hex::encode(Sha256::digest(&bytes)));
-        let (download, received) = super::files::download(&h, &path).await;
+        let download = super::files::download_exact(&h, &path, &bytes).await;
         assert_eq!(download["type"], "completed", "{download}");
         assert_eq!(download["sha256"], upload["sha256"]);
-        assert_eq!(received, bytes);
     }
     h.shutdown().await;
     wait_for(|| gateway.observed.closed.load(Ordering::SeqCst) == 4).await;
