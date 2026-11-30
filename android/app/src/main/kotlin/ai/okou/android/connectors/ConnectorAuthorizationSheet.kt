@@ -236,7 +236,9 @@ internal fun ConnectorAuthorizationSheet(
             is ConnectorAuthorization.Browser ->
                 if (browserOpened) R.string.connector_verify_authorization
                 else R.string.connector_open_provider
-            is ConnectorAuthorization.Device -> R.string.connector_continue_provider
+            is ConnectorAuthorization.Device ->
+                if (browserOpened) R.string.connector_waiting_authorization
+                else R.string.connector_continue_provider
             is ConnectorAuthorization.External ->
                 when {
                     checkingCode -> R.string.connector_checking_code
@@ -259,6 +261,7 @@ internal fun ConnectorAuthorizationSheet(
         when (step) {
             is ConnectorAuthorization.Receipt,
             is ConnectorAuthorization.DeviceVerification -> canDismiss
+            is ConnectorAuthorization.Device -> canContinue && !browserOpened
             is ConnectorAuthorization.External ->
                 canContinue &&
                     (awaitingExternalReceipt || codeLength in 1..CONNECTOR_EXTERNAL_CODE_LIMIT)

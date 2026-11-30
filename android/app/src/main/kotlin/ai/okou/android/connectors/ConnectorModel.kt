@@ -686,6 +686,7 @@ class ConnectorModel(
         val action = mutableState.value.action ?: return
         if (!open || !authorized() || action.busy || action.awaitingExternalReceipt) return
         val step = action.authorization ?: return
+        if (step is ConnectorAuthorization.Device && action.browserOpened) return
         if (authorizationExpired()) {
             // The device job may still be receiving the result of a poll sent before expiry.
             if (step !is ConnectorAuthorization.Device) {

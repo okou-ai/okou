@@ -1,5 +1,6 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
@@ -9,6 +10,7 @@ import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import android.content.Intent
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -287,7 +289,7 @@ class ConnectorSheetLayoutTest {
     @Test
     @OptIn(ExperimentalTestApi::class)
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun deviceSetupRequiresACurrentCatalogChoiceBeforeRequestingACode() {
+    fun deviceSetupUsesACurrentChoiceAndWaitsAfterOpeningTheProvider() {
         ConnectorApiFixture(includeGrantExamples = true, requireDeviceEnvironment = true).use {
             fixture ->
             withConnectors(fixture) { model ->
@@ -316,6 +318,18 @@ class ConnectorSheetLayoutTest {
                 submit.assertIsEnabled().performClick()
                 compose.waitUntilAtLeastOneExists(hasText(CONNECTOR_EXAMPLE_DEVICE_CODE), 10_000)
                 assertEquals(1, fixture.deviceStartRequests.get())
+                val touchBounds = submit.fetchSemanticsNode().touchBoundsInRoot
+                assertTrue(touchBounds.height >= with(compose.density) { 48.dp.toPx() })
+                submit.assertIsEnabled().performClick()
+
+                val waiting = "Waiting for authorization…"
+                compose.waitUntilAtLeastOneExists(hasText(waiting), 10_000)
+                compose.onNodeWithText(waiting).assertIsNotEnabled()
+                compose.onNodeWithText(CONNECTOR_EXAMPLE_DEVICE_CODE).assertIsDisplayed()
+                compose.onNodeWithText("Cancel").assertIsEnabled()
+                val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+                assertEquals(Intent.ACTION_VIEW, intent.action)
+                assertEquals(CONNECTOR_AUTHORIZATION_URL, intent.dataString)
             }
         }
     }
