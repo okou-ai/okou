@@ -584,7 +584,7 @@ internal fun ChatConnectorOptionsButton(
                             coldFailure,
                             R.string.connector_load_failed,
                         ) {
-                            if (rememberContentReadSkeleton()) {
+                            if (rememberContentReadSkeleton(overview?.startedAt)) {
                                 ConnectorDirectorySkeleton(
                                     recommended = false,
                                     containerColor = Color.Transparent,
@@ -647,7 +647,11 @@ internal fun ChatConnectorOptionsButton(
                     coldFailure,
                     R.string.connector_accounts_failed,
                 ) {
-                    ConnectorSkeleton(stringResource(R.string.connector_loading_accounts), rows = 2)
+                    ConnectorSkeleton(
+                        stringResource(R.string.connector_loading_accounts),
+                        rows = 2,
+                        visible = rememberContentReadSkeleton(reading?.startedAt),
+                    )
                 }
             } else {
                 val serviceSlug = summary.entry.slug

@@ -312,6 +312,37 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
     }
 
     @Test
+    fun coldDetailReadClockEndsWhenSelectionIsRetired() {
+        val clock = TestTimeSource()
+        withModel(CONNECTOR_CALENDAR, clock = clock) { fixture, model ->
+            val reply = CountDownLatch(1)
+            fixture.detailReplyGate = reply
+            try {
+                model.select("slack")
+                val pending = model.await {
+                    it.detail.startedAt != null && it.accounts.data != null
+                }
+                assertNull(pending.detail.data)
+                assertEquals(0.seconds, pending.detail.startedAt?.elapsedNow())
+
+                model.select(null)
+                assertNull(model.uiState.value.detail.startedAt)
+                model.pause()
+                model.select("slack")
+                assertNull(model.uiState.value.detail.startedAt)
+                model.resume()
+                val replacement = model.await { it.detail.startedAt != null }
+                assertTrue(pending.detail.startedAt !== replacement.detail.startedAt)
+                reply.countDown()
+                val loaded = model.await { it.detail.data?.entry?.slug == "slack" }
+                assertNull(loaded.detail.startedAt)
+            } finally {
+                reply.countDown()
+            }
+        }
+    }
+
+    @Test
     fun unavailableCatalogDetailDiscardsRetainedMetadataAndPermissions() {
         withModel("gmail") { fixture, model ->
             model.showPermissions()

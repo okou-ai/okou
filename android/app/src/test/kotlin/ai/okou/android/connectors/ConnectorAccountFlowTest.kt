@@ -7,6 +7,7 @@ import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.rememberContentReadSkeleton
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.input.key.Key
@@ -51,6 +52,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -68,14 +71,25 @@ class ConnectorAccountFlowTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun loadingRowsStayHiddenDuringTheInitialReadGracePeriod() {
+    fun lateMountedLoadingRowsWaitOnlyForTheRestOfTheReadGracePeriod() {
+        val clock = TestTimeSource()
+        val startedAt = clock.markNow()
+        clock += 160.milliseconds
         compose.mainClock.autoAdvance = false
         try {
-            compose.setContent { OkouTheme(false) { ConnectorSkeleton("Loading connectors", 1) } }
+            compose.setContent {
+                OkouTheme(false) {
+                    ConnectorSkeleton(
+                        "Loading connectors",
+                        rows = 1,
+                        visible = rememberContentReadSkeleton(startedAt),
+                    )
+                }
+            }
             val skeleton = compose.onNodeWithContentDescription("Loading connectors")
-            compose.mainClock.advanceTimeBy(224)
+            compose.mainClock.advanceTimeBy(48)
             skeleton.assertDoesNotExist()
-            compose.mainClock.advanceTimeBy(64)
+            compose.mainClock.advanceTimeBy(100)
             skeleton.assertIsDisplayed()
         } finally {
             compose.mainClock.autoAdvance = true
