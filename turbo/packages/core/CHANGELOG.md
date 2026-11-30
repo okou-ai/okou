@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.890.3](https://github.com/okou-ai/okou/compare/core-v8.890.2...core-v8.890.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **core:** enable remote devices for staff workspaces ([#51904](https://github.com/okou-ai/okou/issues/51904)) ([f318860](https://github.com/okou-ai/okou/commit/f318860a901c2dab1ac83321f0e59413d9dcae11))
+
 ## [8.890.2](https://github.com/okou-ai/okou/compare/core-v8.890.1...core-v8.890.2) (2026-11-29)
 
 

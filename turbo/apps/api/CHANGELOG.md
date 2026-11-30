@@ -10,6 +10,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.147.1](https://github.com/okou-ai/okou/compare/api-v2.147.0...api-v2.147.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **core:** enable remote devices for staff workspaces ([#51904](https://github.com/okou-ai/okou/issues/51904)) ([f318860](https://github.com/okou-ai/okou/commit/f318860a901c2dab1ac83321f0e59413d9dcae11))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.890.3
+    * @okouai/db bumped to 2.74.8
+    * @okouai/pi-agent-runtime bumped to 1.52.117
+
 ## [2.147.0](https://github.com/okou-ai/okou/compare/api-v2.146.1...api-v2.147.0) (2026-11-29)
 
 
