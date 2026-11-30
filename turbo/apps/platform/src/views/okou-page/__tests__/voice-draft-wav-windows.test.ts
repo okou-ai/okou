@@ -22,9 +22,11 @@ async function record(
   {
     vadProbability = 0.95,
     onWindowReceived,
+    onPolishRequested,
   }: {
     vadProbability?: number | ((frame: Float32Array) => number);
     onWindowReceived?: (count: number) => void;
+    onPolishRequested?: (segments: readonly string[]) => void;
   } = {},
 ) {
   const microphone = context.mocks.deferred<(samples: Float32Array) => void>();
@@ -69,6 +71,7 @@ async function record(
     });
   });
   context.mocks.api(voiceIoPolishSegmentsContract.post, ({ body, respond }) => {
+    onPolishRequested?.(body.segments);
     return respond(200, { text: body.segments.join(" ") });
   });
   createChatCapabilityHelpers(context).installCapabilityChat({ events: [] });
@@ -79,13 +82,18 @@ async function record(
   return { editor, files, stop, microphone: await microphone.promise };
 }
 test("voice-draft-audio-014 A stopped 42-second recording transcribes four overlapping windows", async () => {
-  const { files, editor, stop } = await record(rate, 41 * rate);
-  click(stop);
-  await waitFor(() => {
-    return expect(editor).toHaveTextContent(
-      "Window 1 Window 2 Window 3 Window 4",
-    );
+  const polishRequest = context.mocks.deferred<readonly string[]>();
+  const { files, editor, stop } = await record(rate, 41 * rate, {
+    onPolishRequested: polishRequest.resolve,
   });
+  click(stop);
+  // The polish request follows all four sequential transcriptions.
+  await expect(polishRequest.promise).resolves.toStrictEqual([
+    "Window 1",
+    "Window 2",
+    "Window 3",
+    "Window 4",
+  ]);
   expect(
     files.map((file) => {
       return [
@@ -100,6 +108,12 @@ test("voice-draft-audio-014 A stopped 42-second recording transcribes four overl
     [26, 41, 2],
     [39, 42, 2],
   ]);
+  await waitFor(
+    () => {
+      expect(editor).toHaveTextContent("Window 1 Window 2 Window 3 Window 4");
+    },
+    { container: editor },
+  );
 });
 test("voice-draft-audio-002 The first full window is delivered while the microphone is still recording", async () => {
   const { files, stop, editor } = await record(240_000, 0);
