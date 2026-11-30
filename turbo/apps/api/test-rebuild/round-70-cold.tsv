@@ -39,3 +39,15 @@ src/signals/routes/__tests__/template-guidance-public-run.test.ts	template-guida
 src/signals/routes/__tests__/template-guidance-public-run.test.ts	template-guidance-publication-019	first-sweep	906.5,871.9,906.6	906.5	906.6	1000	0
 src/signals/routes/__tests__/template-guidance-public-run.test.ts	template-guidance-publication-026	first-sweep	1042.4,1363.2,1342.5	1342.5	1363.2	-	3
 src/signals/routes/__tests__/template-guidance-public-run.test.ts	template-guidance-publication-026	initial-narrowed-given	1290.9,1035.3,1379.3	1290.9	1379.3	-	3
+src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-001	first-sweep	834.9,837.1,823.7	834.9	837.1	1000	0
+src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-002	first-sweep	1068.7,1089.7,1117.8	1089.7	1117.8	-	2
+src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-003	first-sweep	880.5,899.9,932.0	899.9	932.0	1000	0
+src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-005	first-sweep	1072.9,1088.3,1057.2	1072.9	1088.3	-	0
+src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-007	first-sweep	851.1,876.0,867.4	867.4	876.0	1000	0
+src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-010	first-sweep	1076.3,1077.9,1077.5	1077.5	1077.9	-	3
+src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-013	first-sweep	897.9,910.3,884.7	897.9	910.3	1000	0
+src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-017	first-sweep	972.4,866.5,940.7	940.7	972.4	1000	0
+src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-018	first-sweep	853.6,986.1,858.9	858.9	986.1	1000	0
+src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-002	initial-narrowed-given	1080.2,1072.9,1078.5	1078.5	1080.2	-	0
+src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-005	initial-narrowed-given	1012.1,996.2,1016.7	1012.1	1016.7	-	0
+src/signals/routes/__tests__/feishu-conversation-public-run.test.ts	feishu-conversation-010	initial-narrowed-given	1064.9,1196.9,1110.5	1110.5	1196.9	-	3

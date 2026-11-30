@@ -161,3 +161,4 @@ integrations-email-002	^\[ERROR\]\[App\] Unhandled request error: Email workspac
 wallet-074	^\[WARN\]\[api:link-wallet\] Link wallet provider request failed \{$	The simulated Link approval provider returns HTTP 503 before the explicit retry recovers the recorded purchase.
 integrations.bdd-054	^\[WARN\]\[InternalCallbacksSlackChat\] Canonical Slack delivery failed \{$	Part 2 deliberately returns a Slack channel_not_found platform error after the Run completes.
 integrations-wechat-042	^\[WARN\]\[api:wechat:connect\] WeChat welcome failed \{$	Tencent deliberately returns HTTP 503 for the first welcome, which must remain unknown in public history.
+feishu-conversation-018	^\[WARN\]\[FeishuDispatch\] Failed to load Feishu conversation history \{$	Lark deliberately returns HTTP 500 for chat history. The test verifies that the request still dispatches with the surviving thread context.

@@ -8,6 +8,8 @@ import {
   feishuConnectContract,
   larkConnectContract,
 } from "@okouai/api-contracts/contracts/feishu-connect";
+import { feishuBrowserConnectContract } from "@okouai/api-contracts/contracts/feishu-browser-connect";
+import { feishuEventsContract } from "@okouai/api-contracts/contracts/feishu-events";
 import { feishuOauthContract } from "@okouai/api-contracts/contracts/feishu-oauth";
 import {
   FEISHU_PLATFORMS,
@@ -15,12 +17,9 @@ import {
 } from "@okouai/core/feishu-platform";
 import { HttpResponse, http } from "msw";
 import { expect } from "vitest";
-import { object, string } from "zod";
+import { boolean, object, string } from "zod";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
-import {
-  setupApp,
-  setupRawAppRequest,
-} from "../../../../__tests__/test-helpers";
+import { setupApp } from "../../../../__tests__/test-helpers";
 import { mockEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
 import { server } from "../../../../mocks/server";
@@ -40,12 +39,15 @@ function createConnectClients(context: TestContext) {
   return {
     feishuConnect: connectApp(feishuConnectContract),
     larkConnect: connectApp(larkConnectContract),
-    events: setupRawAppRequest({ context, routes: feishuEventsRoutes }),
-    browser: setupRawAppRequest({
-      context,
-      routes: feishuBrowserConnectRoutes,
-    }),
-    oauth: setupRawAppRequest({ context, routes: feishuOauthRoutes }),
+    events: setupApp({ context, routes: feishuEventsRoutes })(
+      feishuEventsContract,
+    ),
+    browser: setupApp({ context, routes: feishuBrowserConnectRoutes })(
+      feishuBrowserConnectContract,
+    ),
+    oauth: setupApp({ context, routes: feishuOauthRoutes })(
+      feishuOauthContract,
+    ),
   };
 }
 
@@ -58,6 +60,7 @@ export function createArtifactFeishuInstaller(context: TestContext) {
       options: {
         readonly extraSwitches?: Record<string, boolean>;
         readonly bindOwner?: boolean;
+        readonly botName?: string;
         readonly extraMembers?: readonly {
           readonly user: ApiTestUser;
           readonly openId: string;
@@ -114,6 +117,7 @@ async function installArtifactFeishuWithClients(
   options: {
     readonly extraSwitches?: Record<string, boolean>;
     readonly bindOwner?: boolean;
+    readonly botName?: string;
     readonly extraMembers?: readonly {
       readonly user: ApiTestUser;
       readonly openId: string;
@@ -126,7 +130,12 @@ async function installArtifactFeishuWithClients(
   const encryptKey = "annotation-feishu-encrypt-key";
   const verificationToken = "annotation-feishu-verification-token";
   const apiOrigin = FEISHU_PLATFORMS[platform].apiOrigin;
-  const repliesByMessage = new Map<string, string[]>();
+  const repliesByMessage = new Map<
+    string,
+    { content: string; reply_in_thread?: boolean }[]
+  >();
+  const botOpenId = `ou_bot_${appId}`;
+  const reactionMessages: string[] = [];
   const openIdByCode = new Map<string, string>();
   const actorsById = new Map<string, ApiTestUser>([[actor.userId, actor]]);
   for (const extra of options.extraMembers ?? []) {
@@ -151,7 +160,10 @@ async function installArtifactFeishuWithClients(
     http.get(`${apiOrigin}/open-apis/bot/v3/info`, () => {
       return HttpResponse.json({
         code: 0,
-        bot: { open_id: `ou_bot_${appId}`, app_name: "Annotation bot" },
+        bot: {
+          open_id: botOpenId,
+          app_name: options.botName ?? "Annotation bot",
+        },
       });
     }),
     http.post(
@@ -181,10 +193,13 @@ async function installArtifactFeishuWithClients(
     http.post(
       `${apiOrigin}/open-apis/im/v1/messages/:messageId/reply`,
       async ({ params, request }) => {
-        const body = object({ content: string() }).parse(await request.json());
+        const body = object({
+          content: string(),
+          reply_in_thread: boolean().optional(),
+        }).parse(await request.json());
         const messageId = String(params.messageId);
         const list = repliesByMessage.get(messageId) ?? [];
-        list.push(body.content);
+        list.push(body);
         repliesByMessage.set(messageId, list);
         return HttpResponse.json({
           code: 0,
@@ -206,7 +221,8 @@ async function installArtifactFeishuWithClients(
     }),
     http.post(
       `${apiOrigin}/open-apis/im/v1/messages/:messageId/reactions`,
-      () => {
+      ({ params }) => {
+        reactionMessages.push(String(params.messageId));
         return HttpResponse.json({
           code: 0,
           data: { reaction_id: randomUUID() },
@@ -245,7 +261,10 @@ async function installArtifactFeishuWithClients(
     throw new Error("Expected the public Feishu installation");
   }
 
-  const callbackAddress = callbackUrl;
+  expect(new URL(callbackUrl).pathname).toBe(
+    `/api/webhooks/feishu/events/${installationId}`,
+  );
+  const callbackInstallationId = installationId;
   async function post(payload: unknown, expectedStatus = 200) {
     const iv = randomBytes(16);
     const cipher = createCipheriv(
@@ -265,9 +284,9 @@ async function installArtifactFeishuWithClients(
     const signature = createHash("sha256")
       .update(`${timestamp}${nonce}${encryptKey}${body}`)
       .digest("hex");
-    const response = await clients.events(callbackAddress, {
-      method: "POST",
-      headers: {
+    const response = await clients.events.post({
+      params: { installationId: callbackInstallationId },
+      extraHeaders: {
         "content-type": "application/json",
         "x-lark-request-timestamp": timestamp,
         "x-lark-request-nonce": nonce,
@@ -314,9 +333,9 @@ async function installArtifactFeishuWithClients(
   }) {
     const connectUrlText = (repliesByMessage.get(prepared.messageId) ?? [])
       .find((reply) => {
-        return reply.includes("Connect your account");
+        return reply.content.includes("Connect your account");
       })
-      ?.match(/https:\/\/[^"\s]+/u)?.[0];
+      ?.content.match(/https:\/\/[^"\s]+/u)?.[0];
     if (!connectUrlText) {
       throw new Error("Expected the real Feishu browser-connect link");
     }
@@ -335,18 +354,18 @@ async function installArtifactFeishuWithClients(
       ts: Number(requiredQuery("ts")),
       sig: requiredQuery("sig"),
     };
-    const connecting = await clients.browser("/api/feishu/connect", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        cookie: `__session=${prepared.user.userId}`,
-        origin: connectUrl.origin,
-      },
-      body: JSON.stringify(connectBody),
-    });
-    expect(connecting.status).toBe(200);
-    const authorization = object({ openUrl: string() }).parse(connecting.body);
-    const state = new URL(authorization.openUrl).searchParams.get("state");
+    const connecting = await accept(
+      clients.browser.connectFromApp({
+        headers: {},
+        extraHeaders: {
+          cookie: `__session=${prepared.user.userId}`,
+          origin: connectUrl.origin,
+        },
+        body: connectBody,
+      }),
+      [200],
+    );
+    const state = new URL(connecting.body.openUrl).searchParams.get("state");
     if (!state) {
       throw new Error("Expected the public Feishu OAuth state");
     }
@@ -358,11 +377,12 @@ async function installArtifactFeishuWithClients(
   }) {
     const code = `annotation-${randomUUID()}`;
     openIdByCode.set(code, started.memberOpenId);
-    const callback = await clients.oauth(
-      `${feishuOauthContract.callback.path}?${new URLSearchParams({ code, responseMode: "json", state: started.state })}`,
-      { method: "GET" },
+    await accept(
+      clients.oauth.callback({
+        query: { code, responseMode: "json", state: started.state },
+      }),
+      [200],
     );
-    expect(callback.status).toBe(200);
   }
   async function bind(user: ApiTestUser, memberOpenId: string) {
     const prepared = await prepareBind(user, memberOpenId);
@@ -396,6 +416,23 @@ async function installArtifactFeishuWithClients(
   }
   return {
     ownerOpenId,
+    botOpenId,
+    reactionCount(messageId: string) {
+      return reactionMessages.filter((id) => {
+        return id === messageId;
+      }).length;
+    },
+    replies(messageId: string) {
+      return repliesByMessage.get(messageId) ?? [];
+    },
+    async remove() {
+      installClerkSessionRouter(context, actor, actorsById);
+      await accept(
+        client.remove({ headers: { authorization: "Bearer clerk-session" } }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+    },
     installationId,
     apiOrigin,
     tenantKey,
