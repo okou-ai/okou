@@ -265,14 +265,14 @@ fn cleanup_mountpoint_continues_after_protected_root_entry() {
         &[],
         &[],
         |candidate| Ok(candidate == path),
-        |entry| {
+        |_, entry, _| {
             if entry.file_name() == OsStr::new("lost+found") {
                 Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     "protected filesystem metadata",
                 ))
             } else {
-                remove_entry(entry)
+                remove_entry(entry, || Ok(false))
             }
         },
         remove_directory_tree,

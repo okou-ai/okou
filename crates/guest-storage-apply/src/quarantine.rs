@@ -5,6 +5,7 @@ use guest_contracts::runtime_paths;
 use guest_contracts::storage_manifest::Manifest;
 use guest_contracts::storage_paths::normalize_path;
 use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -112,19 +113,46 @@ impl Quarantine {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(error) => return Err(error),
         };
-        let metadata = match fs::symlink_metadata(source.proc_path().join(&name)) {
+        self.move_directory(&source, &name, &logical, can_rename)
+    }
+
+    /// Called after selective cleanup has ruled out protected descendants.
+    pub(crate) fn try_move_selective_child(
+        &self,
+        source: &CleanupDirectory,
+        name: &OsStr,
+        logical: &Path,
+        can_rename: impl FnOnce(&Path, u64) -> io::Result<bool>,
+    ) -> io::Result<bool> {
+        if !logical
+            .parent()
+            .is_some_and(|parent| self.eligible.contains(parent))
+        {
+            return Ok(false);
+        }
+        self.move_directory(source, name, logical, can_rename)
+    }
+
+    fn move_directory(
+        &self,
+        source: &CleanupDirectory,
+        name: &OsStr,
+        logical: &Path,
+        can_rename: impl FnOnce(&Path, u64) -> io::Result<bool>,
+    ) -> io::Result<bool> {
+        let metadata = match fs::symlink_metadata(source.proc_path().join(name)) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(error) => return Err(error),
         };
         if !metadata.is_dir()
             || metadata.dev() != self.device
-            || !can_rename(&logical, metadata.dev())?
+            || !can_rename(logical, metadata.dev())?
         {
             return Ok(false);
         }
         let destination = format!(".stale-input-{}", uuid::Uuid::new_v4());
-        match source.rename_child_to(&name, &self.parent, destination.as_ref()) {
+        match source.rename_child_to(name, &self.parent, destination.as_ref()) {
             Ok(()) => Ok(true),
             // Nothing moved. Keep the required synchronous cleanup for a
             // filesystem boundary that device identity alone cannot establish.

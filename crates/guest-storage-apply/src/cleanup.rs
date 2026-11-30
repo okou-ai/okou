@@ -34,7 +34,7 @@ pub(crate) fn cleanup_stale_paths(
         preserved,
         retained_roots,
         |path| detector.is_mount_point(path),
-        remove_entry,
+        |_, entry, _| remove_entry(entry, || Ok(false)),
         remove_directory_tree,
     )
 }
@@ -51,7 +51,16 @@ pub(crate) fn cleanup_stale_paths_with_quarantine(
         preserved,
         retained_roots,
         |path| detector.is_mount_point(path),
-        remove_entry,
+        |directory, entry, logical| {
+            remove_entry(entry, || {
+                quarantine.try_move_selective_child(
+                    directory,
+                    &entry.file_name(),
+                    logical,
+                    |logical, device| detector.can_quarantine(logical, device),
+                )
+            })
+        },
         |path| {
             if quarantine.try_move(path, |logical, device| {
                 detector.can_quarantine(logical, device)
@@ -78,7 +87,7 @@ where
         preserved,
         &[],
         |path| detector.is_mount_point(path),
-        remove_entry,
+        |_, entry, _| remove_entry(entry, || Ok(false)),
         remove_directory_tree,
     )
 }
@@ -97,7 +106,7 @@ where
         preserved,
         &[],
         |path| Ok(is_mount_point(path)),
-        remove_entry,
+        |_, entry, _| remove_entry(entry, || Ok(false)),
         remove_directory_tree,
     )
 }
@@ -112,7 +121,7 @@ fn cleanup_stale_paths_with_options<M, R, T>(
 ) -> io::Result<()>
 where
     M: Fn(&Path) -> io::Result<bool>,
-    R: Fn(&fs::DirEntry) -> io::Result<()>,
+    R: Fn(&CleanupDirectory, &fs::DirEntry, &Path) -> io::Result<()>,
     T: Fn(&Path) -> io::Result<RemoveOutcome>,
 {
     let preserved = PreservedPaths::new(preserved);
@@ -238,7 +247,7 @@ fn clean_directory_contents<M, R>(
 ) -> io::Result<()>
 where
     M: Fn(&Path) -> io::Result<bool>,
-    R: Fn(&fs::DirEntry) -> io::Result<()>,
+    R: Fn(&CleanupDirectory, &fs::DirEntry, &Path) -> io::Result<()>,
 {
     let directory = match CleanupDirectory::open(original_path) {
         Ok(directory) => directory,
@@ -271,7 +280,7 @@ where
             continue;
         }
 
-        if let Err(e) = remove_entry(&entry) {
+        if let Err(e) = remove_entry(&directory, &entry, &logical_entry_path) {
             // ext4 may expose root-owned recovery metadata on a mounted disk.
             // Only that root entry may survive a permission failure; stale
             // managed files must not silently survive cleanup.
@@ -297,12 +306,17 @@ where
     Ok(())
 }
 
-fn remove_entry(entry: &fs::DirEntry) -> io::Result<()> {
-    let entry_path = entry.path();
+fn remove_entry(
+    entry: &fs::DirEntry,
+    isolate_directory: impl FnOnce() -> io::Result<bool>,
+) -> io::Result<()> {
     if entry.file_type()?.is_dir() {
-        fs::remove_dir_all(entry_path)
+        if !isolate_directory()? {
+            fs::remove_dir_all(entry.path())?;
+        }
+        Ok(())
     } else {
-        fs::remove_file(entry_path)
+        fs::remove_file(entry.path())
     }
 }
 
