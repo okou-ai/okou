@@ -471,12 +471,13 @@ describe("live chat SSH Run inventory", () => {
     expect(connections.connections).toStrictEqual([connection]);
 
     // Installed clients still use the original directory and move endpoints.
-    const legacyMove = (deviceId: string) =>
-      policy.legacyMove({
+    const legacyMove = (deviceId: string) => {
+      return policy.legacyMove({
         headers,
         params: { deviceId, kind: "ssh", channelId: connection.id },
         body: undefined,
       });
+    };
     await accept(legacyMove(foreignId), [404]);
     await accept(legacyMove(source.id), [204]);
 
