@@ -102,9 +102,16 @@ private data class ServiceEventText(
     val marker: String? = null,
 )
 
+private val fixedServiceEventMessages =
+    setOf(
+        "A new email arrived.",
+        "A Notion child page was created under the configured parent page.",
+        "A Notion database item was created.",
+        "A Notion page was updated.",
+    )
+
 private val serviceEventMessages =
     listOf(
-        ServiceEventText("A new email arrived."),
         ServiceEventText("A new email arrived from "),
         ServiceEventText("A new email arrived with subject \"", "\"."),
         ServiceEventText("Gmail label \"", marker = "\" was added to an email"),
@@ -129,16 +136,16 @@ private val serviceEventMessages =
         ServiceEventText("Notion page \"", "\" was created under the configured parent page."),
         ServiceEventText("Notion item \"", "\" was created in the configured database."),
         ServiceEventText("Notion page \"", "\" was updated."),
-        ServiceEventText("A Notion child page was created under the configured parent page."),
-        ServiceEventText("A Notion database item was created in the configured database."),
-        ServiceEventText("A Notion page was updated."),
     )
 
 private fun workflowTriggerKind(body: String): WorkflowTriggerKind =
     if (
-        serviceEventMessages.any { (prefix, suffix, marker) ->
-            body.startsWith(prefix) && body.endsWith(suffix) && (marker == null || marker in body)
-        }
+        body in fixedServiceEventMessages ||
+            serviceEventMessages.any { (prefix, suffix, marker) ->
+                body.startsWith(prefix) &&
+                    body.endsWith(suffix) &&
+                    (marker == null || marker in body)
+            }
     )
         WorkflowTriggerKind.Event
     else WorkflowTriggerKind.Unknown

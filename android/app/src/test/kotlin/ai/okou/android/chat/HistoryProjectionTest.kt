@@ -66,6 +66,7 @@ class HistoryProjectionTest {
                 "A new response from Alex was submitted to Google Form \"Release\".",
                 "A Google Meet transcript is ready.",
                 "Notion item \"Timeline\" was created in the configured database.",
+                "A Notion database item was created.",
                 "A signed webhook request was received.",
             )
         for (body in bodies) {
@@ -89,6 +90,13 @@ class HistoryProjectionTest {
             (custom.trigger?.origin as? HistoryTriggerOrigin.Workflow)?.kind,
         )
         assertNull(custom.trigger?.template)
+        val customNotion = "A Notion database item was created. Check the deadline."
+        val notionMessage = triggerMessage(automation(), textPart(customNotion))
+        assertEquals(customNotion, notionMessage.blocks.single().text)
+        assertEquals(
+            WorkflowTriggerKind.Unknown,
+            (notionMessage.trigger?.origin as? HistoryTriggerOrigin.Workflow)?.kind,
+        )
     }
 
     @Test
