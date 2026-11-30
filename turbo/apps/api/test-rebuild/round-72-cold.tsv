@@ -20,3 +20,16 @@ src/signals/routes/__tests__/banking-public-run.test.ts	banking-003	first-sweep	
 src/signals/routes/__tests__/banking-public-run.test.ts	banking-004	first-sweep	657.3,656.6,635.3	656.6	657.3	800	0
 src/signals/routes/__tests__/banking-public-run.test.ts	banking-006	first-sweep	719.3,757.1,721.9	721.9	757.1	800	0
 src/signals/routes/__tests__/banking-public-run.test.ts	banking-007	first-sweep	652.7,666.9,663.5	663.5	666.9	800	0
+src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	chat-thread-mark-all-read-003	first-sweep	778.3,844.7,782.7	782.7	844.7	-	3
+src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	chat-thread-mark-all-read-004	first-sweep	635.0,590.7,644.5	635.0	644.5	800	0
+src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	chat-thread-mark-all-read-005	first-sweep	628.4,613.1,613.4	613.4	628.4	800	0
+src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	chat-thread-mark-all-read-006	first-sweep	841.8,754.4,786.9	786.9	841.8	1000	0
+src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	run-lifecycle-completion.bdd-009	first-sweep	663.5,639.2,620.3	639.2	663.5	-	0
+src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	run-lifecycle-completion.bdd-013	first-sweep	578.5,598.7,576.3	578.5	598.7	600	0
+src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	run-lifecycle-completion.bdd-015	first-sweep	578.1,568.0,594.7	578.1	594.7	600	0
+src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	run-lifecycle-completion.bdd-018	first-sweep	576.6,603.0,586.1	586.1	603.0	800	0
+src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	run-lifecycle-completion.bdd-027	first-sweep	575.8,578.4,575.7	575.8	578.4	600	0
+src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	run-lifecycle-completion.bdd-028	first-sweep	660.5,567.4,574.2	574.2	660.5	800	0
+src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	run-lifecycle-completion.bdd-029	first-sweep	571.9,570.0,601.7	571.9	601.7	800	0
+src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	run-reads.bdd-006	first-sweep	555.8,559.1,595.1	559.1	595.1	600	0
+src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	run-reads.bdd-009	first-sweep	590.6,570.2,590.6	590.6	590.6	600	0
