@@ -123,7 +123,6 @@ async function route(other = false, favorites = false) {
       ? {
           featureSwitches: {
             [FeatureSwitchKey.ArtifactLibrary]: true,
-            [FeatureSwitchKey.Star]: true,
           },
         }
       : {}),

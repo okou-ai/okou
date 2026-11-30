@@ -16,11 +16,7 @@ import { onDomEventFn, resetSignal } from "./utils.ts";
 export const artifactFavoritesEnabled$ = computed(async (get) => {
   const owner = get(authenticatedSessionKey$);
   const switches = await get(featureSwitches$);
-  return Boolean(
-    owner &&
-    switches[FeatureSwitchKey.ArtifactLibrary] &&
-    switches[FeatureSwitchKey.Star],
-  );
+  return Boolean(owner && switches[FeatureSwitchKey.ArtifactLibrary]);
 });
 
 const revision$ = state(0);

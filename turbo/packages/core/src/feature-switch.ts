@@ -205,15 +205,9 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ArtifactLibrary]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Browse artifacts in a searchable list with type filters, creation-time sorting, and the existing sidebar previews.",
+      "Browse artifacts in a searchable list with type filters, creation-time sorting, sidebar previews, and personal favorites for your own or shared artifacts.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.Star]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Save your own or shared artifacts to favorites. Requires artifactLibrary.",
-    enabled: false,
   },
   [FeatureSwitchKey.SlashActions]: {
     maintainer: "tongx@okou.ai",
