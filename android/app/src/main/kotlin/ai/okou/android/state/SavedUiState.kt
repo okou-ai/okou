@@ -38,6 +38,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 
@@ -1024,22 +1025,61 @@ private fun rememberUiIds(limit: Int): SavedUiIds {
 internal class ConversationUiState(
     private val holder: SaveableStateHolder,
     private val recent: SavedUiIds,
+    private val composerSlots: MutableState<Map<String, String>>,
 ) {
     fun open(id: String) {
-        recent.record(id).forEach(holder::removeState)
+        val expired = recent.record(id)
+        val slots = composerSlots.value
+        expired.forEach {
+            holder.removeState(it)
+            holder.removeState(composerKey(it))
+        }
+        val retained = if (expired.isEmpty()) slots else slots - expired.toSet()
+        composerSlots.value =
+            if (id.startsWith("new:") && id != "new:" && id !in retained)
+                retained + (id to "project-draft:${UUID.randomUUID()}")
+            else retained
+    }
+
+    fun handOffComposer(source: String, threadId: String) {
+        val sourceSlot = composerSlots.value[source] ?: source
+        holder.removeState(composerKey(threadId))
+        // Retain the mounted editor for the accepted thread and give the next draft its own slot.
+        composerSlots.value =
+            composerSlots.value + (source to "after-send:$threadId") + (threadId to sourceSlot)
+        open(source)
     }
 
     @Composable
     fun Content(id: String, content: @Composable () -> Unit) {
         holder.SaveableStateProvider(id, content)
     }
+
+    @Composable
+    fun ComposerContent(id: String, content: @Composable () -> Unit) {
+        holder.SaveableStateProvider(composerKey(id), content)
+    }
+
+    private fun composerKey(id: String) = "composer:${composerSlots.value[id] ?: id}"
 }
 
 @Composable
 internal fun rememberConversationUiState(): ConversationUiState {
     val holder = rememberSaveableStateHolder()
     val recent = rememberUiIds(SavedStatePolicy.CONVERSATION_STATES)
-    return remember(holder, recent) { ConversationUiState(holder, recent) }
+    val composerSlots =
+        rememberSaveable(
+            stateSaver =
+                listSaver<Map<String, String>, String>(
+                    save = { it.flatMap { (id, slot) -> listOf(id, slot) } },
+                    restore = { saved -> saved.chunked(2).associate { (id, slot) -> id to slot } },
+                ),
+        ) {
+            mutableStateOf(emptyMap())
+        }
+    return remember(holder, recent, composerSlots) {
+        ConversationUiState(holder, recent, composerSlots)
+    }
 }
 
 internal class JournalEditor(
