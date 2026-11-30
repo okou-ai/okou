@@ -33,6 +33,7 @@ OWNER = "model-provider:openrouter-codex"
 HOST = "openrouter.ai"
 _MAX_JSON_DEPTH = 128
 _MAX_JSON_WORK = 262_144
+_JSON_PARSE_SLICE_BYTES = 4096
 _TOOL_ITEM_DEPTH = 2
 _TOOL_TYPE_DEPTH = 3
 _HTTPS_PORT = 443
@@ -316,9 +317,10 @@ class _PresetDocument:
         )
 
     def feed(self, chunk: bytes) -> None:
-        self.parser.feed(chunk)
-        if not self.parser.accepts_more_input():
-            self.finish()
+        for offset in range(0, len(chunk), _JSON_PARSE_SLICE_BYTES):
+            self.parser.feed(chunk[offset : offset + _JSON_PARSE_SLICE_BYTES])
+            if not self.parser.accepts_more_input():
+                self.finish()
 
     def finish(self) -> None:
         result = self.parser.finish()
@@ -360,8 +362,7 @@ def validate_request(flow: http.HTTPFlow, sandbox: dict) -> PresetPolicy:
     if flow.request.stream or body is None or len(body) != length:
         raise RequestRejectedError("incomplete_body")
     document = _PresetDocument(policy)
-    for offset in range(0, len(body), managed_upload.PARSE_SLICE):
-        document.feed(body[offset : offset + managed_upload.PARSE_SLICE])
+    document.feed(body)
     document.finish()
     return policy
 
