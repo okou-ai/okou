@@ -3,27 +3,7 @@ use serde_json::{Value, json};
 
 fn parse(value: Value, supports_ssh: bool) -> Result<Credential, Failure> {
     let response: ResolveResponse = serde_json::from_value(value).unwrap();
-    let ResolveResponse::ResolvedAppleDh {
-        host,
-        port,
-        generation,
-        transport,
-        authentication,
-        security,
-    } = response
-    else {
-        panic!("expected Apple DH outcome");
-    };
-    apple_dh_credential(
-        chrono::Utc::now(),
-        host,
-        port,
-        generation,
-        transport,
-        authentication,
-        security,
-        supports_ssh,
-    )
+    apple_credential(chrono::Utc::now(), response, supports_ssh)
 }
 
 fn response() -> Value {
@@ -59,6 +39,10 @@ fn accepts_only_exact_ssh_loopback_apple_tuple() {
     ipv6["host"] = json!("::1");
     assert!(parse(ipv6, true).is_ok());
     assert!(matches!(parse(response(), false), Err(Failure::Authority)));
+
+    let mut mismatched = response();
+    mismatched["outcome"] = json!("resolved_apple_srp");
+    assert!(matches!(parse(mismatched, true), Err(Failure::Authority)));
 
     for (pointer, value) in [
         ("/host", json!("localhost")),
