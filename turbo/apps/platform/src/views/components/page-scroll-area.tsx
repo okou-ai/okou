@@ -23,6 +23,14 @@ import { SCROLL_FADE_Y_START_WHEN_OVERFLOWING } from "../okou-page/scroll-fade.t
  * scroll handler on the element whose content they describe. The shared
  * `ScrollBar` replaces the native one, as it does for the chat transcript and
  * the chat list.
+ *
+ * `tabIndex` is forwarded only when a page supplies one: an explicit
+ * `undefined` would override the viewport's own focusability, which Base UI
+ * keeps reachable from the keyboard while the region scrolls. The content's
+ * `minWidth` is reset because Base UI sizes it to `fit-content` for horizontal
+ * scrolling; this region only scrolls vertically, and a fit-content minimum
+ * lets a `truncate` row widen the page past the viewport instead of
+ * truncating.
  */
 export function PageScrollArea({
   children,
@@ -47,7 +55,7 @@ export function PageScrollArea({
         ref={viewportRef}
         data-slot="scroll-area-viewport"
         data-testid={testId}
-        tabIndex={tabIndex}
+        {...(tabIndex === undefined ? {} : { tabIndex })}
         onScroll={onScroll}
         aria-busy={busy}
         className={cn(
@@ -56,7 +64,9 @@ export function PageScrollArea({
           className,
         )}
       >
-        <ScrollArea.Content>{children}</ScrollArea.Content>
+        <ScrollArea.Content style={{ minWidth: 0 }}>
+          {children}
+        </ScrollArea.Content>
       </ScrollArea.Viewport>
       <ScrollBar />
     </ScrollArea.Root>
