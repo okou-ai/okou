@@ -83,7 +83,7 @@ class SavedUiStateTest {
                 mode = WorkflowsMode.Directory,
                 id = "release-workflow",
                 tab = WorkflowTab.Automations,
-                resourceReturnRow = "workflow:release-workflow",
+                sourceReturnRow = "workflow:release-workflow",
             )
         var observed = WorkflowsRoute()
         restoration.setContent {

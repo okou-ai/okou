@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_trigger_loop">लूप ट्रिगर</string>
+    <string name="conversation_trigger_once">एक बार का शेड्यूल ट्रिगर</string>
+    <string name="conversation_trigger_manual">मैन्युअल ट्रिगर</string>
+    <string name="conversation_trigger_debug">डीबग ट्रिगर</string>
+    <string name="conversation_trigger_event">इवेंट ट्रिगर</string>
+    <string name="conversation_trigger_workflow">वर्कफ़्लो ट्रिगर</string>
+    <string name="conversation_trigger_chat">चैट से</string>
+    <string name="conversation_trigger_external">%1$s से</string>
+    <string name="conversation_trigger_external_unknown">बाहरी स्रोत</string>
+    <string name="conversation_trigger_body_scheduled">शेड्यूल किया गया रन शुरू हुआ।</string>
+    <string name="conversation_trigger_body_loop">अगला रन शुरू हुआ।</string>
+    <string name="conversation_trigger_body_once">एक बार का शेड्यूल किया गया रन शुरू हुआ।</string>
+    <string name="conversation_trigger_body_manual">मैन्युअल रन शुरू हुआ।</string>
+    <string name="conversation_trigger_body_debug">डीबग ब्रीफ़ का अनुरोध किया गया।</string>
+    <string name="conversation_trigger_body_webhook">हस्ताक्षरित वेबहुक अनुरोध मिला।</string>
+    <string name="conversation_trigger_body_meet">Google Meet की ट्रांसक्रिप्ट तैयार है।</string>
+    <string name="conversation_trigger_body_chat_completed">स्रोत चैट का काम पूरा हुआ।</string>
+    <string name="conversation_trigger_body_chat_failed">स्रोत चैट का काम विफल हुआ।</string>
+    <string name="conversation_trigger_body_chat_cancelled">स्रोत चैट का काम रद्द हुआ।</string>
+</resources>

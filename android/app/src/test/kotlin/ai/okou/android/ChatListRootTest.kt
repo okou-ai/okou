@@ -1859,6 +1859,98 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w960dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun triggerSourceOpensTheExactRunAndReturnsToItsOriginalRow() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            val app = compose.activity.application as ChatListApplication
+            val originRun = "a2251dc3-3333-4333-8333-333333333333"
+            val missingRun = "a2251dc3-4444-4444-8444-444444444444"
+            val first = "a2251dc3-5555-4555-8555-555555555555"
+            val second = "a2251dc3-6666-4666-8666-666666666666"
+            fun triggered(runId: String, seq: Long, sourceRun: String) =
+                listOf(
+                    historyEventWire(
+                        runId,
+                        seq,
+                        type = "input.automation",
+                        payload =
+                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"A run in the watched chat thread completed."},{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","runId":"$sourceRun","titleSnapshot":"Launch planning"}]}}""",
+                        run = runId,
+                    ),
+                    historyEventWire(
+                        UUID.nameUUIDFromBytes("$runId-completed".toByteArray()).toString(),
+                        seq + 1,
+                        type = "run.completed",
+                        payload = "null",
+                        run = runId,
+                    ),
+                )
+            app.fixture.setHistoryEvents(
+                CHAT_PERSONAL,
+                triggered(first, 1, originRun) + triggered(second, 3, missingRun),
+            )
+            app.fixture.setHistoryEvents(
+                CHAT_IN_PROJECT,
+                listOf(
+                    historyEventWire(
+                        originRun,
+                        1,
+                        CHAT_IN_PROJECT,
+                        "input.prompt",
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Target run input"}]}}""",
+                        run = originRun,
+                    ),
+                    historyEventWire(
+                        "a2251dc3-7777-4777-8777-777777777777",
+                        2,
+                        CHAT_IN_PROJECT,
+                        "run.completed",
+                        payload = "null",
+                        run = originRun,
+                    ),
+                    historyEventWire(
+                        HISTORY_LAST_EVENT,
+                        3,
+                        CHAT_IN_PROJECT,
+                        "input.prompt",
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Another run input"}]}}""",
+                    ),
+                ),
+            )
+            app.responseGate.countDown()
+            awaitListAndNames()
+            compose.onNodeWithText("Personal chat").performClick()
+            val tag = "trigger_source_$first"
+            compose.waitUntilExactlyOneExists(hasTestTag(tag), 10_000)
+            val source = compose.onNodeWithTag(tag)
+            val sourceBounds = source.getUnclippedBoundsInRoot()
+            source.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            source.performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("conversation_find_hit"), 10_000)
+            compose.onNodeWithText("Target run input").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag(tag) and isFocused(), 10_000)
+            assertEquals(sourceBounds, source.getUnclippedBoundsInRoot())
+
+            val missingTag = "trigger_source_$second"
+            compose.onNodeWithTag("conversation").performScrollToKey(second)
+            compose.onNodeWithTag(missingTag).performClick()
+            compose.waitUntilExactlyOneExists(
+                hasText("This conversation link is unavailable"),
+                10_000,
+            )
+            compose.onNode(hasTestTag(missingTag) and hasClickAction()).assertDoesNotExist()
+            compose.onNodeWithTag(missingTag).assertIsDisplayed()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h800dp")
     fun linkedConversationReturnsToSourceWhenTheDestinationIsDeletedElsewhere() {
         val app = compose.activity.application as ChatListApplication
         app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"

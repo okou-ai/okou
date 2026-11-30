@@ -1,0 +1,198 @@
+package ai.okou.android.chat
+
+import ai.okou.android.R
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+private const val TriggerFocusPrefix = "trigger_source_"
+
+internal fun triggerFocusMessage(key: String?): String? =
+    key?.takeIf { it.startsWith(TriggerFocusPrefix) }?.removePrefix(TriggerFocusPrefix)
+
+internal fun HistoryTriggerOrigin.destination(): ConversationLink? =
+    when (this) {
+        is HistoryTriggerOrigin.Workflow -> workflowId?.let { ConversationLink.Workflow(it) }
+        is HistoryTriggerOrigin.Chat ->
+            ConversationLink.Chat(source.threadId, MessageLinkAnchor(source.runId, isRun = true))
+        is HistoryTriggerOrigin.Integration -> source.sourceLink()
+    }
+
+@Composable
+internal fun ConversationTriggerSource(
+    messageId: String,
+    origin: HistoryTriggerOrigin,
+    links: ConversationLinkActions?,
+) {
+    val key = TriggerFocusPrefix + messageId
+    val candidate = remember(origin) { origin.destination() }
+    val destination = candidate?.takeIf { links?.canOpenTrigger?.invoke(it) == true }
+    val (label, icon) =
+        when (origin) {
+            is HistoryTriggerOrigin.Workflow -> {
+                val (labelId, iconId) =
+                    when (origin.kind) {
+                        WorkflowTriggerKind.Scheduled ->
+                            R.string.workflow_history_scheduled to R.drawable.ic_event
+                        WorkflowTriggerKind.Loop ->
+                            R.string.conversation_trigger_loop to R.drawable.ic_update
+                        WorkflowTriggerKind.Once ->
+                            R.string.conversation_trigger_once to R.drawable.ic_event
+                        WorkflowTriggerKind.Manual ->
+                            R.string.conversation_trigger_manual to R.drawable.ic_account_tree
+                        WorkflowTriggerKind.Debug ->
+                            R.string.conversation_trigger_debug to R.drawable.ic_account_tree
+                        WorkflowTriggerKind.Event ->
+                            R.string.conversation_trigger_event to R.drawable.ic_account_tree
+                        WorkflowTriggerKind.Unknown ->
+                            R.string.conversation_trigger_workflow to R.drawable.ic_account_tree
+                    }
+                namedTrigger(stringResource(labelId), origin.name) to iconId
+            }
+            is HistoryTriggerOrigin.Chat ->
+                namedTrigger(
+                    stringResource(R.string.conversation_trigger_chat),
+                    origin.title?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.chat_untitled),
+                ) to R.drawable.ic_chat_bubble
+            is HistoryTriggerOrigin.Integration -> {
+                val source = origin.source
+                if (source.kind == "mcp") {
+                    namedTrigger(
+                        stringResource(R.string.conversation_trigger_external, "MCP"),
+                        source.clientName,
+                    ) to R.drawable.ic_extension
+                } else {
+                    val name = source.displayName()
+                    val label =
+                        if (name == null)
+                            stringResource(R.string.conversation_trigger_external_unknown)
+                        else stringResource(R.string.conversation_trigger_external, name)
+                    label to R.drawable.ic_chat_bubble
+                }
+            }
+        }
+    val focus = remember(key) { FocusRequester() }
+    var focused by remember(key) { mutableStateOf(false) }
+    val restore = links?.restoreKey == key
+    val interaction =
+        when {
+            destination != null && links != null ->
+                Modifier.clickable(role = Role.Button) { links.open(destination, key) }
+            restore || focused -> Modifier.focusable()
+            else -> Modifier
+        }
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.heightIn(min = if (destination != null) 48.dp else 28.dp)
+            .testTag(key)
+            .clip(RoundedCornerShape(8.dp))
+            .focusRequester(focus)
+            .onFocusChanged { focused = it.isFocused }
+            .then(interaction),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(16.dp), tint = tint)
+        SingleLineTriggerText(
+            label,
+            MaterialTheme.typography.bodyMedium,
+            tint,
+            Modifier.weight(1f, fill = false),
+        )
+        if (destination != null)
+            Icon(
+                painterResource(R.drawable.ic_chevron_right),
+                null,
+                Modifier.size(16.dp),
+                tint = tint,
+            )
+    }
+    if (restore) {
+        LaunchedEffect(key) {
+            if (focus.requestFocus()) links.restored()
+        }
+    }
+}
+
+@Composable
+private fun namedTrigger(label: String, title: String?): String =
+    if (title.isNullOrBlank()) label
+    else stringResource(R.string.conversation_trigger_named, label, title)
+
+@Composable
+internal fun ConversationTriggerBody(
+    original: String,
+    template: HistoryTriggerTemplate?,
+    style: TextStyle,
+    color: Color,
+) {
+    val localized =
+        when (template) {
+            HistoryTriggerTemplate.Scheduled -> R.string.conversation_trigger_body_scheduled
+            HistoryTriggerTemplate.Loop -> R.string.conversation_trigger_body_loop
+            HistoryTriggerTemplate.Once -> R.string.conversation_trigger_body_once
+            HistoryTriggerTemplate.Manual -> R.string.conversation_trigger_body_manual
+            HistoryTriggerTemplate.Debug -> R.string.conversation_trigger_body_debug
+            HistoryTriggerTemplate.Webhook -> R.string.conversation_trigger_body_webhook
+            HistoryTriggerTemplate.GoogleMeet -> R.string.conversation_trigger_body_meet
+            HistoryTriggerTemplate.ChatCompleted ->
+                R.string.conversation_trigger_body_chat_completed
+            HistoryTriggerTemplate.ChatFailed -> R.string.conversation_trigger_body_chat_failed
+            HistoryTriggerTemplate.ChatCancelled ->
+                R.string.conversation_trigger_body_chat_cancelled
+            null -> null
+        }
+    SingleLineTriggerText(localized?.let { stringResource(it) } ?: original, style, color)
+}
+
+@Composable
+private fun SingleLineTriggerText(
+    value: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val line = remember(value) { value.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ') }
+    val fullText =
+        if (line == value) Modifier
+        else Modifier.clearAndSetSemantics { text = AnnotatedString(value) }
+    Text(
+        line,
+        modifier.then(fullText),
+        style = style,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}

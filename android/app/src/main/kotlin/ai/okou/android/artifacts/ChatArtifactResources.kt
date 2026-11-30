@@ -10,7 +10,8 @@ import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.MessageLinkAnchor
-import ai.okou.android.chat.conversationLink
+import ai.okou.android.chat.displayName
+import ai.okou.android.chat.sourceLink
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.state.rememberArtifactPageState
@@ -204,7 +205,7 @@ internal fun ChatArtifactResources(
             workflows?.readStart.takeIf { workflows?.confirmed == null },
         )
     val external = references?.origin as? ChatResourceOrigin.External
-    val externalTitle = external?.let { resourceSourceTitle(it) }
+    val externalTitle = external?.displayName()
     val forwarded =
         (references?.origin as? ChatResourceOrigin.Forwarded)?.takeIf {
             it.threadId != threadId &&
@@ -529,36 +530,6 @@ internal fun ChatArtifactResources(
             ArtifactRefreshFeedback(refreshSnackbar, Modifier.align(Alignment.BottomCenter))
         }
     }
-}
-
-private val whatsappMessage = Regex("https://wa\\.me/[0-9]+")
-private val discordMessage = Regex("https://discord\\.com/channels/(?:[0-9]+|@me)/[0-9]+/[0-9]+")
-
-@Composable
-private fun resourceSourceTitle(source: ChatResourceOrigin.External): String? =
-    when (source.kind) {
-        "mcp" -> source.clientName?.takeIf { it.isNotBlank() } ?: "MCP"
-        "slack" -> "Slack"
-        "discord" -> "Discord"
-        "wechat" -> stringResource(R.string.chat_resources_wechat)
-        "feishu" ->
-            if (source.href?.startsWith("https://applink.larksuite.com/") == true) "Lark"
-            else stringResource(R.string.chat_resources_feishu)
-        "lark" -> "Lark"
-        "teams" -> "Microsoft Teams"
-        "telegram" -> "Telegram"
-        "github" -> "GitHub"
-        "agentphone" ->
-            if (source.href?.matches(whatsappMessage) == true) "WhatsApp"
-            else stringResource(R.string.chat_resources_messages)
-        else -> null
-    }
-
-private fun ChatResourceOrigin.External.sourceLink(): ConversationLink.Web? {
-    val target = href ?: return null
-    if (kind == "mcp" || kind == "discord" && !target.matches(discordMessage)) return null
-    val link = conversationLink(target) as? ConversationLink.Web
-    return link?.takeIf { it.url.isHttps }
 }
 
 @Composable

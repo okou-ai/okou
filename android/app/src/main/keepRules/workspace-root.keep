@@ -1,0 +1,7 @@
+# R8 9.5.29 can emit an invalid integer operand in the optimized OkouApp
+# method when the Compose change mask lands above register 255.
+# Remove when the optimized method passes the API 35 Release smoke test
+# on a compiler with the register allocation fix.
+-keepclassmembers,allowshrinking,allowobfuscation class ai.okou.android.OkouAppKt {
+    public static void OkouApp(...);
+}
