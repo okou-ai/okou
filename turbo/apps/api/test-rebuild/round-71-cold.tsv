@@ -50,3 +50,16 @@ src/signals/routes/__tests__/slack-run-outbound-messages.test.ts	integrations-sl
 src/signals/routes/__tests__/slack-run-outbound-messages.test.ts	integrations-slack-message-026	first-sweep	642.9,661.7,641.6	642.9	661.7	800	0
 src/signals/routes/__tests__/slack-run-outbound-messages.test.ts	integrations-slack-message-027	first-sweep	619.8,676.6,645.8	645.8	676.6	800	0
 src/signals/routes/__tests__/slack-run-outbound-messages.test.ts	integrations-slack-message-028	first-sweep	655.0,666.9,748.8	666.9	748.8	800	0
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-002	first-sweep	880.8,880.1,860.3	880.1	880.8	1000	0
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-003	first-sweep	852.2,845.0,1018.3	852.2	1018.3	-	0
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-004	first-sweep	870.5,860.4,810.7	860.4	870.5	1000	0
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-005	first-sweep	831.2,829.3,805.8	829.3	831.2	1000	0
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-007	first-sweep	893.0,851.3,843.4	851.3	893.0	1000	0
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-009	first-sweep	843.9,792.3,824.0	824.0	843.9	1000	0
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-010	first-sweep	797.8,779.0,793.5	793.5	797.8	800	0
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-013	first-sweep	676.2,686.6,685.0	685.0	686.6	800	0
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-014	first-sweep	840.2,792.1,777.3	792.1	840.2	1000	0
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-017	first-sweep	793.2,922.1,786.2	793.2	922.1	1000	0
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-019	first-sweep	865.8,783.5,821.9	821.9	865.8	1000	0
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-021	first-sweep	835.8,846.4,835.3	835.8	846.4	1000	0
+src/signals/routes/__tests__/feishu-run-outbound-messages.test.ts	integrations-feishu-message-023	first-sweep	818.5,826.9,806.6	818.5	826.9	1000	0
