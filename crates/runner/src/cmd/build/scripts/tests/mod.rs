@@ -591,6 +591,18 @@ fn template_installs_and_verifies_ffmpeg() {
 }
 
 #[test]
+fn template_installs_and_verifies_python_command() {
+    assert!(
+        template_build_installs_apt_package("python-is-python3"),
+        "build-template.sh should install the python command into sandbox templates"
+    );
+    assert!(
+        VERIFY_SCRIPT.contains(r#"check_required_executable "/usr/bin/python" "python""#),
+        "verify-rootfs.sh should verify the python command is present in sandbox images"
+    );
+}
+
+#[test]
 fn template_installs_and_verifies_presentation_renderers() {
     for package in ["libreoffice-impress", "poppler-utils"] {
         assert!(

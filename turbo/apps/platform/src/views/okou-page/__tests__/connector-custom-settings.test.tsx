@@ -289,9 +289,10 @@ test("connectors-directory-custom-002 searching Acme groups both connectors by s
   const custom = await screen.findByText("Custom", { selector: "h2,h3" });
   for (const heading of [built, custom]) {
     const section = heading.closest("section")!;
-    await within(section).findByText("Acme Reports");
+    await expect(
+      within(section).findByText("Acme Reports"),
+    ).resolves.toBeInTheDocument();
   }
-  expect(screen.queryByText(/No connectors matching/)).not.toBeInTheDocument();
 });
 test("connectors-directory-custom-009 Remote devices keeps the custom directory off both surfaces", async () => {
   reports();

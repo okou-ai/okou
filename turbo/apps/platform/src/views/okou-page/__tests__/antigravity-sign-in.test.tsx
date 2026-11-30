@@ -109,12 +109,12 @@ async function openModels(enabled: boolean) {
 test("connects a Google AI account by pasting the redirect address", async () => {
   const calls = serveSignIn();
   await openModels(true);
-  const group = await providerGroup("Google AI (Antigravity)");
+  const group = await providerGroup("Google AI");
   await group.findByText("No accounts connected.");
   click(group.button("Connect account"));
 
   const dialog = await screen.findByRole("dialog", {
-    name: "Connect Google AI (Antigravity)",
+    name: "Connect Google AI",
   });
   const signIn = await findAction("link", "Open Google sign-in", dialog);
   expect(signIn).toHaveAttribute("href", browserUrl);
@@ -141,7 +141,7 @@ test("connects a Google AI account by pasting the redirect address", async () =>
   await waitFor(() => {
     return expect(dialog).not.toBeInTheDocument();
   });
-  const connected = await providerGroup("Google AI (Antigravity)");
+  const connected = await providerGroup("Google AI");
   await connected.findByText("pilot@gmail.com");
   expect(calls.cancel).toBe(0);
 });
@@ -149,10 +149,10 @@ test("connects a Google AI account by pasting the redirect address", async () =>
 test("closing the dialog cancels the pending sign-in", async () => {
   const calls = serveSignIn();
   await openModels(true);
-  const group = await providerGroup("Google AI (Antigravity)");
+  const group = await providerGroup("Google AI");
   click(group.button("Connect account"));
   const dialog = await screen.findByRole("dialog", {
-    name: "Connect Google AI (Antigravity)",
+    name: "Connect Google AI",
   });
   await findAction("link", "Open Google sign-in", dialog);
   click(getAction("button", "Close", dialog));
@@ -166,9 +166,7 @@ test("hides the Google AI group unless the member opted into the pilot", async (
   serveSignIn();
   await openModels(false);
   await providerGroup("Claude");
-  expect(
-    screen.queryByRole("region", { name: "Google AI (Antigravity)" }),
-  ).toBeNull();
+  expect(screen.queryByRole("region", { name: "Google AI" })).toBeNull();
 });
 
 // The catalog lists the pilot models only for members who opted in.

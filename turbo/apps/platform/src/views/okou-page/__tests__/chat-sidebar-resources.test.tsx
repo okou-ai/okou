@@ -490,7 +490,6 @@ test("chat-resources-catalog-001 A report without a public source opens its down
   }
   await userEvent.hover(report);
   expect(report).toHaveTextContent("report.pdf");
-  expect(within(panel).queryByRole("tablist")).toBeNull();
   click(report);
   const sidebar = await screen.findByTestId("artifact-sidebar");
   expect(

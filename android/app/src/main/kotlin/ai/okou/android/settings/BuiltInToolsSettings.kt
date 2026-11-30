@@ -5,6 +5,7 @@ import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.generated.defaultImageToolModel
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.markContentReadStart
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -105,33 +106,61 @@ internal class BuiltInToolsSettings(
     private suspend fun refreshCatalog() {
         val current = state.value.catalog
         if (current.value != null && !current.isStale(nowMillis())) return
-        mutable.update {
-            it.copy(
-                catalog = it.catalog.copy(unavailable = false, refreshing = current.value != null),
-            )
-        }
-        val families = readResource(reportFailure = false, load = service::catalog)
-        currentCoroutineContext().ensureActive()
-        if (!authorized()) return
+        val startedAt = if (current.value == null) markContentReadStart() else null
         mutable.update {
             it.copy(
                 catalog =
-                    if (families == null)
-                        it.catalog.copy(
-                            unavailable = true,
-                            refreshing = false,
-                            refreshFailure = current.value?.let { SettingsRefreshFailure() },
-                        )
-                    else SettingsRead(value = families, readAt = nowMillis()),
+                    it.catalog.copy(
+                        unavailable = false,
+                        refreshing = current.value != null,
+                        initialReadStartedAt = startedAt,
+                    ),
             )
+        }
+        try {
+            val families = readResource(reportFailure = false, load = service::catalog)
+            currentCoroutineContext().ensureActive()
+            if (!authorized()) return
+            mutable.update {
+                it.copy(
+                    catalog =
+                        if (families == null)
+                            it.catalog.copy(
+                                unavailable = true,
+                                refreshing = false,
+                                initialReadStartedAt = null,
+                                refreshFailure = current.value?.let { SettingsRefreshFailure() },
+                            )
+                        else SettingsRead(value = families, readAt = nowMillis()),
+                )
+            }
+        } finally {
+            if (startedAt != null) {
+                mutable.update {
+                    if (it.catalog.initialReadStartedAt === startedAt)
+                        it.copy(catalog = it.catalog.copy(initialReadStartedAt = null))
+                    else it
+                }
+            }
         }
     }
 
     private fun clearCatalogFeedback() {
         mutable.update {
             val catalog = it.catalog
-            if (catalog.refreshing || catalog.refreshFailure != null)
-                it.copy(catalog = catalog.copy(refreshing = false, refreshFailure = null))
+            if (
+                catalog.refreshing ||
+                    catalog.refreshFailure != null ||
+                    catalog.initialReadStartedAt != null
+            )
+                it.copy(
+                    catalog =
+                        catalog.copy(
+                            refreshing = false,
+                            refreshFailure = null,
+                            initialReadStartedAt = null,
+                        ),
+                )
             else it
         }
     }

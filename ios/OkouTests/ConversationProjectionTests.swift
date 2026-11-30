@@ -400,6 +400,32 @@ final class ConversationProjectionTests: XCTestCase {
       })
   }
 
+  func testPartialUsagePrecedesFailureAndLocalFollowupRetiresTheFailure() async throws {
+    let fixture = ConversationHistoryFixture(rows: [
+      try row(1, type: "input.prompt", text: "Analyze"),
+      try row(2, text: "Partial answer\nwith details"),
+      try row(3, type: "run.failed"), try row(4, type: "usage.recorded")
+    ])
+    let conversation = fixture.conversation()
+    defer { conversation.close() }
+    await conversation.refresh()
+    let rows = ConversationRowProjection(
+      conversation: conversation, transcript: conversation.currentTranscript,
+      window: conversation.currentWindow, isSending: false, models: nil
+    ).rows
+    let usage = try XCTUnwrap(rows.firstIndex { row in
+      if case .usage(_, let answer) = row.content {
+        return answer?.id == ConversationHistoryFixture.id(2)
+      }
+      return false
+    })
+    XCTAssertEqual(rows[usage + 1].id, ConversationHistoryFixture.id(3))
+    conversation.draft = "Continue"
+    await conversation.send()
+    XCTAssertTrue(conversation.visibleMessages.contains { $0.text == "Continue" })
+    XCTAssertFalse(conversation.visibleMessages.contains { $0.id == ConversationHistoryFixture.id(3) })
+  }
+
   func testCollapsedWorkSectionPassesHiddenSourcesToAnchorAndClearsWhenExpanded() async throws {
     let fixture = ConversationHistoryFixture(rows: [
       try row(1, type: "input.prompt", text: "Build"),

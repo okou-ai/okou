@@ -83,7 +83,35 @@ struct ConversationRowProjection {
             collapsedWorkSources: collapsedWorkSources)
         )
       case .usage(let runID):
-        result.append(.usage(runID: runID, actionsFor: answerForUsage))
+        var insertion = result.endIndex
+        if answerForUsage == nil {
+          while insertion > 0 {
+            switch result[insertion - 1] {
+            case .failure(let status, _, _, _, _) where status.runID == runID:
+              insertion -= 1
+              continue
+            case .message(let status, _, _, _, _, _, _, _)
+            where status.isCancelled && status.runID == runID:
+              insertion -= 1
+              continue
+            default: break
+            }
+            break
+          }
+          if insertion > 0, insertion < result.endIndex,
+            case .message(let answer, let avatar, let spacing, let retry, let sending, false, true, let sources) =
+              result[insertion - 1], answer.runID == runID
+          {
+            answerForUsage = answer
+            result[insertion - 1] = .message(
+              answer, showsAvatar: avatar, topSpacing: spacing, pendingRetry: retry,
+              isSending: sending, isWorkHistory: false, showsActions: false,
+              collapsedWorkSources: sources)
+          } else {
+            insertion = result.endIndex
+          }
+        }
+        result.insert(.usage(runID: runID, actionsFor: answerForUsage), at: insertion)
         answerForUsage = nil
       }
     }

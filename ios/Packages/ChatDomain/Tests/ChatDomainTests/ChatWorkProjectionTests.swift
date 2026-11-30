@@ -38,6 +38,17 @@ final class ChatWorkProjectionTests: XCTestCase {
     XCTAssertEqual(history.workSections.map(\.endTime), [date(60), date(120)])
   }
 
+  func testSequentialRunsContinueTheSameVisibleWorkSection() throws {
+    let history = try project([
+      input("ask", at: 0), output("first", at: 10), event("done", .runCompleted, at: 12),
+      event("final", .outputMessage, at: 20, runID: "next", content: "Final answer"),
+      event("finished", .runCompleted, at: 30, runID: "next")
+    ])
+    XCTAssertEqual(history.workSections.map(\.anchorMessageID), ["final"])
+    XCTAssertEqual(history.workSections.first?.hiddenMessageIDs, ["first"])
+    XCTAssertEqual(history.workSections.first?.endTime, date(30))
+  }
+
   func testActiveWorkKeepsItsIdentityAsTheLatestOutputChanges() throws {
     let rows = [input("ask", at: 0), output("first", at: 10)]
     let first = try project(rows)

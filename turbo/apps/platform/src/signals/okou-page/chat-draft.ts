@@ -30,6 +30,7 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import {
   messageDocumentToPrompt,
   prependMessageDocument,
+  userMessageVoiceClipIds,
   type EditorDocumentSnapshot,
   type RestoredDraftState,
 } from "./user-message-document-codec.ts";
@@ -720,6 +721,10 @@ export interface DraftSignals {
     [RestorableAttachment[], AbortSignal]
   >;
   removeAttachment$: Command<void, [ChatAttachment]>;
+  voiceClipIds$: Computed<readonly string[]>;
+  appendVoiceClip$: Command<void, [string]>;
+  appendVoiceClips$: Command<void, [readonly string[]]>;
+  clearVoiceClips$: Command<void, []>;
   dragOver$: Computed<boolean>;
   setDragOver$: Command<void, [boolean]>;
   /** Reset all draft state (input, template, attachments). Called after send. */
@@ -1073,6 +1078,7 @@ function createDraftLifecycleSignals({
   draftDocument,
   internalGenerationTemplate$,
   internalAttachments$,
+  internalVoiceClipIds$,
   internalDragOver$,
   reconcileRestoredAttachments$,
 }: {
@@ -1080,6 +1086,7 @@ function createDraftLifecycleSignals({
   draftDocument: ReturnType<typeof createDraftDocumentSignals>;
   internalGenerationTemplate$: State<GenerationTemplateRequest | undefined>;
   internalAttachments$: State<ChatAttachment[]>;
+  internalVoiceClipIds$: State<readonly string[]>;
   internalDragOver$: State<boolean>;
   reconcileRestoredAttachments$: Command<
     Promise<boolean>,
@@ -1098,6 +1105,9 @@ function createDraftLifecycleSignals({
     if (attachments.length > 0) {
       set(internalAttachments$, []);
     }
+    if (get(internalVoiceClipIds$).length > 0) {
+      set(internalVoiceClipIds$, []);
+    }
     set(internalDragOver$, false);
   });
 
@@ -1107,6 +1117,10 @@ function createDraftLifecycleSignals({
       set(draftDocument.setEditorDocument$, null);
       set(internalGenerationTemplate$, value.generationTemplate);
       set(internalAttachments$, value.attachments);
+      set(
+        internalVoiceClipIds$,
+        value.userMessage ? userMessageVoiceClipIds(value.userMessage) : [],
+      );
       set(draftInput.setInput$, value.content);
       set(draftInput.setSuggestionDirection$, value.suggestionDirection);
       set(draftDocument.setRestoredUserMessage$, value.userMessage);
@@ -1147,12 +1161,14 @@ function createComposerDraftPrepend(
     draftDocument,
     internalGenerationTemplate$,
     internalAttachments$,
+    internalVoiceClipIds$,
     seed$,
   }: {
     draftInput: ReturnType<typeof createDraftInputSignals>;
     draftDocument: ReturnType<typeof createDraftDocumentSignals>;
     internalGenerationTemplate$: State<GenerationTemplateRequest | undefined>;
     internalAttachments$: State<ChatAttachment[]>;
+    internalVoiceClipIds$: State<readonly string[]>;
     clear$: Command<void, []>;
     seed$: Command<Promise<boolean>, [DraftSeed, AbortSignal]>;
   },
@@ -1166,19 +1182,36 @@ function createComposerDraftPrepend(
       if (!value.draftUserMessage) {
         throw new Error("Missing suggestion composer document");
       }
+      const voiceClipIds = get(internalVoiceClipIds$);
       const hadLocalDraft =
         get(draftInput.hasLocalInput$) ||
         get(internalGenerationTemplate$) !== undefined ||
-        get(internalAttachments$).length > 0;
+        get(internalAttachments$).length > 0 ||
+        voiceClipIds.length > 0;
       const current =
         set(draftDocument.readEditorDocument$)?.toMessageDocument({
           selectedTemplate: get(internalGenerationTemplate$),
+          voiceClipIds,
         }) ??
         set(draftDocument.peekRestoredUserMessage$) ??
-        (get(draftInput.input$).trim()
+        (get(draftInput.input$).trim() || voiceClipIds.length > 0
           ? {
               version: 1 as const,
-              parts: [{ type: "text" as const, text: get(draftInput.input$) }],
+              parts: [
+                ...(voiceClipIds.length > 0
+                  ? [
+                      {
+                        type: "voice" as const,
+                        clips: voiceClipIds.map((fileId) => {
+                          return { fileId };
+                        }),
+                      },
+                    ]
+                  : []),
+                ...(get(draftInput.input$).trim()
+                  ? [{ type: "text" as const, text: get(draftInput.input$) }]
+                  : []),
+              ],
             }
           : null);
       const document = prependMessageDocument(value.draftUserMessage, current);
@@ -1234,6 +1267,7 @@ function createComposerDraftHandoffSignals({
   draftDocument,
   internalGenerationTemplate$,
   internalAttachments$,
+  internalVoiceClipIds$,
   clear$,
   seed$,
   reconcileRestoredAttachments$,
@@ -1242,6 +1276,7 @@ function createComposerDraftHandoffSignals({
   draftDocument: ReturnType<typeof createDraftDocumentSignals>;
   internalGenerationTemplate$: State<GenerationTemplateRequest | undefined>;
   internalAttachments$: State<ChatAttachment[]>;
+  internalVoiceClipIds$: State<readonly string[]>;
   clear$: Command<void, []>;
   seed$: Command<Promise<boolean>, [DraftSeed, AbortSignal]>;
   reconcileRestoredAttachments$: Command<
@@ -1269,6 +1304,7 @@ function createComposerDraftHandoffSignals({
       draftDocument,
       internalGenerationTemplate$,
       internalAttachments$,
+      internalVoiceClipIds$,
       clear$,
       seed$,
     },
@@ -1290,10 +1326,27 @@ function createComposerDraftHandoffSignals({
       set(composerDraftHandoffState$, { needsRemoteMerge: false });
       if (handoff.needsRemoteMerge && restored) {
         const localInput = get(draftInput.input$);
+        const voiceClipIds = get(internalVoiceClipIds$);
         const localDocument = set(draftDocument.peekRestoredUserMessage$) ??
-          set(draftDocument.readEditorDocument$)?.toMessageDocument() ?? {
+          set(draftDocument.readEditorDocument$)?.toMessageDocument({
+            voiceClipIds,
+          }) ?? {
             version: 1 as const,
-            parts: [{ type: "text" as const, text: localInput }],
+            parts: [
+              ...(voiceClipIds.length > 0
+                ? [
+                    {
+                      type: "voice" as const,
+                      clips: voiceClipIds.map((fileId) => {
+                        return { fileId };
+                      }),
+                    },
+                  ]
+                : []),
+              ...(localInput.length > 0
+                ? [{ type: "text" as const, text: localInput }]
+                : []),
+            ],
           };
         const mergedDocument = mergeComposerDraftDocument(
           localDocument,
@@ -1359,29 +1412,43 @@ function createDraftThreadIdentitySignals() {
   return { reserveThreadIdentity$, confirmThreadIdentity$ };
 }
 
-export function createDraftSignals(): DraftSignals {
-  const threadIdentity = createDraftThreadIdentitySignals();
-  const draftDocument = createDraftDocumentSignals();
-  const draftInput = createDraftInputSignals(draftDocument);
-  const internalGenerationTemplate$ = state<
-    GenerationTemplateRequest | undefined
-  >(undefined);
-  const internalAttachments$ = state<ChatAttachment[]>([]);
-  const internalDragOver$ = state(false);
-
-  const generationTemplate$ = computed((get) => {
-    return get(internalGenerationTemplate$);
+function createDraftVoiceClipSignals() {
+  const internalVoiceClipIds$ = state<readonly string[]>([]);
+  const voiceClipIds$ = computed((get) => {
+    return get(internalVoiceClipIds$);
   });
-  const setGenerationTemplate$ = command(
-    ({ set }, value: GenerationTemplateRequest | undefined) => {
-      set(internalGenerationTemplate$, value);
+  const appendVoiceClips$ = command(({ set }, fileIds: readonly string[]) => {
+    if (fileIds.length === 0) {
+      return;
+    }
+    set(internalVoiceClipIds$, (prev) => {
+      return [...prev, ...fileIds];
+    });
+  });
+  const appendVoiceClip$ = command(({ set }, fileId: string) => {
+    set(appendVoiceClips$, [fileId]);
+  });
+  const clearVoiceClips$ = command(({ get, set }) => {
+    if (get(internalVoiceClipIds$).length > 0) {
+      set(internalVoiceClipIds$, []);
+    }
+  });
+  return {
+    internalVoiceClipIds$,
+    signals: {
+      voiceClipIds$,
+      appendVoiceClip$,
+      appendVoiceClips$,
+      clearVoiceClips$,
     },
-  );
+  };
+}
 
+function createDraftAttachmentSignals() {
+  const internalAttachments$ = state<ChatAttachment[]>([]);
   const attachments$ = computed((get) => {
     return get(internalAttachments$);
   });
-
   const usableAttachments$ = computed(async (get) => {
     const attachments = get(internalAttachments$);
     const infos = await Promise.allSettled(
@@ -1399,7 +1466,6 @@ export function createDraftSignals(): DraftSignals {
       return get(attachment.annotationReady$);
     });
   });
-
   const uploadAttachment$ = command(
     async ({ set }, file: File, signal: AbortSignal) => {
       const attachment = createChatAttachment(file);
@@ -1407,14 +1473,11 @@ export function createDraftSignals(): DraftSignals {
       set(internalAttachments$, (prev) => {
         return [...prev, attachment];
       });
-
       await upload;
     },
   );
-
   const reconcileRestoredAttachments$ =
     createReconcileRestoredAttachments(internalAttachments$);
-
   const restoreAttachments$ = command(
     async (
       { set },
@@ -1431,7 +1494,6 @@ export function createDraftSignals(): DraftSignals {
       return await set(reconcileRestoredAttachments$, restored, signal);
     },
   );
-
   const removeAttachment$ = command(({ set }, attachment: ChatAttachment) => {
     set(attachment.cancel$);
     set(internalAttachments$, (prev) => {
@@ -1440,6 +1502,39 @@ export function createDraftSignals(): DraftSignals {
       });
     });
   });
+  return {
+    internalAttachments$,
+    reconcileRestoredAttachments$,
+    signals: {
+      attachments$,
+      usableAttachments$,
+      attachmentUploadsReady$,
+      uploadAttachment$,
+      restoreAttachments$,
+      removeAttachment$,
+    },
+  };
+}
+
+export function createDraftSignals(): DraftSignals {
+  const threadIdentity = createDraftThreadIdentitySignals();
+  const draftDocument = createDraftDocumentSignals();
+  const draftInput = createDraftInputSignals(draftDocument);
+  const internalGenerationTemplate$ = state<
+    GenerationTemplateRequest | undefined
+  >(undefined);
+  const draftAttachments = createDraftAttachmentSignals();
+  const voiceClips = createDraftVoiceClipSignals();
+  const internalDragOver$ = state(false);
+
+  const generationTemplate$ = computed((get) => {
+    return get(internalGenerationTemplate$);
+  });
+  const setGenerationTemplate$ = command(
+    ({ set }, value: GenerationTemplateRequest | undefined) => {
+      set(internalGenerationTemplate$, value);
+    },
+  );
 
   const dragOver$ = computed((get) => {
     return get(internalDragOver$);
@@ -1452,9 +1547,11 @@ export function createDraftSignals(): DraftSignals {
     draftInput,
     draftDocument,
     internalGenerationTemplate$,
-    internalAttachments$,
+    internalAttachments$: draftAttachments.internalAttachments$,
+    internalVoiceClipIds$: voiceClips.internalVoiceClipIds$,
     internalDragOver$,
-    reconcileRestoredAttachments$,
+    reconcileRestoredAttachments$:
+      draftAttachments.reconcileRestoredAttachments$,
   });
 
   const {
@@ -1467,10 +1564,12 @@ export function createDraftSignals(): DraftSignals {
     draftInput,
     draftDocument,
     internalGenerationTemplate$,
-    internalAttachments$,
+    internalAttachments$: draftAttachments.internalAttachments$,
+    internalVoiceClipIds$: voiceClips.internalVoiceClipIds$,
     clear$,
     seed$,
-    reconcileRestoredAttachments$,
+    reconcileRestoredAttachments$:
+      draftAttachments.reconcileRestoredAttachments$,
   });
 
   return {
@@ -1486,12 +1585,8 @@ export function createDraftSignals(): DraftSignals {
     setEditorDocument$: draftDocument.setEditorDocument$,
     generationTemplate$,
     setGenerationTemplate$,
-    attachments$,
-    usableAttachments$,
-    attachmentUploadsReady$,
-    uploadAttachment$,
-    restoreAttachments$,
-    removeAttachment$,
+    ...draftAttachments.signals,
+    ...voiceClips.signals,
     dragOver$,
     setDragOver$,
     clear$: clearWithComposerDraftHandoff$,

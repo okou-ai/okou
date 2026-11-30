@@ -153,7 +153,9 @@ internal constructor(
                 val failure = problem(error)
                 if (error is ApiFailure.Unauthenticated) ArtifactProblem.Denied else failure
             }
-    private var active = false
+    internal var active by mutableStateOf(false)
+        private set
+
     private var catalogVisible = false
     private var catalogJob: Job? = null
     private var catalogWrite: Job? = null
@@ -214,6 +216,7 @@ internal constructor(
             }
             mutable.value.preview?.let { readPreview(it.id, refresh = true) }
             previewVisit?.let { visit ->
+                visit.clearEdgeFailure()
                 val index = visit.selectedIndex
                 val id = visit.entries[index].source
                 val current = mutable.value.preview?.takeIf { it.id == id }

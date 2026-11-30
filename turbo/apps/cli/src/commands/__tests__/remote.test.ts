@@ -5,17 +5,17 @@ import { remoteCommand } from "../remote";
 
 const chatThreadId = "a0000000-0000-4000-8000-000000000001";
 const deviceId = "b0000000-0000-4000-8000-000000000001";
-const channelId = "c0000000-0000-4000-8000-000000000001";
+const connectionId = "c0000000-0000-4000-8000-000000000001";
 const devices = [
   {
     id: deviceId,
     displayName: "Work Mac",
     accessAllowed: false,
     accessExpiresAt: null,
-    channels: [
+    connections: [
       {
         kind: "ssh",
-        id: channelId,
+        id: connectionId,
         displayName: "Build login",
         lastSeenAt: null,
         sshDependencyIds: [],
@@ -29,12 +29,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("prints exact channel IDs and builds a Chat-scoped approval link from the Run directory", async () => {
+it("prints exact connection IDs and builds a Chat-scoped approval link from the Run directory", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
   server.use(
-    http.get("http://localhost:3000/api/run/remote-devices", () => {
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
       return HttpResponse.json({ chatThreadId, devices });
     }),
   );

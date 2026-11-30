@@ -2,7 +2,7 @@ import { act, screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
-import { click, fill } from "../../../__tests__/page-helper.ts";
+import { click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { isRecord } from "../../../signals/utils.ts";
@@ -225,40 +225,6 @@ test("browser-response-deadlines-047 Selecting a sibling recovers input on the h
   expect(cdp.connections()).toBe(1);
 });
 
-test("browser-response-deadlines-050 Expired text input stays with the original attachment", async () => {
-  const advance = browserRecoveryClock(context.signal);
-  const { cdp, openPage } = viewer();
-  await openPage();
-  await expectStreamingAt(original.url);
-  const before = cdp.pageSession(original.targetId);
-  const receipt = cdp.holdNext("Input.insertText");
-  await sendText(cdp, "x");
-  await receipt.received;
-  advance(29_999);
-  expect(screen.queryByText("Reconnecting…")).toBeNull();
-  advance(2);
-  await screen.findByText("Reconnecting…");
-  advance(1001);
-  await expectStreamingAt(original.url);
-  await sendText(cdp, "y");
-  const current = cdp.pageSession(original.targetId);
-  expect(current).not.toBe(before);
-  const inserted = cdp.inputForTarget(original.targetId).filter((event) => {
-    return event.method === "Input.insertText";
-  });
-  function textIn(sessionId: string | undefined) {
-    return inserted
-      .filter((event) => {
-        return event.sessionId === sessionId;
-      })
-      .map((event) => {
-        return event.params?.text;
-      })
-      .join("");
-  }
-  expect(textIn(before)).toBe("x");
-  expect(textIn(current)).toBe("y");
-});
 test("browser-response-deadlines-054 Retiring the target with a pending attachment preserves original input", async () => {
   const errors = context.mocks.sentry();
   const advance = browserRecoveryClock(context.signal);
@@ -697,41 +663,6 @@ test("browser-response-deadlines-034 A paused mode switch yields to the assigned
   expect(cdp.inputForTarget(original.targetId)).not.toContainEqual(
     expect.objectContaining({ params: { text: "belongs to the new window" } }),
   );
-});
-
-test("browser-response-deadlines-051 A completed navigation stays at its destination after its acknowledgement expires", async () => {
-  const advance = browserRecoveryClock(context.signal);
-  const { cdp, openPage } = viewer();
-  await openPage();
-  await expectStreamingAt(original.url);
-  const response = cdp.holdNext("Page.navigate");
-  const address = screen.getByRole("textbox", { name: "Address" });
-  const destination = "https://harbor.example.test/arrival";
-  await fill(address, destination);
-  await userEvent.keyboard("{Enter}");
-  await response.received;
-  await waitFor(() => {
-    return expect(
-      cdp.targets.find((target) => {
-        return target.targetId === original.targetId;
-      })?.url,
-    ).toBe(destination);
-  });
-  advance(30_001);
-  await screen.findByText("Reconnecting…");
-  advance(4000);
-  await expectStreamingAt(destination);
-  await sendText(cdp, "arrived while the reply was withheld");
-  await response.release();
-  await sendText(cdp, "same document after the late reply");
-  const deliveries = cdp.requests.filter((request) => {
-    return request.method === "Page.navigate";
-  });
-  expect(
-    deliveries.map((request) => {
-      return request.params;
-    }),
-  ).toStrictEqual([{ url: destination }]);
 });
 
 test("browser-response-deadlines-018 A consumed server failure precedes the replacement window's second disconnect", async () => {

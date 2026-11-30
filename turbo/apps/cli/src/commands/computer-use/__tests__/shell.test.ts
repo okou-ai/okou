@@ -4,7 +4,7 @@ import { server } from "../../../mocks/server";
 import { createShellCommand } from "../shell";
 
 const base = "http://localhost:3000/api/computer-use";
-const desktopChannelId = "00000000-0000-4000-8000-000000000123";
+const desktopConnectionId = "00000000-0000-4000-8000-000000000123";
 const session = {
   id: "00000000-0000-4000-8000-000000000001",
   state: "open",
@@ -66,7 +66,7 @@ describe("computer-use shell", () => {
       expect(output).toContain("select an Okou Desktop host");
       expect(output).toContain("Use a Web Chat");
       expect(output).toContain("okou remote request-access <device-id>");
-      expect(output).toContain("pass the same `--channel-id`");
+      expect(output).toContain("pass the same `--connection-id`");
       expect(output).not.toContain("Slack");
       expect(output).toContain("Shell Access in Desktop Developer Tools");
       expect(output).toContain("start a new run");
@@ -156,13 +156,13 @@ describe("computer-use shell", () => {
       "node",
       "okou",
       "request-access",
-      "--channel-id",
-      desktopChannelId,
+      "--connection-id",
+      desktopConnectionId,
       "--reason",
       "Run project tests",
     ]);
     expect(requests).toStrictEqual([
-      { hostId: desktopChannelId, reason: "Run project tests" },
+      { hostId: desktopConnectionId, reason: "Run project tests" },
     ]);
     expect(log.mock.calls.flat().join("\n")).toContain(
       `https://app.okou.ai/computer-use/shell/authorize/${session.id}`,
@@ -314,14 +314,14 @@ describe("computer-use shell", () => {
       "okou",
       "cmd",
       "sleep 60",
-      "--channel-id",
-      desktopChannelId,
+      "--connection-id",
+      desktopConnectionId,
       "--json",
     ]);
     expect(requests).toStrictEqual([
       {
         kind: "shell.cmd",
-        hostId: desktopChannelId,
+        hostId: desktopConnectionId,
         command: "sleep 60",
         waitMs: 10000,
         realtime: true,

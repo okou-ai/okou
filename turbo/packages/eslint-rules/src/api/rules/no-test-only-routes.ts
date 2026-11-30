@@ -5,7 +5,7 @@ import { apiTestingDoc, isTestModule, lintedFile } from "../test-boundary.ts";
 const testApiPath = /^\/api\/test(\/|$)/;
 
 function propertyName(
-  property: TSESTree.ObjectLiteralElement,
+  property: TSESTree.ObjectLiteralElement | TSESTree.Property,
 ): string | undefined {
   if (
     property.type !== AST_NODE_TYPES.Property ||

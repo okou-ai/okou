@@ -81,6 +81,19 @@ enum ChatWorkProjection {
         }
         return event.id
       }
+      // A completed run can hand off to another without a new user turn.
+      if index > 0, first.eventType == .outputMessage,
+        phases[index - 1].events.contains(where: { $0.eventType == .runCompleted }),
+        let previous = sections.last,
+        phases[index - 1].events.contains(where: { $0.id == previous.anchorMessageID })
+      {
+        sections[sections.count - 1] = ChatWorkSection(
+          id: previous.id, anchorMessageID: anchor.id,
+          hiddenMessageIDs: previous.hiddenMessageIDs + [previous.anchorMessageID] + hidden,
+          stepCount: previous.stepCount + outputs.count,
+          startTime: previous.startTime, endTime: endTimes[index])
+        continue
+      }
       sections.append(
         ChatWorkSection(
           id: "work:\(runID):\(first.id)", anchorMessageID: anchor.id,

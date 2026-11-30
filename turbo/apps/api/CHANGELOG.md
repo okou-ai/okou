@@ -10,6 +10,50 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.150.0](https://github.com/okou-ai/okou/compare/api-v2.149.0...api-v2.150.0) (2026-11-30)
+
+
+### Features
+
+* **api:** force app.vm0.ai clients to upgrade to v0.1204.0 ([#52060](https://github.com/okou-ai/okou/issues/52060)) ([40ef99e](https://github.com/okou-ai/okou/commit/40ef99e65816cfd892d4b4f75c58c7d0b38b9a6c))
+
+
+### Bug Fixes
+
+* **api:** require iOS 0.75.0 for TestFlight clients ([#52066](https://github.com/okou-ai/okou/issues/52066)) ([d2c7861](https://github.com/okou-ai/okou/commit/d2c7861de80f9aa476b5b84b9aecc7b74e7fff8d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.2
+    * @okouai/core bumped to 8.891.3
+    * @okouai/db bumped to 2.74.12
+    * @okouai/pi-agent-runtime bumped to 1.52.121
+
+## [2.149.0](https://github.com/okou-ai/okou/compare/api-v2.148.0...api-v2.149.0) (2026-11-30)
+
+
+### Features
+
+* aggregate voice clips into single composer slot across web, ios, and api ([#52030](https://github.com/okou-ai/okou/issues/52030)) ([b507f40](https://github.com/okou-ai/okou/commit/b507f407c0f81744c208ab4e8a612b427b9145ba))
+
+
+### Bug Fixes
+
+* rename remote device channels to connections ([#52036](https://github.com/okou-ai/okou/issues/52036)) ([abb127a](https://github.com/okou-ai/okou/commit/abb127ab126568bb89f3fd4f3be938c4051e6e1e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.1
+    * @okouai/core bumped to 8.891.2
+    * @okouai/db bumped to 2.74.11
+    * @okouai/pi-agent-runtime bumped to 1.52.120
+
 ## [2.148.0](https://github.com/okou-ai/okou/compare/api-v2.147.3...api-v2.148.0) (2026-11-30)
 
 

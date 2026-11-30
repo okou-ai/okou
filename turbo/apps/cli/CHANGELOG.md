@@ -1,5 +1,32 @@
 # Changelog
 
+## [10.47.8](https://github.com/okou-ai/okou/compare/cli-v10.47.7...cli-v10.47.8) (2026-11-30)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.148.2
+    * @okouai/core bumped to 8.891.3
+    * @okouai/pi-agent-runtime bumped to 1.52.121
+
+## [10.47.7](https://github.com/okou-ai/okou/compare/cli-v10.47.6...cli-v10.47.7) (2026-11-30)
+
+
+### Bug Fixes
+
+* rename remote device channels to connections ([#52036](https://github.com/okou-ai/okou/issues/52036)) ([abb127a](https://github.com/okou-ai/okou/commit/abb127ab126568bb89f3fd4f3be938c4051e6e1e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.148.1
+    * @okouai/core bumped to 8.891.2
+    * @okouai/pi-agent-runtime bumped to 1.52.120
+
 ## [10.47.6](https://github.com/okou-ai/okou/compare/cli-v10.47.5...cli-v10.47.6) (2026-11-30)
 
 

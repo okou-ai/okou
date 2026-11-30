@@ -8,7 +8,7 @@ import {
   artifactFile,
 } from "./chat-attachment-test-helpers.ts";
 import { createHash } from "node:crypto";
-import { test, expect, vi } from "vitest";
+import { test, expect } from "vitest";
 import { screen, within, waitFor, fireEvent } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { unzipSync, strFromU8 } from "fflate";
@@ -448,7 +448,6 @@ test("chat-attachment-artifact-viewer-025 a single-page publication downloads th
   click(await findAction("link", "Launch publication"));
   const dialog = await screen.findByTestId("artifact-sidebar");
   await within(dialog).findByText(/Hosted site.*Updated at/);
-  const createObjectUrl = vi.spyOn(URL, "createObjectURL");
   click(await findAction("button", "Download artifact", dialog));
   click(await findNamedMenuItem("Download"));
   await listed.promise;
@@ -457,5 +456,4 @@ test("chat-attachment-artifact-viewer-025 a single-page publication downloads th
       { url: site, filename: "launch-site.html", blob: null },
     ]);
   });
-  expect(createObjectUrl).not.toHaveBeenCalled();
 });

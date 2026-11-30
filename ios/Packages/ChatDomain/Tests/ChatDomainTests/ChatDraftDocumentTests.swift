@@ -119,4 +119,26 @@ final class ChatDraftDocumentTests: XCTestCase {
       }
     }
   }
+
+  func testVoiceClipsAggregateIntoOneLeadingPartAndClearTogether() {
+    var document = ChatDraftDocument(parts: [
+      .object(["type": .string("text"), "text": .string("  Before ")]),
+      .object(["type": .string("voice"), "clips": .array([.object(["fileId": .string("a")])])]),
+      .object(["type": .string("text"), "text": .string("after  ")]),
+      .object(["type": .string("voice"), "clips": .array([.object(["fileId": .string("b")])])])
+    ])
+    XCTAssertEqual(document.voiceClipIDs, ["a", "b"])
+
+    document.appendVoiceClip("c")
+    XCTAssertEqual(document.voiceClipIDs, ["a", "b", "c"])
+    XCTAssertEqual(document.parts.map { $0["type"]?.string }, ["voice", "text", "text"])
+
+    let trimmed = document.trimmingWhitespace()
+    XCTAssertEqual(trimmed.text, "Before after")
+    XCTAssertEqual(trimmed.voiceClipIDs, ["a", "b", "c"])
+
+    document.removeVoiceClips()
+    XCTAssertTrue(document.voiceClipIDs.isEmpty)
+    XCTAssertEqual(document.text, "  Before after  ")
+  }
 }

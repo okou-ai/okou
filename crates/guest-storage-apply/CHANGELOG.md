@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.1](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.0...guest-storage-apply-v0.33.1) (2026-11-30)
+
+
+### Performance Improvements
+
+* **guest-storage-apply:** skip quarantine setup without a directory source ([#52051](https://github.com/okou-ai/okou/issues/52051)) ([9dd0a18](https://github.com/okou-ai/okou/commit/9dd0a186443d445ae60ec4e77f6bebd405189faf))
+
 ## [0.33.0](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.70...guest-storage-apply-v0.33.0) (2026-11-30)
 
 

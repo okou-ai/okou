@@ -1,5 +1,28 @@
 # Changelog
 
+## [8.891.3](https://github.com/okou-ai/okou/compare/core-v8.891.2...core-v8.891.3) (2026-11-30)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.2
+
+## [8.891.2](https://github.com/okou-ai/okou/compare/core-v8.891.1...core-v8.891.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* rename remote device channels to connections ([#52036](https://github.com/okou-ai/okou/issues/52036)) ([abb127a](https://github.com/okou-ai/okou/commit/abb127ab126568bb89f3fd4f3be938c4051e6e1e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.1
+
 ## [8.891.1](https://github.com/okou-ai/okou/compare/core-v8.891.0...core-v8.891.1) (2026-11-30)
 
 

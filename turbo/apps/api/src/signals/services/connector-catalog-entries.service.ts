@@ -71,10 +71,14 @@ const supportedCatalogSchema = eq(
   SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
 );
 
+function catalogEntrySlugIsIn(slugs: readonly ConnectorSlug[]) {
+  return sql`${connectorCatalogEntries.slug} = ANY(${sql.param(slugs)}::text[])`;
+}
+
 function currentCatalogEntryMatch(slugs: readonly ConnectorSlug[]) {
   return and(
     eq(connectorCatalogEntries.hash, connectorCatalog.hash),
-    inArray(connectorCatalogEntries.slug, slugs),
+    catalogEntrySlugIsIn(slugs),
   );
 }
 
@@ -218,10 +222,7 @@ export function createRunConnectorCatalogCapture(
     const db = get(db$);
     // Metadata-only entries supply runtime metadata without exposing a skill
     // publication. Keep the publication on the same row as its logical source.
-    const runtimeSlug = inArray(
-      connectorCatalogEntries.slug,
-      runtimeConnectorSlugs,
-    );
+    const runtimeSlug = catalogEntrySlugIsIn(runtimeConnectorSlugs);
     const startedAt = performance.now();
     const rows = await db
       .select({

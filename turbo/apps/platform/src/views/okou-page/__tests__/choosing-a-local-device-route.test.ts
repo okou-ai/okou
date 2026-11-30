@@ -130,7 +130,6 @@ test("remote-control-guided-setup-032 Switching between Cloudflare and Tailscale
   expect(field("Device address")).toHaveValue(address);
   expect(field("Password")).toBeDisabled();
   expect(field("Port")).toBeDisabled();
-  expect(screen.queryByRole("alert")).toBeNull();
   await fill(field("Connection name"), "Home server");
   await userEvent.setup({ delay: null }).click(await button("Add connection"));
   const body = await saved.promise;

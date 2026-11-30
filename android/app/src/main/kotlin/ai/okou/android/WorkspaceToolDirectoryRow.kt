@@ -1,10 +1,13 @@
 package ai.okou.android
 
+import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.updates.updateFocusOutline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -17,10 +20,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 
 private val mediaShape = RoundedCornerShape(12.dp)
@@ -90,6 +96,22 @@ internal fun WorkspaceToolDirectoryRowSkeleton(
         supportingContent = supportingContent,
         content = content,
     )
+}
+
+@Composable
+internal fun WorkspaceToolDirectorySkeletonLine(
+    lineHeight: TextUnit,
+    modifier: Modifier = Modifier,
+) {
+    val slotHeight = with(LocalDensity.current) { lineHeight.toDp() }
+    Box(
+        modifier.heightIn(min = slotHeight),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        ChatSkeletonBlock(
+            Modifier.fillMaxWidth().height(14.dp).testTag("workspace_tool_skeleton_text"),
+        )
+    }
 }
 
 @Composable

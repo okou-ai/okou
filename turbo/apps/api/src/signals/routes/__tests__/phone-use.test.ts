@@ -167,7 +167,7 @@ test(
     const run = await scenario.launchRun(actor);
     const execution = await scenario.executionInput(actor, run.runId);
     expect(execution.appendSystemPrompt).toContain(
-      "Pass the iOS channel ID as `--channel-id`",
+      "Pass the iOS connection ID to each Phone Use action",
     );
     expect(execution.appendSystemPrompt).not.toContain(
       "No phone is authorized for this Run",

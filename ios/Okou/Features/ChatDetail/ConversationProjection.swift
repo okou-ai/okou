@@ -171,7 +171,17 @@ final class ConversationProjection {
     messages: [ChatMessage], history: ChatHistory?, expanded: Set<String>
   ) -> [ConversationItem] {
     let sections = history?.workSections ?? []
-    let retiredFailures = history?.retiredFailureIDs ?? []
+    var retiredFailures = history?.retiredFailureIDs ?? []
+    var usageAnchors = history?.runUsageAnchors ?? [:]
+    if let history, messages.count > history.messages.count {
+      let tail = history.messages.reversed().prefix { $0.role == .system }
+      retiredFailures.formUnion(tail.map(\.id))
+      if let answer = history.messages.dropLast(tail.count).last, answer.role == .assistant,
+        let runID = answer.runID, let anchor = usageAnchors[runID], retiredFailures.contains(anchor)
+      {
+        usageAnchors[runID] = answer.id
+      }
+    }
     let byID = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let headers = Dictionary(
       uniqueKeysWithValues: sections.map { ($0.hiddenMessageIDs.first ?? $0.anchorMessageID, $0) })
@@ -182,7 +192,6 @@ final class ConversationProjection {
     let collapsedSourcesByAnchor = collapsedSources(
       sections: sections, expanded: expanded, byID: byID)
     var items: [ConversationItem] = []
-    let usageAnchors = history?.runUsageAnchors ?? [:]
     for message in messages {
       if retiredFailures.contains(message.id) { continue }
       if let section = headers[message.id] {

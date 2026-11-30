@@ -23,8 +23,8 @@ use super::codex_app_server_events::{
 use super::event_delivery::{EventDeliveryRuntime, EventDeliverySender};
 use super::heartbeat_monitor::wait_for_native_heartbeat;
 use super::native_execution::{
-    CODEX_APP_SERVER_LABEL, NativeRunError, NativeRunOutcome, NativeRunOutput,
-    native_execution_result, run_with_execution_deadline,
+    CODEX_APP_SERVER_LABEL, NativeRunError, NativeRunOutput, native_execution_result,
+    run_with_execution_deadline,
 };
 use super::{
     BestEffortAgentLog, CliEventIngestor, CliExecutionControls, CliExecutionResult,
@@ -454,27 +454,16 @@ async fn run_codex_app_server(
         false
     };
 
-    let shutdown_result = match &run_outcome {
-        NativeRunOutcome::Completed(result) if result.is_ok() => client.shutdown().await,
-        NativeRunOutcome::ExecutionTimedOut { .. } | NativeRunOutcome::UserCancelled
-            if interrupted_terminal =>
-        {
-            match client.shutdown().await {
-                Ok(()) => Ok(()),
-                Err(error) => {
-                    log_warn!(
-                        LOG_TAG,
-                        "Codex app-server shutdown failed after turn interruption; terminating: {}",
-                        masker.mask_string(&error.to_string())
-                    );
-                    client.terminate().await
-                }
-            }
-        }
-        NativeRunOutcome::Completed(_)
-        | NativeRunOutcome::ExecutionTimedOut { .. }
-        | NativeRunOutcome::UserCancelled => client.terminate().await,
-    };
+    let shutdown_result = run_outcome
+        .retire_child(
+            &mut client,
+            interrupted_terminal,
+            CodexAppServerClient::shutdown,
+            CodexAppServerClient::terminate,
+            masker,
+            "Codex app-server shutdown failed after turn interruption; terminating",
+        )
+        .await;
     let active_input_result = run_outcome
         .finalize_active_input_after_shutdown(&active_input_controller, shutdown_result.is_ok())
         .await;

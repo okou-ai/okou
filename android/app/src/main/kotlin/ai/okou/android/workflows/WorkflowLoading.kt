@@ -2,6 +2,7 @@ package ai.okou.android.workflows
 
 import ai.okou.android.R
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
+import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.state.WorkflowTab
 import androidx.compose.foundation.layout.Arrangement
@@ -37,12 +38,21 @@ internal fun WorkflowDirectorySkeleton(modifier: Modifier) {
                 Modifier.heightIn(min = 88.dp),
                 supportingContent = {
                     Column {
-                        WorkflowSkeletonLine(.82f, typography.bodyMedium.lineHeight)
-                        WorkflowSkeletonLine(.5f, typography.bodyMedium.lineHeight)
+                        WorkspaceToolDirectorySkeletonLine(
+                            typography.bodyMedium.lineHeight,
+                            Modifier.fillMaxWidth(.82f),
+                        )
+                        WorkspaceToolDirectorySkeletonLine(
+                            typography.bodyMedium.lineHeight,
+                            Modifier.fillMaxWidth(.5f),
+                        )
                     }
                 },
             ) {
-                WorkflowSkeletonLine(.7f, typography.bodyLarge.lineHeight)
+                WorkspaceToolDirectorySkeletonLine(
+                    typography.bodyLarge.lineHeight,
+                    Modifier.fillMaxWidth(.7f),
+                )
             }
         }
     }

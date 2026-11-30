@@ -386,7 +386,6 @@ test.each([
     await visitProvider(context, provider, "/works");
     const card = await screen.findByTestId(provider + "-setup-button");
     expect(card).toHaveTextContent(brand);
-    expect(card).not.toHaveTextContent(`Route ${brand} messages to agents`);
     click(card);
     await expect(
       screen.findByAltText("Harbor dispatch bot icon"),

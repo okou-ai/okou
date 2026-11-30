@@ -26,6 +26,7 @@ struct ComposerDraftPresentation: Equatable {
   let canEditVoice: Bool
 
   var text: String { draft.document.text }
+  var voiceClipIDs: [String] { draft.document.voiceClipIDs }
   var error: String? { status.localError ?? status.syncError }
   var hasLocalFailure: Bool { status.localError != nil }
   var canRetryLocalSave: Bool { !status.localReadFailed }

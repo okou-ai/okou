@@ -55,6 +55,7 @@ import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -283,7 +284,19 @@ class ConnectorAccountFlowTest {
         }
 
         compose.waitUntilAtLeastOneExists(hasText("Connect account") and isEnabled(), 10_000)
-        compose.onNodeWithText("Permissions this service can request").performClick()
+        val accounts = compose.onNodeWithText("Accounts").getUnclippedBoundsInRoot()
+        val connectAccount = compose.onNodeWithText("Connect account")
+        val action = connectAccount.getUnclippedBoundsInRoot()
+        val touchBounds = connectAccount.fetchSemanticsNode().touchBoundsInRoot
+        val permissions = compose.onNodeWithText("Permissions this service can request")
+        assertEquals(accounts.left, action.left)
+        assertTrue(action.right < permissions.getUnclippedBoundsInRoot().right)
+        assertTrue(touchBounds.height >= with(compose.density) { 48.dp.toPx() })
+        assertEquals(
+            accounts.bottom + 8.dp,
+            with(compose.density) { touchBounds.top.toDp() },
+        )
+        permissions.performClick()
         awaitText("读取邮件")
         compose.onNodeWithText(NETWORK_ACTION_FAILURE).assertDoesNotExist()
     }

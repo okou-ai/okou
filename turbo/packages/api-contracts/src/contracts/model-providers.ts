@@ -249,7 +249,7 @@ export const MODEL_PROVIDER_TYPES = {
   // launch framework until runs can be admitted for this provider.
   antigravity: {
     secretName: "ANTIGRAVITY_REFRESH_TOKEN",
-    label: "Google AI (Antigravity)",
+    label: "Google AI",
   },
   "built-in": BUILT_IN_MODEL_PROVIDER_CONFIG,
 } as const satisfies Record<ModelProviderType, unknown>;

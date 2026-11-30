@@ -75,7 +75,7 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
       403,
       "SHELL_CONTEXT_UNSUPPORTED",
       deviceMode
-        ? "Pass --channel-id with the Desktop channel ID from okou remote list --json"
+        ? "Pass the Desktop connection ID from okou remote list --json using the option shown by okou computer-use shell request-access --help"
         : "Select a computer for this chat before starting a new Run",
     );
   }
@@ -95,7 +95,7 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
       409,
       "CONFLICT",
       deviceMode
-        ? "Request Shell access from the current Web Chat. Check that the Desktop channel belongs to a device you can access with okou remote list --json."
+        ? "Request Shell access from the current Web Chat. Check that the Desktop connection belongs to a device you can access with okou remote list --json."
         : "Request Shell access from the current Web Chat. If you changed the selected Desktop, start a new Run before requesting Shell access.",
     );
   }

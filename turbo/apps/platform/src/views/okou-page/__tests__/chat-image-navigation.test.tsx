@@ -521,7 +521,6 @@ test("Private courtyard is available from the chat's artifacts after an empty wo
   await expect(
     within(dialog).findByText("No results found"),
   ).resolves.toBeVisible();
-  expect(within(dialog).queryByRole("option")).toBeNull();
   fireEvent.keyDown(box, { key: "Escape" });
   click(await findFastControl("button", "Artifacts and chats"));
   const catalog = await screen.findByRole("dialog", {

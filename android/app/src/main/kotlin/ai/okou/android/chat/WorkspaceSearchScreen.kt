@@ -92,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.time.TimeMark
 
 private val searchMatchWeight = FontWeight(650)
 
@@ -101,6 +102,7 @@ private data class SearchSources(
     val workflows: SearchRead<SearchWorkflowHit>?,
     val workspacePreparation: SearchRead<Nothing>?,
     val recentlyOpened: List<String>,
+    val workflowReadStartedAt: TimeMark?,
 )
 
 @Composable
@@ -124,11 +126,25 @@ internal fun WorkspaceSearchScreen(
     onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)? = null,
     onMoreArtifacts: (String, String) -> Unit = { _, _ -> },
     onInputFocusGained: () -> Unit = {},
+    workflowReadStartedAt: TimeMark? = null,
 ) {
     val query = search.query
     val incomingResults =
-        SearchSources(state, remote, workflowResults, workspacePreparation, recentlyOpened)
-    val (resultList, resultRemote, resultWorkflows, resultPreparation, resultRecents) =
+        SearchSources(
+            state,
+            remote,
+            workflowResults,
+            workspacePreparation,
+            recentlyOpened,
+            workflowReadStartedAt,
+        )
+    val (
+        resultList,
+        resultRemote,
+        resultWorkflows,
+        resultPreparation,
+        resultRecents,
+        resultWorkflowStart) =
         key(
             search,
             onOpenWorkflow != null,
@@ -222,6 +238,7 @@ internal fun WorkspaceSearchScreen(
             onMoreArtifacts,
             resolveMessageChats,
             restoreResultFocus,
+            resultWorkflowStart,
             onSelectType = { type ->
                 selectType(type)
                 typeFocus.getValue(type).requestFocus()
@@ -347,6 +364,7 @@ private fun SearchResults(
     onMoreArtifacts: (String, String) -> Unit,
     resolveMessageChats: suspend (Set<String>) -> Set<String>,
     restoreResultFocus: Boolean,
+    workflowReadStartedAt: TimeMark?,
     onSelectType: (WorkspaceSearchType) -> Unit,
 ) {
     val keyword = search.keyword
@@ -557,11 +575,24 @@ private fun SearchResults(
     SideEffect {
         hadConfirmedEmpty = showEmpty
     }
+    val activeReadStart =
+        listOfNotNull(
+                currentRemote?.messagesReadStartedAt.takeIf { messageRead.isReading },
+                currentRemote?.artifactsReadStartedAt.takeIf {
+                    workspacePreparation == null && artifactRead.isReading
+                },
+                workflowReadStartedAt.takeIf {
+                    workspacePreparation == null && workflowRead.isReading
+                },
+                list.listSkeletonStartedAt.takeIf { waitingForList },
+            )
+            .maxByOrNull { it.elapsedNow() }
     val showDelayedFeedback =
         key(keyword, type) {
             rememberContentReadFeedbackAfter(
                 ContentReadFeedbackDelayMillis.takeIf { pending },
                 start = reading,
+                startedAt = activeReadStart,
             )
         }
     val showSkeleton = showDelayedFeedback && items.isEmpty() && !showEmpty

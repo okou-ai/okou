@@ -16,13 +16,13 @@ import {
   waitForRealtimeChange,
   type RealtimeNotifier,
 } from "../lib/realtime-notifier";
-import { addRemoteChannelOption } from "./remote-channel-option";
+import { addRemoteConnectionOption } from "./remote-connection-option";
 
 interface PhoneOperationOptions {
   id?: string;
   wait?: string;
   output?: string;
-  channelId?: string;
+  connectionId?: string;
 }
 
 async function client() {
@@ -99,7 +99,7 @@ async function execute(action: PhoneAction, options: PhoneOperationOptions) {
   ).create({
     body: {
       id: operationId,
-      deviceId: options.channelId,
+      deviceId: options.connectionId,
       action: phoneActionSchema.parse(action),
     },
   });
@@ -153,7 +153,7 @@ export const phoneUseCommand = new Command("phone-use")
   .description("Internal iPhone automation through Okou iOS Use")
   .addHelpText(
     "after",
-    `\nOpen Okou iOS Use, sign in and go online. Online means connected with control available.\nWith Remote Devices enabled, use okou remote list --json to find the iOS channel ID and pass it as --channel-id to each action. Request device access if needed with okou remote request-access <device-id> --reason <purpose>.\nIn legacy mode, turn on your iPhone in this Web Chat's Connectors menu. Start a new Run after granting access.\nStart a session, observe the foreground UI and open the app requested by the task. The companion can observe its own App, the Home screen and alerts. Observe before every tap, type or swipe. Preserve operation IDs. Never replay unknown effects. Secrets and device unlock require the owner.\nAuthorized input runs directly without local screen, label or gesture classification. Follow the task authorization and applicable confirmation rules. Use status or wait <operationId> to read existing receipts. An approval_required receipt comes from an older companion that needs updating.\n`,
+    `\nOpen Okou iOS Use, sign in and go online. Online means connected with control available.\nWith Remote Devices enabled, use okou remote list --json to find the iOS connection ID and pass it as --connection-id to each action. Request device access if needed with okou remote request-access <device-id> --reason <purpose>.\nIn legacy mode, turn on your iPhone in this Web Chat's Connectors menu. Start a new Run after granting access.\nStart a session, observe the foreground UI and open the app requested by the task. The companion can observe its own App, the Home screen and alerts. Observe before every tap, type or swipe. Preserve operation IDs. Never replay unknown effects. Secrets and device unlock require the owner.\nAuthorized input runs directly without local screen, label or gesture classification. Follow the task authorization and applicable confirmation rules. Use status or wait <operationId> to read existing receipts. An approval_required receipt comes from an older companion that needs updating.\n`,
   );
 phoneUseCommand
   .command("devices")
@@ -195,7 +195,7 @@ phoneUseCommand
     ),
   );
 function actionCommand(name: string, description: string) {
-  return addRemoteChannelOption(phoneUseCommand.command(name), "iOS")
+  return addRemoteConnectionOption(phoneUseCommand.command(name), "iOS")
     .description(description)
     .option(
       "--id <uuid>",

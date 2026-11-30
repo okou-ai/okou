@@ -248,6 +248,7 @@ internal fun ImageViewerPage(
     thumbnail: Bitmap? = null,
     unavailableLocal: Boolean = false,
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
+    focusForPaging: Boolean = pagingActions.isNotEmpty(),
     saveResult: ArtifactSaveResult? = null,
     shareSnackbar: SnackbarHostState? = null,
     sharing: Boolean = false,
@@ -298,7 +299,7 @@ internal fun ImageViewerPage(
     val fallbackPainter = remember(fallback) { fallback?.let { BitmapPainter(it.asImageBitmap()) } }
     val image = original?.painter ?: fallbackPainter
     val emptyPageFocus =
-        if (image == null && pagingActions.isNotEmpty()) {
+        if (image == null && focusForPaging) {
             val focus = remember { FocusRequester() }
             val label =
                 if (unavailable) stringResource(R.string.artifact_image_unavailable)

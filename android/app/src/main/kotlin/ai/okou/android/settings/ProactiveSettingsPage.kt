@@ -109,7 +109,10 @@ internal fun ProactiveSettingsPage(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         ProactiveDetail(stringResource(R.string.settings_proactive_scope, workspace))
         SettingsGroup {
-            if (morning.loading) ProactiveSettingPlaceholder()
+            if (morning.loading)
+                ProactiveSettingPlaceholder(
+                    rememberContentReadSkeleton(morning.initialReadStartedAt),
+                )
             else
                 MorningBriefRow(
                     morning,
@@ -118,7 +121,10 @@ internal fun ProactiveSettingsPage(
                 )
             if (showSuggestions) {
                 HorizontalDivider()
-                if (suggestions.loading) ProactiveSettingPlaceholder()
+                if (suggestions.loading)
+                    ProactiveSettingPlaceholder(
+                        rememberContentReadSkeleton(suggestions.initialReadStartedAt),
+                    )
                 else {
                     SuggestionsRow(
                         suggestions,
@@ -260,8 +266,7 @@ private fun ProactiveDetail(text: String) {
 }
 
 @Composable
-private fun ProactiveSettingPlaceholder() {
-    val visible = rememberContentReadSkeleton()
+private fun ProactiveSettingPlaceholder(visible: Boolean) {
     val label = stringResource(R.string.settings_proactive_loading)
     Row(
         Modifier.fillMaxWidth()

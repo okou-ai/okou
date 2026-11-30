@@ -2,7 +2,7 @@ import ChatDomain
 import Foundation
 
 public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
-  public struct Channel: Decodable, Sendable, Identifiable, Equatable {
+  public struct Connection: Decodable, Sendable, Identifiable, Equatable {
     public enum Kind: String, Decodable, Sendable { case desktop, ios, ssh, vnc }
 
     public let id: UUID
@@ -15,7 +15,7 @@ public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
   public let displayName: String
   public let accessAllowed: Bool
   public let accessExpiresAt: Date?
-  public let channels: [Channel]
+  public let connections: [Connection]
 }
 
 public struct ChatRemoteDevices: Sendable {
@@ -48,7 +48,7 @@ public struct ChatRemoteDevices: Sendable {
   public init(client: APIClient) { self.client = client }
 
   public func list() async throws -> [ChatRemoteDevice] {
-    try await client.request("/api/remote-devices", as: Directory.self).devices
+    try await client.request("/api/remote-devices/directory", as: Directory.self).devices
   }
 
   public func create(id: UUID, displayName: String) async throws {
@@ -63,11 +63,11 @@ public struct ChatRemoteDevices: Sendable {
       body: JSONEncoder().encode(policy.body))
   }
 
-  public func move(_ channel: ChatRemoteDevice.Channel, to deviceID: UUID) async throws {
+  public func move(_ connection: ChatRemoteDevice.Connection, to deviceID: UUID) async throws {
     let destination = deviceID.uuidString.lowercased()
-    let channelID = channel.id.uuidString.lowercased()
+    let connectionID = connection.id.uuidString.lowercased()
     try await client.data(
-      "/api/remote-devices/\(destination)/channels/\(channel.kind.rawValue)/\(channelID)",
+      "/api/remote-devices/\(destination)/connections/\(connection.kind.rawValue)/\(connectionID)",
       method: "PUT")
   }
 

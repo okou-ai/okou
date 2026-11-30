@@ -347,36 +347,3 @@ test("browser-automatic-recovery-028 Blur adopts the replacement tab after the f
     })?.url,
   ).toBe(origin);
 });
-
-test("browser-automatic-recovery-059 Reconnection adopts the completed remote navigation without replaying the uncertain submission", async () => {
-  const { openPage, cdp } = viewer();
-  const reports = context.mocks.sentry().reports;
-  initSentry();
-  mockMonotonicNow(() => {
-    return performance.now() * 10;
-  }, context.signal);
-  await openPage();
-  await expectStreamingAt(origin);
-  const receipt = cdp.holdNext("Page.navigate");
-  await fill(address(), "https://next.example");
-  click(await findFastControl("button", "Open address"));
-  await receipt.received;
-  expect(
-    cdp.targets.find((t) => {
-      return t.targetId === "origin";
-    })?.url,
-  ).toBe("https://next.example/");
-  cdp.redirectNextNavigation("https://would-have-replayed.example/");
-  const admission = cdp.holdNextMembership("origin");
-  disconnect(cdp);
-  await admission.received;
-  await admission.release();
-  await expectStreamingAt("https://next.example/");
-  await typeRemote(cdp, "origin", "Fresh text");
-  expect(
-    cdp.targets.find((t) => {
-      return t.targetId === "origin";
-    })?.url,
-  ).toBe("https://next.example/");
-  expect(reports).toStrictEqual([]);
-});

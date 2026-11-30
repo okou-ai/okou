@@ -3,7 +3,7 @@ import { now } from "../lib/time.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import type {
   RemoteDeviceAccess,
-  RemoteDeviceChannel,
+  RemoteDeviceConnection,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { phoneUseDevicesChangedEvent } from "@okouai/api-contracts/validators/phone-use";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -290,16 +290,20 @@ export const updateRemoteDeviceAccess$ = command(
   },
 );
 
-export const moveRemoteDeviceChannel$ = command(
+export const moveRemoteDeviceConnection$ = command(
   async (
     { get, set },
-    channel: Pick<RemoteDeviceChannel, "id" | "kind">,
+    connection: Pick<RemoteDeviceConnection, "id" | "kind">,
     deviceId: string,
     signal: AbortSignal,
   ) => {
     await accept(
-      get(apiClient$)(remoteDevicesContract).moveChannel({
-        params: { deviceId, channelId: channel.id, kind: channel.kind },
+      get(apiClient$)(remoteDevicesContract).moveConnection({
+        params: {
+          deviceId,
+          connectionId: connection.id,
+          kind: connection.kind,
+        },
         body: undefined,
         fetchOptions: { signal },
       }),

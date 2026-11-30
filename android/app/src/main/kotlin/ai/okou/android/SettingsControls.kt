@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -74,6 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -91,6 +94,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -996,36 +1000,65 @@ internal fun SettingsChoicePanel(
     initialKey: String?,
     isAvailable: (String) -> Boolean,
     snackbar: SnackbarHostState? = null,
+    selectionPending: Boolean = false,
     content: @Composable ((String) -> Modifier) -> Unit,
 ) {
-    var focusedKey by rememberSettingsChoiceFocus()
+    val focusedKey = rememberSettingsChoiceFocus()
     val inputMode = LocalInputModeManager.current
     SettingsSheet(
         title,
         dismiss,
         scroll = SettingsSheetScroll.None,
+        dismissible = !selectionPending,
         snackbar = snackbar,
         manageSnackbarTimeout = false,
     ) {
-        // Reattach focus when resizing replaces the bottom sheet with a dialog or vice versa.
-        val openingKey = remember { focusedKey?.takeIf(isAvailable) ?: initialKey }
-        val focus = remember { FocusRequester() }
-        var positioned by remember { mutableStateOf(false) }
-        var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-        LaunchedEffect(coordinates) {
-            if (!positioned && coordinates?.isAttached == true) {
-                positioned = true
-                if (inputMode.inputMode == InputMode.Keyboard) focus.requestFocus()
-            }
+        SettingsChoiceFocus(
+            focusedKey,
+            initialKey,
+            isAvailable,
+            inputMode,
+            selectionPending,
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal fun SettingsChoiceFocus(
+    focusedKey: MutableState<String?>,
+    initialKey: String?,
+    isAvailable: (String) -> Boolean,
+    inputMode: InputModeManager = LocalInputModeManager.current,
+    selectionPending: Boolean = false,
+    revealOnOpen: Boolean = false,
+    content: @Composable ((String) -> Modifier) -> Unit,
+) {
+    // Keep the last option outside the modal so a replacement panel can restore it.
+    val openingKey =
+        remember(selectionPending) {
+            if (selectionPending) null else focusedKey.value?.takeIf(isAvailable) ?: initialKey
         }
-        val anchor =
-            Modifier.focusRequester(focus).onGloballyPositioned {
+    val focus = remember(openingKey) { FocusRequester() }
+    val reveal = if (revealOnOpen) remember(openingKey) { BringIntoViewRequester() } else null
+    var positioned by remember(openingKey) { mutableStateOf(false) }
+    var coordinates by remember(openingKey) { mutableStateOf<LayoutCoordinates?>(null) }
+    LaunchedEffect(coordinates) {
+        if (!positioned && coordinates?.isAttached == true) {
+            positioned = true
+            if (inputMode.inputMode == InputMode.Keyboard) focus.requestFocus()
+            reveal?.bringIntoView()
+        }
+    }
+    val anchor =
+        Modifier.focusRequester(focus)
+            .then(if (reveal == null) Modifier else Modifier.bringIntoViewRequester(reveal))
+            .onGloballyPositioned {
                 if (!positioned && coordinates?.isAttached != true) coordinates = it
             }
-        content { key ->
-            (if (key == openingKey) anchor else Modifier).onFocusChanged {
-                if (it.isFocused) focusedKey = key
-            }
+    content { key ->
+        (if (key == openingKey) anchor else Modifier).onFocusChanged {
+            if (it.isFocused) focusedKey.value = key
         }
     }
 }
@@ -1097,6 +1130,7 @@ internal fun SettingsChoiceRow(
     modifier: Modifier = Modifier,
     leading: @Composable () -> Unit = {},
     trailing: @Composable (Color) -> Unit = {},
+    selectionIndicator: (@Composable (Color) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
@@ -1129,7 +1163,8 @@ internal fun SettingsChoiceRow(
         )
         trailing(foreground)
         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-            if (selected)
+            if (selectionIndicator != null) selectionIndicator(foreground)
+            else if (selected)
                 Icon(
                     painterResource(R.drawable.ic_check),
                     contentDescription = null,

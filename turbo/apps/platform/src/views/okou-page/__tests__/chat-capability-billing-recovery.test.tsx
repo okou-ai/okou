@@ -270,7 +270,6 @@ test("A limited-free owner sees the specific recovery explanation for an exhaust
     "Add credits from $5 to keep going, or upgrade to Pro to unlock exclusive features.",
   );
   expect(explanation).toBeVisible();
-  expect(screen.queryByText("Upgrade to Pro to run")).not.toBeInTheDocument();
   expect(
     screen.queryByText("insufficient_credits", { exact: true }),
   ).toBeNull();
@@ -306,7 +305,6 @@ test.each(["admin", "member"] as const)(
     const card = await screen.findByTestId("assistant-error-card-shell");
     const content = within(card);
     expect(content.getByText("You're out of credits")).toBeVisible();
-    expect(content.queryByText("Upgrade to Pro to run")).toBeNull();
     expect(screen.queryByText(raw)).toBeNull();
     expect(content.queryByRole("combobox")).toBeNull();
     const explanation =

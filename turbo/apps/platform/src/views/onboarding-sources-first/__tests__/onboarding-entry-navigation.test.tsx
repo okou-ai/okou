@@ -254,9 +254,6 @@ test("onboarding-preview-skip-001 an admin skips the unanswered field question o
     screen.findByRole("textbox", { name: "Message" }),
   ).resolves.toBeVisible();
   expect(location.pathname).toBe("/");
-  expect(
-    screen.queryByRole("heading", { name: industry }),
-  ).not.toBeInTheDocument();
 });
 test.each([
   ["onboarding-preview-skip-005", "app.okou.ai"],

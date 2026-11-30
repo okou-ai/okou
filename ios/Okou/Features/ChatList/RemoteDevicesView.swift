@@ -42,7 +42,7 @@ struct RemoteDevicesView: View {
       RemoteDeviceRows(resources: resources, webURL: webURL)
       Section {
         Button("Create device", okouSymbol: "plus") { showsCreate = true }
-        Link("Set up a channel on Web", destination: setupURL())
+        Link("Set up a connection on Web", destination: setupURL())
       }
     }
     .okouGroupedBackground()
@@ -187,11 +187,11 @@ private struct RemoteDeviceDetailView: View {
         }
       }
       Section {
-        ForEach(device.channels, id: \.directoryKey) { channel in
+        ForEach(device.connections, id: \.directoryKey) { connection in
           HStack {
             VStack(alignment: .leading, spacing: OkouSpace.xs) {
-              Text(verbatim: channel.displayName)
-              Text(verbatim: protocolName(channel.kind))
+              Text(verbatim: connection.displayName)
+              Text(verbatim: protocolName(connection.kind))
                 .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
             }
             Spacer()
@@ -199,27 +199,27 @@ private struct RemoteDeviceDetailView: View {
               Menu("Move") {
                 ForEach(destinations) { destination in
                   Button(destination.displayName) {
-                    Task { await resources.apply(.move(channel, destination.id)) }
+                    Task { await resources.apply(.move(connection, destination.id)) }
                   }
                 }
               }
               .disabled(write?.saving == true)
-              .accessibilityLabel("Move \(channel.displayName) to another device")
+              .accessibilityLabel("Move \(connection.displayName) to another device")
             }
           }
         }
-        if device.channels.isEmpty {
-          Text("No channels").foregroundStyle(OkouColor.mutedForeground)
+        if device.connections.isEmpty {
+          Text("No connections").foregroundStyle(OkouColor.mutedForeground)
         }
         Link(
-          "Add channel on Web",
+          "Add connection on Web",
           destination: webURL.appending(path: "connectors").appending(queryItems: [
             URLQueryItem(name: "scope", value: "remote-control"),
             URLQueryItem(name: "remoteDevice", value: device.id.uuidString.lowercased()),
             URLQueryItem(name: "setup", value: "add")
           ]))
       } header: {
-        Text("Channels").okouSectionHeader()
+        Text("Connections").okouSectionHeader()
       }
       if let error = write?.error { Text(error).foregroundStyle(OkouColor.destructive) }
     }
@@ -227,7 +227,7 @@ private struct RemoteDeviceDetailView: View {
     .navigationTitle(device.displayName).navigationBarTitleDisplayMode(.inline)
   }
 
-  private func protocolName(_ kind: ChatRemoteDevice.Channel.Kind) -> String {
+  private func protocolName(_ kind: ChatRemoteDevice.Connection.Kind) -> String {
     switch kind {
     case .desktop: "Okou Desktop"
     case .ios: "iOS"
@@ -237,7 +237,7 @@ private struct RemoteDeviceDetailView: View {
   }
 }
 
-extension ChatRemoteDevice.Channel {
+extension ChatRemoteDevice.Connection {
   fileprivate var directoryKey: String { "\(kind.rawValue):\(id)" }
 }
 
