@@ -16,7 +16,7 @@ from tests.body_decode_helpers import encode_streaming_fixture_body
 from tests.flow_helpers import response_stream
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.repeated_bytes_helpers import repeat_bytes
-from tests.x_flow_helpers import make_x_pipeline_flow
+from tests.x_flow_helpers import abandon_pending_x_ndjson_inspection, make_x_pipeline_flow
 
 
 @pytest.fixture(autouse=True)
@@ -190,18 +190,7 @@ async def test_abandoned_pending_inspection_is_explicit_and_releases_input(
         wire = gzip.compress(prefix + b"{}\n" * 100 + b'{"data":{"id":"uninspected"}}\n')
         assert response_stream(flow)(wire) == wire
         assert response_streaming.has_pending_response_inspection(flow)
-        if cancel_terminal:
-            completion = mitm_addon.response(flow)
-            assert completion is not None
-            task = asyncio.ensure_future(completion)
-            await asyncio.sleep(0)
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
-        else:
-            response_streaming.release_response_stream_state(flow)
-        await mitm_addon.responseinspection(flow)
-        response_streaming.release_response_stream_state(flow)
+        await abandon_pending_x_ndjson_inspection(flow, cancel_terminal=cancel_terminal)
         assert flow.response is not None
         assert flow.response.stream is False
         assert not response_streaming.has_pending_response_inspection(flow)

@@ -1,14 +1,18 @@
-"""Shared X connector flow and payload builders for mitm-addon tests."""
+"""Shared X connector flow fixtures for mitm-addon tests."""
 
+import asyncio
 import json
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from mitmproxy import http
 from mitmproxy.test import tutils
 
 import flow_metadata_keys as metadata_keys
 import http_network_log
+import mitm_addon
+import response_streaming
 from tests.flow_helpers import header_map
 from tests.repeated_bytes_helpers import join_repeated_bytes
 from tests.stream_buffer_helpers import set_response_stream_buffer
@@ -17,6 +21,24 @@ RealFlowFactory = Callable[..., http.HTTPFlow]
 _JSON_EXCESSIVE_NESTING_DEPTH = 10_000
 _JSON_INTEGER_DIGIT_LIMIT_DIGITS = 10_000
 _X_DENSE_OBJECT_COUNT = 30_000
+
+
+async def abandon_pending_x_ndjson_inspection(
+    flow: http.HTTPFlow, *, cancel_terminal: bool
+) -> None:
+    """Drive abandonment, then reenter the inspection hook and release again."""
+    if cancel_terminal:
+        completion = mitm_addon.response(flow)
+        assert completion is not None
+        task = asyncio.ensure_future(completion)
+        await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    else:
+        response_streaming.release_response_stream_state(flow)
+    await mitm_addon.responseinspection(flow)
+    response_streaming.release_response_stream_state(flow)
 
 
 def x_json_user_page(count: int = 1_000, *, representation: str = "escaped") -> bytes:
