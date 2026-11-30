@@ -14,7 +14,7 @@
 # Bats uses fd 3 for TAP output and fd 4 for tracing. A detached browser
 # daemon must not keep those pipes open.
 browser_command() {
-  command agent-browser "$@" 3>&- 4>&-
+  agent-browser "$@" 3>&- 4>&-
 }
 
 # ---------------------------------------------------------------------------
