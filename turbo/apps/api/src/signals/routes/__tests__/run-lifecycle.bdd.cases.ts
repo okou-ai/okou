@@ -9522,6 +9522,7 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
       describe("completion failure reasons", () => {
         const terminalFailureReasons = [
           "unknown",
+          "finalization_failed",
           "guest_memory_oom_killed",
           "provider_bad_request",
           "provider_image_too_large",
@@ -9566,7 +9567,8 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
             args.expectedFailureReason ?? args.failureReason;
           const error =
             args.legacyError ??
-            (args.failureReason === "unknown"
+            (args.failureReason === "unknown" ||
+            args.failureReason === "finalization_failed"
               ? undefined
               : `provider failure for ${run.runId}`);
           const completed = await webhooks.requestAgentComplete(
