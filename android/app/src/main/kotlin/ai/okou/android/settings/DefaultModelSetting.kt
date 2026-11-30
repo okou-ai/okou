@@ -1,7 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.CompactPanelTopAppBar
-import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.R
 import ai.okou.android.SettingsChoiceFocus
 import ai.okou.android.SettingsIcon
@@ -11,8 +10,6 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceFeedbackHost
-import ai.okou.android.WorkspaceMenu
-import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.settingsPanelContentPadding
@@ -37,11 +34,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,21 +54,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
+import kotlin.math.roundToInt
 import kotlin.time.TimeMark
 
 @Composable
@@ -209,6 +220,7 @@ internal fun ModelPickerSheet(
     val selected = choices?.firstOrNull { it.id == selectedId }
     val advancedModel = selected?.takeIf { it.canSelect }
     val showEffort = advancedModel != null && advancedModel.efforts.isNotEmpty()
+    val showEffortSlider = advancedModel != null && advancedModel.efforts.size > 1
     val fastMultiplier = advancedModel?.fastMultiplier
     fun activateModel(id: String?) {
         // A pointer activation can select a row without a keyboard focus event.
@@ -221,8 +233,9 @@ internal fun ModelPickerSheet(
         var effortFocused by remember { mutableStateOf(false) }
         var fastFocused by remember { mutableStateOf(false) }
         // Capture focus before Compose detaches a hidden control.
-        val restoreFocus = (!showEffort && effortFocused) || (fastMultiplier == null && fastFocused)
-        LaunchedEffect(showEffort, fastMultiplier != null) {
+        val restoreFocus =
+            (!showEffortSlider && effortFocused) || (fastMultiplier == null && fastFocused)
+        LaunchedEffect(showEffortSlider, fastMultiplier != null) {
             if (restoreFocus) {
                 effortFocused = false
                 fastFocused = false
@@ -334,12 +347,14 @@ internal fun ModelPickerSheet(
                     HorizontalDivider()
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         if (showEffort) {
-                            EffortMenu(
-                                advancedModel,
-                                effort,
-                                selectEffort,
-                                Modifier.onFocusChanged { effortFocused = it.isFocused },
-                            )
+                            key(advancedModel.id) {
+                                EffortControl(
+                                    advancedModel,
+                                    effort,
+                                    selectEffort,
+                                    Modifier.onFocusChanged { effortFocused = it.isFocused },
+                                )
+                            }
                         }
                         fastMultiplier?.let { multiplier ->
                             val usage = multiplier.toBigDecimal()
@@ -394,35 +409,97 @@ internal fun ModelPickerSheet(
 }
 
 @Composable
-private fun EffortMenu(
+private fun EffortControl(
     model: DefaultModelChoice,
     current: ModelEffort?,
     select: (ModelEffort) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember(model.id) { mutableStateOf(false) }
+    val efforts = model.efforts
+    val selectedIndex =
+        efforts.indexOf(current).takeIf { it >= 0 }
+            ?: efforts.indexOf(model.defaultEffort).coerceAtLeast(0)
+    var preview by remember(efforts) { mutableStateOf<Int?>(null) }
+    val index = preview ?: selectedIndex
     val label = stringResource(R.string.settings_model_effort)
-    Box {
-        OkouOutlinedSelectionField(
-            label,
-            current?.let { stringResource(it.title) } ?: label,
-            modifier = modifier,
-            onClick = { expanded = true },
-        )
-        if (expanded) {
-            WorkspaceMenu(
-                items =
-                    model.efforts.map { effort ->
-                        WorkspaceMenuItem(
-                            stringResource(effort.title),
-                            selected = effort == current,
-                        ) {
-                            expanded = false
-                            select(effort)
-                        }
-                    },
-                close = { expanded = false },
+    val value = stringResource(efforts[index].title)
+    val twoPositions = efforts.size == 2
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+
+    fun commit(target: Int): Boolean {
+        preview = null
+        if (target == selectedIndex) return false
+        select(efforts[target])
+        return true
+    }
+
+    Column {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
             )
+        }
+        if (efforts.size > 1) {
+            val slider =
+                remember(efforts) {
+                    SliderState(
+                        steps = efforts.size - 2,
+                        trackRange = 0f..efforts.lastIndex.toFloat(),
+                    )
+                }
+            SideEffect { slider.value = index.toFloat() }
+            Slider(
+                state = slider,
+                onValueChange = { preview = it.roundToInt() },
+                onValueChangeFinished = { preview?.let(::commit) },
+                modifier =
+                    modifier
+                        .fillMaxWidth()
+                        // Material 3 uses continuous input when the range has zero interior ticks.
+                        .onPreviewKeyEvent { event ->
+                            if (!twoPositions) return@onPreviewKeyEvent false
+                            val target =
+                                when (event.key) {
+                                    Key.DirectionLeft,
+                                    Key.NumPadDirectionLeft -> if (rtl) 1 else 0
+                                    Key.DirectionRight,
+                                    Key.NumPadDirectionRight -> if (rtl) 0 else 1
+                                    Key.PageUp,
+                                    Key.NumPadPageUp -> 0
+                                    Key.PageDown,
+                                    Key.NumPadPageDown -> 1
+                                    else -> return@onPreviewKeyEvent false
+                                }
+                            if (event.type == KeyEventType.KeyUp) commit(target)
+                            true
+                        }
+                        .semantics {
+                            contentDescription = label
+                            stateDescription = value
+                            if (twoPositions) {
+                                setProgress { requested ->
+                                    when {
+                                        requested > index -> commit(1)
+                                        requested < index -> commit(0)
+                                        else -> false
+                                    }
+                                }
+                            }
+                        },
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                val style = MaterialTheme.typography.labelMedium
+                val color = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(stringResource(efforts.first().title), style = style, color = color)
+                Text(stringResource(efforts.last().title), style = style, color = color)
+            }
         }
     }
 }
