@@ -43,8 +43,9 @@ export function getBuiltinConnectorOAuthCallbackUrlForMethod(args: {
   const callbackOrigin = connectorAuthCodeGrantCallbackOrigin(
     args.method.grant,
   );
+  // Use Notion's registered App redirect for clients that omit the target.
   if (
-    args.callbackTarget === "app" &&
+    (args.callbackTarget === "app" || args.connectorSlug === "notion") &&
     isConnectorAppOauthCallbackEnabled(args.connectorSlug)
   ) {
     return new URL(
