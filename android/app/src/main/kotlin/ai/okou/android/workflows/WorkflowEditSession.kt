@@ -94,7 +94,23 @@ internal sealed class WorkflowEditSession {
                 val latest =
                     current.updateConfirmed(detail, keepInput) as? WorkflowEdit.Rule
                         ?: return@withMutableSnapshot false
-                options = latest
+                val confirmed = latest.value
+                options =
+                    if (
+                        !keepInput &&
+                            latest.original != current.original &&
+                            confirmed.trigger == EditableTrigger.Schedule
+                    ) {
+                        // A confirmed schedule supplies the date input for its own frequency.
+                        latest.copy(
+                            value =
+                                confirmed.copy(
+                                    weeklyDays =
+                                        confirmed.weeklyDays.ifEmpty { current.value.weeklyDays },
+                                    monthDay = confirmed.monthDay ?: current.value.monthDay,
+                                ),
+                        )
+                    } else latest
                 if (!keepInput) {
                     subject.replaceTextPreservingSelection(latest.value.subject)
                     calendarId.replaceTextPreservingSelection(latest.value.calendarId)

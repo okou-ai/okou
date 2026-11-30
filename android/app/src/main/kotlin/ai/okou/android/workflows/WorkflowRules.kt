@@ -439,7 +439,6 @@ internal data class RuleFields(
 
 private val ruleTime = Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 private val cronWhitespace = Regex("\\s+")
-private val cronWeekdayRange = Regex("([0-7])(?:-([0-7]))?")
 
 internal fun WorkflowAutomationVariant1ScheduleVariant1.calendarPreset(): RuleFields? {
     val parts = cronExpression.trim().split(cronWhitespace)
@@ -469,17 +468,15 @@ internal fun WorkflowAutomationVariant1ScheduleVariant1.calendarPreset(): RuleFi
     }
 }
 
-private fun String.cronNumber(range: IntRange): Int? = takeIf {
-    length in 1..2 && all { it in '0'..'9' }
+private fun String.cronNumber(range: IntRange): Int? {
+    if (any { it !in '0'..'9' }) return null
+    return toIntOrNull()?.takeIf { it in range }
 }
-    ?.toInt()
-    ?.takeIf { it in range }
 
 private fun parseWeeklyDays(field: String): Set<Int>? = buildSet {
     for (segment in field.split(',')) {
-        val (_, start, end) = cronWeekdayRange.matchEntire(segment)?.groupValues ?: return null
-        val first = start.toInt()
-        val last = end.toIntOrNull() ?: first
+        val first = segment.substringBefore('-').cronNumber(0..7) ?: return null
+        val last = segment.substringAfter('-').cronNumber(0..7) ?: return null
         if (last < first) return null
         for (day in first..last) add(if (day == 0) 7 else day)
     }

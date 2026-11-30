@@ -30,13 +30,16 @@ class WorkflowRulesTest {
         val cases =
             listOf(
                 Triple("5 23 * * *", RuleFrequency.Daily, "5 23 * * *"),
+                Triple("005 023 * * *", RuleFrequency.Daily, "5 23 * * *"),
                 Triple("5 23 * * 1-5", RuleFrequency.Weekdays, "5 23 * * 1-5"),
                 Triple("05 23 * * 7", RuleFrequency.Weekly, "5 23 * * 0"),
+                Triple("5 23 * * 01,006-007", RuleFrequency.Weekly, "5 23 * * 1,6,0"),
                 Triple("5 23 * * 6-7,3,0", RuleFrequency.Weekly, "5 23 * * 3,6,0"),
                 Triple("5 23 * * 1,2,3,4,5", RuleFrequency.Weekly, "5 23 * * 1,2,3,4,5"),
                 Triple("5 23 * * 0-7", RuleFrequency.Weekly, "5 23 * * 1,2,3,4,5,6,0"),
                 Triple("5 23 29 * *", RuleFrequency.Monthly, "5 23 29 * *"),
                 Triple("5 23 31 * *", RuleFrequency.Monthly, "5 23 31 * *"),
+                Triple("5 23 031 * *", RuleFrequency.Monthly, "5 23 31 * *"),
             )
         for ((storedCron, frequency, submittedCron) in cases) {
             val preset = checkNotNull(storedSchedule(storedCron).calendarPreset())
