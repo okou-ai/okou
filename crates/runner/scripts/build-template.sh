@@ -355,12 +355,12 @@ install_packages() {
   apt-get update
   apt-get install -y \
     procps wget git ripgrep jq file iproute2 sudo ffmpeg \
-    libreoffice-impress poppler-utils \
+    libreoffice-impress libreoffice-writer poppler-utils \
     fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
     libharfbuzz0b libharfbuzz-subset0 \
     libnss3 p11-kit-modules tzdata-legacy unzip \
     "nodejs=${NODE_VERSION}-1nodesource1" \
-    python3 python3-pip python3-venv \
+    python3 python3-pip python3-venv python-is-python3 \
     ruby-full bundler \
     php php-cli php-common php-curl php-mbstring php-xml php-zip \
     default-jdk maven gradle \

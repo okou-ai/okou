@@ -318,6 +318,9 @@ else
   errors+=("python3 not found at /usr/bin/python3")
 fi
 
+# Agents commonly invoke `python`; Ubuntu ships only `python3` without python-is-python3.
+check_required_executable "/usr/bin/python" "python"
+
 if [[ "$MODE" == "rootfs" ]]; then
   # Check guest binaries
   for dest in "${GUEST_DESTINATIONS[@]}"; do
@@ -415,6 +418,10 @@ check_required_executable "/usr/bin/ffmpeg" "ffmpeg"
 # inside every fresh agent runtime.
 check_required_executable "/usr/bin/soffice" "LibreOffice"
 check_required_executable "/usr/bin/pdftocairo" "Poppler pdftocairo"
+
+# DOCX-to-PDF rendering and page previews need the Writer filters; installing
+# them at runtime is slow and can fail inside a fresh agent runtime.
+check_required_executable "/usr/bin/lowriter" "LibreOffice Writer"
 
 # Browser screenshots and exports need system fallbacks for multilingual text.
 check_bin "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf" "Noto Sans"

@@ -591,6 +591,18 @@ fn template_installs_and_verifies_ffmpeg() {
 }
 
 #[test]
+fn template_installs_and_verifies_python_command() {
+    assert!(
+        template_build_installs_apt_package("python-is-python3"),
+        "build-template.sh should install the python command into sandbox templates"
+    );
+    assert!(
+        VERIFY_SCRIPT.contains(r#"check_required_executable "/usr/bin/python" "python""#),
+        "verify-rootfs.sh should verify the python command is present in sandbox images"
+    );
+}
+
+#[test]
 fn template_installs_and_verifies_presentation_renderers() {
     for package in ["libreoffice-impress", "poppler-utils"] {
         assert!(
@@ -609,6 +621,19 @@ fn template_installs_and_verifies_presentation_renderers() {
             "verify-rootfs.sh should verify {name} is present in sandbox images"
         );
     }
+}
+
+#[test]
+fn template_installs_and_verifies_document_renderer() {
+    assert!(
+        template_build_installs_apt_package("libreoffice-writer"),
+        "build-template.sh should install LibreOffice Writer into sandbox templates"
+    );
+    assert!(
+        VERIFY_SCRIPT
+            .contains(r#"check_required_executable "/usr/bin/lowriter" "LibreOffice Writer""#),
+        "verify-rootfs.sh should verify LibreOffice Writer is present in sandbox images"
+    );
 }
 
 #[test]
