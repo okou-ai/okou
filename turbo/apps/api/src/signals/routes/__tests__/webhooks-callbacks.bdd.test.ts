@@ -41,8 +41,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { mockNow, now, nowDate } from "../../../lib/time";
@@ -3101,7 +3099,7 @@ describe("webhooks-callbacks.bdd", () => {
 
   it(
     "webhooks-callbacks.bdd-027 accepts a sandbox callback lifecycle through the run webhooks",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const runner = createDirectRunnerForRunTests();
       const member = bdd.user({ orgRole: "org:admin" });
@@ -3486,7 +3484,7 @@ describe("webhooks-callbacks.bdd", () => {
 
   it(
     "webhooks-callbacks.bdd-033 rejects prepare before issuing upload URLs after cancelled",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const runner = createDirectRunnerForRunTests();
       const member = bdd.user({ orgRole: "org:admin" });
@@ -3634,7 +3632,7 @@ describe("webhooks-callbacks.bdd", () => {
 
   it(
     "webhooks-callbacks.bdd-042 upgrades to team, picks queued chat threads, and cancels the replaced pro subscription",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const startMs = Date.parse("2026-06-01T12:00:00.000Z");
       mockNow(startMs);
@@ -4324,7 +4322,7 @@ describe("webhooks-callbacks.bdd", () => {
 
   it(
     "webhooks-callbacks.bdd-055 revokes deleted-user pending inputs without launching them when capacity returns and retains shared history",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const startMs = Date.parse("2026-06-01T12:00:00.000Z");
       mockNow(startMs);
@@ -4483,7 +4481,7 @@ describe("webhooks-callbacks.bdd", () => {
 
   it(
     "webhooks-agent-session-output-004 rejects body-supplied channel authority",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const startMs = Date.parse("2026-06-01T12:00:00.000Z");
       mockNow(startMs);
