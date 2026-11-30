@@ -879,6 +879,60 @@ class WorkspaceSearchScreenTest {
     }
 
     @Test
+    fun chatListRetryProgressWaitsAfterAFilterChangeWithLocalMatches() {
+        val readClock = TestTimeSource()
+        val search = ChatSearchState(TextFieldValue("Launch"), markScopeStart = readClock::markNow)
+        val date = "2026-11-30T00:00:00Z"
+        val chat =
+            ConfirmedChat(
+                id = "chat",
+                title = "Launch plan",
+                sortAt = date,
+                createdAt = date,
+                updatedAt = date,
+                pinnedAt = null,
+                archived = false,
+                renamedAt = null,
+            )
+        val list =
+            ChatListUiState(
+                confirmedAt = 1,
+                threadsByRecency = listOf(chat),
+                listReadFailure = ChatListReadFailure.Retrying,
+                listRetryProgressVisible = true,
+            )
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceSearchScreen(
+                    state = list,
+                    search = search,
+                    widthDp = 400,
+                    listWidth = null,
+                    focusOnEntry = false,
+                    onFocused = {},
+                    onClose = {},
+                    onOpen = {},
+                )
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        val progress = compose.onNodeWithContentDescription("Searching…")
+        val row = compose.onNodeWithText("Launch plan")
+        row.assertIsDisplayed()
+        progress.assertIsDisplayed()
+
+        compose.runOnIdle { search.selectType(WorkspaceSearchType.Chats) }
+        compose.mainClock.advanceTimeByFrame()
+        row.assertIsDisplayed()
+        progress.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(192)
+        progress.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(96)
+        progress.assertIsDisplayed()
+    }
+
+    @Test
     fun theSkeletonStaysVisibleWhileResolvingChatsForMessageHits() {
         val search = ChatSearchState(TextFieldValue("Launch"), type = WorkspaceSearchType.Messages)
         val readClock = TestTimeSource()

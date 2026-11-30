@@ -587,9 +587,10 @@ private fun SearchResults(
                 list.listSkeletonStartedAt.takeIf { waitingForList },
             )
             .maxByOrNull { it.elapsedNow() }
+    val scopeStartedAt = search.scopeStartedAt
     // A retained request starts contributing wait time when it enters the new filter or query.
     val feedbackStart = activeReadStart?.let { startedAt ->
-        search.scopeStartedAt?.takeIf { it.elapsedNow() < startedAt.elapsedNow() } ?: startedAt
+        scopeStartedAt?.takeIf { it.elapsedNow() < startedAt.elapsedNow() } ?: startedAt
     }
     val showDelayedFeedback =
         key(keyword, type) {
@@ -600,9 +601,15 @@ private fun SearchResults(
             )
         }
     val showSkeleton = showDelayedFeedback && items.isEmpty() && !showEmpty
+    val listRetryDelay = if (scopeStartedAt == null) 0L else ContentReadFeedbackDelayMillis
+    val showListRetryProgress =
+        rememberContentReadFeedbackAfter(
+            listRetryDelay.takeIf { needsChatList && list.listRetryProgressVisible },
+            readScope = scopeStartedAt,
+            startedAt = scopeStartedAt,
+        )
     val showProgress =
-        (items.isNotEmpty() || showEmpty) &&
-            (showDelayedFeedback || needsChatList && list.listRetryProgressVisible)
+        (items.isNotEmpty() || showEmpty) && (showDelayedFeedback || showListRetryProgress)
     val failureLabel =
         if (chatRefreshFailed && showChats && !grouped) R.string.chat_search_chats_failed
         else R.string.chat_list_first_load_failed
