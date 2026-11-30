@@ -947,6 +947,10 @@ async function signedApplyScenario(provider: "cloudflare" | "vercel") {
   const discovery = installDomainConnect(dns, provider, true);
   const publicKey = publishSigningKey(dns, await signingKey);
   const hostname = `${site.publicSlug}.customer-example.net`;
+  if (provider === "cloudflare") {
+    // #51958 limits Cloudflare's live apply URLs to configured hostnames.
+    mockEnv("HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES", hostname);
+  }
   const { domain } = await addDomain(owner, site.siteId, hostname);
 
   const setup = await accept(
@@ -1007,6 +1011,7 @@ describe("hosted site custom domain setup", () => {
   });
 
   it("hosted-site-domains-019 keeps manual DNS setup when only other templates are supported", async () => {
+    mockEnv("HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES", "*");
     const { owner, site } = await paidOwnerWithSite();
     const dns = installDns();
     installDomainConnect(dns, "cloudflare", false);

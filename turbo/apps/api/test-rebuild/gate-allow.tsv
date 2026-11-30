@@ -65,7 +65,7 @@ integrations.bdd-066	AgentPhone verification text provider rejected send	Given: 
 integrations.bdd-066	Rejected AgentPhone webhook	Given: webhook receives missing message id, missing agent id, and invalid recipient; the Then expects HTTP 500
 agentphone.bdd-063	AgentPhone send message failed	Given: AgentPhone rejects plain-text greeting with HTTP 422 INBOUND_ONLY
 agentphone.bdd-080	\[WARN\]\[webhook:complete\] Run failed \{	Given: the sandbox reports a generic Run failure through the completion webhook
-agentphone.bdd-088	AgentPhone send message failed \{ status: 422, body: .*Could not send the message	Given: the provider rejects one completion reply with HTTP 422
+agentphone.bdd-088	AgentPhone send message failed \{ status: 422, (body: .*Could not send the message|reason: 'provider_error')	Given: the provider rejects one completion reply with HTTP 422
 agentphone.bdd-088	\[WARN\]\[InternalCallbacksAgentPhoneChat\] Canonical AgentPhone delivery failed \{	Given: the provider rejects one completion reply with HTTP 422
 agentphone.bdd-144	AgentPhone conversation lookup failed	Given: AgentPhone roster lookup returns HTTP 404, 503, and network errors
 agentphone.bdd-145	AgentPhone verification text send failed	Given: AgentPhone send fails with network error; the Then expects HTTP 503 PROVIDER_UNAVAILABLE

@@ -547,15 +547,17 @@ describe("desktop computer-use runtime", () => {
         { [FeatureSwitchKey.RemoteDevices]: true },
       );
       mockClerkMembership(context, member, "org:member");
+      // #51984: device mode guides the Run to Remote Devices instead.
       const createDisabled =
         await api.requestCreateComputerUseAuthorizationRequest(
           { bearer: run.token },
-          [404],
+          [409],
         );
       expect(createDisabled.body).toStrictEqual({
         error: {
-          message: "Computer Use authorization request not found",
-          code: "NOT_FOUND",
+          message:
+            "Find the Desktop channel with okou remote list --json. If access is needed, use okou remote request-access <device-id> --reason <purpose>. Pass the Desktop channel ID as --channel-id to Computer Use. If the current Run lacks computer-use:write, start a new Run.",
+          code: "REMOTE_DEVICE_ACCESS_REQUIRED",
         },
       });
       const applyDisabled =
@@ -932,15 +934,17 @@ describe("desktop computer-use runtime", () => {
         { [FeatureSwitchKey.RemoteDevices]: true },
       );
       mockClerkMembership(context, member, "org:member");
+      // #51984: device mode guides the Run to Remote Devices instead.
       const createDisabled =
         await api.requestCreateComputerUseAuthorizationRequest(
           { bearer: run.token },
-          [404],
+          [409],
         );
       expect(createDisabled.body).toStrictEqual({
         error: {
-          message: "Computer Use authorization request not found",
-          code: "NOT_FOUND",
+          message:
+            "Find the Desktop channel with okou remote list --json. If access is needed, use okou remote request-access <device-id> --reason <purpose>. Pass the Desktop channel ID as --channel-id to Computer Use. If the current Run lacks computer-use:write, start a new Run.",
+          code: "REMOTE_DEVICE_ACCESS_REQUIRED",
         },
       });
     },

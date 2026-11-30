@@ -250,16 +250,11 @@ async function workspace() {
   const slack = createPublicSlackOrgApi(context);
   const installed = await slack.installOrg({ withConnection: true });
   const owner: Owner = { ...installed.actor, orgId: installed.orgId };
-  await Promise.all([
-    store.set(
-      seedOrgMembership$,
-      { orgId: owner.orgId, userId: owner.userId, role: "admin" },
-      context.signal,
-    ),
-    updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.ArtifactUserSharing]: true,
-    }),
-  ]);
+  await store.set(
+    seedOrgMembership$,
+    { orgId: owner.orgId, userId: owner.userId, role: "admin" },
+    context.signal,
+  );
   const accounts: ApiTestUser[] = [owner];
   directory(accounts);
   const stored = privateArtifactStorage();

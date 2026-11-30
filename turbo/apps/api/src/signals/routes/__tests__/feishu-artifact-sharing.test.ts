@@ -4,7 +4,6 @@ import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { http, HttpResponse } from "msw";
 import { array, object, string } from "zod";
@@ -243,7 +242,6 @@ async function fixture(
   }
   const [installation, resource] = await Promise.all([
     feishuInstaller.install(owner, platform, {
-      extraSwitches: { [FeatureSwitchKey.ArtifactUserSharing]: true },
       bindOwner: options.bindOwner,
       extraMembers: viewerUser
         ? [{ user: viewerUser, openId: viewerUser.openId }]
@@ -259,8 +257,23 @@ async function fixture(
   const updates: unknown[] = [];
   const refreshes: unknown[] = [];
   const uploadedImages: Blob[] = [];
+  // #51962: a protected preview first confirms who posted the original message.
+  const originalMessage = {
+    message_id: "om_original",
+    chat_id: chatId,
+    deleted: false,
+    sender: {
+      sender_type: "user",
+      id_type: "open_id",
+      id: installation.ownerOpenId,
+      tenant_key: installation.tenantKey,
+    },
+  };
   const base = `${installation.apiOrigin}/open-apis`;
   server.use(
+    http.get(`${base}/im/v1/messages/om_original`, () => {
+      return HttpResponse.json({ code: 0, data: { items: [originalMessage] } });
+    }),
     http.get(`${base}/im/v1/chats/${chatId}`, () => {
       return HttpResponse.json({ code: 0, data: { chat_mode: "group" } });
     }),
@@ -326,6 +339,7 @@ async function fixture(
     refreshes,
     uploadedImages,
     previewToken,
+    originalMessage,
   };
 }
 
@@ -432,7 +446,7 @@ test("feishu denies viewer previews before the owner shares", async () => {
   });
   const viewer = requireViewer(f);
   const denied = await preview(f, viewer.openId);
-  expect(denied).toStrictEqual({ inline: { title: "Access required" } });
+  expect(denied).toStrictEqual({});
   expect(f.uploadedImages).toHaveLength(0);
   expect(f.prompts).toHaveLength(0);
 });
@@ -458,9 +472,7 @@ test("an unbound viewer gets no protected title or image", async () => {
   const f = await fixture("feishu", "private", "file", { bindOwner: false });
   const unbound = `ou_${randomUUID()}`;
   f.members.push(unbound);
-  await expect(preview(f, unbound)).resolves.toStrictEqual({
-    inline: { title: "Sign in to Okou to view" },
-  });
+  await expect(preview(f, unbound)).resolves.toStrictEqual({});
   expect(f.uploadedImages).toHaveLength(0);
   expect(f.prompts).toHaveLength(0);
 });
@@ -482,6 +494,8 @@ test("workspace readers see previews for organization-visible files", async () =
     bindOwner: false,
   });
   const viewer = requireViewer(f);
+  // #51962 checks the poster too; here the workspace reader posts the link.
+  f.originalMessage.sender.id = viewer.openId;
   await expect(preview(f, viewer.openId)).resolves.toHaveProperty("card");
 });
 
@@ -513,9 +527,7 @@ test("hosted websites deny viewer previews before sharing", async () => {
     bindOwner: false,
   });
   const viewer = requireViewer(f);
-  await expect(preview(f, viewer.openId)).resolves.toStrictEqual({
-    inline: { title: "Access required" },
-  });
+  await expect(preview(f, viewer.openId)).resolves.toStrictEqual({});
 });
 
 test("an explicit organization visibility change refreshes viewer previews", async () => {

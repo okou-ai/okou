@@ -10,7 +10,6 @@ import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -27,7 +26,6 @@ import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
 import { mockClerkUsers } from "./helpers/clerk-users";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -477,11 +475,6 @@ describe("Unified artifact access API", () => {
       seedMember(orgId),
       seedMember(orgId),
       seedMember(),
-      updateFeatureSwitchesForUser(
-        context,
-        { userId: owner.userId, orgId, orgRole: owner.orgRole },
-        { [FeatureSwitchKey.ArtifactUserSharing]: true },
-      ),
     ]);
     registerClerkDirectory([owner, peerA, peerB, outsider]);
     const { artifactId } = await uploadPrivateFileArtifact(owner, storage);
@@ -556,122 +549,11 @@ describe("Unified artifact access API", () => {
     await flushWaitUntilForTest();
   });
 
-  it("pf-161 unified /shares routes are gated by ArtifactUserSharing independently from HostedSiteEmailSharing", async () => {
-    const storage = installFileStorage();
-    acceptEmails();
-    const owner = await seedMember();
-    const orgId = owner.orgId ?? "";
-    const peer = await seedMember(orgId);
-    registerClerkDirectory([owner, peer]);
-    const { artifactId } = await uploadPrivateFileArtifact(owner, storage);
-
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: owner.userId, orgId, orgRole: owner.orgRole },
-      {
-        [FeatureSwitchKey.ArtifactUserSharing]: false,
-      },
-    );
-    const headers = signIn(owner);
-    const [listOff, searchOff, addOff, removeOff] = await Promise.all([
-      accept(
-        accessClient.listShares({ headers, params: { artifactId } }),
-        [404],
-      ),
-      accept(
-        accessClient.searchShareAccounts({
-          headers,
-          params: { artifactId },
-          query: { query: peer.email.slice(0, 6) },
-        }),
-        [404],
-      ),
-      accept(
-        accessClient.addShare({
-          headers,
-          params: { artifactId },
-          body: { userId: peer.userId },
-        }),
-        [404],
-      ),
-      accept(
-        accessClient.removeShare({
-          headers,
-          params: { artifactId, userId: peer.userId },
-        }),
-        [404],
-      ),
-    ]);
-    expect([
-      listOff.status,
-      searchOff.status,
-      addOff.status,
-      removeOff.status,
-    ]).toStrictEqual([404, 404, 404, 404]);
-
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: owner.userId, orgId, orgRole: owner.orgRole },
-      {
-        [FeatureSwitchKey.ArtifactUserSharing]: true,
-      },
-    );
-    const listOn = await accept(
-      accessClient.listShares({
-        headers: signIn(owner),
-        params: { artifactId },
-      }),
-      [200],
-    );
-    const searchOn = await accept(
-      accessClient.searchShareAccounts({
-        headers: signIn(owner),
-        params: { artifactId },
-        query: { query: peer.email.slice(0, 6) },
-      }),
-      [200],
-    );
-    const addOn = await accept(
-      accessClient.addShare({
-        headers: signIn(owner),
-        params: { artifactId },
-        body: { userId: peer.userId },
-      }),
-      [200],
-    );
-    const removeOn = await accept(
-      accessClient.removeShare({
-        headers: signIn(owner),
-        params: { artifactId, userId: peer.userId },
-      }),
-      [200],
-    );
-
-    expect(listOn.body.shares).toStrictEqual([]);
-    expect(
-      searchOn.body.accounts.map((account) => {
-        return account.userId;
-      }),
-    ).toContain(peer.userId);
-    expect(addOn.body.share.userId).toBe(peer.userId);
-    expect(removeOn.body).toStrictEqual({ removed: peer.userId });
-    await flushWaitUntilForTest();
-  });
-
   it("pf-162 unified artifact visibility and shares manage hosted-site artifacts end-to-end", async () => {
     acceptEmails();
     const owner = await seedMember();
     const orgId = owner.orgId ?? "";
-    const [peer] = await Promise.all([
-      seedMember(orgId),
-      updateFeatureSwitchesForUser(
-        context,
-        { userId: owner.userId, orgId, orgRole: owner.orgRole },
-        {
-          [FeatureSwitchKey.ArtifactUserSharing]: true,
-        },
-      ),
-    ]);
+    const peer = await seedMember(orgId);
     registerClerkDirectory([owner, peer]);
     const { artifactId } = await publishPrivateSiteArtifact(owner);
     const headers = signIn(owner);
@@ -760,11 +642,6 @@ describe("Unified artifact access API", () => {
       seedMember(orgId),
       seedMember(orgId),
     ]);
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: ownerB.userId, orgId, orgRole: ownerB.orgRole },
-      { [FeatureSwitchKey.ArtifactUserSharing]: true },
-    );
     registerClerkDirectory([ownerA, ownerB, peer]);
     const artifactA = await uploadPrivateFileArtifact(ownerA, storage);
     const artifactB = await uploadPrivateFileArtifact(ownerB, storage);

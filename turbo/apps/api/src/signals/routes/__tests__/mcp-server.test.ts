@@ -27,9 +27,9 @@ const RESOURCE = "https://api.mcp.example.test/mcp";
 const METADATA_URL =
   "https://api.mcp.example.test/.well-known/oauth-protected-resource/mcp";
 const DEFAULT_SCOPES =
-  "openid email profile user:org:read okou:chat:read okou:project:read okou:chat:send okou:chat:manage okou:run:cancel offline_access";
+  "openid email profile user:org:read okou:chat:read okou:project:read okou:subscription:read okou:chat:send okou:chat:manage okou:run:cancel offline_access";
 const FULL_GRANT =
-  "user:org:read okou:chat:read okou:project:read okou:chat:send okou:chat:manage okou:run:cancel";
+  "user:org:read okou:chat:read okou:project:read okou:subscription:read okou:chat:send okou:chat:manage okou:run:cancel";
 const LEGACY_VERSION = "2025-11-25";
 
 const issuerKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -241,6 +241,7 @@ describe("external MCP authentication and transport", () => {
       accept(callTool(token, "get_chat_indicators"), [403]),
       accept(callTool(token, "get_chat_thread_list"), [403]),
       accept(callTool(token, "list_projects"), [403]),
+      accept(callTool(token, "list_subscriptions"), [403]),
       accept(callTool(token, "list_models"), [403]),
     ]);
 
@@ -249,7 +250,7 @@ describe("external MCP authentication and transport", () => {
         return response.body;
       }),
     ).toStrictEqual(
-      Array.from({ length: 5 }, () => {
+      Array.from({ length: 6 }, () => {
         return { error: "insufficient_scope" };
       }),
     );
