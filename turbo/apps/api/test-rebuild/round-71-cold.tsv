@@ -26,3 +26,5 @@ src/signals/routes/__tests__/whatsapp-run-delivery.test.ts	whatsapp-017	prior-re
 src/signals/routes/__tests__/whatsapp-run-delivery.test.ts	whatsapp-019	prior-revisit	778.3,812.0,814.9	812.0	814.9	1000	0
 src/signals/routes/__tests__/whatsapp-run-delivery.test.ts	whatsapp-021	prior-revisit	806.1,813.6,827.4	813.6	827.4	1000	0
 src/signals/routes/__tests__/whatsapp-run-delivery.test.ts	whatsapp-031	prior-revisit	644.5,640.0,639.6	640.0	644.5	800	0
+src/signals/routes/__tests__/workflow-automation-public-run.test.ts	workflow-automations-060	first-sweep	672.9,619.9,634.1	634.1	672.9	800	0
+src/signals/routes/__tests__/workflow-automation-public-run.test.ts	workflow-automations-034	first-sweep	766.4,737.0,771.9	766.4	771.9	800	0
