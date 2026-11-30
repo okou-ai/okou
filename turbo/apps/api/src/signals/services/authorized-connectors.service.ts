@@ -1,3 +1,4 @@
+import { performance } from "node:perf_hooks";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import {
   contentBundleSchema,
@@ -62,6 +63,8 @@ export type AuthorizedConnectors = readonly AuthorizedConnector[];
 interface AuthorizedConnectorSources {
   readonly connectors: AuthorizedConnectors;
   readonly catalogQuery: RunConnectorCatalogCapture["query"] | null;
+  readonly readyAt: number;
+  readonly projectionMs: number;
 }
 
 /** Build authorized connector skill bundles from member selection and catalog metadata. */
@@ -74,11 +77,17 @@ export function createAuthorizedConnectors(
       get(selection$),
       get(catalogCapture$),
     ]);
+    const projectionStartedAt = performance.now();
     if (
       scope.allowedConnectorSlugs.length === 0 &&
       scope.allowedCustomConnectorIds.length === 0
     ) {
-      return { connectors: [], catalogQuery: null };
+      return {
+        connectors: [],
+        catalogQuery: null,
+        readyAt: projectionStartedAt,
+        projectionMs: 0,
+      };
     }
     if (!capture) {
       throw new Error("Scoped connector catalog is missing from bootstrap");
@@ -88,14 +97,18 @@ export function createAuthorizedConnectors(
       scope,
       catalog,
     ).allowedConnectorSlugs;
+    const connectors = authorizedConnectorsFromBundles({
+      builtinSlugs,
+      customConnectors,
+      catalog,
+      skillPublications,
+    });
+    const readyAt = performance.now();
     return {
-      connectors: authorizedConnectorsFromBundles({
-        builtinSlugs,
-        customConnectors,
-        catalog,
-        skillPublications,
-      }),
+      connectors,
       catalogQuery: query,
+      readyAt,
+      projectionMs: readyAt - projectionStartedAt,
     };
   });
 }
