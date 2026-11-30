@@ -39,7 +39,8 @@ final class AttachmentFlowFixture: Sendable {
     voiceInput: ChatHTTPFixture.Handler? = nil,
     attachment: ChatAttachment? = nil,
     threadList: ChatHTTPFixture.Handler? = nil,
-    connectorSettings: ChatHTTPFixture.Handler? = nil
+    connectorSettings: ChatHTTPFixture.Handler? = nil,
+    feed: ChatHTTPFixture.Handler? = nil
   ) {
     let state = self.state
     http = ChatHTTPFixture { request in
@@ -112,7 +113,9 @@ final class AttachmentFlowFixture: Sendable {
         return await Self.sendResponse(
           request, state: state, failSend: failSend,
           acceptBeforeFailure: acceptBeforeFailure, sending: sending)
-      default: throw URLError(.unsupportedURL)
+      default:
+        guard path.hasPrefix("/api/feed/"), let feed else { throw URLError(.unsupportedURL) }
+        return try await feed(request)
       }
     }
   }
