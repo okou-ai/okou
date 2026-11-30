@@ -59,3 +59,7 @@ src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-file
 src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-files-history-005	first-sweep	849.0,859.9,964.9	859.9	964.9	1000	0
 src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-files-history-007	first-sweep	877.4,889.5,880.5	880.5	889.5	1000	0
 src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-files-history-008	first-sweep	930.5,935.6,958.5	935.6	958.5	1000	0
+src/signals/routes/__tests__/run-lifecycle-admission.bdd.test.ts	run-lifecycle-admission.bdd-008	old-case-retest	510.0,503.9,521.6	510.0	521.6	600	0
+src/signals/routes/__tests__/run-lifecycle-admission.bdd.test.ts	run-lifecycle-admission.bdd-003 (1/2)	old-case-retest	458.3,479.3,448.1	458.3	479.3	600	0
+src/signals/routes/__tests__/run-lifecycle-admission.bdd.test.ts	run-lifecycle-admission.bdd-003 (2/2)	old-case-retest	601.3,585.2,570.6	585.2	601.3	800	0
+src/signals/routes/__tests__/run-lifecycle-admission.bdd.test.ts	run-lifecycle-admission.bdd-004	old-case-retest	538.5,547.4,535.0	538.5	547.4	600	0

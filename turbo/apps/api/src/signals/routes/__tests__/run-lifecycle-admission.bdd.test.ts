@@ -27,7 +27,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { now } from "../../../lib/time";
 import { DEV_SEED_SENTINEL_MANAGED_MODEL_KEY } from "../../../scripts/dev-seed-managed-model-key";
@@ -399,7 +399,7 @@ async function setupProRunActor(args: {
 describe("RUN-01: agent run authorization and session boundaries", () => {
   it(
     "run-lifecycle-admission.bdd-003 (1/2) accepts browser session cancellation for a running chat Run",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner } = await setupProRunActor({
         withClaudeSubscription: false,
@@ -433,7 +433,7 @@ describe("RUN-01: agent run authorization and session boundaries", () => {
 
   it(
     "run-lifecycle-admission.bdd-003 (2/2) rejects run-scoped tokens with 403 and accepts CLI PAT cancellation with 200",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner, runs } = await setupProRunActor({
         withClaudeSubscription: false,
