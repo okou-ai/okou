@@ -587,12 +587,16 @@ private fun SearchResults(
                 list.listSkeletonStartedAt.takeIf { waitingForList },
             )
             .maxByOrNull { it.elapsedNow() }
+    // A retained request starts contributing wait time when it enters the new filter or query.
+    val feedbackStart = activeReadStart?.let { startedAt ->
+        search.scopeStartedAt?.takeIf { it.elapsedNow() < startedAt.elapsedNow() } ?: startedAt
+    }
     val showDelayedFeedback =
         key(keyword, type) {
             rememberContentReadFeedbackAfter(
                 ContentReadFeedbackDelayMillis.takeIf { pending },
                 start = reading,
-                startedAt = activeReadStart,
+                startedAt = feedbackStart,
             )
         }
     val showSkeleton = showDelayedFeedback && items.isEmpty() && !showEmpty
