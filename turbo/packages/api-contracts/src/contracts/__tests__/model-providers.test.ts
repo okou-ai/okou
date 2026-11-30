@@ -213,7 +213,7 @@ describe("firewall base URL scoped to /v1/messages (#9560)", () => {
         continue;
       }
 
-      const expectedBase = `${(envBindings?.ANTHROPIC_BASE_URL ?? "https://api.anthropic.com").replace(/\/+$/, "")}/v1/messages`;
+      const expectedBase = "https://api.anthropic.com/v1/messages";
       expect(actualBase).toBe(expectedBase);
     }
   });

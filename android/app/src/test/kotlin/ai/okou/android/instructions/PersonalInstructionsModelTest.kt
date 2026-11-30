@@ -110,8 +110,13 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
     fun freshReopenAndJoiningAnOpenPanelKeepContentButExpiredReopenLoads() =
         check { service, store, create, _ ->
             val model = create(false)
+            assertEquals(InstructionsPhase.Idle, model.uiState.value.phase)
+            assertNull(model.uiState.value.initialReadStartedAt)
             model.open()
+            assertEquals(InstructionsPhase.Loading, model.uiState.value.phase)
+            assertNotNull(model.uiState.value.initialReadStartedAt)
             runCurrent()
+            assertNull(model.uiState.value.initialReadStartedAt)
             advanceTimeBy(599_999)
             val response = CompletableDeferred<PersonalInstructions>()
             service.read = { response.await() }

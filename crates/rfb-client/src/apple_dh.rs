@@ -20,11 +20,9 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::{
     AppleDhCredentials, AppleDhParameterCheck, Authenticated, AuthenticatedStream,
     AuthenticationStage, Error,
-    authentication::{phase, read_security_result, select_security_type},
-    version::{ServerVersion, exchange_version},
+    authentication::{AppleSecurityType, phase, read_security_result},
 };
 
-const APPLE_DH: u8 = 30;
 // macOS 15 and earlier offer the 1024-bit RFC 2409 group 2 (128 bytes); the
 // independently exercised macOS 26.6.2 server uses 512 bytes. Type 30 only
 // protects the credential exchange, and product admission already requires a
@@ -43,13 +41,9 @@ pub(crate) async fn authenticate<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    exchange_version(&mut stream, ServerVersion::Apple, deadline).await?;
-    phase(
-        AuthenticationStage::SecurityNegotiation,
-        deadline,
-        select_security_type(&mut stream, APPLE_DH),
-    )
-    .await?;
+    AppleSecurityType::Dh
+        .negotiate(&mut stream, deadline)
+        .await?;
     phase(
         AuthenticationStage::AppleDhAuthentication,
         deadline,

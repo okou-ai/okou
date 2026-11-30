@@ -12,6 +12,7 @@ import response_streaming
 import stream_capture
 import usage
 from tests.body_decode_helpers import encode_buffered_fixture_body
+from tests.deferred_callback_helpers import cancel_on_next_loop_turn
 from tests.flow_helpers import response_stream
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.model_json_cooperative_helpers import (
@@ -218,10 +219,7 @@ async def test_abandonment_never_finalizes_an_already_valid_prefix(
             else:
                 completion = mitm_addon.response(flow)
             assert completion is not None
-            task = asyncio.ensure_future(completion)
-            asyncio.get_running_loop().call_soon(task.cancel)
-            with pytest.raises(asyncio.CancelledError):
-                await task
+            await cancel_on_next_loop_turn(completion)
         completion = mitm_addon.response(flow)
         if completion is not None:
             await completion

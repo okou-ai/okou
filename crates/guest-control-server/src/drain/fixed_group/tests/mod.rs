@@ -29,10 +29,11 @@ fn first_drain_failure_reaps_the_child_without_starting_stderr() -> io::Result<(
     let (child, pid) = child_with_pipes()?;
     let mut attempts = Vec::new();
 
-    let result = FixedGroupOutput::start_with(child, &cancel, SPECS, |_, limit, _, _, name| {
-        attempts.push((limit, name));
-        Err(io::Error::other("injected stdout start failure"))
-    });
+    let result =
+        FixedGroupOutput::start_with(child, Arc::clone(&cancel), SPECS, |_, limit, _, _, name| {
+            attempts.push((limit, name));
+            Err(io::Error::other("injected stdout start failure"))
+        });
 
     assert!(
         matches!(result, Err(FixedGroupOutputError::StartStdout(error))
@@ -56,7 +57,7 @@ fn second_drain_failure_reaps_the_child_and_joins_stdout() -> io::Result<()> {
 
     let result = FixedGroupOutput::start_with(
         child,
-        &cancel,
+        Arc::clone(&cancel),
         SPECS,
         |pipe, limit, cancel, done_tx, name| {
             attempts.push((limit, name));

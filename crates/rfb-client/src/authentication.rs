@@ -181,9 +181,43 @@ pub(crate) async fn phase<T>(
     Ok(value)
 }
 
+/// The configured Apple method determines the wire code and selection timing.
+pub(crate) enum AppleSecurityType {
+    VncPassword,
+    Dh,
+    RsaSrp,
+    DirectSrp,
+}
+
+impl AppleSecurityType {
+    pub(crate) const fn code(&self) -> u8 {
+        match self {
+            Self::VncPassword => 2,
+            Self::Dh => 30,
+            Self::RsaSrp => 33,
+            Self::DirectSrp => 36,
+        }
+    }
+
+    pub(crate) async fn negotiate<S>(self, stream: &mut S, deadline: Instant) -> Result<(), Error>
+    where
+        S: AsyncRead + AsyncWrite + Unpin,
+    {
+        exchange_version(stream, ServerVersion::Apple, deadline).await?;
+        let expected = self.code();
+        phase(AuthenticationStage::SecurityNegotiation, deadline, async {
+            match self {
+                Self::VncPassword | Self::Dh => select_security_type(stream, expected).await,
+                // Both SRP methods carry their selection in the first authentication message.
+                Self::RsaSrp | Self::DirectSrp => require_security_type(stream, expected).await,
+            }
+        })
+        .await
+    }
+}
+
 /// Requires the exact outer type, consuming a bounded reason for an empty offer.
-/// Does not write a selection: Apple SRP carries it in its first entry instead.
-pub(crate) async fn require_security_type<S>(stream: &mut S, expected: u8) -> Result<(), Error>
+async fn require_security_type<S>(stream: &mut S, expected: u8) -> Result<(), Error>
 where
     S: AsyncRead + Unpin,
 {
@@ -203,7 +237,7 @@ where
 }
 
 /// Selects an offered outer type with a standalone byte and flush.
-pub(crate) async fn select_security_type<S>(stream: &mut S, expected: u8) -> Result<(), Error>
+async fn select_security_type<S>(stream: &mut S, expected: u8) -> Result<(), Error>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {

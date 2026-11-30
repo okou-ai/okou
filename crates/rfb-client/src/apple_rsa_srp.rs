@@ -22,11 +22,10 @@ use zeroize::Zeroizing;
 use crate::{
     AppleRsaSrpCredentials, Authenticated, AuthenticatedStream, AuthenticationStage, Error,
     apple_srp::{expected_proof, parse_challenge_fields, write_message},
-    authentication::{phase, read_security_result, require_security_type},
-    version::{ServerVersion, exchange_version},
+    authentication::{AppleSecurityType, phase, read_security_result},
 };
 
-const SECURITY_TYPE: u8 = 33;
+const SECURITY_TYPE: AppleSecurityType = AppleSecurityType::RsaSrp;
 const KEY_REPLY_LEN: usize = 301;
 const KEY_DER_LEN: usize = 294;
 const RSA_BYTES: usize = 256;
@@ -42,13 +41,7 @@ pub(crate) async fn authenticate<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    exchange_version(&mut stream, ServerVersion::Apple, deadline).await?;
-    phase(
-        AuthenticationStage::SecurityNegotiation,
-        deadline,
-        require_security_type(&mut stream, SECURITY_TYPE),
-    )
-    .await?;
+    SECURITY_TYPE.negotiate(&mut stream, deadline).await?;
     phase(
         AuthenticationStage::AppleRsaSrpAuthentication,
         deadline,
@@ -139,7 +132,7 @@ async fn exchange_proofs<S: AsyncRead + AsyncWrite + Unpin>(
 ) -> Result<(), Error> {
     // The Mac parser must see the selection and RSA1 request in one socket write.
     let mut request = [0u8; 15];
-    request[0] = SECURITY_TYPE;
+    request[0] = SECURITY_TYPE.code();
     request[1..5].copy_from_slice(&10u32.to_be_bytes());
     request[5..7].copy_from_slice(&0x0100u16.to_be_bytes());
     request[7..11].copy_from_slice(b"RSA1");

@@ -11,6 +11,7 @@ import mitm_addon
 import response_streaming
 import usage
 from tests.body_decode_helpers import encode_streaming_fixture_body
+from tests.deferred_callback_helpers import cancel_on_next_loop_turn
 from tests.flow_helpers import response_stream
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.model_provider_sse_usage_helpers import model_sse_parse_warnings
@@ -212,10 +213,7 @@ async def test_abandonment_keeps_only_accepted_prefix_and_reports_incomplete_ins
         else:
             completion = mitm_addon.response(flow)
         assert completion is not None
-        task = asyncio.ensure_future(completion)
-        asyncio.get_running_loop().call_soon(task.cancel)
-        with pytest.raises(asyncio.CancelledError):
-            await task
+        await cancel_on_next_loop_turn(completion)
         # A later terminal notification must not finish the uninspected suffix.
         completion = mitm_addon.response(flow)
         if completion is not None:

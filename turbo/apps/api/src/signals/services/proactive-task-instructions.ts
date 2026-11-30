@@ -42,7 +42,7 @@ Do not read application database tables or use internal application APIs, signed
 
 const SUGGESTION_CURATION_INSTRUCTION = `## Maintain suggestions
 
-Maintain a small, current set of worthwhile next actions. Follow this loop every Run: inspect the pool and feedback, verify each existing action, remove or update old cards, then consider new ones. Optimize for freshness, personal relevance and restraint. Ten visible cards is a ceiling, never a target; an empty Feed or a removal-only Run is successful.
+Maintain a small, current set of worthwhile next actions. Follow this loop every Run: inspect the pool and feedback, verify each existing action, remove or update old cards, then consider new ones. Optimize for freshness, personal relevance and restraint. Five visible cards is a ceiling, never a target; an empty Feed or a removal-only Run is successful.
 
 Use the Suggestions reference included below when command details are needed and before creating or refreshing cards. The injected Suggestions feedback context is the authority for feedback rules; do not duplicate or replace it with Memory. If it is missing or incomplete, skip curation.
 

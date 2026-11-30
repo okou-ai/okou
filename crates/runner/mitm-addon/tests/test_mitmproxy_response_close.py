@@ -26,6 +26,7 @@ import mitm_addon
 import mitmproxy_compat
 import usage
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
+from tests.mitmproxy_http_framing_helpers import start_response_body_stream
 from tests.model_json_cooperative_helpers import make_model_json_pipeline_flow, model_json_body
 from tests.model_sse_cooperative_helpers import (
     make_model_sse_pipeline_flow,
@@ -192,14 +193,9 @@ async def _exercise_http1_response(
         usage_webhook_api() as webhook,
     ):
         mitm_addon.responseheaders(flow)
-        context = Context(flow.client_conn, addon_context.options)
-        context.server = flow.server_conn
-        context.server.state = connection.ConnectionState.CAN_READ
-        stream = HttpStream(context.fork(), 1)
-        list(stream.handle_event(events.Start()))
-        stream.flow = flow
-        stream.client_state = stream.state_done
-        stream.server_state = stream.state_stream_response_body
+        context, stream = start_response_body_stream(
+            addon_context, flow, server_state=connection.ConnectionState.CAN_READ
+        )
 
         class Handler(ConnectionHandler):
             async def server_event(self, event):

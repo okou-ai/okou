@@ -21,7 +21,9 @@ fn write_job_file_creates_private_job_file() {
         profile: crate::profile::DEFAULT_PROFILE.to_owned(),
         queue,
         timeout: Duration::ZERO,
-        request_json: br#"{"secretEnvironment":{"ANTHROPIC_API_KEY":"sk-local-secret"}}"#.to_vec(),
+        request_json:
+            br#"{"secretEnvironment":{"CLAUDE_CODE_OAUTH_TOKEN":"sk-ant-oat01-local-secret"}}"#
+                .to_vec(),
         active_inputs: vec![],
     };
 

@@ -185,13 +185,16 @@ impl GuestApplication {
             group,
             archive: FreshArchivePublished { bytes, permit },
         } = ready.pop()?;
-        self.pending_archives.batch.push(GuestStageWrite {
-            guest_path: guest_archive_path(
-                &group.representative.name,
-                &group.representative.version,
-            ),
-            bytes,
-        });
+        self.pending_archives.batch.push(
+            GuestStageWrite {
+                guest_path: guest_archive_path(
+                    &group.representative.name,
+                    &group.representative.version,
+                ),
+                bytes,
+            },
+            (),
+        );
         self.pending_archives.fresh_permit = Some(permit);
         // Include any late staging attempt in the same total as the ordinary writes.
         self.pending_archives.stage_metrics = std::mem::take(stage_metrics);

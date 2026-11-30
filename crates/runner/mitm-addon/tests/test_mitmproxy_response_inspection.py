@@ -22,6 +22,7 @@ import response_streaming
 import terminal_usage
 import usage
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
+from tests.mitmproxy_http_framing_helpers import start_response_body_stream
 from tests.model_json_cooperative_helpers import make_model_json_pipeline_flow, model_json_body
 from tests.model_sse_cooperative_helpers import (
     make_model_sse_pipeline_flow,
@@ -196,15 +197,10 @@ async def test_native_read_loop_waits_for_inspection_and_hook_completion(
         usage_webhook_api() as webhook,
     ):
         mitm_addon.responseheaders(flow)
-        context = Context(flow.client_conn, addon_context.options)
-        context.server = flow.server_conn
         # The fixture peer only sends a response, so EOF closes this side.
-        context.server.state = connection.ConnectionState.CAN_READ
-        stream = HttpStream(context.fork(), 1)
-        list(stream.handle_event(events.Start()))
-        stream.flow = flow
-        stream.client_state = stream.state_done
-        stream.server_state = stream.state_stream_response_body
+        context, stream = start_response_body_stream(
+            addon_context, flow, server_state=connection.ConnectionState.CAN_READ
+        )
 
         class Handler(ConnectionHandler):
             async def server_event(self, event):
@@ -463,14 +459,9 @@ async def test_native_reader_cancellation_preserves_connection_and_flow_cleanup(
         mitm_addon.responseheaders(flow)
         terminal_usage.track_flow_if_needed(flow, True)
         assert_pending(tmp_path / "control", flows=1, buffered=0, reports=0)
-        context = Context(flow.client_conn, addon_context.options)
-        context.server = flow.server_conn
-        context.server.state = connection.ConnectionState.CAN_READ
-        stream = HttpStream(context.fork(), 1)
-        list(stream.handle_event(events.Start()))
-        stream.flow = flow
-        stream.client_state = stream.state_done
-        stream.server_state = stream.state_stream_response_body
+        context, stream = start_response_body_stream(
+            addon_context, flow, server_state=connection.ConnectionState.CAN_READ
+        )
 
         class Handler(ConnectionHandler):
             async def server_event(self, event):

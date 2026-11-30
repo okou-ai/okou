@@ -19,11 +19,10 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::{
     AppleSrpCredentials, Authenticated, AuthenticatedStream, AuthenticationStage, Error,
-    authentication::{phase, read_security_result, require_security_type},
-    version::{ServerVersion, exchange_version},
+    authentication::{AppleSecurityType, phase, read_security_result},
 };
 
-const DIRECT_SRP: u8 = 36;
+const DIRECT_SRP: AppleSecurityType = AppleSecurityType::DirectSrp;
 const GROUP_BYTES: usize = 512;
 const GROUP_BITS: u32 = 4096;
 const PRIVATE_BYTES: usize = 64;
@@ -47,16 +46,7 @@ pub(crate) async fn authenticate<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    exchange_version(&mut stream, ServerVersion::Apple, deadline).await?;
-    // Unlike ordinary RFB 3.8 security types, Apple's direct-SRP branch
-    // entry starts with the single selection byte. Sending a separate byte
-    // here makes macOS read the entry's length prefix as another auth type.
-    phase(
-        AuthenticationStage::SecurityNegotiation,
-        deadline,
-        require_security_type(&mut stream, DIRECT_SRP),
-    )
-    .await?;
+    DIRECT_SRP.negotiate(&mut stream, deadline).await?;
     phase(
         AuthenticationStage::AppleSrpAuthentication,
         deadline,
@@ -396,7 +386,7 @@ async fn exchange_proofs<S: AsyncRead + AsyncWrite + Unpin>(
     // Split socket writes can let it re-enter auth-type selection at the length
     // prefix, so construct the complete entry before sending it.
     let mut entry = Zeroizing::new(Vec::with_capacity(5 + entry_len));
-    entry.push(DIRECT_SRP);
+    entry.push(DIRECT_SRP.code());
     entry.extend_from_slice(&(entry_len as u32).to_be_bytes());
     entry.extend_from_slice(&((entry_len - 4) as u32).to_be_bytes());
     entry.extend_from_slice(&0u16.to_be_bytes());

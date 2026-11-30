@@ -177,18 +177,9 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
         RUN_ID,
         Duration::ZERO,
     )?;
-    let small_image = format!(
-        "data:image/png;base64,{}",
-        delivery_image::png_base64(1, 1)?
-    );
-    let half_image = format!(
-        "data:image/png;base64,{}",
-        delivery_image::png_base64(1024, 512)?
-    );
-    let large_image = format!(
-        "data:image/png;base64,{}",
-        delivery_image::png_base64(1024, 1024)?
-    );
+    let small_image = delivery_image::png_data_uri(1, 1)?;
+    let half_image = delivery_image::png_data_uri(1024, 512)?;
+    let large_image = delivery_image::png_data_uri(1024, 1024)?;
     // A few thousand entries still exceed the reducer's candidate bound;
     // long content keeps the event oversized without allocating 100,000 objects.
     let structure_text = "bounded-content".repeat(80);

@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.EmailSubscription
 import ai.okou.android.api.generated.EmailSubscriptionDeliveryStatus
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -137,6 +138,8 @@ internal class EmailSubscriptionSettings(
                         unavailable = before.read.value != null && before.read.unavailable,
                         refreshing = before.read.isStale(nowMillis()),
                         refreshFailure = null,
+                        initialReadStartedAt =
+                            if (before.read.value == null) TimeSource.Monotonic.markNow() else null,
                     ),
             )
         try {
@@ -165,7 +168,10 @@ internal class EmailSubscriptionSettings(
             }
         } finally {
             val current = mutable.value
-            mutable.value = current.copy(read = current.read.copy(refreshing = false))
+            mutable.value =
+                current.copy(
+                    read = current.read.copy(refreshing = false, initialReadStartedAt = null),
+                )
         }
     }
 

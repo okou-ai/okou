@@ -327,23 +327,17 @@ function createSuggestionSession() {
 
   const readList$ = command(async ({ get, set }, signal: AbortSignal) => {
     const client = get(apiClient$)(feedContract);
-    const items: ActiveFeedItem[] = [];
-    let cursor: string | undefined;
-    do {
-      const result = await accept(
-        client.list({ query: { cursor }, fetchOptions: { signal } }),
-        [200, 403],
-        signal,
-        { showErrorToast: false },
-      );
-      signal.throwIfAborted();
-      if (result.status === 403) {
-        return set(applyCards$, []);
-      }
-      items.push(...result.body.items);
-      cursor = result.body.nextCursor;
-    } while (cursor);
-    return set(applyCards$, items);
+    const result = await accept(
+      client.list({ query: {}, fetchOptions: { signal } }),
+      [200, 403],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
+    if (result.status === 403) {
+      return set(applyCards$, []);
+    }
+    return set(applyCards$, result.body.items);
   });
   const resetRead$ = resetSignal();
   const reload$ = command(({ set }, pageSignal: AbortSignal) => {
