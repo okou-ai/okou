@@ -30,6 +30,7 @@ import {
   setLabMaintainerFilter$,
   type LabMaintainerFilter,
 } from "../../signals/lab-page/lab-page-ui.ts";
+import { PageScrollArea } from "../components/page-scroll-area.tsx";
 
 type FeatureSwitchStates = Record<FeatureSwitchKey, boolean> | undefined;
 type FeatureSwitchMetadataByKey = Record<
@@ -321,7 +322,7 @@ export function LabPage() {
     <div className="flex flex-1 flex-col min-h-0">
       <LabHeader />
 
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pb-safe-or-10">
+      <PageScrollArea className="px-4 pb-safe-or-10 sm:px-6">
         <div className="mx-auto max-w-[900px] space-y-4">
           <LabControls
             maintainerFilter={maintainerFilter}
@@ -354,7 +355,7 @@ export function LabPage() {
             })}
           </div>
         </div>
-      </div>
+      </PageScrollArea>
     </div>
   );
 }

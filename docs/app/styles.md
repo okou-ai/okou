@@ -1156,14 +1156,12 @@ one of its own. The edge is read against the group's own rhythm: a clearance
 equal to the gap inside the group makes the first control read as cropped by the
 edge instead of placed against it.
 
-A sticky strip is measured in the state it is latched in, not only at rest. The
-connectors toolbar hands the page's top padding back with a negative margin and
-restates it as its own padding, so that padding is the clearance the segment
-control keeps once the strip is pinned to the scrollport. Page padding and strip
-padding therefore come from one value; raising only the strip would move the
-controls at the moment it latches. A header that hides its content at a
-breakpoint stops contributing padding there, so below `md` the page's own top
-padding owns the whole clearance.
+Controls that stay in place while a page scrolls stand above its scroll region,
+so their clearance is the padding of the strip that holds them and does not
+change with the scroll position. The connectors toolbar carries the 24px
+itself. A header that hides its content at a breakpoint stops contributing
+padding there, so below `md` the toolbar's own top padding owns the whole
+clearance.
 
 ### Animated layers
 
@@ -1296,6 +1294,7 @@ Choose the existing layout that owns the page structure. Route setup selects
 | `PageShell` in `okou-page/connect-page-shell.tsx` | Connector sign-in, authorization, and status content in a centered card                                  | The connection page's outer layout           |
 | `DirectedCardShell`                               | Connector-specific title, icon, description, and actions in a centered handoff card                      | Content inside `StandaloneLayout`            |
 | `DetailPageShell`                                 | A detail page's flex and scroll container                                                                | Content inside an existing workspace layout  |
+| `PageScrollArea`                                  | The scroll region below a workspace page header that stays in place                                      | Content inside an existing workspace layout  |
 
 Pages rendered inside a shared layout reuse that layout's outer container.
 Independent pages that already own their structure, such as `ExportPage`, keep
@@ -1494,8 +1493,16 @@ smaller scroll-area box.
 
 Softening the transcript's bottom edge belongs to the transcript, for the same
 reason: a gradient painted over the pane can only fade toward one flat colour.
-`CHAT_THREAD_SCROLL_EDGE_FADE_CLASS` masks the scroll viewport instead, so the
-content fades and the canvas behind it is left untouched in every theme.
+`SCROLL_FADE_Y_END` masks the scroll viewport instead, so the content fades and
+the canvas behind it is left untouched in every theme.
+
+A workspace page whose header or toolbar stays in place while its content
+scrolls follows the same rule. The header stands above the scroll region rather
+than being pinned inside it, and the content scrolls in `PageScrollArea`, which
+fades the viewport's top edge once something has scrolled past it. Nothing then
+passes beneath the header, so it needs no fill. A `sticky` strip inside a page
+scroller has to occlude the content below it, and no fill a strip can paint
+matches a canvas whose gradient is sized to the whole pane.
 
 ### Chat message bubbles
 

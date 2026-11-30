@@ -33,6 +33,7 @@ import {
   type ArtifactCatalogAppearance,
 } from "./artifact-catalog-cover.tsx";
 import { artifactCatalogViewportRef$ } from "../../signals/artifact-deletion.ts";
+import { PageScrollArea } from "../components/page-scroll-area.tsx";
 
 // Distance from the bottom of the scroll container at which the next page is
 // requested. The signal layer deduplicates repeated requests for one cursor.
@@ -462,8 +463,8 @@ function LegacyArtifactCatalogPage({
       sidebar={<ArtifactCatalogSidebar />}
     >
       <div className="flex min-h-0 flex-1 flex-col">
-        {/* The header sits outside the scroll container so the kind filter stays
-          pinned to the top while the catalog scrolls under it. */}
+        {/* The header sits outside the scroll region so the kind filter stays
+          in place while the catalog scrolls and fades out beneath it. */}
         <header className="shrink-0 bg-transparent px-4 pb-3 pt-3 sm:px-6 md:pt-10">
           <div className="mx-auto flex w-full max-w-[900px] flex-col gap-3">
             <div className="hidden min-w-0 md:block">
@@ -485,40 +486,42 @@ function LegacyArtifactCatalogPage({
           </div>
         </header>
 
-        <main
-          ref={viewportRef}
-          tabIndex={-1}
-          onScroll={handleScroll}
-          className="flex-1 overflow-auto px-4 pb-safe-or-8 pt-1 sm:px-6 [scrollbar-gutter:stable]"
-        >
-          <div className="mx-auto flex w-full max-w-[900px] flex-col gap-4">
-            {catalog.state === "hasError" ? (
-              <ArtifactCatalogError />
-            ) : catalog.state === "loading" ? (
-              <ArtifactCatalogSkeleton
-                layout={sharedConversationLayout ? "list" : "grid"}
-              />
-            ) : artifacts.length === 0 ? (
-              <ArtifactCatalogEmpty />
-            ) : sharedConversationLayout ? (
-              <ArtifactSharedConversationList
-                artifacts={artifacts}
-                scrollToArtifactId={scrollToArtifactId}
-              />
-            ) : (
-              <ArtifactCatalogGrid
-                artifacts={artifacts}
-                scrollToArtifactId={scrollToArtifactId}
-                onOpen={(artifactId) => {
-                  detach(
-                    openArtifact(artifactId, pageSignal),
-                    Reason.DomCallback,
-                    "artifact catalog open",
-                  );
-                }}
-              />
-            )}
-          </div>
+        <main className="flex min-h-0 flex-1 flex-col">
+          <PageScrollArea
+            viewportRef={viewportRef}
+            tabIndex={-1}
+            onScroll={handleScroll}
+            className="px-4 pb-safe-or-8 pt-1 sm:px-6"
+          >
+            <div className="mx-auto flex w-full max-w-[900px] flex-col gap-4">
+              {catalog.state === "hasError" ? (
+                <ArtifactCatalogError />
+              ) : catalog.state === "loading" ? (
+                <ArtifactCatalogSkeleton
+                  layout={sharedConversationLayout ? "list" : "grid"}
+                />
+              ) : artifacts.length === 0 ? (
+                <ArtifactCatalogEmpty />
+              ) : sharedConversationLayout ? (
+                <ArtifactSharedConversationList
+                  artifacts={artifacts}
+                  scrollToArtifactId={scrollToArtifactId}
+                />
+              ) : (
+                <ArtifactCatalogGrid
+                  artifacts={artifacts}
+                  scrollToArtifactId={scrollToArtifactId}
+                  onOpen={(artifactId) => {
+                    detach(
+                      openArtifact(artifactId, pageSignal),
+                      Reason.DomCallback,
+                      "artifact catalog open",
+                    );
+                  }}
+                />
+              )}
+            </div>
+          </PageScrollArea>
         </main>
       </div>
     </ChatThreadSidebarShell>

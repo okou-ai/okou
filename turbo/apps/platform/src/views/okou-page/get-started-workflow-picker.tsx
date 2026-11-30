@@ -138,12 +138,7 @@ export function QuestWorkflowPicker({
      * `pb-2` and the shell's `gap-4` already close the list.
      */
     <div className="-mx-6" data-testid="quest-workflow-picker">
-      <ScrollArea.Root
-        // `group` so the viewport's fade can read the root's own
-        // `data-overflow-y-start`.
-        className="group relative"
-        data-testid="quest-workflow-list"
-      >
+      <ScrollArea.Root className="relative" data-testid="quest-workflow-list">
         <ScrollArea.Viewport
           data-slot="scroll-area-viewport"
           className={cn(
