@@ -6,6 +6,7 @@ import { command } from "ccstate";
 import {
   and,
   asc,
+  count,
   eq,
   exists,
   gt,
@@ -307,7 +308,7 @@ export const readWorkflowBundleBackfillProgress$ = command(
   async ({ get }, signal: AbortSignal) => {
     const db = get(db$);
     const undiscovered = db
-      .select({ id: workflows.id })
+      .select({ total: count() })
       .from(workflows)
       .where(
         and(
@@ -322,8 +323,8 @@ export const readWorkflowBundleBackfillProgress$ = command(
       );
     const [row] = await db
       .select({
-        discoveryComplete: sql`NOT EXISTS(${undiscovered})`.mapWith(
-          pgBooleanDecoder,
+        undiscovered: sql`(${undiscovered})`.mapWith(
+          pgInt8ToSafeIntegerDecoder,
         ),
         pending:
           sql`count(*) FILTER (WHERE ${work.status} = 'pending')`.mapWith(
@@ -359,6 +360,10 @@ export const readWorkflowBundleBackfillProgress$ = command(
     if (!row) {
       throw new Error("Missing legacy Workflow bundle backfill aggregate");
     }
-    return { ...row, lastActivity: row.lastActivity?.toISOString() ?? null };
+    return {
+      ...row,
+      discoveryComplete: row.undiscovered === 0,
+      lastActivity: row.lastActivity?.toISOString() ?? null,
+    };
   },
 );

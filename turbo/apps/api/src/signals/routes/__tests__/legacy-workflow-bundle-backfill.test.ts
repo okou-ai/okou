@@ -77,6 +77,8 @@ describe("legacy Workflow bundle backfill", () => {
     expect(beforeTick.headers.get("Cache-Control")).toBe("private, no-store");
     expect(beforeTick.body).toMatchObject({
       discoveryComplete: false,
+      undiscovered: 2,
+      estimatedCompletionAt: expect.any(String),
       canonical: 0,
       retryable: 0,
       lastActivity: null,
@@ -114,6 +116,8 @@ describe("legacy Workflow bundle backfill", () => {
     const completed = await accept(progress(session), [200]);
     expect(completed.body).toMatchObject({
       discoveryComplete: true,
+      undiscovered: 0,
+      estimatedCompletionAt: expect.any(String),
       pending: 0,
       running: 0,
       migrated: 0,

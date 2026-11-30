@@ -14,6 +14,7 @@ export const staffLegacyWorkflowBundleBackfillContract = c.router({
     responses: {
       200: object({
         discoveryComplete: boolean(),
+        undiscovered: count,
         pending: count,
         running: count,
         migrated: count,
@@ -22,6 +23,8 @@ export const staffLegacyWorkflowBundleBackfillContract = c.router({
         retryable: count,
         failed: count,
         lastActivity: iso.datetime().nullable(),
+        // Based on nominal cron capacity. Null when drained or blocked by failures.
+        estimatedCompletionAt: iso.datetime().nullable(),
       }),
       401: apiErrorSchema,
       403: apiErrorSchema,

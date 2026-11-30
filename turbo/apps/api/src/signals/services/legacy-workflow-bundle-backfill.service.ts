@@ -38,7 +38,7 @@ import {
 import { assertWorkflowAttachmentOwner } from "./workflow-attachment-cleanup.service";
 import { prepareWorkflowAttachmentFiles$ } from "./workflow-attachments.service";
 
-const BATCH_SIZE = 3;
+export const WORKFLOW_BUNDLE_BACKFILL_BATCH_SIZE = 3;
 const TICK_BUDGET_MS = 20_000;
 
 const readVerifiedContent$ = command(
@@ -256,7 +256,10 @@ export const processLegacyWorkflowBundleBackfill$ = command(
     let processed = 0;
     const outcome = await settleIncludingAbort(async () => {
       await set(discoverWorkflowBundleWork$, workSignal);
-      while (processed < BATCH_SIZE && !workSignal.aborted) {
+      while (
+        processed < WORKFLOW_BUNDLE_BACKFILL_BATCH_SIZE &&
+        !workSignal.aborted
+      ) {
         const claim = await set(claimWorkflowBundleWork$, workSignal);
         if (!claim) {
           break;
