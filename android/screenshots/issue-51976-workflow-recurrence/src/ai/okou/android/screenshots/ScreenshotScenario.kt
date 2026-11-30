@@ -50,20 +50,20 @@ class ScreenshotScenario {
             openAutomations(fixture)
             action(By.text("Add automation")).click()
             chooseFrequency("Weekly")
-            assertFalse(node(save).isEnabled)
+            assertSaveDisabled()
             val before = action(wednesday).visibleBounds
             action(monday).click()
-            assertTrue(node(By.copy(monday).selected(true)).isSelected)
+            checked(monday)
             assertEquals("Check slot keeps adjacent chips in place", before, action(wednesday).visibleBounds)
             action(wednesday).click()
-            node(By.copy(wednesday).selected(true))
+            checked(wednesday)
             assertTrue(action(save).isEnabled)
             chooseFrequency("Monthly")
             node(By.text("Select day"))
-            assertFalse(node(save).isEnabled)
+            assertSaveDisabled()
             chooseFrequency("Weekly")
-            node(By.copy(monday).selected(true))
-            node(By.copy(wednesday).selected(true))
+            checked(monday)
+            checked(wednesday)
             action(save)
             device.waitForIdle()
             ScreenshotCapture.capture("phone-weekly.png")
@@ -113,15 +113,15 @@ class ScreenshotScenario {
             val dateField = action(monthDay)
             assertTrue(dateField.visibleBounds.height() >= 56)
             assertTrue(directoryBounds.right < dateField.visibleBounds.left)
-            assertFalse(node(save).isEnabled)
+            assertSaveDisabled()
             ScreenshotCapture.capture("wide-monthly.png")
             dateField.click()
-            node(By.text("Day 31").selected(true))
+            checked(By.text("Day 31"))
             assertTrue(action(By.text("Day 29")).visibleBounds.height() >= 48)
             ScreenshotCapture.capture("wide-month-menu.png")
             device.pressBack()
             node(By.text("Day 31"))
-            assertFalse(node(save).isEnabled)
+            assertSaveDisabled()
             action(monthDay).click()
             action(By.text("Day 29")).click()
             node(By.text("Day 29"))
@@ -143,7 +143,7 @@ class ScreenshotScenario {
             action(By.text("Add automation")).click()
             chooseFrequency("Weekly")
             action(monday).click()
-            node(By.copy(monday).selected(true))
+            checked(monday)
             device.executeShellCommand("wm size 360x460")
             device.executeShellCommand("settings put system font_scale 2.0")
             awaitWindow(scenario, 360, 460, 2f)
@@ -155,7 +155,7 @@ class ScreenshotScenario {
             assertTrue("Weekdays wrap while keeping their order",
                 fifth.visibleBounds.top > firstAgain.visibleBounds.top)
             fifth.click()
-            node(By.copy(friday).selected(true))
+            checked(friday)
             device.waitForIdle()
             ScreenshotCapture.capture("short-weekly.png")
             val saveAction = reveal(save)
@@ -278,6 +278,32 @@ class ScreenshotScenario {
 
     private fun clickable(item: UiObject2): UiObject2? =
         generateSequence(item) { it.parent }.firstOrNull { it.isClickable && it.isEnabled }
+
+    private fun assertSaveDisabled() {
+        val disabled = object : Condition<UiDevice, Boolean> {
+            override fun apply(device: UiDevice): Boolean = try {
+                device.findObjects(scoped(save)).any { item ->
+                    generateSequence(item) { it.parent }
+                        .any { !it.isEnabled && it.visibleBounds.height() >= 48 }
+                }
+            } catch (_: StaleObjectException) {
+                false
+            }
+        }
+        assertTrue("Save remains disabled", device.wait(disabled, 5_000))
+    }
+
+    private fun checked(selector: BySelector) {
+        val enabled = object : Condition<UiDevice, Boolean> {
+            override fun apply(device: UiDevice): Boolean = try {
+                device.findObjects(scoped(selector)).mapNotNull(::clickable)
+                    .any { it.isCheckable && it.isChecked }
+            } catch (_: StaleObjectException) {
+                false
+            }
+        }
+        assertTrue("Checked option $selector", device.wait(enabled, 5_000))
+    }
 
     private fun findAction(selector: BySelector): UiObject2? =
         try {
