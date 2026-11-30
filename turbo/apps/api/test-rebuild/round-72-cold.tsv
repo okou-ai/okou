@@ -33,3 +33,10 @@ src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	run-lifec
 src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	run-lifecycle-completion.bdd-029	first-sweep	571.9,570.0,601.7	571.9	601.7	800	0
 src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	run-reads.bdd-006	first-sweep	555.8,559.1,595.1	559.1	595.1	600	0
 src/signals/routes/__tests__/chat-read-and-terminal-public-run.test.ts	run-reads.bdd-009	first-sweep	590.6,570.2,590.6	590.6	590.6	600	0
+src/signals/routes/__tests__/usage-pack-debt-public-run.test.ts	usage-pack-subscription-lifecycle-012	initial-split	971.0,1024.4,1013.8	1013.8	1024.4	-	1
+src/signals/routes/__tests__/usage-pack-debt-public-run.test.ts	usage-pack-subscription-lifecycle-014	initial-split	955.5,958.5,1005.1	958.5	1005.1	-	0
+src/signals/routes/__tests__/usage-pack-debt-public-run.test.ts	usage-pack-subscription-lifecycle-012 (1/2)	first-sweep	724.6,681.2,687.1	687.1	724.6	800	0
+src/signals/routes/__tests__/usage-pack-debt-public-run.test.ts	usage-pack-subscription-lifecycle-012 (2/2)	first-sweep	794.8,773.3,792.2	792.2	794.8	800	0
+src/signals/routes/__tests__/usage-pack-debt-public-run.test.ts	usage-pack-subscription-lifecycle-014 (1/2)	first-sweep	747.8,767.5,742.9	747.8	767.5	800	0
+src/signals/routes/__tests__/usage-pack-debt-public-run.test.ts	usage-pack-subscription-lifecycle-014 (2/2)	first-sweep	734.6,739.0,728.0	734.6	739.0	800	0
+src/signals/routes/__tests__/usage-pack-debt-public-run.test.ts	usage-pack-subscription-lifecycle-016	first-sweep	939.0,901.7,932.3	932.3	939.0	1000	0
