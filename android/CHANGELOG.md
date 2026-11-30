@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.73.2](https://github.com/okou-ai/okou/compare/android-v0.73.1...android-v0.73.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **android:** align settings failure recovery with design ([#51865](https://github.com/okou-ai/okou/issues/51865)) ([a147408](https://github.com/okou-ai/okou/commit/a147408fc057bb455b08b0b7f4a7304349c3d1df))
+* **android:** keep chat-list controls stable as results change ([#51874](https://github.com/okou-ai/okou/issues/51874)) ([24da087](https://github.com/okou-ai/okou/commit/24da08761a641801a9c9ff4e874fa847dea36822))
+* **android:** keep the moving chat row capsule during swipe ([#51885](https://github.com/okou-ai/okou/issues/51885)) ([a1d937e](https://github.com/okou-ai/okou/commit/a1d937e41ecf43067f0aa737d75448e1d7e8c11f))
+* **android:** keep the new-chat composer visible after receipt ([#51894](https://github.com/okou-ai/okou/issues/51894)) ([2c8fe99](https://github.com/okou-ai/okou/commit/2c8fe99ea30a2697dbc75deed1e84d84d83076f7))
+* **android:** let users replace oversized draft attachments ([#51873](https://github.com/okou-ai/okou/issues/51873)) ([f50b582](https://github.com/okou-ai/okou/commit/f50b5822669af7a316fbf1d0a4630285583efd36))
+* **android:** time artifact loading from the active read ([#51890](https://github.com/okou-ai/okou/issues/51890)) ([922d7f6](https://github.com/okou-ai/okou/commit/922d7f61ee5ed1046fc2ddfa2b304d8490abe8f9))
+* **android:** time settings skeletons from active reads ([#51897](https://github.com/okou-ai/okou/issues/51897)) ([d69fe02](https://github.com/okou-ai/okou/commit/d69fe02753a43da75261776da21a9b35bb38ca7d))
+
 ## [0.73.1](https://github.com/okou-ai/okou/compare/android-v0.73.0...android-v0.73.1) (2026-11-29)
 
 

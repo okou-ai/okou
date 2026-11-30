@@ -171,6 +171,8 @@ final class WorkspaceSynchronization {
       }
     }
     workspace.newComposer.setScenePhase(phase)
+    workspace.forYou.direction?.composer.setScenePhase(phase)
+    workspace.fork?.composer.setScenePhase(phase)
     for conversation in conversations.values { conversation.composer.setScenePhase(phase) }
     // The scene transition already handled voice for every composer that lost focus.
     selectedConversation?.reconcileVisibility(suspendHiddenVoice: active)

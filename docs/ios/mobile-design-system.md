@@ -1011,7 +1011,7 @@ feature; the catalog shows each one.
   a dense card's, with its directions and source set aside so the draft is never left behind. The card already says what the direction answers, so the input
   carries no quote of it. Dismissing the keyboard or tapping around the card folds an empty
   input back into its pill and restores the source and directions. A draft with content stays
-  open, as does the input beneath a model or attachment picker.
+  open, as does the input during voice input or beneath a model or attachment picker.
 
 ### Sign-in and account
 

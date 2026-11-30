@@ -13,6 +13,7 @@
   /// skeleton and a direction's progress; `--for-you-deck-failure` fails the first load, for the
   /// error panel.
   struct ForYouDeckGallery: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var preview = Result { try ForYouDeckPreview() }
 
     var body: some View {
@@ -21,6 +22,9 @@
         // Production provides the session Store at the workspace root.
         StoreProvider(preview.workspace.graph) {
           ForYouView(workspace: preview.workspace, showChat: {}, goBack: {})
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+          preview.workspace.setPhase(phase)
         }
         .task { await preview.workspace.forYou.beginVisit() }
         .onDisappear { preview.close() }

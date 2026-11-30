@@ -23,6 +23,8 @@ import androidx.test.core.app.takeScreenshot
 import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
@@ -257,7 +259,11 @@ class NativeUpdateTest {
                     "Expected the focused app window to show $label"
                 }
             }
-            fun focusReadingRegion(reader: BySelector = By.pkg(app.packageName).scrollable(true)) {
+            fun focusReadingRegion(
+                windowContent: BySelector,
+                reader: BySelector = By.pkg(app.packageName).scrollable(true),
+            ) {
+                awaitFocusedWindowShowing(windowContent)
                 val focused = By.copy(reader).focused(true)
                 repeat(3) {
                     if (device.hasObject(focused)) return
@@ -279,32 +285,77 @@ class NativeUpdateTest {
                         .substringAfter("Override size: ", "")
                         .trim()
                 val fontScale = device.executeShellCommand("settings get system font_scale").trim()
-                fun awaitWindowConfiguration(width: Int, height: Int, scale: Float) {
+                val restoreFontScale =
+                    if (fontScale.toFloatOrNull() == null) "settings delete system font_scale"
+                    else "settings put system font_scale $fontScale"
+                fun awaitWindowConfiguration(change: String, size: String, scale: Float) {
+                    var display = "unknown"
+                    var activityScale: Float? = null
                     val configured =
                         Condition<UiDevice, Boolean> {
-                            it.displayWidth == width &&
-                                it.displayHeight == height &&
-                                app.resources.configuration.fontScale == scale &&
-                                it.hasWindow(focusedAppWindow)
+                            display = "${it.displayWidth}x${it.displayHeight}"
+                            instrumentation.runOnMainSync {
+                                activityScale =
+                                    ActivityLifecycleMonitorRegistry.getInstance()
+                                        .getActivitiesInStage(Stage.RESUMED)
+                                        .filterIsInstance<MainActivity>()
+                                        .singleOrNull()
+                                        ?.let { activity ->
+                                            activity.resources.configuration.fontScale
+                                        }
+                            }
+                            display == size && activityScale == scale
                         }
                     check(device.wait(configured, 10_000)) {
-                        "Expected a focused app window at ${width}x$height with font scale $scale"
+                        "Expected $change to leave a resumed app at $size with font scale $scale. " +
+                            "Last observed display $display and Activity font scale " +
+                            "${activityScale ?: "unavailable"}"
                     }
                 }
+                val size = "${width}x$height"
+                val windowFailures = mutableListOf<Throwable>()
                 try {
-                    device.executeShellCommand("wm size ${width}x${height}")
+                    device.executeShellCommand("wm size $size")
                     // Both overrides can recreate the Activity and its windows.
-                    awaitWindowConfiguration(width, height, originalScale)
+                    awaitWindowConfiguration("display resize", size, originalScale)
                     device.executeShellCommand("settings put system font_scale 2.0")
-                    awaitWindowConfiguration(width, height, 2f)
+                    awaitWindowConfiguration("font scale change", size, 2f)
                     block()
+                } catch (failure: Throwable) {
+                    windowFailures += failure
+                    for (capture in
+                        listOf<() -> Unit>(
+                            {
+                                takeScreenshot()
+                                    .writeToTestStorage("android-update-compact-failure")
+                            },
+                            {
+                                TestStorage()
+                                    .openOutputFile("android-update-compact-failure-hierarchy.xml")
+                                    .use { device.dumpWindowHierarchy(it) }
+                            },
+                        )) try {
+                        capture()
+                    } catch (diagnostic: Throwable) {
+                        failure.addSuppressed(diagnostic)
+                    }
                 } finally {
-                    if (fontScale.toFloatOrNull() == null)
-                        device.executeShellCommand("settings delete system font_scale")
-                    else device.executeShellCommand("settings put system font_scale $fontScale")
-                    device.executeShellCommand("wm size ${originalSize.ifBlank { "reset" }}")
+                    for (command in
+                        listOf(
+                            restoreFontScale,
+                            "wm size ${originalSize.ifBlank { "reset" }}",
+                        )) try {
+                        device.executeShellCommand(command)
+                    } catch (cleanup: Throwable) {
+                        windowFailures += cleanup
+                    }
                 }
-                awaitWindowConfiguration(originalWidth, originalHeight, originalScale)
+                MultipleFailureException.assertEmpty(windowFailures)
+                awaitWindowConfiguration(
+                    "restoration",
+                    "${originalWidth}x$originalHeight",
+                    originalScale,
+                )
             }
             device.awaitChatList(app)
             val searchLabel = app.getString(R.string.chat_search_workspace)
@@ -649,7 +700,7 @@ class NativeUpdateTest {
                 val minimumHeight = (48 * density).roundToInt() - 1
                 assertTrue(footer.first.height() >= minimumHeight)
                 assertTrue(footer.second.height() >= minimumHeight)
-                focusReadingRegion()
+                focusReadingRegion(retry)
                 assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_UP))
                 captureState("details-extreme-short")
                 // A page shows only about one line here. Read down to the error from the title.
@@ -672,21 +723,21 @@ class NativeUpdateTest {
             val searchEditor = By.pkg(app.packageName).clazz("android.widget.EditText")
             val searchField = requireNotNull(find(searchEditor))
             searchField.setText(searchQuery)
-            check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs())
-            file.writeText("verified package from the service fixture")
-            download.get().complete(file)
-            exists(R.string.updates_open_settings)
-            captureState("install-permission")
             val searchWithQuery = By.copy(searchEditor).text(searchQuery)
+            val permissionHeading =
+                By.pkg(app.packageName).text(app.getString(R.string.updates_allow_install))
+            val later = By.pkg(app.packageName).text(app.getString(R.string.updates_later))
+            val installSettings =
+                By.pkg(app.packageName).text(app.getString(R.string.updates_open_settings))
             withShortWindowAndLargeText(width = 1000, height = 900) {
-                val permissionHeading =
-                    By.pkg(app.packageName).text(app.getString(R.string.updates_allow_install))
+                // Complete the download after search has returned at the compact size.
+                awaitFocusedWindowShowing(searchWithQuery)
+                check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs())
+                file.writeText("verified package from the service fixture")
+                check(download.get().complete(file)) { "Expected a pending fixture download" }
                 val dialog = awaitFocusedWindowShowing(permissionHeading)
-                val later = By.pkg(app.packageName).text(app.getString(R.string.updates_later))
-                val settings =
-                    By.pkg(app.packageName).text(app.getString(R.string.updates_open_settings))
                 val minTouchHeight = (48 * density).roundToInt() - 1
-                for (label in listOf(later, settings)) {
+                for (label in listOf(later, installSettings)) {
                     val action = device.enabledUpdateControl(label, within = dialog)
                     assertTrue(
                         "Expected a visible 48dp target for $label",
@@ -698,33 +749,29 @@ class NativeUpdateTest {
                 val reader =
                     By.pkg(app.packageName)
                         .scrollable(true)
-                        .hasAncestor(By.hasDescendant(permissionHeading))
+                        .hasAncestor(By.hasDescendant(By.copy(permissionHeading)))
                 instrumentation.setInTouchMode(false)
-                try {
-                    assertNotNull(
-                        "Expected a keyboard-focusable permission reading region",
-                        find(By.copy(reader).focusable(true)),
-                    )
-                    focusReadingRegion(reader)
-                } catch (failure: AssertionError) {
-                    try {
-                        TestStorage()
-                            .openOutputFile("android-update-install-permission-short-hierarchy.xml")
-                            .use { device.dumpWindowHierarchy(it) }
-                    } catch (diagnostic: Throwable) {
-                        failure.addSuppressed(diagnostic)
-                    }
-                    throw failure
-                }
+                assertNotNull(
+                    "Expected a keyboard-focusable permission reading region",
+                    find(By.copy(reader).focusable(true)),
+                )
+                focusReadingRegion(permissionHeading, reader)
                 captureState("install-permission-short")
-                device.enabledUpdateControl(later, within = dialog).click()
+                val focusedDialog = awaitFocusedWindowShowing(permissionHeading)
+                device.enabledUpdateControl(later, within = focusedDialog).click()
                 awaitFocusedWindowShowing(searchWithQuery)
             }
             awaitFocusedWindowShowing(searchWithQuery)
             button(By.pkg(app.packageName).desc(app.getString(R.string.back))).click()
             device.awaitChatList(app)
-            button(By.pkg(app.packageName).desc(app.getString(R.string.updates_ready)))
+            val ready = button(By.pkg(app.packageName).desc(app.getString(R.string.updates_ready)))
             captureState("toolbar-ready")
+            ready.click()
+            val normalDialog = awaitFocusedWindowShowing(permissionHeading)
+            device.enabledUpdateControl(installSettings, within = normalDialog)
+            captureState("install-permission")
+            device.enabledUpdateControl(later, within = normalDialog).click()
+            awaitFocusedWindowShowing(chatListRegion(app))
             openOverflow()
             click(R.string.settings)
             revealSettingsUpdate(updateNeeded)
@@ -777,7 +824,7 @@ class NativeUpdateTest {
                 exists(R.string.updates_required_incompatible_short)
                 val action = button(checkVersions)
                 assertTrue(action.visibleBounds.height() >= (48 * density).roundToInt() - 1)
-                focusReadingRegion()
+                focusReadingRegion(checkVersions)
                 captureState("required-incompatible-short")
                 candidate.set(release.copy(version = "99.1.0"))
                 action.click()

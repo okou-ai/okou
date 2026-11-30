@@ -326,6 +326,8 @@ internal fun ConnectorDetails(
                                     ConnectorSkeleton(
                                         stringResource(R.string.connector_loading_accounts),
                                         rows = 1,
+                                        visible =
+                                            rememberContentReadSkeleton(state.accounts.startedAt),
                                     )
                                 } else {
                                     ContentReadFailure(
@@ -381,7 +383,7 @@ internal fun ConnectorDetails(
                     }
                 }
                 if (panel == null) ConnectorActionFeedback(action)
-            } else if (rememberContentReadSkeleton()) {
+            } else if (rememberContentReadSkeleton(state.detail.startedAt)) {
                 val label = stringResource(R.string.connector_loading)
                 Column(
                     Modifier.fillMaxWidth().semantics { contentDescription = label },
@@ -738,6 +740,7 @@ private fun ConnectorPermissionSheet(
                             ConnectorSkeleton(
                                 stringResource(R.string.connector_loading_permissions),
                                 rows = 1,
+                                visible = rememberContentReadSkeleton(permissions.startedAt),
                             )
                         }
                 }

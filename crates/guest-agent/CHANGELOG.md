@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.115.7](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.6...guest-agent-v0.115.7) (2026-11-29)
+
+
+### Refactoring
+
+* **guest-agent:** share native execution result settlement ([#51880](https://github.com/okou-ai/okou/issues/51880)) ([7996f67](https://github.com/okou-ai/okou/commit/7996f67dd84766cf65271229a9ace8931c730dad))
+
 ## [0.115.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.5...guest-agent-v0.115.6) (2026-11-29)
 
 

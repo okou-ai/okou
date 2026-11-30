@@ -826,8 +826,8 @@ internal fun ConnectorDirectorySkeleton(
 }
 
 @Composable
-internal fun ConnectorSkeleton(label: String, rows: Int) {
-    if (!rememberContentReadSkeleton()) return
+internal fun ConnectorSkeleton(label: String, rows: Int, visible: Boolean) {
+    if (!visible) return
     Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
         repeat(rows) {
             Row(

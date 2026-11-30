@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.167](https://github.com/okou-ai/okou/compare/guest-control-server-v0.24.166...guest-control-server-v0.24.167) (2026-11-29)
+
+
+### Refactoring
+
+* **guest-control:** retain fixed helper capture ownership through exit ([#51916](https://github.com/okou-ai/okou/issues/51916)) ([f292d41](https://github.com/okou-ai/okou/commit/f292d415c9ef0241496b4097d94c13429fc26a7b))
+
 ## [0.24.166](https://github.com/okou-ai/okou/compare/guest-control-server-v0.24.165...guest-control-server-v0.24.166) (2026-11-28)
 
 

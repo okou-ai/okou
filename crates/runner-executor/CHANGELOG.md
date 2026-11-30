@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.6](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.5...runner-executor-v0.27.6) (2026-11-29)
+
+
+### Refactoring
+
+* remove remaining ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN references ([#51899](https://github.com/okou-ai/okou/issues/51899)) ([cb2ea51](https://github.com/okou-ai/okou/commit/cb2ea515562ae243d59b5385504a536cec7ed70d))
+
 ## [0.27.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.4...runner-executor-v0.27.5) (2026-11-29)
 
 ## [0.27.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.3...runner-executor-v0.27.4) (2026-11-29)

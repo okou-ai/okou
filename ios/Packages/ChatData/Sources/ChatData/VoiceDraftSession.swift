@@ -18,6 +18,15 @@ public struct VoiceDraftStorage: Sendable {
 
   public init(directory: URL) { self.directory = directory }
 
+  /// Isolated temporary recording storage for ephemeral composers such as For you and Fork.
+  /// The directory is created only when recording begins and removed when the draft is discarded.
+  public static func ephemeral(id: UUID = UUID()) -> VoiceDraftStorage {
+    VoiceDraftStorage(
+      directory: FileManager.default.temporaryDirectory
+        .appendingPathComponent("OkouVoiceDrafts", isDirectory: true)
+        .appendingPathComponent(id.uuidString, isDirectory: true))
+  }
+
   public var hasRecording: Bool {
     FileManager.default.fileExists(atPath: directory.path)
   }

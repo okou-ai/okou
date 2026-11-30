@@ -64,6 +64,7 @@ interface ComputerUseHostStartOptions {
 }
 
 interface ComputerUseReadCommandBody {
+  readonly hostId?: string;
   readonly appStateRunner?: {
     readonly runnerId: string;
     readonly heartbeatGeneration: number;

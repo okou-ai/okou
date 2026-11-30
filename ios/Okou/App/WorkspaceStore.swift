@@ -187,7 +187,13 @@ final class WorkspaceStore {
   private var creationTask: Task<ChatThread?, Never>?
   private var closed = false
   var isClosed: Bool { closed }
+  var currentScenePhase: ScenePhase { synchronization.scenePhase }
+  var sessionLifecycleTasks: LifecycleTasks { lifecycleTasks }
   private var isForeground: Bool { synchronization.isForeground }
+
+  func makeVoiceCapture(for target: ChatDraftTarget) -> (any VoiceAudioCapture)? {
+    voiceCapture?(target)
+  }
 
   init(
     client: APIClient, webURL: URL, cache: ChatCache? = nil, conversationLimit: Int = 8,

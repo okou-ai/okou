@@ -105,6 +105,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "liangyou@okou.ai",
     description: "Manage remote channels and access at the device level.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.MemberConnectorAccountAccess]: {
     maintainer: "liangyou@okou.ai",

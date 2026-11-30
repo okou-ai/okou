@@ -15,7 +15,11 @@ from body_limits import LARGE_RESPONSE_DECOMPRESS_LIMIT
 from tests.flow_helpers import response_stream
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.repeated_bytes_helpers import repeat_bytes
-from tests.x_flow_helpers import make_x_pipeline_flow, make_x_response_flow
+from tests.x_flow_helpers import (
+    abandon_pending_x_ndjson_inspection,
+    make_x_pipeline_flow,
+    make_x_response_flow,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -119,18 +123,7 @@ async def test_abandoning_incomplete_row_preserves_only_completed_prefix(
         mitm_addon.responseheaders(flow)
         assert response_stream(flow)(wire) == wire
         assert response_streaming.has_pending_response_inspection(flow)
-        if cancel_terminal:
-            completion = mitm_addon.response(flow)
-            assert completion is not None
-            task = asyncio.ensure_future(completion)
-            await asyncio.sleep(0)
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
-        else:
-            response_streaming.release_response_stream_state(flow)
-        await mitm_addon.responseinspection(flow)
-        response_streaming.release_response_stream_state(flow)
+        await abandon_pending_x_ndjson_inspection(flow, cancel_terminal=cancel_terminal)
         assert not response_streaming.has_pending_response_inspection(flow)
         assert metadata_keys.X_NDJSON_STATE not in flow.metadata
         assert flow.metadata[metadata_keys.X_JSON_STATE]["parse_error"] == (

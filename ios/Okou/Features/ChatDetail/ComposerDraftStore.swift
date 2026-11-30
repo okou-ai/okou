@@ -194,7 +194,10 @@ final class ComposerDraftStore {
   init(
     target: ChatDraftTarget, commands: ChatCommands, graph: CCState.Store,
     repository: ChatDraftRepository? = nil,
-    storage: ChatDraftStorage? = nil, didFail: @escaping @MainActor (Error) -> Void,
+    storage: ChatDraftStorage? = nil,
+    voiceStorage: VoiceDraftStorage? = nil,
+    allowsVoiceMessages: Bool = true,
+    didFail: @escaping @MainActor (Error) -> Void,
     didSave: @escaping @MainActor (ComposerDraft) async -> Void = { _ in },
     voiceCapture: (any VoiceAudioCapture)? = nil,
     syncSleep: @escaping @Sendable (Duration) async throws -> Void = {
@@ -214,15 +217,14 @@ final class ComposerDraftStore {
     self.store = store
     editor = ComposerEditor(graph: store)
     voicePlayback = VoiceClipPlayback(artifacts: commands.artifacts)
-    let voice =
-      target == .unassigned
-      ? nil
-      : storage.map {
-        ComposerVoiceInputStore(
-          client: commands.voiceInput, storage: $0.voiceDraft(for: target),
-          capture: voiceCapture ?? NativeVoiceAudioCapture(), store: store,
-          didRequireUpgrade: didFail)
-      }
+    let resolvedVoiceStorage =
+      voiceStorage ?? (target == .unassigned ? nil : storage?.voiceDraft(for: target))
+    let voice = resolvedVoiceStorage.map {
+      ComposerVoiceInputStore(
+        client: commands.voiceInput, storage: $0,
+        capture: voiceCapture ?? NativeVoiceAudioCapture(), store: store,
+        allowsVoiceMessages: allowsVoiceMessages, didRequireUpgrade: didFail)
+    }
     self.voice = voice
     let attachments = AttachmentDraftStore(commands: commands, store: store, didFail: didFail)
     self.attachments = attachments

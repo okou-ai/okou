@@ -166,6 +166,9 @@ private struct ChatComposerContent: View {
     guard let phase = current.voicePhase else { return false }
     return phase == .recording || phase == .processing || phase == .saved
   }
+  private var retainsInputWithoutKeyboard: Bool {
+    presentsTool || (current.voicePhase ?? .idle) != .idle
+  }
   private var usesFollowupPlaceholder: Bool {
     models?.snapshot.usesFollowupPlaceholder == true
   }
@@ -333,9 +336,9 @@ private struct ChatComposerContent: View {
     .padding(.bottom, showsEditingLayout ? OkouSpace.sm : OkouSpace.six)
     .fixedSize(horizontal: false, vertical: true)
     .background {
-      // A picker temporarily hides the keyboard. Only the uncovered direction editor owns
-      // dismissal, and only after an interactive hide has actually finished.
-      if let didDismiss = configuration.directionKeyboardDismissed, !presentsTool {
+      // A picker or active voice input can hide the keyboard. Only the uncovered direction editor
+      // owns dismissal, and only after an interactive hide has actually finished.
+      if let didDismiss = configuration.directionKeyboardDismissed, !retainsInputWithoutKeyboard {
         Color.clear.onReceive(
           NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)
         ) { notification in

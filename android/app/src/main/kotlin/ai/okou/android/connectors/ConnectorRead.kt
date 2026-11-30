@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.isFreshMemorySnapshot
 import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -19,7 +20,7 @@ internal data class ConnectorRead<T>(
     val failure: ConnectorReadFailure? = null,
     val confirmedAt: TimeMark? = null,
     val failureRound: Long? = null,
-    // The first attempt of an active directory read, including its retry windows.
+    // The first attempt of an active read, including its retry windows.
     val startedAt: TimeMark? = null,
 ) {
     val isConfirmed: Boolean
@@ -42,6 +43,21 @@ internal data class ConnectorRead<T>(
                 data = previous.data,
                 confirmedAt = previous.confirmedAt,
             )
+}
+
+internal inline fun <T> withConnectorReadClock(
+    clock: TimeSource,
+    update: ((ConnectorRead<T>) -> ConnectorRead<T>) -> Unit,
+    read: () -> Unit,
+) {
+    // Two consecutive reads can start at the same clock tick.
+    val mark = object : TimeMark by clock.markNow() {}
+    update { it.copy(startedAt = mark) }
+    try {
+        read()
+    } finally {
+        update { if (it.startedAt === mark) it.copy(startedAt = null) else it }
+    }
 }
 
 internal suspend fun <T : Any> retryConnectorRead(
