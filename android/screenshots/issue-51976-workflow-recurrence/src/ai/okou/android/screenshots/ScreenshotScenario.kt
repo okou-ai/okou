@@ -13,6 +13,7 @@ import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
+import android.graphics.Rect
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -136,11 +137,13 @@ class ScreenshotScenario {
             val first = reveal(monday, inBody = true)
             assertTrue(first.visibleBounds.width() >= 48)
             val friday = By.desc("Friday")
-            val fifth = reveal(friday, inBody = true)
+            reveal(friday, inBody = true)
+            val fifth = stableAction(friday)
             val firstAgain = checkNotNull(findAction(monday))
-            assertTrue("Weekdays wrap while keeping their order",
-                fifth.visibleBounds.top > firstAgain.visibleBounds.top)
-            fifth.click()
+            assertEquals("Weekday hit regions keep a 4 dp row gap",
+                4, fifth.visibleBounds.top - firstAgain.visibleBounds.bottom)
+            val touch = fifth.visibleCenter
+            assertTrue(device.click(touch.x, touch.y))
             checked(friday)
             device.waitForIdle()
             ScreenshotCapture.capture("short-weekly.png")
@@ -300,8 +303,10 @@ class ScreenshotScenario {
     private fun checked(selector: BySelector) {
         val enabled = object : Condition<UiDevice, Boolean> {
             override fun apply(device: UiDevice): Boolean = try {
-                device.findObjects(scoped(selector)).mapNotNull(::clickable)
-                    .any { it.isSelected || (it.isCheckable && it.isChecked) }
+                device.findObjects(scoped(selector)).any { item ->
+                    generateSequence(item) { it.parent }
+                        .any { it.isSelected || (it.isCheckable && it.isChecked) }
+                }
             } catch (_: StaleObjectException) {
                 false
             }
@@ -321,6 +326,20 @@ class ScreenshotScenario {
             override fun apply(device: UiDevice) = findAction(selector)
         }
         return checkNotNull(device.wait(ready, 10_000)) { "Missing action $selector" }
+    }
+
+    private fun stableAction(selector: BySelector): UiObject2 {
+        var lastBounds: Rect? = null
+        val positioned = object : Condition<UiDevice, UiObject2?> {
+            override fun apply(device: UiDevice): UiObject2? {
+                val item = findAction(selector) ?: return null
+                val bounds = item.visibleBounds
+                val stable = bounds == lastBounds && bounds.height() >= 48
+                lastBounds = bounds
+                return item.takeIf { stable }
+            }
+        }
+        return checkNotNull(device.wait(positioned, 5_000)) { "Unstable action $selector" }
     }
 
     private fun reveal(selector: BySelector, inBody: Boolean): UiObject2 {
