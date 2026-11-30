@@ -20,27 +20,7 @@ fn response() -> Value {
 fn parse(value: Value, supports_ssh: bool) -> Result<Credential, Failure> {
     let response: ResolveResponse =
         serde_json::from_value(value).map_err(|_| Failure::InvalidCredential)?;
-    let ResolveResponse::ResolvedAppleVncPassword {
-        host,
-        port,
-        generation,
-        transport,
-        authentication,
-        security,
-    } = response
-    else {
-        panic!("expected Apple classic password outcome");
-    };
-    apple_vnc_password_credential(
-        chrono::Utc::now(),
-        host,
-        port,
-        generation,
-        transport,
-        authentication,
-        security,
-        supports_ssh,
-    )
+    apple_credential(chrono::Utc::now(), response, supports_ssh)
 }
 
 #[test]
@@ -58,6 +38,10 @@ fn accepts_only_exact_ssh_loopback_and_classic_password() {
     ipv6["host"] = json!("::1");
     assert!(parse(ipv6, true).is_ok());
     assert!(matches!(parse(response(), false), Err(Failure::Authority)));
+
+    let mut mismatched = response();
+    mismatched["outcome"] = json!("resolved_apple_dh");
+    assert!(matches!(parse(mismatched, true), Err(Failure::Authority)));
 
     for (pointer, value) in [
         ("/host", json!("localhost")),
