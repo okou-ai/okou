@@ -20,6 +20,8 @@ import ai.okou.android.settings.isAutoDefaultModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -195,6 +197,7 @@ data class ChatListUiState(
     val listPhase: ChatReadPhase = ChatReadPhase.Idle,
     val listReadFailure: ChatListReadFailure? = null,
     internal val listReadStartedAt: Long? = null,
+    internal val listSkeletonStartedAt: TimeMark? = null,
     val listRetryProgressVisible: Boolean = false,
     internal val listRefreshFailureOrder: Long? = null,
     val confirmedAt: Long? = null,
@@ -209,6 +212,7 @@ data class ChatListUiState(
     internal val indicatorsNonRetryableFailure: Boolean = false,
     internal val indicatorsConfirmedAt: Long? = null,
     internal val indicatorsReadStartedAt: Long? = null,
+    internal val indicatorsSkeletonStartedAt: TimeMark? = null,
     internal val indicatorsRetryProgressVisible: Boolean = false,
     internal val indicatorsRefreshFailureOrder: Long? = null,
     val filter: ChatListFilter = ChatListFilter.Inbox,
@@ -1868,12 +1872,18 @@ class ChatListModel(
                             else settledListPhase(state),
                         listReadFailure = null,
                         listReadStartedAt = null,
+                        listSkeletonStartedAt =
+                            state.listSkeletonStartedAt.takeIf {
+                                listRefresh == null && state.listPhase == ChatReadPhase.Loading
+                            },
                         listRetryProgressVisible = false,
                         indicatorsPhase =
                             if (indicatorRefresh == null) state.indicatorsPhase
                             else if (state.indicators != null) ChatReadPhase.Ready
                             else ChatReadPhase.Idle,
                         indicatorsReadStartedAt = null,
+                        indicatorsSkeletonStartedAt =
+                            state.indicatorsSkeletonStartedAt.takeIf { indicatorRefresh == null },
                         indicatorsRetryProgressVisible = false,
                     )
         }
@@ -2077,6 +2087,8 @@ class ChatListModel(
                 listReadFailure =
                     previous.listReadFailure?.takeIf { it == ChatListReadFailure.Retrying },
                 listReadStartedAt = previous.listReadStartedAt ?: wallMillis(),
+                listSkeletonStartedAt =
+                    previous.listSkeletonStartedAt ?: TimeSource.Monotonic.markNow(),
             )
         return try {
             // A normal catch-up still needs the sort event. Resume or an explicit refresh can
@@ -2113,6 +2125,7 @@ class ChatListModel(
                     failed.copy(
                         listReadFailure = ChatListReadFailure.NeedsRetry,
                         listReadStartedAt = null,
+                        listSkeletonStartedAt = null,
                         listRetryProgressVisible = false,
                         listRefreshFailureOrder =
                             if (
@@ -2135,7 +2148,11 @@ class ChatListModel(
                                     state.listReadStartedStale),
                     )
                 } else {
-                    state.copy(listPhase = settledListPhase(state), listReadStartedAt = null)
+                    state.copy(
+                        listPhase = settledListPhase(state),
+                        listReadStartedAt = null,
+                        listSkeletonStartedAt = null,
+                    )
                 }
             }
             false
@@ -2236,6 +2253,7 @@ class ChatListModel(
                 listPhase = ChatReadPhase.Ready,
                 listReadFailure = null,
                 listReadStartedAt = null,
+                listSkeletonStartedAt = null,
                 listRetryProgressVisible = false,
                 listRefreshFailureOrder = null,
                 rowActionFailures = remainingFailures,
@@ -2378,6 +2396,8 @@ class ChatListModel(
                 indicatorsNonRetryableFailure = false,
                 // Write verification can take over the active indicator read during backoff.
                 indicatorsReadStartedAt = previous.indicatorsReadStartedAt ?: wallMillis(),
+                indicatorsSkeletonStartedAt =
+                    previous.indicatorsSkeletonStartedAt ?: TimeSource.Monotonic.markNow(),
             )
         indicatorsJob = viewModelScope.launch {
             var verifyInvalidatedCursors = false
@@ -2502,6 +2522,7 @@ class ChatListModel(
                             indicatorsPhase = ChatReadPhase.Ready,
                             indicatorsConfirmedAt = unreadConfirmedAt,
                             indicatorsReadStartedAt = null,
+                            indicatorsSkeletonStartedAt = null,
                             indicatorsRetryProgressVisible = false,
                             indicatorsRefreshFailureOrder = null,
                             cachedUnread = null,
@@ -2532,6 +2553,8 @@ class ChatListModel(
                             state.indicatorsReadStartedAt.takeIf {
                                 resumeListIndicators
                             },
+                        indicatorsSkeletonStartedAt =
+                            state.indicatorsSkeletonStartedAt.takeIf { resumeListIndicators },
                         indicatorsRetryProgressVisible =
                             resumeListIndicators && indicatorFailures >= listRetryProgressThreshold,
                         indicatorsRefreshFailureOrder =

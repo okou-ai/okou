@@ -10,6 +10,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -76,6 +78,27 @@ class ContentReadTimingTest {
 
         updateRead { delayMillis.value = 0L }
         syncing.assertExists()
+    }
+
+    @Test
+    fun lateMountUsesTheOwningReadDeadline() {
+        val clock = TestTimeSource()
+        val start = mutableStateOf<kotlin.time.TimeMark?>(clock.markNow())
+        clock += ContentReadFeedbackDelayMillis.milliseconds
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            if (rememberContentReadSkeleton(start.value)) {
+                Box(Modifier.size(24.dp).testTag("skeleton"))
+            }
+        }
+        val skeleton = compose.onNodeWithTag("skeleton")
+        skeleton.assertExists()
+        updateRead { start.value = clock.markNow() }
+        skeleton.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(320)
+        skeleton.assertExists()
+        updateRead { start.value = null }
+        skeleton.assertDoesNotExist()
     }
 
     @Test

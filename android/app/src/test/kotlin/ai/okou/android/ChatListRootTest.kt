@@ -1370,9 +1370,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     fun heldTransportKeepsNavigationAndRestoresTheListWithProjectStatus() {
         compose.onNodeWithContentDescription("Chats").assertExists()
         val skeleton = compose.onNodeWithContentDescription("Loading chats…")
-        compose.mainClock.advanceTimeBy(160)
-        skeleton.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(144)
+        compose.waitUntilExactlyOneExists(hasContentDescription("Loading chats…"), 5_000)
         skeleton.assertExists()
         compose.onNodeWithContentDescription("Switch workspace", substring = true).performClick()
         compose.onNodeWithText("Workspace B").assertExists()
