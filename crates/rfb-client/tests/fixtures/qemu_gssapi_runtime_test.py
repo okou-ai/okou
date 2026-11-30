@@ -5,6 +5,7 @@ Input files are public inert canaries. Process tests run only standard-library
 Python children, never QEMU/KDC/helper/credential or signed-provider programs.
 No native authentication, loaded-byte admission or runtime receipt is faked.
 """
+import contextlib
 import errno
 import hashlib
 import json
@@ -517,8 +518,9 @@ class RuntimeInputs(unittest.TestCase):
     def test_inventory_cli_real_default_node_limit_and_first_excess(self):
         # Actual production-default boundary, not a fake provider/native run.
         parent = os.fspath(self.runtime)
-        for index in range(qemu_gssapi.IMMUTABLE_NODE_LIMIT - 1):
-            os.mkdir(parent + ('/n%05d' % index))
+        directory_indices = range(qemu_gssapi.IMMUTABLE_NODE_LIMIT - 1)
+        for index in directory_indices:
+            os.mkdir(f"{parent}/n{index:05d}")
         command = [sys.executable, '-I', '-S', '-B', str(qemu_gssapi.__file__),
                    '--runtime-dir', str(self.runtime), '--inventory-only']
         output = self.root / 'public-measurement.json'
@@ -536,6 +538,12 @@ class RuntimeInputs(unittest.TestCase):
         self.assertEqual(result.stdout, '')
         self.assertIn('immutable directory entry budget refused', result.stderr)
         self.assertFalse((self.root / 'fixture').exists())
+
+        # Remove the known empty inputs without recursively walking each
+        # directory. The temporary root still handles any remaining contents.
+        with contextlib.suppress(OSError):
+            for index in directory_indices:
+                os.rmdir(f"{parent}/n{index:05d}")
 
     def test_regular_size_budget_refuses_before_reading_sparse_data(self):
         path = self.runtime / 'sparse-public.canary'
