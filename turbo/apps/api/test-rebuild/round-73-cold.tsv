@@ -1,0 +1,4 @@
+test_file	case_id	evidence	cold_samples_ms	cold_median_ms	cold_max_ms	selected_timeout_ms	failures
+src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-conversation-parity-006	initial-split	1524.1,1038.0,1132.7	1132.7	1524.1	-	2
+src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-conversation-parity-006	first-sweep	833.7,877.2,1034.0	877.2	1034.0	-	1
+src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-conversation-parity-007	first-sweep	1046.7,840.1,805.6	840.1	1046.7	-	0
