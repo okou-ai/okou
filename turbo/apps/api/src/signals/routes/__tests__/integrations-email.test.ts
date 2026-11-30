@@ -6,7 +6,10 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  chatThreadEventsContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { emailInboundContract } from "@okouai/api-contracts/contracts/email";
@@ -23,12 +26,12 @@ import { Webhook } from "svix";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { createAppWithRoutes } from "../../../app-factory-core";
 import { env, mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -52,7 +55,10 @@ import {
   mockGmailConnectorOAuth,
 } from "./helpers/api-bdd-connectors";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import {
+  createWebhookCallbackApi,
+  deliverOrganizationCreated,
+} from "./helpers/api-bdd-webhooks";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import {
   okouTokenFromExecution,
@@ -2102,7 +2108,6 @@ describe("Email integration runs", () => {
         rawBody,
       );
       return {
-        rawBody,
         headers: {
           "svix-id": msgId,
           "svix-timestamp": String(Math.floor(timestamp.getTime() / 1000)),
@@ -2113,20 +2118,27 @@ describe("Email integration runs", () => {
 
     async function deliverInboundWebhookEvent(
       body: Record<string, unknown>,
-      options: { readonly flush?: boolean } = {},
-    ): Promise<Response> {
+      options: {
+        readonly flush?: boolean;
+        readonly pendingWorkspace?: boolean;
+      } = {},
+    ) {
       const signed = signWebhookPayload(body);
-      const response = await createAppWithRoutes({
-        signal: context.signal,
-        routes: emailInboundRoutes,
-      }).request("/api/email/inbound", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          ...signed.headers,
-        },
-        body: signed.rawBody,
-      });
+      const response = options.pendingWorkspace
+        ? await setupRawAppRequest({ context, routes: emailInboundRoutes })(
+            "/api/email/inbound",
+            {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                ...signed.headers,
+              },
+              body: JSON.stringify(body),
+            },
+          )
+        : await setupApp({ context, routes: emailInboundRoutes })(
+            emailInboundContract,
+          ).post({ headers: {}, extraHeaders: signed.headers, body });
       if (options.flush !== false) {
         await flushWaitUntilForTest();
       }
@@ -2168,7 +2180,7 @@ describe("Email integration runs", () => {
             subject: spec.subject ?? "Hello Okou",
           },
         },
-        { flush: spec.flush },
+        { flush: spec.flush, pendingWorkspace: spec.allowErrorStatus },
       );
       if (!spec.allowErrorStatus && response.status !== 200) {
         throw new Error(
@@ -2650,8 +2662,8 @@ describe("Email integration runs", () => {
   }
 
   it(
-    "integrations-email-055 logs out the login sender until explicit reconnection and rejects the stale run afterward",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    "integrations-email-055 (1/2) logs out the sender and refuses replay and stale access after reconnection",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createEmailRunHarness();
       const [runnerGroup, admin] = await Promise.all([
@@ -2734,22 +2746,48 @@ describe("Email integration runs", () => {
         }),
         [403],
       );
+    },
+  );
 
-      await harness.deliverInboundEmail({
+  it(
+    "integrations-email-055 (2/2) starts a fresh chat after an explicitly reconnected login sender emails again",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = createEmailRunHarness();
+      const [group, admin] = await Promise.all([
+        harness.configureRunner(),
+        harness.provisionProAdmin(),
+      ]);
+      harness.signIn(admin.userId, admin.orgId);
+      const connect = () => {
+        return accept(
+          harness.emailClient().connectAddress({
+            headers: AUTH_HEADERS,
+            body: { emailAddress: admin.email },
+          }),
+          [200],
+        );
+      };
+      await connect();
+      await harness.unlinkEmail(admin.userId, admin.orgId, admin.email);
+      await connect();
+      const message = await harness.deliverInboundEmail({
         from: admin.email,
         subject: "Fresh after reconnect",
-        text: "Start second conversation",
+        text: "Start a new conversation",
       });
-      await harness.nextExecution(runnerGroup, admin.actor);
+      const run = await harness.nextExecution(group, admin.actor);
+      expect(run.prompt).toContain("Start a new conversation");
+      expect(run.appendSystemPrompt).toContain(message.messageId);
       await expect(
         harness.listThreadIds(admin.userId, admin.orgId),
-      ).resolves.toHaveLength(2);
+      ).resolves.toStrictEqual([threadIdFromExecution(run)]);
     },
   );
 
   it(
     "integrations-email-037 checks the stored object's actual size before attaching it",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createEmailRunHarness();
       const [runnerGroup, admin] = await Promise.all([
@@ -2785,7 +2823,7 @@ describe("Email integration runs", () => {
 
   it(
     "integrations-email-038 rejects Email attachment delivery after its mailbox disconnects",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createEmailRunHarness();
       const [runnerGroup, admin] = await Promise.all([
@@ -2830,7 +2868,7 @@ describe("Email integration runs", () => {
 
   it(
     "integrations-email-045 revokes pending reply delivery when its sender disconnects",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createEmailRunHarness();
       const [runnerGroup, admin] = await Promise.all([
@@ -2866,7 +2904,7 @@ describe("Email integration runs", () => {
 
   it(
     "integrations-email-052 reports the current run's code-verified sender, workspace and available workspaces",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createEmailRunHarness();
       const otherOrgId = `org_other_${randomUUID()}`;
@@ -2911,7 +2949,7 @@ describe("Email integration runs", () => {
 
   it(
     "integrations-email-054 preserves the binding when switching to a workspace outside the user's membership",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createEmailRunHarness();
       const [runnerGroup, admin] = await Promise.all([
@@ -2950,7 +2988,7 @@ describe("Email integration runs", () => {
 
   it(
     "integrations-email-057 keeps an OAuth mailbox logged out while its connector stays connected",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createEmailRunHarness();
       const [runnerGroup, admin] = await Promise.all([
@@ -3013,7 +3051,7 @@ describe("Email integration runs", () => {
 
   it(
     "integrations-email-068 delivers private attachments to a code-verified address outside the login account",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createEmailRunHarness();
       const [runnerGroup, admin] = await Promise.all([
@@ -3063,7 +3101,7 @@ describe("Email integration runs", () => {
 
   it(
     "integrations-email-069 routes first-contact email from an existing gmail account using its workspace switch",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createEmailRunHarness();
       const [runnerGroup, admin] = await Promise.all([
@@ -3133,6 +3171,902 @@ describe("Email integration runs", () => {
         `Verified sender: ${JSON.stringify(externalGmail)}`,
       );
       expect(threadIdFromExecution(execution)).toBe(threadIds[0]);
+    },
+  );
+
+  async function startEmailRun(text: string) {
+    const harness = createEmailRunHarness();
+    const [runnerGroup, admin] = await Promise.all([
+      harness.configureRunner(),
+      harness.provisionProAdmin(),
+    ]);
+    const inbound = await harness.deliverInboundEmail({
+      from: admin.email,
+      text,
+    });
+    const execution = await harness.nextExecution(runnerGroup, admin.actor);
+    return {
+      harness,
+      runnerGroup,
+      admin,
+      execution,
+      inbound,
+      threadId: threadIdFromExecution(execution),
+      headers: { authorization: `Bearer ${okouTokenFromExecution(execution)}` },
+    };
+  }
+
+  it(
+    "integrations-email-033 delivers one private report for concurrent requests and checks sender and caption",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { harness, admin, inbound, execution, threadId, headers } =
+        await startEmailRun("Please send the requested report");
+      const uploadId = await harness.preparePrivateUpload(
+        okouTokenFromExecution(execution),
+        {
+          filename: "report.txt",
+          declaredSize: 2048,
+        },
+      );
+      const client = harness.emailUploadClient();
+      const body = { uploadId, text: "Your requested report" };
+      harness.signIn(admin.userId, admin.orgId);
+      await accept(client.complete({ headers: AUTH_HEADERS, body }), [403]);
+
+      const complete = (text = body.text) => {
+        return accept(
+          client.complete({ headers, body: { uploadId, text } }),
+          [200],
+        );
+      };
+      const receipts = await Promise.all([complete(), complete()]);
+      await flushWaitUntilForTest();
+      const delivered = await complete();
+      expect(delivered.body).toMatchObject({
+        uploadId,
+        chatThreadId: threadId,
+        emailAddress: admin.email,
+        filename: "report.txt",
+        size: 2048,
+        delivery: { status: "accepted" },
+      });
+      expect(
+        receipts.map(({ body: receipt }) => {
+          return receipt.operationId;
+        }),
+      ).toStrictEqual([delivered.body.operationId, delivered.body.operationId]);
+      await accept(
+        client.complete({
+          headers,
+          body: { uploadId, text: "Different caption" },
+        }),
+        [409],
+      );
+      harness.signIn(admin.userId, admin.orgId);
+      const resolved = await accept(
+        setupApp({ context, routes: webFileUrlRoutes })(
+          webFilesContract,
+        ).fileUrl({
+          headers: AUTH_HEADERS,
+          query: { file_id: uploadId },
+        }),
+        [200],
+      );
+      expect(resolved.body.publicUrl).toBeNull();
+      expect(execution.platformEnvironment.OKOU_CURRENT_INTEGRATION).toBe(
+        "email",
+      );
+      expect(execution.appendSystemPrompt).toContain(inbound.messageId);
+      const events = await readProjectedChatEvents(context, {
+        threadId,
+        headers,
+      });
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          eventType: "input.prompt",
+        }),
+      );
+      const files = harness.sentEmails.filter((email) => {
+        return email.attachments.length > 0;
+      });
+      expect(files).toMatchObject([
+        {
+          to: admin.email,
+          text: expect.stringContaining(body.text),
+          headers: {
+            "In-Reply-To": inbound.messageId,
+            "Message-ID": `<${delivered.body.operationId}@okou.io>`,
+          },
+          attachments: [{ filename: "report.txt", contentType: "text/plain" }],
+        },
+      ]);
+    },
+  );
+
+  it(
+    "integrations-email-034 replays the same attachment receipt after a reply starts another Run",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { harness, runnerGroup, admin, execution, headers, threadId } =
+        await startEmailRun("Please deliver this report");
+      const uploadId = await harness.preparePrivateUpload(
+        okouTokenFromExecution(execution),
+      );
+      const client = harness.emailUploadClient();
+      const body = { uploadId, text: "File ready" };
+      const first = await accept(client.complete({ headers, body }), [200]);
+      await harness.completeRun(execution, "The report is ready.");
+      const delivery = harness.sentEmails.find((email) => {
+        return email.attachments.length > 0;
+      });
+      const reference = delivery?.headers["Message-ID"];
+      if (!reference) {
+        throw new Error("Expected a replyable file delivery");
+      }
+
+      const followup = await harness.deliverInboundEmail({
+        from: admin.email,
+        headers: { "In-Reply-To": reference },
+        text: "Please review that report again",
+      });
+      const next = await harness.nextExecution(runnerGroup, admin.actor);
+      const replay = await accept(
+        client.complete({
+          headers: { authorization: `Bearer ${okouTokenFromExecution(next)}` },
+          body,
+        }),
+        [200],
+      );
+      expect(next.runId).not.toBe(execution.runId);
+      expect(threadIdFromExecution(next)).toBe(threadId);
+      expect(next.appendSystemPrompt).toContain(followup.messageId);
+      expect(replay.body).toMatchObject({
+        operationId: first.body.operationId,
+        chatThreadId: threadId,
+        delivery: { status: "accepted" },
+      });
+      expect(
+        harness.sentEmails.filter((email) => {
+          return email.attachments.length > 0;
+        }),
+      ).toHaveLength(1);
+    },
+  );
+
+  it(
+    "integrations-email-035 refuses an attachment that belongs to another workspace member",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { harness, headers } = await startEmailRun("Please send my report");
+      const outsider = {
+        userId: `user_${randomUUID()}`,
+        orgId: `org_${randomUUID()}`,
+      };
+      harness.signIn(outsider.userId, outsider.orgId);
+      const prepared = await accept(
+        setupApp({ context, routes: uploadsPrepareRoutes })(
+          uploadsContract,
+        ).prepare({
+          headers: AUTH_HEADERS,
+          body: {
+            filename: "other-report.txt",
+            contentType: "text/plain",
+            size: 1024,
+            requirePrivateArtifact: true,
+          },
+        }),
+        [200],
+      );
+      await accept(
+        setupApp({ context, routes: uploadsCompleteRoutes })(
+          uploadsContract,
+        ).complete({
+          headers: AUTH_HEADERS,
+          body: { id: prepared.body.id, contentType: "text/plain" },
+        }),
+        [200],
+      );
+
+      await accept(
+        harness.emailUploadClient().complete({
+          headers,
+          body: { uploadId: prepared.body.id, text: "Private report" },
+        }),
+        [404],
+      );
+      expect(harness.sentEmails).toHaveLength(0);
+    },
+  );
+
+  it(
+    "integrations-email-046 keeps copied reply references out of the original sender's chat",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { harness, admin, inbound, threadId, runnerGroup } =
+        await startEmailRun("My private request");
+      const peer = await harness.provisionProAdmin();
+      await harness.deliverInboundEmail({
+        from: peer.email,
+        headers: { "In-Reply-To": inbound.messageId },
+        text: "Separate request",
+      });
+      const peerRun = await harness.nextExecution(runnerGroup, peer.actor);
+      expect(threadIdFromExecution(peerRun)).not.toBe(threadId);
+      await expect(
+        harness.listThreadIds(admin.userId, admin.orgId),
+      ).resolves.toStrictEqual([threadId]);
+      await expect(
+        harness.listThreadIds(peer.userId, peer.orgId),
+      ).resolves.toStrictEqual([threadIdFromExecution(peerRun)]);
+      const response = await setupApp({ context, routes: chatThreadRoutes })(
+        chatThreadEventsContract,
+      ).rows({
+        headers: AUTH_HEADERS,
+        params: { threadId },
+        query: { sinceSeqId: 0, limit: 20 },
+      });
+      expect(response.status).toBe(404);
+    },
+  );
+
+  it(
+    "integrations-email-050 maps provider-rewritten replies and deduplicates inbound retry independently of subject",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { harness, admin, inbound, execution, threadId, runnerGroup } =
+        await startEmailRun("First independent request");
+      await harness.deliverInboundEmail({
+        ...inbound,
+        from: admin.email,
+        text: "First independent request",
+      });
+      await harness.deliverInboundEmail({
+        messageId: inbound.messageId,
+        from: admin.email,
+        text: "First independent request",
+      });
+      await expect(
+        harness.listThreadIds(admin.userId, admin.orgId),
+      ).resolves.toStrictEqual([threadId]);
+      expect(
+        (await harness.getLinkStatus(admin.userId, admin.orgId)).emails,
+      ).toStrictEqual([admin.email]);
+      await harness.completeRun(execution, "Here is the comparison");
+      const reply = harness.sentEmails.find((email) => {
+        return email.text.includes("Here is the comparison");
+      });
+      const outbox = reply?.tags.find((tag) => {
+        return tag.name === "okou_email_message";
+      })?.value;
+      if (!outbox) {
+        throw new Error("Expected a tagged provider reply");
+      }
+      expect(reply).toMatchObject({
+        to: admin.email,
+        headers: { "In-Reply-To": inbound.messageId },
+      });
+      const rewritten = `<rewritten-${randomUUID()}@provider.test>`;
+      const webhook = await harness.deliverInboundWebhookEvent({
+        type: "email.sent",
+        data: { message_id: rewritten, tags: { okou_email_message: outbox } },
+      });
+      expect(webhook.status).toBe(200);
+      await harness.deliverInboundEmail({
+        from: admin.email,
+        subject: "Hello Okou",
+        headers: { "In-Reply-To": rewritten },
+        text: "A follow-up",
+      });
+      const resumed = await harness.nextExecution(runnerGroup, admin.actor);
+      expect(threadIdFromExecution(resumed)).toBe(threadId);
+      await harness.completeRun(resumed, "Follow-up complete");
+      await harness.deliverInboundEmail({
+        from: admin.email,
+        subject: "Hello Okou",
+        text: "Second independent request",
+      });
+      const next = await harness.nextExecution(runnerGroup, admin.actor);
+      expect(threadIdFromExecution(next)).not.toBe(threadId);
+      await expect(
+        harness.listThreadIds(admin.userId, admin.orgId),
+      ).resolves.toHaveLength(2);
+    },
+  );
+
+  it(
+    "integrations-email-053 switches the mailbox and routes replies to a fresh target-workspace chat",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = createEmailRunHarness();
+      const targetId = `org_email_switch_${randomUUID()}`;
+      const [runnerGroup, admin] = await Promise.all([
+        harness.configureRunner(),
+        harness.provisionProAdmin({
+          extraOrgs: [{ id: targetId, name: "Target workspace" }],
+        }),
+      ]);
+      const target = harness.actorFor(admin.userId, targetId, admin.email);
+      await runsApi.grantProEntitlement(target);
+      await updateFeatureSwitchesForUser(
+        context,
+        {
+          userId: admin.userId,
+          orgId: targetId,
+          orgRole: "org:admin",
+        },
+        { [FeatureSwitchKey.EmailIntegration]: true },
+      );
+      harness.syncClerkDirectory();
+      harness.signIn(admin.userId, admin.orgId);
+      await accept(
+        harness.emailClient().connectAddress({
+          headers: AUTH_HEADERS,
+          body: { emailAddress: admin.email },
+        }),
+        [200],
+      );
+      const inbound = await harness.deliverInboundEmail({
+        from: admin.email,
+        text: "First workspace request",
+      });
+      const initial = await harness.nextExecution(runnerGroup, admin.actor);
+      const headers = {
+        authorization: `Bearer ${okouTokenFromExecution(initial)}`,
+      };
+      const switched = await accept(
+        harness.emailSessionClient().switchWorkspace({
+          headers,
+          body: { workspaceId: targetId },
+        }),
+        [200],
+      );
+      expect(switched.body).toStrictEqual({
+        emailAddress: admin.email,
+        workspace: { id: targetId, name: "Target workspace" },
+      });
+      await flushWaitUntilForTest();
+      expect(harness.sentEmails.at(-1)?.text).toContain(
+        'connected to workspace "Target workspace"',
+      );
+      await accept(harness.emailSessionClient().logout({ headers }), [403]);
+      expect(
+        (await harness.getLinkStatus(admin.userId, admin.orgId)).emails,
+      ).toStrictEqual([]);
+      expect(
+        (await harness.getLinkStatus(admin.userId, targetId)).emails,
+      ).toStrictEqual([admin.email]);
+      const targetThreads = await harness.listThreadIds(admin.userId, targetId);
+      await harness.deliverInboundEmail({
+        ...inbound,
+        from: admin.email,
+        text: "First workspace request",
+      });
+      await expect(
+        harness.listThreadIds(admin.userId, targetId),
+      ).resolves.toStrictEqual(targetThreads);
+      await harness.deliverInboundEmail({
+        from: admin.email,
+        headers: { "In-Reply-To": inbound.messageId },
+        text: "Continue in the new workspace",
+      });
+      const next = await harness.nextExecution(runnerGroup, target);
+      expect(next.prompt).toContain("Continue in the new workspace");
+      expect(threadIdFromExecution(next)).not.toBe(
+        threadIdFromExecution(initial),
+      );
+      await expect(
+        harness.listThreadIds(admin.userId, targetId),
+      ).resolves.toStrictEqual(
+        expect.arrayContaining([...targetThreads, threadIdFromExecution(next)]),
+      );
+      await expect(
+        harness.listThreadIds(admin.userId, admin.orgId),
+      ).resolves.toStrictEqual([threadIdFromExecution(initial)]);
+    },
+  );
+
+  async function startGmailConversation(allowHistory: boolean) {
+    const harness = createEmailRunHarness();
+    const [runnerGroup, admin] = await Promise.all([
+      harness.configureRunner(),
+      harness.provisionProAdmin(),
+    ]);
+    await harness.connectGmailMailbox(admin, admin.email);
+    await harness.applyMailboxPermissions(admin, "gmail", [
+      { permission: "messages.read", action: "allow" },
+      { permission: "messages.detail", action: "allow" },
+      { permission: "threads.read", action: allowHistory ? "allow" : "deny" },
+    ]);
+    server.use(
+      http.get(
+        "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+        () => {
+          return HttpResponse.json({ messages: [] });
+        },
+      ),
+    );
+    const inbound = await harness.deliverInboundEmail({
+      from: admin.email,
+      text: "Please review the application",
+    });
+    const execution = await harness.nextExecution(runnerGroup, admin.actor);
+    return { harness, admin, execution, inbound };
+  }
+
+  it(
+    "integrations-email-021 retains the current Gmail message when history permission is denied",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { harness, admin, execution, inbound } =
+        await startGmailConversation(false);
+      const messageId = `<followup-${randomUUID()}@example.test>`;
+      const historyReads: string[] = [];
+      server.use(
+        http.get(
+          "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+          ({ request }) => {
+            const query = new URL(request.url).searchParams.get("q");
+            return HttpResponse.json({
+              messages: query?.includes(messageId) ? [{ id: "reply" }] : [],
+            });
+          },
+        ),
+        http.get(
+          "https://gmail.googleapis.com/gmail/v1/users/me/messages/reply",
+          () => {
+            return HttpResponse.json(
+              buildGmailMessageFixture({
+                id: "reply",
+                threadId: "conversation",
+                messageId,
+                internalDate: "1792065600000",
+                subject: "Follow-up",
+                from: admin.email,
+                body: "Exact message retained",
+              }),
+            );
+          },
+        ),
+        http.get(
+          "https://gmail.googleapis.com/gmail/v1/users/me/threads/conversation",
+          ({ request }) => {
+            historyReads.push(request.url);
+            return HttpResponse.json({ id: "conversation", messages: [] });
+          },
+        ),
+      );
+      await harness.deliverInboundEmail({
+        from: admin.email,
+        messageId,
+        headers: { "In-Reply-To": inbound.messageId },
+        text: "Please follow up",
+      });
+      const { input } = await runsApi.nextSteerableInput(
+        execution.sandboxToken,
+        execution.runId,
+      );
+      if (!input) {
+        throw new Error(
+          "Expected the original Email Run to receive this reply",
+        );
+      }
+      await runsApi.declareSteeredInput(
+        execution.sandboxToken,
+        execution.runId,
+        input.eventId,
+      );
+      expect(input?.prompt).toContain("Exact message retained");
+      expect(input?.prompt).toContain("HISTORY_STATUS: permission-required");
+      expect(historyReads).toStrictEqual([]);
+    },
+  );
+
+  it(
+    "integrations-email-017 presents chronological Gmail history with quoted and duplicate content removed",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { harness, admin, execution, inbound } =
+        await startGmailConversation(true);
+      const messageId = `<history-${randomUUID()}@example.test>`;
+      const makeMessage = (
+        id: string,
+        timestamp: number,
+        body: string,
+        labelIds: string[] = ["INBOX"],
+        threadId = "history",
+      ) => {
+        return buildGmailMessageFixture({
+          id,
+          threadId,
+          internalDate: String(1_792_065_600_000 + timestamp),
+          body,
+          messageId: id === "current" ? messageId : `<${id}@example.test>`,
+          subject: "Application review",
+          from:
+            id === "older"
+              ? "Application team <applications@example.com>"
+              : "Marketplace reviewer <reviewer@example.com>",
+          labelIds,
+        });
+      };
+      const current = makeMessage(
+        "current",
+        30,
+        "I can confirm the review.\n\n> Previously quoted contribution",
+      );
+      const newer = makeMessage("newer", 20, "Reviewer provided a decision");
+      const messages = [
+        newer,
+        current,
+        makeMessage("older", 0, "The application is complete"),
+        makeMessage("quoted", 10, "Previously quoted contribution"),
+        newer,
+        current,
+        makeMessage("draft", 27, "Unsent draft", ["DRAFT"]),
+        makeMessage("later", 40, "Later reply"),
+        makeMessage("other", 15, "Other conversation", ["INBOX"], "different"),
+      ];
+      server.use(
+        http.get(
+          "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+          () => {
+            return HttpResponse.json({ messages: [{ id: "current" }] });
+          },
+        ),
+        http.get(
+          "https://gmail.googleapis.com/gmail/v1/users/me/messages/current",
+          () => {
+            return HttpResponse.json(current);
+          },
+        ),
+        http.get(
+          "https://gmail.googleapis.com/gmail/v1/users/me/threads/history",
+          () => {
+            return HttpResponse.json({ id: "history", messages });
+          },
+        ),
+      );
+      await harness.deliverInboundEmail({
+        from: admin.email,
+        messageId,
+        headers: { "In-Reply-To": inbound.messageId },
+        text: "I can confirm the review.\n\n> Previously quoted contribution",
+      });
+      const { input } = await runsApi.nextSteerableInput(
+        execution.sandboxToken,
+        execution.runId,
+      );
+      if (!input) {
+        throw new Error(
+          "Expected the original Email Run to receive this reply",
+        );
+      }
+      await runsApi.declareSteeredInput(
+        execution.sandboxToken,
+        execution.runId,
+        input.eventId,
+      );
+      const prompt = input?.prompt ?? "";
+      expect(prompt).toContain("HISTORY_MESSAGE_COUNT: 3");
+      expect(prompt).toContain("HISTORY_TRUNCATED: false");
+      expect(prompt).toContain("BODY_ALREADY_INCLUDED: true");
+      expect(prompt.indexOf("The application is complete")).toBeGreaterThan(-1);
+      expect(prompt.indexOf("Reviewer provided a decision")).toBeGreaterThan(
+        prompt.indexOf("The application is complete"),
+      );
+      expect(prompt.split("Previously quoted contribution")).toHaveLength(2);
+      expect(prompt).not.toContain("Unsent draft");
+      expect(prompt).not.toContain("Later reply");
+      expect(prompt).not.toContain("Other conversation");
+    },
+  );
+
+  it(
+    "integrations-email-001 links the model failure to the original Email chat in the Web app",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { harness, admin, execution, threadId } =
+        await startEmailRun("Requested report");
+      const result = await webhooksApi.requestAgentComplete(
+        {
+          runId: execution.runId,
+          exitCode: 1,
+          error: "Claude verification required",
+          failureReason: "account_verification_required",
+        },
+        { authorization: `Bearer ${execution.sandboxToken}` },
+        [200],
+      );
+      await flushWaitUntilForTest();
+      harness.activeRuns.delete(execution.runId);
+      expect(result.body).toMatchObject({ success: true, status: "failed" });
+      harness.signIn(admin.userId, admin.orgId);
+      await expect(
+        readProjectedChatEvents(context, {
+          threadId,
+          headers: AUTH_HEADERS,
+        }),
+      ).resolves.toContainEqual(
+        expect.objectContaining({
+          eventType: "run.failed",
+          runId: execution.runId,
+        }),
+      );
+      expect(harness.sentEmails.at(-1)).toMatchObject({
+        to: admin.email,
+        text: expect.stringContaining(
+          `Switch this conversation's model in Okou: https://app.okou.ai/chats/${threadId}`,
+        ),
+      });
+    },
+  );
+
+  it(
+    "integrations-email-002 turns a signed signup confirmation into one account and one delivered reply",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = createEmailRunHarness();
+      harness.enableSignupProvisioning();
+      const runnerGroup = await harness.configureRunner();
+      const sender = createUniqueEmailSignupAddressFixture();
+      await harness.deliverInboundEmail({
+        from: sender,
+        text: "Please compare these options after signup",
+      });
+      const invitation = harness.sentEmails.at(-1);
+      const replyTo = invitation?.replyTo;
+      if (!replyTo) {
+        throw new Error("Expected a signup consent reply address");
+      }
+      expect(invitation.text.split("\n")).toContain("CONFIRM");
+      expect(invitation.text).toContain("terms");
+      expect(harness.createdUsers).toHaveLength(0);
+
+      const confirmation = {
+        from: sender,
+        to: [replyTo],
+        subject: "Re: Signup",
+        emailId: randomUUID(),
+        messageId: `<confirm-${randomUUID()}@example.test>`,
+        text: "cOnFiRm\n\n> CONFIRM",
+        allowErrorStatus: true,
+      };
+      const pending = await harness.deliverInboundEmail(confirmation);
+      expect(pending.status).toBe(500);
+      const created = harness.directoryUsers.find((user) => {
+        return user.email === sender;
+      });
+      const orgId = created?.orgs[0]?.id;
+      if (!created || !orgId) {
+        throw new Error("Expected consent to create a user and workspace");
+      }
+      const actor = harness.actorFor(created.id, orgId, sender);
+      await deliverOrganizationCreated(context, actor);
+      harness.syncClerkDirectory();
+      const resumed = await harness.deliverInboundEmail(confirmation);
+      expect(resumed.status).toBe(200);
+      await harness.deliverInboundEmail(confirmation);
+      await harness.deliverInboundEmail({
+        from: sender,
+        to: [replyTo],
+        text: "CONFIRM",
+      });
+      const execution = await harness.nextExecution(runnerGroup, actor);
+      expect(execution.prompt).toContain(
+        "Please compare these options after signup",
+      );
+      expect(execution.prompt).not.toContain("CONFIRM");
+      expect(harness.createdUsers).toHaveLength(1);
+      expect(harness.createdOrgs).toHaveLength(1);
+      const threadIds = await harness.listThreadIds(created.id, orgId);
+      const matchingPrompts = (
+        await Promise.all(
+          threadIds.map((threadId) => {
+            return readProjectedChatEvents(context, {
+              threadId,
+              headers: AUTH_HEADERS,
+            });
+          }),
+        )
+      )
+        .flat()
+        .filter((event) => {
+          return (
+            event.eventType === "input.prompt" &&
+            event.userMessage.parts.some((part) => {
+              return (
+                part.type === "text" &&
+                part.text.includes("Please compare these options after signup")
+              );
+            })
+          );
+        });
+      const replacedIds = new Set(
+        matchingPrompts.map((event) => {
+          return event.revokesEventId;
+        }),
+      );
+      expect(
+        matchingPrompts.filter((event) => {
+          return !replacedIds.has(event.id);
+        }),
+      ).toMatchObject([{ runId: execution.runId }]);
+      expect(
+        (await harness.getLinkStatus(created.id, orgId)).emails,
+      ).toStrictEqual([sender]);
+      await harness.completeRun(
+        execution,
+        "Your first email request is complete",
+      );
+      expect(harness.sentEmails.at(-1)).toMatchObject({
+        to: sender,
+        replyTo: EMAIL_CHANNEL_ADDRESS,
+        text: expect.stringContaining("Your first email request is complete"),
+      });
+    },
+  );
+
+  it(
+    "integrations-email-051 binds the verified workspace and resumes the original email once",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = createEmailRunHarness();
+      const [runnerGroup, admin] = await Promise.all([
+        harness.configureRunner(),
+        harness.provisionProAdmin({
+          useRolloutAddress: true,
+          extraOrgs: [
+            { id: `org_other_${randomUUID()}`, name: "Other workspace" },
+          ],
+        }),
+      ]);
+      const outsider = {
+        userId: `user_${randomUUID()}`,
+        orgId: `org_${randomUUID()}`,
+      };
+      await harness.deliverInboundEmail({
+        from: admin.email,
+        text: "Please handle this after signup",
+      });
+      const invitation = harness.sentEmails.at(-1);
+      expect(invitation?.to).toBe(admin.email);
+      const marker = "[Connect email](";
+      const linkText = invitation?.text.split(marker)[1]?.split(")")[0];
+      if (!linkText) {
+        throw new Error("Expected a workspace-selection link");
+      }
+      const url = new URL(linkText);
+      expect(url.origin).toBe("https://app.okou.ai");
+      expect(url.pathname).toBe("/settings/email");
+      const body = {
+        messageId: url.searchParams.get("message") ?? "",
+        expires: Number(url.searchParams.get("expires")),
+        signature: url.searchParams.get("signature") ?? "",
+      };
+      const client = harness.emailClient();
+      await updateFeatureSwitchesForUser(
+        context,
+        {
+          userId: admin.userId,
+          orgId: admin.orgId,
+          orgRole: "org:admin",
+        },
+        { [FeatureSwitchKey.EmailIntegration]: true },
+      );
+      harness.syncClerkDirectory();
+      harness.addDirectoryUser({
+        id: outsider.userId,
+        email: `unrelated-${randomUUID()}@example.test`,
+        orgs: [{ id: outsider.orgId, name: "Unrelated workspace" }],
+      });
+      harness.signIn(outsider.userId, outsider.orgId);
+      await accept(client.connect({ headers: AUTH_HEADERS, body }), [403]);
+      harness.signIn(admin.userId, admin.orgId);
+      await accept(
+        client.connect({
+          headers: AUTH_HEADERS,
+          body: { ...body, signature: "0".repeat(64) },
+        }),
+        [400],
+      );
+      for (const _attempt of [1, 2]) {
+        await accept(client.connect({ headers: AUTH_HEADERS, body }), [200]);
+        await flushWaitUntilForTest();
+      }
+      const execution = await harness.nextExecution(runnerGroup, admin.actor);
+      expect(execution.prompt).toContain("Please handle this after signup");
+      await expect(
+        harness.listThreadIds(admin.userId, admin.orgId),
+      ).resolves.toStrictEqual([threadIdFromExecution(execution)]);
+      expect(
+        (await harness.getLinkStatus(admin.userId, admin.orgId)).emails,
+      ).toStrictEqual([admin.email]);
+      await harness.completeRun(execution, "Your original request is complete");
+      expect(
+        harness.sentEmails.filter((email) => {
+          return (
+            email.to === admin.email &&
+            email.text.includes("Your original request is complete")
+          );
+        }),
+      ).toHaveLength(1);
+    },
+  );
+
+  it(
+    "integrations-email-015 starts from the received message when Gmail lookup is unavailable",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = createEmailRunHarness();
+      const [runnerGroup, admin] = await Promise.all([
+        harness.configureRunner(),
+        harness.provisionProAdmin(),
+      ]);
+      const login = await harness.connectGmailMailbox(admin, admin.email);
+      await harness.applyMailboxPermissions(admin, "gmail", [
+        { permission: "messages.read", action: "allow" },
+        { permission: "messages.detail", action: "allow" },
+        { permission: "threads.read", action: "allow" },
+      ]);
+      server.use(
+        http.get(
+          "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+          () => {
+            return HttpResponse.json({}, { status: 503 });
+          },
+        ),
+      );
+      const parent = `<previous-${randomUUID()}@example.test>`;
+      const sent = await harness.deliverInboundEmail({
+        from: admin.email,
+        subject: "Fwd: Customer discussion",
+        text: "Original message content",
+        headers: { "In-Reply-To": parent, References: parent },
+      });
+      const execution = await harness.nextExecution(runnerGroup, admin.actor);
+      expect(execution.prompt).toContain("Original message content");
+      expect(execution.appendSystemPrompt).toContain(sent.messageId);
+      expect(execution.appendSystemPrompt).toContain(parent);
+      expect(execution.appendSystemPrompt).toContain(
+        "Fwd: Customer discussion",
+      );
+      expect(execution.appendSystemPrompt).toContain(login.connectionId);
+      expect(execution.appendSystemPrompt).toContain("GMAIL_TOKEN");
+    },
+  );
+
+  it(
+    "integrations-email-016 keeps forwarded content and references usable with Outlook lookup unavailable",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = createEmailRunHarness();
+      const [group, admin] = await Promise.all([
+        harness.configureRunner(),
+        harness.provisionProAdmin(),
+      ]);
+      const account = await harness.connectOutlookMailbox(admin, admin.email);
+      server.use(
+        http.get("https://graph.microsoft.com/v1.0/me/messages", () => {
+          return HttpResponse.json({}, { status: 503 });
+        }),
+      );
+      const parent = `<outlook-parent-${randomUUID()}@example.test>`;
+      const sent = await harness.deliverInboundEmail({
+        from: admin.email,
+        subject: "Fwd: Customer discussion",
+        text: "Original message content from Outlook",
+        headers: { "In-Reply-To": parent, References: parent },
+      });
+      const run = await harness.nextExecution(group, admin.actor);
+      expect(run.prompt).toContain("Original message content from Outlook");
+      expect(run.appendSystemPrompt).toContain(sent.messageId);
+      expect(run.appendSystemPrompt).toContain(parent);
+      expect(run.appendSystemPrompt).toContain(
+        "X-Okou-Connector-Intent: outlook-mail",
+      );
+      expect(run.appendSystemPrompt).toContain(account.connectionId);
+      expect(run.appendSystemPrompt).toContain("OUTLOOK_MAIL_TOKEN");
     },
   );
 });

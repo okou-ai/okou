@@ -1,0 +1,25 @@
+test_file	case_id	evidence	cold_samples_ms	cold_median_ms	cold_max_ms	selected_timeout_ms	failures
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-055 (1/2)	old-case-retest	587.0,565.5,600.5	587.0	600.5	800	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-055 (2/2)	old-case-retest	486.1,480.8,474.5	480.8	486.1	600	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-037	old-case-retest	489.9,501.2,517.0	501.2	517.0	600	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-038	old-case-retest	551.1,533.2,526.3	533.2	551.1	600	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-045	old-case-retest	550.8,524.7,550.4	550.4	550.8	600	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-052	old-case-retest	512.4,585.6,484.0	512.4	585.6	600	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-054	old-case-retest	496.4,483.7,490.2	490.2	496.4	600	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-057	old-case-retest	795.4,691.6,666.7	691.6	795.4	800	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-068	old-case-retest	578.0,590.2,645.8	590.2	645.8	800	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-069	old-case-retest	707.5,597.7,684.7	684.7	707.5	800	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-033	first-sweep	621.0,617.2,587.6	617.2	621.0	800	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-034	first-sweep	727.0,794.5,931.9	794.5	931.9	1000	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-035	first-sweep	464.5,501.0,503.6	501.0	503.6	600	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-046	first-sweep	676.3,713.3,690.2	690.2	713.3	800	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-050	first-sweep	961.9,905.8,903.8	905.8	961.9	1000	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-001	first-sweep	507.5,526.1,500.7	507.5	526.1	600	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-053	first-sweep	816.1,946.3,851.8	851.8	946.3	1000	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-002	first-sweep	674.9,664.1,716.8	674.9	716.8	800	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-051	first-sweep	624.4,610.5,603.1	610.5	624.4	800	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-015	first-sweep	597.8,579.2,573.6	579.2	597.8	600	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-016	first-sweep	540.9,563.0,598.3	563.0	598.3	600	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-021	first-sweep	703.6,688.3,736.0	703.6	736.0	800	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-017	first-sweep	697.8,711.3,712.3	711.3	712.3	800	0
+src/signals/routes/__tests__/integrations-email.test.ts	integrations-email-055	initial-old-split	1159.5,985.1,913.6	985.1	1159.5	-	1
