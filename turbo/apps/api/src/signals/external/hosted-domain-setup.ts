@@ -3,7 +3,7 @@ import { parse } from "tldts";
 import { object, string, ZodError, type infer as zInfer } from "zod";
 import type { hostedDomainSetupSchema } from "@okouai/api-contracts/contracts/hosted-site-domains";
 import { HostedDomainDependencyError } from "./hosted-domain-request";
-import { env } from "../../lib/env";
+import { env, envSingleton } from "../../lib/env";
 import { settleIncludingAbort } from "../utils";
 import {
   queryHostedDomainDns,
@@ -11,6 +11,15 @@ import {
 } from "./hosted-domain-dns";
 
 class DomainConnectUnavailable extends Error {}
+
+const cloudflareHostnames = envSingleton(() => {
+  const configured = env("HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES");
+  return new Set(
+    configured?.split(",").map((hostname) => {
+      return hostname.trim().toLowerCase();
+    }) ?? [],
+  );
+});
 
 interface Provider {
   readonly name: string;
@@ -310,6 +319,20 @@ export async function discoverHostedDomainSetup(
     }
     const { provider, zone } = discovered;
     known = provider;
+    // This template requires a subdomain. Cloudflare ignores hostRequired;
+    // omitting host would replace the customer's apex records.
+    const host = hostname === zone ? "" : hostname.slice(0, -(zone.length + 1));
+    if (!host) {
+      return manual(provider);
+    }
+    if (provider.name === "Cloudflare") {
+      // Preview also answers template support globally. Only enable owned test
+      // hostnames until Cloudflare explicitly confirms live mode.
+      const allowed = cloudflareHostnames();
+      if (!allowed.has(hostname) && !allowed.has("*")) {
+        return manual(provider);
+      }
+    }
     const response = await request(
       `https://${provider.discovery}/v2/${encodeURIComponent(zone)}/settings`,
       signal,
@@ -349,15 +372,12 @@ export async function discoverHostedDomainSetup(
       return manual(provider);
     }
     const { privateKey, keyHost } = signing;
-    const host = hostname === zone ? "" : hostname.slice(0, -(zone.length + 1));
     const query = new URLSearchParams({
       domain: zone,
+      host,
       verification: ownership.value.slice("okou-verification=".length),
       target: templateTarget,
     });
-    if (host) {
-      query.set("host", host);
-    }
     // The redirect is navigation only. Cloudflare ignores state and Vercel
     // returns it: neither callback is authority to verify or select a domain.
     const app = new URL(env("APP_URL"));
