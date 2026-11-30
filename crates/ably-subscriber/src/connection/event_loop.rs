@@ -100,6 +100,49 @@ async fn enter_suspended_retry(p: &mut EventLoopState, close_rx: &mut CloseRecei
     send_status_event(p, close_rx, event, "suspended").await
 }
 
+enum ReconnectPhase<T> {
+    Completed(T),
+    Suspended,
+    Stopped,
+}
+
+async fn run_reconnect_phase<T>(
+    p: &mut EventLoopState,
+    close_rx: &mut CloseReceiver,
+    close_message: &'static str,
+    work: impl AsyncFnOnce(ReconnectContext<'_>) -> T,
+) -> ReconnectPhase<T> {
+    let suspend_at = p.session.suspend_deadline();
+    let close_request = tokio::select! {
+        biased;
+        request = &mut *close_rx => Some(request),
+        _ = sleep_until_optional(suspend_at), if suspend_at.is_some() => None,
+        result = work(ReconnectContext {
+            session: &p.session,
+            channel: &p.channel,
+            channel_params: p.channel_params.as_ref(),
+            realtime_host: &p.realtime_host,
+            rest_host: &p.rest_host,
+            heartbeat_interval: p.heartbeat_interval,
+            http: &p.http,
+            get_token: p.get_token.as_ref(),
+            timing: &p.timing,
+            transport_close_tracker: &p.transport_close_tracker,
+        }) => return ReconnectPhase::Completed(result),
+    };
+
+    // The losing work has been dropped, including any pending transport owner.
+    if let Some(request) = close_request {
+        tracing::info!("{close_message}");
+        complete_close_request(p, request).await;
+        ReconnectPhase::Stopped
+    } else if enter_suspended_retry(p, close_rx).await {
+        ReconnectPhase::Suspended
+    } else {
+        ReconnectPhase::Stopped
+    }
+}
+
 // Caller-requested shutdown should send Ably CLOSE before closing the WebSocket
 // so the connection state is explicitly terminated.
 async fn send_close_message(p: &mut EventLoopState) -> Result<(), Error> {
@@ -541,21 +584,18 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
                     disconnected_retry_count,
                 )
             };
-            let suspend_at = p.session.suspend_deadline();
-            tokio::select! {
-                biased;
-                request = &mut close_rx => {
-                    tracing::info!("Close requested during reconnect");
-                    complete_close_request(&mut p, request).await;
-                    return;
-                }
-                _ = sleep_until_optional(suspend_at), if suspend_at.is_some() => {
-                    if !enter_suspended_retry(&mut p, &mut close_rx).await {
-                        return;
-                    }
-                    continue;
-                }
-                _ = tokio::time::sleep(backoff_duration) => {}
+            let backoff = tokio::time::sleep(backoff_duration);
+            match run_reconnect_phase(
+                &mut p,
+                &mut close_rx,
+                "Close requested during reconnect",
+                async move |_| backoff.await,
+            )
+            .await
+            {
+                ReconnectPhase::Completed(()) => {}
+                ReconnectPhase::Suspended => continue,
+                ReconnectPhase::Stopped => return,
             }
 
             last_reconnect_attempt = Some(Instant::now());
@@ -570,35 +610,17 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
                 "Ably reconnect attempt started"
             );
             p.session.request_connecting();
-            let suspend_at = p.session.suspend_deadline();
-            let reconnect_result = tokio::select! {
-                biased;
-                request = &mut close_rx => {
-                    tracing::info!("Close requested during reconnect attempt");
-                    complete_close_request(&mut p, request).await;
-                    return;
-                }
-                _ = sleep_until_optional(suspend_at), if suspend_at.is_some() => {
-                    if !enter_suspended_retry(&mut p, &mut close_rx).await {
-                        return;
-                    }
-                    continue;
-                }
-                result = attempt_reconnect(
-                    ReconnectContext {
-                        session: &p.session,
-                        channel: &p.channel,
-                        channel_params: p.channel_params.as_ref(),
-                        realtime_host: &p.realtime_host,
-                        rest_host: &p.rest_host,
-                        heartbeat_interval: p.heartbeat_interval,
-                        http: &p.http,
-                        get_token: p.get_token.as_ref(),
-                        timing: &p.timing,
-                        transport_close_tracker: &p.transport_close_tracker,
-                    },
-                    &mut reconnect_tokens,
-                ) => result,
+            let reconnect_result = match run_reconnect_phase(
+                &mut p,
+                &mut close_rx,
+                "Close requested during reconnect attempt",
+                async |context| attempt_reconnect(context, &mut reconnect_tokens).await,
+            )
+            .await
+            {
+                ReconnectPhase::Completed(result) => result,
+                ReconnectPhase::Suspended => continue,
+                ReconnectPhase::Stopped => return,
             };
 
             match reconnect_result {
