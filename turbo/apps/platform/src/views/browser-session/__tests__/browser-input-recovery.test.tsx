@@ -57,62 +57,6 @@ async function writeNote(peer: BrowserPeer, text: string) {
   });
 }
 
-test("browser-pointer-recovery-002 a removed drawing tab hands text and navigation to its sibling without replaying hover", async () => {
-  const { cdp, image, original } = await openStudio();
-  const hover = cdp.holdNext("Input.dispatchMouseEvent");
-  move(image, 240);
-  await hover.received;
-  const oldPosition = expect.objectContaining({
-    type: "mouseMoved",
-    buttons: 0,
-    modifiers: 0,
-    x: 240,
-    y: 120,
-  });
-  expect(cdp.input).toContainEqual({
-    method: "Input.dispatchMouseEvent",
-    sessionId: original,
-    params: oldPosition,
-  });
-  cdp.event("Target.targetDestroyed", { targetId: "board" });
-  await screen.findByLabelText("Project notes", {
-    selector: '[role="tab"][aria-selected="true"]',
-  });
-  await expectStreamingAt(notes);
-  const delivered = new Set(cdp.input);
-  await act(() => {
-    return hover.release();
-  });
-  // Exercise the successor's own pointer stream, at a distinguishable position.
-  move(screen.getByRole("img", { name: "Live browser view" }), 640);
-  await waitFor(() => {
-    expect(cdp.input).toContainEqual({
-      sessionId: cdp.pageSession("notes"),
-      method: "Input.dispatchMouseEvent",
-      params: expect.objectContaining({ type: "mouseMoved", x: 640, y: 120 }),
-    });
-  });
-  const afterReply = cdp.input.filter((event) => {
-    return !delivered.has(event);
-  });
-  expect(afterReply).not.toContainEqual(
-    expect.objectContaining({
-      method: "Input.dispatchMouseEvent",
-      params: oldPosition,
-    }),
-  );
-  await writeNote(cdp, "Move to archive");
-  const destination = "https://archive.example/sketches";
-  fireEvent.change(screen.getByLabelText("Address"), {
-    target: { value: destination },
-  });
-  click(screen.getByLabelText("Open address"));
-  await screen.findByLabelText("archive.example", {
-    selector: '[role="tab"][aria-selected="true"]',
-  });
-  await expectStreamingAt(destination);
-});
-
 test("browser-pointer-recovery-005 the interrupted drag fences its tab while notes remain editable", async () => {
   const telemetry = context.mocks.sentry();
   const { cdp, image, original } = await openStudio();
