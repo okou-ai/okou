@@ -60,12 +60,6 @@ gives it `context_window: 500000`, `max_context_window: 872000` and
 other Codex identities; only the hand pin's display prices come from the
 [API model page](https://developers.openai.com/api/docs/models/gpt-6.1-terra).
 
-`gpt-6.1-sol` changed on 2026-11-17: the
-[Codex catalog at `6c0cee502d215e5df2dd9a303cf2e252229c9e12`](https://github.com/openai/codex/blob/6c0cee502d215e5df2dd9a303cf2e252229c9e12/codex-rs/models-manager/models.json)
-raises its `context_window` from 272000 to 500000, with
-`max_context_window: 872000` and `supports_experimental_context: false`
-unchanged. The other four identities keep `context_window: 272000`.
-
 ### OpenRouter
 
 - [Live Models API](https://openrouter.ai/api/v1/models)
