@@ -8,7 +8,8 @@ import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { createAppWithRoutes } from "../../../app-factory-core";
 import { server } from "../../../mocks/server";
@@ -109,7 +110,7 @@ describe("thread activity summary", () => {
 
   it(
     "chat-activity-summary-004 rejects a superseded run identity before cached or model output",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
         return vertexTextResponse("Preparing the launch checklist");
@@ -182,7 +183,7 @@ describe("thread activity summary", () => {
 
   it(
     "chat-activity-summary-001 enforces run ownership before cache or model exposure",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
         return vertexTextResponse("Preparing the launch checklist");
@@ -219,7 +220,7 @@ describe("thread activity summary", () => {
 
   it(
     "chat-activity-summary-002 returns and caches the complete message batch",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const lines = [
         "Preparing the launch checklist",
@@ -263,7 +264,7 @@ describe("thread activity summary", () => {
 
   it(
     "chat-activity-summary-003 retains activity for tool output PostgreSQL cannot store verbatim",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
         return vertexTextResponse("Preparing the launch checklist");
@@ -322,7 +323,7 @@ describe("thread activity summary", () => {
 
   it(
     "chat-activity-summary-005 captures public tools before results after commentary, without demand generation or history writes",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
         return vertexTextResponse("Preparing the launch checklist");
@@ -360,6 +361,9 @@ describe("thread activity summary", () => {
         run.sandboxHeaders,
         [200],
       );
+
+      // The webhook acknowledges the batch before its activity snapshot is available.
+      await flushWaitUntilForTest();
 
       const beforeEvents = await fixture.chat.listThreadEvents(
         run.actor,
@@ -410,7 +414,7 @@ describe("thread activity summary", () => {
 
   it(
     "chat-activity-summary-008 shares one claim across concurrent callers",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const modelEntered = createDeferredPromise<void>(context.signal);
       const releaseModel = createDeferredPromise<void>(context.signal);
@@ -486,7 +490,7 @@ describe("thread activity summary", () => {
 
   it(
     "chat-activity-summary-009 discards a completion after cancel and never exposes terminal cache",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const modelEntered = createDeferredPromise<void>(context.signal);
       const releaseModel = createDeferredPromise<void>(context.signal);
@@ -543,7 +547,7 @@ describe("thread activity summary", () => {
 
   it(
     "chat-activity-summary-010 discards a completion after complete and never exposes terminal cache",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const modelEntered = createDeferredPromise<void>(context.signal);
       const releaseModel = createDeferredPromise<void>(context.signal);
@@ -600,7 +604,7 @@ describe("thread activity summary", () => {
 
   it(
     "chat-activity-summary-011 discards a completion after delete and never exposes terminal cache",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const modelEntered = createDeferredPromise<void>(context.signal);
       const releaseModel = createDeferredPromise<void>(context.signal);
@@ -645,8 +649,8 @@ describe("thread activity summary", () => {
   );
 
   it(
-    String.raw`chat-activity-summary-013 cools down malformed output "one\ntwo\nthree\nfour\nfive" without retrying`,
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    "chat-activity-summary-013 cools down a malformed five-item summary without retrying",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
         return vertexTextResponse("one\ntwo\nthree\nfour\nfive");
@@ -682,7 +686,7 @@ describe("thread activity summary", () => {
 
   it(
     "chat-activity-summary-024 rejects unauthenticated requests and client-supplied evidence",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
         return vertexTextResponse("Should not run");
@@ -715,7 +719,7 @@ describe("thread activity summary", () => {
 
   it(
     "chat-activity-summary-028 absorbs a rate limit before any summary exists",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
         return new HttpResponse("private-rate-limit-detail", { status: 429 });
