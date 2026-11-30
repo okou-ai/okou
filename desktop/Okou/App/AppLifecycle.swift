@@ -60,14 +60,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         return
       }
       model = try DesktopModel(configuration: configuration)
-      lockDescriptor = open(
-        model.preferences.url.deletingLastPathComponent().appendingPathComponent(
-          "native-desktop.lock"
-        ).path, O_CREAT | O_RDWR, 0o600)
-      guard lockDescriptor >= 0, flock(lockDescriptor, LOCK_EX | LOCK_NB) == 0 else {
-        throw DesktopFailure(
-          "already_running", "Okou is already running. Open it from the menu bar.")
-      }
+      let profileDirectory = model.preferences.url.deletingLastPathComponent()
+      lockDescriptor = try DesktopInstanceLock.acquire(
+        at: profileDirectory.appendingPathComponent("native-desktop.lock"))
       window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 1024, height: 700),
         styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered,
