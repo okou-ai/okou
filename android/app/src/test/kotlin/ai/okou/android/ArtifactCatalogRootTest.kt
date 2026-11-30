@@ -6,6 +6,7 @@ import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPage
 import ai.okou.android.artifacts.ArtifactProblem
+import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.artifacts.ConfirmedArtifactCatalog
 import ai.okou.android.artifacts.ConfirmedWorkflowResources
@@ -81,7 +82,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.IOException
+import java.security.Security
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -91,6 +94,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.TrustManagerFactory
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
@@ -99,7 +103,10 @@ import okio.Buffer
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -126,10 +133,8 @@ internal abstract class ArtifactCatalogRootTestFixture {
 
     @After
     fun close() {
-        app.responseGate.countDown()
-        compose.runOnIdle { compose.activity.viewModelStore.clear() }
-        app.fixture.close()
-        app.cacheSnapshot.restore()
+        val application = RuntimeEnvironment.getApplication() as ChatListApplication
+        application.closeArtifactCatalogFixture { compose.activityRule.scenario.close() }
     }
 
     protected fun resumeArtifactRoute() {
@@ -297,6 +302,41 @@ internal abstract class ArtifactCatalogRootTestFixture {
         compose.onNodeWithText(title).performClick()
         awaitFileAction("Save file")
         compose.onNodeWithText("Save file").assertIsEnabled()
+    }
+}
+
+private fun ChatListApplication.closeArtifactCatalogFixture(closeActivity: () -> Unit) {
+    responseGate.countDown()
+    Closeable { cacheSnapshot.restore() }.use { fixture.use { closeActivity() } }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = ChatListApplication::class)
+internal class ArtifactCatalogFixtureCleanupTest {
+    @Test
+    fun failedActivityCleanupRestoresCacheAndReleasesHttpsTrust() {
+        val app = RuntimeEnvironment.getApplication() as ChatListApplication
+        val cacheFile = app.noBackupFilesDir.resolve("chat-list/fixture-only")
+        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+        val failure = IllegalStateException("Activity cleanup failed")
+
+        val thrown =
+            assertThrows(IllegalStateException::class.java) {
+                app.closeArtifactCatalogFixture {
+                    cacheFile.parentFile?.mkdirs()
+                    cacheFile.writeText("test cache")
+                    throw failure
+                }
+            }
+        assertSame(failure, thrown)
+        assertFalse(cacheFile.exists())
+        assertNull(Security.getProvider(trust.provider.name))
+
+        ChatListApiFixture().use { fresh ->
+            assertTrue(
+                runBlocking { fresh.service.artifacts.page(ArtifactQuery(), null) }.items.isEmpty(),
+            )
+        }
     }
 }
 

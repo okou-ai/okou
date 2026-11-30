@@ -589,14 +589,17 @@ private fun rememberDecodedViewerImage(
                 .diskCachePolicy(CachePolicy.DISABLED)
                 .build()
         }
-    val state by
-        rememberAsyncImagePainter(request, contentScale = ContentScale.Fit)
-            .state
-            .collectAsStateWithLifecycle()
-    return when (val result = state) {
-        is AsyncImagePainter.State.Success -> result.takeIf { it.result.request.data == data }
-        is AsyncImagePainter.State.Error -> result.takeIf { it.result.request.data == data }
-        else -> null
+    // A reused Coil painter can restart during composition and race its background completion.
+    return key(request) {
+        val state by
+            rememberAsyncImagePainter(request, contentScale = ContentScale.Fit)
+                .state
+                .collectAsStateWithLifecycle()
+        when (val result = state) {
+            is AsyncImagePainter.State.Success -> result.takeIf { it.result.request.data == data }
+            is AsyncImagePainter.State.Error -> result.takeIf { it.result.request.data == data }
+            else -> null
+        }
     }
 }
 
