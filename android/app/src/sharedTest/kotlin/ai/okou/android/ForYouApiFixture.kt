@@ -97,13 +97,26 @@ internal class ForYouApiFixture : Closeable {
                 path == "/api/chat/events" && request.method == "POST" -> {
                     val response = previous(request)
                     if (response?.status?.contains(" 201 ") == true) {
-                        val message = Json.parseToJsonElement(request.body.clone().readUtf8())
-                            .jsonObject["userMessage"]?.jsonObject
-                        val context = message?.get("parts")?.jsonArray?.firstOrNull()
-                            ?.jsonObject?.get("text")?.jsonPrimitive?.content
+                        val message =
+                            Json.parseToJsonElement(request.body.clone().readUtf8())
+                                .jsonObject["userMessage"]
+                                ?.jsonObject
+                        val context =
+                            message
+                                ?.get("parts")
+                                ?.jsonArray
+                                ?.firstOrNull()
+                                ?.jsonObject
+                                ?.get("text")
+                                ?.jsonPrimitive
+                                ?.content
                         if (context?.startsWith("Okou suggestion context v1:\n") == true) {
-                            val id = Json.parseToJsonElement(context.substringAfter('\n'))
-                                .jsonObject.getValue("suggestionId").jsonPrimitive.content
+                            val id =
+                                Json.parseToJsonElement(context.substringAfter('\n'))
+                                    .jsonObject
+                                    .getValue("suggestionId")
+                                    .jsonPrimitive
+                                    .content
                             handled += id
                         }
                     }

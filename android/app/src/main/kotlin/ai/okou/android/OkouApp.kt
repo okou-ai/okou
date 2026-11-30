@@ -105,6 +105,9 @@ import ai.okou.android.state.rememberConversationLinkPosition
 import ai.okou.android.state.rememberConversationLinkReturns
 import ai.okou.android.state.rememberConversationQueueFlag
 import ai.okou.android.state.rememberConversationUiState
+import ai.okou.android.state.rememberForYouCardId
+import ai.okou.android.state.rememberForYouCardPositions
+import ai.okou.android.state.rememberForYouEntryReturn
 import ai.okou.android.state.rememberSearchWorkflowId
 import ai.okou.android.state.rememberWorkflowChatReturns
 import ai.okou.android.state.rememberWorkflowConnectorVisit
@@ -159,8 +162,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
@@ -254,9 +255,9 @@ internal fun OkouApp(
         remember(forYouState) {
             derivedStateOf { forYouState?.value?.openChat }
         }
-    val forYouPositions = rememberSaveableStateHolder()
-    var forYouCardId by rememberSaveable { mutableStateOf<String?>(null) }
-    var restoreForYouEntry by rememberSaveable { mutableStateOf(false) }
+    val forYouPositions = rememberForYouCardPositions()
+    var forYouCardId by rememberForYouCardId()
+    var restoreForYouEntry by rememberForYouEntryReturn()
     if (forYou != null) {
         LifecycleResumeEffect(forYou) {
             forYou.foreground(true)

@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
+import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -29,6 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -96,8 +99,11 @@ class ForYouRootTest {
         compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION) }
         compose.onNodeWithContentDescription(label(R.string.back)).performClick()
         compose.waitUntil(10_000) {
-            compose.onNodeWithTag("for_you_entry").fetchSemanticsNodeOrNull()?.config
-                ?.getOrElse(SemanticsProperties.StateDescription) { "" } == "1 unread card"
+            compose.onNodeWithTag("for_you_entry").fetchSemanticsNodeOrNull()?.config?.getOrElse(
+                SemanticsProperties.StateDescription,
+            ) {
+                ""
+            } == "1 unread card"
         }
         compose
             .onNodeWithTag("for_you_entry")
@@ -136,7 +142,8 @@ class ForYouRootTest {
         compose.onNodeWithText(feedback).performScrollTo().performClick()
         awaitText(label(R.string.for_you_feedback_title))
         compose.onNodeWithText(label(R.string.settings_cancel)).performScrollTo().performClick()
-        awaitText(FIRST_SUGGESTION_TITLE)
+        // The title can remain above the viewport when the trigger was scrolled into view.
+        compose.onNodeWithText(FIRST_SUGGESTION_TITLE).assertExists()
         assertTrue(fixture.feedback.isEmpty())
         compose.onNodeWithText(feedback).performScrollTo().performClick()
         compose
@@ -217,6 +224,7 @@ class ForYouRootTest {
                 "Sort the interview notes into next steps.\n\nMy next step",
             )
         compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS)
             fixture.composer.drafts[path].toString().contains("Sort the interview notes")
         }
         val merged = checkNotNull(fixture.composer.drafts[path])

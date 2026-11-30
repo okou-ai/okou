@@ -103,6 +103,40 @@ internal fun rememberWorkspaceSwitchTarget(): MutableState<String?> = rememberSa
 internal fun rememberWorkspacePresentationState(): SaveableStateHolder =
     rememberSaveableStateHolder()
 
+internal enum class ForYouFocusReturn {
+    Source,
+    Feedback,
+    Direction,
+}
+
+@Composable
+internal fun rememberForYouFocusReturn(): MutableState<ForYouFocusReturn?> = rememberSaveable {
+    mutableStateOf(null)
+}
+
+@Composable
+internal fun rememberForYouCardId(): MutableState<String?> = rememberSaveable {
+    mutableStateOf(null)
+}
+
+@Composable
+internal fun rememberForYouEntryReturn(): MutableState<Boolean> = rememberSaveable {
+    mutableStateOf(false)
+}
+
+internal class ForYouCardPositions(private val holder: SaveableStateHolder) {
+    @Composable
+    fun Content(id: String, content: @Composable () -> Unit) {
+        holder.SaveableStateProvider(id, content)
+    }
+}
+
+@Composable
+internal fun rememberForYouCardPositions(): ForYouCardPositions {
+    val holder = rememberSaveableStateHolder()
+    return remember(holder) { ForYouCardPositions(holder) }
+}
+
 @Composable
 internal fun rememberConnectorsOpen(): MutableState<Boolean> = rememberSaveable {
     mutableStateOf(false)

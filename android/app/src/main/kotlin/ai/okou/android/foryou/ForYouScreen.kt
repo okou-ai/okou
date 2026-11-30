@@ -16,6 +16,9 @@ import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.isBlankWebDraft
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.state.ForYouCardPositions
+import ai.okou.android.state.ForYouFocusReturn
+import ai.okou.android.state.rememberForYouFocusReturn
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
@@ -49,10 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.SaveableStateHolder
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -87,7 +87,7 @@ internal fun ForYouScreen(
     state: ForYouState,
     composer: ChatComposerModel,
     attachmentPicker: ChatAttachmentPicker?,
-    cardPositions: SaveableStateHolder,
+    cardPositions: ForYouCardPositions,
     wide: Boolean,
 ) {
     val card = state.current
@@ -124,7 +124,7 @@ internal fun ForYouScreen(
                 if (card == null) {
                     ForYouReadState(model, state, width)
                 } else {
-                    cardPositions.SaveableStateProvider(card.id) {
+                    cardPositions.Content(card.id) {
                         ForYouCardBody(model, state, card, width)
                     }
                 }
@@ -204,9 +204,7 @@ private fun ForYouCardBody(
     val sourceFocus = remember { FocusRequester() }
     val feedbackFocus = remember { FocusRequester() }
     val directionFocus = remember { FocusRequester() }
-    var restoreSource by rememberSaveable { mutableStateOf(false) }
-    var restoreFeedback by rememberSaveable { mutableStateOf(false) }
-    var restoreDirection by rememberSaveable { mutableStateOf(false) }
+    var focusReturn by rememberForYouFocusReturn()
     val input = LocalInputModeManager.current
     val keyboard = input.inputMode == InputMode.Keyboard
     val direction = state.direction?.cardId == card.id
@@ -218,24 +216,25 @@ private fun ForYouCardBody(
         withFrameNanos {}
         if (keyboard && !direction) {
             when {
-                restoreSource && sourceId != null -> sourceFocus.requestFocus()
+                focusReturn == ForYouFocusReturn.Source && sourceId != null ->
+                    sourceFocus.requestFocus()
                 slide.value == 0 -> titleFocus.requestFocus()
             }
         }
-        restoreSource = false
+        if (focusReturn == ForYouFocusReturn.Source) focusReturn = null
     }
     LaunchedEffect(state.feedbackOpen, state.busy) {
-        if (!state.feedbackOpen && !state.busy && restoreFeedback) {
+        if (!state.feedbackOpen && !state.busy && focusReturn == ForYouFocusReturn.Feedback) {
             withFrameNanos {}
             if (input.inputMode == InputMode.Keyboard) feedbackFocus.requestFocus()
-            restoreFeedback = false
+            focusReturn = null
         }
     }
     LaunchedEffect(direction, state.busy) {
-        if (!direction && !state.busy && restoreDirection) {
+        if (!direction && !state.busy && focusReturn == ForYouFocusReturn.Direction) {
             withFrameNanos {}
             if (input.inputMode == InputMode.Keyboard) directionFocus.requestFocus()
-            restoreDirection = false
+            focusReturn = null
         }
     }
     val title =
@@ -269,7 +268,7 @@ private fun ForYouCardBody(
                     if (sourceId != null) {
                         TextButton(
                             onClick = {
-                                restoreSource = keyboard
+                                focusReturn = ForYouFocusReturn.Source.takeIf { keyboard }
                                 model.act(ForYouAction.Source(sourceId))
                             },
                             enabled = !state.busy,
@@ -290,11 +289,11 @@ private fun ForYouCardBody(
                         feedbackFocus,
                         directionFocus,
                         openDirection = {
-                            restoreDirection = keyboard
+                            focusReturn = ForYouFocusReturn.Direction.takeIf { keyboard }
                             model.act(ForYouAction.OpenDirection)
                         },
                         feedback = {
-                            restoreFeedback = keyboard
+                            focusReturn = ForYouFocusReturn.Feedback.takeIf { keyboard }
                             model.showFeedback(true)
                         },
                     )
