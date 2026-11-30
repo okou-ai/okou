@@ -442,6 +442,10 @@ internal constructor(
                 attempt.pending != null || attempt.receipt != null -> null
                 else -> option.threadId
             }
+        val openDestination =
+            threadId != null &&
+                (attempt.suggestionDraftThreadId == null ||
+                    source(threadId)?.let { it.hidden != true } == true)
         if (threadId == null) {
             check(
                 composer.sendSuggestion(target, null, card.content.title, option.id) {
@@ -450,13 +454,27 @@ internal constructor(
                 } != null,
             )
         } else {
-            val source = requiredSource(threadId)
-            checkAvailableChat(source.id)
-            composer.prependSuggestion(card.id, option.id, threadId, option.draft)
+            if (openDestination) {
+                if (attempt.suggestionDraftThreadId == null) requiredSource(threadId)
+                checkAvailableChat(threadId)
+            }
+            composer.prependSuggestion(
+                card.id,
+                option.id,
+                threadId,
+                option.draft,
+                syncDraft = openDestination,
+            )
         }
         settleIfGone { service.consume(card.id, ForYouConsumeRequest(option.id, card.snapshot)) }
-        remove(card, if (threadId == null) R.string.for_you_sent else R.string.for_you_draft_ready)
-        if (threadId != null && visible) mutable.update { it.copy(openChat = threadId) }
+        val message =
+            when {
+                threadId == null -> R.string.for_you_sent
+                openDestination -> R.string.for_you_draft_ready
+                else -> R.string.for_you_chat_failed
+            }
+        remove(card, message)
+        if (openDestination && visible) mutable.update { it.copy(openChat = threadId) }
     }
 
     private fun acknowledgeSettledDirections(receipts: List<ForYouReceiptSnapshot>) {

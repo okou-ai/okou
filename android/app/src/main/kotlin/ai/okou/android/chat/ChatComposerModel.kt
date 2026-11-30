@@ -110,7 +110,8 @@ class ChatComposerModel(
         option: String,
         threadId: String,
         draft: ComposerDraft,
-    ) = owner.prependSuggestion(connection, cardId, option, threadId, draft)
+        syncDraft: Boolean = true,
+    ) = owner.prependSuggestion(connection, cardId, option, threadId, draft, syncDraft)
 
     internal suspend fun sendSuggestion(
         target: ComposerTarget,

@@ -478,6 +478,31 @@ class ForYouRootTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun retryingAPreparedDraftSettlesTheCardWhenItsOriginalChatIsGone() {
+        val fixture = feed
+        fixture.failConsume = true
+        openFeed()
+        val option = compose.onNodeWithText("Continue in the original chat")
+        option.performScrollTo().performClick()
+        awaitText(label(R.string.for_you_action_failed))
+        assertEquals(1, fixture.consumes.size)
+
+        fixture.missingSource = true
+        fixture.failConsume = false
+        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        openFeed()
+        val retry = compose.onNodeWithText(label(R.string.retry))
+        compose.waitUntil(10_000) { retry.fetchSemanticsNodeOrNull() != null }
+        retry.performScrollTo().performClick()
+
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(2, fixture.consumes.size)
+        assertTrue(fixture.composer.created.isEmpty())
+        assertTrue(fixture.composer.inputs.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun retryingAnAcceptedPresetDoesNotSwitchItToACurrentChatDraft() {
         val fixture = feed
         fixture.firstPresetThread = null

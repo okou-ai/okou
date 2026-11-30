@@ -368,6 +368,7 @@ internal class ChatComposerOwner(
         option: String,
         threadId: String,
         suggestion: ComposerDraft,
+        syncDraft: Boolean,
     ) {
         restoreJournal()
         restoring?.join()
@@ -487,7 +488,7 @@ internal class ChatComposerOwner(
                     savedAttempt?.suggestionOption == option &&
                     savedAttempt.suggestionDraftThreadId == threadId,
             )
-            synchronize(connection, ServerDraftTarget(threadId))
+            if (syncDraft) synchronize(connection, ServerDraftTarget(threadId))
         } finally {
             finish(operation)
         }

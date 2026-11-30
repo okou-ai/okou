@@ -125,7 +125,7 @@ internal fun ForYouScreen(
                     ForYouReadState(model, state, width)
                 } else {
                     cardPositions.Content(card.id) {
-                        ForYouCardBody(model, state, card, width)
+                        ForYouCardBody(model, state, card, composer, width)
                     }
                 }
                 if (state.busy)
@@ -199,6 +199,7 @@ private fun ForYouCardBody(
     model: ForYouModel,
     state: ForYouState,
     card: ForYouCard,
+    composer: ChatComposerModel,
     modifier: Modifier,
 ) {
     val slide = rememberScrollState()
@@ -288,6 +289,7 @@ private fun ForYouCardBody(
                         model,
                         state,
                         card,
+                        composer,
                         feedbackFocus,
                         directionFocus,
                         openDirection = {
@@ -323,6 +325,7 @@ private fun SuggestionActions(
     model: ForYouModel,
     state: ForYouState,
     card: ForYouCard.Suggestion,
+    composer: ChatComposerModel,
     feedbackFocus: FocusRequester,
     directionFocus: FocusRequester,
     openDirection: () -> Unit,
@@ -333,9 +336,24 @@ private fun SuggestionActions(
         Modifier.semantics { heading() },
         style = MaterialTheme.typography.titleMedium,
     )
+    val composerState by composer.uiState.collectAsStateWithLifecycle()
+    val attempt = composerState.entry(ComposerTarget(suggestionId = card.id))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (option in card.content.options) {
-            if (option.threadId in state.unavailableSources) continue
+            if (option.threadId in state.unavailableSources) {
+                if (
+                    attempt.suggestionDraftThreadId != null &&
+                        attempt.suggestionOption == option.id &&
+                        state.notice?.value?.retry !is ForYouAction.Choose
+                )
+                    TextButton(
+                        onClick = { model.act(card.id, ForYouAction.Choose(option)) },
+                        enabled = !state.busy,
+                    ) {
+                        Text(stringResource(R.string.retry))
+                    }
+                continue
+            }
             val actionLabel =
                 stringResource(
                     if (option.threadId == null) R.string.for_you_new_option
