@@ -1,8 +1,10 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.ChatThreadMetadata
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.foryou.ForYouService
 import android.net.Uri
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
@@ -33,7 +35,10 @@ import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -57,6 +62,7 @@ class ForYouRootApplication : TestOkouApplication() {
     internal val feed = ForYouApiFixture()
     internal val summaryRequested = CountDownLatch(1)
     internal val releaseSummary = CountDownLatch(1)
+    @Volatile internal var afterSourceResponse: suspend (ChatThreadMetadata?) -> Unit = {}
 
     override fun onCreate() {
         feed.beforeSummary = {
@@ -65,7 +71,11 @@ class ForYouRootApplication : TestOkouApplication() {
         }
         chatService = feed.composer.service
         composerService = feed.composer.service
-        forYouService = feed.service
+        forYouService =
+            object : ForYouService by feed.service {
+                override suspend fun source(id: String) =
+                    feed.service.source(id).also { afterSourceResponse(it) }
+            }
         journalStore =
             ComposerJournalStore(this, noBackupFilesDir.resolve("feed-${UUID.randomUUID()}"))
         super.onCreate()
@@ -215,6 +225,36 @@ class ForYouRootTest {
     }
 
     @Test
+    fun aLateSourceReadCannotRestoreAConfirmedRemovedChat() {
+        val earlierLookup = CompletableDeferred<Job>()
+        val releaseEarlierLookup = CompletableDeferred<Unit>()
+        application.afterSourceResponse = { source ->
+            if (source != null && earlierLookup.complete(currentCoroutineContext().job)) {
+                releaseEarlierLookup.await()
+            }
+        }
+        val source = compose.onNodeWithText(label(R.string.for_you_source), substring = true)
+        try {
+            openFeed()
+            compose.waitUntil(10_000) { earlierLookup.isCompleted }
+            feed.missingSource = true
+            source.performScrollTo().performClick()
+            awaitText(label(R.string.for_you_chat_failed))
+            source.assertDoesNotExist()
+        } finally {
+            releaseEarlierLookup.complete(Unit)
+        }
+
+        val earlierJob = runBlocking { earlierLookup.await() }
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            earlierJob.isCompleted
+        }
+        source.assertDoesNotExist()
+        compose.onNodeWithText("Start a new chat and send").assertExists()
+    }
+
+    @Test
     fun deletedCustomTargetCreatesAChatAndKeepsTheWorkspaceDraft() {
         val fixture = feed
         val path = "/api/chat-drafts/composer"
@@ -230,6 +270,39 @@ class ForYouRootTest {
         val thread = fixture.composer.created.single().getValue("clientThreadId")
         assertEquals(thread, fixture.composer.inputs.values.single()["threadId"])
         assertEquals(workspaceDraft, fixture.composer.drafts[path])
+    }
+
+    @Test
+    fun aRejectedDirectionRetriesInTheUpdatedExistingChat() {
+        val fixture = feed
+        fixture.firstDirectionThread = null
+        fixture.composer.rejectSend = true
+        val revisedTitle = "Prioritize the revised interview notes"
+        fixture.composer.beforeSendReturn = {
+            fixture.firstSuggestionTitle = revisedTitle
+            fixture.firstDirectionThread = CHAT_PERSONAL
+        }
+        openFeed()
+        compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
+        awaitText(label(R.string.for_you_target, label(R.string.composer_new)))
+        val input = compose.onNodeWithTag("message_input")
+        input.performTextInput(SUGGESTION_NOTE)
+        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
+        awaitText(label(R.string.for_you_action_failed))
+        awaitText(revisedTitle)
+        input.assertTextContains(SUGGESTION_NOTE)
+        assertTrue(fixture.composer.inputs.isEmpty())
+
+        fixture.composer.rejectSend = false
+        compose.onNodeWithText(label(R.string.retry)).performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val created = fixture.composer.created.single().getValue("clientThreadId")
+        val requests = fixture.composer.requests.filter { it.path == "/api/chat/events" }
+        assertEquals(2, requests.size)
+        val first = Json.parseToJsonElement(requests.first().body.clone().readUtf8()).jsonObject
+        assertEquals(created, first.getValue("threadId"))
+        val sent = fixture.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, sent.getValue("threadId").jsonPrimitive.content)
     }
 
     @Test

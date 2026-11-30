@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -94,7 +95,8 @@ internal constructor(
     private var deckDirty = false
     private val read = mutableSetOf<String>()
     private val reading = mutableSetOf<String>()
-    private var checkedSources = emptyMap<String, ChatThreadMetadata?>()
+    private val checkedSources = mutableSetOf<String>()
+    private val sourceReads = mutableMapOf<String, Job>()
     private val feedbackIds = mutableMapOf<Pair<String, ForYouFeedbackRequestKind>, String>()
 
     init {
@@ -117,7 +119,7 @@ internal constructor(
         if (visible == value) return
         visible = value
         if (value) {
-            checkedSources = emptyMap()
+            checkedSources.clear()
             if (mutable.value.cards == null && mutable.value.selectedId == null)
                 mutable.update { it.copy(selectedId = savedCardId) }
             load()
@@ -242,10 +244,11 @@ internal constructor(
     }
 
     internal fun checkSource(id: String) {
-        if (!visible || !foreground || id in checkedSources || !authorized()) return
+        if (!visible || !foreground || !authorized()) return
         viewModelScope.launch {
+            if (id in checkedSources || id in sourceReads) return@launch
             try {
-                source(id, refresh = false)
+                source(id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -320,7 +323,7 @@ internal constructor(
                         val pending = attempt.pending
                         val chat =
                             when {
-                                pending == null -> id?.let { source(it, refresh = true) }
+                                pending == null -> id?.let { source(it) }
                                 pending.create != null -> null
                                 else ->
                                     ChatThreadMetadata(
@@ -341,9 +344,7 @@ internal constructor(
                         val files = draft.attachments(target).mapNotNull { it.reference }
                         val chat =
                             if (attempt.pending == null && attempt.receipt == null)
-                                suggestion.content.customOption.threadId?.let {
-                                    source(it, refresh = true)
-                                }
+                                suggestion.content.customOption.threadId?.let { source(it) }
                             else null
                         requireCurrent()
                         if (attempt.pending == null && attempt.receipt == null)
@@ -466,35 +467,38 @@ internal constructor(
         }
     }
 
-    private suspend fun source(id: String, refresh: Boolean): ChatThreadMetadata? {
-        if (!refresh && id in checkedSources) return checkedSources[id]
-        val result =
-            try {
-                service.source(id)
-            } catch (error: ApiFailure.Http) {
-                if (error.status == 403)
-                    mutable.update { it.copy(unavailableSources = it.unavailableSources + id) }
-                throw error
+    private suspend fun source(id: String): ChatThreadMetadata? {
+        val job = currentCoroutineContext().job
+        // An action replaces the background lookup before publishing fresh metadata.
+        sourceReads.put(id, job)?.cancel()
+        try {
+            val result = service.source(id)
+            requireCurrent()
+            checkedSources += id
+            mutable.update {
+                it.copy(
+                    unavailableSources =
+                        if (result == null || result.hidden == true) it.unavailableSources + id
+                        else it.unavailableSources - id,
+                    sourceTitles =
+                        result?.title?.takeIf(String::isNotBlank)?.let { title ->
+                            it.sourceTitles + (id to title)
+                        } ?: (it.sourceTitles - id),
+                )
             }
-        requireCurrent()
-        checkedSources = checkedSources + (id to result)
-        mutable.update {
-            it.copy(
-                unavailableSources =
-                    if (result == null || result.hidden == true) it.unavailableSources + id
-                    else it.unavailableSources - id,
-                sourceTitles =
-                    result?.title?.takeIf(String::isNotBlank)?.let { title ->
-                        it.sourceTitles + (id to title)
-                    } ?: (it.sourceTitles - id),
-            )
+            return result
+        } catch (error: ApiFailure.Http) {
+            requireCurrent()
+            if (error.status == 403)
+                mutable.update { it.copy(unavailableSources = it.unavailableSources + id) }
+            throw error
+        } finally {
+            if (sourceReads[id] === job) sourceReads.remove(id)
         }
-        return result
     }
 
     private suspend fun requiredSource(id: String) =
-        source(id, refresh = true)?.takeUnless { it.hidden == true }
-            ?: throw ApiFailure.IncompatibleResponse()
+        source(id)?.takeUnless { it.hidden == true } ?: throw ApiFailure.IncompatibleResponse()
 
     private suspend fun checkAvailableChat(id: String) {
         chats.resolveSearchChats(setOf(id))

@@ -506,7 +506,9 @@ internal class ChatComposerOwner(
                         document.draftText().takeUnless(String::isBlankWebDraft)
                             ?: previous.text.takeUnless(String::isBlankWebDraft)
                             ?: title
-                    val existing = previous.createdThreadId ?: threadId
+                    // A confirmed rejection can leave an empty chat to reuse when there is no
+                    // target.
+                    val existing = threadId ?: previous.createdThreadId
                     val destination = existing ?: UUID.randomUUID().toString()
                     val eventId = UUID.randomUUID().toString()
                     PendingText(

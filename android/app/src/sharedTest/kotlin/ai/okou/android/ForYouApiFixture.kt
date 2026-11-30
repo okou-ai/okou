@@ -29,6 +29,8 @@ internal class ForYouApiFixture : Closeable {
     val consumes = CopyOnWriteArrayList<JsonObject>()
     @Volatile var beforeSummary: () -> Unit = {}
     @Volatile var beforeCards: () -> Unit = {}
+    @Volatile var firstSuggestionTitle = FIRST_SUGGESTION_TITLE
+    @Volatile var firstDirectionThread: String? = CHAT_PERSONAL
     @Volatile var presetSource: JsonObject? = null
     @Volatile var failCards = false
     @Volatile var failFeedback = false
@@ -59,8 +61,8 @@ internal class ForYouApiFixture : Closeable {
                                     FIRST_SUGGESTION ->
                                         suggestion(
                                             id,
-                                            FIRST_SUGGESTION_TITLE,
-                                            CHAT_PERSONAL,
+                                            firstSuggestionTitle,
+                                            firstDirectionThread,
                                             presetSource,
                                         )
                                     NEXT_SUGGESTION -> suggestion(id, NEXT_SUGGESTION_TITLE, null)
