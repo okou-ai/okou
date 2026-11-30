@@ -19,9 +19,8 @@ test.each(["start", "callback", "approve", "complete"])(
       defaultIntegrations: false,
       // Match production's external OTel ownership; do not install a global
       // Sentry tracer provider while testing its event transport boundary.
-      skipOpenTelemetrySetup: true,
+      enableOpenTelemetrySetup: false,
       tracesSampleRate: 0,
-      sendDefaultPii: false,
       beforeSend: filterDiscordOauthSentryEvent,
       beforeBreadcrumb: filterDiscordOauthSentryBreadcrumb,
       transport: () => {

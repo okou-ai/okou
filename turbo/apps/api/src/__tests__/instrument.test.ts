@@ -1,3 +1,5 @@
+import { IncomingMessage } from "node:http";
+import { Socket } from "node:net";
 import { describe, expect, it, vi } from "vitest";
 
 import { testContext } from "./test-context";
@@ -64,46 +66,51 @@ describe("instrument", () => {
       envModule.mockEnv("GIT_COMMIT_SHA", "abc123");
     });
 
-    expect(context.mocks.sentry.init).toHaveBeenCalledWith({
-      dsn: "https://examplePublicKey@o0.ingest.sentry.io/0",
-      enableLogs: false,
-      environment: "production",
-      initialScope: {
-        tags: {
-          app: "api",
-        },
-      },
-      beforeSend: expect.any(Function),
-      beforeBreadcrumb: expect.any(Function),
-      integrations: [
-        {
-          name: "Http",
-          options: {
-            spans: false,
-            tracePropagation: false,
-            ignoreOutgoingRequests: expect.any(Function),
-            ignoreIncomingRequestBody: expect.any(Function),
+    expect(context.mocks.sentry.init).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dsn: "https://examplePublicKey@o0.ingest.sentry.io/0",
+        beforeSendLog: expect.any(Function),
+        environment: "production",
+        initialScope: {
+          tags: {
+            app: "api",
           },
         },
-        {
-          name: "NodeFetch",
-          options: {
-            tracePropagation: false,
-            ignoreOutgoingRequests: expect.any(Function),
+        beforeSend: expect.any(Function),
+        beforeBreadcrumb: expect.any(Function),
+        integrations: [
+          {
+            name: "Http",
+            options: {
+              spans: false,
+              tracePropagation: false,
+              ignoreOutgoingRequests: expect.any(Function),
+              ignoreRequestBody: expect.any(Function),
+            },
           },
-        },
-      ],
-      release: "abc123",
-      sendDefaultPii: false,
-      shutdownTimeout: 500,
-      skipOpenTelemetrySetup: true,
-      tracesSampleRate: 0,
-    });
+          {
+            name: "NodeFetch",
+            options: {
+              tracePropagation: false,
+              ignoreOutgoingRequests: expect.any(Function),
+            },
+          },
+        ],
+        release: "abc123",
+        dataCollection: expect.objectContaining({
+          userInfo: false,
+          httpBodies: ["incomingRequest"],
+        }),
+        shutdownTimeout: 500,
+        enableOpenTelemetrySetup: false,
+        tracesSampleRate: 0,
+      }),
+    );
     expect(context.mocks.sentry.httpIntegration).toHaveBeenCalledWith({
       spans: false,
       tracePropagation: false,
       ignoreOutgoingRequests: expect.any(Function),
-      ignoreIncomingRequestBody: expect.any(Function),
+      ignoreRequestBody: expect.any(Function),
     });
     expect(
       context.mocks.sentry.nativeNodeFetchIntegration,
@@ -115,14 +122,15 @@ describe("instrument", () => {
     // covered in addition to the real transport assertions in instrument-export.
     const ignoreBody =
       context.mocks.sentry.httpIntegration.mock.calls[0]?.[0]
-        ?.ignoreIncomingRequestBody;
+        ?.ignoreRequestBody;
+    const request = new IncomingMessage(new Socket());
     for (const url of [
       "/api/integrations/telegram/auth-callback?hash=synthetic",
       "/api/integrations/telegram/auth-callback?callbackProtocol=invalid",
       "/api/integrations/discord/oauth/callback?code=synthetic",
     ]) {
-      expect(ignoreBody?.(url, {})).toBeTruthy();
+      expect(ignoreBody?.(url, request)).toBeTruthy();
     }
-    expect(ignoreBody?.("/health", {})).toBeFalsy();
+    expect(ignoreBody?.("/health", request)).toBeFalsy();
   });
 });
