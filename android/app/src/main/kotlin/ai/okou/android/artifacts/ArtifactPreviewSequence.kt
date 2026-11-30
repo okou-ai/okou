@@ -352,11 +352,17 @@ internal fun ArtifactPreviewSequence(
                             )
                         } else {
                             val label = preview?.item?.title ?: entry.description
+                            val source = sourceChat(preview).takeIf { onSource != null }
                             val paging =
                                 if (active && visit.hasPaging) {
                                     val viewportFocus = remember { FocusRequester() }
-                                    LaunchedEffect(viewportFocus) {
-                                        if (!restoreSourceFocus) viewportFocus.requestFocus()
+                                    val focusOnEntry = remember { !restoreSourceFocus }
+                                    val sourceUnavailable =
+                                        source == null && preview?.problem.isImageUnavailable
+                                    if (focusOnEntry || sourceUnavailable) {
+                                        LaunchedEffect(viewportFocus) {
+                                            viewportFocus.requestFocus()
+                                        }
                                     }
                                     Modifier.focusRequester(viewportFocus).focusable().semantics {
                                         contentDescription = label
@@ -367,7 +373,7 @@ internal fun ArtifactPreviewSequence(
                                 preview ?: ArtifactPreviewState(entry.source, entry.item),
                                 rememberScrollState(),
                                 wide && !expanded.value,
-                                sourceChat(preview).takeIf { onSource != null },
+                                source,
                                 restoreSourceFocus = active && restoreSourceFocus,
                                 onSourceFocusRestored = { page.restoreSourceArtifactId = null },
                                 onSource = { if (index == pager.settledPage) openSource(it) },

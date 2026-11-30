@@ -309,7 +309,7 @@ internal fun ImageViewerPage(
             val label =
                 if (unavailable) stringResource(R.string.artifact_image_unavailable)
                 else description
-            if (focusOnEntry) LaunchedEffect(focus) { focus.requestFocus() }
+            if (focusOnEntry || unavailable) LaunchedEffect(focus) { focus.requestFocus() }
             Modifier.focusRequester(focus).focusable().semantics {
                 if (label != null) contentDescription = label
                 customActions = pagingActions

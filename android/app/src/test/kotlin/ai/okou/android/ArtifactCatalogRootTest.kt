@@ -3373,6 +3373,39 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun websiteDeniedOnSourceReturnKeepsKeyboardPagingAvailable() {
+        val fixture = ArtifactApiFixture(app.fixture, includeCoverlessSite = true)
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        compose.onNodeWithText("Websites").performClick()
+        awaitText(fixture.site.title)
+        compose.onNodeWithText(fixture.site.title).performClick()
+        val source = compose.onNodeWithTag("artifact_source_conversation")
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_source_conversation"), 8_000)
+        source.performClick()
+        val back = compose.onNodeWithContentDescription("Back to artifact preview")
+        back.assertIsDisplayed()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.site.id}")
+                MockResponse().setResponseCode(403)
+            else respond(request)
+        }
+        back.performClick()
+
+        awaitText("You don’t have access to this artifact")
+        source.assertDoesNotExist()
+        compose.onNodeWithText("Open in browser").assertDoesNotExist()
+        compose.onNodeWithContentDescription(fixture.site.title).assertIsFocused()
+        compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionRight) }
+        val next = hasContentDescription(fixture.coverlessSite.title)
+        compose.waitUntilExactlyOneExists(next, 8_000)
+        compose.onNode(next).assertIsFocused()
+    }
+
+    @Test
     fun websiteCoverUsesItsOriginalRatioAndOpensTheCanonicalAddressExternally() {
         val bitmap = Bitmap.createBitmap(240, 320, Bitmap.Config.ARGB_8888)
         val cover =

@@ -59,6 +59,39 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun imageDeniedOnSourceReturnKeepsKeyboardPagingAvailable() {
+        val fixture = installGallery()
+        val denied = fixture.galleryImages.last()
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        compose.onNodeWithText("Images").performClick()
+        awaitText(fixture.image.title)
+        compose.onNodeWithText(fixture.image.title).performClick()
+        awaitImage(fixture.image.title)
+        pageRight()
+        awaitImage(denied.title)
+
+        compose.onNodeWithContentDescription("Image actions").performClick()
+        awaitText("View source conversation")
+        compose.onNodeWithText("View source conversation").performClick()
+        val back = compose.onNodeWithContentDescription("Back to artifact preview")
+        back.assertIsDisplayed()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/${denied.id}")
+                MockResponse().setResponseCode(403)
+            else respond(request)
+        }
+        back.performClick()
+
+        val unavailable = hasContentDescription("Image unavailable")
+        compose.waitUntilExactlyOneExists(unavailable, 8_000)
+        compose.onNode(unavailable).assertIsFocused()
+        compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
+        compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionLeft) }
+        awaitImage(fixture.image.title)
+    }
+
+    @Test
     fun filesFilterOpensFileBackedPhotosInTheImageViewer() {
         val fixture = installGallery()
         val fileBackedImage = fixture.galleryImages.first()
