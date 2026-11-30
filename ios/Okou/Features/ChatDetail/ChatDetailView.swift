@@ -115,7 +115,10 @@ struct ChatDetailView: View {
         await conversation.connectorActions.refreshKnown()
       },
       content: { row, anchor in
-        rowContent(row, anchor: anchor).environment(\.openURL, openURL)
+        rowContent(row, anchor: anchor)
+          .frame(maxWidth: ConversationCollectionRow.readableWidth)
+          .frame(maxWidth: .infinity)
+          .environment(\.openURL, openURL)
           .environment(\.openChatSource, openChatSource)
           .environment(\.permissionWorkspaceName, workspaceName)
       }
@@ -213,7 +216,7 @@ struct ChatDetailView: View {
           OkouBanner(Text(issue), icon: "circle-stop") {
             Button("Check status") { Task { await conversation.refresh() } }
               .disabled(syncStatus.isLoading)
-            if syncStatus.historyError == nil && !history.activeRunIDs.isEmpty {
+            if syncStatus.historyError == nil && history.canStop {
               Button("Stop again") { Task { await conversation.stop() } }
             }
           }
@@ -227,7 +230,7 @@ struct ChatDetailView: View {
         } else {
           ChatComposerView(
             isBusy: delivery.isSending || isRecoveringFailure,
-            showsProgress: false, canStop: !history.activeRunIDs.isEmpty,
+            showsProgress: false, canStop: history.canStop,
             needsUpgrade: delivery.needsUpgrade,
             error: delivery.error,
             attachmentURL: conversation.webURL.appending(path: "chats/\(thread.id)"),
@@ -246,6 +249,8 @@ struct ChatDetailView: View {
           )
         }
       }
+      .frame(maxWidth: ConversationCollectionRow.readableWidth)
+      .frame(maxWidth: .infinity)
       .onGeometryChange(for: CGFloat.self) {
         $0.size.height
       } action: {
@@ -303,11 +308,11 @@ struct ChatDetailView: View {
       finishedRow(label: label, followups: followups, avatar: showsAvatar ? motion : nil)
     case .earlier:
       ConversationEarlierMessagesButton(conversation: conversation, scrolling: scrolling)
-    case .work(let section, let expanded, let showsAvatar, let topSpacing, let failed):
+    case .work(let section, let expanded, let showsAvatar, let topSpacing):
       // The avatar shares the work summary's line instead of taking a line of its own.
       HStack(spacing: OkouSpace.sm) {
         if showsAvatar { assistantAvatar(motion) }
-        ConversationWorkHeader(section: section, expanded: expanded, failed: failed) {
+        ConversationWorkHeader(section: section, expanded: expanded) {
           scrolling.toggleWorkHistory(section.id)
         }
       }
@@ -319,13 +324,14 @@ struct ChatDetailView: View {
       .padding(EdgeInsets(top: topSpacing, leading: 20, bottom: 0, trailing: 20))
     case .message(
       let message, let showsAvatar, let topSpacing, let pendingRetry, let isSending,
-      let isWorkHistory, let showsActions):
+      let isWorkHistory, let showsActions, let collapsedWorkSources):
       messageRow(
         message, pendingRetry: pendingRetry, isSending: isSending,
         presentation: MessageRowPresentation(
           avatar: showsAvatar ? motion : nil, isWorkHistory: isWorkHistory,
           showsActions: showsActions,
-          loadsAttachments: anchor != nil)
+          loadsAttachments: anchor != nil,
+          collapsedWorkSources: collapsedWorkSources)
       )
       .background {
         if let anchor { ConversationRowAnchor(messageID: message.id, anchor: anchor) }
@@ -360,6 +366,7 @@ struct ChatDetailView: View {
     let isWorkHistory: Bool
     let showsActions: Bool
     let loadsAttachments: Bool
+    var collapsedWorkSources: [String] = []
   }
 
   private func messageRow(
@@ -389,15 +396,17 @@ struct ChatDetailView: View {
         }
       } else {
         messageContent(message, presentation: presentation)
-          .textual.fontScale(presentation.isWorkHistory ? 0.9 : 1)
+          .textual.fontScale(presentation.isWorkHistory ? 0.85 : 1)
           .foregroundStyle(
             presentation.isWorkHistory ? OkouColor.mutedForeground : OkouColor.foreground
           )
-          .padding(.leading, presentation.isWorkHistory ? 28 : 0)
+          .padding(.leading, presentation.isWorkHistory ? OkouAvatarSize.message : 0)
           .overlay(alignment: .leading) {
             if presentation.isWorkHistory {
-              Rectangle().fill(OkouColor.divider).frame(width: 1).padding(
-                .leading, 14)
+              Rectangle()
+                .fill(OkouColor.divider.opacity(0.8))
+                .frame(width: OkouSpace.one)
+                .padding(.leading, OkouAvatarSize.message / 2)
             }
           }
       }
@@ -419,7 +428,14 @@ struct ChatDetailView: View {
           .padding(
             .leading, conversation.sharing.isSelecting ? OkouAvatarSize.message + OkouSpace.sm : 0)
       }
-      if message.role == .system {
+      if message.isCancelled {
+        ChatCardHeader(title: message.text, icon: "circle-pause") { EmptyView() }
+          .padding(.horizontal, OkouSpace.lg)
+          .padding(.vertical, OkouSpace.md)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .modifier(ChatCardSurface())
+          .accessibilityIdentifier("run-paused-card")
+      } else if message.role == .system {
         Label(message.text, okouSymbol: message.isError ? "circle-alert" : "circle-stop")
           .font(.okou(.subheadline))
           .foregroundStyle(OkouColor.mutedForeground)
@@ -444,6 +460,18 @@ struct ChatDetailView: View {
         .padding(
           .leading, message.role == .assistant ? ConversationCollectionRow.assistantLeadingInset : 0
         )
+      }
+      if message.role == .assistant, !presentation.isWorkHistory,
+        !presentation.collapsedWorkSources.isEmpty
+      {
+        MessageRemainingArtifactsView(
+          hiddenSources: presentation.collapsedWorkSources, finalSource: message.text,
+          markdown: conversation.messageMarkdown, viewer: conversation.artifacts,
+          artifactGroup: conversation.artifactGroup(for: message.id),
+          loadsContent: presentation.loadsAttachments
+        )
+        .equatable()
+        .padding(.leading, ConversationCollectionRow.assistantLeadingInset)
       }
       ForEach(Array(message.attachments.enumerated()), id: \.offset) { _, attachment in
         MessageAttachmentView(
@@ -522,7 +550,7 @@ extension ChatDetailView {
           source: followups, select: conversation.composer.editor.selectOrAppendText)
       }
     }
-    .padding(.top, OkouSpace.xxl)
+    .padding(.top, avatar == nil ? OkouSpace.md : OkouSpace.xxl)
   }
 
   /// This render's window and scroll target, with the same fallback as the transcript.

@@ -44,17 +44,15 @@ struct ConversationRowProjection {
       switch item {
       case .work(let section, let expanded):
         result.append(
-          .work(
-            section, expanded: expanded, showsAvatar: true, topSpacing: spacing,
-            failed: turnFails(after: index, in: items)))
-      case .message(let message, let isWorkHistory):
+          .work(section, expanded: expanded, showsAvatar: true, topSpacing: spacing))
+      case .message(let message, let isWorkHistory, let collapsedWorkSources):
         if let failure = message.failure {
           // A provider's own error line from the same short run belongs inside the failure
           // card, so the reader sees one explanation instead of two that may disagree.
           var showsAvatar = !continuesGroup
           var topSpacing = spacing
           var providerMessage: String?
-          if case .message(let previous, let previousAvatar, let previousSpacing, _, _, _, _) =
+          if case .message(let previous, let previousAvatar, let previousSpacing, _, _, _, _, _) =
             result.last,
             isProviderMessage(previous, failure: message, in: items)
           {
@@ -81,7 +79,8 @@ struct ConversationRowProjection {
             message, showsAvatar: !continuesGroup, topSpacing: spacing,
             pendingRetry: pendingRetry,
             isSending: pendingRetry == true && isSending, isWorkHistory: isWorkHistory,
-            showsActions: showsActions && answerForUsage == nil)
+            showsActions: showsActions && answerForUsage == nil,
+            collapsedWorkSources: collapsedWorkSources)
         )
       case .usage(let runID):
         result.append(.usage(runID: runID, actionsFor: answerForUsage))
@@ -154,9 +153,9 @@ struct ConversationRowProjection {
     else { return false }
     guard let message = item.message else { return true }
     switch previous {
-    case .message(let before, _) where message.role == .user:
+    case .message(let before, _, _) where message.role == .user:
       return timeline.calendar.isDate(message.createdAt, inSameDayAs: before.createdAt)
-    case .message(let before, _):
+    case .message(let before, _, _):
       return before.runID == message.runID || before.runID == nil || message.runID == nil
     case .usage(let runID):
       return runID == message.runID || message.runID == nil
@@ -177,38 +176,15 @@ struct ConversationRowProjection {
         next += 1
       case .work:
         return true
-      case .message(let following, let isWorkHistory):
+      case .message(let following, let isWorkHistory, _):
         if isWorkHistory {
           next += 1
           continue
         }
-        if following.failure != nil { return false }
         return following.role != .assistant
       }
     }
     return !history.executionState.isActive
-  }
-
-  /// A work section whose run ended in a failure (not a user pause) shows a failed header.
-  private func turnFails(after index: Int, in items: [ConversationItem]) -> Bool {
-    var next = index + 1
-    while next < items.count {
-      switch items[next] {
-      case .work:
-        return false
-      case .usage:
-        next += 1
-      case .message(let message, _):
-        if message.role == .user { return false }
-        if let failure = message.failure {
-          let outputError = failure.outputError ?? ""
-          return outputError.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            != "run cancelled"
-        }
-        next += 1
-      }
-    }
-    return false
   }
 
   /// The only output of a run that then failed, short and on one line, is the provider's error.

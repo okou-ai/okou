@@ -40,13 +40,13 @@ struct ConversationTimeline {
         for (offset, message) in group.messages.enumerated() {
           record(message.createdAt, at: index, inside: offset == 0 ? nil : message.id)
         }
-      case .work(let section, _, _, _, _):
+      case .work(let section, _, _, _):
         // A work header belongs to its visible answer, even when the prompt was yesterday.
         if let answer = messages[section.anchorMessageID] {
           setAvatar(index, for: answer.runID)
           record(answer.createdAt, at: index)
         }
-      case .message(let message, let showsAvatar, _, _, _, let workHistory, _):
+      case .message(let message, let showsAvatar, _, _, _, let workHistory, _, _):
         if message.role == .user {
           setAvatar(nil, for: message.runID)
           record(message.createdAt, at: index)

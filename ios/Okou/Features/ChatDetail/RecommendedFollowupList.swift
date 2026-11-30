@@ -4,16 +4,77 @@ import SwiftUI
 struct RecommendedFollowupList: View {
   let source: ChatRecommendedFollowupSource
   let select: (String) -> Void
+  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
   var body: some View {
-    RecommendedFollowupRail(
-      source: source,
-      contentInsets: UIEdgeInsets(
-        top: 0, left: ConversationCollectionRow.messageHorizontalInset + OkouSpace.six,
-        bottom: 0, right: ConversationCollectionRow.messageHorizontalInset),
-      select: select)
+    if horizontalSizeClass == .regular {
+      RecommendedFollowupVerticalList(source: source, select: select)
+        .padding(.leading, ConversationCollectionRow.messageHorizontalInset + OkouSpace.six)
+        .padding(.trailing, ConversationCollectionRow.messageHorizontalInset)
+    } else {
+      RecommendedFollowupRail(
+        source: source,
+        contentInsets: UIEdgeInsets(
+          top: 0, left: ConversationCollectionRow.messageHorizontalInset + OkouSpace.six,
+          bottom: 0, right: ConversationCollectionRow.messageHorizontalInset),
+        select: select)
+    }
   }
+}
 
+private struct RecommendedFollowupVerticalList: View {
+  let source: ChatRecommendedFollowupSource
+  let select: (String) -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: OkouSpace.xs) {
+      ForEach(Array(source.followups.enumerated()), id: \.offset) { index, followup in
+        Button {
+          select(followup.prompt)
+        } label: {
+          HStack(spacing: OkouSpace.sm) {
+            if let icon = followup.symbolName {
+              OkouIcon(icon, size: OkouIconSize.inline)
+                .foregroundStyle(OkouColor.mutedForeground)
+                .accessibilityHidden(true)
+            }
+            Text(followup.prompt)
+              .font(.okou(.subheadline))
+              .foregroundStyle(OkouColor.mutedForeground.opacity(0.8))
+              .lineLimit(2)
+              .multilineTextAlignment(.leading)
+              .frame(maxWidth: .infinity, alignment: .leading)
+            OkouIcon("arrow-up-right", size: OkouIconSize.inline)
+              .foregroundStyle(OkouColor.mutedForeground.opacity(0.6))
+              .accessibilityHidden(true)
+          }
+          .padding(.horizontal, OkouSpace.lg)
+          .padding(.vertical, OkouSpace.md)
+          .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget, alignment: .leading)
+          .contentShape(RoundedRectangle(cornerRadius: OkouRadius.chat, style: .continuous))
+        }
+        .buttonStyle(RecommendedFollowupRowStyle())
+        .accessibilityLabel(followup.prompt)
+        .accessibilityValue(followup.accessibilityKindLabel)
+        .accessibilityHint("Adds or selects this text in your draft for you to send.")
+        .accessibilityIdentifier("recommended-followup-\(index)")
+      }
+    }
+    .accessibilityIdentifier("recommended-followups")
+  }
+}
+
+private struct RecommendedFollowupRowStyle: ButtonStyle {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func makeBody(configuration: Configuration) -> some View {
+    let shape = RoundedRectangle(cornerRadius: OkouRadius.chat, style: .continuous)
+    configuration.label
+      .background(
+        configuration.isPressed ? OkouColor.statePressed : OkouColor.stateHover, in: shape
+      )
+      .animation(reduceMotion ? nil : OkouMotion.press, value: configuration.isPressed)
+  }
 }
 
 private struct RecommendedFollowupRail: UIViewRepresentable {
@@ -83,7 +144,7 @@ final class RecommendedFollowupRailView: UIScrollView {
         button.addAction(
           UIAction { [weak self] _ in self?.select(followup.prompt) }, for: .touchUpInside)
         button.accessibilityLabel = followup.prompt
-        button.accessibilityValue = kindLabel(followup)
+        button.accessibilityValue = followup.accessibilityKindLabel
         button.accessibilityHint = "Adds or selects this text in your draft for you to send."
         button.accessibilityIdentifier = "recommended-followup-\(index)"
         addSubview(button)
@@ -93,7 +154,7 @@ final class RecommendedFollowupRailView: UIScrollView {
     }
     for (button, followup) in zip(buttons, source.followups) {
       button.configure(
-        prompt: followup.prompt, icon: followup.kind == .talk ? nil : icon(followup),
+        prompt: followup.prompt, icon: followup.symbolName,
         fontSize: fontSize, iconSize: iconSize)
     }
     setNeedsLayout()
@@ -128,11 +189,14 @@ final class RecommendedFollowupRailView: UIScrollView {
     let size = CGSize(width: max(0, x - 8), height: height)
     if contentSize != size { contentSize = size }
   }
+}
 
-  private func icon(_ followup: ChatRecommendedFollowup) -> String {
-    if followup.kind == .workflow { return "workflow" }
-    if followup.kind == .email { return "mail" }
-    return switch followup.generationType {
+private extension ChatRecommendedFollowup {
+  var symbolName: String? {
+    if kind == .talk { return nil }
+    if kind == .workflow { return "workflow" }
+    if kind == .email { return "mail" }
+    return switch generationType {
     case .image: "image"
     case .presentation: "chart-no-axes-combined"
     case .website: "link"
@@ -140,11 +204,11 @@ final class RecommendedFollowupRailView: UIScrollView {
     }
   }
 
-  private func kindLabel(_ followup: ChatRecommendedFollowup) -> String {
-    if followup.kind == .workflow { return "Workflow suggestion" }
-    if followup.kind == .email { return "Email reply reminder" }
-    guard followup.kind == .generate else { return "Follow-up question" }
-    switch followup.generationType {
+  var accessibilityKindLabel: String {
+    if kind == .workflow { return "Workflow suggestion" }
+    if kind == .email { return "Email reply reminder" }
+    guard kind == .generate else { return "Follow-up question" }
+    switch generationType {
     case .image: return "Image suggestion"
     case .presentation: return "Presentation suggestion"
     case .website: return "Website suggestion"
@@ -161,7 +225,7 @@ private final class RecommendedFollowupButton: UIButton {
   init() {
     super.init(frame: .zero)
     // Web quick reply: the neutral hover layer, not a tinted fill, and supporting-text colour.
-    layer.cornerRadius = OkouRadius.card
+    layer.cornerRadius = OkouRadius.chat
     layer.cornerCurve = .continuous
     backgroundColor = UIColor(OkouColor.stateHover)
     promptLabel.numberOfLines = 2

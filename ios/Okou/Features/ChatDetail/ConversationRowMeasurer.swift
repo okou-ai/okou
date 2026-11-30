@@ -107,7 +107,9 @@ final class ConversationRowMeasurer<Content: View> {
   ) -> ConversationHeightDiskCache.Key? {
     // A row showing the message actions is taller; only rows without them share cached heights.
     guard
-      case .message(let message, let avatar, let spacing, nil, false, let work, false) = row.content,
+      case .message(let message, let avatar, let spacing, nil, false, let work, false, let sources) =
+        row.content,
+      sources.isEmpty,
       message.attachments.isEmpty, message.modelChange == nil, message.inputError == nil,
       !message.isError, message.role != .system
     else { return nil }
@@ -142,7 +144,7 @@ final class ConversationRowMeasurer<Content: View> {
     var unitSessions: [MessageUnitMeasurements.Session] = []
     let hosts = rows.map { row in
       let unitSession: MessageUnitMeasurements.Session?
-      if case .message(let answer, _, _, _, _, false, _) = row.content, answer.role == .assistant {
+      if case .message(let answer, _, _, _, _, false, _, _) = row.content, answer.role == .assistant {
         let session = MessageUnitMeasurements.Session(
           cache: source.markdown.unitMeasurements, layout: layout)
         unitSessions.append(session)
@@ -225,8 +227,8 @@ final class ConversationRowMeasurer<Content: View> {
     _ row: ConversationCollectionRow, sendMessageID: String?
   ) -> Bool {
     switch row.content {
-    case .message(let message, _, _, let pendingRetry, _, _, _):
-      message.id == sendMessageID
+    case .message(let message, _, _, let pendingRetry, _, _, _, let sources):
+      message.id == sendMessageID && sources.isEmpty
         && pendingRetry != true && message.role == .user && message.attachments.isEmpty
         && message.modelChange == nil && message.inputError == nil
         && message.userMessage?.parts.allSatisfy { $0.type == "text" } == true
@@ -240,13 +242,14 @@ final class ConversationRowMeasurer<Content: View> {
   ) -> [CGFloat] {
     guard let input = input() else { return [] }
     let traitCollection = input.controller.traitCollection
+    let contentWidth = ConversationCollectionRow.contentWidth(for: width)
     return rows.map { row in
       switch row.content {
-      case .message(let message, _, let topSpacing, _, _, _, _):
+      case .message(let message, _, let topSpacing, _, _, _, _, _):
         let font = OkouTypography.font(forTextStyle: .body, compatibleWith: traitCollection)
         let text = NSAttributedString(string: message.text, attributes: [.font: font])
         let size = text.boundingRect(
-          with: CGSize(width: (width - 40) * 0.85 - 28, height: .greatestFiniteMagnitude),
+          with: CGSize(width: (contentWidth - 40) * 0.85 - 28, height: .greatestFiniteMagnitude),
           options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
         return Self.pixelHeight(
           size.height + 28 + topSpacing, scale: traitCollection.displayScale)
@@ -278,11 +281,18 @@ final class ConversationRowMeasurer<Content: View> {
     else { return }
     _ = await source.markdown.renderPlan(
       for: message.text, context: source.renderContext(message))
+    guard !Task.isCancelled else { return }
+    if case .message(_, _, _, _, _, _, _, let collapsedWorkSources) = row.content {
+      for hiddenSource in collapsedWorkSources {
+        _ = await source.markdown.content(for: hiddenSource)
+        guard !Task.isCancelled else { return }
+      }
+    }
   }
 
   private static var rendererVersion: String {
     let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-    return build + "/upstream-render-units-1/"
+    return build + "/upstream-render-units-2/"
       + ProcessInfo.processInfo.operatingSystemVersionString
   }
 

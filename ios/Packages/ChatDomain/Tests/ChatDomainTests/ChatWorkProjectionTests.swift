@@ -167,6 +167,23 @@ final class ChatWorkProjectionTests: XCTestCase {
     XCTAssertEqual(history.workSections.first?.endTime, date(30))
   }
 
+  func testRetiredHistoricalFailureMovesUsageAnchorToSurvivingPartialOutput() throws {
+    let rows = [
+      input("ask", at: 0),
+      output("partial", at: 10),
+      event("failed", .runFailed, at: 20, failureReason: "provider_stream_timeout"),
+      event("usage", .usageRecorded, at: 21),
+      ChatEvent(
+        id: "next", runId: "next-run", createdAt: date(30), eventType: .inputPrompt,
+        payload: .init(
+          userMessage: .init(version: 1, parts: [.init(type: "text", text: "Continue")])))
+    ]
+    let history = try project(rows)
+    XCTAssertEqual(history.retiredFailureIDs, ["failed"])
+    XCTAssertTrue(history.messages.contains { $0.id == "failed" })
+    XCTAssertEqual(history.runUsageAnchors["run"], "partial")
+  }
+
   private func project(_ rows: [ChatEvent]) throws -> ChatHistory {
     try ChatEventProjection.history(rows: rows, recovering: false)
   }

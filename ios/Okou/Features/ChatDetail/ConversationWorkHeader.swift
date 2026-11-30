@@ -4,8 +4,6 @@ import SwiftUI
 struct ConversationWorkHeader: View {
   let section: ChatWorkSection
   let expanded: Bool
-  /// The run ended in a failure; the header must not read like a finished run.
-  var failed = false
   let toggle: () -> Void
 
   var body: some View {
@@ -41,7 +39,7 @@ struct ConversationWorkHeader: View {
 
   private func label(at date: Date) -> some View {
     HStack(spacing: OkouSpace.sm) {
-      OkouIcon(failed ? "circle-alert" : "hourglass", size: OkouIconSize.inline)
+      OkouIcon("hourglass", size: OkouIconSize.inline)
         .foregroundStyle(OkouColor.mutedForeground)
         .accessibilityHidden(true)
       Text(timeLabel(at: date))
@@ -65,7 +63,6 @@ struct ConversationWorkHeader: View {
   private func timeLabel(at date: Date) -> String {
     let duration = duration(until: date)
     if section.endTime == nil { return String(localized: "Working for \(duration)") }
-    if failed { return String(localized: "Stopped after \(duration)") }
     return String(localized: "Worked for \(duration)")
   }
 

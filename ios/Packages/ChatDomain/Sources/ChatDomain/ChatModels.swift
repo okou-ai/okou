@@ -111,6 +111,7 @@ public struct ChatMessage: Identifiable, Equatable, Sendable {
   public let modelChange: ChatModelChange?
   public var copyText: String { userMessage?.displayText ?? text }
   public let failure: ChatFailure?
+  public var isCancelled: Bool { role == .system && !isError && failure == nil }
 
   public init(
     id: String,
@@ -171,10 +172,11 @@ public struct ChatHistory: Equatable, Sendable {
   public private(set) var activeRunIDs: [String]
   public let latestRunID: String?
   public private(set) var activityRunID: String?
-  public let queuedEventIDs: [String]
+  public private(set) var queuedEventIDs: [String]
   public var persistedEventIDs: Set<String> = []
   public let latestRunFinishAt: Date?
   public let latestFailureID: String?
+  public let retiredFailureIDs: Set<String>
   public private(set) var completion: ChatRunCompletion?
   public var recommendedFollowups: ChatRecommendedFollowupSource? {
     completion?.recommendedFollowups
@@ -193,6 +195,7 @@ public struct ChatHistory: Equatable, Sendable {
     workSections: [ChatWorkSection] = [],
     latestRunFinishAt: Date? = nil,
     latestFailureID: String? = nil,
+    retiredFailureIDs: Set<String> = [],
     completion: ChatRunCompletion? = nil,
     usageEventIDs: [String: String] = [:],
     runUsageAnchors: [String: String] = [:]
@@ -201,6 +204,7 @@ public struct ChatHistory: Equatable, Sendable {
     self.workSections = workSections
     self.latestRunFinishAt = latestRunFinishAt
     self.latestFailureID = latestFailureID
+    self.retiredFailureIDs = retiredFailureIDs
     self.completion = completion
     self.usageEventIDs = usageEventIDs
     self.runUsageAnchors = runUsageAnchors
@@ -213,11 +217,18 @@ public struct ChatHistory: Equatable, Sendable {
   }
 
   public func interrupting(_ runIDs: Set<String>) -> ChatHistory {
-    guard activeRunIDs.contains(where: runIDs.contains) else { return self }
+    stopping(runs: runIDs, queued: [])
+  }
+
+  public func stopping(runs runIDs: Set<String>, queued eventIDs: Set<String>) -> ChatHistory {
+    let stopsRuns = activeRunIDs.contains(where: runIDs.contains)
+    let stopsQueued = queuedEventIDs.contains(where: eventIDs.contains)
+    guard stopsRuns || stopsQueued else { return self }
     var result = self
     result.activeRunIDs.removeAll(where: runIDs.contains)
+    result.queuedEventIDs.removeAll(where: eventIDs.contains)
     if result.activeRunIDs.isEmpty {
-      result.executionState = queuedEventIDs.isEmpty ? .idle : .queued
+      result.executionState = result.queuedEventIDs.isEmpty ? .idle : .queued
       result.activityRunID = nil
     } else if let activityRunID, runIDs.contains(activityRunID) {
       result.activityRunID = nil

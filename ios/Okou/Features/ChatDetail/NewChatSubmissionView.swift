@@ -84,6 +84,8 @@ struct NewChatSubmissionView: View {
           state: .running, showsAvatar: true, avatarMotion: .animated,
           sendTransition: submission.transition)
       }
+      .frame(maxWidth: ConversationCollectionRow.readableWidth)
+      .frame(maxWidth: .infinity)
     }
     .defaultScrollAnchor(.bottom, for: .initialOffset)
     .defaultScrollAnchor(.top, for: .alignment)
@@ -97,6 +99,8 @@ struct NewChatSubmissionView: View {
         submit: {}, refresh: nil
       )
       .disabled(true)
+      .frame(maxWidth: ConversationCollectionRow.readableWidth)
+      .frame(maxWidth: .infinity)
     }
     .messageAttachmentPreview(viewer: submission.viewer)
   }

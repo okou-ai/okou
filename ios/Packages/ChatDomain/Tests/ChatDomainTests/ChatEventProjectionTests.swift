@@ -58,6 +58,55 @@ final class ChatEventProjectionTests: XCTestCase {
     XCTAssertEqual(original.executionState, .running)
   }
 
+  func testOptimisticStoppingClearsQueuedInputsAndActiveRuns() {
+    let both = ChatHistory(
+      messages: [], executionState: .running, activeRunIDs: ["active"],
+      activityRunID: "active", queuedEventIDs: ["next"])
+    let stoppedBoth = both.stopping(runs: ["active"], queued: ["next"])
+    XCTAssertEqual(stoppedBoth.executionState, .idle)
+    XCTAssertTrue(stoppedBoth.activeRunIDs.isEmpty)
+    XCTAssertTrue(stoppedBoth.queuedEventIDs.isEmpty)
+    XCTAssertFalse(stoppedBoth.canStop)
+
+    let queuedOnly = ChatHistory(
+      messages: [], executionState: .queued, activeRunIDs: [], queuedEventIDs: ["next"])
+    let stoppedQueued = queuedOnly.stopping(runs: [], queued: ["next"])
+    XCTAssertEqual(stoppedQueued.executionState, .idle)
+    XCTAssertTrue(stoppedQueued.queuedEventIDs.isEmpty)
+    XCTAssertFalse(stoppedQueued.canStop)
+  }
+
+  func testControlInterruptProjectsPausedMessageAndDeduplicatesRunCancelled() throws {
+    let runID = "10000000-0000-4000-8000-000000000200"
+    let base = [
+      event(1, type: .inputPrompt, at: 1, text: "Start", runID: runID),
+      ChatEvent(
+        id: eventID(2), runId: runID, createdAt: Date(timeIntervalSince1970: 2),
+        eventType: .outputMessage, payload: .init(content: "Partial output")),
+      event(3, type: .controlInterrupt, at: 3, runID: runID)
+    ]
+    let stopping = try ChatEventProjection.history(rows: base, recovering: false)
+    XCTAssertEqual(stopping.executionState, .stopping)
+    XCTAssertFalse(stopping.canStop)
+    XCTAssertEqual(stopping.messages.last?.id, eventID(3))
+    XCTAssertEqual(stopping.messages.last?.isCancelled, true)
+    XCTAssertEqual(stopping.messages.last?.text, "Run paused — resume anytime.")
+
+    let cancelled = try ChatEventProjection.history(
+      rows: base + [event(4, type: .runCancelled, at: 4, runID: runID)], recovering: false)
+    XCTAssertEqual(cancelled.executionState, .cancelled)
+    XCTAssertEqual(cancelled.messages.filter(\.isCancelled).map(\.id), [eventID(3)])
+  }
+
+  func testRejectedAutomationInputIsOmittedFromMessages() throws {
+    let rows = [
+      event(1, type: .inputAutomation, at: 1),
+      event(2, type: .inputRejected, at: 2, text: "Automated trigger", revokes: eventID(1))
+    ]
+    let history = try ChatEventProjection.history(rows: rows, recovering: false)
+    XCTAssertTrue(history.messages.isEmpty)
+  }
+
   func testQueuePrioritizesPromptsThenSubmissionTimeThenIdentity() throws {
     let rows = [
       event(5, type: .inputAutomation, at: 1),

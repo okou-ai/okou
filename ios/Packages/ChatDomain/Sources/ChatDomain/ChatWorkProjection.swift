@@ -10,6 +10,7 @@ enum ChatWorkProjection {
     let messages: [ChatMessage]
     let sections: [ChatWorkSection]
     let usageAnchors: [String: String]
+    let retiredFailureIDs: Set<String>
   }
 
   static func build(rows: [ChatEvent], messages: [ChatMessage]) -> Result {
@@ -86,22 +87,25 @@ enum ChatWorkProjection {
           hiddenMessageIDs: hidden, stepCount: outputs.count - 1,
           startTime: eventTime(first), endTime: endTimes[index]))
     }
+    let retiredFailureIDs = historicalFailureIDs.subtracting(latestStatusIDs)
     let visibleMessages = messages.filter {
       !statusIDs.contains($0.id) || latestStatusIDs.contains($0.id)
         || historicalFailureIDs.contains($0.id)
     }
-    let visibleIDs = Set(visibleMessages.map(\.id))
+    let renderedIDs = Set(visibleMessages.map(\.id)).subtracting(retiredFailureIDs)
     var usageAnchors: [String: String] = [:]
     for phase in phases {
       let assistant = phase.events.filter {
-        visibleIDs.contains($0.id) && byID[$0.id]?.role != .user
+        renderedIDs.contains($0.id) && byID[$0.id]?.role != .user
       }
       // A visible terminal fact is an outcome even without diagnostic text.
       // A steer without output leaves the preceding phase's anchor intact.
       guard let runID = phase.runID, let anchor = assistant.last else { continue }
       usageAnchors[runID] = anchor.id
     }
-    return Result(messages: visibleMessages, sections: sections, usageAnchors: usageAnchors)
+    return Result(
+      messages: visibleMessages, sections: sections, usageAnchors: usageAnchors,
+      retiredFailureIDs: retiredFailureIDs)
   }
 
   private static func isInput(_ type: ChatEventType) -> Bool {

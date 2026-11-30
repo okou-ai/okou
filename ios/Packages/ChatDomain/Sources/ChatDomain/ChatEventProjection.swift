@@ -32,7 +32,8 @@ public enum ChatEventProjection {
       return left.id < right.id
     }.map(\.id)
 
-    let messages = try makeMessages(rows: rows, revoked: revoked, queuedInputs: queuedInputs)
+    let messages = try makeMessages(
+      rows: rows, revoked: revoked, interrupted: interrupted, queuedInputs: queuedInputs)
 
     let state: ChatExecutionState
     if recovering {
@@ -66,92 +67,132 @@ public enum ChatEventProjection {
       latestFailureID: latestFailure(
         rows: rows, messages: messages, revoked: revoked,
         hasQueuedInput: !queuedInputs.isEmpty),
+      retiredFailureIDs: work.retiredFailureIDs,
       completion: try ChatCompletionProjection.completion(
         rows: rows, active: state.isActive),
       usageEventIDs: usageEventIDs, runUsageAnchors: work.usageAnchors)
   }
 
-  private static func makeMessages(
-    rows: [ChatEvent], revoked: Set<String>, queuedInputs: [String]
-  ) throws -> [ChatMessage] {
-    var messages: [ChatMessage] = []
+  private struct UserModelTracker {
     var previousRun: String?
     var previousModel: ChatUserMessage.Model?
     var hasPreviousRun = false
+
+    mutating func modelChange(for row: ChatEvent, document: ChatUserMessage) -> ChatModelChange? {
+      let run =
+        row.runId.map { "run:\($0)" } ?? document.model.map { _ in "event:\(row.id)" }
+      guard let run, run != previousRun else { return nil }
+      var change: ChatModelChange?
+      if hasPreviousRun, let previousModel, let model = document.model {
+        if !previousModel.selectsSameModel(as: model) {
+          change = .model(model)
+        } else if previousModel.isFast != model.isFast {
+          change = .fastMode(model.isFast)
+        }
+      }
+      previousRun = run
+      previousModel = document.model
+      hasPreviousRun = true
+      return change
+    }
+  }
+
+  private struct MessageProjectionContext {
+    let automationIDs: Set<String>
+    let interrupted: Set<String>
+    let queuedSet: Set<String>
+    var seenInterruptRuns = Set<String>()
+    var tracker = UserModelTracker()
+  }
+
+  private static func makeMessages(
+    rows: [ChatEvent], revoked: Set<String>, interrupted: Set<String>, queuedInputs: [String]
+  ) throws -> [ChatMessage] {
+    var context = MessageProjectionContext(
+      automationIDs: Set(rows.filter { $0.eventType == .inputAutomation }.map(\.id)),
+      interrupted: interrupted, queuedSet: Set(queuedInputs))
+    var messages: [ChatMessage] = []
     for row in rows where !revoked.contains(row.id) {
-      let text: String
-      var attachments: [ChatMessageAttachment] = []
-      let role: ChatMessage.Role
-      let isError: Bool
-      var userMessage: ChatUserMessage?
-      var modelChange: ChatModelChange?
-      var failure: ChatFailure?
-      switch row.eventType {
-      case .inputPrompt, .inputRejected, .inputAutomation:
-        if row.eventType == .inputAutomation && row.payload?.userMessage == nil { continue }
-        guard let document = row.payload?.userMessage, document.version == 1 else {
-          throw ChatError.invalidContract("Unsupported user message document.")
-        }
-        try document.validate()
-        userMessage = document
-        attachments = try document.attachments()
-        let body = document.displayText
-        text = row.inputError.map { body + "\n\n" + $0 } ?? body
-        if let run = row.runId.map({ "run:\($0)" })
-          ?? document.model.map({ _ in "event:\(row.id)" }),
-          run != previousRun
-        {
-          if hasPreviousRun, let previousModel, let model = document.model {
-            if !previousModel.selectsSameModel(as: model) {
-              modelChange = .model(model)
-            } else if previousModel.isFast != model.isFast {
-              modelChange = .fastMode(model.isFast)
-            }
-          }
-          previousRun = run
-          previousModel = document.model
-          hasPreviousRun = true
-        }
-        role = .user
-        isError = row.eventType == .inputRejected
-      case .outputMessage:
-        guard let content = row.payload?.content else {
-          throw ChatError.invalidContract("Assistant output is missing its content.")
-        }
-        text = content
-        role = .assistant
-        isError = false
-      case .runFailed:
-        text = "This task failed. Open the chat on the Okou website for details."
-        role = .system
-        isError = true
-        failure = ChatFailure(id: row.id, runFailureReason: row.failureReason)
-      case .outputError:
-        text =
-          row.outputError ?? "This task failed. Open the chat on the Okou website for details."
-        role = .system
-        isError = true
-        failure = ChatFailure(id: row.id, outputError: row.outputError ?? "")
-      case .runCancelled:
-        text = "Task stopped."
-        role = .system
-        isError = false
-      default: continue
+      if let message = try makeMessage(for: row, context: &context) {
+        messages.append(message)
       }
-      if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty
-        && userMessage?.annotation == nil
-      {
-        continue
-      }
-      messages.append(
-        ChatMessage(
-          id: row.id, role: role, text: text, attachments: attachments, createdAt: row.createdAt,
-          runID: row.runId, isQueued: queuedInputs.contains(row.id), isError: isError,
-          userMessage: userMessage, inputError: row.inputError,
-          modelChange: modelChange,
-          failure: failure))
     }
     return messages
+  }
+
+  private static func makeMessage(
+    for row: ChatEvent, context: inout MessageProjectionContext
+  ) throws -> ChatMessage? {
+    switch row.eventType {
+    case .inputPrompt, .inputRejected, .inputAutomation:
+      return try makeUserMessage(for: row, context: &context)
+    case .outputMessage:
+      guard let content = row.payload?.content else {
+        throw ChatError.invalidContract("Assistant output is missing its content.")
+      }
+      return makeNonUserMessage(for: row, role: .assistant, text: content, isError: false)
+    case .runFailed:
+      return makeNonUserMessage(
+        for: row, role: .system,
+        text: "This task failed. Open the chat on the Okou website for details.",
+        isError: true, failure: ChatFailure(id: row.id, runFailureReason: row.failureReason))
+    case .outputError:
+      let fallback = "This task failed. Open the chat on the Okou website for details."
+      return makeNonUserMessage(
+        for: row, role: .system, text: row.outputError ?? fallback, isError: true,
+        failure: ChatFailure(id: row.id, outputError: row.outputError ?? ""))
+    case .controlInterrupt:
+      guard let runID = row.runId, context.seenInterruptRuns.insert(runID).inserted else {
+        return nil
+      }
+      return makeNonUserMessage(
+        for: row, role: .system, text: "Run paused — resume anytime.", isError: false)
+    case .runCancelled:
+      if let runID = row.runId, context.interrupted.contains(runID) { return nil }
+      return makeNonUserMessage(
+        for: row, role: .system, text: "Run paused — resume anytime.", isError: false)
+    default:
+      return nil
+    }
+  }
+
+  private static func makeUserMessage(
+    for row: ChatEvent, context: inout MessageProjectionContext
+  ) throws -> ChatMessage? {
+    if row.eventType == .inputAutomation && row.payload?.userMessage == nil { return nil }
+    if row.eventType == .inputRejected,
+      row.revokesEventId.map(context.automationIDs.contains) == true
+    {
+      return nil
+    }
+    guard let document = row.payload?.userMessage, document.version == 1 else {
+      throw ChatError.invalidContract("Unsupported user message document.")
+    }
+    try document.validate()
+    let attachments = try document.attachments()
+    let body = document.displayText
+    let text = row.inputError.map { body + "\n\n" + $0 } ?? body
+    let modelChange = context.tracker.modelChange(for: row, document: document)
+    if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty
+      && document.annotation == nil
+    {
+      return nil
+    }
+    return ChatMessage(
+      id: row.id, role: .user, text: text, attachments: attachments, createdAt: row.createdAt,
+      runID: row.runId, isQueued: context.queuedSet.contains(row.id),
+      isError: row.eventType == .inputRejected,
+      userMessage: document, inputError: row.inputError, modelChange: modelChange)
+  }
+
+  private static func makeNonUserMessage(
+    for row: ChatEvent, role: ChatMessage.Role, text: String, isError: Bool,
+    failure: ChatFailure? = nil
+  ) -> ChatMessage? {
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+    return ChatMessage(
+      id: row.id, role: role, text: text, createdAt: row.createdAt, runID: row.runId,
+      isQueued: false, isError: isError, failure: failure)
   }
 
   /// PWA orders a run's events at its first occurrence and places queued inputs last.

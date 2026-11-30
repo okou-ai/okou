@@ -1,0 +1,266 @@
+import ChatData
+import ChatDomain
+import SwiftUI
+
+/// Collects artifacts produced in collapsed intermediate steps that are not already
+/// surfaced in the final answer, preserving reading order and deduplicating by resource identity.
+enum MessageRemainingArtifacts {
+  struct Entry: Equatable, Hashable, Identifiable, Sendable {
+    let resource: ChatArtifact
+    let label: String
+    let destination: URL?
+
+    var id: ChatArtifact.Source { resource.id }
+
+    var displayTitle: String {
+      let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+      if trimmed.isEmpty || trimmed == "\u{fffc}" || URL(string: trimmed)?.scheme != nil {
+        return resource.filename
+      }
+      return trimmed
+    }
+
+    var detail: String {
+      resource.subtitle(showsAddress: displayTitle != resource.filename)
+    }
+  }
+
+  static func extract(
+    hiddenContents: [AttributedString], finalContent: AttributedString,
+    resolve: (String) -> ChatArtifact?
+  ) -> [Entry] {
+    var seen = Set(MessageArtifactBody.resources(finalContent, resolve: resolve).map(\.id))
+    var entries: [Entry] = []
+    for content in hiddenContents {
+      let blocks = MessageArtifactBody.blocks(content, resolve: resolve)
+      var inlineImages = Set<ChatArtifact.Source>()
+      for block in blocks {
+        if case .artifact(let resource, _, _) = block { inlineImages.insert(resource.id) }
+      }
+      for block in blocks {
+        switch block {
+        case .markdown(let fragment):
+          for link in MessageArtifactBody.links(fragment, resolve: resolve)
+          where !inlineImages.contains(link.resource.id) && seen.insert(link.resource.id).inserted {
+            entries.append(Entry(resource: link.resource, label: link.label, destination: nil))
+          }
+        case .artifact(let resource, let label, let destination):
+          if seen.insert(resource.id).inserted {
+            entries.append(Entry(resource: resource, label: label, destination: destination))
+          }
+        }
+      }
+    }
+    return entries
+  }
+}
+
+/// Hybrid presentation for deliverables produced in collapsed work history:
+/// 0 -> hidden, 1 -> existing inline result card, 2+ -> compact horizontal rail + native sheet.
+struct MessageRemainingArtifactsView: View, Equatable {
+  let hiddenSources: [String]
+  let finalSource: String
+  let markdown: MessageMarkdownCache
+  let viewer: MessageArtifactStore
+  let artifactGroup: MessageArtifactGroup?
+  let loadsContent: Bool
+
+  private struct Request: Hashable {
+    let hiddenSources: [String]
+    let finalSource: String
+    let webURL: URL
+    let apiURL: URL
+  }
+
+  private let request: Request
+  @State private var resolved: (request: Request, entries: [MessageRemainingArtifacts.Entry])?
+  @State private var showsAllSheet = false
+  /// The deliverable selected from the "View all" sheet; opened once the sheet finishes dismissing.
+  @State private var pendingEntry: MessageRemainingArtifacts.Entry?
+  @Environment(\.openURL) private var openURL
+
+  init(
+    hiddenSources: [String], finalSource: String, markdown: MessageMarkdownCache,
+    viewer: MessageArtifactStore, artifactGroup: MessageArtifactGroup? = nil,
+    loadsContent: Bool = false
+  ) {
+    self.hiddenSources = hiddenSources
+    self.finalSource = finalSource
+    self.markdown = markdown
+    self.viewer = viewer
+    self.artifactGroup = artifactGroup
+    self.loadsContent = loadsContent
+    let request = Request(
+      hiddenSources: hiddenSources, finalSource: finalSource,
+      webURL: viewer.webURL, apiURL: viewer.apiURL)
+    self.request = request
+    let cached = Self.cachedEntries(
+      for: request, markdown: markdown,
+      resolve: { ChatArtifactReference.parse($0, webURL: request.webURL, apiURL: request.apiURL) })
+    _resolved = State(initialValue: cached.map { (request, $0) })
+  }
+
+  nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.hiddenSources == rhs.hiddenSources && lhs.finalSource == rhs.finalSource
+      && lhs.markdown === rhs.markdown && lhs.viewer === rhs.viewer
+      && lhs.artifactGroup == rhs.artifactGroup && lhs.loadsContent == rhs.loadsContent
+  }
+
+  var body: some View {
+    let entries = resolved?.request == request ? (resolved?.entries ?? []) : []
+    Group {
+      if entries.count == 1, let entry = entries.first {
+        MessageArtifactCard(
+          resource: entry.resource, label: entry.label, destination: entry.destination,
+          images: [entry.resource], group: artifactGroup, viewer: viewer,
+          loadsContent: loadsContent)
+      } else if entries.count > 1 {
+        VStack(alignment: .leading, spacing: OkouSpace.sm) {
+          HStack(spacing: OkouSpace.sm) {
+            Text("Deliverables (\(entries.count))")
+              .font(.okou(.footnote).weight(.medium))
+              .foregroundStyle(OkouColor.mutedForeground)
+            Spacer(minLength: OkouSpace.sm)
+            Button("View all") { showsAllSheet = true }
+              .buttonStyle(.plain)
+              .font(.okou(.footnote).weight(.medium))
+              .foregroundStyle(OkouColor.mutedForeground)
+              .accessibilityIdentifier("remaining-artifacts-view-all")
+          }
+          ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: OkouSpace.sm) {
+              ForEach(entries) { entry in
+                compactCard(entry, all: entries)
+              }
+            }
+          }
+        }
+        .accessibilityIdentifier("remaining-artifacts-rail")
+        .sheet(
+          isPresented: $showsAllSheet,
+          onDismiss: {
+            guard let entry = pendingEntry else { return }
+            pendingEntry = nil
+            openEntry(entry, all: entries)
+          }
+        ) {
+          MessageRemainingArtifactsSheet(
+            entries: entries,
+            select: { entry in
+              pendingEntry = entry
+              showsAllSheet = false
+            },
+            dismiss: { showsAllSheet = false }
+          )
+          .presentationDetents([.medium, .large])
+          .presentationDragIndicator(.visible)
+          .okouSheetBackground()
+        }
+      }
+    }
+    .task(id: request) {
+      guard resolved?.request != request else { return }
+      var hiddenContents: [AttributedString] = []
+      for source in request.hiddenSources {
+        let parsed = await markdown.content(for: source)
+        guard !Task.isCancelled else { return }
+        hiddenContents.append(parsed)
+      }
+      let finalContent = await markdown.content(for: request.finalSource)
+      guard !Task.isCancelled else { return }
+      let entries = MessageRemainingArtifacts.extract(
+        hiddenContents: hiddenContents, finalContent: finalContent
+      ) { ChatArtifactReference.parse($0, webURL: request.webURL, apiURL: request.apiURL) }
+      resolved = (request, entries)
+    }
+  }
+
+  private func compactCard(
+    _ entry: MessageRemainingArtifacts.Entry, all: [MessageRemainingArtifacts.Entry]
+  ) -> some View {
+    Button {
+      openEntry(entry, all: all)
+    } label: {
+      ChatCardHeader(title: entry.displayTitle, icon: entry.resource.symbol, titleLineLimit: 1) {
+        Text(entry.detail).lineLimit(1)
+      }
+      .padding(.horizontal, OkouSpace.md)
+      .padding(.vertical, OkouSpace.ten)
+      .frame(width: 220, alignment: .leading)
+      .modifier(ChatCardSurface())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Preview \(entry.displayTitle)")
+    .accessibilityHint(entry.detail)
+  }
+
+  private func openEntry(
+    _ entry: MessageRemainingArtifacts.Entry, all: [MessageRemainingArtifacts.Entry]
+  ) {
+    if let destination = entry.destination {
+      openURL(destination)
+    } else {
+      viewer.open(entry.resource, images: all.map(\.resource), group: artifactGroup)
+    }
+  }
+
+  private static func cachedEntries(
+    for request: Request, markdown: MessageMarkdownCache, resolve: (String) -> ChatArtifact?
+  ) -> [MessageRemainingArtifacts.Entry]? {
+    guard let finalContent = markdown.cached(request.finalSource) else { return nil }
+    var hiddenContents: [AttributedString] = []
+    for source in request.hiddenSources {
+      guard let parsed = markdown.cached(source) else { return nil }
+      hiddenContents.append(parsed)
+    }
+    return MessageRemainingArtifacts.extract(
+      hiddenContents: hiddenContents, finalContent: finalContent, resolve: resolve)
+  }
+}
+
+private struct MessageRemainingArtifactsSheet: View {
+  let entries: [MessageRemainingArtifacts.Entry]
+  let select: (MessageRemainingArtifacts.Entry) -> Void
+  let dismiss: () -> Void
+
+  var body: some View {
+    NavigationStack {
+      List(entries) { entry in
+        Button {
+          select(entry)
+        } label: {
+          HStack(spacing: OkouSpace.md) {
+            OkouIcon(entry.resource.symbol, size: OkouIconSize.inline)
+              .foregroundStyle(OkouColor.mutedForeground)
+              .frame(width: OkouControl.rowLeadingSlot)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: OkouSpace.two) {
+              Text(entry.displayTitle)
+                .font(.okou(.callout).weight(.medium))
+                .foregroundStyle(OkouColor.foreground)
+                .lineLimit(1)
+              Text(entry.detail)
+                .font(.okou(.subheadline))
+                .foregroundStyle(OkouColor.mutedForeground)
+                .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            OkouIcon("chevron-right", size: OkouIconSize.accessory)
+              .foregroundStyle(OkouColor.mutedForeground)
+              .accessibilityHidden(true)
+          }
+          .frame(minHeight: OkouControl.groupedRow)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Preview \(entry.displayTitle)")
+        .accessibilityHint(entry.detail)
+      }
+      .listStyle(.insetGrouped)
+      .okouGroupedBackground()
+      .navigationTitle("Deliverables")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar { OkouCloseToolbarItem(action: dismiss) }
+    }
+  }
+}

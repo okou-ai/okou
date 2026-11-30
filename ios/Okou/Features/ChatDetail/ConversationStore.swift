@@ -420,12 +420,14 @@ final class ConversationStore {
 
   func stop() async {
     guard stopTask == nil, !closed, !needsUpgrade, !Task.isCancelled,
-      let runIDs = projection.currentValue.history?.activeRunIDs, !runIDs.isEmpty
+      let current = projection.currentValue.history, current.canStop
     else { return }
     updateDelivery { $0.stopIssue = nil }
-    let events = Dictionary(
-      uniqueKeysWithValues: runIDs.map { ($0, UUID().uuidString.lowercased()) })
-    projection.interruptRuns(events)
+    let runEvents = Dictionary(
+      uniqueKeysWithValues: current.activeRunIDs.map { ($0, UUID().uuidString.lowercased()) })
+    let queuedEvents = Dictionary(
+      uniqueKeysWithValues: current.queuedEventIDs.map { ($0, UUID().uuidString.lowercased()) })
+    projection.stopWork(runs: runEvents, queued: queuedEvents)
     reconcileActivitySummary()
     reconcileProjection()
     let task = Task { [weak self] in
@@ -435,9 +437,16 @@ final class ConversationStore {
         didSettle()
       }
       do {
-        try await commands.interrupt(threadID: thread.id, events: events)
-        try Task.checkCancellation()
-        guard !closed else { return }
+        if !queuedEvents.isEmpty {
+          try await commands.revoke(threadID: thread.id, events: queuedEvents)
+          try Task.checkCancellation()
+          guard !closed else { return }
+        }
+        if !runEvents.isEmpty {
+          try await commands.interrupt(threadID: thread.id, events: runEvents)
+          try Task.checkCancellation()
+          guard !closed else { return }
+        }
         await refresh()
       } catch is CancellationError {
       } catch {
