@@ -99,7 +99,7 @@ export function remoteDeviceDestination(
 }
 
 export function remoteDeviceAllowed(
-  channel: SqlOwner & { readonly remoteDeviceId: SQLWrapper },
+  connection: SqlOwner & { readonly remoteDeviceId: SQLWrapper },
 ) {
   return exists(
     new QueryBuilder()
@@ -107,9 +107,9 @@ export function remoteDeviceAllowed(
       .from(remoteDevices)
       .where(
         and(
-          eq(remoteDevices.id, channel.remoteDeviceId),
-          eq(remoteDevices.orgId, channel.orgId),
-          eq(remoteDevices.userId, channel.userId),
+          eq(remoteDevices.id, connection.remoteDeviceId),
+          eq(remoteDevices.orgId, connection.orgId),
+          eq(remoteDevices.userId, connection.userId),
           eq(remoteDevices.accessAllowed, true),
           or(
             isNull(remoteDevices.accessExpiresAt),

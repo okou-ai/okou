@@ -175,7 +175,7 @@ function ProtocolChoice({
   );
 }
 
-function AttachChannelTitle({ deviceId }: { readonly deviceId: string }) {
+function AttachConnectionTitle({ deviceId }: { readonly deviceId: string }) {
   const { t } = useTranslation();
   const devices = useLastResolved(remoteDeviceDirectory$);
   const device = devices?.find(({ id }) => {
@@ -184,12 +184,12 @@ function AttachChannelTitle({ deviceId }: { readonly deviceId: string }) {
   return device
     ? t(
         ($) => {
-          return $.remoteDevices.addChannelTo;
+          return $.remoteDevices.addConnectionTo;
         },
         { device: device.displayName },
       )
     : t(($) => {
-        return $.remoteDevices.addChannel;
+        return $.remoteDevices.addConnection;
       });
 }
 
@@ -215,7 +215,7 @@ function SetupEntry({
         <div className="grid min-w-0 gap-1.5">
           <h2 className="break-words text-base font-semibold">
             {deviceId ? (
-              <AttachChannelTitle deviceId={deviceId} />
+              <AttachConnectionTitle deviceId={deviceId} />
             ) : (
               t(($) => {
                 return deviceMode

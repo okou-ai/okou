@@ -442,8 +442,8 @@ function rawRequest(path: string, body: unknown, method = "POST") {
   });
 }
 
-describe("VNC channel attachment", () => {
-  it("deletes dependent channels together and protects channels on other devices", async () => {
+describe("VNC connection attachment", () => {
+  it("deletes dependent connections together and protects connections on other devices", async () => {
     useSecretKmsProbe();
     const actor = owner();
     await updateFeatureSwitchesForUser(context, actor, {
@@ -492,9 +492,9 @@ describe("VNC channel attachment", () => {
     const before = await accept(devices.list({ headers }), [200]);
     expect(before.body.devices).toHaveLength(2);
     await accept(
-      devices.moveChannel({
+      devices.moveConnection({
         headers,
-        params: { deviceId: sshDevice.id, kind: "vnc", channelId: vnc.id },
+        params: { deviceId: sshDevice.id, kind: "vnc", connectionId: vnc.id },
         body: undefined,
       }),
       [204],
@@ -503,7 +503,7 @@ describe("VNC channel attachment", () => {
     await accept(devices.delete(deletion), [204]);
     const after = await accept(devices.list({ headers }), [200]);
     expect(after.body.devices).toMatchObject([
-      { id: vncDevice.id, channels: [] },
+      { id: vncDevice.id, connections: [] },
     ]);
     expect(
       (await accept(connections().list({ headers }), [200])).body.connections,
@@ -585,7 +585,7 @@ describe("VNC channel attachment", () => {
       expect(
         (await accept(devices.list({ headers }), [200])).body.devices,
       ).toMatchObject([
-        { id: deviceId, channels: [{ id: body.id, kind: "vnc" }] },
+        { id: deviceId, connections: [{ id: body.id, kind: "vnc" }] },
       ]);
     },
   );

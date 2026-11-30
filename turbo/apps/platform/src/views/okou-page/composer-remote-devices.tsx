@@ -34,8 +34,8 @@ import { Link } from "../router/link.tsx";
 import { ChatConnectorMenu } from "./chat-connector-menu.tsx";
 import { AccessPolicyDropdown } from "./components/settings/connector-account-policy-control.tsx";
 import {
-  channelKindLabel,
-  channelIcons,
+  connectionKindLabel,
+  connectionIcons,
   deviceAccessAllowed,
   deviceLink,
   directoryParams,
@@ -99,12 +99,12 @@ function ComposerDeviceRow({
   const { t } = useTranslation();
   const kinds = [
     ...new Set(
-      device.channels.map(({ kind }) => {
+      device.connections.map(({ kind }) => {
         return kind;
       }),
     ),
   ];
-  const Icon = channelIcons[kinds[0] ?? "desktop"];
+  const Icon = connectionIcons[kinds[0] ?? "desktop"];
   return (
     <li className="grid min-h-12 grid-cols-[1.125rem_minmax(0,1fr)_minmax(0,44%)] items-center gap-2 rounded-md px-2 py-1 hover:bg-state-hover">
       <Icon size={16} aria-hidden className="text-muted-foreground" />
@@ -126,13 +126,13 @@ function ComposerDeviceRow({
         <span className="truncate text-xs text-muted-foreground">
           {kinds.length === 0
             ? t(($) => {
-                return $.remoteDevices.noChannels;
+                return $.remoteDevices.noConnections;
               })
             : kinds.map((kind, index) => {
                 return (
                   <span key={kind}>
                     {index > 0 && " · "}
-                    {channelKindLabel(kind)}
+                    {connectionKindLabel(kind)}
                   </span>
                 );
               })}
@@ -161,14 +161,14 @@ function ComposerDeviceList({
 }) {
   const { t } = useTranslation();
   const term = search.trim().toLocaleLowerCase();
-  const visible = devices?.filter(({ displayName, channels }) => {
+  const visible = devices?.filter(({ displayName, connections }) => {
     return (
       displayName.toLocaleLowerCase().includes(term) ||
-      channels.some(({ kind, displayName: name }) => {
+      connections.some(({ kind, displayName: name }) => {
         return (
           kind.includes(term) ||
           name.toLocaleLowerCase().includes(term) ||
-          channelKindLabel(kind).toLocaleLowerCase().includes(term)
+          connectionKindLabel(kind).toLocaleLowerCase().includes(term)
         );
       })
     );

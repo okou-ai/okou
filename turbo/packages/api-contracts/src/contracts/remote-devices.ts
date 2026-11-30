@@ -30,21 +30,26 @@ const device = object({
   accessAllowed: boolean(),
   accessExpiresAt: iso.datetime().nullable(),
 });
-export const remoteDeviceChannelKindSchema = zEnum([
+export const remoteDeviceConnectionKindSchema = zEnum([
   "desktop",
   "ios",
   "ssh",
   "vnc",
 ]);
-const channel = object({
+const connection = object({
   id: uuid(),
-  kind: remoteDeviceChannelKindSchema,
+  kind: remoteDeviceConnectionKindSchema,
   displayName: string(),
   lastSeenAt: iso.datetime().nullable(),
   sshDependencyIds: array(uuid()),
 });
-const directoryDevice = device.extend({ channels: array(channel) });
+const directoryDevice = device.extend({ connections: array(connection) });
 const directory = object({ devices: array(directoryDevice) });
+// Installed iOS clients and pinned CLIs decode this field. Retire the original
+// routes once those clients have aged out (see #52033).
+const legacyDirectory = object({
+  devices: array(device.extend({ channels: array(connection) })),
+});
 const deviceName = string().trim().min(1).max(120);
 const createDevice = object({
   id: uuid(),
@@ -62,15 +67,30 @@ const c = initContract();
 export const remoteDevicesContract = c.router({
   list: {
     method: "GET",
-    path: "/api/remote-devices",
+    path: "/api/remote-devices/directory",
     headers: authHeadersSchema,
     responses: { ...errors, 200: directory },
   },
   listForRun: {
     method: "GET",
-    path: "/api/run/remote-devices",
+    path: "/api/run/remote-devices/directory",
     headers: authHeadersSchema,
     responses: { ...errors, 200: directory.extend({ chatThreadId: uuid() }) },
+  },
+  legacyList: {
+    method: "GET",
+    path: "/api/remote-devices",
+    headers: authHeadersSchema,
+    responses: { ...errors, 200: legacyDirectory },
+  },
+  legacyListForRun: {
+    method: "GET",
+    path: "/api/run/remote-devices",
+    headers: authHeadersSchema,
+    responses: {
+      ...errors,
+      200: legacyDirectory.extend({ chatThreadId: uuid() }),
+    },
   },
   create: {
     method: "POST",
@@ -87,11 +107,22 @@ export const remoteDevicesContract = c.router({
     body: object({ displayName: deviceName }).strict(),
     responses: { ...errors, 200: device },
   },
-  moveChannel: {
+  moveConnection: {
+    method: "PUT",
+    path: "/api/remote-devices/:deviceId/connections/:kind/:connectionId",
+    pathParams: devicePath.extend({
+      kind: remoteDeviceConnectionKindSchema,
+      connectionId: uuid(),
+    }),
+    headers: authHeadersSchema,
+    body: c.noBody(),
+    responses: { ...errors, 204: c.noBody() },
+  },
+  legacyMove: {
     method: "PUT",
     path: "/api/remote-devices/:deviceId/channels/:kind/:channelId",
     pathParams: devicePath.extend({
-      kind: remoteDeviceChannelKindSchema,
+      kind: remoteDeviceConnectionKindSchema,
       channelId: uuid(),
     }),
     headers: authHeadersSchema,
@@ -125,9 +156,9 @@ export const remoteDevicesContract = c.router({
 });
 
 export type RemoteDevice = Infer<typeof device>;
-export type RemoteDeviceChannel = Infer<typeof channel>;
-export type RemoteDeviceChannelKind = Infer<
-  typeof remoteDeviceChannelKindSchema
+export type RemoteDeviceConnection = Infer<typeof connection>;
+export type RemoteDeviceConnectionKind = Infer<
+  typeof remoteDeviceConnectionKindSchema
 >;
 export type RemoteDeviceDirectoryItem = Infer<typeof directoryDevice>;
 export type RemoteDeviceAccess = Infer<typeof access>;

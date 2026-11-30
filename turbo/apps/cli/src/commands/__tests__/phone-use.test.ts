@@ -122,7 +122,7 @@ describe("Phone Use CLI", () => {
     );
     expect((await stat(path)).mode & 0o777).toBe(0o600);
   });
-  it("submits a snapshot-bound tap to the requested iOS channel and reports its native receipt", async () => {
+  it("submits a snapshot-bound tap to the requested iOS connection and reports its native receipt", async () => {
     const id = randomUUID(),
       snapshot = randomUUID();
     const action = {
@@ -169,7 +169,7 @@ describe("Phone Use CLI", () => {
           "tap",
           "--id",
           id,
-          "--channel-id",
+          "--connection-id",
           operation.deviceId,
           "--app",
           action.app,

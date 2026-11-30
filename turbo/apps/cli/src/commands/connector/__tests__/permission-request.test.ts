@@ -948,7 +948,7 @@ describe("okou connector permission-request command", () => {
   it("points device-mode callers to Remote Devices instead of legacy host selection", async () => {
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     vi.stubEnv("OKOU_TOKEN", "run-token");
-    const message = "Find the Desktop channel with okou remote list --json.";
+    const message = "Find the Desktop connection with okou remote list --json.";
     server.use(
       http.post(
         "http://localhost:3000/api/computer-use/authorization-requests",

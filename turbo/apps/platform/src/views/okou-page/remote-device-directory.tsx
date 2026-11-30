@@ -1,7 +1,7 @@
 import type {
   RemoteDeviceAccess,
-  RemoteDeviceChannel,
-  RemoteDeviceChannelKind,
+  RemoteDeviceConnection,
+  RemoteDeviceConnectionKind,
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import {
@@ -60,7 +60,7 @@ import {
   invalidateRemoteDeviceDirectory$,
   mountRemoteDeviceCreation$,
   mountRemoteDeviceRename$,
-  moveRemoteDeviceChannel$,
+  moveRemoteDeviceConnection$,
   openRemoteDeviceRename$,
   remoteDeviceCreation$,
   remoteDeviceDirectory$,
@@ -91,7 +91,7 @@ export function deviceLink(deviceId?: string) {
   };
 }
 
-export function channelKindLabel(kind: RemoteDeviceChannelKind) {
+export function connectionKindLabel(kind: RemoteDeviceConnectionKind) {
   switch (kind) {
     case "desktop": {
       return i18n.t(($) => {
@@ -116,21 +116,21 @@ export function channelKindLabel(kind: RemoteDeviceChannelKind) {
   }
 }
 
-export const channelIcons = {
+export const connectionIcons = {
   desktop: Laptop,
   ios: Smartphone,
   ssh: Terminal,
   vnc: Monitor,
 } as const;
 
-function DeviceChannels({
+function DeviceConnections({
   device,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
 }) {
   const { t } = useTranslation();
   const kinds = new Set(
-    device.channels.map(({ kind }) => {
+    device.connections.map(({ kind }) => {
       return kind;
     }),
   );
@@ -138,7 +138,7 @@ function DeviceChannels({
     return (
       <span className="text-xs text-muted-foreground">
         {t(($) => {
-          return $.remoteDevices.noChannels;
+          return $.remoteDevices.noConnections;
         })}
       </span>
     );
@@ -149,7 +149,7 @@ function DeviceChannels({
         return (
           <li key={kind} className="leading-none">
             <Badge className="text-xs text-muted-foreground">
-              {channelKindLabel(kind)}
+              {connectionKindLabel(kind)}
             </Badge>
           </li>
         );
@@ -494,15 +494,15 @@ export function AddRemoteDeviceButton() {
 }
 
 function RemoteDeviceMoveMenu({
-  channel,
+  connection,
   destinations,
 }: {
-  readonly channel: RemoteDeviceChannel;
+  readonly connection: RemoteDeviceConnection;
   readonly destinations: readonly RemoteDeviceDirectoryItem[];
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
-  const [moving, move] = useLoadableSet(moveRemoteDeviceChannel$);
+  const [moving, move] = useLoadableSet(moveRemoteDeviceConnection$);
   const time = now();
   return (
     <>
@@ -517,9 +517,9 @@ function RemoteDeviceMoveMenu({
           }
           aria-label={t(
             ($) => {
-              return $.remoteDevices.moveChannel;
+              return $.remoteDevices.moveConnection;
             },
-            { channel: channel.displayName },
+            { connection: connection.displayName },
           )}
         >
           {t(($) => {
@@ -535,7 +535,10 @@ function RemoteDeviceMoveMenu({
                 key={device.id}
                 className="flex justify-between gap-3"
                 onClick={() => {
-                  detach(move(channel, device.id, signal), Reason.DomCallback);
+                  detach(
+                    move(connection, device.id, signal),
+                    Reason.DomCallback,
+                  );
                 }}
               >
                 <span className="min-w-0 truncate" title={device.displayName}>
@@ -571,16 +574,16 @@ function RemoteDeviceMoveMenu({
   );
 }
 
-function RemoteDeviceChannelRow({
-  channel,
+function RemoteDeviceConnectionRow({
+  connection,
   destinations,
 }: {
-  readonly channel: RemoteDeviceChannel;
+  readonly connection: RemoteDeviceConnection;
   readonly destinations: readonly RemoteDeviceDirectoryItem[];
 }) {
   const { t } = useTranslation();
   const parameters = useGet(searchParams$);
-  const Icon = channelIcons[channel.kind];
+  const Icon = connectionIcons[connection.kind];
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
       <div className="flex min-w-0 flex-[1_1_10rem] items-center gap-3">
@@ -591,18 +594,18 @@ function RemoteDeviceChannelRow({
         />
         <div className="min-w-0">
           <div className="break-words text-sm font-medium">
-            {channel.displayName}
+            {connection.displayName}
           </div>
           <div className="text-xs text-muted-foreground">
-            {channelKindLabel(channel.kind)}
-            {channel.lastSeenAt && (
+            {connectionKindLabel(connection.kind)}
+            {connection.lastSeenAt && (
               <>
                 {" · "}
                 {t(
                   ($) => {
                     return $.remoteDevices.lastSeen;
                   },
-                  { time: formatRelativeTimestamp(channel.lastSeenAt) },
+                  { time: formatRelativeTimestamp(connection.lastSeenAt) },
                 )}
               </>
             )}
@@ -610,14 +613,14 @@ function RemoteDeviceChannelRow({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {(channel.kind === "ssh" || channel.kind === "vnc") && (
+        {(connection.kind === "ssh" || connection.kind === "vnc") && (
           <Link
             pathname="/connectors"
             options={{
               searchParams: remoteResourceSearchParams(
                 parameters,
-                channel.kind,
-                channel.id,
+                connection.kind,
+                connection.id,
               ),
             }}
             className={buttonVariants({ size: "sm", variant: "neutral" })}
@@ -628,7 +631,10 @@ function RemoteDeviceChannelRow({
           </Link>
         )}
         {destinations.length > 0 && (
-          <RemoteDeviceMoveMenu channel={channel} destinations={destinations} />
+          <RemoteDeviceMoveMenu
+            connection={connection}
+            destinations={destinations}
+          />
         )}
       </div>
     </li>
@@ -833,7 +839,7 @@ function RemoteDeviceDetails({
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-semibold">
           {t(($) => {
-            return $.remoteDevices.channels;
+            return $.remoteDevices.connections;
           })}
         </h3>
         <Button
@@ -845,18 +851,18 @@ function RemoteDeviceDetails({
         >
           <Plus size={14} aria-hidden />
           {t(($) => {
-            return $.remoteDevices.addChannel;
+            return $.remoteDevices.addConnection;
           })}
         </Button>
       </div>
-      {device.channels.length > 0 ? (
+      {device.connections.length > 0 ? (
         <Card className="overflow-hidden border-divider">
           <ul className="divide-y divide-divider">
-            {device.channels.map((channel) => {
+            {device.connections.map((connection) => {
               return (
-                <RemoteDeviceChannelRow
-                  key={`${channel.kind}:${channel.id}`}
-                  channel={channel}
+                <RemoteDeviceConnectionRow
+                  key={`${connection.kind}:${connection.id}`}
+                  connection={connection}
                   destinations={destinations}
                 />
               );
@@ -866,7 +872,7 @@ function RemoteDeviceDetails({
       ) : (
         <p className="text-sm text-muted-foreground">
           {t(($) => {
-            return $.remoteDevices.noChannels;
+            return $.remoteDevices.noConnections;
           })}
         </p>
       )}
@@ -931,10 +937,11 @@ function RemoteDeviceOverview({
       {devices.length > 0 ? (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3">
           {devices.map((device) => {
-            const Icon = channelIcons[device.channels[0]?.kind ?? "desktop"];
-            const lastSeenAt = device.channels.reduce<string | null>(
-              (latest, channel) => {
-                const seen = channel.lastSeenAt;
+            const Icon =
+              connectionIcons[device.connections[0]?.kind ?? "desktop"];
+            const lastSeenAt = device.connections.reduce<string | null>(
+              (latest, connection) => {
+                const seen = connection.lastSeenAt;
                 return seen && (latest === null || seen > latest)
                   ? seen
                   : latest;
@@ -970,7 +977,7 @@ function RemoteDeviceOverview({
                       className="shrink-0 text-muted-foreground"
                     />
                   </div>
-                  <DeviceChannels device={device} />
+                  <DeviceConnections device={device} />
                 </Link>
                 <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t border-divider px-3 py-2.5">
                   {lastSeenAt && (
