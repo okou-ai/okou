@@ -272,7 +272,7 @@ describe("private Runner VNC authority", () => {
       if (!desktop || !carrier) {
         throw new Error("Expected separate devices for VNC and its SSH hop");
       }
-      expect(desktop.channels).toMatchObject([
+      expect(desktop.connections).toMatchObject([
         {
           id: f.connectionId,
           kind: "vnc",

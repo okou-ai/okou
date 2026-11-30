@@ -225,7 +225,7 @@ final class WorkspaceResources {
 final class RemoteDeviceResources {
   enum Mutation: Sendable {
     case create(UUID, String)
-    case move(ChatRemoteDevice.Channel, UUID)
+    case move(ChatRemoteDevice.Connection, UUID)
     case policy(ChatRemoteDevices.Policy, UUID)
   }
 
@@ -278,7 +278,7 @@ final class RemoteDeviceResources {
     let task = Task { @MainActor [service] in
       switch mutation {
       case .create(let id, let name): try await service.create(id: id, displayName: name)
-      case .move(let channel, let id): try await service.move(channel, to: id)
+      case .move(let connection, let id): try await service.move(connection, to: id)
       case .policy(let policy, let id): try await service.setPolicy(policy, deviceID: id)
       }
     }

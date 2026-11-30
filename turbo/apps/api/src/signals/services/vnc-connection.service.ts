@@ -1,4 +1,4 @@
-import { publishRemoteChannelDevice } from "./remote-device-publication";
+import { publishRemoteConnectionDevice } from "./remote-device-publication";
 import {
   vncConnectionResponseSchema,
   type CreateVncConnectionRequest,
@@ -589,7 +589,7 @@ const writeInlineVncConnectionCreate$ = command(
     );
     const devices =
       args.body.remoteDeviceId === undefined
-        ? [publishRemoteChannelDevice(db, connection, args.body.displayName)]
+        ? [publishRemoteConnectionDevice(db, connection, args.body.displayName)]
         : [];
     const complete = publication.completion(connection);
     const [created] = await db
@@ -660,7 +660,7 @@ const writeVncConnectionCreate$ = command(
     );
     const devices =
       args.body.remoteDeviceId === undefined
-        ? [publishRemoteChannelDevice(db, connection, args.body.displayName)]
+        ? [publishRemoteConnectionDevice(db, connection, args.body.displayName)]
         : [];
     const complete = publication.completion(connection);
     const [created] = await db

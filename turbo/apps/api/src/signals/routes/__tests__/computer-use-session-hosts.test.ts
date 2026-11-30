@@ -74,7 +74,7 @@ async function app() {
 }
 
 describe("Native Computer Use session authentication", () => {
-  it("renames the owned device and preserves its access and channel across Desktop registration", async () => {
+  it("renames the owned device and preserves its access and connection across Desktop registration", async () => {
     const api = await app();
     const client = api(contract);
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
@@ -141,7 +141,9 @@ describe("Native Computer Use session authentication", () => {
     expect(current.devices).toMatchObject([
       {
         ...renamed,
-        channels: [{ id: host.hostId, kind: "desktop", displayName: hostName }],
+        connections: [
+          { id: host.hostId, kind: "desktop", displayName: hostName },
+        ],
       },
     ]);
   });
@@ -248,7 +250,7 @@ describe("Native Computer Use session authentication", () => {
     expect(current.devices).toMatchObject([
       {
         accessAllowed: false,
-        channels: [{ id: second.hostId, kind: "desktop" }],
+        connections: [{ id: second.hostId, kind: "desktop" }],
       },
     ]);
   });

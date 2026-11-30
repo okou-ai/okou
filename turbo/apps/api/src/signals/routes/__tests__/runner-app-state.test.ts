@@ -62,8 +62,8 @@ test("only the assigned Runner and claimed Mac can deliver an opted-in capture",
     );
     const headers = { authorization: "Bearer clerk-session" };
     const directory = await accept(devices.list({ headers }), [200]);
-    const macDevice = directory.body.devices.find(({ channels }) => {
-      return channels.some(({ id, kind }) => {
+    const macDevice = directory.body.devices.find(({ connections }) => {
+      return connections.some(({ id, kind }) => {
         return id === mac.hostId && kind === "desktop";
       });
     });

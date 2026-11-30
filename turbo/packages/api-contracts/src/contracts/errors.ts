@@ -107,7 +107,7 @@ export const PLAN_UPGRADE_RUN_GUIDANCE =
 export const PLAN_UPGRADE_CLI_HINT = "okou upgrade pro";
 
 export const COMPUTER_USE_REMOTE_DEVICE_GUIDANCE =
-  "Find the Desktop channel with okou remote list --json. If access is needed, use okou remote request-access <device-id> --reason <purpose>. Pass the Desktop channel ID as --channel-id to Computer Use.";
+  "Find the Desktop connection with okou remote list --json. If access is needed, use okou remote request-access <device-id> --reason <purpose>. Pass the Desktop connection ID using the option shown by okou computer-use list-apps --help.";
 
 /**
  * Centralized guidance registry for run error codes.

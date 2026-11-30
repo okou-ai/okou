@@ -188,7 +188,7 @@ describe("Desktop Shell command pipeline", () => {
         });
         const execution = await scenario.executionInput(actor, run.runId);
         expect(execution.appendSystemPrompt).toContain(
-          "okou computer-use shell request-access --channel-id <desktop-channel-id>",
+          "okou computer-use shell request-access --help",
         );
         const authorization = setupApp({
           context,

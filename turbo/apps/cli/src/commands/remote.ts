@@ -23,15 +23,15 @@ async function readDirectory() {
 }
 
 export const remoteCommand = new Command("remote").description(
-  "Find Remote Devices and request access to their channels in the current Chat",
+  "Find Remote Devices and request access to their connections in the current Chat",
 );
 
 remoteCommand
   .command("list")
   .description(
-    "List configured Remote Devices and their exact channel IDs in this Run",
+    "List configured Remote Devices and their exact connection IDs in this Run",
   )
-  .option("--json", "Print the device and channel inventory as JSON")
+  .option("--json", "Print the device and connection inventory as JSON")
   .action(
     withErrorHandler(async (options: { readonly json?: boolean }) => {
       const { devices } = await readDirectory();
@@ -41,7 +41,7 @@ remoteCommand
       }
       if (!devices.length) {
         console.log(
-          "No configured Remote Devices are available in this Run. Add a channel in Remote settings.",
+          "No configured Remote Devices are available in this Run. Add a connection in Remote settings.",
         );
         return;
       }
@@ -56,14 +56,14 @@ remoteCommand
               ? "Always"
               : `Allowed until ${expiry}`;
         console.log(`${device.displayName} (${device.id}) · ${access}`);
-        for (const channel of device.channels) {
+        for (const connection of device.connections) {
           console.log(
-            `  ${channel.kind}: ${channel.displayName} (${channel.id})`,
+            `  ${connection.kind}: ${connection.displayName} (${connection.id})`,
           );
         }
       }
       console.log(
-        "Use the exact channel ID with its protocol command. Pass --channel-id to computer-use, computer-use shell, and phone-use actions. Request device access with okou remote request-access.",
+        "Use the exact connection ID with its protocol command. Pass --connection-id to computer-use, computer-use shell, and phone-use actions. Request device access with okou remote request-access.",
       );
     }),
   );
@@ -132,7 +132,7 @@ remoteCommand
           return;
         }
         console.log(
-          `Review one hour of access to ${device.displayName} and all its channels:`,
+          `Review one hour of access to ${device.displayName} and all its connections:`,
         );
         console.log(authorizationUrl);
         console.log(

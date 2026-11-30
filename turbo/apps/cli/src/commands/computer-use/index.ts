@@ -19,7 +19,7 @@ import {
   getComputerUseCommand,
 } from "../../lib/api/domains/computer-use";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
-import { addRemoteChannelOption } from "../remote-channel-option";
+import { addRemoteConnectionOption } from "../remote-connection-option";
 import {
   computerUseOutputDir,
   writeComputerUseArtifact,
@@ -27,7 +27,7 @@ import {
 
 interface ComputerUseCommandOptions {
   readonly timeout?: string;
-  readonly channelId?: string;
+  readonly connectionId?: string;
 }
 
 interface ComputerUseAppOptions extends ComputerUseCommandOptions {
@@ -85,7 +85,7 @@ const COMPUTER_USE_HELP_TEXT = `
 Workflow:
   1. Start the Okou Desktop app and make sure Computer Use is online.
      With Remote Devices, use "okou remote list --json" and pass the desktop
-     channel ID as --channel-id to each command.
+     connection ID as --connection-id to each command.
   2. Run "okou computer-use list-apps" to find the target app's bundleId.
      --app accepts a bundle id only (e.g. com.google.Chrome); the name is for
      display. Apps listed without a bundleId cannot be targeted.
@@ -425,7 +425,7 @@ async function runReadCommand(
         ? await appStateRunnerIdentity()
         : undefined;
     const created = await createComputerUseReadCommand({
-      hostId: options.channelId,
+      hostId: options.connectionId,
       appStateRunner,
       kind,
       timeoutMs: timeoutSeconds * 1000,
@@ -479,7 +479,7 @@ async function runWriteCommand(
   const timeoutSeconds = parseTimeoutSeconds(options.timeout);
   try {
     const created = await createComputerUseWriteCommand({
-      hostId: options.channelId,
+      hostId: options.connectionId,
       kind,
       timeoutMs: timeoutSeconds * 1000,
       ...payload,
@@ -491,7 +491,7 @@ async function runWriteCommand(
 }
 
 function addTargetOptions(command: Command): Command {
-  return addRemoteChannelOption(command, "Desktop").option(
+  return addRemoteConnectionOption(command, "Desktop").option(
     "--timeout <seconds>",
     "Maximum time to wait",
     "30",

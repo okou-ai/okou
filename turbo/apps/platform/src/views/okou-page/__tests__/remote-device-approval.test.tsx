@@ -43,7 +43,7 @@ test("cancelling one device request leaves its policy alone and a later card app
     accessExpiresAt: null,
   };
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [{ ...device, channels: [] }] });
+    return respond(200, { devices: [{ ...device, connections: [] }] });
   });
   const approvals: unknown[] = [];
   context.mocks.api(
@@ -83,17 +83,17 @@ test("cancelling one device request leaves its policy alone and a later card app
   ]);
 });
 
-test("creates an empty device and moves an existing channel from the directory", async () => {
+test("creates an empty device and moves an existing connection from the directory", async () => {
   enableRemoteDevices();
-  const channelId = "d0000000-0000-4000-8000-000000000001";
+  const connectionId = "d0000000-0000-4000-8000-000000000001";
   const emptyDevice = {
     accessAllowed: false,
     accessExpiresAt: null,
-    channels: [],
+    connections: [],
   };
-  const channel = {
+  const connection = {
     kind: "ssh" as const,
-    id: channelId,
+    id: connectionId,
     displayName: "Build login",
     lastSeenAt: null,
     sshDependencyIds: [],
@@ -102,7 +102,7 @@ test("creates an empty device and moves an existing channel from the directory",
     ...emptyDevice,
     id: deviceId,
     displayName: "Build Mac",
-    channels: [channel],
+    connections: [connection],
   };
   let devices = [source];
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
@@ -117,17 +117,17 @@ test("creates an empty device and moves an existing channel from the directory",
   });
   const moves: unknown[] = [];
   context.mocks.api(
-    remoteDevicesContract.moveChannel,
+    remoteDevicesContract.moveConnection,
     ({ params, respond }) => {
       moves.push({
-        channelId: params.channelId,
+        connectionId: params.connectionId,
         deviceId: params.deviceId,
         kind: params.kind,
       });
       devices = devices.map((device) => {
         return {
           ...device,
-          channels: device.id === params.deviceId ? [channel] : [],
+          connections: device.id === params.deviceId ? [connection] : [],
         };
       });
       return respond(204);
@@ -147,8 +147,10 @@ test("creates an empty device and moves an existing channel from the directory",
   );
   click(await findFastControl("button", "Create device", createDialog));
   await screen.findByRole("heading", { name: "Personal Mac" });
-  click(await findFastControl("button", "Add channel"));
-  await screen.findByRole("heading", { name: "Add a channel to Personal Mac" });
+  click(await findFastControl("button", "Add connection"));
+  await screen.findByRole("heading", {
+    name: "Add a connection to Personal Mac",
+  });
   expect(screen.getByText("SSH")).toBeInTheDocument();
   expect(screen.getByText("VNC")).toBeInTheDocument();
   expect(screen.queryByText("Computer use")).not.toBeInTheDocument();
@@ -160,15 +162,15 @@ test("creates an empty device and moves an existing channel from the directory",
   const destinations = await screen.findByRole("menu");
   expect(within(destinations).getByText("Off")).toBeInTheDocument();
   click(within(destinations).getByText("Personal Mac"));
-  await screen.findByText("No channels");
+  await screen.findByText("No connections");
   expect(moves).toStrictEqual([
-    { channelId, deviceId: createdIds[0], kind: "ssh" },
+    { connectionId, deviceId: createdIds[0], kind: "ssh" },
   ]);
   click(await findFastControl("radio", "Connected"));
   click(await findFastControl("radio", /^Remote devices/));
   await findFastControl("button", "Add device");
   expect(
-    screen.queryByRole("heading", { name: "Channels" }),
+    screen.queryByRole("heading", { name: "Connections" }),
   ).not.toBeInTheDocument();
 });
 
@@ -179,7 +181,7 @@ test("renames a device from the detail header and retains the draft after a fail
     displayName: "Build Mac",
     accessAllowed: false,
     accessExpiresAt: null,
-    channels: [],
+    connections: [],
   };
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, { devices: [device] });
@@ -265,7 +267,7 @@ test("deletes a device from the detail header only after confirming", async () =
       displayName: "Build Mac",
       accessAllowed: false,
       accessExpiresAt: null,
-      channels: [
+      connections: [
         {
           id: "d0000000-0000-4000-8000-000000000001",
           kind: "ssh" as const,
@@ -301,7 +303,7 @@ test("deletes a device from the detail header only after confirming", async () =
   });
   expect(
     within(confirmation).getByText(
-      "This permanently deletes the device and all its channels.",
+      "This permanently deletes the device and all its connections.",
     ),
   ).toBeVisible();
   await user.click(await findFastControl("button", "Cancel", confirmation));
@@ -329,7 +331,7 @@ test("device access changes after choosing a duration and can be denied from the
     displayName: "Build Mac",
     accessAllowed: false,
     accessExpiresAt: null as string | null,
-    channels: [],
+    connections: [],
   };
   const policies: unknown[] = [];
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
@@ -387,7 +389,7 @@ test("the visible directory refreshes when a Desktop installation pairs", async 
     displayName: "Studio Mac",
     accessAllowed: false,
     accessExpiresAt: null,
-    channels: [
+    connections: [
       {
         id: "d0000000-0000-4000-8000-000000000002",
         kind: "desktop" as const,
@@ -427,7 +429,7 @@ test("the exact approval link opens an owner confirmation without a transcript c
           displayName: "Build Mac",
           accessAllowed: false,
           accessExpiresAt: null,
-          channels: [],
+          connections: [],
         },
       ],
     });
@@ -462,7 +464,7 @@ test("the chat device panel counts effective grants, filters devices and restore
           : index === 2
             ? new Date(now() + 3_600_000).toISOString()
             : null,
-      channels: [],
+      connections: [],
     };
   });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
@@ -543,7 +545,7 @@ test("a temporary grant expires while the chat device panel is open", async () =
           displayName: "Build Mac",
           accessAllowed: true,
           accessExpiresAt: new Date(expiresAt).toISOString(),
-          channels: [],
+          connections: [],
         },
       ],
     });

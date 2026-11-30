@@ -297,7 +297,7 @@ describe("live chat SSH Run inventory", () => {
     );
   }
 
-  it("deletes an owned device and its SSH channel and rejects new attachments", async () => {
+  it("deletes an owned device and its SSH connection and rejects new attachments", async () => {
     const f = await publicInventoryRun();
     const policy = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
@@ -314,7 +314,7 @@ describe("live chat SSH Run inventory", () => {
       }),
       [201],
     );
-    const channelInput = {
+    const connectionInput = {
       remoteDeviceId: deviceId,
       displayName: "Build login",
       host: "build.example.com",
@@ -323,7 +323,7 @@ describe("live chat SSH Run inventory", () => {
     await accept(
       config().create({
         headers,
-        body: { ...channelInput, id: randomUUID() },
+        body: { ...connectionInput, id: randomUUID() },
       }),
       [201],
     );
@@ -347,13 +347,13 @@ describe("live chat SSH Run inventory", () => {
     await accept(
       config().create({
         headers,
-        body: { ...channelInput, id: randomUUID() },
+        body: { ...connectionInput, id: randomUUID() },
       }),
       [404],
     );
   });
 
-  it("attaches and moves a channel without changing its identity or either device's access", async () => {
+  it("attaches and moves a connection without changing its identity or either device's access", async () => {
     const f = await publicInventoryRun();
     const policy = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
@@ -393,7 +393,7 @@ describe("live chat SSH Run inventory", () => {
       [200],
     );
 
-    const { body: channel } = await accept(
+    const { body: connection } = await accept(
       config().create({
         headers,
         body: {
@@ -415,8 +415,8 @@ describe("live chat SSH Run inventory", () => {
       devices: [
         {
           id: source.id,
-          channels: [
-            { id: channel.id, kind: "ssh", displayName: "Build login" },
+          connections: [
+            { id: connection.id, kind: "ssh", displayName: "Build login" },
           ],
         },
       ],
@@ -424,7 +424,7 @@ describe("live chat SSH Run inventory", () => {
     expect(
       (await accept(inventory().list({ headers: f.token() }), [200])).body
         .hosts,
-    ).toMatchObject([{ id: channel.id }]);
+    ).toMatchObject([{ id: connection.id }]);
 
     const other = { orgId: f.orgId, userId: `user_ssh_${randomUUID()}` };
     await updateFeatureSwitchesForUser(context, other, {
@@ -440,9 +440,9 @@ describe("live chat SSH Run inventory", () => {
       [201],
     );
     const move = (deviceId: string) => {
-      return policy.moveChannel({
+      return policy.moveConnection({
         headers,
-        params: { deviceId, channelId: channel.id, kind: "ssh" },
+        params: { deviceId, connectionId: connection.id, kind: "ssh" },
         body: undefined,
       });
     };
@@ -453,11 +453,11 @@ describe("live chat SSH Run inventory", () => {
 
     const { body: directory } = await accept(policy.list({ headers }), [200]);
     expect(directory.devices).toMatchObject([
-      { id: source.id, accessAllowed: true, channels: [] },
+      { id: source.id, accessAllowed: true, connections: [] },
       {
         id: destinationId,
         accessAllowed: false,
-        channels: [{ id: channel.id, kind: "ssh" }],
+        connections: [{ id: connection.id, kind: "ssh" }],
       },
     ]);
     expect(
@@ -468,7 +468,37 @@ describe("live chat SSH Run inventory", () => {
       config().list({ headers }),
       [200],
     );
-    expect(connections.connections).toStrictEqual([channel]);
+    expect(connections.connections).toStrictEqual([connection]);
+
+    // Installed clients still use the original directory and move endpoints.
+    const legacyMove = (deviceId: string) => {
+      return policy.legacyMove({
+        headers,
+        params: { deviceId, kind: "ssh", channelId: connection.id },
+        body: undefined,
+      });
+    };
+    await accept(legacyMove(foreignId), [404]);
+    await accept(legacyMove(source.id), [204]);
+
+    const { body: legacyDirectory } = await accept(
+      policy.legacyList({ headers }),
+      [200],
+    );
+    expect(legacyDirectory.devices).toMatchObject([
+      { id: source.id, channels: [{ id: connection.id, kind: "ssh" }] },
+      { id: destinationId, channels: [] },
+    ]);
+    const { body: legacyRun } = await accept(
+      policy.legacyListForRun({ headers: f.token() }),
+      [200],
+    );
+    expect(legacyRun).toMatchObject({
+      chatThreadId: f.threadId,
+      devices: [
+        { id: source.id, channels: [{ id: connection.id, kind: "ssh" }] },
+      ],
+    });
   });
 
   it("admits a running SSH client on approval and distinguishes changed configuration from expiry", async () => {
@@ -494,7 +524,7 @@ describe("live chat SSH Run inventory", () => {
       accessExpiresAt: null,
     });
     if (!device) {
-      throw new Error("Expected one device for the SSH channel");
+      throw new Error("Expected one device for the SSH connection");
     }
     const denied = await accept(
       inventory().list({ headers: f.token() }),

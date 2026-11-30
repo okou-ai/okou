@@ -1,4 +1,4 @@
-import { publishRemoteChannelDevice } from "../services/remote-device-publication";
+import { publishRemoteConnectionDevice } from "../services/remote-device-publication";
 import { joinAll, settle } from "../utils";
 import { createHash, randomUUID } from "node:crypto";
 import { command, type Command } from "ccstate";
@@ -279,7 +279,7 @@ const runGrant$ = command(
       ) {
         deny("This Run does not have current access to the iOS device");
       }
-      // The wire grantId keeps the native session bound to the exact channel.
+      // The wire grantId keeps the native session bound to the exact connection.
       // deviceGeneration is the reconnect boundary for device-policy operations.
       return {
         id: device.id,
@@ -297,7 +297,7 @@ const runGrant$ = command(
       target.deviceId.toLowerCase() !== auth.phoneUseDeviceId.toLowerCase()
     ) {
       deny(
-        "The requested iOS channel does not match the phone authorized for this Run",
+        "The requested iOS connection does not match the phone authorized for this Run",
       );
     }
     const [grant] = await get(db$)
@@ -451,7 +451,7 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
       })
       .returning(),
   );
-  const published = publishRemoteChannelDevice(
+  const published = publishRemoteConnectionDevice(
     db,
     paired,
     values.displayName,

@@ -41,8 +41,8 @@ function boundCustomConnectorErasureCondition(orgId: string) {
 
 function eraseEmptyRemoteDevices(db: Db, scope: RemoteErasureScope) {
   // Native installations have their own retention lifecycle. Keep their
-  // device links while erasing records with no surviving channels.
-  const linkedChannels = [
+  // device links while erasing records with no surviving connections.
+  const linkedConnections = [
     computerUseHosts,
     phoneUseDevices,
     sshConnections,
@@ -54,12 +54,12 @@ function eraseEmptyRemoteDevices(db: Db, scope: RemoteErasureScope) {
       scope.kind === "organization"
         ? undefined
         : eq(remoteDevices.userId, scope.userId),
-      ...linkedChannels.map((channel) => {
+      ...linkedConnections.map((connection) => {
         return notExists(
           db
-            .select({ id: channel.id })
-            .from(channel)
-            .where(eq(channel.remoteDeviceId, remoteDevices.id)),
+            .select({ id: connection.id })
+            .from(connection)
+            .where(eq(connection.remoteDeviceId, remoteDevices.id)),
         );
       }),
     ),

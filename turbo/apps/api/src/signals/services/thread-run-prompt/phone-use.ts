@@ -29,7 +29,7 @@ export function createPhoneUsePrompt(
               "# Internal Phone Use",
               "Use `okou phone-use --help` to control the owner's iPhone through Okou iOS Use. The Agent runs here in the cloud. `devices` reports online only when the phone is connected and control is available. If offline, ask the owner to open Use and go online; the phone does not select a chat or task goal.",
               deviceMode
-                ? "Find the exact iOS channel with `okou remote list --json`. If device access is needed, use `okou remote request-access <device-id> --reason <purpose>` and share its approval link. Pass the iOS channel ID as `--channel-id` to each Phone Use action."
+                ? "Find the exact iOS connection with `okou remote list --json`. If device access is needed, use `okou remote request-access <device-id> --reason <purpose>` and share its approval link. Pass the iOS connection ID to each Phone Use action using the option shown in that action’s `--help`."
                 : legacyAccess,
               ...(deviceMode || grant
                 ? [
