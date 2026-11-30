@@ -8,3 +8,10 @@ src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-con
 src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-conversation-parity-001	first-sweep	778.0,792.1,776.8	778.0	792.1	800	0
 src/signals/routes/__tests__/discord-conversation-public-run.test.ts	internal-callbacks-discord-022	first-sweep	818.0,851.5,818.4	818.4	851.5	1000	0
 src/signals/routes/__tests__/discord-conversation-public-run.test.ts	internal-callbacks-discord-023	first-sweep	820.7,809.0,854.1	820.7	854.1	1000	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	integrations-teams-001	first-sweep	815.5,774.5,754.2	774.5	815.5	1000	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	integrations-teams-002	first-sweep	743.7,745.1,740.0	743.7	745.1	800	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	integrations-teams-003	first-sweep	760.3,766.8,765.9	765.9	766.8	800	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	integrations-teams-004	first-sweep	738.4,777.3,773.9	773.9	777.3	800	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	integrations-teams-005	first-sweep	790.6,756.7,774.2	774.2	790.6	800	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	chat-event-annotations-003	first-sweep	718.4,742.1,846.1	742.1	846.1	1000	0
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	teams-bot-compose-owner-001	first-sweep	735.5,742.2,722.9	735.5	742.2	-	0

@@ -1,5 +1,8 @@
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { integrationsTeamsDownloadFileContract } from "@okouai/api-contracts/contracts/integrations";
+import {
+  integrationsTeamsMessageContract,
+  integrationsTeamsDownloadFileContract,
+} from "@okouai/api-contracts/contracts/integrations";
 import { teamsBotContract } from "@okouai/api-contracts/contracts/teams-bot";
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
 import { teamsOauthContract } from "@okouai/api-contracts/contracts/teams-oauth";
@@ -25,6 +28,7 @@ import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { integrationsTeamsMessageRoutes } from "../integrations-teams-message";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import {
   executionEnvironment,
@@ -847,3 +851,310 @@ test("teams-bot-035 gives the connected member a credits reply without creating 
   );
   await expect(active(inbox.actor)).resolves.toStrictEqual([]);
 });
+
+async function teamsNativeSender() {
+  const inbox = teamsInbox();
+  const fixture = await inbox.entitled();
+  const { installation } = inbox;
+  const execution = await fixture.receive(
+    teamsMessageActivityForTest(installation),
+  );
+  const deliveries: {
+    path: string;
+    authorization: string | null;
+    body: unknown;
+  }[] = [];
+  const directConversations: unknown[] = [];
+  const dmId = `a:pick-workflow-${installation.fixtureId}`;
+  const conversationsUrl = `${installation.serviceUrl}v3/conversations`;
+  server.use(
+    http.post(conversationsUrl, async ({ request }) => {
+      directConversations.push(await request.json());
+      return HttpResponse.json({ id: dmId });
+    }),
+    http.post(
+      `${conversationsUrl}/:conversation/activities/:activity?`,
+      async ({ request }) => {
+        deliveries.push({
+          path: new URL(request.url).pathname,
+          authorization: request.headers.get("authorization"),
+          body: await request.json(),
+        });
+        return HttpResponse.json({ id: "native-delivery" });
+      },
+    ),
+    http.get(`${conversationsUrl}/${dmId}/members/:user`, ({ params }) => {
+      return HttpResponse.json({
+        id: params.user,
+        tenantId: installation.teamsTenantId,
+        ...(params.user === installation.teamsUserId
+          ? { aadObjectId: installation.teamsAadObjectId }
+          : {}),
+      });
+    }),
+  );
+  const client = setupApp({ context, routes: integrationsTeamsMessageRoutes })(
+    integrationsTeamsMessageContract,
+  );
+  const headers = {
+    authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+  };
+  return {
+    installation,
+    client,
+    headers,
+    deliveries,
+    directConversations,
+    dmId,
+    conversationsUrl,
+  };
+}
+
+test(
+  "integrations-teams-001 attributes a Markdown reply in the connected Teams thread",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const sender = await teamsNativeSender();
+    const {
+      teamsConversationId,
+      teamsThreadId,
+      teamsTenantId,
+      teamsAadObjectId,
+    } = sender.installation;
+    const r = await accept(
+      sender.client.sendMessage({
+        headers: sender.headers,
+        body: {
+          conversationId: teamsConversationId,
+          activityId: teamsThreadId,
+          text: "Hello from Teams CLI",
+        },
+      }),
+      [200],
+    );
+    expect(r.body).toStrictEqual({
+      ok: true,
+      activityId: "native-delivery",
+      conversationId: teamsConversationId,
+    });
+    expect(sender.deliveries).toHaveLength(1);
+    expect(sender.deliveries[0]).toMatchObject({
+      authorization: `Bearer ${providerToken.access_token}`,
+      body: {
+        type: "message",
+        textFormat: "markdown",
+        text: "Hello from Teams CLI\n\nTriggered by <at>Ada Lovelace</at>",
+        replyToId: teamsThreadId,
+        channelData: { tenant: { id: teamsTenantId } },
+        entities: [
+          {
+            type: "mention",
+            mentioned: { id: teamsAadObjectId, name: "Ada Lovelace" },
+            text: "<at>Ada Lovelace</at>",
+          },
+        ],
+      },
+    });
+  },
+);
+
+async function sendWithoutMembership(kind: "missing" | "different-tenant") {
+  const sender = await teamsNativeSender();
+  const { teamsConversationId, teamsUserId, teamsAadObjectId } =
+    sender.installation;
+  server.use(
+    http.get(`${sender.conversationsUrl}/:conversation/members/:user`, () => {
+      if (kind === "missing") {
+        return HttpResponse.json(
+          { error: { code: "MemberNotFound" } },
+          { status: 404 },
+        );
+      }
+      return HttpResponse.json({
+        id: teamsUserId,
+        aadObjectId: teamsAadObjectId,
+        tenantId: "different-tenant",
+      });
+    }),
+  );
+  const response = await accept(
+    sender.client.sendMessage({
+      headers: sender.headers,
+      body: {
+        conversationId: teamsConversationId,
+        text: "Do not deliver this update",
+      },
+    }),
+    [404],
+  );
+  return { response, deliveries: sender.deliveries };
+}
+
+test(
+  "integrations-teams-002 keeps a message from a conversation the member has left",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { response, deliveries } = await sendWithoutMembership("missing");
+    expect(response.body.error.code).toBe("NOT_FOUND");
+    expect(deliveries).toStrictEqual([]);
+  },
+);
+
+test(
+  "integrations-teams-003 requires membership in the connected tenant for a Teams message",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { response, deliveries } =
+      await sendWithoutMembership("different-tenant");
+    expect(response.body.error.code).toBe("NOT_FOUND");
+    expect(deliveries).toStrictEqual([]);
+  },
+);
+
+async function sendWorkflowCard(user: "me" | "29:other-recipient") {
+  const sender = await teamsNativeSender();
+  const { teamsUserId, teamsTenantId, teamsBotId, teamsAadObjectId } =
+    sender.installation;
+  const original = { type: "TextBlock", text: "Pick a workflow" };
+  const r = await accept(
+    sender.client.sendMessage({
+      headers: sender.headers,
+      body: {
+        user,
+        text: "Pick a workflow",
+        card: {
+          type: "AdaptiveCard",
+          version: "1.5",
+          msteams: { width: "Full" },
+          body: [original],
+        },
+      },
+    }),
+    [200],
+  );
+  expect(r.body).toStrictEqual({
+    ok: true,
+    activityId: "native-delivery",
+    conversationId: sender.dmId,
+  });
+  expect(sender.deliveries).toHaveLength(1);
+  expect(sender.deliveries[0]).toMatchObject({
+    path: expect.stringContaining(encodeURIComponent(sender.dmId)),
+    authorization: `Bearer ${providerToken.access_token}`,
+    body: {
+      type: "message",
+      summary: "Pick a workflow\n\nTriggered by <at>Ada Lovelace</at>",
+      channelData: { tenant: { id: teamsTenantId } },
+      attachments: [
+        {
+          contentType: "application/vnd.microsoft.card.adaptive",
+          content: {
+            type: "AdaptiveCard",
+            body: [
+              original,
+              {
+                type: "TextBlock",
+                size: "Small",
+                isSubtle: true,
+                separator: true,
+                text: "Triggered by <at>Ada Lovelace</at>",
+              },
+            ],
+            msteams: {
+              width: "Full",
+              entities: [
+                {
+                  type: "mention",
+                  mentioned: { id: teamsAadObjectId, name: "Ada Lovelace" },
+                  text: "<at>Ada Lovelace</at>",
+                },
+              ],
+            },
+          },
+        },
+      ],
+    },
+  });
+  return {
+    created: sender.directConversations,
+    teamsUserId,
+    teamsTenantId,
+    teamsBotId,
+  };
+}
+
+test(
+  "integrations-teams-004 sends a full-width workflow card to the connected member",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { created, teamsUserId, teamsTenantId, teamsBotId } =
+      await sendWorkflowCard("me");
+    expect(created).toMatchObject([
+      {
+        isGroup: false,
+        bot: { id: teamsBotId, name: "Nova" },
+        members: [{ id: teamsUserId, name: "Ada Lovelace" }],
+        channelData: { tenant: { id: teamsTenantId } },
+      },
+    ]);
+  },
+);
+
+test(
+  "integrations-teams-005 sends a full-width workflow card to the selected Teams user",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const user = "29:other-recipient";
+    const { created, teamsTenantId, teamsBotId } = await sendWorkflowCard(user);
+    expect(created).toMatchObject([
+      {
+        isGroup: false,
+        bot: { id: teamsBotId, name: "Nova" },
+        members: [{ id: user }],
+        channelData: { tenant: { id: teamsTenantId } },
+      },
+    ]);
+  },
+);
+
+test(
+  "chat-event-annotations-003 links an Okou prompt to its exact Teams message and tenant",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled();
+    const { installation } = inbox;
+    const execution = await fixture.receive(
+      teamsMessageActivityForTest(installation, { replyToId: null }),
+    );
+    const events = await canonical(execution, inbox.actor);
+    const prompt = events.find((event) => {
+      return (
+        event.eventType === "input.prompt" && event.runId === execution.runId
+      );
+    });
+    const source =
+      prompt?.eventType === "input.prompt"
+        ? prompt.userMessage?.parts.find((part) => {
+            return part.type === "source" && part.kind === "teams";
+          })
+        : undefined;
+    expect(source).toMatchObject({
+      type: "source",
+      kind: "teams",
+      href: expect.stringContaining("https://teams.microsoft.com/l/message/"),
+    });
+    const url =
+      source?.type === "source" && source.kind === "teams"
+        ? source.href
+        : undefined;
+    if (!url) {
+      throw new Error("Expected the Teams source URL");
+    }
+    const link = new URL(url);
+    expect(link.pathname).toBe(
+      `/l/message/${encodeURIComponent(installation.teamsChannelId)}/${encodeURIComponent(installation.teamsActivityId)}`,
+    );
+    expect(link.searchParams.get("tenantId")).toBe(installation.teamsTenantId);
+  },
+);
