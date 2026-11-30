@@ -3612,7 +3612,7 @@ export function buildPresentationRunbookInstructionLines(args: {
   const packageDir = `${resourceDir}/${pkg.slug}`;
   return [
     `Selected presentation template: ${pkg.name} (${pkg.templateId})`,
-    `Package output format: ${pkg.outputFormat.toUpperCase()} (resolved package, not an explicit user choice)`,
+    `Package output format: ${pkg.outputFormat.toUpperCase()}`,
     `Color system token: ${colorSystemToken}`,
     "",
     "To produce the presentation:",

@@ -8087,7 +8087,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
           "Follow its task routing and load only the selected route and supporting files needed for the task",
           "For static web artifacts, Okou provides `okou host <dir> --site <slug> [--spa]` to publish a directory containing `index.html` to a public URL that users can open. For HTML presentations, include `--artifact-kind presentation-html`",
           "For apps or services that require a long-running backend, database, worker, external service, or framework-specific runtime",
-          "for HTML presentations, include `--artifact-kind presentation-html`; run `okou host --help`",
           "okou connector status <slug>",
           "when the user wants to add their own custom connector",
           "okou connector custom -h",

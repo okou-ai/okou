@@ -21,6 +21,8 @@ const context = testContext();
 const enabledFeatures = Object.freeze({
   [FeatureSwitchKey.PresentationOutputFormat]: true,
 });
+const presentationMode =
+  "Presentation mode: produce new content as a presentation; handle questions and revision requests as asked.";
 
 function button(name: string, container: ParentNode = document.body) {
   const found = queryAllByRoleFast("button", container).find((candidate) => {
@@ -57,7 +59,7 @@ async function openChart() {
 }
 
 test.each(["html", "pptx"] as const)(
-  "A member with a saved %s format uses eight slides by default without adding unselected count context",
+  "A topic-only brief with a saved %s format keeps the Presentation intent and the eight-slide default",
   async (presentationFormat) => {
     context.mocks.data.userPreferences({ presentationFormat });
     const submission = captureTemplateSubmission(context);
@@ -67,21 +69,19 @@ test.each(["html", "pptx"] as const)(
     expect(
       screen.getByRole("combobox", { name: "Slide count" }),
     ).toHaveTextContent("8 slides");
-    const prompt = "Our launch deck; use PPTX for this one";
+    const prompt = "Q3 board update";
     await fill(editor, prompt);
-    const shelf = screen.getByRole("group", { name: "Presentation templates" });
-    click(button(deck.title, shelf));
     click(button("Send"));
 
     const { userMessage } = await submission.promise;
     expect(userMessage?.parts).toStrictEqual([
+      { type: "additional_info", text: presentationMode },
       { type: "text", text: prompt },
-      presentationPart(),
     ]);
   },
 );
 
-test("A template attached to a question preserves the question without creating a presentation request", async () => {
+test("A template attached to a question keeps the question with mode context instead of a create instruction", async () => {
   context.mocks.data.userPreferences({ presentationFormat: "pptx" });
   const submission = captureTemplateSubmission(context);
   await setupPage({ context, path: "/", featureSwitches: enabledFeatures });
@@ -93,6 +93,7 @@ test("A template attached to a question preserves the question without creating 
   click(button("Send"));
 
   expect((await submission.promise).userMessage?.parts).toStrictEqual([
+    { type: "additional_info", text: presentationMode },
     { type: "text", text: prompt },
     presentationPart(),
   ]);
@@ -119,7 +120,10 @@ test.each([
     click(button("Send"));
 
     expect((await submission.promise).userMessage?.parts).toStrictEqual([
-      { type: "additional_info", text: `Slide count: ${setting}` },
+      {
+        type: "additional_info",
+        text: `${presentationMode}\nSlide count: ${setting}`,
+      },
       { type: "text", text: prompt },
     ]);
   },
@@ -158,6 +162,7 @@ test.each(["html", "pptx"] as const)(
     await selectPresentation();
     click(button("Send"));
     expect((await submission.promise).userMessage?.parts).toStrictEqual([
+      { type: "additional_info", text: presentationMode },
       explicit,
       { type: "text", text: prompt },
     ]);
@@ -307,6 +312,6 @@ test("A chosen template keeps its slide range when format preferences are disabl
   ).toStrictEqual(presentationPart());
   expect(parts).toContainEqual({
     type: "additional_info",
-    text: "Slide count: 8-12",
+    text: `${presentationMode}\nSlide count: 8-12`,
   });
 });

@@ -64,12 +64,23 @@ export function buildComposerAdditionalInfo(
     mode && mode !== "presentation"
       ? `Create ${mode === "image" ? "an" : "a"} ${mode}.`
       : "",
-    mode === "presentation" && presentationSlideCount !== null
-      ? `Slide count: ${
-          presentationSlideCount === "auto"
-            ? "Auto (choose the number of slides based on the content)"
-            : presentationSlideCount
-        }`
+    // Mode is context, not a command: a question asked with a template
+    // selected is answered, while a topic-only brief still becomes a deck.
+    mode === "presentation"
+      ? [
+          "Presentation mode: produce new content as a presentation; handle questions and revision requests as asked.",
+          presentationSlideCount === null
+            ? ""
+            : `Slide count: ${
+                presentationSlideCount === "auto"
+                  ? "Auto (choose the number of slides based on the content)"
+                  : presentationSlideCount
+              }`,
+        ]
+          .filter((part) => {
+            return part.length > 0;
+          })
+          .join("\n")
       : "",
     visualization
       ? [

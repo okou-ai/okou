@@ -107,9 +107,7 @@ describe("buildGenerationTemplatePrompt", () => {
     expect(result.prompt).toContain(
       "when supported, add `--title` with a concise human-readable presentation name",
     );
-    expect(result.prompt).toContain(
-      "Package output format: HTML (resolved package, not an explicit user choice)",
-    );
+    expect(result.prompt).toMatch(/^Package output format: HTML$/m);
     const imageWorkflowLines = result.prompt.split("\n").filter((line) => {
       return line.startsWith("- Image workflow:");
     });

@@ -164,7 +164,7 @@ test.each(["html", "pptx"] as const)(
     expect(text(capture.sentMessages[0])).toBe(prompt);
     expect(capture.sentMessages[0]?.parts).toContainEqual({
       type: "additional_info",
-      text: expect.stringContaining("- Slide count: 4-8"),
+      text: expect.stringMatching(/^Presentation mode: .+\nSlide count: 4-8$/),
     });
     expect(capture.runPrompts).toStrictEqual([prompt]);
     await screen.findByText("Default presentation format saved.");
