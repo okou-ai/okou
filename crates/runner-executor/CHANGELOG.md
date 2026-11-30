@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.11](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.10...runner-executor-v0.27.11) (2026-11-30)
+
+
+### Performance Improvements
+
+* **runner:** inline warm archives on cold startup ([#52008](https://github.com/okou-ai/okou/issues/52008)) ([9c515c6](https://github.com/okou-ai/okou/commit/9c515c6bb8203339bee53f04903e3851dd12a943))
+
 ## [0.27.10](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.9...runner-executor-v0.27.10) (2026-11-30)
 
 ## [0.27.9](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.8...runner-executor-v0.27.9) (2026-11-30)
