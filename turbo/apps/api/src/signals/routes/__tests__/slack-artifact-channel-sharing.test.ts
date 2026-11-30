@@ -949,4 +949,30 @@ describe("Slack artifact channel sharing", () => {
       },
     ]);
   });
+
+  it("pf-253 a private file owned by another user does not interrupt sharing the next link", async () => {
+    const w = await workspace();
+    const file = await uploadFile(w.owner, "private");
+    const other = await w.connectedMember();
+    const otherFile = await uploadFile(
+      { ...other, orgId: other.orgId ?? "" },
+      "private",
+    );
+    await integrationApi.postSlackEvent(w.slackWorkspaceId, {
+      type: "link_shared",
+      channel: CHANNEL,
+      message_ts: MESSAGE_TS,
+      user: w.slackUserId,
+      links: [otherFile.url, file.url].map((url) => {
+        return { url, domain: new URL(url).hostname };
+      }),
+    });
+    await flushWaitUntilForTest();
+
+    expect(context.mocks.slack.chat.unfurl).not.toHaveBeenCalled();
+    expect(context.mocks.slack.chat.postEphemeral).toHaveBeenCalledTimes(1);
+    expect(w.promptActions().user).toBe(w.slackUserId);
+    await w.click("artifact_share_channel");
+    await expect(w.shareEmails(file)).resolves.toStrictEqual([other.email]);
+  });
 });

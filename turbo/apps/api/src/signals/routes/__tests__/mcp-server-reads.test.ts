@@ -14,6 +14,7 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { mcpServerContract } from "@okouai/api-contracts/contracts/mcp-server";
+import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { createStore } from "ccstate";
@@ -46,7 +47,12 @@ import { runModelsRoutes } from "../run-models";
 import { runsCancelRoutes } from "../runs-cancel";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
-import { MCP_WEB_SCOPES } from "./helpers/mcp-web-api";
+import { createMcpWebApi, MCP_WEB_SCOPES } from "./helpers/mcp-web-api";
+import {
+  createAuthDeviceApiActions,
+  mockCodexDeviceAuthProvider,
+} from "./helpers/api-bdd-auth-device";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
@@ -114,6 +120,26 @@ const WEB_ROUTES = Object.freeze([
 
 const context = testContext();
 const bdd = createBddApi(context);
+
+const mcpAdapters = createMcpWebApi(context);
+
+/** A limited-free member authorized for the thin MCP Web adapters. */
+async function mcpSubscriptionFixture() {
+  const actor = bdd.user({ orgId: `org_${randomUUID()}` });
+  bdd.acceptStorageWrites();
+  await createRunsApi(context).configureRunnerGroup({ registerRunner: false });
+  await bdd.bootstrapLimitedFreeOnboarding(actor);
+  const token = mcpAdapters.authorize(actor);
+  return { actor, token };
+}
+
+function mcpBody(
+  result: Awaited<ReturnType<typeof mcpAdapters.call>>,
+): unknown {
+  return (
+    result.structuredContent ?? JSON.parse(result.content[0]?.text ?? "null")
+  );
+}
 const mcpClient = setupApp({ context, routes: mcpServerRoutes })(
   mcpServerContract,
 );
@@ -1206,4 +1232,141 @@ describe("thin MCP Web adapters", () => {
       });
     },
   );
+
+  async function connectMcpSubscription(
+    f: Awaited<ReturnType<typeof mcpSubscriptionFixture>>,
+  ) {
+    const accountId = `mcp-sub-${randomUUID()}`;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", ({ request }) => {
+        if (request.headers.get("chatgpt-account-id") !== accountId) {
+          return new HttpResponse(null, { status: 401 });
+        }
+        return HttpResponse.json({
+          plan_type: "pro",
+          credits: {
+            has_credits: true,
+            unlimited: false,
+            balance: "1250.5000",
+          },
+          rate_limit: {
+            primary_window: {
+              limit_window_seconds: 18_000,
+              reset_at: 1_893_441_600,
+              used_percent: 25,
+            },
+            secondary_window: {
+              limit_window_seconds: 604_800,
+              reset_at: 1_893_456_000,
+              used_percent: 40,
+            },
+          },
+          rate_limit_reset_credits: { available_count: 3 },
+        });
+      }),
+    );
+    mockCodexDeviceAuthProvider({
+      accountId,
+      workspaceName: "MCP Codex Workspace",
+    });
+    const device = createAuthDeviceApiActions(context);
+    const started = await device.requestCodexStart(f.actor, "personal", [200], {
+      mode: "add",
+    });
+    if (started.status !== 200) {
+      throw new Error("Expected device authentication to start");
+    }
+    const completed = await device.requestCodexComplete(
+      f.actor,
+      started.body.sessionToken,
+      [200],
+    );
+    if (!("status" in completed.body) || completed.body.status !== "complete") {
+      throw new Error("Expected a connected subscription");
+    }
+    return completed.body.provider.id;
+  }
+
+  it("pf-243 (1/4) lists a connected personal subscription with live quota details and no secrets", async () => {
+    const f = await mcpSubscriptionFixture();
+    const subscriptionId = await connectMcpSubscription(f);
+
+    const web = await mcpAdapters.web(
+      f.token(),
+      "/api/me/3rd-party-subscriptions",
+    );
+    expect(web.status).toBe(200);
+    const result = await mcpAdapters.call(f.token(), "list_subscriptions");
+    expect(result.isError).not.toBeTruthy();
+    const parsed =
+      thirdPartySubscriptionsMainContract.list.responses[200].parse(
+        mcpBody(result),
+      );
+    expect(parsed).toStrictEqual(web.body);
+    expect(parsed.subscriptions).toStrictEqual([
+      expect.objectContaining({
+        id: subscriptionId,
+        type: "codex-oauth-token",
+        isActive: true,
+        subscriptionCredits: { balance: 1250.5, unlimited: false },
+        subscriptionResetSupported: true,
+        subscriptionResetCredits: 3,
+        subscriptionUsage: {
+          fiveHour: {
+            usedPercent: 25,
+            remainingPercent: 75,
+            resetAt: "2029-12-31T20:00:00.000Z",
+            windowSeconds: 18_000,
+          },
+          weekly: {
+            usedPercent: 40,
+            remainingPercent: 60,
+            resetAt: "2030-01-01T00:00:00.000Z",
+            windowSeconds: 604_800,
+          },
+        },
+      }),
+    ]);
+    for (const account of parsed.subscriptions) {
+      expect(account).not.toHaveProperty("secrets");
+      expect(account).not.toHaveProperty("externalAccountId");
+      expect(account).not.toHaveProperty("orgId");
+      expect(account).not.toHaveProperty("userId");
+    }
+  });
+
+  it("pf-243 (2/4) hides a connected subscription from another user", async () => {
+    const f = await mcpSubscriptionFixture();
+    await connectMcpSubscription(f);
+    const peer = f.token({ sub: `user_${randomUUID()}` });
+    expect(
+      mcpBody(await mcpAdapters.call(peer, "list_subscriptions")),
+    ).toStrictEqual({
+      subscriptions: [],
+    });
+  });
+
+  it("pf-243 (3/4) hides a connected subscription from the same user in another workspace", async () => {
+    const f = await mcpSubscriptionFixture();
+    await connectMcpSubscription(f);
+    const otherOrgActor = bdd.user({
+      userId: f.actor.userId,
+      orgId: `org_${randomUUID()}`,
+    });
+    const otherOrgToken = mcpAdapters.authorize(otherOrgActor);
+    expect(
+      mcpBody(await mcpAdapters.call(otherOrgToken(), "list_subscriptions")),
+    ).toStrictEqual({
+      subscriptions: [],
+    });
+  });
+
+  it("pf-243 (4/4) keeps the Web subscription list behind its MCP scope", async () => {
+    const f = await mcpSubscriptionFixture();
+    const deniedWeb = await mcpAdapters.web(
+      f.token({ scope: "user:org:read okou:chat:read" }),
+      "/api/me/3rd-party-subscriptions",
+    );
+    expect(deniedWeb.status).toBe(403);
+  });
 });

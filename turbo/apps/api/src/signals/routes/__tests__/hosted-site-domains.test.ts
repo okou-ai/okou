@@ -869,6 +869,7 @@ function installDomainConnect(
   dns: ReturnType<typeof installDns>,
   provider: "cloudflare" | "vercel",
   templateSupported: boolean,
+  zone = "customer-example.net",
 ) {
   const discovery =
     provider === "cloudflare"
@@ -882,21 +883,16 @@ function installDomainConnect(
           api: "https://domainconnect.vercel.com",
           ux: "https://vercel.com/domain-connect",
         };
-  dns.set("_domainconnect.customer-example.net", "TXT", [
-    `"${discovery.record}"`,
-  ]);
+  dns.set(`_domainconnect.${zone}`, "TXT", [`"${discovery.record}"`]);
   server.use(
-    http.get(
-      `https://${discovery.record}/v2/customer-example.net/settings`,
-      () => {
-        return HttpResponse.json({
-          providerId: provider,
-          providerName: provider,
-          urlAPI: discovery.api,
-          urlSyncUX: discovery.ux,
-        });
-      },
-    ),
+    http.get(`https://${discovery.record}/v2/${zone}/settings`, () => {
+      return HttpResponse.json({
+        providerId: provider,
+        providerName: provider,
+        urlAPI: discovery.api,
+        urlSyncUX: discovery.ux,
+      });
+    }),
     http.get(
       `${discovery.api}/v2/domainTemplates/providers/okou.ai/services/hosted-site`,
       () => {
@@ -999,6 +995,35 @@ async function signedApplyScenario(provider: "cloudflare" | "vercel") {
   ).toBeTruthy();
   expect(listed.body.selectedDomainId).toBeNull();
   expect(domainOf(listed.body, domain.id).verification).toBeNull();
+}
+
+/** Cloudflare can sign the Okou template; only the hostname rules differ. */
+async function cloudflareSetup(options: {
+  readonly accepted: string;
+  readonly zone?: string;
+  readonly hostnameOf: (publicSlug: string) => string;
+}) {
+  const signingKey = promisify(generateKeyPair)("rsa", {
+    modulusLength: 2048,
+  });
+  const { owner, site } = await paidOwnerWithSite();
+  const dns = installDns();
+  installDomainConnect(dns, "cloudflare", true, options.zone);
+  publishSigningKey(dns, await signingKey);
+  mockEnv("HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES", options.accepted);
+  const { domain } = await addDomain(
+    owner,
+    site.siteId,
+    options.hostnameOf(site.publicSlug),
+  );
+  const setup = await accept(
+    domainsApi().siteDomainSetup({
+      headers: signIn(owner),
+      params: { siteId: site.siteId, domainId: domain.id },
+    }),
+    [200],
+  );
+  return setup.body;
 }
 
 describe("hosted site custom domain setup", () => {
@@ -1257,5 +1282,34 @@ describe("hosted site custom domain setup", () => {
     ]);
     expect(resolvedFirstB.body).toBeNull();
     expect(resolvedSecondB.body?.siteId).toBe(site.siteId);
+  });
+
+  it("pf-237 keeps Cloudflare setup manual for a hostname outside the configured acceptance list", async () => {
+    await expect(
+      cloudflareSetup({
+        accepted: "another.customer-example.net",
+        hostnameOf: (slug) => {
+          return `${slug}.customer-example.net`;
+        },
+      }),
+    ).resolves.toStrictEqual({
+      status: "manual",
+      providerName: "Cloudflare",
+      controlPanelUrl: "https://dash.cloudflare.com/",
+      automaticUrl: null,
+    });
+  });
+
+  it("pf-240 keeps Cloudflare setup manual for an apex hostname even when every hostname is accepted", async () => {
+    const zone = `apex-${randomUUID().slice(0, 8)}.net`;
+    await expect(
+      cloudflareSetup({
+        accepted: "*",
+        zone,
+        hostnameOf: () => {
+          return zone;
+        },
+      }),
+    ).resolves.toMatchObject({ status: "manual", automaticUrl: null });
   });
 });

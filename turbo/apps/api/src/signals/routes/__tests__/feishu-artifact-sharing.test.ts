@@ -545,3 +545,11 @@ test("an explicit organization visibility change refreshes viewer previews", asy
   expect(status.body.visibility).toBe("organization");
   expect(f.refreshes).toStrictEqual([{ preview_tokens: [f.previewToken] }]);
 });
+
+test("pf-247 a message from a different chat cannot authorize a protected preview", async () => {
+  const f = await fixture();
+  f.originalMessage.chat_id = "oc_other";
+  await expect(preview(f)).resolves.toStrictEqual({});
+  expect(f.prompts).toHaveLength(0);
+  expect(f.uploadedImages).toHaveLength(0);
+});
