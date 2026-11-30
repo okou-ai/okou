@@ -33,9 +33,8 @@ Single-flight ownership
 At most one in-flight owner is current for a cache key, and followers wait on that owner's
 future. Every owner path must publish either the stored entry or a no-entry result before
 releasing reserved flow capacity, so followers wake and may recheck the cache or become a
-replacement owner. Publication and capacity release are idempotent, and an old owner may
-remove itself only while it is still current; terminal cleanup supplies the no-entry fallback
-for abandoned flows.
+replacement owner. Future completion records publication. An owner removes its mapping only
+while it is still current. Terminal cleanup supplies the no-entry result for abandoned flows.
 
 Pure acceptance policy and immutable worker values are owned by
 ``codex_model_catalog_validation``; this module retains worker admission and publication.
@@ -198,7 +197,6 @@ class _FlowState:
     wrapper_stream: stream_capture.StreamCallback | None = field(default=None, repr=False)
     finalized: bool = False
     capacity_reserved: bool = True
-    result_published: bool = False
 
 
 class _ValidationAdmission(NamedTuple):
@@ -245,22 +243,18 @@ def _reserve_flow_capacity() -> bool:
 
 def _release_flow_capacity(state: _FlowState) -> None:
     global _active_flow_states
-    if not state.result_published:
-        _publish_result(state, None)
+    _publish_result(state.key, state.in_flight, None)
     if state.capacity_reserved:
         _active_flow_states -= 1
         state.capacity_reserved = False
     state.capture = None
 
 
-def _publish_result(state: _FlowState, entry: _CacheEntry | None) -> None:
-    if state.result_published:
-        return
-    state.result_published = True
-    if _in_flight.get(state.key) is state.in_flight:
-        del _in_flight[state.key]
-    if not state.in_flight.future.done():
-        state.in_flight.future.set_result(entry)
+def _publish_result(key: _CacheKey, owner: _InFlight, entry: _CacheEntry | None) -> None:
+    if _in_flight.get(key) is owner:
+        del _in_flight[key]
+    if not owner.future.done():
+        owner.future.set_result(entry)
 
 
 def _waiter_capacity_available(in_flight: _InFlight) -> bool:
@@ -868,7 +862,7 @@ async def _finalize_response_snapshot(
                     prefetched=state.in_flight.prefetch_owner,
                 )
                 evictions = _replace_entry(state.key, entry)
-                _publish_result(state, entry)
+                _publish_result(state.key, state.in_flight, entry)
                 _set_telemetry(
                     flow,
                     "model_catalog_cold_stored",
@@ -1030,10 +1024,8 @@ def reset_for_tests() -> None:
     global _active_flow_states, _owned_body_bytes, _process_hmac_key
     global _validation_admission, _validation_shut_down
     shutdown()
-    for in_flight in _in_flight.values():
-        if not in_flight.future.done():
-            in_flight.future.set_result(None)
-    _in_flight.clear()
+    for key, owner in tuple(_in_flight.items()):
+        _publish_result(key, owner, None)
     _entries.clear()
     _owned_body_bytes = 0
     _active_flow_states = 0

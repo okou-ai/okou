@@ -312,9 +312,10 @@ async def test_non_utf8_identity_headers_release_singleflight_follower(
 
 
 async def test_unsolicited_encoded_response_releases_follower_as_identity_owner(real_flow):
-    owner = catalog_flow(real_flow, version="encoded-owner")
+    version = "encoded-owner"
+    owner = catalog_flow(real_flow, version=version)
     await prepare_miss(owner)
-    follower = catalog_flow(real_flow, version="encoded-owner")
+    follower = catalog_flow(real_flow, version=version)
     follower_prepare = asyncio.create_task(
         catalog_cache.prepare_request(follower, request_end_stream=True)
     )
@@ -328,7 +329,18 @@ async def test_unsolicited_encoded_response_releases_follower_as_identity_owner(
     assert owner.response.status_code == 502
     assert follower.response is None
     assert follower.request.headers["Accept-Encoding"] == "identity"
-    catalog_cache.handle_error(follower)
+
+    # The rejected flow's terminal cleanup can run after its follower takes over.
+    catalog_cache.release_flow_state(owner)
+    next_follower = catalog_flow(real_flow, version=version)
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(catalog_cache.prepare_request(next_follower, request_end_stream=True))
+        await asyncio.sleep(0)
+        follower.response = catalog_response()
+        await finish_response(follower)
+
+    assert next_follower.response is not None
+    assert next_follower.response.content == CATALOG_BODY
 
 
 async def test_released_owner_wakes_singleflight_follower(real_flow):
