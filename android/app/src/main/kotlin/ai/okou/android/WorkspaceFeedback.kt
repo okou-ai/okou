@@ -71,14 +71,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalAccessibilityManager
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
@@ -794,32 +790,6 @@ internal fun WorkspaceFeedbackTimeout(
                 }
             }
         }
-    }
-}
-
-@Composable
-internal fun workspaceFeedbackMessageHeight(message: String, availableWidth: Dp): Dp {
-    val measurer = rememberTextMeasurer()
-    val style = MaterialTheme.typography.bodyMedium
-    return with(LocalDensity.current) {
-        val surfaceWidth =
-            minOf(
-                availableWidth.roundToPx() - 2 * feedbackSideInset.roundToPx(),
-                feedbackMaxWidth.roundToPx(),
-            )
-        val textWidth =
-            (surfaceWidth - feedbackStartPadding.roundToPx() - feedbackEndPadding.roundToPx())
-                .coerceAtLeast(0)
-        val textHeight =
-            measurer
-                .measure(
-                    message,
-                    style,
-                    constraints = Constraints(maxWidth = textWidth),
-                )
-                .size
-                .height
-        maxOf(feedbackTouchTarget, (textHeight + 2 * feedbackVerticalPadding.roundToPx()).toDp())
     }
 }
 

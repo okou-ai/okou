@@ -467,8 +467,7 @@ internal fun ChatConnectorOptionsButton(
             actions = footer,
             feedback = readFeedback.takeIf { hasReadContent },
             actionFeedback = conversationSnackbar.takeIf { feedbackInOptions },
-            inContentFeedbackMessage =
-                if (hasReadContent) stringResource(R.string.connector_refresh_failed) else null,
+            overlayReadFeedback = hasReadContent,
             centerCompactContent =
                 save == null &&
                     (coldFailure == ConnectorReadFailure.Network ||
