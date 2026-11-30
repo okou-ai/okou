@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -45,9 +46,7 @@ class ComposerDestinationOverlayTest {
 
     @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
 
-    @Test
-    fun confirmationFadesInPlaceAndFinishesImmediatelyWithoutMotion() {
-        val project = mutableStateOf<String?>("Research")
+    private fun showComposer(project: State<String?>) {
         compose.setContent {
             MaterialTheme(colorScheme = lightColorScheme(surfaceContainerLow = Color.Black)) {
                 Column(Modifier.fillMaxSize().background(Color.White).testTag("composer_host")) {
@@ -58,6 +57,12 @@ class ComposerDestinationOverlayTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun confirmationFadesInPlaceWithTheAcceleratingCurve() {
+        val project = mutableStateOf<String?>("Research")
+        showComposer(project)
         val hint = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
         val card = compose.onNodeWithTag("card")
         val transcript = compose.onNodeWithTag("transcript")
@@ -97,13 +102,20 @@ class ComposerDestinationOverlayTest {
             hint.assertDoesNotExist()
             assertEquals(initialCard, card.getUnclippedBoundsInRoot())
             assertEquals(initialTranscript, transcript.getUnclippedBoundsInRoot())
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
 
-            compose.runOnIdle {
-                animationScale.floatValue = 0f
-                project.value = "Research"
-            }
-            compose.mainClock.advanceTimeByFrame()
-            hint.assertIsDisplayed()
+    @Test
+    fun reducedMotionRemovesTheDestinationOnTheConfirmationFrame() {
+        animationScale.floatValue = 0f
+        val project = mutableStateOf<String?>("Research")
+        showComposer(project)
+        val hint = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
+        hint.assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        try {
             compose.runOnIdle { project.value = null }
             compose.mainClock.advanceTimeByFrame()
             hint.assertDoesNotExist()
