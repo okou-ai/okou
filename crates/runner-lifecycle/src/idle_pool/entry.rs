@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use super::park_transition::IdleParkCandidate;
 use crate::captured_backing::CapturedBacking;
+use crate::host_memory_operations::MemoryOperationError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IdleSandboxKind {
@@ -117,6 +118,24 @@ pub(super) struct IdleSandboxResources {
 }
 
 impl IdleSandboxResources {
+    /// Refresh the proof before admission while the caller exclusively owns the resource.
+    pub(super) fn refresh_retirement_backing(
+        &self,
+        retirement_backing: &mut Option<CapturedBacking>,
+    ) -> Result<(), MemoryOperationError> {
+        *retirement_backing = None;
+        let captured = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            let process = self
+                .sandbox
+                .backing_process()
+                .ok_or(MemoryOperationError::MissingBacking)?;
+            Ok(CapturedBacking::capture(process))
+        }))
+        .unwrap_or(Err(MemoryOperationError::ProducerLost))?;
+        *retirement_backing = Some(captured);
+        Ok(())
+    }
+
     pub(super) fn into_destroy_payload(self, policy: HomePromotionPolicy) -> IdleDestroyPayload {
         IdleDestroyPayload {
             resources: self,
@@ -176,22 +195,9 @@ impl ParkedIdleCandidate {
     /// Capture this resource's exact backing while exclusively caller-owned,
     /// outside inventory/accounting locks. Failure preserves the candidate and
     /// clears any earlier proof; guarded pool retirement never falls back.
-    pub fn capture_retirement_backing(
-        &mut self,
-    ) -> Result<(), crate::host_memory_operations::MemoryOperationError> {
-        use crate::host_memory_operations::MemoryOperationError;
-        self.retirement_backing = None;
-        let captured = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            let process = self
-                .resources
-                .sandbox
-                .backing_process()
-                .ok_or(MemoryOperationError::MissingBacking)?;
-            Ok(CapturedBacking::capture(process))
-        }))
-        .unwrap_or(Err(MemoryOperationError::ProducerLost))?;
-        self.retirement_backing = Some(captured);
-        Ok(())
+    pub fn capture_retirement_backing(&mut self) -> Result<(), MemoryOperationError> {
+        self.resources
+            .refresh_retirement_backing(&mut self.retirement_backing)
     }
 
     #[cfg(any(test, feature = "test-support"))]
