@@ -2603,27 +2603,10 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun refreshingTheVideoGrantKeepsItsPositionAndDoesNotStartPlayback() {
-        val fixture = ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() }
         val server = app.fixture.server
-        val respond = app.fixture.commandResponse
         val grant = AtomicInteger(1)
-        val reference = "walk000001.mp4"
-        app.fixture.commandResponse = { request ->
-            when (request.requestUrl?.encodedPath) {
-                "/api/artifacts/catalog/${fixture.video.id}" -> {
-                    val response = respond(request)
-                    val body = JSONObject(checkNotNull(response?.getBody()).readUtf8())
-                    body.getJSONObject("file").put("url", "/artifacts/$reference")
-                    jsonResponse(body.toString())
-                }
-                "/api/artifact-references/$reference" -> {
-                    val url = server.url("/artifact-bytes/video?grant=${grant.get()}")
-                    jsonResponse(
-                        """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"walkthrough.mp4","contentType":"video/mp4","downloadAllowed":true,"target":{"kind":"file","id":"${fixture.video.id}"}}""",
-                    )
-                }
-                else -> respond(request)
-            }
+        val fixture = installVideoGrantFixture {
+            server.url("/artifact-bytes/video?grant=${grant.get()}").toString()
         }
         openVideoPreview(fixture)
         compose.onNodeWithText("Play").performClick()
@@ -2647,6 +2630,95 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         }
     }
 
+    @Test
+    fun failedVideoRecoversAfterSuccessfulRefreshWithTheSameUrl() {
+        val url = app.fixture.server.url("/artifact-bytes/video").toString()
+        val grants = AtomicInteger()
+        val releaseGrant = CountDownLatch(1)
+        val fixture = installVideoGrantFixture {
+            if (grants.incrementAndGet() == 2) check(releaseGrant.await(10, TimeUnit.SECONDS))
+            url
+        }
+        try {
+            openVideoPreview(fixture)
+            val surface = compose.onNodeWithTag("artifact_preview_surface")
+            val frame = surface.getUnclippedBoundsInRoot()
+            compose.onNodeWithText("Play").performClick()
+            val decor = compose.activity.window.decorView
+            compose.runOnIdle {
+                val view = checkNotNull(decor.videoPreview())
+                assertEquals(url, shadowOf(view).videoURIString)
+                shadowOf(view).onErrorListener.onError(null, MediaPlayer.MEDIA_ERROR_UNKNOWN, 0)
+            }
+            val failure = "Temporarily unable to load preview"
+            awaitText(failure)
+            assertEquals(1, grants.get())
+
+            resumeArtifactRoute()
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                grants.get() == 2
+            }
+            compose.onNodeWithText(failure).assertIsDisplayed()
+            assertNull(compose.runOnIdle { decor.videoPreview() })
+
+            releaseGrant.countDown()
+            compose.waitUntil(10_000) {
+                compose.runOnIdle {
+                    decor.videoPreview()?.let { shadowOf(it).videoURIString } == url
+                }
+            }
+            val recovered = compose.runOnIdle {
+                val view = checkNotNull(decor.videoPreview())
+                shadowOf(view).onPreparedListener.onPrepared(null)
+                assertTrue(!view.isPlaying)
+                view.seekTo(1_500)
+                view
+            }
+            compose.onNodeWithText(failure).assertDoesNotExist()
+            assertEquals(frame, surface.getUnclippedBoundsInRoot())
+
+            val model = artifactModel
+            val content = model.state.value.preview?.content
+            resumeArtifactRoute()
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                grants.get() == 3 && model.state.value.preview?.content !== content
+            }
+            compose.runOnIdle {
+                assertTrue(decor.videoPreview() === recovered)
+                assertEquals(1_500, recovered.currentPosition)
+                assertTrue(!recovered.isPlaying)
+            }
+        } finally {
+            releaseGrant.countDown()
+        }
+    }
+
+    private fun installVideoGrantFixture(grantUrl: () -> String): ArtifactApiFixture {
+        val fixture = ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() }
+        val respond = app.fixture.commandResponse
+        val reference = "walk000001.mp4"
+        app.fixture.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/artifacts/catalog/${fixture.video.id}" -> {
+                    val response = respond(request)
+                    val body = JSONObject(checkNotNull(response?.getBody()).readUtf8())
+                    body.getJSONObject("file").put("url", "/artifacts/$reference")
+                    jsonResponse(body.toString())
+                }
+                "/api/artifact-references/$reference" -> {
+                    val url = grantUrl()
+                    jsonResponse(
+                        """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"walkthrough.mp4","contentType":"video/mp4","downloadAllowed":true,"target":{"kind":"file","id":"${fixture.video.id}"}}""",
+                    )
+                }
+                else -> respond(request)
+            }
+        }
+        return fixture
+    }
+
     private fun openVideoPreview(
         fixture: ArtifactApiFixture =
             ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() },
@@ -2667,6 +2739,45 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             is ViewGroup -> children.firstNotNullOfOrNull { it.videoPreview() }
             else -> null
         }
+
+    @Test
+    fun sentAudioWithAGenericMimeTypeUsesTheAudioTitleAndPlayer() {
+        val api = app.fixture
+        val fixture = ArtifactApiFixture(api).apply { install() }
+        val attachment = "launch-recording"
+        val filename = "Release recording.mp3"
+        api.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    id = "77777777-7777-4777-8777-777777777777",
+                    seq = 17,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"file","fileId":"$attachment","filenameSnapshot":"$filename","contentType":"application/octet-stream"}]}}""",
+                ),
+                historyEventWire(type = "run.completed", payload = "null"),
+            ),
+        )
+        val playback = api.server.url("/artifact-bytes/recording.mp3")
+        val respond = api.commandResponse
+        api.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/web/file-url") {
+                assertEquals(attachment, request.requestUrl?.queryParameter("file_id"))
+                jsonResponse(
+                    """{"url":"$playback","downloadUrl":"$playback","expiresAt":"2099-01-01T00:00:00.000Z","publicUrl":null}""",
+                )
+            } else respond(request)
+        }
+
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithText(fixture.sourceTitle).performClick()
+        awaitText(filename)
+        compose.onNodeWithText(filename).performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_audio_player"), 10_000)
+        compose.onNodeWithText("Audio").assertIsDisplayed()
+    }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

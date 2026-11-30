@@ -23,7 +23,6 @@ import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.isAttachmentImage
-import ai.okou.android.chat.isAttachmentVideo
 import ai.okou.android.workflows.workflowDisplayTitle
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -127,7 +126,8 @@ internal sealed interface ArtifactContent {
     // A successful authorization can return the same URL as the previous read.
     class HostedPresentation(val url: HttpUrl, val remainingRetries: Int) : ArtifactContent
 
-    data class Media(val url: HttpUrl, val video: Boolean) : ArtifactContent
+    // A fresh authorization can reuse a cached media URL.
+    class Media(val url: HttpUrl, val video: Boolean) : ArtifactContent
 
     data object Unsupported : ArtifactContent
 }
@@ -244,13 +244,7 @@ internal constructor(
         if (id.startsWith(ExternalImagePreviewPrefix)) return externalImageInfo(id)
         chatAttachment(id)?.let { file ->
             val grant = resolveChatUpload(file)
-            val kind =
-                when {
-                    file.contentType.isAttachmentImage -> ArtifactKind.Image
-                    file.contentType.isAttachmentVideo -> ArtifactKind.Video
-                    file.contentType.startsWith("audio/", ignoreCase = true) -> ArtifactKind.Audio
-                    else -> ArtifactKind.File
-                }
+            val kind = fileArtifactKind(file.contentType, file.filename)
             val access =
                 ArtifactAccess(
                     artifactHttpsUrl(grant.url),

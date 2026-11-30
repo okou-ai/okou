@@ -48,13 +48,13 @@ internal fun AudioArtifactPreview(
     active: Boolean,
     playerOpened: MutableState<Boolean>,
     playbackPosition: MutableIntState,
+    onPlaybackFailure: () -> Unit,
 ) {
     var opened by playerOpened
     var position by playbackPosition
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var startRequested by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
     var duration by remember { mutableStateOf<Int?>(null) }
     var seekPosition by remember { mutableStateOf<Float?>(null) }
     val isActive by rememberUpdatedState(active)
@@ -70,26 +70,25 @@ internal fun AudioArtifactPreview(
         startRequested = false
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { pause() }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (failed) {
-            opened = false
-            failed = false
-        }
-    }
     LaunchedEffect(active) { if (!active) pause() }
     LaunchedEffect(playing, active) {
         if (playing && active) {
             val ready = player ?: return@LaunchedEffect
-            while (true) {
+            while (playing) {
                 position = ready.currentPosition
                 delay(250)
             }
         }
     }
-    if (opened && active && !failed) {
+    if (opened && active) {
         DisposableEffect(content.url, lifecycle) {
             val audio = MediaPlayer()
             player = audio
+            fun failPlayback() {
+                duration = null
+                playing = false
+                onPlaybackFailure()
+            }
             audio.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -115,22 +114,21 @@ internal fun AudioArtifactPreview(
                 playing = false
             }
             audio.setOnErrorListener { _, _, _ ->
-                failed = true
-                playing = false
+                failPlayback()
                 true
             }
             try {
                 audio.setDataSource(content.url.toString())
                 audio.prepareAsync()
             } catch (_: IOException) {
-                failed = true
+                failPlayback()
             } catch (_: IllegalArgumentException) {
-                failed = true
+                failPlayback()
             } catch (_: SecurityException) {
-                failed = true
+                failPlayback()
             }
             onDispose {
-                if (duration != null && !failed) position = audio.currentPosition
+                if (duration != null) position = audio.currentPosition
                 audio.release()
                 player = null
                 duration = null
@@ -140,13 +138,9 @@ internal fun AudioArtifactPreview(
         }
     }
 
-    val preparing = opened && active && duration == null && !failed
+    val preparing = opened && active && duration == null
     val length = duration ?: 0
     val showLoading = rememberContentReadSkeleton(awaitingRead = preparing)
-    if (failed) {
-        PreviewStatus(R.string.artifact_preview_unavailable, ratio = false)
-        return
-    }
     Box(
         Modifier.fillMaxWidth().heightIn(min = AudioPreviewHeight).testTag("artifact_audio_player"),
         contentAlignment = Alignment.Center,

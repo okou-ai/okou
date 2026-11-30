@@ -67,6 +67,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -410,22 +411,7 @@ private fun PreviewContent(
                 contentScale = ContentScale.Fit,
             )
         content is ArtifactContent.Media ->
-            Box(
-                surface.then(
-                    if (content.video) Modifier.background(colors.surfaceContainerHigh)
-                    else Modifier,
-                ),
-            ) {
-                key(preview.info?.resource) {
-                    val opened = rememberArtifactMediaOpened()
-                    val position = rememberArtifactMediaPosition()
-                    // A renewed delivery URL replaces the player but keeps the artifact position.
-                    key(content.url) {
-                        if (content.video) VideoArtifactPreview(content, active, opened, position)
-                        else AudioArtifactPreview(content, active, opened, position)
-                    }
-                }
-            }
+            key(preview.info?.resource) { MediaArtifactPreview(content, active, surface) }
         problem != null || content == ArtifactContent.Unsupported ->
             Box(surface) {
                 PreviewStatus(
@@ -500,7 +486,7 @@ internal fun PreviewLoading(modifier: Modifier, announce: Boolean = true) {
 }
 
 @Composable
-internal fun PreviewStatus(@StringRes label: Int, ratio: Boolean = true) {
+private fun PreviewStatus(@StringRes label: Int, ratio: Boolean = true) {
     PreviewStatusFrame(ratio) { PreviewStatusText(label) }
 }
 
@@ -758,19 +744,45 @@ private fun isolatedPreview(
     }
 
 @Composable
+private fun MediaArtifactPreview(
+    content: ArtifactContent.Media,
+    active: Boolean,
+    modifier: Modifier,
+) {
+    val opened = rememberArtifactMediaOpened()
+    val position = rememberArtifactMediaPosition()
+    val frame =
+        if (content.video) modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        else modifier
+    Box(frame) {
+        // A renewed delivery URL replaces the player but keeps the artifact position.
+        key(content.url) {
+            val currentRead by rememberUpdatedState(content)
+            var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
+            val onPlaybackFailure = { failedRead = currentRead }
+            when {
+                failedRead === content ->
+                    PreviewStatus(R.string.artifact_preview_unavailable, ratio = content.video)
+                content.video ->
+                    VideoArtifactPreview(content, active, opened, position, onPlaybackFailure)
+                else -> AudioArtifactPreview(content, active, opened, position, onPlaybackFailure)
+            }
+        }
+    }
+}
+
+@Composable
 private fun VideoArtifactPreview(
     content: ArtifactContent.Media,
     active: Boolean,
     opened: MutableState<Boolean>,
     playbackPosition: MutableIntState,
+    onPlaybackFailure: () -> Unit,
 ) {
     var playRequested by opened
     var startRequested by remember { mutableStateOf(false) }
     var position by playbackPosition
-    var failed by remember { mutableStateOf(false) }
-    if (failed) {
-        PreviewStatus(R.string.artifact_preview_unavailable)
-    } else if (!playRequested) {
+    if (!playRequested) {
         PreviewStatusFrame(ratio = true) {
             ArtifactAction(
                 R.string.artifact_play,
@@ -804,7 +816,7 @@ private fun VideoArtifactPreview(
                         contentDescription = playbackLabel
                         setMediaController(MediaController(context))
                         setOnErrorListener { _, _, _ ->
-                            failed = true
+                            onPlaybackFailure()
                             true
                         }
                         setOnPreparedListener {
