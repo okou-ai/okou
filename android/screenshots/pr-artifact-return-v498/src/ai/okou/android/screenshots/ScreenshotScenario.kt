@@ -15,6 +15,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -72,8 +73,10 @@ class ScreenshotScenario {
             ) {
                 "The API 35 device did not resolve a browser package: $browserPackage"
             }
-            tap(browser)
-            await("system browser opened") { device.currentPackageName == browserPackage }
+            activate("Open in browser")
+            await("Android opened $browserPackage from the website action") {
+                device.currentPackageName == browserPackage
+            }
             assertTrue(device.pressBack())
             assertFocused(browser)
             assertEquals(before, actionBounds(browser))
@@ -100,9 +103,10 @@ class ScreenshotScenario {
 
             tap(By.text(fixture.site.title))
             assertEquals(704, node(cover).visibleBounds.width())
-            val source = By.desc("View source conversation · ${fixture.sourceTitle}")
+            val sourceLabel = "View source conversation · ${fixture.sourceTitle}"
+            val source = By.desc(sourceLabel)
             val before = scrollPreview(source)
-            tap(source)
+            activate(sourceLabel)
             tap(By.desc("Back to artifact preview"))
             assertFocused(source)
             assertEquals(before, actionBounds(source))
@@ -171,6 +175,24 @@ class ScreenshotScenario {
     private fun tap(selector: BySelector) {
         val rect = node(selector).visibleBounds
         assertTrue(device.click(rect.centerX(), rect.centerY()))
+    }
+
+    private fun activate(label: String) {
+        val root = checkNotNull(instrumentation.uiAutomation.rootInActiveWindow)
+        assertEquals(app.packageName, root.packageName.toString())
+        val node = checkNotNull(findVisibleNode(root, label)) { "Missing accessible action $label" }
+        val action = generateSequence(node) { it.parent }.first { it.isClickable }
+        assertTrue(action.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+    }
+
+    private fun findVisibleNode(node: AccessibilityNodeInfo, label: String): AccessibilityNodeInfo? {
+        if (
+            node.isVisibleToUser &&
+                (node.text?.toString() == label || node.contentDescription?.toString() == label)
+        ) return node
+        return (0 until node.childCount).firstNotNullOfOrNull { index ->
+            node.getChild(index)?.let { findVisibleNode(it, label) }
+        }
     }
 
     private fun withWorkspace(wide: Boolean, verify: (ArtifactApiFixture) -> Unit) {
