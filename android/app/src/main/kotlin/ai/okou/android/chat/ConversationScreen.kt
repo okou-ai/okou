@@ -446,7 +446,10 @@ internal fun ConversationRoute(
                 restored != null && (waitingForAnchor || waitingForSearch)
         val visibleTimeline = if (showTimeline) timeline else emptyList()
         val waitingForTimeline = waitingForHistory || !showTimeline
-        val showSkeleton = rememberContentReadSkeleton(awaitingRead = waitingForTimeline)
+        val showSkeleton =
+            rememberContentReadSkeleton(
+                state.readRound.takeIf { waitingForHistory && thread != null },
+            )
         val jumpIndex = if (pendingFind == null) -1 else foundIndex
         val row = (if (jumpIndex >= 0) jumpIndex else restoredIndex) + 1
         val offset =
@@ -1108,13 +1111,16 @@ private fun ConversationSkeleton() {
                         .height(if (turn == 0) 52.dp else 40.dp),
                     cornerRadius = 16.dp,
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(ReplyHeaderBodyGap)) {
                     Row(
-                        Modifier.heightIn(min = 48.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Modifier.heightIn(min = ReplyHeaderMinimumHeight),
+                        horizontalArrangement = Arrangement.spacedBy(ReplyHeaderItemSpacing),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ChatSkeletonBlock(Modifier.size(24.dp))
+                        ChatSkeletonBlock(
+                            Modifier.size(ReplyAvatarSize),
+                            cornerRadius = ReplyAvatarCornerRadius,
+                        )
                         ChatSkeletonBlock(Modifier.width(48.dp).height(12.dp))
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
