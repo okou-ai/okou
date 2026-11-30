@@ -166,9 +166,7 @@ test("hides the Google AI group unless the member opted into the pilot", async (
   serveSignIn();
   await openModels(false);
   await providerGroup("Claude");
-  expect(
-    screen.queryByRole("region", { name: "Google AI" }),
-  ).toBeNull();
+  expect(screen.queryByRole("region", { name: "Google AI" })).toBeNull();
 });
 
 // The catalog lists the pilot models only for members who opted in.
