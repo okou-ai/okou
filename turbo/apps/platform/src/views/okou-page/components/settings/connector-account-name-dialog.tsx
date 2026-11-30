@@ -1,7 +1,6 @@
 import type { FormEvent } from "react";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -27,41 +26,6 @@ import {
 import { visibleConnectorAccountNamePrompt$ } from "../../../../signals/okou-page/settings/connector-account-name-prompt.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 
-function presetLabel(t: TFunction, preset: ConnectorAccountNamePreset): string {
-  switch (preset) {
-    case "primary": {
-      return t(($) => {
-        return $.connectors.accounts.namePresets.primary;
-      });
-    }
-    case "secondary": {
-      return t(($) => {
-        return $.connectors.accounts.namePresets.secondary;
-      });
-    }
-    case "personal": {
-      return t(($) => {
-        return $.connectors.accounts.namePresets.personal;
-      });
-    }
-    case "work": {
-      return t(($) => {
-        return $.connectors.accounts.namePresets.work;
-      });
-    }
-    case "customer": {
-      return t(($) => {
-        return $.connectors.accounts.namePresets.customer;
-      });
-    }
-    case "company": {
-      return t(($) => {
-        return $.connectors.accounts.namePresets.company;
-      });
-    }
-  }
-}
-
 export function ConnectorAccountNameDialog() {
   const { t } = useTranslation();
   const prompt = useGet(visibleConnectorAccountNamePrompt$);
@@ -72,6 +36,26 @@ export function ConnectorAccountNameDialog() {
     saveConnectorAccountNamePrompt$,
   );
   const signal = useGet(pageSignal$);
+  const presetLabels: Record<ConnectorAccountNamePreset, string> = {
+    primary: t(($) => {
+      return $.connectors.accounts.namePresets.primary;
+    }),
+    secondary: t(($) => {
+      return $.connectors.accounts.namePresets.secondary;
+    }),
+    personal: t(($) => {
+      return $.connectors.accounts.namePresets.personal;
+    }),
+    work: t(($) => {
+      return $.connectors.accounts.namePresets.work;
+    }),
+    customer: t(($) => {
+      return $.connectors.accounts.namePresets.customer;
+    }),
+    company: t(($) => {
+      return $.connectors.accounts.namePresets.company;
+    }),
+  };
 
   if (!prompt) {
     return null;
@@ -120,7 +104,7 @@ export function ConnectorAccountNameDialog() {
             />
             <div className="flex flex-wrap gap-1.5">
               {CONNECTOR_ACCOUNT_NAME_PRESETS.map((preset) => {
-                const label = presetLabel(t, preset);
+                const label = presetLabels[preset];
                 return (
                   <ToggleButton
                     key={preset}
