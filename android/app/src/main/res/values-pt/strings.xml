@@ -72,6 +72,8 @@
     <string name="composer_new_project">Nova conversa neste Projeto</string>
     <string name="composer_message">Mensagem</string>
     <string name="composer_send">Enviar</string>
+    <string name="composer_send_to">Enviar para</string>
+    <string name="composer_project_destination">%1$s. Enviar para %2$s</string>
     <string name="composer_local_failed">Não foi possível salvar as alterações do rascunho neste dispositivo.</string>
     <string name="composer_unconfirmed">A entrega da mensagem não foi confirmada.</string>
     <string name="composer_sending">Enviando…</string>

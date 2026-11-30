@@ -38,6 +38,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 
@@ -1058,8 +1059,10 @@ internal class RecentPageState(
     val lastId: String?
         get() = recent.lastId
 
-    fun open(id: String) {
-        recent.record(id).forEach(holder::removeState)
+    fun open(id: String): List<String> = recent.record(id).onEach(::remove)
+
+    fun remove(id: String) {
+        holder.removeState(id)
     }
 
     @Composable
@@ -1068,9 +1071,58 @@ internal class RecentPageState(
     }
 }
 
+internal class ConversationUiState(
+    private val pages: RecentPageState,
+    private val composerSlots: MutableState<Map<String, String>>,
+) {
+    fun open(id: String) {
+        val expired = pages.open(id)
+        val slots = composerSlots.value
+        expired.forEach { pages.remove(composerKey(it)) }
+        val retained = if (expired.isEmpty()) slots else slots - expired.toSet()
+        composerSlots.value =
+            if (id.startsWith("new:") && id != "new:" && id !in retained)
+                retained + (id to "project-draft:${UUID.randomUUID()}")
+            else retained
+    }
+
+    fun handOffComposer(source: String, threadId: String) {
+        val sourceSlot = composerSlots.value[source] ?: source
+        pages.remove(composerKey(threadId))
+        // Retain the mounted editor for the accepted thread and give the next draft its own slot.
+        composerSlots.value =
+            composerSlots.value + (source to "after-send:$threadId") + (threadId to sourceSlot)
+        open(source)
+    }
+
+    @Composable
+    fun Content(id: String, content: @Composable () -> Unit) {
+        pages.Content(id, content)
+    }
+
+    @Composable
+    fun ComposerContent(id: String, content: @Composable () -> Unit) {
+        pages.Content(composerKey(id), content)
+    }
+
+    private fun composerKey(id: String) = "composer:${composerSlots.value[id] ?: id}"
+}
+
 @Composable
-internal fun rememberConversationUiState() =
-    rememberRecentPageState(SavedStatePolicy.CONVERSATION_STATES)
+internal fun rememberConversationUiState(): ConversationUiState {
+    val pages = rememberRecentPageState(SavedStatePolicy.CONVERSATION_STATES)
+    val composerSlots =
+        rememberSaveable(
+            stateSaver =
+                listSaver<Map<String, String>, String>(
+                    save = { it.flatMap { (id, slot) -> listOf(id, slot) } },
+                    restore = { saved -> saved.chunked(2).associate { (id, slot) -> id to slot } },
+                ),
+        ) {
+            mutableStateOf(emptyMap())
+        }
+    return remember(pages, composerSlots) { ConversationUiState(pages, composerSlots) }
+}
 
 @Composable
 private fun rememberRecentPageState(limit: Int): RecentPageState {

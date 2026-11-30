@@ -180,10 +180,12 @@ for (const entry of cases) {
     }
   }
   const cold = median(samples);
+  const coldMax = samples.length ? Math.max(...samples) : Number.NaN;
+  const fittingTier = [...tiers.values()].find((tier) => {
+    return coldMax <= tier;
+  });
   const suggested =
-    [...tiers.values()].find((tier) => {
-      return cold <= tier;
-    }) ?? "split-or-slow-setup";
+    failures > 0 ? "check-failures" : (fittingTier ?? "split-or-slow-setup");
   process.stdout.write(
     [
       entry.title.split(" ")[0] +
@@ -191,7 +193,7 @@ for (const entry of cases) {
       entry.tier,
       samples.map(ms).join(","),
       ms(cold),
-      ms(samples.length ? Math.max(...samples) : Number.NaN),
+      ms(coldMax),
       ms(median(warm.get(entry.title) ?? [])),
       suggested,
       failures,

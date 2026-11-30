@@ -72,6 +72,8 @@
     <string name="composer_new_project">이 프로젝트에서 새 대화</string>
     <string name="composer_message">메시지</string>
     <string name="composer_send">보내기</string>
+    <string name="composer_send_to">전송 대상</string>
+    <string name="composer_project_destination">%1$s. 전송 대상 %2$s</string>
     <string name="composer_local_failed">이 기기에 초안 변경 사항을 저장하지 못했습니다.</string>
     <string name="composer_unconfirmed">메시지 전송 결과를 아직 확인하지 못했습니다.</string>
     <string name="composer_sending">전송 중…</string>
