@@ -168,13 +168,15 @@ function createSharedPromptSources(
   const authorizedConnectors$ = computed(async (get) => {
     const timing = get(threadContext.dispatchTiming$);
     const startedAt = performance.now();
-    const [{ connectors, catalogQuery }, selection] = await Promise.all([
+    const [authorized, selection] = await Promise.all([
       get(bootstrap.authorizedConnectors$),
       get(threadContext.connectorSelection$),
     ]);
     if ("status" in selection) {
       throw new Error("Connector prompt requires an available Chat");
     }
+    const joinedAt = performance.now();
+    const { connectors, catalogQuery } = authorized;
     const scope = selection.connectorScope;
     const scoped = connectors.filter((connector) => {
       return connector.kind === "builtin"
@@ -187,6 +189,15 @@ function createSharedPromptSources(
       "nested",
       performance.now() - startedAt,
       finishedAt,
+      {
+        // Signed offsets show when prefetch completed before this consumer.
+        prompt_connector_authorized_ready_offset_ms:
+          authorized.readyAt - startedAt,
+        prompt_connector_authorized_projection_ms: authorized.projectionMs,
+        prompt_connector_account_selection_ready_offset_ms:
+          selection.readyAt - startedAt,
+        prompt_connector_joined_offset_ms: joinedAt - startedAt,
+      },
     );
     timing.recordDuration(
       "api_dispatch_prepare_prompt_connector_catalog_query",
