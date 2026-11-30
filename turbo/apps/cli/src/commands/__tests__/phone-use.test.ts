@@ -122,7 +122,7 @@ describe("Phone Use CLI", () => {
     );
     expect((await stat(path)).mode & 0o777).toBe(0o600);
   });
-  it("submits a snapshot-bound tap and reports its native receipt", async () => {
+  it("submits a snapshot-bound tap to the requested iOS channel and reports its native receipt", async () => {
     const id = randomUUID(),
       snapshot = randomUUID();
     const action = {
@@ -147,7 +147,11 @@ describe("Phone Use CLI", () => {
       http.post(
         "https://api.vm0.ai/api/phone-use/operations",
         async ({ request }) => {
-          expect(await request.json()).toEqual({ id, action });
+          expect(await request.json()).toEqual({
+            id,
+            deviceId: operation.deviceId,
+            action,
+          });
           return HttpResponse.json(operation);
         },
       ),
@@ -165,6 +169,8 @@ describe("Phone Use CLI", () => {
           "tap",
           "--id",
           id,
+          "--channel-id",
+          operation.deviceId,
           "--app",
           action.app,
           "--snapshot",

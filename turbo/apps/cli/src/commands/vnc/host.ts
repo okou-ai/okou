@@ -128,7 +128,7 @@ export function createVncHostCommand(): Command {
               }
               if (result.body.hosts.length === 0) {
                 console.log(
-                  "No VNC hosts available to this Run. Inspect configured hosts with okou vnc host list --scope configured --json, then use okou vnc request-access <connection-id> --reason <purpose>. Approve required SSH tunnel and KDC hosts first.",
+                  "No VNC hosts available to this Run. With Remote Devices enabled, find the device with okou remote list --json and request access with okou remote request-access <device-id> --reason <purpose>, including a separate request for any required SSH tunnel or KDC on another device. In legacy mode, approve required SSH tunnel and KDC hosts first, then find the VNC host with okou vnc host list --scope configured --json and use okou vnc request-access <connection-id> --reason <purpose>.",
                 );
                 return;
               }

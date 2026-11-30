@@ -158,9 +158,11 @@ describe("okou vnc host list", () => {
 
     await invoke();
 
-    expect(output).toHaveBeenCalledExactlyOnceWith(
-      "No VNC hosts available to this Run. Inspect configured hosts with okou vnc host list --scope configured --json, then use okou vnc request-access <connection-id> --reason <purpose>. Approve required SSH tunnel and KDC hosts first.",
-    );
+    expect(output).toHaveBeenCalledTimes(1);
+    const guidance = output.mock.calls.flat().join("\n");
+    expect(guidance).toContain("okou remote request-access <device-id>");
+    expect(guidance).toContain("required SSH tunnel or KDC on another device");
+    expect(guidance).toContain("okou vnc request-access <connection-id>");
   });
 
   it("surfaces unavailable authority instead of reporting an empty inventory", async () => {

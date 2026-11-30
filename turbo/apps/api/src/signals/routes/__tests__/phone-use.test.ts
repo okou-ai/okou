@@ -132,6 +132,13 @@ test(
       return chat.createThread(actor, {});
     });
     const run = await scenario.launchRun(actor);
+    const execution = await scenario.executionInput(actor, run.runId);
+    expect(execution.appendSystemPrompt).toContain(
+      "Pass the iOS channel ID as `--channel-id`",
+    );
+    expect(execution.appendSystemPrompt).not.toContain(
+      "No phone is authorized for this Run",
+    );
     authenticate(actor.userId, orgId, sessionId);
     const agentHeaders = { authorization: `Bearer ${run.token}` };
     const request = {
@@ -864,6 +871,18 @@ test(
       elementId: "0",
       confirmation: "Send the reviewed message",
     };
+    const mismatch = await scenario.run(() => {
+      return accept(
+        client.create({
+          headers: agentHeaders,
+          body: { id, deviceId: randomUUID(), action },
+        }),
+        [403],
+      );
+    });
+    expect(mismatch.body.error.message).toContain(
+      "does not match the phone authorized for this Run",
+    );
     const submitted = await scenario.run(() => {
       return accept(
         client.create({ headers: agentHeaders, body: { id, action } }),
@@ -904,7 +923,10 @@ test(
     );
     const duplicate = await scenario.run(() => {
       return accept(
-        client.create({ headers: agentHeaders, body: { id, action } }),
+        client.create({
+          headers: agentHeaders,
+          body: { id, deviceId: device.body.id, action },
+        }),
         [200],
       );
     });

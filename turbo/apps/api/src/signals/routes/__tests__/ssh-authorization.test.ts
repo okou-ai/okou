@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { sshHostsContract } from "@okouai/api-contracts/contracts/ssh-access";
 import { sshAccessRoutes } from "../ssh-access";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -22,6 +23,7 @@ import { sshConnectionsRoutes } from "../ssh-connections";
 import { chatRemoteAccessRoutes } from "../chat-remote-access";
 import { createRouteMocks } from "./helpers/route-test";
 import { createPublicRemoteAccessRunApi } from "./helpers/public-remote-access-run";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -125,6 +127,26 @@ describe("SSH chat authorization", () => {
     await publicRuns.finish(run, "completed");
     authenticate(run);
   }
+
+  it("directs device-mode Runs to Remote Devices and keeps legacy requests available when the switch is off", async () => {
+    const s = await scenario();
+    const request = { headers: s.token, body: s.body };
+    await updateFeatureSwitchesForUser(context, s.owner, {
+      [FeatureSwitchKey.RemoteDevices]: true,
+    });
+    const response = await accept(api().create(request), [409]);
+    expect(response.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
+
+    await updateFeatureSwitchesForUser(context, s.owner, {
+      [FeatureSwitchKey.RemoteDevices]: false,
+    });
+    const legacy = await accept(api().create(request), [200]);
+    expect(legacy.body).toMatchObject({
+      connectionId: s.host.id,
+      status: "pending",
+      enabled: false,
+    });
+  });
 
   it("approves just this host in this chat and enqueues one continuation across repeated decisions", async () => {
     const s = await scenario();

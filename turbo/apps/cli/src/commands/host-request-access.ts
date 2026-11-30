@@ -24,7 +24,7 @@ export function createHostRequestAccessCommand(protocol: "ssh" | "vnc") {
     protocol === "ssh" ? sshAuthorizationSchema : vncAuthorizationSchema;
   return new Command("request-access")
     .description(
-      `Ask the owner to allow one configured ${label} host in the current Web Chat`,
+      `Request legacy Web Chat access to one configured ${label} host`,
     )
     .argument(
       "<connection-id>",
@@ -50,7 +50,7 @@ export function createHostRequestAccessCommand(protocol: "ssh" | "vnc") {
     .option("--json", "Print the request and exact review URL as JSON")
     .addHelpText(
       "after",
-      `\nShare the exact authorizationUrl and end this Run. The user can approve in the message card; approval starts the next round. The request never enables access by itself.\nWhen connector permissions are also needed, include every diagnosed approval with --require-permission, share the existing permission/batch card alongside this URL, and put the callback only on this host request. The host card waits until those permissions are approved.\nAccess applies only to this chat, using the existing ${label} host selection. It permits ${protocol === "ssh" ? "SSH commands and file transfers as the configured remote user" : "viewing and controlling the VNC desktop"}; --reason does not restrict that access.${protocol === "vnc" ? " Approve required SSH tunnel and KDC hosts separately with okou ssh request-access first; each approval continues the task before requesting VNC access." : ""}`,
+      `\nWith Remote Devices enabled, find the device with okou remote list --json and use okou remote request-access <device-id> --reason <purpose> if access is needed.\nIn legacy mode, share the exact authorizationUrl and end this Run. The user can approve in the message card; approval starts the next round. The request never enables access by itself.\nWhen connector permissions are also needed, include every diagnosed approval with --require-permission, share the existing permission/batch card alongside this URL, and put the callback only on this host request. The host card waits until those permissions are approved.\nAccess applies only to this chat, using the existing ${label} host selection. It permits ${protocol === "ssh" ? "SSH commands and file transfers as the configured remote user" : "viewing and controlling the VNC desktop"}; --reason does not restrict that access.${protocol === "vnc" ? " Approve required SSH tunnel and KDC hosts separately with okou ssh request-access first; each approval continues the task before requesting VNC access." : ""}`,
     )
     .action(
       withErrorHandler(
@@ -92,6 +92,14 @@ export function createHostRequestAccessCommand(protocol: "ssh" | "vnc") {
             contract,
             await getClientConfig(),
           ).create({ body });
+          if (
+            result.status === 409 &&
+            result.body?.error?.code === "REMOTE_DEVICE_ACCESS_REQUIRED"
+          ) {
+            throw new Error(
+              `Find the device for the ${label} channel with okou remote list --json. If access is needed, use okou remote request-access <device-id> --reason <purpose>.`,
+            );
+          }
           if (result.status !== 200)
             handleManagementError(result, `Cannot request ${label} access`);
           const request = schema.parse(result.body);

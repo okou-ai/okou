@@ -19,7 +19,7 @@ import {
   getComputerUseCommand,
 } from "../../lib/api/domains/computer-use";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
-import { addDesktopChannelOption } from "./desktop-channel-option";
+import { addRemoteChannelOption } from "../remote-channel-option";
 import {
   computerUseOutputDir,
   writeComputerUseArtifact,
@@ -491,7 +491,7 @@ async function runWriteCommand(
 }
 
 function addTargetOptions(command: Command): Command {
-  return addDesktopChannelOption(command).option(
+  return addRemoteChannelOption(command, "Desktop").option(
     "--timeout <seconds>",
     "Maximum time to wait",
     "30",

@@ -285,6 +285,14 @@ const runGrant$ = command(
         "Enable your phone in this chat's Connectors menu. Start a new Run after authorization.",
       );
     }
+    if (
+      target.deviceId !== undefined &&
+      target.deviceId !== auth.phoneUseDeviceId
+    ) {
+      deny(
+        "The requested iOS channel does not match the phone authorized for this Run",
+      );
+    }
     const [grant] = await get(db$)
       .select({
         id: grants.id,

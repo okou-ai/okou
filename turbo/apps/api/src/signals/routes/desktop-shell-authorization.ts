@@ -93,7 +93,9 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     return error(
       409,
       "CONFLICT",
-      "Shell access requests require the current Web Chat and selected computer; refresh and retry",
+      deviceMode
+        ? "Request Shell access from the current Web Chat. Check that the Desktop channel belongs to a device you can access with okou remote list --json."
+        : "Shell access requests require the current Web Chat and selected computer; refresh and retry",
     );
   }
   const result = await set(readDesktopShellAuthorization$, auth, id, signal);
