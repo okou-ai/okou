@@ -5755,6 +5755,7 @@
         "resetTimeUnavailable": "रीसेट समय अनुपलब्ध",
         "usage": "{{provider}} उपयोग",
         "usageRemaining": "{{provider}} {{window}} शेष",
+        "usageUnavailable": "उपयोग की जानकारी उपलब्ध नहीं है",
         "weeklyLimit": "साप्ताहिक सीमा"
       },
       "switchAccount": "खाता स्थानांतरित करें",

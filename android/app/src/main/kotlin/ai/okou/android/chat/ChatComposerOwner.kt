@@ -50,7 +50,7 @@ internal class ChatComposerOwner(
     private val identity: WorkspaceIdentity,
 ) {
     class Connection(
-        val service: ChatComposerService,
+        private val remoteService: ChatComposerService?,
         val scope: CoroutineScope,
         val authorized: () -> Boolean,
         val onFailure: (Exception) -> Unit,
@@ -62,6 +62,11 @@ internal class ChatComposerOwner(
         val workflowCatalog: ComposerWorkflowCatalog? = null,
     ) {
         var retired = false
+
+        val service
+            get() = checkNotNull(remoteService)
+
+        fun canUseRemote() = remoteService != null && current()
 
         fun current() = !retired && scope.isActive && authorized()
     }
@@ -112,7 +117,7 @@ internal class ChatComposerOwner(
         else {
             connection.chatList?.retainAcceptedNewChats(journal.acceptedNewChats(), restored = true)
             resumeSends(connection)
-            resumeAttachmentUploads(connection)
+            if (restoring?.isActive != true) resumeAttachmentUploads(connection)
         }
     }
 
@@ -132,7 +137,7 @@ internal class ChatComposerOwner(
             contextConnection = null
             if (
                 mutable.value.context != ComposerContext.Ready ||
-                    connections.none { it !== connection && it.current() }
+                    connections.none { it !== connection && it.canUseRemote() }
             )
                 mutable.value = mutable.value.copy(context = ComposerContext.Idle)
         }
@@ -145,7 +150,7 @@ internal class ChatComposerOwner(
             }
         connections -= connection
         connections
-            .firstOrNull { it.current() }
+            .firstOrNull { it.canUseRemote() }
             ?.let { next ->
                 retired.forEach { synchronize(next, it.target, refresh = true) }
                 resumeSends(next)
@@ -243,19 +248,15 @@ internal class ChatComposerOwner(
                 connections
                     .filter { it.current() }
                     .forEach { it.chatList?.retainAcceptedNewChats(accepted, restored = true) }
+                store.pruneAttachmentCache(
+                    identity,
+                    restored.drafts.values
+                        .flatMap { draft -> draft.attachments.map { it.key } }
+                        .toSet(),
+                )
                 connections
-                    .firstOrNull { it.current() && it.service.attachmentService != null }
-                    ?.let { connection ->
-                        store.pruneAttachmentCache(
-                            identity,
-                            restored.drafts.values
-                                .flatMap { draft ->
-                                    draft.attachments.map { it.key }
-                                }
-                                .toSet(),
-                        )
-                        resumeAttachmentUploads(connection)
-                    }
+                    .firstOrNull { it.canUseRemote() && it.service.attachmentService != null }
+                    ?.let(::resumeAttachmentUploads)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -267,8 +268,9 @@ internal class ChatComposerOwner(
 
     fun open(connection: Connection, target: ComposerTarget): Job? {
         if (!connection.current()) return null
-        openedTarget = target
         restoreJournal()
+        if (!connection.canUseRemote()) return null
+        openedTarget = target
         if (target.threadId == null && contextJob?.isActive != true) {
             contextConnection = connection
             mutable.value = mutable.value.copy(context = ComposerContext.Loading)
@@ -383,7 +385,7 @@ internal class ChatComposerOwner(
         uris: List<Uri>,
         replacing: String? = null,
     ) {
-        if (!connection.current() || connection.service.attachmentService == null) return
+        if (!connection.canUseRemote() || connection.service.attachmentService == null) return
         val contentUris = uris.filter { it.scheme == "content" }
         if (contentUris.isEmpty()) return
         val selection = PendingAttachmentSelection(draftKey, source)
@@ -441,7 +443,7 @@ internal class ChatComposerOwner(
     }
 
     fun retryAttachment(connection: Connection, key: String) {
-        if (!connection.current() || key in attachmentJobs) return
+        if (!connection.canUseRemote() || key in attachmentJobs) return
         val attachment = attachmentDraft(key)?.value?.attachments?.firstOrNull { it.key == key }
         if (attachment?.failure == AttachmentFailure.UploadFailed) {
             val reset = updateAttachment(connection, key) { it.copy(failure = null) } ?: return
@@ -507,7 +509,7 @@ internal class ChatComposerOwner(
     }
 
     private fun resumeAttachmentUploads(connection: Connection) {
-        if (!connection.current()) return
+        if (!connection.canUseRemote()) return
         mutable.value.journal?.drafts?.values?.forEach { draft ->
             draft.attachments.forEach { startAttachment(connection, it) }
         }
@@ -696,7 +698,7 @@ internal class ChatComposerOwner(
         refresh: Boolean = false,
     ): Job? {
         if (
-            !connection.current() ||
+            !connection.canUseRemote() ||
                 target.threadId == null && mutable.value.context != ComposerContext.Ready
         )
             return null
@@ -938,7 +940,7 @@ internal class ChatComposerOwner(
         checking: Boolean = false,
         recovery: Pair<RecoverySelection, RecoveryOperationPhase>? = null,
     ): Operation? {
-        if (!connection.current() || mutable.value.journal == null) return null
+        if (!connection.canUseRemote() || mutable.value.journal == null) return null
         operations[key]?.let { previous ->
             // A previous accepted input's replaceable read never owns the next user send.
             if (

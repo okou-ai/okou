@@ -109,3 +109,13 @@ function remainingPercent(window: SubscriptionUsageWindow | null | undefined) {
 function isValidResetAt(value: string | null | undefined): value is string {
   return !!value?.trim() && !Number.isNaN(Date.parse(value));
 }
+
+export function formatSubscriptionPlan(
+  provider: ModelProviderResponse,
+): string | null {
+  const plan = provider.planType?.trim();
+  if (!plan) {
+    return null;
+  }
+  return plan.charAt(0).toUpperCase() + plan.slice(1);
+}

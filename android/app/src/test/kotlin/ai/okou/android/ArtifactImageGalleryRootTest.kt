@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -53,8 +54,86 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
         awaitImage(fixture.galleryImages.last().title)
         heading.assertTextEquals("Images")
+        compose.onNodeWithContentDescription("Image actions").assertIsFocused()
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
         compose.onNodeWithText(fixture.image.title).assertIsDisplayed()
+    }
+
+    @Test
+    fun imageDeniedOnSourceReturnKeepsKeyboardPagingAvailable() {
+        val fixture = installGallery()
+        val denied = fixture.galleryImages.last()
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        compose.onNodeWithText("Images").performClick()
+        awaitText(fixture.image.title)
+        compose.onNodeWithText(fixture.image.title).performClick()
+        awaitImage(fixture.image.title)
+        pageRight()
+        awaitImage(denied.title)
+
+        compose.onNodeWithContentDescription("Image actions").performClick()
+        awaitText("View source conversation")
+        compose.onNodeWithText("View source conversation").performClick()
+        val back = compose.onNodeWithContentDescription("Back to artifact preview")
+        back.assertIsDisplayed()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/${denied.id}")
+                MockResponse().setResponseCode(403)
+            else respond(request)
+        }
+        back.performClick()
+
+        val unavailable = hasContentDescription("Image unavailable")
+        compose.waitUntilExactlyOneExists(unavailable, 8_000)
+        compose.onNode(unavailable).assertIsFocused()
+        compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
+        compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionLeft) }
+        awaitImage(fixture.image.title)
+    }
+
+    @Test
+    fun authorizedImageKeepsPagingWhenItsSourceWasTheOnlyAction() {
+        val fixture = installGallery()
+        val remote = app.fixture.rowEventTail()
+        val opened = fixture.galleryImages.last()
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        compose.onNodeWithText("Images").performClick()
+        awaitText(opened.title)
+        compose.onNodeWithText(opened.title).performClick()
+        awaitImage(opened.title)
+
+        val actions = hasContentDescription("Image actions")
+        compose.onNode(actions).performClick()
+        awaitText("View source conversation")
+        compose.onNodeWithText("View source conversation").performClick()
+        compose.onNodeWithContentDescription("Back to artifact preview").assertIsDisplayed()
+
+        fun setSourceHidden(sequence: Long, hidden: Boolean) {
+            remote.add(
+                sequence to
+                    chatEventWire(
+                        UUID.randomUUID().toString(),
+                        sequence,
+                        kind = "sort_touched",
+                        extra = ",\"hidden\":$hidden",
+                    ),
+            )
+            compose.runOnIdle { ready.chats.refresh() }
+        }
+        setSourceHidden(24, true)
+
+        val image = hasTestTag("artifact_image_transform") and hasContentDescription(opened.title)
+        compose.waitUntilExactlyOneExists(image, 8_000)
+        compose.onNode(actions).assertDoesNotExist()
+        compose.onNode(image).assertIsFocused()
+
+        setSourceHidden(25, false)
+        compose.waitUntilExactlyOneExists(actions, 8_000)
+        compose.onNode(image).assertIsFocused()
+
+        compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionLeft) }
+        awaitImage(fixture.image.title)
     }
 
     @Test

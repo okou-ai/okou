@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_trigger_loop">Activación en bucle</string>
+    <string name="conversation_trigger_once">Activación programada única</string>
+    <string name="conversation_trigger_manual">Activación manual</string>
+    <string name="conversation_trigger_debug">Activación de depuración</string>
+    <string name="conversation_trigger_event">Activación por evento</string>
+    <string name="conversation_trigger_workflow">Activación de flujo de trabajo</string>
+    <string name="conversation_trigger_chat">Desde el chat</string>
+    <string name="conversation_trigger_external">Desde %1$s</string>
+    <string name="conversation_trigger_external_unknown">Origen externo</string>
+    <string name="conversation_trigger_body_scheduled">Se inició la ejecución programada.</string>
+    <string name="conversation_trigger_body_loop">Se inició la siguiente ejecución.</string>
+    <string name="conversation_trigger_body_once">Se inició la ejecución programada única.</string>
+    <string name="conversation_trigger_body_manual">Se inició la ejecución manual.</string>
+    <string name="conversation_trigger_body_debug">Se solicitó el resumen de depuración.</string>
+    <string name="conversation_trigger_body_webhook">Se recibió una solicitud de webhook firmada.</string>
+    <string name="conversation_trigger_body_meet">Hay una transcripción de Google Meet disponible.</string>
+    <string name="conversation_trigger_body_chat_completed">Se completó la tarea del chat de origen.</string>
+    <string name="conversation_trigger_body_chat_failed">Falló la tarea del chat de origen.</string>
+    <string name="conversation_trigger_body_chat_cancelled">Se canceló la tarea del chat de origen.</string>
+</resources>

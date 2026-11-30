@@ -51,8 +51,7 @@ export const voiceIoPolishRoutes: readonly RouteEntry[] = [
     route: voiceIoPolishSegmentsContract.post,
     handler: authRoute(
       {
-        accept: ["session", "oauth"],
-        oauthScope: "okou:voice:transcribe",
+        accept: ["session"],
         requireOrganization: true,
         missingOrganizationStatus: 401,
       },

@@ -1,25 +1,18 @@
 import { env } from "./env";
 
-export const MCP_READ_SCOPE = "okou:chat:read";
-export const MCP_REQUIRED_SCOPES = ["user:org:read", MCP_READ_SCOPE] as const;
 // Request the complete initial grant even when clients cannot add scopes later.
 export const MCP_DEFAULT_SCOPES = [
   "openid",
   "email",
   "profile",
-  ...MCP_REQUIRED_SCOPES,
+  "user:org:read",
+  "okou:chat:read",
   "okou:project:read",
   "okou:subscription:read",
   "okou:chat:send",
   "okou:chat:manage",
   "okou:run:cancel",
   "offline_access",
-] as const;
-
-// Optional native-client grants are advertised, not added to MCP's default consent.
-export const MCP_SUPPORTED_SCOPES = [
-  ...MCP_DEFAULT_SCOPES,
-  "okou:voice:transcribe",
 ] as const;
 
 function configuredUrl(value: string): URL {

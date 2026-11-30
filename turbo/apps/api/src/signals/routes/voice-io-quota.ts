@@ -23,7 +23,6 @@ export const voiceIoQuotaRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        oauthScope: "okou:voice:transcribe",
       },
       getVoiceIoQuotaInner$,
     ),

@@ -1,3 +1,4 @@
+import { CHAT_SEND_SCOPES } from "@okouai/api-contracts/contracts/chat-event-send";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { transcribeContract } from "@okouai/api-contracts/contracts/transcribe";
 import {
@@ -389,7 +390,7 @@ async function requestWebApi(
 
 interface WebToolConfig<InputSchema extends ZodType<Record<string, unknown>>> {
   readonly name: string;
-  readonly scope: string;
+  readonly requiredScopes: readonly string[];
   readonly description: string;
   readonly inputSchema: InputSchema;
   readonly outputSchema?: ZodType<Record<string, unknown>>;
@@ -408,14 +409,18 @@ function registerWebTool<InputSchema extends ZodType<Record<string, unknown>>>(
 ): void {
   const {
     name,
-    scope,
+    requiredScopes,
     description,
     inputSchema,
     outputSchema,
     annotations,
     operation,
   } = config;
-  if (!access.scopes.includes(scope)) {
+  if (
+    !requiredScopes.every((scope) => {
+      return access.scopes.includes(scope);
+    })
+  ) {
     return;
   }
   server.registerTool(
@@ -564,7 +569,7 @@ function registerInputStatusTool(
     access,
     {
       name: "get_chat_input_status",
-      scope: "okou:chat:read",
+      requiredScopes: ["okou:chat:read"],
       description: chatInputStatusContract.get.description,
       inputSchema: chatInputStatusContract.get.pathParams,
       outputSchema: chatInputStatusContract.get.responses[200],
@@ -592,7 +597,7 @@ function registerProjectTools(
     access,
     {
       name: "list_projects",
-      scope: "okou:project:read",
+      requiredScopes: ["okou:project:read"],
       description: "List your private Projects in the authorized workspace.",
       inputSchema: emptyInput,
       outputSchema: projectsContract.list.responses[200],
@@ -608,7 +613,7 @@ function registerProjectTools(
     access,
     {
       name: "list_project_threads",
-      scope: "okou:project:read",
+      requiredScopes: ["okou:project:read"],
       description:
         "List Chats currently in your Project. Pass nextAfter as after to read the next page.",
       inputSchema: projectsContract.threads.query
@@ -657,7 +662,7 @@ function registerSubscriptionTools(
     access,
     {
       name: "list_subscriptions",
-      scope: "okou:subscription:read",
+      requiredScopes: ["okou:subscription:read"],
       description:
         "List your connected personal third-party subscriptions (such as Claude Code and Codex) with live usage windows, provider credits, reset credits, and reset cadence using GET /api/me/3rd-party-subscriptions. Upstream quota fields are omitted when unsupported or null when a live read is unavailable.",
       inputSchema: emptyInput,
@@ -689,7 +694,7 @@ function registerReadTools(
     access,
     {
       name: "list_models",
-      scope: "okou:chat:read",
+      requiredScopes: ["okou:chat:read"],
       description: "List available models using GET /api/run-models.",
       inputSchema: emptyInput,
       outputSchema: runModelsMainContract.list.responses[200],
@@ -705,7 +710,7 @@ function registerReadTools(
     access,
     {
       name: "get_chat_thread_list",
-      scope: "okou:chat:read",
+      requiredScopes: ["okou:chat:read"],
       description:
         "Read the current user's workspace Chat list. The initial response includes a compacted Chat list snapshot and one bounded page of lifecycle events. Apply events after the snapshot. Continue with the last event's seqId as sinceSeqId when hasMore is true. Continuation pages return snapshot: null. On 410, restart without sinceSeqId.",
       inputSchema: mcpGetChatThreadInputSchema,
@@ -722,7 +727,7 @@ function registerReadTools(
     access,
     {
       name: "get_chat_messages",
-      scope: "okou:chat:read",
+      requiredScopes: ["okou:chat:read"],
       description:
         "Get one conversation's R2 snapshot pointer (null before compaction) and one bounded raw event-row page with canonical eventId, threadId and nullable runId references. Event identities, replacement references, paired cursors and payloads keep their native meaning. Use the known threadId to check recent sends without relying on search. Omit the cursor initially; rows start after the snapshot boundary, or at zero when snapshot is null. To inspect archived events, download snapshot.url (gzip NDJSON); downloaded rows retain native Web format, including id and chatThreadId. While hasMore is true, continue with cursor.lastSeqId as sinceSeqId and cursor.lastEventId as sinceEventId. On 410, restart from a fresh snapshot. Does not download, decompress or reconstruct history.",
       inputSchema: mcpGetChatMessagesInputSchema,
@@ -739,7 +744,7 @@ function registerReadTools(
     access,
     {
       name: "search_chat_messages",
-      scope: "okou:chat:read",
+      requiredScopes: ["okou:chat:read"],
       description:
         "Search using keyword and optional projectId. Selects up to 500 scoped keyword candidates without ordering, then sorts only those candidates by time and returns at most 100 messages. It does not guarantee the newest matches across all history. Pagination is not supported, and no continuation cursor or completeness signal is returned. Fewer than 100 results do not prove that all matches have been found. Hits and matchedMessage expose threadId; matchedMessage.runId is nullable. Hits expose the current projectId and projectName, or null when the Chat has no Project. The index updates asynchronously: recent messages may be missing even after a Run completes, and an empty result does not prove absence. No index freshness signal or lag bound is returned. To confirm a recent send, use get_chat_messages with its known threadId and inspect the snapshot and event pages; do not resend solely because search is empty.",
       inputSchema: mcpProjectChatSearchContract.search.query,
@@ -761,7 +766,7 @@ function registerReadTools(
     access,
     {
       name: "get_chat_indicators",
-      scope: "okou:chat:read",
+      requiredScopes: ["okou:chat:read"],
       description:
         "Show active (pending/running) and unread (completed/failed/cancelled) indicators for visible Chats. This limited, non-atomic list does not prove Run completion. Use get_chat_messages with the known threadId and check terminal events for the matching runId to confirm an outcome. Does not mark threads read.",
       inputSchema: emptyInput,
@@ -796,7 +801,7 @@ function registerMetadataTools(
     access,
     {
       name: "get_chat_activity_summary",
-      scope: "okou:chat:read",
+      requiredScopes: ["okou:chat:read"],
       description:
         "Request the existing Web public activity summary for threadId and runId.",
       inputSchema: mcpGetChatActivitySummaryInputSchema,
@@ -818,7 +823,7 @@ function registerMetadataTools(
     access,
     {
       name: "rename_chat_thread",
-      scope: "okou:chat:manage",
+      requiredScopes: ["okou:chat:manage"],
       description:
         "Rename threadId with the existing Web rename body. Returns no content on Web 204.",
       inputSchema: mcpRenameChatThreadInputSchema,
@@ -839,7 +844,7 @@ function registerMetadataTools(
     access,
     {
       name: "update_chat_thread_model",
-      scope: "okou:chat:manage",
+      requiredScopes: ["okou:chat:manage"],
       description:
         "Update threadId with the existing Web model-selection body, including its effort/tier/event semantics. Returns no content on Web 204.",
       inputSchema: mcpUpdateChatThreadModelInputSchema,
@@ -867,7 +872,7 @@ function registerMutationTools(
     access,
     {
       name: "send_chat_message",
-      scope: "okou:chat:send",
+      requiredScopes: CHAT_SEND_SCOPES,
       description:
         "Start a Chat with optional projectId, or continue by threadId. Supply either a plain text prompt or the full version 1 Chat userMessage document with ordered parts. The server records the authenticated MCP client as the source. Each voice part contains ordered clips referencing previously uploaded private audio file IDs. Generates and returns the accepted input's eventId with threadId and createdAt. Use eventId with revoke_queued_message to recall it while queued. Use get_chat_input_status with threadId and eventId for a bounded read of its retained Chat disposition and matching terminal event. Consumption alone does not prove completion. Supply the same clientEventId when retrying a send after a lost acknowledgement to recover its original threadId and eventId.",
       inputSchema: mcpSendChatMessageInputSchema,
@@ -889,7 +894,7 @@ function registerMutationTools(
     access,
     {
       name: "revoke_queued_message",
-      scope: "okou:run:cancel",
+      requiredScopes: ["okou:run:cancel"],
       description:
         "Recall the queued input identified by eventId through the ordinary Web recall event. Maps eventId to native revokesEventId; no original-input lookup or before/after state checks.",
       inputSchema: mcpRevokeQueuedMessageInputSchema,
@@ -924,7 +929,7 @@ function registerMutationTools(
     access,
     {
       name: "cancel_run",
-      scope: "okou:run:cancel",
+      requiredScopes: ["okou:run:cancel"],
       description:
         "Cancel runId through POST /api/runs/:id/cancel, with Web ownership and cancellation side effects. Returns runId, status and message.",
       inputSchema: mcpCancelRunInputSchema,
@@ -961,7 +966,7 @@ function registerDeviceChatTools(
     access,
     {
       name: "create_chat_thread",
-      scope: "okou:chat:send",
+      requiredScopes: ["okou:chat:send"],
       description:
         "Create an empty Chat. Reuse clientThreadId to recover the same thread after a lost response.",
       inputSchema: chatThreadsContract.create.body
@@ -994,7 +999,7 @@ function registerDeviceChatTools(
     access,
     {
       name: "get_chat_realtime_token",
-      scope: "okou:chat:read",
+      requiredScopes: ["okou:chat:read"],
       description:
         "Get a signed, subscribe-only Ably TokenRequest. Exchange it with Ably and subscribe to the user/workspace channel in its capability. On attach, reconnect, or a thread notification, resume get_chat_messages from the last applied cursor. Call again to renew.",
       inputSchema: emptyInput,
@@ -1016,7 +1021,7 @@ function registerDeviceChatTools(
     access,
     {
       name: "prepare_voice_upload",
-      scope: "okou:chat:send",
+      requiredScopes: ["okou:chat:send"],
       description:
         "Prepare a private WAV upload. PUT the audio to uploadUrl with uploadHeaders, then call complete_voice_upload with the returned id.",
       inputSchema: uploadsContract.preparePrivate.body
@@ -1040,7 +1045,7 @@ function registerDeviceChatTools(
     access,
     {
       name: "complete_voice_upload",
-      scope: "okou:chat:send",
+      requiredScopes: ["okou:chat:send"],
       description:
         "Complete an owned WAV upload after its PUT succeeds. Use the returned id as a voice clip fileId in send_chat_message.",
       inputSchema: uploadsContract.complete.body.pick({ id: true }).strict(),
@@ -1062,7 +1067,7 @@ function registerDeviceChatTools(
     access,
     {
       name: "get_voice_playback_url",
-      scope: "okou:chat:read",
+      requiredScopes: ["okou:chat:read"],
       description: "Get a temporary playback URL for an owned WAV voice clip.",
       inputSchema: transcribeContract.playback.pathParams.strict(),
       outputSchema: transcribeContract.playback.responses[200],

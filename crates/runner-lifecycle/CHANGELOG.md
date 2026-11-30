@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.65](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.18.64...runner-lifecycle-v0.18.65) (2026-11-30)
+
+
+### Refactoring
+
+* **runner-lifecycle:** share idle retirement backing capture ([#52096](https://github.com/okou-ai/okou/issues/52096)) ([25885c3](https://github.com/okou-ai/okou/commit/25885c3ee127e50af2cf8e785d12810f5f1ad32e))
+
 ## [0.18.64](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.18.63...runner-lifecycle-v0.18.64) (2026-11-30)
 
 ## [0.18.63](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.18.62...runner-lifecycle-v0.18.63) (2026-11-30)

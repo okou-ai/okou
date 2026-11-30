@@ -12,7 +12,6 @@ import {
   vertexTextRequestSchema,
   vertexTextResponse,
 } from "./helpers/google-text";
-import { createMcpWebApi } from "./helpers/mcp-web-api";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -217,32 +216,6 @@ describe("POST /api/voice-io/polish/segments", () => {
 
     const response = await accept(
       signIn(admin).post({ headers, body: { segments: [...segments] } }),
-      [200],
-    );
-
-    expect(response.body).toStrictEqual({
-      text: "Ship the release on Monday.",
-    });
-    expectMergedRequest(requests);
-  });
-
-  it("voice-io-polish-012 merges ordered segments for an OAuth access token without answering them", async () => {
-    const admin = await onboardedAdmin();
-    const issue = createMcpWebApi(context).authorize(admin);
-    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
-      data: [{ role: "org:admin", organization: { id: admin.orgId } }],
-      totalCount: 1,
-    });
-    const token = issue({ scope: "user:org:read okou:voice:transcribe" });
-    const requests = googleReplies(() => {
-      return vertexTextResponse("Ship the release on Monday.");
-    });
-
-    const response = await accept(
-      api().post({
-        headers: { authorization: `Bearer ${token}` },
-        body: { segments: [...segments] },
-      }),
       [200],
     );
 

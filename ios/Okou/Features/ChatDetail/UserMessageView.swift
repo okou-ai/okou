@@ -20,7 +20,7 @@ struct UserMessageView<SendingIndicator: View>: View {
     let files = message.attachments.filter { !$0.isVoiceRecording }
     let parts = document.transcriptBodyParts
     let voiceIDs = message.attachments.filter(\.isVoiceRecording).map(\.id)
-    let hasBody = !parts.isEmpty || message.inputError != nil
+    let hasBody = !parts.isEmpty
     let playback = loadsAttachments ? voicePlayback : nil
     let bubbleInset: CGFloat = 14
     VStack(alignment: .trailing, spacing: OkouSpace.sm) {
@@ -45,21 +45,11 @@ struct UserMessageView<SendingIndicator: View>: View {
       }
       if hasBody {
         UserMessageBubbleLayout {
-          VStack(alignment: .leading, spacing: OkouSpace.ten) {
-            UserMessageBody(
-              parts: parts, webURL: webURL,
-              sourceTitle: document.annotation?.isForwardedChat == true
-                ? document.annotation?.titleSnapshot : nil)
-            if let error = message.inputError {
-              let reason = ChatFailure.BillingReason(diagnostic: error)
-              Label(
-                reason.map { AssistantFailureCopy.billing($0).title } ?? error,
-                okouSymbol: "circle-alert"
-              )
-              .font(.okou(.subheadline)).foregroundStyle(OkouColor.destructive).textSelection(
-                .enabled)
-            }
-          }
+          UserMessageBody(
+            parts: parts, webURL: webURL,
+            sourceTitle: document.annotation?.isForwardedChat == true
+              ? document.annotation?.titleSnapshot : nil
+          )
           .padding(bubbleInset)
           .background(OkouColor.gray200, in: RoundedRectangle(cornerRadius: OkouRadius.chat))
           .background {

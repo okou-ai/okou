@@ -8,6 +8,12 @@ import {
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
+import {
+  withPgPoolAcquisitionCapture,
+  withPgQueryExecutionCapture,
+  type PgPoolAcquisitionCapture,
+  type PgQueryExecutionCapture,
+} from "../../lib/db-instrumentation";
 import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
 import { now } from "../../lib/time";
 import { db$ } from "../external/db";
@@ -203,6 +209,7 @@ export interface RunConnectorCatalogCapture {
   readonly query: ApiDispatchTimingObservation & {
     readonly requestedSlugCount: number;
     readonly returnedEntryCount: number;
+    readonly databaseTiming: Readonly<Record<string, string | number>>;
   };
 }
 
@@ -223,8 +230,10 @@ export function createRunConnectorCatalogCapture(
     // Metadata-only entries supply runtime metadata without exposing a skill
     // publication. Keep the publication on the same row as its logical source.
     const runtimeSlug = catalogEntrySlugIsIn(runtimeConnectorSlugs);
+    const pool: PgPoolAcquisitionCapture = { acquisitions: [] };
+    const client: PgQueryExecutionCapture = { executions: [] };
     const startedAt = performance.now();
-    const rows = await db
+    const statement = db
       .select({
         current: catalogIdentityColumns,
         entry: connectorCatalogExecutionColumns,
@@ -246,6 +255,11 @@ export function createRunConnectorCatalogCapture(
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, currentCatalogEntryMatch(slugs))
       .where(supportedCatalogSchema);
+    const rows = await withPgPoolAcquisitionCapture(pool, () => {
+      return withPgQueryExecutionCapture(client, async () => {
+        return await statement;
+      });
+    });
     const durationMs = performance.now() - startedAt;
     const finishedAt = now();
     const capturedCatalog = requireSupportedCapture(rows[0]?.current);
@@ -273,6 +287,10 @@ export function createRunConnectorCatalogCapture(
         }),
       },
     );
+    const { acquisitions } = pool;
+    const { executions } = client;
+    const checkout = acquisitions.length === 1 ? acquisitions[0] : undefined;
+    const query = executions.length === 1 ? executions[0] : undefined;
     return {
       catalog: {
         ...selection,
@@ -287,6 +305,27 @@ export function createRunConnectorCatalogCapture(
         finishedAt,
         requestedSlugCount: slugs.length,
         returnedEntryCount: bySlug.size,
+        databaseTiming: {
+          db_pool_acquire_count: acquisitions.length,
+          db_client_call_count: executions.length,
+          ...(checkout
+            ? {
+                db_pool_acquire_ms: checkout.durationMs,
+                db_pool_acquire_path: checkout.path,
+              }
+            : {}),
+          ...(query ? { db_client_call_ms: query.durationMs } : {}),
+          ...(checkout && query
+            ? {
+                // The driver call includes network and driver decoding. The
+                // remainder includes query construction, ORM mapping and overhead.
+                catalog_api_remainder_ms: Math.max(
+                  0,
+                  durationMs - checkout.durationMs - query.durationMs,
+                ),
+              }
+            : {}),
+        },
       },
     };
   });

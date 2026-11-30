@@ -134,6 +134,7 @@ internal fun ArtifactsRoute(
             )
             page.selectedId = null
             page.selectedRowIndex = null
+            page.restoreSourceArtifactId = null
             model.showArtifactVisit(null)
             model.select(null)
         }
@@ -173,6 +174,7 @@ internal fun ArtifactsRoute(
                     keyboard?.hide()
                     model.showArtifactVisit(visit)
                     page.selectedId = item.id
+                    page.restoreSourceArtifactId = null
                     model.select(item.id, item)
                 },
                 onClose = {
@@ -289,6 +291,7 @@ internal fun ArtifactSelectionPreview(
     }
     key(selectedId) {
         val id = selectedId
+        val restoreSourceFocus = page.restoreSourceArtifactId == id
         val preview = state.preview?.takeIf { it.id == id }
         val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
         val imagePreview = preview ?: ArtifactPreviewState(id, null)
@@ -311,7 +314,7 @@ internal fun ArtifactSelectionPreview(
                 }
         val openSource: (ConfirmedChat) -> Unit = {
             export.cancelShare()
-            page.restoreSource = true
+            page.restoreSourceArtifactId = id
             onSource?.invoke(it)
         }
         ArtifactLinkControls(
@@ -335,8 +338,8 @@ internal fun ArtifactSelectionPreview(
                     shareSnackbar = export.snackbar,
                     links = links,
                     onSource = source?.let { { openSource(it) } },
-                    restoreSourceFocus = page.restoreSource,
-                    onSourceFocusRestored = { page.restoreSource = false },
+                    restoreSourceFocus = restoreSourceFocus,
+                    onSourceFocusRestored = { page.restoreSourceArtifactId = null },
                     scopeTitle = scopeTitle,
                 )
             } else {
@@ -372,8 +375,8 @@ internal fun ArtifactSelectionPreview(
                             position,
                             wide && !expanded,
                             source,
-                            restoreSourceFocus = page.restoreSource,
-                            onSourceFocusRestored = { page.restoreSource = false },
+                            restoreSourceFocus = restoreSourceFocus,
+                            onSourceFocusRestored = { page.restoreSourceArtifactId = null },
                             onSource = openSource,
                             saveResult = export.result,
                             sharing = export.sharing,

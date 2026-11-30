@@ -184,9 +184,11 @@ test.each([
         return p.type === "additional_info";
       })?.text,
     ).toContain(
-      "Create " +
-        (task === "Image" ? "an image" : "a " + task.toLowerCase()) +
-        ".",
+      task === "Presentation"
+        ? "Presentation mode: produce new content as a presentation;"
+        : "Create " +
+            (task === "Image" ? "an image" : "a " + task.toLowerCase()) +
+            ".",
     );
   },
 );

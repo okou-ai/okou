@@ -5732,6 +5732,7 @@
         "resetTimeUnavailable": "リセット時間は利用不可",
         "usage": "{{provider}}の使用量",
         "usageRemaining": "{{provider}} {{window}} 残り",
+        "usageUnavailable": "使用状況を取得できません",
         "weeklyLimit": "週間上限"
       },
       "switchAccount": "アカウントを切り替える",

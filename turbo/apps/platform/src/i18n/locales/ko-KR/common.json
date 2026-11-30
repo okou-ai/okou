@@ -5732,6 +5732,7 @@
         "resetTimeUnavailable": "재설정 시간 사용 불가",
         "usage": "{{provider}} 사용량",
         "usageRemaining": "{{provider}} {{window}} 남음",
+        "usageUnavailable": "사용량 정보 없음",
         "weeklyLimit": "주간 한도"
       },
       "switchAccount": "계정 전환",

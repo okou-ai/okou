@@ -134,18 +134,6 @@ async function listTools(token?: string) {
   });
 }
 
-async function callTool(token: string, name: string) {
-  return await client.request({
-    extraHeaders: legacyHeaders(token),
-    body: {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name, arguments: {} },
-    },
-  });
-}
-
 /** Calls tools/list and reports the status with its body. */
 async function listToolsOutcome(token: string) {
   const response = await accept(listTools(token), [200, 401, 403]);
@@ -181,7 +169,7 @@ describe("external MCP authentication and transport", () => {
     expect(metadata.body).toMatchObject({
       resource: RESOURCE,
       authorization_servers: [ISSUER],
-      scopes_supported: [...DEFAULT_SCOPES.split(" "), "okou:voice:transcribe"],
+      scopes_supported: DEFAULT_SCOPES.split(" "),
     });
     expect(unauthenticated.headers.get("www-authenticate")).toBe(
       `Bearer resource_metadata="${METADATA_URL}", scope="${DEFAULT_SCOPES}"`,
@@ -227,46 +215,6 @@ describe("external MCP authentication and transport", () => {
     expect(response.body).toStrictEqual({ error: "invalid_token" });
     expect(response.headers.get("www-authenticate")).toBe(
       `Bearer resource_metadata="${METADATA_URL}", scope="${DEFAULT_SCOPES}", error="invalid_token"`,
-    );
-  });
-
-  it("mcp-server-013 denies discovery and tool calls without the chat read grant", async () => {
-    const identity = await member();
-    const token = accessToken(identity, {
-      claims: { scope: "user:org:read okou:chat:manage" },
-    });
-
-    const responses = await Promise.all([
-      accept(listTools(token), [403]),
-      accept(callTool(token, "get_chat_indicators"), [403]),
-      accept(callTool(token, "get_chat_thread_list"), [403]),
-      accept(callTool(token, "list_projects"), [403]),
-      accept(callTool(token, "list_subscriptions"), [403]),
-      accept(callTool(token, "list_models"), [403]),
-    ]);
-
-    expect(
-      responses.map((response: { readonly body: unknown }) => {
-        return response.body;
-      }),
-    ).toStrictEqual(
-      Array.from({ length: 6 }, () => {
-        return { error: "insufficient_scope" };
-      }),
-    );
-  });
-
-  it("mcp-server-014 asks for organization consent when only chat read is granted", async () => {
-    const identity = await member();
-
-    const response = await accept(
-      listTools(accessToken(identity, { claims: { scope: "okou:chat:read" } })),
-      [403],
-    );
-
-    expect(response.body).toStrictEqual({ error: "insufficient_scope" });
-    expect(response.headers.get("www-authenticate")).toBe(
-      `Bearer resource_metadata="${METADATA_URL}", scope="user:org:read okou:chat:read", error="insufficient_scope"`,
     );
   });
 

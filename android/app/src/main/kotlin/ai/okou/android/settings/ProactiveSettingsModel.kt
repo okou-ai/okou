@@ -247,22 +247,22 @@ internal class ProactiveSettingOwner(
                 requireCurrent()
                 onSessionFailure(error)
                 requireCurrent()
-                if (error.canRetryRejectedSettingWrite()) {
-                    resolve(sent, mutable.value.confirmed, rejected = true)
-                    return WriteOutcome.NotApplied
-                }
-                if (
-                    error is ApiFailure.Http &&
-                        error.status in 400..499 &&
-                        error.status !in setOf(408, 409)
-                ) {
-                    if (error.status == 403) discardConfirmation()
-                    resolve(sent, mutable.value.confirmed, rejected = true)
-                    if (error.code == "MORNING_BRIEF_MISSING_TIMEZONE") readRequested = true
-                    return WriteOutcome.NotApplied
-                }
+                val http = error as? ApiFailure.Http
+                // This conflict is emitted when the server's timezone guard skips the upsert.
+                val morningConflict =
+                    setting == ProactiveSetting.MorningBrief &&
+                        http?.status == 409 &&
+                        http.code == "MORNING_BRIEF_STATE_CONFLICT"
+                val rejected =
+                    error.canRetryRejectedSettingWrite() ||
+                        error.definitivelyRejectedWrite() ||
+                        morningConflict
+                if (rejected && http?.status == 403) discardConfirmation()
                 resolve(sent, mutable.value.confirmed, rejected = true)
-                return WriteOutcome.Unresolved
+                if (rejected && http?.code == "MORNING_BRIEF_MISSING_TIMEZONE") {
+                    readRequested = true
+                }
+                return if (rejected) WriteOutcome.NotApplied else WriteOutcome.Unresolved
             }
         publish(value)
         resolve(sent, value)

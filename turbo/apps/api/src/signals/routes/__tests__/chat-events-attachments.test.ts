@@ -942,7 +942,7 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(systemPrompt).toContain(
         "okou resource pull template:html-ppt-schoolhouse-runbook",
       );
-      expect(systemPrompt).toContain("Output format: HTML");
+      expect(systemPrompt).toContain("Package output format: HTML");
       expect(systemPrompt).toContain(
         "./generated/resources/schoolhouse/SKILL.md",
       );
@@ -996,7 +996,7 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(systemPrompt).toContain(
         "okou resource pull template:pptx-schoolhouse-runbook",
       );
-      expect(systemPrompt).toContain("Output format: PPTX");
+      expect(systemPrompt).toContain("Package output format: PPTX");
       expect(systemPrompt).toContain(
         "./generated/resources/pptx/schoolhouse-native/SKILL.md",
       );

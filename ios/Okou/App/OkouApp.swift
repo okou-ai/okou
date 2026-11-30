@@ -691,6 +691,8 @@ private struct WorkspaceNewChatComposer: View {
       },
       removeProject: store.removeNewChatProject
     )
+    .frame(maxWidth: ConversationCollectionRow.readableWidth)
+    .frame(maxWidth: .infinity)
   }
 }
 

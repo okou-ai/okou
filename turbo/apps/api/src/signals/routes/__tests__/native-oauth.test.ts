@@ -207,14 +207,15 @@ describe("native organization OAuth grants", () => {
     expect(response.status).toBe(403);
   });
 
-  it("native-oauth-006 rejects the voice quota without its grant", async () => {
+  it("native-oauth-006 rejects the voice quota for an OAuth token", async () => {
     const identity = await member();
 
     const response = await voiceQuota("/api/voice-io/quota", {
       headers: oauthHeaders(identity, "user:org:read okou:chat:read"),
     });
 
-    expect(response.status).toBe(403);
+    // #52105: voice routes no longer accept OAuth tokens at all.
+    expect(response.status).toBe(401);
   });
 
   it("native-oauth-007 rejects thread metadata without the chat read grant", async () => {

@@ -20,7 +20,6 @@ import {
   vertexVoiceResponse,
   type VertexVoiceRequest,
 } from "./helpers/google-voice";
-import { createMcpWebApi } from "./helpers/mcp-web-api";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -407,46 +406,6 @@ describe("voice input routing and reference context", () => {
     expect(textPart).toContain(JSON.stringify({ editorContext }));
     expect(textPart).toContain("PREVIOUS_TRANSCRIPT_TAIL");
     expect(textPart).toContain("AUDIO is the only source of new speech");
-  });
-
-  it("voice-io-transcribe-011 transcribes OAuth voice input with the existing paid-tier quota", async () => {
-    const { actor } = await setupProAdmin();
-    const issue = createMcpWebApi(context).authorize(actor);
-    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
-      data: [{ role: "org:admin", organization: { id: actor.orgId } }],
-      totalCount: 1,
-    });
-    const oauthToken = issue({ scope: "user:org:read okou:voice:transcribe" });
-    const oauthHeaders = { authorization: `Bearer ${oauthToken}` };
-
-    setupVertexVoice(() => {
-      return vertexTranscriptJson("Recorded speech.", "en");
-    });
-
-    const quotaBefore = await accept(
-      quotaApi.get({ headers: oauthHeaders }),
-      [200],
-    );
-    expect(quotaBefore.body.allowed).toBeTruthy();
-    expect(quotaBefore.body.count).toBe(0);
-
-    const segment = await accept(
-      transcribeApi.segment({
-        headers: oauthHeaders,
-        body: makeSegmentForm({ durationSeconds: 1 }),
-      }),
-      [200],
-    );
-    expect(segment.body).toStrictEqual({
-      transcript: "Recorded speech.",
-      language: "en",
-    });
-
-    const quotaAfter = await accept(
-      quotaApi.get({ headers: oauthHeaders }),
-      [200],
-    );
-    expect(quotaAfter.body).toStrictEqual(quotaBefore.body);
   });
 
   it("voice-io-transcribe-014 accepts the 60-minute recording boundary and rejects longer recordings", async () => {

@@ -428,9 +428,7 @@ test("chat-composer-presentation-options-004 a slide range is sent alongside the
     userMessage?.parts.find((p) => {
       return p.type === "additional_info";
     })?.text,
-  ).toMatch(
-    /Slide count: 20-24[\s\S]*different .*slide count, the message wins/i,
-  );
+  ).toMatch(/^Presentation mode: .+\nSlide count: 20-24$/);
 });
 
 test("chat-composer-presentation-options-005 removing presentation discards the Auto preference before sending", async () => {

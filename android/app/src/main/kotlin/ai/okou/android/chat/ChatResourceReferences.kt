@@ -1,16 +1,13 @@
 package ai.okou.android.chat
 
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.intOrNull
 
 internal data class ChatResourceReferences(
     val origin: ChatResourceOrigin?,
     val workflowIds: Set<String>,
 )
 
-internal sealed interface ChatResourceOrigin {
+sealed interface ChatResourceOrigin {
     data class External(val kind: String, val href: String?, val clientName: String?) :
         ChatResourceOrigin
 
@@ -29,12 +26,10 @@ internal fun chatResourceReferences(events: List<HistoryEvent>): ChatResourceRef
         val automation = type == "input.automation"
         val launch = run == firstRun && event.id == run && (type == "input.prompt" || automation)
         if (!launch && !automation) continue
-        val document = event.userMessage as? JsonObject ?: continue
-        if ((document["version"] as? JsonPrimitive)?.intOrNull != 1) continue
-        val parts = document["parts"] as? JsonArray ?: continue
+        val parts = event.userMessage.messageParts() ?: continue
         for (part in parts) {
             val annotation = part as? JsonObject ?: continue
-            if (launch && origin == null) origin = annotation.origin()
+            if (launch && origin == null) origin = annotation.chatResourceOrigin()
             if (automation && annotation.text("type") == "automation")
                 annotation.resourceId("workflowId")?.let(workflows::add)
         }
@@ -42,7 +37,7 @@ internal fun chatResourceReferences(events: List<HistoryEvent>): ChatResourceRef
     return ChatResourceReferences(origin, workflows)
 }
 
-private fun JsonObject.origin(): ChatResourceOrigin? =
+internal fun JsonObject.chatResourceOrigin(): ChatResourceOrigin? =
     when (text("type")) {
         "source" ->
             text("kind")?.let { ChatResourceOrigin.External(it, text("href"), text("clientName")) }
@@ -54,4 +49,4 @@ private fun JsonObject.origin(): ChatResourceOrigin? =
         else -> null
     }
 
-private fun JsonObject.resourceId(field: String) = text(field)?.takeIf(resourceId::matches)
+internal fun JsonObject.resourceId(field: String) = text(field)?.takeIf(resourceId::matches)

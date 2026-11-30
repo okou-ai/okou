@@ -157,9 +157,16 @@ class ProactiveSettingsModelTest {
     }
 
     @Test
-    fun revertingAQueuedToggleSettlesWithoutWaitingForTheThrottledRetry() = runTest {
+    fun revertingAQueuedToggleSettlesWithoutWaitingForTheThrottledRetry() =
+        revertingAQueuedMorningToggleAfterRejection(429)
+
+    @Test
+    fun revertingAQueuedMorningToggleDoesNotWriteAfterTheTimezoneGuardRejectsIt() =
+        revertingAQueuedMorningToggleAfterRejection(409)
+
+    private fun revertingAQueuedMorningToggleAfterRejection(status: Int) = runTest {
         ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { morningWriteStatus = 429 }
+            val fixture = ProactiveSettingsApiFixture(api).apply { morningWriteStatus = status }
             val writeStarted = CountDownLatch(1)
             val releaseWrite = CountDownLatch(1)
             fixture.beforeMorningWrite = {

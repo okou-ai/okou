@@ -144,7 +144,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     registerForTraitChanges([
       UITraitPreferredContentSizeCategory.self, UITraitLayoutDirection.self,
       UITraitLegibilityWeight.self, UITraitDisplayScale.self,
-      UITraitUserInterfaceStyle.self
+      UITraitUserInterfaceStyle.self, UITraitHorizontalSizeClass.self
     ]) { (controller: ConversationCollectionController<Content>, _: UITraitCollection) in
       controller.publishViewportChange()
       controller.prepareRowsIfNeeded()

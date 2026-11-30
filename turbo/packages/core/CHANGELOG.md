@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.891.5](https://github.com/okou-ai/okou/compare/core-v8.891.4...core-v8.891.5) (2026-11-30)
+
+
+### Bug Fixes
+
+* separate presentation context from generation intent ([#52082](https://github.com/okou-ai/okou/issues/52082)) ([a7b42e2](https://github.com/okou-ai/okou/commit/a7b42e294f9370dc5b08b52116446734857b18a9))
+
 ## [8.891.4](https://github.com/okou-ai/okou/compare/core-v8.891.3...core-v8.891.4) (2026-11-30)
 
 

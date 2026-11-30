@@ -5732,6 +5732,7 @@
         "resetTimeUnavailable": "Waktu reset tidak tersedia",
         "usage": "Penggunaan {{provider}}",
         "usageRemaining": "Sisa {{provider}} {{window}}",
+        "usageUnavailable": "Data penggunaan tidak tersedia",
         "weeklyLimit": "Batas mingguan"
       },
       "switchAccount": "Ganti akun",

@@ -262,7 +262,7 @@ test("chat-composer-create-002 queuing a presentation keeps the member's typed i
       {
         type: "additional_info",
         text: expect.stringMatching(
-          /Create a presentation[\s\S]*Slide count: 20-24/i,
+          /^Presentation mode: .+\nSlide count: 20-24$/,
         ),
       },
     ]),

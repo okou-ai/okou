@@ -139,6 +139,7 @@ internal fun ChatComposerField(
     onFollowupInserted: () -> Unit = {},
     beforeSend: () -> Unit = {},
     sendAvailable: Boolean = true,
+    optionsAvailable: Boolean = true,
     connectorOptions: ChatConnectorOptions? = null,
     manageConnectors: (ConnectorAccountTarget?) -> Unit = {},
     defaultModel: DefaultModelSettings? = null,
@@ -204,7 +205,7 @@ internal fun ChatComposerField(
     val hasDraft = state.journal != null
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
-    val workflowCatalog = model.workflowCatalog
+    val workflowCatalog = model.workflowCatalog.takeIf { optionsAvailable }
     val workflowState =
         workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()
     val workflowToken =
@@ -453,7 +454,8 @@ internal fun ChatComposerField(
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     if (
-                        connectorOptions != null ||
+                        !optionsAvailable ||
+                            connectorOptions != null ||
                             defaultModel != null ||
                             attachmentPicker != null ||
                             workflowCatalog != null
@@ -471,6 +473,7 @@ internal fun ChatComposerField(
                             conversationSnackbar = conversationSnackbar,
                             onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
                             buttonFocus = attachmentOptionsFocus,
+                            enabled = optionsAvailable,
                             attachmentPickerActive = attachmentPicker?.active == true,
                             selectWorkflow =
                                 workflowCatalog?.let { { item -> chooseWorkflow(item, null) } },
