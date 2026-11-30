@@ -13,6 +13,7 @@ import {
 import { env } from "../../lib/env";
 import {
   isS3NotFoundError,
+  artifactStorageReadError,
   readArtifactSharePolicyObject,
   readArtifactSharePolicyObject$,
   writeArtifactSharePolicyObject,
@@ -47,7 +48,7 @@ export function artifactDeliveryRecord(
       if (isS3NotFoundError(result.error)) {
         return null;
       }
-      throw result.error;
+      throw artifactStorageReadError(result.error, "read_delivery_alias");
     }
     const record = artifactDeliveryRecordSchema.parse(
       JSON.parse(result.value.buffer.toString("utf8")),
@@ -92,7 +93,7 @@ export const readArtifactDeliveryRecord$ = command(
       if (isS3NotFoundError(result.error)) {
         return null;
       }
-      throw result.error;
+      throw artifactStorageReadError(result.error, "read_delivery_alias");
     }
     const record = artifactDeliveryRecordSchema.parse(
       JSON.parse(result.value.buffer.toString("utf8")),

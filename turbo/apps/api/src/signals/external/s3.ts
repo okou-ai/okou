@@ -708,38 +708,39 @@ export function downloadS3BufferWithMaxBytes(
   );
 }
 
-const getS3Object$ = command(
-  async (
-    { get },
-    args: {
-      readonly bucket: string;
-      readonly key: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    return await get(s3ClientForBucket(args.bucket)).send(
-      new GetObjectCommand({ Bucket: args.bucket, Key: args.key }),
-      { abortSignal: signal },
-    );
-  },
-);
+interface BoundedS3Read {
+  readonly bucket: string;
+  readonly key: string;
+  readonly maxBytes: number;
+}
+
+async function readBoundedS3Object(
+  client: S3Client,
+  args: BoundedS3Read,
+  signal: AbortSignal,
+): Promise<Buffer> {
+  const response = await client.send(
+    new GetObjectCommand({ Bucket: args.bucket, Key: args.key }),
+    { abortSignal: signal },
+  );
+  return readS3ObjectBody(
+    response,
+    args.key,
+    { maxBytes: args.maxBytes },
+    signal,
+  );
+}
 
 /** Fixed reader retaining SDK failure and body validation/cancellation order. */
 export const downloadS3BufferWithMaxBytes$ = command(
   async (
-    { set },
-    args: {
-      readonly bucket: string;
-      readonly key: string;
-      readonly maxBytes: number;
-    },
+    { get },
+    args: BoundedS3Read,
     signal: AbortSignal,
   ): Promise<Buffer> => {
-    const response = await set(getS3Object$, args, signal);
-    return await readS3ObjectBody(
-      response,
-      args.key,
-      { maxBytes: args.maxBytes },
+    return await readBoundedS3Object(
+      get(s3ClientForBucket(args.bucket)),
+      args,
       signal,
     );
   },
@@ -815,6 +816,57 @@ function s3ErrorMetadata(error: unknown): {
         ? metadata.attempts
         : undefined,
   };
+}
+
+type ArtifactStorageReadOperation =
+  | "read_artifact_reference"
+  | "read_legacy_share_policy"
+  | "read_delivery_alias"
+  | "read_shared_thread_policy"
+  | "read_hosted_preview_html"
+  | "read_preview_image";
+
+export class ArtifactStorageAuthorizationError extends Error {
+  constructor(readonly storageOperation: ArtifactStorageReadOperation) {
+    super(`Object storage denied ${storageOperation}`);
+  }
+}
+
+/** A storage refusal is an operational failure even when the caller has artifact access. */
+export function artifactStorageReadError(
+  error: unknown,
+  storageOperation: ArtifactStorageReadOperation,
+): unknown {
+  const metadata = s3ErrorMetadata(error);
+  const sdk = error as {
+    readonly name?: unknown;
+    readonly Code?: unknown;
+    readonly $fault?: unknown;
+    readonly $metadata?: { readonly totalRetryDelay?: unknown };
+  } | null;
+  const accessDenied =
+    sdk?.name === "AccessDenied" || sdk?.Code === "AccessDenied";
+  if (!accessDenied && metadata.providerStatus !== 403) {
+    return error;
+  }
+  // SDK errors may contain object paths and raw responses. Keep only finite diagnostics.
+  return Object.assign(
+    new ArtifactStorageAuthorizationError(storageOperation),
+    {
+      name: accessDenied ? "AccessDenied" : "ArtifactStorageAuthorizationError",
+      ...(accessDenied ? { Code: "AccessDenied" } : {}),
+      ...(sdk?.$fault === "client" || sdk?.$fault === "server"
+        ? { $fault: sdk.$fault }
+        : {}),
+      $metadata: {
+        httpStatusCode: metadata.providerStatus,
+        attempts: metadata.providerAttempts,
+        ...(typeof sdk?.$metadata?.totalRetryDelay === "number"
+          ? { totalRetryDelay: sdk.$metadata.totalRetryDelay }
+          : {}),
+      },
+    },
+  );
 }
 
 function downloadS3BufferWithClient(
@@ -952,6 +1004,32 @@ export function downloadHostedSitesS3Buffer(
     signal,
   );
 }
+
+export const readArtifactPreviewBytes$ = command(
+  async (
+    { get },
+    operation: "read_hosted_preview_html" | "read_preview_image",
+    source: { readonly bucket: string; readonly key: string },
+    signal: AbortSignal,
+  ) => {
+    const hostedHtml = operation === "read_hosted_preview_html";
+    const client = get(
+      hostedHtml ? hostedSitesS3Client$ : s3ClientForBucket(source.bucket),
+    );
+    const result = await settle(
+      readBoundedS3Object(
+        client,
+        { ...source, maxBytes: (hostedHtml ? 4 : 10) * 1024 * 1024 },
+        signal,
+      ),
+      signal,
+    );
+    if (!result.ok) {
+      throw artifactStorageReadError(result.error, operation);
+    }
+    return result.value;
+  },
+);
 
 /**
  * Generate a presigned PUT URL so the browser/CLI can upload a file body

@@ -38,6 +38,7 @@ import { settle } from "../utils";
 import { decryptPersistentSecretValue } from "./crypto.utils";
 import {
   channelSharingResource$,
+  channelSharingUrl$,
   resolveChannelSharingResource$,
   type ChannelSharingResource,
 } from "./artifact-channel-resource.service";
@@ -415,7 +416,7 @@ export const promptSlackArtifactChannelSharing$ = command(
       });
       const blocks = slackArtifactSharingBlocks({
         token,
-        url: resource.url,
+        url: await set(channelSharingUrl$, resource, signal),
         title: resource.title,
         audience: resource.audience,
         missing: coverage.recipients.length - coverage.unconfirmed,
@@ -470,10 +471,12 @@ export function slackArtifactShareInteraction(payload: unknown) {
   if (
     !state ||
     state.workspaceId !== parsed.data.team.id ||
-    state.slackUserId !== parsed.data.user.id ||
     state.channelId !== parsed.data.channel.id
   ) {
     return { kind: "invalid" as const };
+  }
+  if (state.slackUserId !== parsed.data.user.id) {
+    return { kind: "denied" as const };
   }
   const callback = new URL(parsed.data.response_url);
   if (
@@ -600,7 +603,7 @@ export const applySlackArtifactChannelSharing$ = command(
         : null;
     if (!actor || !resource || resource.orgId !== state.orgId) {
       return {
-        text: "This sharing action is no longer available. Share the link again after checking your account and permissions.",
+        text: "You cannot change access to this link. This sharing action is no longer available.",
         outboxIds: [],
         refresh: null,
       };

@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
+import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { array, literal, object, string, unknown as zUnknown } from "zod";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
-import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import {
+  artifactReferencesContract,
+  artifactReferencePath,
+} from "@okouai/api-contracts/contracts/artifact-references";
 import { artifactOgContract } from "@okouai/api-contracts/contracts/artifact-og";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -131,6 +135,60 @@ function directory(users: readonly ApiTestUser[]) {
   );
 }
 
+function denyArtifactRead(prefix: string) {
+  const storage = context.mocks.s3.send.getMockImplementation()!;
+  context.mocks.s3.send.mockImplementation((command, ...options) => {
+    if (
+      command instanceof GetObjectCommand &&
+      command.input.Key?.startsWith(prefix)
+    ) {
+      return Promise.reject(
+        Object.assign(new Error("Policy storage denied"), {
+          name: "AccessDenied",
+          $metadata: { httpStatusCode: 403, attempts: 1 },
+        }),
+      );
+    }
+    return storage(command, ...options);
+  });
+}
+
+async function uploadFile(owner: ApiTestUser, image = false) {
+  const prepared = await accept(
+    app(owner)(uploadsContract).prepare({
+      headers,
+      body: {
+        filename: image ? "report.png" : "report.pdf",
+        contentType: image ? "image/png" : "application/pdf",
+        size: 13,
+        purpose: "artifact",
+      },
+    }),
+    [200],
+  );
+  if (!("uploadUrl" in prepared.body)) {
+    throw new Error("Expected a single-part upload");
+  }
+  const uploaded = await fetch(prepared.body.uploadUrl, {
+    method: "PUT",
+    headers: prepared.body.uploadHeaders,
+    body: "report bytes!",
+  });
+  expect(uploaded.status).toBe(200);
+  const completed = await accept(
+    app(owner)(uploadsContract).complete({
+      headers,
+      body: { id: prepared.body.id },
+    }),
+    [200],
+  );
+  return {
+    kind: "file" as const,
+    id: prepared.body.id,
+    url: new URL(completed.body.url, env("APP_URL")).href,
+  };
+}
+
 async function fixture(
   options: {
     readonly audience?: "private" | "organization" | "public";
@@ -183,39 +241,7 @@ async function fixture(
         : `https://${prepared.publicSlug}.okou.app/`,
     };
   } else {
-    const prepared = await accept(
-      app(owner)(uploadsContract).prepare({
-        headers,
-        body: {
-          filename: options.image ? "report.png" : "report.pdf",
-          contentType: options.image ? "image/png" : "application/pdf",
-          size: 13,
-          purpose: "artifact",
-        },
-      }),
-      [200],
-    );
-    if (!("uploadUrl" in prepared.body)) {
-      throw new Error("Expected a single-part upload");
-    }
-    const uploaded = await fetch(prepared.body.uploadUrl, {
-      method: "PUT",
-      headers: prepared.body.uploadHeaders,
-      body: "report bytes!",
-    });
-    expect(uploaded.status).toBe(200);
-    const completed = await accept(
-      app(owner)(uploadsContract).complete({
-        headers,
-        body: { id: prepared.body.id },
-      }),
-      [200],
-    );
-    resource = {
-      kind: "file",
-      id: prepared.body.id,
-      url: new URL(completed.body.url, env("APP_URL")).href,
-    };
+    resource = await uploadFile(owner, options.image);
     if (options.audience && options.audience !== "private") {
       await accept(
         app(owner)(artifactAccessContract).updateVisibility({
@@ -676,11 +702,45 @@ test("does not prompt or inspect members for public artifacts", async () => {
   );
 });
 
-test("does not let a connected non-owner manage another person's artifact", async () => {
+test("posting someone else's private file keeps the URL and grants no access", async () => {
   const f = await fixture();
   const viewer = await connectedMember(f);
   await postLink(f, { user: viewer.slackUserId });
+  expect(context.mocks.slack.chat.unfurl).not.toHaveBeenCalled();
   expect(context.mocks.slack.chat.postEphemeral).not.toHaveBeenCalled();
+  await expect(shares(f)).resolves.toStrictEqual([]);
+  await expect(visibility(f)).resolves.toBe("private");
+});
+
+test("a private file owned by another user does not interrupt sharing the next link", async () => {
+  const f = await fixture();
+  const other = await connectedMember(f);
+  const file = await uploadFile(other.user);
+  const otherUrl = new URL(
+    artifactReferencePath(file.id, "report.pdf"),
+    env("APP_URL"),
+  ).href;
+  denyArtifactRead("artifact-shares/");
+  await postLink(f, { links: [{ url: otherUrl }, { url: f.resource.url }] });
+  expect(context.mocks.slack.chat.unfurl).not.toHaveBeenCalled();
+  expect(context.mocks.slack.chat.postEphemeral).toHaveBeenCalledTimes(1);
+  expect(promptActions().user).toBe(f.sender);
+  await click(f);
+  await expect(shares(f)).resolves.toStrictEqual([
+    expect.objectContaining({ email: other.user.email }),
+  ]);
+});
+
+test("a storage refusal during an owner's share reports the unresolved member and preserves access", async () => {
+  const f = await fixture();
+  const viewer = await connectedMember(f);
+  await postLink(f);
+  denyArtifactRead("artifact-references/");
+  await click(f);
+  expect(f.callbacks.at(-1)?.text).toContain("Could not finish sharing");
+  expect(f.callbacks.at(-1)?.text).toContain(`<@${viewer.slackUserId}>`);
+  expect(context.mocks.slack.chat.unfurl).not.toHaveBeenCalled();
+  expect(context.mocks.resend.send).not.toHaveBeenCalled();
   await expect(shares(f)).resolves.toStrictEqual([]);
 });
 
@@ -753,7 +813,9 @@ test.each(["user", "team", "channel", "token", "expired"])(
     const response = await click(f, "artifact_share_channel", overrides);
     expect(response.body).toMatchObject({
       response_type: "ephemeral",
-      text: expect.stringContaining("expired"),
+      text: expect.stringContaining(
+        changed === "user" ? "permission" : "expired",
+      ),
     });
     await expect(shares(f)).resolves.toStrictEqual([]);
     expect(f.callbacks).toStrictEqual([]);

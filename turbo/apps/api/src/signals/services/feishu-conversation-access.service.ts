@@ -70,41 +70,52 @@ const moderationSchema = object({
   page_token: string().optional(),
 });
 
-async function readAccessData(
-  args: {
-    token: string;
-    url: URL;
-  },
+async function fetchAccessResponse(
+  token: string,
+  url: URL,
   signal: AbortSignal,
-): Promise<unknown> {
+): Promise<Response> {
   const requested = await settle(
-    (async () => {
-      const acceptedResponse = await settle(
-        accept(
-          fetch(args.url, {
-            headers: { authorization: `Bearer ${args.token}` },
-          }),
-          [200],
-        ),
-      );
-      if (!acceptedResponse.ok) {
-        const error = acceptedResponse.error;
-        if (error instanceof HttpStatusError && error.status >= 300) {
-          return error.response;
-        }
-        throw error;
-      }
-      return acceptedResponse.value;
-    })(),
+    accept(
+      fetch(url, { headers: { authorization: `Bearer ${token}` }, signal }),
+      [200],
+    ),
     signal,
   );
-  if (!requested.ok) {
+  if (requested.ok) {
+    return requested.value;
+  }
+  if (
+    requested.error instanceof HttpStatusError &&
+    requested.error.status >= 300
+  ) {
+    return requested.error.response;
+  }
+  throw new FeishuApiError(
+    "The provider could not verify conversation access.",
+    502,
+  );
+}
+
+async function readAccessEnvelope(response: Response, signal: AbortSignal) {
+  const decoded = await settle(response.json(), signal);
+  if (!decoded.ok) {
     throw new FeishuApiError(
-      "The provider could not verify conversation access.",
+      "The provider returned invalid conversation access information.",
       502,
     );
   }
-  const response = requested.value;
+  return parseAccessData(
+    object({ code: number(), data: zUnknown().optional() }),
+    decoded.value,
+  );
+}
+
+async function readAccessData(
+  args: { token: string; url: URL },
+  signal: AbortSignal,
+): Promise<unknown> {
+  const response = await fetchAccessResponse(args.token, args.url, signal);
   if (response.status >= 500 || response.status === 429) {
     throw new FeishuApiError(
       "The provider is temporarily unable to verify conversation access.",
@@ -117,17 +128,7 @@ async function readAccessData(
       403,
     );
   }
-  const decoded = await settle(response.json(), signal);
-  if (!decoded.ok) {
-    throw new FeishuApiError(
-      "The provider returned invalid conversation access information.",
-      502,
-    );
-  }
-  const body = parseAccessData(
-    object({ code: number(), data: zUnknown().optional() }),
-    decoded.value,
-  );
+  const body = await readAccessEnvelope(response, signal);
   if (body.code !== 0) {
     throw new FeishuApiError(
       "The provider could not verify conversation access. Check the bot's chat read permissions.",
@@ -135,6 +136,86 @@ async function readAccessData(
     );
   }
   return body.data;
+}
+
+// These Get Message outcomes are scoped to the source chat, user or message.
+const unavailableMessageCodes = Object.freeze([
+  230_002, // The bot is outside the chat.
+  230_013, // The bot is unavailable to this user.
+  230_050, // The message is invisible to the caller.
+  230_110, // The message has been deleted.
+]);
+
+/** The preview callback identifies the reader. The original message owns the sender identity. */
+export async function readFeishuArtifactMessageSender(
+  credentials: { readonly token: string; readonly apiOrigin: string },
+  args: {
+    readonly messageId: string;
+    readonly chatId: string;
+    readonly tenantKey: string;
+  },
+  signal: AbortSignal,
+): Promise<string | null> {
+  const url = new URL(
+    `${credentials.apiOrigin}/open-apis/im/v1/messages/${encodeURIComponent(args.messageId)}`,
+  );
+  url.searchParams.set("user_id_type", "open_id");
+  const response = await fetchAccessResponse(credentials.token, url, signal);
+  if (
+    response.status === 404 ||
+    (response.status === 403 &&
+      !response.headers.get("content-type")?.includes("application/json"))
+  ) {
+    return null;
+  }
+  if (![200, 400, 403].includes(response.status)) {
+    throw new FeishuApiError(
+      `Message sender lookup returned HTTP ${response.status}.`,
+      502,
+    );
+  }
+  const body = await readAccessEnvelope(response, signal);
+  if (body.code !== 0 || !response.ok) {
+    if (unavailableMessageCodes.includes(body.code)) {
+      return null;
+    }
+    throw new FeishuApiError(
+      "The provider could not verify the original message sender.",
+      502,
+      body.code,
+    );
+  }
+  const messages = parseAccessData(
+    object({
+      items: array(
+        object({
+          message_id: string(),
+          chat_id: string(),
+          deleted: boolean().optional(),
+          sender: zUnknown().optional(),
+        }),
+      ),
+    }),
+    body.data,
+  );
+  const message = messages.items.find((item) => {
+    return (
+      item.message_id === args.messageId &&
+      item.chat_id === args.chatId &&
+      !item.deleted
+    );
+  });
+  const sender = object({
+    sender_type: literal("user"),
+    id_type: literal("open_id"),
+    id: string().min(1),
+    tenant_key: string().optional(),
+  }).safeParse(message?.sender);
+  return sender.success &&
+    (sender.data.tenant_key === undefined ||
+      sender.data.tenant_key === args.tenantKey)
+    ? sender.data.id
+    : null;
 }
 
 async function requireFeishuChatMember(

@@ -16,6 +16,7 @@ import {
 import { env } from "../../lib/env";
 import { artifactHash } from "../../lib/file-url";
 import {
+  artifactStorageReadError,
   readArtifactSharePolicyObject,
   writeArtifactSharePolicyObject,
 } from "../external/s3";
@@ -85,7 +86,7 @@ export const artifactReferenceRecord$ = command(
       if (stored.error instanceof Error && stored.error.name === "NoSuchKey") {
         return null;
       }
-      throw stored.error;
+      throw artifactStorageReadError(stored.error, "read_artifact_reference");
     }
     return referenceRecordSchema.parse(
       JSON.parse(stored.value.buffer.toString("utf8")),

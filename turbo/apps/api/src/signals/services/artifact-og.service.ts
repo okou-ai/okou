@@ -20,7 +20,7 @@ import {
 import { publicArtifactsBaseUrl } from "../../lib/file-url";
 import { db$ } from "../external/db";
 import {
-  downloadHostedSitesS3Buffer,
+  readArtifactPreviewBytes$,
   signPresignedGetUrl$,
 } from "../external/s3";
 import {
@@ -308,7 +308,7 @@ const authorizedOgSource$ = command(
 
 export const artifactOgMetadata$ = command(
   async (
-    { get, set },
+    { set },
     target: ArtifactOgTarget,
     variant: "slack" | undefined,
     signal: AbortSignal,
@@ -320,13 +320,11 @@ export const artifactOgMetadata$ = command(
     const metadata = source.html
       ? artifactHtmlMetadata(
           (
-            await get(
-              downloadHostedSitesS3Buffer(
-                source.html.bucket,
-                source.html.key,
-                { maxBytes: 4 * 1024 * 1024 },
-                signal,
-              ),
+            await set(
+              readArtifactPreviewBytes$,
+              "read_hosted_preview_html",
+              source.html,
+              signal,
             )
           ).toString("utf8"),
         )

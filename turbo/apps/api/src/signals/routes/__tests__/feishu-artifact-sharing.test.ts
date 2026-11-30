@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { Readable } from "node:stream";
-import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { http, HttpResponse } from "msw";
-import { array, object, string } from "zod";
+import { array, literal, object, string } from "zod";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
@@ -19,7 +18,11 @@ import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
-import { hostedTextFile } from "./helpers/api-bdd-host-files";
+import {
+  hostedTextFile,
+  uploadHostedTextFiles,
+} from "./helpers/api-bdd-host-files";
+import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { installArtifactFeishuForTest } from "./helpers/feishu-artifact-install";
 import { createRouteMocks } from "./helpers/route-test";
@@ -108,47 +111,7 @@ async function fixture(
     platform,
   );
   directory([owner]);
-  const stored = createHostBddApi(context).captureHostedSitesS3();
-  const storage = context.mocks.s3.send.getMockImplementation()!;
-  context.mocks.s3.send.mockImplementation((operation, ...rest) => {
-    const key =
-      operation instanceof HeadObjectCommand ||
-      operation instanceof GetObjectCommand
-        ? operation.input.Key
-        : undefined;
-    if (
-      operation instanceof HeadObjectCommand &&
-      key?.startsWith("private-artifacts/")
-    ) {
-      return Promise.resolve({
-        ContentLength: 13,
-        ContentType: "image/png",
-        Metadata: { "artifact-id": key.split("/")[1] },
-      });
-    }
-    if (
-      operation instanceof GetObjectCommand &&
-      key?.startsWith("artifact-shares/") &&
-      !stored.objects.has(key)
-    ) {
-      return Promise.reject(
-        Object.assign(new Error("Missing publication policy"), {
-          name: "NoSuchKey",
-        }),
-      );
-    }
-    if (
-      operation instanceof GetObjectCommand &&
-      key?.startsWith("private-artifacts/") &&
-      !stored.objects.has(key)
-    ) {
-      return Promise.resolve({
-        Body: Readable.from([Buffer.from("report bytes!")]),
-        ContentLength: 13,
-      });
-    }
-    return storage(operation, ...rest);
-  });
+  installSharedThreadStorage(context);
   let resource: {
     readonly id: string;
     readonly kind: "file" | "site";
@@ -156,27 +119,17 @@ async function fixture(
   };
   if (kind === "site") {
     const host = createHostBddApi(context);
+    const html =
+      '<html><head><title>Confidential website</title><meta name="description" content="Private analysis"></head><body>Report</body></html>';
     const deployment = await host.prepareHostedSite(owner, {
       site: `chat-${randomUUID().slice(0, 8)}`,
       title: "Chat report",
       artifactKind: "hosted-site",
       spaFallback: false,
       visibility: audience,
-      files: [
-        hostedTextFile(
-          "/index.html",
-          '<html><head><title>Confidential website</title><meta name="description" content="Private analysis"></head><body>Report</body></html>',
-        ),
-      ],
+      files: [hostedTextFile("/index.html", html)],
     });
-    for (const key of stored.objects.keys()) {
-      if (key.endsWith("/index.html")) {
-        stored.objects.set(
-          key,
-          '<html><head><title>Confidential website</title><meta name="description" content="Private analysis"></head><body>Report</body></html>',
-        );
-      }
-    }
+    await uploadHostedTextFiles(deployment, { "/index.html": html });
     const completed = await host.completeHostedSite(
       owner,
       deployment.deploymentId,
@@ -199,6 +152,15 @@ async function fixture(
       }),
       [200],
     );
+    if (!("uploadUrl" in prepared.body)) {
+      throw new Error("Expected a single-part upload");
+    }
+    const uploaded = await fetch(prepared.body.uploadUrl, {
+      method: "PUT",
+      headers: prepared.body.uploadHeaders,
+      body: "report bytes!",
+    });
+    expect(uploaded.status).toBe(200);
     const completed = await accept(
       app(owner)(uploadsContract).complete({
         headers,
@@ -228,8 +190,28 @@ async function fixture(
   const updates: unknown[] = [];
   const refreshes: unknown[] = [];
   const uploadedImages: Blob[] = [];
+  const originalMessage = {
+    message_id: "om_original",
+    chat_id: chatId,
+    deleted: false,
+    sender: {
+      sender_type: "user",
+      id_type: "open_id",
+      id: installation.ownerOpenId,
+      tenant_key: installation.tenantKey,
+    },
+  };
   const base = `${installation.apiOrigin}/open-apis`;
   server.use(
+    http.get(`${base}/im/v1/messages/om_original`, ({ request }) => {
+      expect(new URL(request.url).searchParams.get("user_id_type")).toBe(
+        "open_id",
+      );
+      expect(request.headers.get("authorization")).toBe(
+        "Bearer annotation-tenant-token",
+      );
+      return HttpResponse.json({ code: 0, data: { items: [originalMessage] } });
+    }),
     http.get(`${base}/im/v1/chats/${chatId}`, () => {
       return HttpResponse.json({ code: 0, data: { chat_mode: "group" } });
     }),
@@ -285,6 +267,7 @@ async function fixture(
   const previewToken = `preview_${randomUUID()}`;
   return {
     ...installation,
+    originalMessage,
     owner,
     resource,
     chatId,
@@ -314,6 +297,7 @@ async function preview(
   f: Fixture,
   openId = f.ownerOpenId,
   eventId = randomUUID(),
+  expectedStatus = 200,
 ) {
   const response = await f.event(
     "url.preview.get",
@@ -328,6 +312,7 @@ async function preview(
       },
     },
     eventId,
+    expectedStatus,
   );
   const body: unknown = await response.json();
   await flushWaitUntilForTest();
@@ -405,7 +390,7 @@ test.each(["feishu", "lark"] as const)(
     const f = await fixture(platform);
     const viewer = await member(f);
     const denied = await preview(f, viewer.openId);
-    expect(denied).toStrictEqual({ inline: { title: "Access required" } });
+    expect(denied).toStrictEqual({});
     expect(f.uploadedImages).toHaveLength(0);
     expect(f.prompts).toHaveLength(0);
     await expect(preview(f)).resolves.toMatchObject({
@@ -447,13 +432,73 @@ test.each(["feishu", "lark"] as const)(
   },
 );
 
+test.each(["feishu", "lark"] as const)(
+  "%s leaves an unauthorized sender's link plain even for the artifact owner",
+  async (platform) => {
+    const f = await fixture(platform);
+    const sender = await member(f);
+    f.originalMessage.sender.id = sender.openId;
+    await expect(preview(f)).resolves.toStrictEqual({});
+    expect(f.uploadedImages).toHaveLength(0);
+    expect(f.prompts).toHaveLength(0);
+    await expect(shares(f)).resolves.toMatchObject({ shares: [] });
+  },
+);
+
+test("a workspace member can post a workspace-visible artifact without prompting another reader to manage it", async () => {
+  const f = await fixture("lark", "organization");
+  const sender = await member(f, true);
+  f.originalMessage.sender.id = sender.openId;
+  f.members.push("ou_unbound");
+  await expect(preview(f)).resolves.toHaveProperty("card");
+  expect(f.prompts).toHaveLength(0);
+});
+
+test("a message from a different chat cannot authorize a protected preview", async () => {
+  const f = await fixture();
+  f.originalMessage.chat_id = "oc_other";
+  await expect(preview(f)).resolves.toStrictEqual({});
+  expect(f.prompts).toHaveLength(0);
+  expect(f.uploadedImages).toHaveLength(0);
+});
+
+test("a provider refusal to identify the sender leaves a protected link plain", async () => {
+  const f = await fixture();
+  server.use(
+    http.get(`${f.apiOrigin}/open-apis/im/v1/messages/om_original`, () => {
+      return new HttpResponse(null, { status: 403 });
+    }),
+  );
+  await expect(preview(f)).resolves.toStrictEqual({});
+  expect(f.prompts).toHaveLength(0);
+  expect(f.uploadedImages).toHaveLength(0);
+  await expect(shares(f)).resolves.toMatchObject({ shares: [] });
+});
+
+test("an invisible message stays plain while an installation missing message access surfaces a failure", async () => {
+  const f = await fixture();
+  let code = 230_050;
+  server.use(
+    http.get(`${f.apiOrigin}/open-apis/im/v1/messages/om_original`, () => {
+      return HttpResponse.json({ code }, { status: 400 });
+    }),
+  );
+  await expect(preview(f)).resolves.toStrictEqual({});
+  code = 230_027;
+  await expect(
+    preview(f, f.ownerOpenId, randomUUID(), 500),
+  ).resolves.toStrictEqual({ error: "Internal server error" });
+  expect(f.prompts).toHaveLength(0);
+  expect(f.uploadedImages).toHaveLength(0);
+  await expect(shares(f)).resolves.toMatchObject({ shares: [] });
+});
+
 test("an unbound viewer gets no protected title or image and stays unresolved after sharing", async () => {
   const f = await fixture();
   const unbound = `ou_${randomUUID()}`;
   f.members.push(unbound);
-  await expect(preview(f, unbound)).resolves.toStrictEqual({
-    inline: { title: "Sign in to Okou to view" },
-  });
+  await expect(preview(f, unbound)).resolves.toStrictEqual({});
+  expect(f.prompts).toHaveLength(0);
   await preview(f);
   await click(f);
   await expect(shares(f)).resolves.toMatchObject({ shares: [] });
@@ -488,12 +533,37 @@ test.each(["user", "chat", "expired"])(
       openId: mismatch === "user" ? viewer.openId : undefined,
       chatId: mismatch === "chat" ? "oc_other" : undefined,
     });
-    expect(result).toHaveProperty("toast");
+    expect(result).toMatchObject({
+      toast: {
+        type: "error",
+        content: expect.stringContaining(
+          mismatch === "user" ? "permission" : "expired",
+        ),
+      },
+    });
     await expect(shares(f)).resolves.toMatchObject({ shares: [] });
     expect(f.updates).toHaveLength(0);
     expect(f.refreshes).toHaveLength(0);
   },
 );
+
+test("an outstanding sharing button cannot change access after the original message is recalled", async () => {
+  const f = await fixture();
+  await member(f);
+  await preview(f);
+  f.originalMessage.deleted = true;
+  await click(f, { audience: "public" });
+  expect(JSON.stringify(f.updates)).toContain("cannot change access");
+  const status = await accept(
+    app(f.owner)(artifactAccessContract).getVisibility({
+      headers,
+      params: { artifactId: f.resource.id },
+    }),
+    [200],
+  );
+  expect(status.body.visibility).toBe("private");
+  expect(f.refreshes).toHaveLength(0);
+});
 
 test("an incomplete member list never writes partial grants", async () => {
   const f = await fixture();
@@ -529,8 +599,29 @@ test("a public artifact can be previewed by an unbound reader without sharing pr
 test("hosted websites use the same viewer checks and current-member sharing", async () => {
   const f = await fixture("lark", "private", "site");
   const viewer = await member(f);
-  await expect(preview(f, viewer.openId)).resolves.toStrictEqual({
-    inline: { title: "Access required" },
+  await expect(preview(f, viewer.openId)).resolves.toStrictEqual({});
+  const storage = context.mocks.s3.send.getMockImplementation()!;
+  const hostedPrincipal = object({
+    credentials: object({
+      accessKeyId: literal("test-hosted-sites-access-key"),
+    }),
+  });
+  context.mocks.s3.send.mockImplementation((command, ...options) => {
+    if (
+      command instanceof GetObjectCommand &&
+      command.input.Bucket === "test-hosted-sites" &&
+      command.input.Key?.endsWith("/index.html") &&
+      !hostedPrincipal.safeParse(
+        context.mocks.s3.requestConfig.mock.lastCall?.[0],
+      ).success
+    ) {
+      return Promise.reject(
+        Object.assign(new Error("Hosted storage denied the HTML read"), {
+          name: "AccessDenied",
+        }),
+      );
+    }
+    return storage(command, ...options);
   });
   await expect(preview(f)).resolves.toMatchObject({
     inline: { title: "Confidential website" },
@@ -542,6 +633,35 @@ test("hosted websites use the same viewer checks and current-member sharing", as
   });
   await expect(preview(f, viewer.openId)).resolves.toHaveProperty("card");
   expect(f.refreshes).toStrictEqual([{ preview_tokens: [f.previewToken] }]);
+});
+
+test("a storage refusal fails an authorized preview while a reader without access keeps the plain link", async () => {
+  const f = await fixture("feishu");
+  const viewer = await member(f);
+  const storage = context.mocks.s3.send.getMockImplementation()!;
+  context.mocks.s3.send.mockImplementation((command, ...options) => {
+    if (
+      command instanceof GetObjectCommand &&
+      command.input.Key?.startsWith("private-artifacts/")
+    ) {
+      return Promise.reject(
+        Object.assign(new Error("Storage refused preview bytes"), {
+          name: "AccessDenied",
+          $metadata: { httpStatusCode: 403, attempts: 1 },
+        }),
+      );
+    }
+    return storage(command, ...options);
+  });
+  await expect(preview(f, viewer.openId)).resolves.toStrictEqual({});
+  expect(f.prompts).toHaveLength(0);
+  await expect(
+    preview(f, f.ownerOpenId, randomUUID(), 500),
+  ).resolves.toStrictEqual({
+    error: "Internal server error",
+  });
+  expect(f.uploadedImages).toHaveLength(0);
+  await expect(shares(f)).resolves.toMatchObject({ shares: [] });
 });
 
 test.each(["organization", "public"])(

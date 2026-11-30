@@ -164,7 +164,7 @@ export async function installArtifactFeishuForTest(
   );
 
   const callbackAddress = callbackUrl;
-  async function post(payload: unknown) {
+  async function post(payload: unknown, expectedStatus = 200) {
     const iv = randomBytes(16);
     const cipher = createCipheriv(
       "aes-256-cbc",
@@ -196,7 +196,7 @@ export async function installArtifactFeishuForTest(
       },
       body,
     });
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(expectedStatus);
     return response;
   }
   async function message(text: string) {
@@ -304,18 +304,26 @@ export async function installArtifactFeishuForTest(
     apiOrigin,
     tenantKey,
     bind,
-    event: (eventType: string, event: unknown, eventId = randomUUID()) => {
-      return post({
-        schema: "2.0",
-        header: {
-          event_id: eventId,
-          event_type: eventType,
-          tenant_key: tenantKey,
-          app_id: appId,
-          token: verificationToken,
+    event: (
+      eventType: string,
+      event: unknown,
+      eventId = randomUUID(),
+      expectedStatus = 200,
+    ) => {
+      return post(
+        {
+          schema: "2.0",
+          header: {
+            event_id: eventId,
+            event_type: eventType,
+            tenant_key: tenantKey,
+            app_id: appId,
+            token: verificationToken,
+          },
+          event,
         },
-        event,
-      });
+        expectedStatus,
+      );
     },
   };
 }
