@@ -66,6 +66,7 @@ import { JsonPreview } from "../components/json-preview.tsx";
 import type { MarkdownPreviewTreeComputed } from "../../signals/markdown-preview-tree.ts";
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
 import { ZoomableArtifactImageCanvas } from "./zoomable-image-canvas.tsx";
+import { artifactVideoFrameRef$ } from "../../signals/artifact-video-frame.ts";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -1230,6 +1231,9 @@ function ArtifactCsvBody({ text$ }: { text$: TextPreviewComputed }) {
   );
 }
 
+// Small images fill more of the stage without magnifying pixels indefinitely.
+const ARTIFACT_IMAGE_MAX_UPSCALE = 2;
+
 function ArtifactImageBody({
   recovery,
   resourceUrl,
@@ -1267,6 +1271,7 @@ function ArtifactImageBody({
                 signals={imageCanvasSignals}
                 imageTestId="artifact-sidebar-body-image"
                 contentClassName="p-6"
+                maxUpscale={ARTIFACT_IMAGE_MAX_UPSCALE}
                 pendingContent={<ArtifactSpinner />}
               >
                 {(controls) => {
@@ -1293,18 +1298,21 @@ function ArtifactVideoBody({
   filename: string;
 }) {
   const { t } = useTranslation();
+  const frameRef = useSet(artifactVideoFrameRef$);
   return (
-    <ArtifactStageShell centered>
+    <ArtifactStageShell flush scrollable={false}>
+      {/* Container units fit the frame to the stage's width and height. */}
       <div
-        className="w-full overflow-hidden rounded-xl border border-border/70 bg-black shadow-sm"
+        className="flex min-h-0 flex-1 items-center justify-center p-5 [container-type:size]"
         data-testid="artifact-sidebar-video-stage"
       >
         {resourceUrl !== null && (
           <video
+            ref={frameRef}
             src={resourceUrl}
             controls
             playsInline
-            className="block aspect-video w-full bg-black object-contain"
+            className="block aspect-[var(--artifact-video-aspect-ratio,16/9)] h-auto w-[min(100cqw,calc(100cqh*var(--artifact-video-aspect-ratio,16/9)))] rounded-xl border border-border/70 bg-black object-contain shadow-sm"
             aria-label={t(
               ($) => {
                 return $.artifacts.preview.videoLabel;

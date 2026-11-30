@@ -302,6 +302,54 @@ test("artifact-image-viewer-001 waits for decoded pixels despite knowing the fir
   expect(getNamedButton("Next image artifact", viewer)).toBeEnabled();
 });
 
+// happy-dom's computed style does not inherit custom properties.
+function inheritedProperty(element: HTMLElement, property: string): string {
+  for (
+    let node: HTMLElement | null = element;
+    node;
+    node = node.parentElement
+  ) {
+    const value = node.style.getPropertyValue(property);
+    if (value) {
+      return value;
+    }
+  }
+  return "";
+}
+
+test("artifact-image-viewer-003 enlarges a small photo toward the sidebar's size, at most twice its natural width", async () => {
+  twoImageChat();
+  context.mocks.api(webFilesContract.fileUrl, ({ query, respond }) => {
+    const url = "https://media.example.test/stations/" + query.file_id;
+    return respond(200, {
+      url,
+      downloadUrl: url,
+      expiresAt: "2099-01-01T00:00:00Z",
+      publicUrl: null,
+    });
+  });
+  const decoded = context.mocks.deferred<void>();
+  vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(() => {
+    return decoded.promise;
+  });
+  const viewer = await openFirstPhoto();
+  const picture = await within(viewer).findByAltText("quay.png");
+  Object.defineProperties(picture, {
+    naturalWidth: { configurable: true, value: 400 },
+    naturalHeight: { configurable: true, value: 300 },
+  });
+  decoded.resolve();
+  await waitFor(() => {
+    return expect(picture).toBeVisible();
+  });
+  expect(inheritedProperty(picture, "--zoomable-image-aspect-ratio")).toBe(
+    "400 / 300",
+  );
+  expect(inheritedProperty(picture, "--zoomable-image-max-width")).toBe(
+    "800px",
+  );
+});
+
 test("artifact-image-viewer-002 keeps keyboard focus through the next photo's URL and decoding", async () => {
   twoImageChat();
   const secondUrl = context.mocks.deferred<void>();
