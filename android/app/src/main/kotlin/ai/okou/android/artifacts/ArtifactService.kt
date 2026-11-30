@@ -124,7 +124,8 @@ internal sealed interface ArtifactContent {
 
     data class WebsiteCover(val bitmap: Bitmap?) : ArtifactContent
 
-    data class HostedPresentation(val url: HttpUrl, val remainingRetries: Int) : ArtifactContent
+    // A successful authorization can return the same URL as the previous read.
+    class HostedPresentation(val url: HttpUrl, val remainingRetries: Int) : ArtifactContent
 
     data class Media(val url: HttpUrl, val video: Boolean) : ArtifactContent
 

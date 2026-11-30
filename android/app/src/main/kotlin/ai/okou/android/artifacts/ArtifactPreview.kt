@@ -400,9 +400,7 @@ private fun PreviewContent(
                 color =
                     if (waiting && !showLoading) colors.surface else colors.surfaceContainerHigh,
             ) {
-                HostedPreviewContent(content, problem, showLoading, active) {
-                    documentVisible = true
-                }
+                HostedPreviewContent(content, problem, showLoading, active) { documentVisible = it }
             }
         content is ArtifactContent.Image ->
             Image(
@@ -456,7 +454,7 @@ private fun HostedPreviewContent(
     problem: ArtifactProblem?,
     showLoading: Boolean,
     active: Boolean,
-    onDocumentVisible: () -> Unit,
+    onDocumentVisibilityChanged: (Boolean) -> Unit,
 ) {
     var siteScroll by rememberArtifactWebScroll()
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -471,7 +469,7 @@ private fun HostedPreviewContent(
                             showLoading,
                             active,
                             onScroll = { siteScroll = it },
-                            onVisible = onDocumentVisible,
+                            onVisibilityChanged = onDocumentVisibilityChanged,
                         )
                     }
                 problem != null -> PreviewStatusText(problem.previewLabel())
@@ -548,13 +546,21 @@ private fun HostedArtifactPreview(
     showLoading: Boolean,
     active: Boolean,
     onScroll: (Int) -> Unit,
-    onVisible: () -> Unit,
+    onVisibilityChanged: (Boolean) -> Unit,
 ) {
-    var usedRetries by remember { mutableIntStateOf(0) }
-    key(usedRetries) {
-        val attempt = remember { HostedDocumentAttempt() }
+    var currentRead by remember { mutableStateOf(content) }
+    var usedRetries by remember(currentRead) { mutableIntStateOf(0) }
+    val attempt = remember(currentRead, usedRetries) { HostedDocumentAttempt() }
+    LaunchedEffect(content) {
+        // A fresh grant can recover a failed view without reloading a healthy document.
+        if (content !== currentRead && attempt.failure != null) {
+            onVisibilityChanged(false)
+            currentRead = content
+        }
+    }
+    key(attempt) {
         val failure = attempt.failure
-        val remainingRetries = content.remainingRetries - usedRetries
+        val remainingRetries = currentRead.remainingRetries - usedRetries
         when {
             failure == null -> {
                 AndroidView(
@@ -564,12 +570,12 @@ private fun HostedArtifactPreview(
                         var scrolled = false
                         isolatedPreview(
                                 it,
-                                content.url,
+                                currentRead.url,
                                 onFailure = attempt::recordFailure,
                                 onVisible = { view ->
                                     if (attempt.active) {
                                         view.alpha = 1f
-                                        onVisible()
+                                        onVisibilityChanged(true)
                                     }
                                 },
                                 onLoaded = { view ->

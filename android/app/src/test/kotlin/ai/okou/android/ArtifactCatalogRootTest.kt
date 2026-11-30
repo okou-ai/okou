@@ -2803,28 +2803,66 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun missingPresentationDocumentKeepsTheSourceStatusUntilForegroundRefresh() {
-        val fixture = ArtifactApiFixture(app.fixture)
+    fun missingPresentationDocumentRecoversWhenForegroundRefreshReturnsTheSameUrl() {
+        val api = app.fixture
+        val fixture = ArtifactApiFixture(api)
         fixture.install()
-        openPresentation(fixture)
-        val view = checkNotNull(websiteView())
-        val frame = compose.onNodeWithTag("artifact_preview_surface")
-        val frameBounds = frame.getUnclippedBoundsInRoot()
-        failWebsiteDocument(view, 404)
-        awaitText("Source unavailable")
-        compose.mainClock.advanceTimeBy(6_000)
-        assertNull(websiteView())
-        assertEquals(1, fixture.requestedSiteGrants.size)
-        assertEquals(frameBounds, frame.getUnclippedBoundsInRoot())
-        val browser = compose.onNodeWithText("Open in browser")
-        browser.assertIsEnabled()
+        val document = api.server.url("/artifact-bytes/site").toString()
+        val grants = AtomicInteger()
+        val releaseRefresh = CountDownLatch(1)
+        val respond = api.commandResponse
+        api.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/host/sites/fixture/preview") {
+                if (grants.incrementAndGet() > 1) check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                jsonResponse("""{"url":"$document","expiresAt":null}""")
+            } else respond(request)
+        }
+        try {
+            openPresentation(fixture)
+            val view = checkNotNull(websiteView())
+            assertEquals(document, loadedWebsiteUrl())
+            val frame = compose.onNodeWithTag("artifact_preview_surface")
+            val frameBounds = frame.getUnclippedBoundsInRoot()
+            failWebsiteDocument(view, 404)
+            awaitText("Source unavailable")
+            compose.mainClock.advanceTimeBy(6_000)
+            assertNull(websiteView())
+            assertEquals(1, grants.get())
+            val browser = compose.onNodeWithText("Open in browser")
+            browser.assertIsEnabled()
 
-        resumeArtifactRoute()
-        compose.waitUntil(10_000) { loadedWebsiteUrl() != null }
-        assertEquals(2, fixture.requestedSiteGrants.size)
-        compose.onNodeWithText("Source unavailable").assertDoesNotExist()
-        browser.assertIsEnabled()
-        assertEquals(frameBounds, frame.getUnclippedBoundsInRoot())
+            resumeArtifactRoute()
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                grants.get() == 2
+            }
+            compose.onNodeWithText("Source unavailable").assertIsDisplayed()
+            assertNull(websiteView())
+
+            releaseRefresh.countDown()
+            compose.waitUntil(10_000) { loadedWebsiteUrl() == document }
+            compose.onNodeWithText("Source unavailable").assertDoesNotExist()
+            browser.assertIsEnabled()
+            assertEquals(frameBounds, frame.getUnclippedBoundsInRoot())
+
+            val recovered = checkNotNull(websiteView())
+            compose.runOnIdle {
+                recovered.webViewClient.onPageCommitVisible(recovered, document)
+                recovered.webViewClient.onPageFinished(recovered, document)
+                recovered.scrollTo(0, 48)
+            }
+            val model = artifactModel
+            val content = model.state.value.preview?.content
+            resumeArtifactRoute()
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                grants.get() == 3 && model.state.value.preview?.content !== content
+            }
+            assertTrue(websiteView() === recovered)
+            compose.runOnIdle { assertEquals(48, recovered.scrollY) }
+        } finally {
+            releaseRefresh.countDown()
+        }
     }
 
     @Test
