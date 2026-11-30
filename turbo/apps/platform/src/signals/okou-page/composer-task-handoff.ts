@@ -1,5 +1,5 @@
 import { command, state } from "ccstate";
-import type { PresentationSlideCount } from "@okouai/core/presentation-slide-count";
+import type { PresentationSlideCount } from "./composer-create.ts";
 import type { ComposerSignals } from "./composer-signals.ts";
 import type { ComposerTask } from "./composer-task-chips.ts";
 import type {
@@ -16,7 +16,7 @@ import type {
  */
 export interface ComposerTaskSelection {
   readonly task: ComposerTask | null;
-  readonly presentationSlideCount: PresentationSlideCount;
+  readonly presentationSlideCount: PresentationSlideCount | null;
   readonly visualization: VisualizationPreferences;
   readonly visualizationSubmission?: {
     readonly source: ComposerVisualizationSignals;

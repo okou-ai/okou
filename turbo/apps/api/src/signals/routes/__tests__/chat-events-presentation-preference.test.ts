@@ -10,8 +10,6 @@ import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "@okouai/core";
 import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockNow } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { chatEventDisplayText } from "./helpers/chat-event";
 import {
@@ -19,7 +17,6 @@ import {
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import { createRouteMocks } from "./helpers/route-test";
-import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 
 const context = testContext();
 const mocks = createRouteMocks(context);
@@ -98,36 +95,6 @@ async function acceptedInput(
 }
 
 const PREFERENCE_HEADING = "# Presentation Output Preference";
-
-function composerSlideDefaults(slideCount: string) {
-  return [
-    "# Presentation Generation Defaults",
-    "The user set these for presentations generated in this run:",
-    `- Slide count: ${slideCount}`,
-    "Where this run's message asks for a different slide count, the message wins.",
-  ].join("\n");
-}
-
-function systemSlideDefaults(slideCount: string) {
-  return [
-    "# Presentation Generation Defaults",
-    `- Slide count: ${slideCount}`,
-    "This setting applies only when the user's message requests a new presentation; it does not request generation or override an explicit slide count.",
-  ].join("\n");
-}
-
-function presentationMessage(prompt: string, slideCount: string) {
-  return {
-    version: 1 as const,
-    parts: [
-      {
-        type: "additional_info" as const,
-        text: composerSlideDefaults(slideCount),
-      },
-      { type: "text" as const, text: prompt },
-    ],
-  };
-}
 
 function savedDefault(format: PresentationFormat | null) {
   const label =
@@ -229,173 +196,6 @@ describe("accepted chat input presentation preference snapshots", () => {
       "Package output format: HTML",
     );
     await cancelAndCompleteChatRun(actor, run.runId);
-  });
-
-  it("keeps a template question as the task and projects composer settings system-side", async () => {
-    const actor = await presentationActor("pptx");
-    const item = PRESENTATION_TEMPLATE_PICKER_ITEMS[0]!;
-    const prompt =
-      "What prompt did you receive? Do not generate a presentation.";
-    const additionalInfo = [
-      "Keep the approved terminology.",
-      composerSlideDefaults("8-12"),
-      "Keep the response concise.",
-    ].join("\n\n");
-    const clientEventId = randomUUID();
-    const run = await sendChatRun(actor, {
-      clientEventId,
-      prompt,
-      userMessage: {
-        version: 1,
-        parts: [
-          { type: "additional_info", text: additionalInfo },
-          {
-            type: "template",
-            titleSnapshot: item.title,
-            template: {
-              type: "presentation",
-              selection: { templateId: item.templateId },
-            },
-          },
-          { type: "text", text: prompt },
-        ],
-      },
-    });
-    const input = await acceptedInput(actor, run.threadId, clientEventId);
-    expect(input.userMessage.parts).toContainEqual({
-      type: "additional_info",
-      text: additionalInfo,
-    });
-    const execution = await api.executionInput(run.runId);
-    expectRunPreference(execution, "pptx");
-    expect(execution.prompt).toMatch(
-      /^Keep the approved terminology\.\n\nKeep the response concise\.\n\n\[Template #1:/,
-    );
-    expect(execution.prompt.endsWith(prompt)).toBeTruthy();
-    expect(execution.prompt).not.toContain("Create a presentation.");
-    expect(execution.appendSystemPrompt).toContain(systemSlideDefaults("8-12"));
-    expect(
-      execution.appendSystemPrompt?.match(
-        /^# Presentation Generation Defaults$/gm,
-      ),
-    ).toHaveLength(1);
-    expect(
-      execution.appendSystemPrompt?.match(/^- New presentation format:/gm),
-    ).toHaveLength(1);
-    expect(
-      execution.appendSystemPrompt?.match(/^- New presentation slide count:/gm),
-    ).toHaveLength(1);
-    expect(
-      execution.appendSystemPrompt?.match(
-        /For static web artifacts, Okou provides/g,
-      ),
-    ).toHaveLength(1);
-    expect(execution.appendSystemPrompt).toContain(
-      "Package output format: PPTX (resolved package, not an explicit user choice)",
-    );
-    await cancelAndCompleteChatRun(actor, run.runId);
-  });
-
-  it.each(["20-24", "Auto (choose the number of slides based on the content)"])(
-    "keeps queued slide setting %s independently of the format preference switch and preserves literal user instructions",
-    async (slideCount) => {
-      const actor = await presentationActor("pptx");
-      await setPresentationPreferenceEnabled(actor, false);
-      const prompt = "Create a presentation. Use 15 HTML slides for this one.";
-      const queued = await queueChatRun(actor, {
-        prompt,
-        userMessage: presentationMessage(prompt, slideCount),
-      });
-      const launched = await queued.launch();
-      const execution = await api.executionInput(launched.runId);
-      expect(execution.prompt).toBe(prompt);
-      expect(execution.appendSystemPrompt).toContain(
-        systemSlideDefaults(slideCount),
-      );
-      expect(execution.appendSystemPrompt).not.toContain(PREFERENCE_HEADING);
-      await cancelAndCompleteChatRun(actor, launched.runId);
-    },
-  );
-
-  it("changes and clears per-input slide settings while steering with an unchanged saved format", async () => {
-    const actor = await presentationActor("pptx");
-    const prompt = "Prepare the first deck";
-    const active = await sendChatRun(actor, {
-      prompt,
-      userMessage: presentationMessage(prompt, "8-12"),
-    });
-    const { execution, sandboxHeaders } = await runExecution(active.runId);
-    expect(execution.appendSystemPrompt).toContain(systemSlideDefaults("8-12"));
-    const run = await api.readRun(actor, active.runId);
-    if (!run.startedAt) {
-      throw new Error("Expected a running presentation task");
-    }
-    mockNow(Date.parse(run.startedAt) + 115 * 60 * 1000);
-    await createWebhookCallbackApi(context).requestAgentHeartbeat(
-      { runId: active.runId },
-      sandboxHeaders,
-      [200],
-    );
-    await flushWaitUntilForTest();
-    const budget = await api.nextSteerableInput(
-      execution.sandboxToken,
-      active.runId,
-    );
-    const budgetEvent = (
-      await chat.listThreadEvents(actor, active.threadId)
-    ).events.find((event) => {
-      return event.id === budget.input?.eventId;
-    });
-    if (budgetEvent?.eventType !== "input.budget") {
-      throw new Error("Expected the run's time-budget warning");
-    }
-    expect(budget.input?.prompt).toBe(chatEventDisplayText(budgetEvent));
-    await api.declareSteeredInput(
-      execution.sandboxToken,
-      active.runId,
-      budgetEvent.id,
-    );
-
-    const steer = async (text: string, slideCount?: string) => {
-      const eventId = randomUUID();
-      await chat.requestSendEvent(
-        actor,
-        {
-          threadId: active.threadId,
-          clientEventId: eventId,
-          prompt: text,
-          ...(slideCount === undefined
-            ? {}
-            : { userMessage: presentationMessage(text, slideCount) }),
-        },
-        [201],
-      );
-      const { input } = await api.nextSteerableInput(
-        execution.sandboxToken,
-        active.runId,
-      );
-      expect(input?.eventId).toBe(eventId);
-      await api.declareSteeredInput(
-        execution.sandboxToken,
-        active.runId,
-        eventId,
-      );
-      return input?.prompt;
-    };
-
-    await expect(steer("Keep the current range", "8-12")).resolves.toBe(
-      "Keep the current range",
-    );
-    await expect(steer("Prepare a longer deck", "20-24")).resolves.toBe(
-      `${systemSlideDefaults("20-24")}\n\nPrepare a longer deck`,
-    );
-    await expect(steer("Answer a question instead")).resolves.toContain(
-      "This input has no slide-count setting; do not inherit a previous input's setting.",
-    );
-    await expect(steer("Continue the discussion")).resolves.toBe(
-      "Continue the discussion",
-    );
-    await cancelAndCompleteChatRun(actor, active.runId);
   });
 
   it("freezes a queued HTML default through dispatch and captures changed preferences on a later input", async () => {
@@ -563,10 +363,7 @@ describe("accepted chat input presentation preference snapshots", () => {
     async (status) => {
       const actor = await presentationActor("pptx");
       const firstPrompt = "Prepare the first presentation";
-      const active = await sendChatRun(actor, {
-        prompt: firstPrompt,
-        userMessage: presentationMessage(firstPrompt, "8-12"),
-      });
+      const active = await sendChatRun(actor, { prompt: firstPrompt });
       const { execution, sandboxHeaders } = await runExecution(active.runId);
 
       await savePresentationPreference(actor, "html");
@@ -578,7 +375,6 @@ describe("accepted chat input presentation preference snapshots", () => {
           threadId: active.threadId,
           clientEventId: eventId,
           prompt: secondPrompt,
-          userMessage: presentationMessage(secondPrompt, "20-24"),
         },
         [201],
       );
@@ -588,7 +384,7 @@ describe("accepted chat input presentation preference snapshots", () => {
       );
       expect(steered.input).toStrictEqual({
         eventId,
-        prompt: `${savedDefault("html")}\n\n${systemSlideDefaults("20-24")}\n\n${secondPrompt}`,
+        prompt: `${savedDefault("html")}\n\n${secondPrompt}`,
       });
       await api.declareSteeredInput(
         execution.sandboxToken,
@@ -616,10 +412,10 @@ describe("accepted chat input presentation preference snapshots", () => {
       expectRunPreference(recovered, "pptx");
       expect(recovered.prompt).toBe(continuationPrompt);
       expect(recovered.appendSystemPrompt).toContain(
-        `${savedDefault("pptx")}\n${systemSlideDefaults("8-12")}\nUser: ${firstPrompt}`,
+        `${savedDefault("pptx")}\nUser: ${firstPrompt}`,
       );
       expect(recovered.appendSystemPrompt).toContain(
-        `${savedDefault("html")}\n${systemSlideDefaults("20-24")}\nUser: ${secondPrompt}`,
+        `${savedDefault("html")}\nUser: ${secondPrompt}`,
       );
       expect(
         recovered.appendSystemPrompt?.split("\n").filter((line) => {

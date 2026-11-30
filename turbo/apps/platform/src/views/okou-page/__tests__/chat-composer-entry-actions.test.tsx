@@ -261,9 +261,7 @@ test("chat-composer-create-002 queuing a presentation keeps the member's typed i
       { type: "text", text },
       {
         type: "additional_info",
-        text: expect.stringMatching(
-          /# Presentation Generation Defaults[\s\S]*Slide count: 20-24/i,
-        ),
+        text: expect.stringMatching(/^Slide count: 20-24$/i),
       },
     ]),
   });

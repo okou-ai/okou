@@ -145,10 +145,10 @@ ${formatPresentationTemplateListing(templates)}`;
         if (dispatch.outcome === "handled") return;
         const prompt = dispatch.prompt;
         const outputFormat = options.format;
-        const slideCountInstruction =
+        const slideCountInstructions =
           options.slides === undefined
-            ? "- Slide count parameter: not provided; use the current input's settings and the shared default."
-            : `- Requested slide count: ${options.slides}`;
+            ? []
+            : [`- Requested slide count: ${options.slides}`];
         const resourceDir =
           outputFormat === "pptx"
             ? "./generated/resources/pptx"
@@ -195,7 +195,7 @@ ${formatPresentationTemplateListing(templates)}`;
               "",
               `Requested output format: ${outputFormat}`,
               FORMAT_PARAMETER_GUIDANCE,
-              slideCountInstruction,
+              ...slideCountInstructions,
               PRESENTATION_DELIVERY_INSTRUCTION,
               "",
               ...buildPresentationRunbookInstructionLines({
@@ -224,7 +224,7 @@ ${formatPresentationTemplateListing(templates)}`;
             "## Requested Parameters",
             `- Requested output format: ${outputFormat}`,
             `- ${FORMAT_PARAMETER_GUIDANCE}`,
-            slideCountInstruction,
+            ...slideCountInstructions,
             PRESENTATION_DELIVERY_INSTRUCTION,
             `- Requested deck title: ${options.title ?? "not specified"}`,
             "",

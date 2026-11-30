@@ -116,16 +116,12 @@ describe("okou generate presentation command", () => {
       }
       await createGenerateCommand().parseAsync(args);
       let stdout = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(stdout).toContain(
-        "Slide count parameter: not provided; use the current input's settings and the shared default",
-      );
       expect(stdout.match(/^- New presentation format:/gm)).toHaveLength(1);
-      expect(stdout.match(/^- New presentation slide count:/gm)).toHaveLength(
-        1,
-      );
+      expect(stdout.match(/^- Presentation slide count:/gm)).toHaveLength(1);
       expect(stdout).toContain(
-        "use the current message's explicit count or range, then this input's Presentation Generation Defaults",
+        "use the user's requested count or range; otherwise use 8 slides",
       );
+      expect(stdout).not.toContain("Requested slide count:");
 
       mockConsoleLog.mockClear();
       await createGenerateCommand().parseAsync([...args, "--slides", "15"]);

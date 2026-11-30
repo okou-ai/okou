@@ -5,8 +5,10 @@ import {
   runStatusSchema,
   type RunStatus,
 } from "@okouai/api-contracts/contracts/runs";
-import type { PresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
-import type { PresentationSlideCount } from "@okouai/core/presentation-slide-count";
+import {
+  readPresentationPreferenceContext,
+  type PresentationPreferenceContext,
+} from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
@@ -156,7 +158,6 @@ interface SteeringAnchor {
   readonly seqId: number;
   /** The frozen default of the input the run consumed last. */
   readonly presentationPreference: PresentationPreferenceContext | undefined;
-  readonly presentationSlideCount: PresentationSlideCount | undefined;
 }
 
 /**
@@ -185,23 +186,16 @@ const steeringAnchor$ = command(
       .orderBy(desc(chatEvents.seqId))
       .limit(1);
     if (!ownInput) {
-      return {
-        seqId: 0,
-        presentationPreference: undefined,
-        presentationSlideCount: undefined,
-      };
+      return { seqId: 0, presentationPreference: undefined };
     }
     if (ownInput.userMessage === null) {
       throw new Error("Consumed run input is missing userMessage");
     }
-    const { presentationPreference, presentationSlideCount } =
-      projectUserMessage(ownInput.userMessage);
+    const presentationPreference = readPresentationPreferenceContext(
+      ownInput.userMessage,
+    );
     if (ownInput.revokesEventId === null) {
-      return {
-        seqId: ownInput.seqId,
-        presentationPreference,
-        presentationSlideCount,
-      };
+      return { seqId: ownInput.seqId, presentationPreference };
     }
     const [source] = await db
       .select({ seqId: chatEvents.seqId })
@@ -216,11 +210,7 @@ const steeringAnchor$ = command(
     if (!source) {
       throw new Error("Consumed run input source is missing from its thread");
     }
-    return {
-      seqId: source.seqId,
-      presentationPreference,
-      presentationSlideCount,
-    };
+    return { seqId: source.seqId, presentationPreference };
   },
 );
 
@@ -307,7 +297,6 @@ export const loadNextSteerableInput$ = command(
         {
           ...scope,
           previousPresentationPreference: anchor.presentationPreference,
-          previousPresentationSlideCount: anchor.presentationSlideCount,
         },
         signal,
       ),

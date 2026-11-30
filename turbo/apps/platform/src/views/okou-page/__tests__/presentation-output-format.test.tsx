@@ -56,21 +56,17 @@ async function openChart() {
   return await screen.findByRole("region", { name: "Visualization options" });
 }
 
-const presentationInstructions = [
-  "# Presentation Generation Defaults",
-  "The user set these for presentations generated in this run:",
-  "- Slide count: 8-12",
-  "Where this run's message asks for a different slide count, the message wins.",
-].join("\n");
-
 test.each(["html", "pptx"] as const)(
-  "A member with a saved %s default submits the selected style and slide count with the original request",
+  "A member with a saved %s format uses eight slides by default without adding unselected count context",
   async (presentationFormat) => {
     context.mocks.data.userPreferences({ presentationFormat });
     const submission = captureTemplateSubmission(context);
     await setupPage({ context, path: "/", featureSwitches: enabledFeatures });
     const editor = await findComposerEditor();
     await selectPresentation();
+    expect(
+      screen.getByRole("combobox", { name: "Slide count" }),
+    ).toHaveTextContent("8 slides");
     const prompt = "Our launch deck; use PPTX for this one";
     await fill(editor, prompt);
     const shelf = screen.getByRole("group", { name: "Presentation templates" });
@@ -78,20 +74,14 @@ test.each(["html", "pptx"] as const)(
     click(button("Send"));
 
     const { userMessage } = await submission.promise;
-    expect(userMessage?.parts).toContainEqual({ type: "text", text: prompt });
-    expect(
-      userMessage?.parts.find((part) => {
-        return part.type === "template";
-      }),
-    ).toStrictEqual(presentationPart());
-    expect(userMessage?.parts).toContainEqual({
-      type: "additional_info",
-      text: presentationInstructions,
-    });
+    expect(userMessage?.parts).toStrictEqual([
+      { type: "text", text: prompt },
+      presentationPart(),
+    ]);
   },
 );
 
-test("A template attached to a question supplies style and slide context without changing the question", async () => {
+test("A template attached to a question preserves the question without creating a presentation request", async () => {
   context.mocks.data.userPreferences({ presentationFormat: "pptx" });
   const submission = captureTemplateSubmission(context);
   await setupPage({ context, path: "/", featureSwitches: enabledFeatures });
@@ -103,11 +93,37 @@ test("A template attached to a question supplies style and slide context without
   click(button("Send"));
 
   expect((await submission.promise).userMessage?.parts).toStrictEqual([
-    { type: "additional_info", text: presentationInstructions },
     { type: "text", text: prompt },
     presentationPart(),
   ]);
 });
+
+test.each([
+  { option: "8 slides", setting: "8" },
+  { option: "20–24 slides", setting: "20-24" },
+  {
+    option: "Auto",
+    setting: "Auto (choose the number of slides based on the content)",
+  },
+])(
+  "An explicit $option selection is included directly in the prompt",
+  async ({ option, setting }) => {
+    context.mocks.data.userPreferences({ presentationFormat: "pptx" });
+    const submission = captureTemplateSubmission(context);
+    await setupPage({ context, path: "/", featureSwitches: enabledFeatures });
+    await selectPresentation();
+    click(screen.getByRole("combobox", { name: "Slide count" }));
+    click(await screen.findByRole("option", { name: option }));
+    const prompt = "Prepare the launch deck";
+    await fill(await findComposerEditor(), prompt);
+    click(button("Send"));
+
+    expect((await submission.promise).userMessage?.parts).toStrictEqual([
+      { type: "additional_info", text: `Slide count: ${setting}` },
+      { type: "text", text: prompt },
+    ]);
+  },
+);
 
 test.each(["html", "pptx"] as const)(
   "A restored explicit %s template selection keeps its format when sent",
@@ -142,7 +158,6 @@ test.each(["html", "pptx"] as const)(
     await selectPresentation();
     click(button("Send"));
     expect((await submission.promise).userMessage?.parts).toStrictEqual([
-      { type: "additional_info", text: presentationInstructions },
       explicit,
       { type: "text", text: prompt },
     ]);
@@ -276,6 +291,8 @@ test("A chosen template keeps its slide range when format preferences are disabl
     featureSwitches: { [FeatureSwitchKey.PresentationOutputFormat]: false },
   });
   await selectPresentation();
+  click(screen.getByRole("combobox", { name: "Slide count" }));
+  click(await screen.findByRole("option", { name: "8–12 slides" }));
   const text = "Prepare the intertidal field report";
   await fill(await findComposerEditor(), text);
   const shelf = screen.getByRole("group", { name: "Presentation templates" });
@@ -290,6 +307,6 @@ test("A chosen template keeps its slide range when format preferences are disabl
   ).toStrictEqual(presentationPart());
   expect(parts).toContainEqual({
     type: "additional_info",
-    text: presentationInstructions,
+    text: "Slide count: 8-12",
   });
 });

@@ -1,9 +1,5 @@
 import { artifactPreviewInstructions } from "./artifact-preview-instructions";
 import type { PresentationOutputFormat } from "./presentation-output-format";
-import {
-  presentationSlideCountLabel,
-  type PresentationSlideCount,
-} from "./presentation-slide-count";
 
 const PRESENTATION_IMAGE_BATCH_INSTRUCTION =
   "- Image workflow: use supplied images first; when generated images are needed, write one outside-output TSV row per image (`asset-id<TAB>raw prompt[<TAB>size]`, with optional size chosen per image; omitted size uses the image model default), then `okou generate image-batch start <manifest.tsv> <state-dir>` once → author the deck while it runs → `okou generate image-batch wait <state-dir>` once before verification → read each returned `asset-id<TAB>URL-or-relative-path` from `<state-dir>/results.tsv`; private images are optimized WebP files under `<state-dir>/assets/` (ffmpeg required), so copy them into the output bundle and use relative paths with the original dimensions; never embed authenticated API URLs or expiring signatures; public URL results remain embeddable; with no manifest skip this workflow, keep its state outside the hosted output, let the command own generation settings/concurrency/retry, and never call `okou generate image` directly.";
@@ -16,7 +12,7 @@ const PRESENTATION_FORMAT_INSTRUCTION =
 
 export const PRESENTATION_DELIVERY_INSTRUCTION = [
   PRESENTATION_FORMAT_INSTRUCTION,
-  "- New presentation slide count: use the current message's explicit count or range, then this input's Presentation Generation Defaults; if neither is set, use 8 slides. Auto means choose based on the content. Composer settings and template selections are context, not generation requests: answer questions normally and create a presentation only when the user's message requests one. These defaults do not change existing decks or other artifact types.",
+  "- Presentation slide count: use the user's requested count or range; otherwise use 8 slides. Auto means choose based on the content.",
   "- Presentation delivery: use a selected native PPTX package's native authoring and verification workflow, not HTML conversion. Author HTML-only templates as HTML; if a new presentation's resolved output is PPTX, use conversion only when the platform supports it. Report unavailable or failed output instead of silently changing format or style. An existing HTML deck requires an explicit conversion request; a default alone does not request its conversion. Deliver one format unless the user requests multiple formats.",
 ].join("\n");
 
@@ -38,19 +34,6 @@ export function presentationPreferenceSystemPrompt(
   format: PresentationOutputFormat | null,
 ): string {
   return `${presentationPreferencePrompt(format)} Later inputs in this Run restate it only when it changes.`;
-}
-
-/** A composer's per-input setting, independent of the saved format preference. */
-export function presentationSlideCountPrompt(
-  slideCount: PresentationSlideCount | undefined,
-): string {
-  return [
-    "# Presentation Generation Defaults",
-    slideCount === undefined
-      ? "This input has no slide-count setting; do not inherit a previous input's setting."
-      : `- Slide count: ${presentationSlideCountLabel(slideCount)}`,
-    "This setting applies only when the user's message requests a new presentation; it does not request generation or override an explicit slide count.",
-  ].join("\n");
 }
 
 export function presentationImageInstructions(
