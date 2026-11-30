@@ -12,7 +12,7 @@ struct OkouApp: App {
   private let configuration = Result { try AppConfiguration() }
 
   private static var isDesignPreview: Bool {
-    if isSSHAuthorizationPreview || isForYouDeck { return true }
+    if isSSHAuthorizationPreview || isForYouDeck || isMailCardPreview { return true }
     #if DEBUG
       return ProcessInfo.processInfo.arguments.contains("--mobile-design-system") || isResultStyles
         || isChatSyncStatus || isComputerAuthorizationPreview
@@ -63,6 +63,14 @@ struct OkouApp: App {
     #endif
   }
 
+  private static var isMailCardPreview: Bool {
+    #if DEBUG || STAGING
+      ProcessInfo.processInfo.arguments.contains("--mail-chat-card")
+    #else
+      false
+    #endif
+  }
+
   init() {
     #if DEBUG || STAGING
       if case .success(let configuration) = configuration {
@@ -91,7 +99,9 @@ struct OkouApp: App {
     WindowGroup {
       Group {
         #if DEBUG || STAGING
-          if Self.isSSHAuthorizationPreview {
+          if Self.isMailCardPreview {
+            NavigationStack { MailCardGallery() }
+          } else if Self.isSSHAuthorizationPreview {
             NavigationStack { SSHAuthorizationGallery() }
           } else if Self.isForYouDeck {
             ForYouDeckGallery()
