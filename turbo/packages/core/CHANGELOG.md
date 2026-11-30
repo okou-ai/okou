@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.892.1](https://github.com/okou-ai/okou/compare/core-v8.892.0...core-v8.892.1) (2026-11-30)
+
+
+### Refactoring
+
+* **artifacts:** consolidate favorites under the library switch ([#52119](https://github.com/okou-ai/okou/issues/52119)) ([72c7375](https://github.com/okou-ai/okou/commit/72c73751a150668be57e7b1910183e1f1ddfe6b1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.5
+
 ## [8.892.0](https://github.com/okou-ai/okou/compare/core-v8.891.5...core-v8.892.0) (2026-11-30)
 
 
