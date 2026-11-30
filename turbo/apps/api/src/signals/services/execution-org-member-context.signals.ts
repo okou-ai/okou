@@ -29,6 +29,7 @@ import { platformTaskThreadCondition } from "./platform-task-thread.service";
 const rawDecoder = zodDriverValueDecoder(zUnknown());
 const orgRowSchema = object({
   metadata: zUnknown(),
+  presetPricingCategories: zUnknown(),
   plan: zUnknown(),
   slots: zUnknown(),
   expired: zUnknown(),
