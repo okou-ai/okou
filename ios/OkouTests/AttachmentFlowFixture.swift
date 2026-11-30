@@ -60,9 +60,6 @@ final class AttachmentFlowFixture: Sendable {
         return response
       }
       switch path {
-      case let path where path.hasPrefix("/api/feed/"):
-        guard let feed else { throw URLError(.unsupportedURL) }
-        return try await feed(request)
       case "/api/voice-io/quota", "/api/voice-io/transcribe/segment",
         "/api/voice-io/polish/segments":
         guard let voiceInput else { throw URLError(.unsupportedURL) }
@@ -116,7 +113,9 @@ final class AttachmentFlowFixture: Sendable {
         return await Self.sendResponse(
           request, state: state, failSend: failSend,
           acceptBeforeFailure: acceptBeforeFailure, sending: sending)
-      default: throw URLError(.unsupportedURL)
+      default:
+        guard path.hasPrefix("/api/feed/"), let feed else { throw URLError(.unsupportedURL) }
+        return try await feed(request)
       }
     }
   }

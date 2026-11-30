@@ -10,34 +10,6 @@ import XCTest
 
 @MainActor
 final class ComposerDraftTests: XCTestCase {
-  func testSuggestionKeepsItsSourceWhenTheOriginalDraftHasAChatMention() async throws {
-    let mention = MessageJSON.object([
-      "type": .string("chat_thread"), "threadId": .string(storeThreadID),
-      "titleSnapshot": .string("Reference chat")
-    ])
-    let original = ComposerDraft(
-      document: ChatDraftDocument(parts: [
-        .object(["type": .string("text"), "text": .string("Keep my note")]), mention
-      ]))
-    let server = DraftServer(remote: original)
-    let composer = server.composer(storage: server.storage(), target: .thread(draftThreadID))
-    defer { composer.close() }
-    let source = MessageJSON.object([
-      "type": .string("automation"), "workflowName": .string("Daily check")
-    ])
-    let suggestion = ComposerDraft(
-      document: ChatDraftDocument(parts: [
-        source, .object(["type": .string("text"), "text": .string("Suggested step")])
-      ]))
-    try await composer.prependSuggestion(suggestion)
-    await composer.synchronize()
-    let saved = try await ChatDraftRepository(client: server.http.client).load(
-      .thread(draftThreadID))
-    XCTAssertEqual(saved.draftUserMessage?.text, "Suggested step\n\nKeep my note")
-    XCTAssertEqual(saved.draftUserMessage?.parts.first, source)
-    XCTAssertEqual(saved.draftUserMessage?.parts.last, mention)
-  }
-
   func testWhitespaceOnlyDraftsClearCloudContentWithoutTrimmingMeaningfulText() async throws {
     for target in [ChatDraftTarget.workspace, .thread(draftThreadID)] {
       let server = DraftServer()

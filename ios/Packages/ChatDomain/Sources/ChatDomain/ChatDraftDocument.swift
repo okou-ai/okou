@@ -119,7 +119,10 @@ public struct ChatDraftDocument: Codable, Equatable, Sendable {
       encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
       prefix = try suggestion.parts.map { part in
         guard Self.isSourcePart(part) else { return part }
-        let context = String(decoding: try encoder.encode(part), as: UTF8.self)
+        guard let context = String(data: try encoder.encode(part), encoding: .utf8) else {
+          throw DecodingError.dataCorrupted(
+            .init(codingPath: [], debugDescription: "Expected UTF-8 suggestion source context."))
+        }
         return .object([
           "type": .string("additional_info"),
           "text": .string("Suggested action source context: \(context)")
