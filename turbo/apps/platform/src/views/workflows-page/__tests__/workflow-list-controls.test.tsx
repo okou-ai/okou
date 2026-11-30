@@ -119,28 +119,6 @@ async function expectTitles(expected: string[]) {
   });
 }
 
-test("workflow list keeps the existing controls and grouping by default", async () => {
-  directory();
-  await setupPage({ context, path: "/workflows" });
-  await findAction("button", "Next run");
-  const automated = await findAction("button", "Automated");
-  expect(automated).toHaveAttribute("aria-pressed", "false");
-  await expect(screen.findByText("On automation")).resolves.toBeVisible();
-  expect(screen.queryByRole("searchbox")).toBeNull();
-  click(automated);
-  await waitFor(() => {
-    expect(titles()).toHaveLength(3);
-    expect(titles()).toContain("Open Alpha sales");
-    expect(titles()).toContain("Open Bravo ops");
-    expect(titles()).toContain("Open Delta research");
-  });
-  expect(automated).toHaveAttribute("aria-pressed", "true");
-  expect(location.search).toBe("?filter=automated");
-  click(await findAction("button", "Manual"));
-  await expectTitles(["Charlie launch"]);
-  expect(location.search).toBe("?filter=without");
-});
-
 test("disabled redesign preserves legacy URL filters and ignores directory-only controls", async () => {
   directory();
   await setupPage({
@@ -165,11 +143,7 @@ test("disabled redesign preserves legacy URL filters and ignores directory-only 
 test("workflow directory combines visibility and automation filters and restores the unfiltered list", async () => {
   const user = userEvent.setup();
   directory();
-  await setupPage({
-    context,
-    path: "/workflows",
-    featureSwitches: { [FeatureSwitchKey.WorkflowListRedesign]: true },
-  });
+  await setupPage({ context, path: "/workflows" });
   await expectTitles([
     "Charlie launch",
     "Delta research",
