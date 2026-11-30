@@ -16,6 +16,14 @@ import {
   waitForRealtimeChange,
   type RealtimeNotifier,
 } from "../lib/realtime-notifier";
+import { addRemoteChannelOption } from "./remote-channel-option";
+
+interface PhoneOperationOptions {
+  id?: string;
+  wait?: string;
+  output?: string;
+  channelId?: string;
+}
 
 async function client() {
   return initClient(phoneUseContract, await getClientConfig());
@@ -79,10 +87,7 @@ async function renderOperation(
   console.log(JSON.stringify(operation, null, 2));
   return operation;
 }
-async function execute(
-  action: PhoneAction,
-  options: { id?: string; wait?: string; output?: string },
-) {
+async function execute(action: PhoneAction, options: PhoneOperationOptions) {
   const wait = Number(options.wait ?? "30");
   if (!Number.isFinite(wait) || wait < 0 || wait > 45)
     throw new Error("--wait must be between 0 and 45 seconds");
@@ -92,7 +97,11 @@ async function execute(
   const response = await (
     await client()
   ).create({
-    body: { id: operationId, action: phoneActionSchema.parse(action) },
+    body: {
+      id: operationId,
+      deviceId: options.channelId,
+      action: phoneActionSchema.parse(action),
+    },
   });
   if (response.status !== 200)
     handleError(
@@ -144,7 +153,7 @@ export const phoneUseCommand = new Command("phone-use")
   .description("Internal iPhone automation through Okou iOS Use")
   .addHelpText(
     "after",
-    `\nOpen Okou iOS Use, sign in and go online. Online means connected with control available. Turn on your iPhone in this Web Chat's Connectors menu. Start a new Run after granting access.\nStart a session, observe the foreground UI and open the app requested by the task. The companion can observe its own App, the Home screen and alerts. Observe before every tap, type or swipe. Preserve operation IDs. Never replay unknown effects. Secrets and device unlock require the owner.\nAuthorized input runs directly without local screen, label or gesture classification. Follow the task authorization and applicable confirmation rules. Use status or wait <operationId> to read existing receipts. An approval_required receipt comes from an older companion that needs updating.\n`,
+    `\nOpen Okou iOS Use, sign in and go online. Online means connected with control available.\nWith Remote Devices enabled, use okou remote list --json to find the iOS channel ID and pass it as --channel-id to each action. Request device access if needed with okou remote request-access <device-id> --reason <purpose>.\nIn legacy mode, turn on your iPhone in this Web Chat's Connectors menu. Start a new Run after granting access.\nStart a session, observe the foreground UI and open the app requested by the task. The companion can observe its own App, the Home screen and alerts. Observe before every tap, type or swipe. Preserve operation IDs. Never replay unknown effects. Secrets and device unlock require the owner.\nAuthorized input runs directly without local screen, label or gesture classification. Follow the task authorization and applicable confirmation rules. Use status or wait <operationId> to read existing receipts. An approval_required receipt comes from an older companion that needs updating.\n`,
   );
 phoneUseCommand
   .command("devices")
@@ -186,8 +195,7 @@ phoneUseCommand
     ),
   );
 function actionCommand(name: string, description: string) {
-  return phoneUseCommand
-    .command(name)
+  return addRemoteChannelOption(phoneUseCommand.command(name), "iOS")
     .description(description)
     .option(
       "--id <uuid>",
@@ -200,32 +208,20 @@ actionCommand("start", "Begin an exclusive native task session")
   .requiredOption("--goal <goal>", "Concrete task goal")
   .action(
     withErrorHandler(
-      async (options: {
-        goal: string;
-        id?: string;
-        wait?: string;
-        output?: string;
-      }) => {
+      async (options: PhoneOperationOptions & { goal: string }) => {
         return execute({ kind: "session.start", goal: options.goal }, options);
       },
     ),
   );
 actionCommand("observe", "Observe the foreground app").action(
-  withErrorHandler(
-    async (options: { id?: string; wait?: string; output?: string }) => {
-      return execute({ kind: "observe" }, options);
-    },
-  ),
+  withErrorHandler(async (options: PhoneOperationOptions) => {
+    return execute({ kind: "observe" }, options);
+  }),
 );
 actionCommand("open <bundleId>", "Open an app").action(
-  withErrorHandler(
-    async (
-      app: string,
-      options: { id?: string; wait?: string; output?: string },
-    ) => {
-      return execute({ kind: "app.open", app }, options);
-    },
-  ),
+  withErrorHandler(async (app: string, options: PhoneOperationOptions) => {
+    return execute({ kind: "app.open", app }, options);
+  }),
 );
 actionCommand("tap", "Tap an element from a current snapshot")
   .requiredOption("--app <bundleId>", "Expected app")
@@ -233,14 +229,13 @@ actionCommand("tap", "Tap an element from a current snapshot")
   .requiredOption("--element <id>", "Element ID")
   .action(
     withErrorHandler(
-      async (options: {
-        app: string;
-        snapshot: string;
-        element: string;
-        id?: string;
-        wait?: string;
-        output?: string;
-      }) => {
+      async (
+        options: PhoneOperationOptions & {
+          app: string;
+          snapshot: string;
+          element: string;
+        },
+      ) => {
         return execute(
           {
             kind: "tap",
@@ -259,14 +254,13 @@ actionCommand("type", "Type into the current ordinary text field")
   .requiredOption("--text <text>", "Text without control characters")
   .action(
     withErrorHandler(
-      async (options: {
-        app: string;
-        snapshot: string;
-        text: string;
-        id?: string;
-        wait?: string;
-        output?: string;
-      }) => {
+      async (
+        options: PhoneOperationOptions & {
+          app: string;
+          snapshot: string;
+          text: string;
+        },
+      ) => {
         return execute(
           {
             kind: "type",
@@ -285,14 +279,13 @@ actionCommand("swipe", "Scroll the current app")
   .requiredOption("--direction <direction>", "up, down, left or right")
   .action(
     withErrorHandler(
-      async (options: {
-        app: string;
-        snapshot: string;
-        direction: PhoneAction["direction"];
-        id?: string;
-        wait?: string;
-        output?: string;
-      }) => {
+      async (
+        options: PhoneOperationOptions & {
+          app: string;
+          snapshot: string;
+          direction: PhoneAction["direction"];
+        },
+      ) => {
         return execute(
           {
             kind: "swipe",
@@ -309,9 +302,7 @@ actionCommand(
   "stop",
   "Close this Run's phone admission; in-flight authorized input may finish",
 ).action(
-  withErrorHandler(
-    async (options: { id?: string; wait?: string; output?: string }) => {
-      return execute({ kind: "session.stop" }, options);
-    },
-  ),
+  withErrorHandler(async (options: PhoneOperationOptions) => {
+    return execute({ kind: "session.stop" }, options);
+  }),
 );

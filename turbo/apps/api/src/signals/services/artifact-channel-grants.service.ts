@@ -4,6 +4,10 @@ import type { ChannelSharingResource } from "./artifact-channel-resource.service
 import { addArtifactShare$ } from "./artifact-access.service";
 import { consumeHostedSiteSharingQuota$ } from "./hosted-site-sharing-quota.service";
 import { settle } from "../utils";
+import { logger } from "../../lib/log";
+import { ArtifactStorageAuthorizationError } from "../external/s3";
+
+const L = logger("ArtifactChannelGrants");
 
 export const grantArtifactChannelMembers$ = command(
   async (
@@ -30,6 +34,9 @@ export const grantArtifactChannelMembers$ = command(
         signal,
       )) !== null;
     const unresolved = [...args.unresolved];
+    const reported = new Set<
+      ArtifactStorageAuthorizationError["storageOperation"]
+    >();
     for (const recipient of args.recipients) {
       if (limited) {
         break;
@@ -67,6 +74,16 @@ export const grantArtifactChannelMembers$ = command(
         signal,
       );
       if (!shared.ok || shared.value.status !== "ok") {
+        if (
+          !shared.ok &&
+          shared.error instanceof ArtifactStorageAuthorizationError &&
+          !reported.has(shared.error.storageOperation)
+        ) {
+          L.error("Storage denied a channel artifact grant", {
+            error: shared.error,
+          });
+          reported.add(shared.error.storageOperation);
+        }
         unresolved.push(recipient.memberId);
         continue;
       }

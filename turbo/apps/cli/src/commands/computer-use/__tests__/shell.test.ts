@@ -4,6 +4,7 @@ import { server } from "../../../mocks/server";
 import { createShellCommand } from "../shell";
 
 const base = "http://localhost:3000/api/computer-use";
+const desktopChannelId = "00000000-0000-4000-8000-000000000123";
 const session = {
   id: "00000000-0000-4000-8000-000000000001",
   state: "open",
@@ -63,6 +64,10 @@ describe("computer-use shell", () => {
       );
       expect(output).toContain("share the authorization link");
       expect(output).toContain("select an Okou Desktop host");
+      expect(output).toContain("Use a Web Chat");
+      expect(output).toContain("okou remote request-access <device-id>");
+      expect(output).toContain("pass the same `--channel-id`");
+      expect(output).not.toContain("Slack");
       expect(output).toContain("Shell Access in Desktop Developer Tools");
       expect(output).toContain("start a new run");
     },
@@ -151,10 +156,14 @@ describe("computer-use shell", () => {
       "node",
       "okou",
       "request-access",
+      "--channel-id",
+      desktopChannelId,
       "--reason",
       "Run project tests",
     ]);
-    expect(requests).toStrictEqual([{ reason: "Run project tests" }]);
+    expect(requests).toStrictEqual([
+      { hostId: desktopChannelId, reason: "Run project tests" },
+    ]);
     expect(log.mock.calls.flat().join("\n")).toContain(
       `https://app.okou.ai/computer-use/shell/authorize/${session.id}`,
     );
@@ -170,7 +179,8 @@ describe("computer-use shell", () => {
       authorizationUrl: `https://app.okou.ai/computer-use/shell/authorize/${session.id}`,
     };
     server.use(
-      http.post(`${base}/shell/authorizations`, () => {
+      http.post(`${base}/shell/authorizations`, async ({ request }) => {
+        expect(await request.json()).toStrictEqual({ reason: "Run tests" });
         return HttpResponse.json(approved);
       }),
       http.post(`${base}/shell/commands`, () => {
@@ -304,10 +314,18 @@ describe("computer-use shell", () => {
       "okou",
       "cmd",
       "sleep 60",
+      "--channel-id",
+      desktopChannelId,
       "--json",
     ]);
     expect(requests).toStrictEqual([
-      { kind: "shell.cmd", command: "sleep 60", waitMs: 10000, realtime: true },
+      {
+        kind: "shell.cmd",
+        hostId: desktopChannelId,
+        command: "sleep 60",
+        waitMs: 10000,
+        realtime: true,
+      },
     ]);
     const printed = String(log.mock.calls[0]?.[0]);
     expect(JSON.parse(printed)).toMatchObject({

@@ -31,6 +31,15 @@
     <string name="workflow_form_submitted">फ़ॉर्म का जवाब सबमिट हुआ</string>
     <string name="workflow_forms">Google Forms</string>
     <string name="workflow_frequency">आवृत्ति</string>
+    <string name="workflow_weekly">हर हफ़्ते</string>
+    <string name="workflow_monthly">हर महीने</string>
+    <string name="workflow_days_of_week">चलाने के दिन</string>
+    <string name="workflow_day_of_month">महीने का दिन</string>
+    <string name="workflow_day_of_month_option">दिन %1$d</string>
+    <string name="workflow_choose_day">दिन चुनें</string>
+    <string name="workflow_monthly_note">केवल उन महीनों में चलेगा जिनमें यह तारीख होती है।</string>
+    <string name="workflow_weekly_schedule">हर हफ़्ते %1$s को %2$s बजे</string>
+    <string name="workflow_monthly_schedule">हर महीने की %1$d तारीख को %2$s बजे</string>
     <string name="workflow_github">GitHub</string>
     <string name="workflow_github_commented">GitHub इश्यू पर टिप्पणी जोड़ी गई</string>
     <string name="workflow_github_deployed">GitHub डिप्लॉयमेंट की स्थिति बदली</string>

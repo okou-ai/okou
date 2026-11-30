@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import kotlin.time.TimeMark
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -46,6 +47,7 @@ internal data class RelatedChatResourcesState(
     val confirmed: ConfirmedRelatedChats? = null,
     val failure: RelatedChatReadFailure? = null,
     val checking: Boolean = false,
+    val readStart: TimeMark? = null,
     val syncingStale: Boolean = false,
 )
 
@@ -65,6 +67,7 @@ internal data class ConfirmedWorkflowResources(
 internal data class WorkflowResourcesState(
     val confirmed: ConfirmedWorkflowResources? = null,
     val checking: Boolean = false,
+    val readStart: TimeMark? = null,
     val syncingStale: Boolean = false,
     val failed: Boolean = false,
     val confirmedIds: Set<String>? = null,

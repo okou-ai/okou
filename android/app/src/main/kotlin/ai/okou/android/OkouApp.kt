@@ -2124,6 +2124,7 @@ internal fun OkouApp(
                                     chatActionsEnabled = chats != null,
                                     startupSyncPending =
                                         cachedStartupChats != null && startupRecovery == null,
+                                    startupPending = chats == null && startupRecovery == null,
                                     startupRecovery = startupRecovery,
                                     dismissProjectRenameRejection = {
                                         chats?.dismissProjectRenameRejection(it)

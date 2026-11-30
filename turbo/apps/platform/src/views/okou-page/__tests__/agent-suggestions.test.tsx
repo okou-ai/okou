@@ -667,14 +667,10 @@ test("agent-suggestions-028 the next card is available while the prior choice is
       await activeCard(first),
     ),
   );
-  try {
-    await arrived.promise;
-    await screen.findByText("Sent to a new chat");
-    await expect(activeCard(next)).resolves.toBeVisible();
-    expect(location.pathname).toBe("/for-you");
-  } finally {
-    release.resolve();
-  }
+  await arrived.promise;
+  await screen.findByText("Sent to a new chat");
+  await expect(activeCard(next)).resolves.toBeVisible();
+  expect(location.pathname).toBe("/for-you");
 });
 
 async function appendDirection(editor: HTMLElement, text: string) {
@@ -1114,6 +1110,7 @@ function prefetchReadSummary(firstItem: SuggestionCard | null) {
   bootstrap.dataset.path = encodeURIComponent(feedContract.summary.path);
   bootstrap.dataset.contentType = "application/json";
   bootstrap.textContent = JSON.stringify({
+    unreadCount: 0,
     hasUnread: false,
     firstItem,
   });
@@ -1132,7 +1129,11 @@ test("The For you entry shows a prefetched read card and follows live feed chang
   prefetchReadSummary(first);
   let current: SuggestionCard | null = null;
   context.mocks.api(feedContract.summary, ({ respond }) => {
-    return respond(200, { hasUnread: current !== null, firstItem: current });
+    return respond(200, {
+      unreadCount: current === null ? 0 : 1,
+      hasUnread: current !== null,
+      firstItem: current,
+    });
   });
   await setupPage({
     context,
@@ -1166,7 +1167,7 @@ test("A delivery before the mobile chat list opens supersedes its unused Worker 
   prefetchReadSummary(null);
   const card = proposal("Review the ferry alert");
   context.mocks.api(feedContract.summary, ({ respond }) => {
-    return respond(200, { hasUnread: true, firstItem: card });
+    return respond(200, { unreadCount: 1, hasUnread: true, firstItem: card });
   });
   await setupPage({
     context,
@@ -1200,7 +1201,11 @@ test("Opening For you during a live summary refresh uses the fresh list even if 
       refresh.resolve();
       await release.promise;
     }
-    return respond(200, { hasUnread: summaryReads === 1, firstItem: earlier });
+    return respond(200, {
+      unreadCount: summaryReads === 1 ? 1 : 0,
+      hasUnread: summaryReads === 1,
+      firstItem: earlier,
+    });
   });
   context.mocks.api(feedContract.list, ({ respond }) => {
     listReads++;
@@ -1587,7 +1592,7 @@ test("Opening For you shows the summary card and keeps its draft and read receip
   const reads: string[] = [];
   let listReads = 0;
   context.mocks.api(feedContract.summary, ({ respond }) => {
-    return respond(200, { hasUnread: true, firstItem: first });
+    return respond(200, { unreadCount: 1, hasUnread: true, firstItem: first });
   });
   context.mocks.api(feedContract.list, async ({ respond }) => {
     listReads++;
@@ -1644,7 +1649,11 @@ test("The full list updates an untouched preview when the same suggestion is rev
   };
   const release = context.mocks.deferred<void>();
   context.mocks.api(feedContract.summary, ({ respond }) => {
-    return respond(200, { hasUnread: true, firstItem: preview });
+    return respond(200, {
+      unreadCount: 1,
+      hasUnread: true,
+      firstItem: preview,
+    });
   });
   context.mocks.api(feedContract.list, async ({ respond }) => {
     await release.promise;
@@ -1668,7 +1677,7 @@ test("Retrying a failed list preserves feedback and Undo from the preview", asyn
   const release = context.mocks.deferred<void>();
   let attempts = 0;
   context.mocks.api(feedContract.summary, ({ respond }) => {
-    return respond(200, { hasUnread: true, firstItem: first });
+    return respond(200, { unreadCount: 1, hasUnread: true, firstItem: first });
   });
   context.mocks.api(feedContract.list, async ({ respond }) => {
     attempts++;
@@ -1713,7 +1722,11 @@ async function openDirectLinkInCappedFeed() {
   const listRequested = context.mocks.deferred<void>();
   const reads: string[] = [];
   context.mocks.api(feedContract.summary, ({ respond }) => {
-    return respond(200, { hasUnread: true, firstItem: preview });
+    return respond(200, {
+      unreadCount: 1,
+      hasUnread: true,
+      firstItem: preview,
+    });
   });
   context.mocks.api(feedContract.list, async ({ respond }) => {
     listRequested.resolve();

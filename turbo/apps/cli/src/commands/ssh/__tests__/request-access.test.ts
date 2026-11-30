@@ -109,3 +109,29 @@ it("reports unavailable approval support without claiming the host is enabled", 
   ).rejects.toThrow("CLI exit");
   expect(log).not.toHaveBeenCalled();
 });
+
+it("prints device approval instructions when legacy approval is disabled by Remote Devices", async () => {
+  server.use(
+    http.post("http://localhost:3000/api/ssh/authorizations", () => {
+      return HttpResponse.json(
+        {
+          error: {
+            code: "REMOTE_DEVICE_ACCESS_REQUIRED",
+            message: "Switch enabled",
+          },
+        },
+        { status: 409 },
+      );
+    }),
+  );
+  await expect(
+    createSshRequestAccessCommand().parseAsync(
+      [id, "--reason", "Verify login"],
+      { from: "user" },
+    ),
+  ).rejects.toThrow("CLI exit");
+  const guidance = error.mock.calls.flat().join("\n");
+  expect(guidance).toContain("okou remote list --json");
+  expect(guidance).toContain("okou remote request-access <device-id>");
+  expect(log).not.toHaveBeenCalled();
+});

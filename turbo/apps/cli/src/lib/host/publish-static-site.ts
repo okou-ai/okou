@@ -13,10 +13,7 @@ import {
   hostedSiteEmailRecipients,
   shareHostedSitePrivately,
 } from "./visibility";
-import {
-  assertArtifactUserSharing,
-  type HostedSiteShare,
-} from "../api/domains/hosted-site-sharing";
+import type { HostedSiteShare } from "../api/domains/hosted-site-sharing";
 
 interface PublishStaticSiteProgress {
   readonly phase: "preparing" | "uploading";
@@ -91,9 +88,6 @@ export async function publishStaticSite(
   options: PublishStaticSiteOptions,
 ): Promise<PublishStaticSiteResult> {
   const emails = hostedSiteEmailRecipients(options.visibility, options.emails);
-  if (options.visibility === "email") {
-    await assertArtifactUserSharing();
-  }
   const artifactKind = options.artifactKind ?? "hosted-site";
   const scan = await scanStaticSite(
     options.dir,

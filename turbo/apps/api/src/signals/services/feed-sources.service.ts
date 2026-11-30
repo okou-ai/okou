@@ -86,14 +86,15 @@ export const updateFeedSources$ = command(
   },
 );
 
-export const feedHasUnread$ = computed(async (get) => {
+export const feedUnreadCount$ = computed(async (get) => {
   const owner = get(organizationAuthContext$);
   const sources = await get(readFeedSources$);
   if (!sources.suggestions && !sources.systemUpdates) {
-    return false;
+    return 0;
   }
-  // Unread state tracks the visible For you cards so reading every visible card clears it.
-  const visible = get(db$)
+  // Read receipts and source preferences apply after the visible page is selected.
+  const db = get(db$);
+  const visible = db
     .select({
       type: feedItems.type,
       readAt: feedItems.readAt,
@@ -112,20 +113,16 @@ export const feedHasUnread$ = computed(async (get) => {
     )
     .limit(FEED_PAGE_SIZE)
     .as("visible_feed_items");
-  const [row] = await get(db$)
-    .select({ type: visible.type })
-    .from(visible)
-    .where(
-      and(
-        isNull(visible.readAt),
-        or(
-          sources.suggestions ? eq(visible.type, "suggestion") : undefined,
-          sources.systemUpdates ? eq(visible.type, "event") : undefined,
-        ),
+  return await db.$count(
+    visible,
+    and(
+      isNull(visible.readAt),
+      or(
+        sources.suggestions ? eq(visible.type, "suggestion") : undefined,
+        sources.systemUpdates ? eq(visible.type, "event") : undefined,
       ),
-    )
-    .limit(1);
-  return row !== undefined;
+    ),
+  );
 });
 
 export const markFeedItemRead$ = command(

@@ -114,4 +114,6 @@
     <string name="artifact_website_cover_description">वेबसाइट कवर</string>
     <string name="artifact_preview_expand">पूर्वावलोकन बड़ा करें</string>
     <string name="artifact_preview_collapse">पूर्वावलोकन छोटा करें</string>
+    <string name="artifact_audio">ऑडियो</string>
+    <string name="artifact_pause">रोकें</string>
 </resources>

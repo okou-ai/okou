@@ -255,6 +255,7 @@ class ChatConnectorOptionsTest {
         val footer = compose.onNodeWithTag("chat-connector-manage")
         val serviceBounds = lastService.getUnclippedBoundsInRoot()
         val footerBounds = footer.getUnclippedBoundsInRoot()
+        assertTrue(footerBounds.top - serviceBounds.bottom <= 16.dp)
         app.connectors.failChatOverview = true
         inSheet(hasContentDescription("Back")).performClick()
         dismissParentOptions()
@@ -267,7 +268,14 @@ class ChatConnectorOptionsTest {
         footer.assertIsDisplayed()
         assertEquals(serviceBounds, lastService.getUnclippedBoundsInRoot())
         assertEquals(footerBounds, footer.getUnclippedBoundsInRoot())
-        assertTrue(serviceBounds.bottom <= snackbar.getUnclippedBoundsInRoot().top)
+        val messageNode = snackbar.fetchSemanticsNode()
+        val serviceNode = lastService.fetchSemanticsNode()
+        val footerTop = footer.fetchSemanticsNode().positionOnScreen.y
+        assertTrue(
+            messageNode.positionOnScreen.y <
+                serviceNode.positionOnScreen.y + serviceNode.size.height,
+        )
+        assertTrue(messageNode.positionOnScreen.y + messageNode.size.height <= footerTop)
         val overviewRead = "/api/chat-connector-overview" to null
         assertEquals(4, app.connectors.chatConnectorReads.count { it == overviewRead })
 

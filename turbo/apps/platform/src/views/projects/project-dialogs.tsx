@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { useGet, useSet, useLoadable } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { Button, Input, Popover, PopoverContent } from "@okouai/ui";
 import {
   Drawer,
@@ -39,10 +39,8 @@ import {
 import { eventDrivenChatThreads$ } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
 import {
   projectDeletionThreads$,
-  initializeProjectDeletion$,
   projectDeletionConfirmation$,
   projectDeletionChanged$,
-  refreshProjectDeletion$,
   confirmProjectThreadDeletion$,
   backFromProjectThreadDeletion$,
   deleteProjectAndThreads$,
@@ -385,66 +383,47 @@ function ProjectMembershipPicker({
   );
 }
 function ProjectDeleteChoices({
-  pending,
+  disabled,
+  confirmError,
   onDeleteProject,
+  onConfirmThreads,
 }: {
-  readonly pending: boolean;
+  readonly disabled: boolean;
+  readonly confirmError: boolean;
   readonly onDeleteProject: () => void;
+  readonly onConfirmThreads: () => void;
 }) {
   const { t } = useTranslation();
-  const threads = useLoadable(projectDeletionThreads$);
-  const confirmThreads = useSet(confirmProjectThreadDeletion$);
-  const refresh = useSet(refreshProjectDeletion$);
-  const signal = useGet(pageSignal$);
+  const threads = useGet(projectDeletionThreads$);
   return (
     <>
       <div className="flex flex-col gap-2">
-        <Button disabled={pending} onClick={onDeleteProject}>
+        <Button disabled={disabled} onClick={onDeleteProject}>
           {t(($) => {
             return $.projects.deleteProjectOnly;
           })}
         </Button>
-        {(threads.state !== "hasData" || threads.data.length > 0) && (
+        {threads.length > 0 && (
           <Button
             variant="destructive"
-            disabled={pending || threads.state !== "hasData"}
-            onClick={() => {
-              detach(confirmThreads(signal), Reason.DomCallback);
-            }}
+            disabled={disabled}
+            onClick={onConfirmThreads}
           >
-            {threads.state === "hasData"
-              ? t(
-                  ($) => {
-                    return $.projects.deleteProjectAndThreads;
-                  },
-                  { count: threads.data.length },
-                )
-              : t(($) => {
-                  return $.projects.loadingThreads;
-                })}
+            {t(
+              ($) => {
+                return $.projects.deleteProjectAndThreads;
+              },
+              { count: threads.length },
+            )}
           </Button>
         )}
       </div>
-      {threads.state === "hasError" && (
-        <div
-          role="alert"
-          className="flex flex-col gap-2 text-sm text-destructive"
-        >
+      {confirmError && (
+        <p role="alert" className="text-sm text-destructive">
           {t(($) => {
             return $.projects.loadThreadsError;
           })}
-          <Button
-            variant="outline"
-            disabled={pending}
-            onClick={() => {
-              detach(refresh(signal), Reason.DomCallback);
-            }}
-          >
-            {t(($) => {
-              return $.projects.retryThreads;
-            })}
-          </Button>
-        </div>
+        </p>
       )}
     </>
   );
@@ -549,15 +528,18 @@ function DeleteProjectDialog({
   const { t } = useTranslation();
   const close = useSet(closeProjectDialog$);
   const [deletion, remove] = useLoadableSet(deleteProject$);
+  const [confirming, confirmThreads] = useLoadableSet(
+    confirmProjectThreadDeletion$,
+  );
   const [threadDeletion, removeThreads] = useLoadableSet(
     deleteProjectAndThreads$,
   );
   const confirmation = useGet(projectDeletionConfirmation$);
-  const initialize = useSet(initializeProjectDeletion$);
   const back = useSet(backFromProjectThreadDeletion$);
   const signal = useGet(pageSignal$);
   const pending =
     deletion.state === "loading" || threadDeletion.state === "loading";
+  const choicesDisabled = pending || confirming.state === "loading";
   return (
     <Dialog
       open
@@ -568,7 +550,6 @@ function DeleteProjectDialog({
       }}
     >
       <DialogContent
-        ref={initialize}
         hideWhenNestedOpen
         showCloseButton={!pending}
         closeLabel={t(($) => {
@@ -588,9 +569,15 @@ function DeleteProjectDialog({
           </DialogDescription>
         </DialogHeader>
         <ProjectDeleteChoices
-          pending={pending}
+          disabled={choicesDisabled}
+          confirmError={
+            confirming.state === "hasError" && deletion.state !== "loading"
+          }
           onDeleteProject={() => {
             detach(remove(dialog, signal), Reason.DomCallback);
+          }}
+          onConfirmThreads={() => {
+            detach(confirmThreads(dialog, signal), Reason.DomCallback);
           }}
         />
         {deletion.state === "hasError" && (

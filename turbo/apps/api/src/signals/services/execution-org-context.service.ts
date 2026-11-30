@@ -1,10 +1,18 @@
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
+import { usagePricing } from "@okouai/db/runtime/usage-pricing";
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
 import { orgConcurrencySubscriptions } from "@okouai/db/schema/org-concurrency-subscription";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
-import { eq, sql, sum } from "drizzle-orm";
+import { and, eq, isNotNull, sql, sum } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { boolean, number, object, string, unknown as zUnknown } from "zod";
+import {
+  array,
+  boolean,
+  number,
+  object,
+  string,
+  unknown as zUnknown,
+} from "zod";
 import { pgInt8ToSafeIntegerSchema } from "../../lib/db-raw-rows";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import { executionCreditQueries } from "./execution-credit-balance.service";
@@ -57,6 +65,20 @@ export function executionOrgQuery(orgId: string, at: Date) {
     })
     .from(creditExpiresRecord)
     .where(expired.where);
+  const presetPricingCategories = builder
+    .select({
+      categories:
+        sql`coalesce(jsonb_agg(${usagePricing.category}), '[]'::jsonb)`.mapWith(
+          rawDecoder,
+        ),
+    })
+    .from(usagePricing)
+    .where(
+      and(
+        eq(usagePricing.kind, "model"),
+        eq(usagePricing.provider, orgMetadata.openrouterPreset),
+      ),
+    );
   return (
     builder
       .select({
@@ -66,6 +88,12 @@ export function executionOrgQuery(orgId: string, at: Date) {
         'openrouterPreset', ${orgMetadata.openrouterPreset}) END`
             .mapWith(rawDecoder)
             .as("metadata"),
+        // Resolve override pricing in the same snapshot as the override itself.
+        presetPricingCategories:
+          sql`CASE WHEN ${isNotNull(orgMetadata.openrouterPreset)}
+            THEN (${presetPricingCategories}) ELSE '[]'::jsonb END`
+            .mapWith(rawDecoder)
+            .as("presetPricingCategories"),
         plan: sql`(SELECT jsonb_build_object(
         'planKey', ${orgPlanEntitlements.planKey}, 'status', ${orgPlanEntitlements.status},
         'baseConcurrencyLimit', ${orgPlanEntitlements.baseConcurrencyLimit},
@@ -89,6 +117,7 @@ export interface ExecutionOrgRows {
   readonly at: Date;
   readonly rows: readonly {
     readonly metadata: unknown;
+    readonly presetPricingCategories: unknown;
     readonly plan: unknown;
     readonly slots: unknown;
     readonly expired: unknown;
@@ -103,6 +132,13 @@ function requiredOrgRow(snapshot: ExecutionOrgRows) {
 }
 export function executionOrgMetadata(snapshot: ExecutionOrgRows) {
   return metadataSchema.nullable().parse(requiredOrgRow(snapshot).metadata);
+}
+export function executionOrgPresetPricingCategories(
+  snapshot: ExecutionOrgRows,
+) {
+  return array(string()).parse(
+    requiredOrgRow(snapshot).presetPricingCategories,
+  );
 }
 export function executionOrgPlan(
   snapshot: ExecutionOrgRows,

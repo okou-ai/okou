@@ -16,6 +16,7 @@ import { settle } from "../utils";
 import { artifactReferenceRecord$ } from "./artifact-reference.service";
 import {
   privateArtifactRecord$,
+  type PrivateArtifactRecord,
   resolvePrivateArtifactUrl$,
 } from "./private-artifact-storage.service";
 import { findActiveArtifactForFile$ } from "./artifact-file-share-access.service";
@@ -25,13 +26,11 @@ import {
   readHostedSitePolicy$,
 } from "./hosted-site-access.service";
 
-export interface ChannelSharingResource {
-  readonly kind: "file" | "site";
+export type ChannelSharingResource = {
   readonly id: string;
   readonly artifactId: string;
   readonly userId: string;
   readonly orgId: string;
-  readonly url: string;
   readonly title: string;
   readonly audience: "private" | "organization" | "public";
   readonly revision: string | null;
@@ -39,7 +38,22 @@ export interface ChannelSharingResource {
     readonly email: string;
     readonly userId: string;
   }[];
-}
+} & (
+  { readonly kind: "file" } | { readonly kind: "site"; readonly url: string }
+);
+
+/** Only resolve the display link after access is confirmed for the card recipient. */
+export const channelSharingUrl$ = command(
+  ({ set }, resource: ChannelSharingResource, signal: AbortSignal) => {
+    return resource.kind === "site"
+      ? resource.url
+      : set(
+          resolvePrivateArtifactUrl$,
+          { id: resource.id, filename: resource.title },
+          signal,
+        );
+  },
+);
 
 const ownerInOrg$ = command(
   async (
@@ -74,13 +88,13 @@ const ownerInOrg$ = command(
 const fileChannelSharingResource$ = command(
   async (
     { get, set },
-    args: { readonly id: string; readonly userId?: string },
+    file: PrivateArtifactRecord | null,
+    userId: string | undefined,
     signal: AbortSignal,
   ): Promise<ChannelSharingResource | null> => {
-    const file = await set(privateArtifactRecord$, args.id, signal);
     if (
       !file ||
-      (args.userId !== undefined && file.userId !== args.userId) ||
+      (userId !== undefined && file.userId !== userId) ||
       !file.isReady
     ) {
       return null;
@@ -98,25 +112,18 @@ const fileChannelSharingResource$ = command(
     ) {
       return null;
     }
-    const [url, shares] = await Promise.all([
-      set(
-        resolvePrivateArtifactUrl$,
-        { id: file.id, filename: file.filename },
-        signal,
-      ),
-      get(db$)
-        .select({
-          email: artifactShares.email,
-          userId: artifactShares.userId,
-        })
-        .from(artifactShares)
-        .where(
-          and(
-            eq(artifactShares.artifactId, artifact.id),
-            eq(artifactShares.orgId, file.orgId),
-          ),
+    const shares = await get(db$)
+      .select({
+        email: artifactShares.email,
+        userId: artifactShares.userId,
+      })
+      .from(artifactShares)
+      .where(
+        and(
+          eq(artifactShares.artifactId, artifact.id),
+          eq(artifactShares.orgId, file.orgId),
         ),
-    ]);
+      );
     signal.throwIfAborted();
     return {
       kind: "file",
@@ -125,7 +132,6 @@ const fileChannelSharingResource$ = command(
       artifactId: artifact.id,
       userId: file.userId,
       orgId: file.orgId,
-      url,
       audience: artifact.visibility,
       revision: null,
       shares,
@@ -144,7 +150,8 @@ export const channelSharingResource$ = command(
     signal: AbortSignal,
   ): Promise<ChannelSharingResource | null> => {
     if (args.kind === "file") {
-      return await set(fileChannelSharingResource$, args, signal);
+      const file = await set(privateArtifactRecord$, args.id, signal);
+      return set(fileChannelSharingResource$, file, args.userId, signal);
     }
 
     const [site] = await get(db$)
@@ -214,38 +221,6 @@ export const channelSharingResource$ = command(
   },
 );
 
-const resolveLegacyShareChannelResource$ = command(
-  async (
-    { set },
-    args: { readonly shareId: string; readonly userId?: string },
-    signal: AbortSignal,
-  ): Promise<ChannelSharingResource | null> => {
-    const policy = await set(
-      probeLegacyArtifactSharePolicy$,
-      { shareId: args.shareId },
-      signal,
-    );
-    if (
-      !policy ||
-      (args.userId !== undefined && policy.ownerId !== args.userId)
-    ) {
-      return null;
-    }
-    return set(
-      channelSharingResource$,
-      {
-        kind: policy.target.kind === "file" ? "file" : "site",
-        id:
-          policy.target.kind === "file"
-            ? policy.target.id
-            : policy.target.siteId,
-        userId: policy.ownerId,
-      },
-      signal,
-    );
-  },
-);
-
 const resolveDeploymentChannelResource$ = command(
   async (
     { get, set },
@@ -301,23 +276,32 @@ const resolveAppChannelArtifact$ = command(
       kind = record.version === 1 ? "share" : record.target.kind;
     }
     if (kind === undefined || kind === "file") {
-      const file = await set(
-        channelSharingResource$,
-        { kind: "file", id, userId: args.userId },
-        signal,
-      );
-      if (file) {
-        return file;
+      const file = await set(privateArtifactRecord$, id, signal);
+      // A known file owns this ID even when its sender cannot manage it.
+      if (file || kind === "file") {
+        return set(fileChannelSharingResource$, file, args.userId, signal);
       }
     }
     if (kind === "share" || kind === undefined) {
-      const share = await set(
-        resolveLegacyShareChannelResource$,
-        { shareId: id, userId: args.userId },
+      const policy = await set(
+        probeLegacyArtifactSharePolicy$,
+        { shareId: id },
         signal,
       );
-      if (share) {
-        return share;
+      if (policy) {
+        if (args.userId !== undefined && policy.ownerId !== args.userId) {
+          return null;
+        }
+        const target = policy.target;
+        return set(
+          channelSharingResource$,
+          {
+            kind: target.kind === "file" ? "file" : "site",
+            id: target.kind === "file" ? target.id : target.siteId,
+            userId: policy.ownerId,
+          },
+          signal,
+        );
       }
     }
     if (kind === "html" || kind === undefined) {

@@ -1050,6 +1050,45 @@ function backspaces(remote: Remote, target: string) {
       return e.params?.type;
     });
 }
+test("A keydown without a key preserves native deletion and the next key pair", async () => {
+  const remote = await openWindow();
+  const proxy = input();
+  await userEvent.click(proxy);
+  const missingKey = new KeyboardEvent("keydown", {
+    bubbles: true,
+    cancelable: true,
+    code: "Backspace",
+  });
+  Object.defineProperty(missingKey, "key", { value: undefined });
+  fireEvent(proxy, missingKey);
+  softDelete();
+  fireEvent.keyUp(proxy, { key: "Backspace", code: "Backspace" });
+  await userEvent.keyboard("a");
+
+  const keyEvents = () => {
+    return remote.inputForTarget("main").filter(({ method }) => {
+      return method === "Input.dispatchKeyEvent";
+    });
+  };
+  await waitFor(() => {
+    expect(keyEvents()).toContainEqual(
+      expect.objectContaining({
+        params: expect.objectContaining({ type: "keyUp", key: "a" }),
+      }),
+    );
+  });
+  expect(
+    keyEvents().map(({ params }) => {
+      return [params?.type, params?.key];
+    }),
+  ).toStrictEqual([
+    ["rawKeyDown", "Backspace"],
+    ["keyUp", "Backspace"],
+    ["keyDown", "a"],
+    ["keyUp", "a"],
+  ]);
+});
+
 test("browser-viewer-interaction-071 A replaced composition cannot forward Enter or delete to Other", async () => {
   const remote = await localPair();
   await userEvent.click(input());

@@ -29,6 +29,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 
+internal val ReplyAvatarSize = 32.dp
+internal val ReplyAvatarCornerRadius = 10.dp
+
 @Composable
 internal fun ConversationReplyAvatar(phase: ReplyPhase?, animateIn: LayoutBoundsHolder?) {
     var inViewport by remember(animateIn) { mutableStateOf(false) }
@@ -53,8 +56,8 @@ internal fun ConversationReplyAvatar(phase: ReplyPhase?, animateIn: LayoutBounds
     }
 
     Box(
-        Modifier.size(32.dp)
-            .clip(RoundedCornerShape(10.dp))
+        Modifier.size(ReplyAvatarSize)
+            .clip(RoundedCornerShape(ReplyAvatarCornerRadius))
             .testTag("conversation_reply_avatar")
             .then(
                 if (animateIn == null) Modifier

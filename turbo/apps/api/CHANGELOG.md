@@ -10,6 +10,39 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.147.3](https://github.com/okou-ai/okou/compare/api-v2.147.2...api-v2.147.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* target remote channels and recover device access ([#51984](https://github.com/okou-ai/okou/issues/51984)) ([3a61865](https://github.com/okou-ai/okou/commit/3a6186550bbc788226e2ef50fc7e9a2c32c47866))
+
+## [2.147.2](https://github.com/okou-ai/okou/compare/api-v2.147.1...api-v2.147.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **api:** gate cloudflare domain connect preview by hostname ([#51958](https://github.com/okou-ai/okou/issues/51958)) ([a5b40da](https://github.com/okou-ai/okou/commit/a5b40da4784a32f3a5a14d965a5e968afbc5d186))
+* **api:** include workspace auto preset pricing ([#51968](https://github.com/okou-ai/okou/issues/51968)) ([5ae923a](https://github.com/okou-ai/okou/commit/5ae923a6c0c06f5e9e2f8a054d515d874ff1a233))
+* **api:** keep restricted artifact links private in chat previews ([#51962](https://github.com/okou-ai/okou/issues/51962)) ([e6162f2](https://github.com/okou-ai/okou/commit/e6162f24f33c4f75d394af24842bcf46168ccb64))
+* **phone:** send voice memos and their captions separately ([#51967](https://github.com/okou-ai/okou/issues/51967)) ([95ed7f4](https://github.com/okou-ai/okou/commit/95ed7f4bfb1e1ca82e54e0039917351b0daa8c34))
+* target remote desktop channels from the cli ([#51957](https://github.com/okou-ai/okou/issues/51957)) ([1ecea6f](https://github.com/okou-ai/okou/commit/1ecea6fb838fafd0bbb0ff25d257b0300e5e28e8))
+
+
+### Refactoring
+
+* remove the artifact user sharing feature switch ([#51961](https://github.com/okou-ai/okou/issues/51961)) ([4825fea](https://github.com/okou-ai/okou/commit/4825fea0498ae97e3954fde06a44ce5869a1dc9a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.147.1
+    * @okouai/core bumped to 8.891.0
+    * @okouai/db bumped to 2.74.9
+    * @okouai/pi-agent-runtime bumped to 1.52.118
+
 ## [2.147.1](https://github.com/okou-ai/okou/compare/api-v2.147.0...api-v2.147.1) (2026-11-30)
 
 

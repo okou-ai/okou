@@ -46,6 +46,7 @@ import {
 } from "@okouai/api-contracts/contracts/mcp-chat-snapshots";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
+import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import type { AppRoute } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   array,
@@ -646,6 +647,35 @@ function registerProjectTools(
   );
 }
 
+function registerSubscriptionTools(
+  server: McpServer,
+  access: McpChatAccess,
+  requestSignal: AbortSignal,
+): void {
+  registerWebTool(
+    server,
+    access,
+    {
+      name: "list_subscriptions",
+      scope: "okou:subscription:read",
+      description:
+        "List your connected personal third-party subscriptions (such as Claude Code and Codex) with live usage windows, provider credits, reset credits, and reset cadence using GET /api/me/3rd-party-subscriptions. Upstream quota fields are omitted when unsupported or null when a live read is unavailable.",
+      inputSchema: emptyInput,
+      outputSchema: thirdPartySubscriptionsMainContract.list.responses[200],
+      annotations: readAnnotations,
+      operation: (_input, signal) => {
+        return requestWebApi(
+          access,
+          thirdPartySubscriptionsMainContract.list,
+          {},
+          signal,
+        );
+      },
+    },
+    requestSignal,
+  );
+}
+
 function registerReadTools(
   server: McpServer,
   access: McpChatAccess,
@@ -653,6 +683,7 @@ function registerReadTools(
 ): void {
   registerInputStatusTool(server, access, requestSignal);
   registerProjectTools(server, access, requestSignal);
+  registerSubscriptionTools(server, access, requestSignal);
   registerWebTool(
     server,
     access,

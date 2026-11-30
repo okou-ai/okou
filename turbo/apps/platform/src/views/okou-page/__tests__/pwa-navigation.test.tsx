@@ -85,7 +85,7 @@ test("Returning from a mobile chat shows a For you card delivered while the list
     if (!firstSummary.settled()) {
       firstSummary.resolve();
     }
-    return respond(200, { hasUnread: unread });
+    return respond(200, { unreadCount: unread ? 1 : 0, hasUnread: unread });
   });
   await enterMobile();
   await firstSummary.promise;

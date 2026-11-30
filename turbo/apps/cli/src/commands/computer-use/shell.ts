@@ -16,9 +16,11 @@ import {
 import { ApiRequestError } from "../../lib/api/core/client-factory";
 import { decodeSandboxTokenPayload } from "../../lib/api/sandbox-token";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
+import { addRemoteChannelOption } from "../remote-channel-option";
 import { waitForComputerUseCommand } from "./wait-for-command";
 
 interface ShellOptions {
+  channelId?: string;
   session?: string;
   input?: string;
   key?: string;
@@ -30,8 +32,12 @@ interface ShellOptions {
   json?: boolean;
 }
 
-const SHELL_CAPABILITY_REQUIRED_MESSAGE =
-  "Shell authorization required: run `okou connector permission-request computer-use --permission computer-use:write`, share the authorization link, and ask the user to select an Okou Desktop host for this chat or Slack thread. Enable Desktop Shell for the workspace and Shell Access in Desktop Developer Tools, then start a new run. Existing run tokens cannot gain computer-use:shell:write in place.";
+const SHELL_CAPABILITY_REQUIRED_MESSAGE = [
+  "Shell authorization required. Use a Web Chat. Enable Desktop Shell for the workspace and Shell Access in Desktop Developer Tools.",
+  "With Remote Devices enabled, find the Desktop channel with `okou remote list --json` and request device access if needed with `okou remote request-access <device-id> --reason <purpose>`.",
+  "In legacy mode, run `okou connector permission-request computer-use --permission computer-use:write`, share the authorization link, and ask the user to select an Okou Desktop host for this Web Chat.",
+  "Then start a new run and use `okou computer-use shell request-access`. With Remote Devices enabled, pass the same `--channel-id` to the request and the Shell command. Existing run tokens cannot gain computer-use:shell:write in place.",
+].join("\n");
 
 function throwShellAuthorizationGuidanceError(error: unknown): never {
   if (
@@ -64,6 +70,7 @@ async function run(
   }
   const parsed = desktopShellRequestSchema.safeParse({
     kind,
+    hostId: options.channelId,
     command,
     sessionId: options.session,
     input: options.input,
@@ -137,7 +144,7 @@ async function run(
 }
 
 export function createShellCommand(): Command {
-  const cmd = new Command("cmd")
+  const cmd = addRemoteChannelOption(new Command("cmd"), "Desktop")
     .description(
       "Run a command, send interactive input, or observe without sending input",
     )
@@ -190,6 +197,7 @@ An observation returning running is not command completion. Never replay uncerta
 Use the returned nextCursor to observe more output. list/status do not renew the 15-minute idle timer.
 Output and background jobs do not prevent idle closure. Desktop Stop, logout and Shell Access off close sessions.
 All Shell operations also require one-hour approval for this chat and computer.
+With Remote Devices, pass the same --channel-id from okou remote list --json to request-access and every Shell command.
 Use request-access, share its link, and end this Run. Add --callback-prompt only when Shell approval is the only access action in this turn; approval then starts the next round.
 Expiry or revocation blocks new operations without closing PTYs; existing idle cleanup still applies.
 
@@ -204,7 +212,7 @@ Examples:
   okou computer-use shell close --all`,
     )
     .addCommand(
-      new Command("request-access")
+      addRemoteChannelOption(new Command("request-access"), "Desktop")
         .description(
           "Ask the user to allow Shell access for this chat and computer for one hour",
         )
@@ -221,6 +229,7 @@ Examples:
           withErrorHandler(
             async (options: {
               reason: string;
+              channelId?: string;
               json?: boolean;
               callbackPrompt?: string;
             }) => {
@@ -231,6 +240,7 @@ Examples:
               );
               const requested = await requestDesktopShellAccess(
                 options.reason,
+                options.channelId,
               ).catch(throwShellAuthorizationGuidanceError);
               const result = {
                 ...requested,
@@ -273,7 +283,7 @@ Examples:
     )
     .addCommand(cmd)
     .addCommand(
-      new Command("list")
+      addRemoteChannelOption(new Command("list"), "Desktop")
         .description(
           "List this computer's live Okou shell sessions across runs",
         )
@@ -285,7 +295,7 @@ Examples:
         ),
     )
     .addCommand(
-      new Command("status")
+      addRemoteChannelOption(new Command("status"), "Desktop")
         .description("Inspect a session without renewing its idle timer")
         .argument("<session-id>", "Session ID")
         .option("--json", "Compact JSON")
@@ -296,7 +306,7 @@ Examples:
         ),
     )
     .addCommand(
-      new Command("close")
+      addRemoteChannelOption(new Command("close"), "Desktop")
         .description("Close a session or all sessions on this computer")
         .argument("[session-id]", "Session ID, or use --all")
         .option("--all", "Close all sessions for this account and workspace")

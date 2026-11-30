@@ -1,4 +1,7 @@
-import { worksChannelCards$ } from "../../signals/works-page/works-channel-cards.ts";
+import {
+  worksChannelCards$,
+  worksChannelCardsDefault,
+} from "../../signals/works-page/works-channel-cards.ts";
 import { WorksChannelCardContent } from "./components/works-channel-card-content.tsx";
 import {
   useLastResolved,
@@ -40,7 +43,8 @@ import { EmailConnectDialog } from "./email-connect-dialog.tsx";
 import { EmailMark } from "./components/email-mark.tsx";
 
 export function EmailCard() {
-  const compact = useLastResolved(worksChannelCards$);
+  const compact =
+    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   return compact ? <CompactEmailCard /> : <ClassicEmailCard />;
 }
 

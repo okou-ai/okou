@@ -287,17 +287,13 @@ test("chat-composer-template-tabs-001 picks a built-in deck while the custom cat
     await release.promise;
     return respond(200, []);
   });
-  try {
-    await setupPage({ context, path: "/" });
-    const shelf = await openTemplateRecommendations("Presentation");
-    await started.promise;
-    const deck = await within(shelf).findByText("Paper magazine");
-    expect(deck).toBeEnabled();
-    click(deck);
-    await expectInlineTemplate("Paper magazine");
-  } finally {
-    release.resolve();
-  }
+  await setupPage({ context, path: "/" });
+  const shelf = await openTemplateRecommendations("Presentation");
+  await started.promise;
+  const deck = await within(shelf).findByText("Paper magazine");
+  expect(deck).toBeEnabled();
+  click(deck);
+  await expectInlineTemplate("Paper magazine");
 });
 
 function uploadedDeck(filename: string) {

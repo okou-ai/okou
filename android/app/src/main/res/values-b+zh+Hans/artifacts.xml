@@ -114,4 +114,6 @@
     <string name="artifact_website_cover_description">网站封面</string>
     <string name="artifact_preview_expand">展开预览</string>
     <string name="artifact_preview_collapse">缩回预览</string>
+    <string name="artifact_audio">音频</string>
+    <string name="artifact_pause">暂停</string>
 </resources>

@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.73.5](https://github.com/okou-ai/okou/compare/android-v0.73.4...android-v0.73.5) (2026-11-30)
+
+
+### Bug Fixes
+
+* **android:** align conversation skeletons with active reads ([#51985](https://github.com/okou-ai/okou/issues/51985)) ([7a7faf5](https://github.com/okou-ai/okou/commit/7a7faf58c35728a7fc78b8b20e3d914a2747421f))
+* **android:** anchor chat-list skeletons to read rounds ([#51980](https://github.com/okou-ai/okou/issues/51980)) ([d1c0b1f](https://github.com/okou-ai/okou/commit/d1c0b1f78831b8a27b4915031ea8ba421952e94d))
+* **android:** float chat connector refresh feedback over the list ([#51986](https://github.com/okou-ai/okou/issues/51986)) ([50fffa3](https://github.com/okou-ai/okou/commit/50fffa37bbfd1d082ec1c23b207c4fafbdb0ad36))
+
+## [0.73.4](https://github.com/okou-ai/okou/compare/android-v0.73.3...android-v0.73.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **android:** adapt settings details to measured card width ([#51978](https://github.com/okou-ai/okou/issues/51978)) ([ff5e6fd](https://github.com/okou-ai/okou/commit/ff5e6fd07d4fd232d6803e749b03f32c955d6656))
+* **android:** align artifact previews with design v482 ([#51896](https://github.com/okou-ai/okou/issues/51896)) ([4f833e0](https://github.com/okou-ai/okou/commit/4f833e09466a1a6d263b4064bd52cc58bb773fef))
+
 ## [0.73.3](https://github.com/okou-ai/okou/compare/android-v0.73.2...android-v0.73.3) (2026-11-30)
 
 

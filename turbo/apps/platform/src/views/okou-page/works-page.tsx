@@ -1,4 +1,7 @@
-import { worksChannelCards$ } from "../../signals/works-page/works-channel-cards.ts";
+import {
+  worksChannelCards$,
+  worksChannelCardsDefault,
+} from "../../signals/works-page/works-channel-cards.ts";
 import { WorksChannelCardContent } from "./components/works-channel-card-content.tsx";
 import { EmailCard } from "./email-card.tsx";
 import type { TeamsConnectStatus } from "@okouai/api-contracts/contracts/teams-connect";
@@ -285,7 +288,8 @@ function PermissionWarning({
   reinstallUrl: string | null | undefined;
   message: string;
 }) {
-  const compact = useLastResolved(worksChannelCards$);
+  const compact =
+    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   const { t } = useTranslation();
   if (!reinstallUrl) {
     return null;
@@ -406,7 +410,8 @@ function UninstallConfirmDialog({
 type SlackCardProps = { displayName: string };
 
 function SlackCard(props: SlackCardProps) {
-  const compact = useLastResolved(worksChannelCards$);
+  const compact =
+    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   return compact ? (
     <CompactSlackCard {...props} />
   ) : (
@@ -688,7 +693,8 @@ function DiscordDmSelection({
 }
 
 function DiscordCardDescription({ data }: { data: DiscordOrgStatus | null }) {
-  const compact = useLastResolved(worksChannelCards$);
+  const compact =
+    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   const { t } = useTranslation();
   if (!compact) {
     return (
@@ -713,7 +719,8 @@ function DiscordCardDescription({ data }: { data: DiscordOrgStatus | null }) {
 }
 
 function DiscordCard() {
-  const compact = useLastResolved(worksChannelCards$);
+  const compact =
+    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   const { t } = useTranslation();
   const title = t(($) => {
     return $.works.discord.title;
@@ -873,7 +880,8 @@ function teamsCardConnection(data: TeamsConnectStatus | null) {
 }
 
 function TeamsCard({ displayName }: { displayName: string }) {
-  const compact = useLastResolved(worksChannelCards$);
+  const compact =
+    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   const { t } = useTranslation();
   const brandName = useGet(brandName$);
   const teamsDataLoadable = useLoadable(teamsOrgData$);
@@ -1004,7 +1012,8 @@ function TeamsCard({ displayName }: { displayName: string }) {
 }
 
 function GithubCard() {
-  const compact = useLastResolved(worksChannelCards$);
+  const compact =
+    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   return compact ? <CompactGithubCard /> : <ClassicGithubCard />;
 }
 
@@ -1245,7 +1254,8 @@ function telegramConnectedDetail(bot: TelegramBot | undefined) {
 }
 
 function TelegramCard() {
-  const compact = useLastResolved(worksChannelCards$);
+  const compact =
+    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   return compact ? <CompactTelegramCard /> : <ClassicTelegramCard />;
 }
 
@@ -1542,7 +1552,8 @@ export function WorksPage() {
       <main className="flex-1 overflow-auto px-4 sm:px-6 pt-3 pb-safe-or-8">
         <div
           className={
-            features?.[FeatureSwitchKey.WorksChannelCards]
+            (features?.[FeatureSwitchKey.WorksChannelCards] ??
+            worksChannelCardsDefault)
               ? "mx-auto grid max-w-[900px] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
               : "mx-auto max-w-[900px] flex flex-col gap-4"
           }

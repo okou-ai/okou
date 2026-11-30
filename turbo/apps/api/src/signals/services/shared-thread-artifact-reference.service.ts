@@ -9,6 +9,7 @@ import { nowDate } from "../../lib/time";
 import { env } from "../../lib/env";
 import {
   generateHostedSitesPresignedGetUrl,
+  artifactStorageReadError,
   readArtifactSharePolicyObject,
 } from "../external/s3";
 import { settle } from "../utils";
@@ -47,7 +48,7 @@ export const sharedThreadArtifactSnapshot$ = command(
       if (stored.error instanceof Error && stored.error.name === "NoSuchKey") {
         return null;
       }
-      throw stored.error;
+      throw artifactStorageReadError(stored.error, "read_shared_thread_policy");
     }
     const policy = sharedThreadArtifactPolicySchema.parse(
       JSON.parse(stored.value.buffer.toString("utf8")),

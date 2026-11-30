@@ -92,21 +92,17 @@ test("sidebar-pin-order-006 Pinning a regular conversation places it ahead of th
       return respond(204);
     },
   );
-  try {
-    const rows = await arrange();
-    await action(rows[3]!.id, "Pin");
-    const received = await sent.promise;
-    expect(received.id).toBe(rows[3]!.id);
-    expect(typeof received.rank).toBe("string");
-    expect(received.rank! < "a0").toBeTruthy();
-    await waitFor(() => {
-      return expect(sidebarThreadTitles()).toStrictEqual([
-        "Regular thread",
-        "First pin",
-        "Last pin",
-      ]);
-    });
-  } finally {
-    waiting.resolve();
-  }
+  const rows = await arrange();
+  await action(rows[3]!.id, "Pin");
+  const received = await sent.promise;
+  expect(received.id).toBe(rows[3]!.id);
+  expect(typeof received.rank).toBe("string");
+  expect(received.rank! < "a0").toBeTruthy();
+  await waitFor(() => {
+    return expect(sidebarThreadTitles()).toStrictEqual([
+      "Regular thread",
+      "First pin",
+      "Last pin",
+    ]);
+  });
 });

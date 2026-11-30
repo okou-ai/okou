@@ -6,10 +6,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Skeleton,
 } from "@okouai/ui";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Laptop } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   closeRemoteDeviceApprovalLink$,
@@ -75,9 +77,11 @@ function RemoteDeviceApprovalActions({
   readonly onConfirm: () => void;
 }) {
   const { t } = useTranslation();
+  const actionClassName =
+    presentation === "inline" ? "flex-1 @[640px]:flex-none" : undefined;
   if (!confirmAccess) {
     return (
-      <Button size="sm" variant="neutral" onClick={onConfirm}>
+      <Button size="sm" className={actionClassName} onClick={onConfirm}>
         {t(($) => {
           return $.remoteDevices.continueTask;
         })}
@@ -86,7 +90,13 @@ function RemoteDeviceApprovalActions({
   }
   return (
     <>
-      <Button size="sm" variant="neutral" disabled={pending} onClick={onCancel}>
+      <Button
+        size="sm"
+        variant="neutral"
+        className={actionClassName}
+        disabled={pending}
+        onClick={onCancel}
+      >
         {t(($) => {
           return $.remoteDevices.cancel;
         })}
@@ -94,11 +104,7 @@ function RemoteDeviceApprovalActions({
       <Button
         size="sm"
         pending={pending}
-        className={
-          presentation === "inline"
-            ? "bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed"
-            : undefined
-        }
+        className={actionClassName}
         onClick={onConfirm}
       >
         {t(($) => {
@@ -106,6 +112,42 @@ function RemoteDeviceApprovalActions({
         })}
       </Button>
     </>
+  );
+}
+
+function RemoteDeviceApprovalSummary({
+  title,
+  reason,
+  loading,
+  status,
+}: {
+  readonly title: string;
+  readonly reason: string;
+  readonly loading: boolean;
+  readonly status: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 items-center gap-3">
+      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40 text-muted-foreground">
+        <Laptop size={22} aria-hidden />
+      </div>
+      <div className="min-h-0 min-w-0 flex-1">
+        {loading ? (
+          <Skeleton className="h-5 w-48 max-w-full" />
+        ) : (
+          <div
+            className="truncate text-[0.9375rem] font-medium leading-5 text-foreground"
+            title={title}
+          >
+            {title}
+          </div>
+        )}
+        <div className="mt-0.5 max-h-16 space-y-1 overflow-y-auto overscroll-contain break-words text-sm leading-5 text-muted-foreground">
+          <p className="whitespace-pre-line">{reason}</p>
+          {status}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -193,32 +235,21 @@ export function RemoteDeviceApprovalCard({
   }
   return (
     <ChatCard
-      className="h-[216px] w-full @[640px]:h-[176px]"
+      className="h-[184px] min-w-0 w-full @[640px]:h-[124px]"
       data-testid="remote-device-approval-card"
     >
       <div
-        className="flex h-full min-h-0 flex-col gap-2 px-4 py-3"
-        aria-busy={load.state === "loading"}
+        className="flex h-full min-h-0 w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:flex-row @[640px]:items-center"
+        aria-busy={load.state === "loading" || pending}
       >
-        <div className="flex shrink-0 items-start gap-2">
-          <Laptop
-            size={16}
-            aria-hidden
-            className="mt-0.5 shrink-0 text-muted-foreground"
-          />
-          <div
-            className="min-w-0 max-h-16 overflow-y-auto break-words text-sm font-semibold"
-            title={device?.displayName}
-          >
-            {title}
-          </div>
-        </div>
-        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto break-words text-sm">
-          <p className="whitespace-pre-line">{signals.action.reason}</p>
-          {status}
-        </div>
+        <RemoteDeviceApprovalSummary
+          title={title}
+          reason={signals.action.reason}
+          loading={load.state === "loading" && !device}
+          status={status}
+        />
         {actions && (
-          <div className="flex shrink-0 flex-wrap justify-end gap-2">
+          <div className="flex w-full shrink-0 flex-wrap justify-end gap-2 @[640px]:w-auto @[640px]:max-w-[45%]">
             {actions}
           </div>
         )}

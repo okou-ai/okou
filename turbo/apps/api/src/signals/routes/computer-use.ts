@@ -95,12 +95,17 @@ const commandTarget$ = command(
       return {};
     }
     const deviceMode = await set(remoteDeviceMode$, auth, signal);
+    const hostId = requestedHostId?.toLowerCase();
+    const targetHostId = deviceMode
+      ? (hostId ?? auth.computerUseHostId)
+      : auth.computerUseHostId;
     return {
       runId: auth.runId,
       deviceMode,
-      targetHostId: deviceMode
-        ? (requestedHostId ?? auth.computerUseHostId)
-        : auth.computerUseHostId,
+      targetHostId:
+        hostId === undefined || hostId === targetHostId
+          ? targetHostId
+          : undefined,
     };
   },
 );
@@ -116,7 +121,10 @@ const commandCreateInner$ = command(
     }
 
     const target = await set(commandTarget$, bodyResult.data.hostId, signal);
-    if (auth.tokenType === "agent" && !target.targetHostId) {
+    if (
+      (auth.tokenType === "agent" || bodyResult.data.hostId !== undefined) &&
+      !target.targetHostId
+    ) {
       return computerUseHostNotAuthorized;
     }
 
@@ -196,7 +204,10 @@ const writeCommandCreateInner$ = command(
     }
 
     const target = await set(commandTarget$, bodyResult.data.hostId, signal);
-    if (auth.tokenType === "agent" && !target.targetHostId) {
+    if (
+      (auth.tokenType === "agent" || bodyResult.data.hostId !== undefined) &&
+      !target.targetHostId
+    ) {
       return computerUseHostNotAuthorized;
     }
 
@@ -267,7 +278,7 @@ const shellAuthorizationRequired = Object.freeze({
     error: Object.freeze({
       code: "SHELL_AUTHORIZATION_REQUIRED",
       message:
-        "Shell access requires one-hour approval in this chat. Run okou computer-use shell request-access --reason '<purpose>', share the authorization link, and end this Run.",
+        "Shell access requires one-hour approval in this chat. Run okou computer-use shell request-access --reason '<purpose>', passing the same --channel-id for a Remote Device. Share the authorization link and end this Run.",
     }),
   }),
 });
@@ -294,10 +305,6 @@ const shellCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       },
     };
   }
-  const target = await set(commandTarget$, parsed.data.hostId, signal);
-  if (auth.tokenType === "agent" && !target.targetHostId) {
-    return computerUseHostNotAuthorized;
-  }
   if (auth.tokenType !== "agent") {
     return {
       status: 403 as const,
@@ -309,6 +316,10 @@ const shellCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
         },
       },
     };
+  }
+  const target = await set(commandTarget$, parsed.data.hostId, signal);
+  if (!target.targetHostId) {
+    return computerUseHostNotAuthorized;
   }
   const body = parsed.data;
   // The command queue owns only this bounded observation, never the PTY lifetime.

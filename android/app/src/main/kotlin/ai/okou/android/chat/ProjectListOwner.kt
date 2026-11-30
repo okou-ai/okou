@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.nextPaneFeedbackOrder
 import java.util.UUID
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +51,7 @@ data class ProjectListUiState
 internal constructor(
     val rows: List<ConfirmedProject> = emptyList(),
     val phase: ChatReadPhase = ChatReadPhase.Idle,
+    internal val skeletonStartedAt: TimeMark? = null,
     val source: ChatListSource? = null,
     val cacheUnavailable: Boolean = false,
     internal val refreshFailureOrder: Long? = null,
@@ -543,7 +546,11 @@ internal class ProjectListOwner(
     fun refresh() {
         if (current() && projectsJob?.isActive != true) {
             val feedbackScope = visibleListFeedbackScope()
-            state = state.copy(phase = ChatReadPhase.Loading)
+            state =
+                state.copy(
+                    phase = ChatReadPhase.Loading,
+                    skeletonStartedAt = TimeSource.Monotonic.markNow(),
+                )
             projectsJob = scope.launch {
                 try {
                     projectsRestoreJob?.join()
@@ -610,6 +617,7 @@ internal class ProjectListOwner(
                     publishProjects(
                         snapshot.copy(
                             phase = ChatReadPhase.Ready,
+                            skeletonStartedAt = null,
                             source = ChatListSource.Network,
                             refreshFailureOrder = null,
                             renameRejection =
@@ -636,6 +644,7 @@ internal class ProjectListOwner(
                                 snapshot.copy(
                                     source = snapshot.source.takeUnless { collectionMissing },
                                     phase = ChatReadPhase.Failed,
+                                    skeletonStartedAt = null,
                                     refreshFailureOrder =
                                         if (
                                             feedbackScope != null &&

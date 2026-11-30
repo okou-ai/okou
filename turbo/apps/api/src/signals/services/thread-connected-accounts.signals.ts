@@ -476,16 +476,18 @@ function createConnectorPreparationSignals(
         return threadConnectorSelectionIds;
       }
       const scope = await get(connectorScope$);
+      const connectorScope =
+        connectorCatalogSelection.kind === "scoped"
+          ? connectorScopeForRuntimeSnapshot(
+              scope,
+              connectorCatalogSelection.selection,
+            )
+          : scope;
       return {
         connectorCatalogSelection,
         threadConnectorSelectionIds,
-        connectorScope:
-          connectorCatalogSelection.kind === "scoped"
-            ? connectorScopeForRuntimeSnapshot(
-                scope,
-                connectorCatalogSelection.selection,
-              )
-            : scope,
+        connectorScope,
+        readyAt: performance.now(),
       };
     },
   );
@@ -1564,6 +1566,7 @@ export interface RunConnectorSelection {
   readonly connectorCatalogSelection: RunConnectorCatalogSelection;
   readonly threadConnectorSelectionIds: ThreadConnectorSelectionIds;
   readonly connectorScope: RunConnectorScope;
+  readonly readyAt: number;
 }
 
 export interface RunConnectorContextSnapshot {

@@ -69,6 +69,25 @@ export function isAgentPhoneApiError(
   );
 }
 
+const VOICE_MEMO_CONFLICT =
+  "An audio attachment on an iMessage number is sent as a voice memo, which can't be combined with text or other attachments. Send the audio with an empty body, then send the text as a separate message.";
+
+/** Only this definitive rejection permits replacing a combined send with two messages. */
+export function isAgentPhoneVoiceMemoConflict(error: unknown): boolean {
+  if (
+    !isAgentPhoneApiError(error) ||
+    error.status !== 400 ||
+    error.code === "DELIVERY_UNCONFIRMED"
+  ) {
+    return false;
+  }
+  const body = valueObject(safeJsonParse(error.body));
+  return (
+    body.detail === VOICE_MEMO_CONFLICT ||
+    valueObject(body.error).message === VOICE_MEMO_CONFLICT
+  );
+}
+
 export function isAgentPhoneWhatsappWindowClosed(error: unknown): boolean {
   if (!isAgentPhoneApiError(error) || error.status !== 422) {
     return false;
@@ -100,7 +119,9 @@ async function rejectAgentPhoneMessage(response: Response): Promise<never> {
   ) {
     log.error("AgentPhone send message failed", {
       status: response.status,
-      body: text,
+      reason: isAgentPhoneVoiceMemoConflict(error)
+        ? "voice_memo_conflict"
+        : "provider_error",
     });
   }
   throw error;

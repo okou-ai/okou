@@ -23,7 +23,7 @@ import { dismissFeedEvent$ } from "../services/feed-events.service";
 import {
   readFeedSources$,
   updateFeedSources$,
-  feedHasUnread$,
+  feedUnreadCount$,
   markFeedItemRead$,
 } from "../services/feed-sources.service";
 
@@ -156,14 +156,18 @@ export const feedRoutes: readonly RouteEntry[] = [
         if ("status" in owner) {
           return owner;
         }
-        const [hasUnread, page] = await Promise.all([
-          get(feedHasUnread$),
+        const [unreadCount, page] = await Promise.all([
+          get(feedUnreadCount$),
           set(readActiveFeedCards$, owner, { firstOnly: true }, signal),
         ]);
         signal.throwIfAborted();
         return {
           status: 200 as const,
-          body: { hasUnread, firstItem: page.items[0] ?? null },
+          body: {
+            unreadCount,
+            hasUnread: unreadCount > 0,
+            firstItem: page.items[0] ?? null,
+          },
         };
       }),
     ),

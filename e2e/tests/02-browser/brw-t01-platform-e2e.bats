@@ -45,7 +45,9 @@ setup_file() {
 teardown_file() {
   local status=0
   browser_teardown || status=$?
+  printf '# Browser teardown is cleaning up the Clerk account\n' >&3
   delete_e2e_account_if_exists || status=$?
+  printf '# Browser teardown finished (exit status %s)\n' "$status" >&3
   return "$status"
 }
 
@@ -221,7 +223,7 @@ open_auth_form() {
   fi
 
   # Start a fresh isolated session so auth state cannot leak across cases.
-  agent-browser close 2>/dev/null || true
+  close_browser_session "$AGENT_BROWSER_SESSION" 2>/dev/null || true
   export AGENT_BROWSER_SESSION="${BROWSER_SESSION_PREFIX}-sign-in"
   browser_setup
 

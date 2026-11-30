@@ -48,6 +48,7 @@ internal data class WorkflowState(
     val toggles: Map<String, WorkflowToggle> = emptyMap(),
     val issue: WorkflowWriteIssue? = null,
     val editing: WorkflowEditSession? = null,
+    val savedScheduleRuleId: String? = null,
 ) {
     val catalogRefreshing: Boolean
         get() = catalogStartedAt != null
@@ -255,6 +256,10 @@ internal constructor(
                 historyFailure = null,
                 toggles = if (newSelection) emptyMap() else current.toggles,
                 issue = current.issue.takeUnless { newSelection },
+                savedScheduleRuleId =
+                    current.savedScheduleRuleId.takeUnless {
+                        newSelection || tab != WorkflowTab.Automations
+                    },
                 editing = current.editing.takeUnless { newSelection },
             )
         if (id == null) {
@@ -476,6 +481,7 @@ internal constructor(
                 detailFailure =
                     if (lostSelected) WorkflowReadFailure.Unavailable else current.detailFailure,
                 editing = current.editingFor(detail),
+                savedScheduleRuleId = current.savedScheduleRuleId.takeUnless { lostSelected },
                 toggles = if (lostSelected) emptyMap() else current.toggles,
                 issue = current.issue.takeUnless { lostSelected },
             )
@@ -525,6 +531,7 @@ internal constructor(
                 detailFailure = WorkflowReadFailure.Unavailable,
                 toggles = emptyMap(),
                 editing = null,
+                savedScheduleRuleId = null,
                 issue = null,
             )
     }
@@ -580,6 +587,7 @@ internal constructor(
                                 historyFailure = null,
                                 detailFailure = WorkflowReadFailure.Unavailable,
                                 editing = null,
+                                savedScheduleRuleId = null,
                                 toggles = emptyMap(),
                                 issue = null,
                             )
@@ -759,7 +767,14 @@ internal constructor(
                 is WorkflowEdit.Rule -> WorkflowEditSession.Rule(editor)
                 null -> null
             }
-        mutable.value = state.copy(editing = editing, issue = issue)
+        mutable.value = state.copy(editing = editing, issue = issue, savedScheduleRuleId = null)
+    }
+
+    internal fun scheduleSaveFocusRestored(ruleId: String) {
+        val state = mutable.value
+        if (state.savedScheduleRuleId == ruleId) {
+            mutable.value = state.copy(savedScheduleRuleId = null)
+        }
     }
 
     internal fun canEdit(editing: WorkflowEditSession): Boolean {
@@ -816,26 +831,34 @@ internal constructor(
 
     private fun saveRule(editor: WorkflowEdit.Rule) {
         val id = editor.id
+        val schedule = editor.value.trigger == EditableTrigger.Schedule
         if (id == null) {
             mutate(creating = true) { detail ->
                 val added = service.createAutomation(detail.id, editor.value.createRequest())
-                publishRules(detail, detail.automations + added)
+                publishRules(detail, detail.automations + added, added.id.takeIf { schedule })
             }
         } else {
-            changeRule(id) { service.updateAutomation(id, editor.value.updateRequest()) }
+            changeRule(id, restoreScheduleFocus = schedule) {
+                service.updateAutomation(id, editor.value.updateRequest())
+            }
         }
     }
 
     private fun changeRule(
         id: String,
         toggleTo: Boolean? = null,
+        restoreScheduleFocus: Boolean = false,
         change: suspend () -> WorkflowAutomation,
     ) =
         mutate(ruleId = id, toggleTo = toggleTo) { detail ->
             val confirmed = change()
             if (confirmed.id != id || toggleTo != null && confirmed.enabled != toggleTo)
                 throw ApiFailure.IncompatibleResponse()
-            publishRules(detail, detail.automations.map { if (it.id == id) confirmed else it })
+            publishRules(
+                detail,
+                detail.automations.map { if (it.id == id) confirmed else it },
+                id.takeIf { restoreScheduleFocus },
+            )
         }
 
     private fun mutate(
@@ -1003,8 +1026,16 @@ internal constructor(
             )
     }
 
-    private fun publishRules(detail: WorkflowDetail, rules: List<WorkflowAutomation>) =
+    private fun publishRules(
+        detail: WorkflowDetail,
+        rules: List<WorkflowAutomation>,
+        savedScheduleRuleId: String? = null,
+    ) {
         publishDetail(detail.copy(automations = rules), confirmsToggles = false)
+        if (savedScheduleRuleId != null && authorized() && selected == detail.id) {
+            mutable.value = mutable.value.copy(savedScheduleRuleId = savedScheduleRuleId)
+        }
+    }
 
     private fun recordDetailUpdate(id: String, detail: WorkflowDirectoryUpdate?, sequence: Long) {
         catalogRead.pending?.record(id, detail, sequence)

@@ -74,6 +74,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -138,6 +139,8 @@ internal fun SettingsSection(title: String, content: @Composable ColumnScope.() 
     }
 }
 
+private val LocalSettingsCardWidth = compositionLocalOf<Dp?> { null }
+
 @Composable
 internal fun SettingsGroup(
     color: Color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -149,7 +152,11 @@ internal fun SettingsGroup(
         color = color,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(content = content)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            CompositionLocalProvider(LocalSettingsCardWidth provides maxWidth) {
+                Column(content = content)
+            }
+        }
     }
 }
 
@@ -159,8 +166,11 @@ internal fun SettingsIcon(@DrawableRes icon: Int) {
 }
 
 @Composable
-internal fun settingsDetailsStacked(): Boolean =
-    currentWindowSizeDp().width < 360 || LocalDensity.current.fontScale > 1.3f
+internal fun settingsDetailsStacked(): Boolean {
+    val cardWidth = LocalSettingsCardWidth.current
+    val narrow = if (cardWidth != null) cardWidth < 312.dp else currentWindowSizeDp().width < 360
+    return narrow || LocalDensity.current.fontScale > 1.3f
+}
 
 @Composable
 internal fun SettingsRow(
@@ -514,7 +524,7 @@ private fun SettingsSheetBackHandler(onBack: () -> Unit) {
 }
 
 @Composable
-private fun SettingsModalSnackbar(state: SnackbarHostState, width: Dp, above: Boolean) {
+internal fun SettingsModalSnackbar(state: SnackbarHostState, width: Dp, above: Boolean) {
     var hasContent by remember(state) { mutableStateOf(false) }
     if (state.currentSnackbarData == null && !hasContent) return
 

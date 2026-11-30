@@ -348,10 +348,9 @@ class ConversationRouteTest {
             }
         }
         compose.mainClock.advanceTimeBy(300)
-        compose.waitUntilExactlyOneExists(
-            hasContentDescription(compose.activity.getString(R.string.history_loading)),
-            5_000,
-        )
+        compose
+            .onNode(hasContentDescription(compose.activity.getString(R.string.history_loading)))
+            .assertDoesNotExist()
         compose.waitUntil(10_000) {
             compose.runOnIdle { model.uiState.value.listPhase == ChatReadPhase.Ready }
         }
@@ -879,14 +878,17 @@ class ConversationRouteTest {
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun conversationKeepsOneSkeletonAcrossTheFirstReadAndVisitRetry() {
         val visible = mutableStateOf(false)
+        val mounted = mutableStateOf(false)
         val model = createListModel()
         val historyRows = fixture.historyRows
         fixture.historyRows = { MockResponse().setResponseCode(503) }
         fixture.historyCatchUp = { MockResponse().setResponseCode(503) }
         compose.setContent {
             val list by model.uiState.collectAsStateWithLifecycle()
-            OkouTheme {
-                ConversationRoute(model.history, CHAT_IN_PROJECT, list, visible = visible.value)
+            if (mounted.value) {
+                OkouTheme {
+                    ConversationRoute(model.history, CHAT_IN_PROJECT, list, visible = visible.value)
+                }
             }
         }
         compose.waitUntil(10_000) {
@@ -900,7 +902,26 @@ class ConversationRouteTest {
         compose.waitUntil(5_000) {
             compose.runOnIdle { model.history.uiState.value.phase == HistoryPhase.Failed }
         }
-        compose.waitUntilExactlyOneExists(skeleton, 5_000)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                org.robolectric.shadows.ShadowSystemClock.advanceBy(
+                    java.time.Duration.ofMillis(250),
+                )
+                assertTrue(
+                    checkNotNull(model.history.uiState.value.readRound)
+                        .elapsedNow()
+                        .inWholeMilliseconds >= 250,
+                )
+                mounted.value = true
+            }
+            compose.mainClock.advanceTimeUntil(128) {
+                compose.onAllNodes(skeleton).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(skeleton).assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
         compose.onNode(skeleton).assertIsDisplayed()
         val bounds = compose.onNode(skeleton).getUnclippedBoundsInRoot()
         compose.onNodeWithText(retryLabel).assertDoesNotExist()

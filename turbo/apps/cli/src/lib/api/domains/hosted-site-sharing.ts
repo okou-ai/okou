@@ -8,11 +8,6 @@ import {
 } from "@okouai/api-contracts/contracts/artifact-access";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import {
-  featureSwitchesContract,
-  featureSwitchesResponseSchema,
-} from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
   ApiRequestError,
   getClientConfig,
   handleError,
@@ -24,24 +19,6 @@ export interface HostedSiteVisibilityStatus {
   readonly siteId: string;
   readonly artifactId: string;
   readonly visibility: ArtifactVisibilityValue;
-}
-
-export async function assertArtifactUserSharing(): Promise<void> {
-  const client = initClient(featureSwitchesContract, await getClientConfig());
-  const response = await client.get({
-    fetchOptions: { cache: "no-store" },
-  });
-  if (response.status !== 200) {
-    handleError(response, "Could not check website email sharing availability");
-  }
-  const { effectiveSwitches } = featureSwitchesResponseSchema.parse(
-    response.body,
-  );
-  if (effectiveSwitches[FeatureSwitchKey.ArtifactUserSharing] !== true) {
-    throw new Error(
-      "Website email sharing is not enabled for this account and workspace. No website or sharing settings were changed.",
-    );
-  }
 }
 
 export async function getHostedSiteVisibility(

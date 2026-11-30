@@ -2,8 +2,6 @@ import { command } from "ccstate";
 import { createHash } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { literal, object, string, url, enum as zEnum } from "zod";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { feishuOrgEvents } from "@okouai/db/schema/feishu-org-event";
@@ -20,7 +18,7 @@ import {
   uploadFeishuArtifactPreviewImage,
   type FeishuArtifactCredentials,
 } from "../external/feishu-artifact-client";
-import { downloadS3BufferWithMaxBytes$ } from "../external/s3";
+import { readArtifactPreviewBytes$ } from "../external/s3";
 import {
   feishuArtifactCard,
   signFeishuArtifactShare,
@@ -35,15 +33,16 @@ import {
 import { artifactChannelPreview$ } from "./artifact-channel-preview.service";
 import {
   channelSharingResource$,
+  channelSharingUrl$,
   resolveChannelSharingResource$,
   type ChannelSharingResource,
 } from "./artifact-channel-resource.service";
 import { grantArtifactChannelMembers$ } from "./artifact-channel-grants.service";
 import { consumeHostedSiteSharingQuota$ } from "./hosted-site-sharing-quota.service";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { updateArtifactVisibility$ } from "./artifact-access.service";
 import type { FeishuInstallationConfig } from "./feishu-config";
 import { settle } from "../utils";
+import { readFeishuArtifactMessageSender } from "./feishu-conversation-access.service";
 
 const previewEventSchema = object({
   operator: object({ open_id: string().min(1), tenant_key: string().min(1) }),
@@ -81,15 +80,24 @@ const actor$ = command(
   },
 );
 
-const enabled$ = command(
-  async ({ set }, resource: ChannelSharingResource, signal: AbortSignal) => {
-    const context = await set(
-      loadUserFeatureSwitchContext$,
-      resource.orgId,
-      resource.userId,
+const authorizedFeishuReader$ = command(
+  async (
+    { set },
+    resource: ChannelSharingResource,
+    installationId: string,
+    openId: string,
+    signal: AbortSignal,
+  ) => {
+    const actor = await set(actor$, { installationId, openId }, signal);
+    if (!actor) {
+      return null;
+    }
+    const access = await set(
+      artifactChannelMemberAccess$,
+      { resource, memberId: openId, userId: actor.userId, email: undefined },
       signal,
     );
-    return isFeatureEnabled(FeatureSwitchKey.ArtifactUserSharing, context);
+    return access.kind === "covered" ? actor : null;
   },
 );
 
@@ -227,8 +235,7 @@ export const promptFeishuArtifactSharing$ = command(
     if (
       !resource ||
       resource.orgId !== state.orgId ||
-      resource.audience === "public" ||
-      !(await set(enabled$, resource, signal))
+      resource.audience === "public"
     ) {
       return;
     }
@@ -331,63 +338,82 @@ export const prepareFeishuArtifactPreview$ = command(
       (args.config.tenantKey !== null &&
         args.config.tenantKey !== args.tenantKey)
     ) {
-      return { body: {}, resource: null, prompt: null };
+      return null;
     }
     const event = parsed.data;
-    const actor = await set(
-      actor$,
-      { installationId: args.config.id, openId: event.operator.open_id },
-      signal,
-    );
     const resource = await set(
       resolveChannelSharingResource$,
       { url: event.context.url },
       signal,
     );
-    if (!resource || !(await set(enabled$, resource, signal))) {
-      return { body: {}, resource: null, prompt: null };
+    if (!resource) {
+      return null;
     }
-    const access = actor
-      ? await set(
-          artifactChannelMemberAccess$,
-          {
+    const installationId = args.config.id;
+    const readerId = event.operator.open_id;
+    const reader =
+      resource.audience === "public"
+        ? null
+        : await set(
+            authorizedFeishuReader$,
             resource,
-            memberId: event.operator.open_id,
-            userId: actor.userId,
-            email: undefined,
-          },
-          signal,
-        )
-      : null;
-    if (access?.kind !== "covered" && resource.audience !== "public") {
-      return {
-        body: {
-          inline: {
-            title: actor ? "Access required" : "Sign in to Okou to view",
-          },
-        },
-        resource: null,
-        prompt: null,
-      };
+            installationId,
+            readerId,
+            signal,
+          );
+    if (resource.audience !== "public" && !reader) {
+      return null;
     }
-    const state: FeishuArtifactShareState = {
-      installationId: args.config.id,
-      tenantKey: args.tenantKey,
-      openId: event.operator.open_id,
-      chatId: event.context.open_chat_id,
-      messageId: event.context.open_message_id,
-      previewToken: event.context.preview_token,
-      url: event.context.url,
-      kind: resource.kind,
-      id: resource.id,
-      userId: resource.userId,
-      orgId: resource.orgId,
-    };
-    return {
-      body: {},
-      resource,
-      prompt: actor?.userId === resource.userId ? state : null,
-    };
+    const credentials = await set(
+      feishuArtifactSharingCredentials$,
+      installationId,
+      signal,
+    );
+    if (!credentials) {
+      return null;
+    }
+    if (resource.audience === "public") {
+      return { resource, credentials, prompt: null };
+    }
+    const senderId = await readFeishuArtifactMessageSender(
+      credentials,
+      {
+        messageId: event.context.open_message_id,
+        chatId: event.context.open_chat_id,
+        tenantKey: args.tenantKey,
+      },
+      signal,
+    );
+    if (
+      !senderId ||
+      (senderId !== readerId &&
+        !(await set(
+          authorizedFeishuReader$,
+          resource,
+          installationId,
+          senderId,
+          signal,
+        )))
+    ) {
+      return null;
+    }
+    const prompt: FeishuArtifactShareState | null =
+      senderId === readerId && reader?.userId === resource.userId
+        ? {
+            installationId,
+            tenantKey: args.tenantKey,
+            openId: readerId,
+            chatId: event.context.open_chat_id,
+            messageId: event.context.open_message_id,
+            previewToken: event.context.preview_token,
+            url: event.context.url,
+            kind: resource.kind,
+            id: resource.id,
+            userId: resource.userId,
+            orgId: resource.orgId,
+          }
+        : null;
+    return { resource, credentials, prompt };
   },
 );
 
@@ -397,7 +423,7 @@ export const renderFeishuArtifactPreview$ = command(
     { set },
     args: {
       readonly resource: ChannelSharingResource;
-      readonly installationId: string;
+      readonly credentials: FeishuArtifactCredentials;
     },
     signal: AbortSignal,
   ) => {
@@ -406,23 +432,16 @@ export const renderFeishuArtifactPreview$ = command(
     if (!preview) {
       return {};
     }
-    const credentials = await set(
-      feishuArtifactSharingCredentials$,
-      args.installationId,
-      signal,
-    );
-    if (!credentials) {
-      return {};
-    }
     let imageKey: string | undefined;
     if (preview.image) {
       const bytes = await set(
-        downloadS3BufferWithMaxBytes$,
-        { ...preview.image, maxBytes: 10 * 1024 * 1024 },
+        readArtifactPreviewBytes$,
+        "read_preview_image",
+        preview.image,
         signal,
       );
       imageKey = await uploadFeishuArtifactPreviewImage(
-        credentials,
+        args.credentials,
         bytes,
         preview.image.contentType,
         signal,
@@ -435,7 +454,7 @@ export const renderFeishuArtifactPreview$ = command(
         data: feishuArtifactCard({
           title: preview.title,
           text: preview.description,
-          url: resource.url,
+          url: await set(channelSharingUrl$, resource, signal),
           imageKey,
         }),
       },
@@ -470,10 +489,12 @@ export function feishuArtifactSharingAction(
     !state ||
     state.installationId !== config.id ||
     state.tenantKey !== tenantKey ||
-    state.openId !== parsed.data.operator.open_id ||
     state.chatId !== parsed.data.context.open_chat_id
   ) {
     return { kind: "invalid" as const };
+  }
+  if (state.openId !== parsed.data.operator.open_id) {
+    return { kind: "denied" as const };
   }
   return {
     kind: "action" as const,
@@ -509,10 +530,11 @@ export const applyFeishuArtifactSharing$ = command(
     if (
       !resource ||
       resource.orgId !== state.orgId ||
-      !(await set(enabled$, resource, signal))
+      (await readFeishuArtifactMessageSender(credentials, state, signal)) !==
+        state.openId
     ) {
       return {
-        text: "This sharing action is no longer available. Share the link again.",
+        text: "You cannot change access to this link. This sharing action is no longer available.",
         outboxIds: [],
         refresh: false,
       };

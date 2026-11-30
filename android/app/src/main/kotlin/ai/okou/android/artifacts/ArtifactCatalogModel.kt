@@ -51,6 +51,7 @@ internal data class ArtifactPreviewState(
     val access: ArtifactAccess? = null,
     val content: ArtifactContent? = null,
     val problem: ArtifactProblem? = null,
+    val readStartedAt: TimeMark? = null,
 ) {
     val linkSource: ArtifactLinkSource?
         get() = access?.linkSource ?: info?.linkSource
@@ -132,6 +133,7 @@ internal constructor(
     unavailableChat: Flow<String?> = emptyFlow(),
     private val wallMillis: () -> Long = System::currentTimeMillis,
     private val onCatalogDenied: () -> Unit = {},
+    sharedInlineImages: InlineArtifactImages? = null,
     private val sessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ArtifactCatalogState())
@@ -139,15 +141,19 @@ internal constructor(
     internal var previewVisit by mutableStateOf<ArtifactPreviewVisit?>(null)
         private set
 
+    internal var documentImages by mutableStateOf<ArtifactDocumentImages?>(null)
+        private set
+
     private val revokedPreviews = mutableStateMapOf<String, ArtifactProblem>()
     private val catalogs = LinkedHashMap<ArtifactQuery, ConfirmedArtifactCatalog>(8, 0.75f, true)
     private val previews = LinkedHashMap<String, ArtifactPreviewState>(3, 0.75f, true)
     private val thumbnails = LruCache<String, Bitmap>(40)
     internal val inlineImages =
-        InlineArtifactImages(service, viewModelScope, cache?.inlineThumbnails) { error ->
-            val failure = problem(error)
-            if (error is ApiFailure.Unauthenticated) ArtifactProblem.Denied else failure
-        }
+        sharedInlineImages
+            ?: InlineArtifactImages(service, viewModelScope, cache?.inlineThumbnails) { error ->
+                val failure = problem(error)
+                if (error is ApiFailure.Unauthenticated) ArtifactProblem.Denied else failure
+            }
     private var active = false
     private var catalogVisible = false
     private var catalogJob: Job? = null
@@ -225,8 +231,14 @@ internal constructor(
                     reading = null,
                     initialReadRound = null,
                     refreshFailure = null,
-                    relatedChats = it.relatedChats.copy(syncingStale = false),
-                    workflows = it.workflows.copy(checking = false, syncingStale = false),
+                    relatedChats =
+                        it.relatedChats.copy(
+                            checking = false,
+                            syncingStale = false,
+                            readStart = null,
+                        ),
+                    workflows =
+                        it.workflows.copy(checking = false, syncingStale = false, readStart = null),
                 )
             }
         }
@@ -288,6 +300,7 @@ internal constructor(
 
     internal fun select(id: String?, item: ArtifactItem? = null) {
         if (mutable.value.preview?.id == id) return
+        documentImages = null
         if (id == null || previewVisit == null) cancelPreviewReads()
         val current = mutable.value
         val initial = id?.let { current.preview(it) ?: initialPreview(it, item) }
@@ -316,11 +329,53 @@ internal constructor(
         if (previewVisit === visit) return
         cancelPreviewReads()
         revokedPreviews.clear()
+        documentImages = null
         previewVisit = visit
         mutable.update { it.copy(preview = null, adjacentPreviews = emptyMap()) }
     }
 
     internal fun previewVisitProblem(id: String): ArtifactProblem? = revokedPreviews[id]
+
+    internal fun documentImageModel(visit: ArtifactPreviewVisit) =
+        ArtifactCatalogModel(
+                service,
+                sharedInlineImages = inlineImages,
+                sessionFailure = sessionFailure,
+            )
+            .apply {
+                showArtifactVisit(visit)
+            }
+
+    internal fun openDocumentImages(id: String, focus: String): Boolean {
+        val parent = mutable.value.preview?.takeIf { it.id == id } ?: return false
+        val document = (parent.content as? ArtifactContent.Text)?.markdown ?: return false
+        val scope = artifactDocumentImageScope(id)
+        val unavailable = inlineImages.unavailableSources(scope)
+        val entries = document.images.filterNot { it.second.source in unavailable }
+        val start = entries.indexOfFirst { it.first == focus }
+        if (start < 0) return false
+        documentImages =
+            ArtifactDocumentImages(
+                id,
+                focus,
+                ArtifactPreviewVisit(scope, entries.map { it.second }, start),
+            )
+        return true
+    }
+
+    internal fun closeDocumentImages(opened: ArtifactDocumentImages) {
+        if (documentImages === opened) documentImages = opened.copy(visit = null)
+    }
+
+    internal fun restoreDocumentImageFocus(returning: ArtifactDocumentImages?) {
+        if (documentImages === returning) documentImages = null
+    }
+
+    private fun invalidateDocumentImages(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        inlineImages.invalidate(ids.mapTo(mutableSetOf(), ::artifactDocumentImageScope))
+        if (documentImages?.artifactId in ids) documentImages = null
+    }
 
     private fun initialPreview(id: String, item: ArtifactItem?): ArtifactPreviewState =
         previews[id]
@@ -526,7 +581,12 @@ internal constructor(
         relatedRead = viewModelScope.launch {
             val base = mutable.value.relatedChats.confirmed ?: restoreRelatedChats(threadId)
             currentCoroutineContext().ensureActive()
-            val state = RelatedChatResourcesState(confirmed = base, checking = true)
+            val state =
+                RelatedChatResourcesState(
+                    confirmed = base,
+                    checking = true,
+                    readStart = MemorySnapshotClock.markNow(),
+                )
             mutable.update { it.copy(relatedChats = state) }
             val progress =
                 base?.oldestConfirmation?.let { confirmedAt ->
@@ -651,6 +711,7 @@ internal constructor(
             WorkflowResourcesState(
                 confirmed = baseline,
                 checking = true,
+                readStart = MemorySnapshotClock.markNow(),
                 confirmedIds = previous.confirmedIds.takeIf { it == ids },
             )
         mutable.update { it.copy(workflows = state) }
@@ -856,7 +917,11 @@ internal constructor(
         catalogJob?.cancel()
         relatedRead?.cancel()
         cancelWorkflowRefresh()
-        if (catalogVisible) cancelPreviewReads()
+        if (catalogVisible) {
+            cancelPreviewReads()
+            val state = mutable.value
+            invalidateDocumentImages(state.adjacentPreviews.keys + listOfNotNull(state.preview?.id))
+        }
         mutable.update {
             it.copy(
                 catalog = null,
@@ -891,6 +956,7 @@ internal constructor(
         previews.clear()
         thumbnails.evictAll()
         inlineImages.invalidate()
+        documentImages = null
         cache?.let {
             storeCatalog {
                 it.deleteArtifactCatalog()
@@ -986,22 +1052,28 @@ internal constructor(
             return
         }
         previewJobs.remove(id)?.cancel()
+        val startedAt =
+            before.readStartedAt.takeIf { !refresh && preparedImage != null }
+                ?: MemorySnapshotClock.markNow()
         previewJobs[id] = viewModelScope.launch {
             // External image metadata describes the URL. Only reading it establishes access.
             val externalImage = id.startsWith(ExternalImagePreviewPrefix)
             var detailAuthorized = false
             var fileAccessAuthorized = false
             try {
-                updatePreview(id) { copy(problem = null) }
+                updatePreview(id) { copy(problem = null, readStartedAt = startedAt) }
                 retryArtifactOperation { remainingRetries ->
                     detailAuthorized = false
                     fileAccessAuthorized = false
                     val info = service.info(id).also { detailAuthorized = !externalImage }
                     updatePreview(id) {
+                        val sameResource = this.info?.resource == info.resource
+                        if (!sameResource) previews.remove(id)
                         copy(
                             item = info.item,
                             info = info,
-                            access = access.takeIf { this.info?.resource == info.resource },
+                            access = access.takeIf { sameResource },
+                            content = content.takeIf { sameResource },
                         )
                     }
                     val content =
@@ -1033,18 +1105,13 @@ internal constructor(
                                 if (info.item.kind == ArtifactKind.Website) {
                                     // A URL from a message has no catalog detail authorization.
                                     if (info.browserUrl == null) service.sitePreviewUrl(resource)
-                                    ArtifactContent.WebsiteCover(
-                                        optionalPreviewThumbnail(info.thumbnailUrl),
-                                    )
+                                    websiteCover(info, before)
                                 } else
                                     ArtifactContent.HostedPresentation(
                                         service.sitePreviewUrl(resource),
                                         remainingRetries,
                                     )
-                            is ArtifactResource.ResolvedHtml ->
-                                ArtifactContent.WebsiteCover(
-                                    optionalPreviewThumbnail(info.thumbnailUrl),
-                                )
+                            is ArtifactResource.ResolvedHtml -> websiteCover(info, before)
                             ArtifactResource.Unsupported -> ArtifactContent.Unsupported
                         }
                     updatePreview(id) {
@@ -1058,7 +1125,11 @@ internal constructor(
                                             (this.content as? ArtifactContent.PreparedImage)?.bitmap
                                                 ?: (this.content as? ArtifactContent.EncodedImage)
                                                     ?.fallback
-                                                ?: (previews[id]?.content as? ArtifactContent.Image)
+                                                ?: (previews[id]
+                                                        ?.takeIf {
+                                                            it.info?.resource == info.resource
+                                                        }
+                                                        ?.content as? ArtifactContent.Image)
                                                     ?.bitmap
                                         ArtifactContent.EncodedImage(
                                             content.bytes,
@@ -1102,17 +1173,17 @@ internal constructor(
                 ) {
                     updatePreview(id) {
                         previews.remove(id)
-                        copy(
-                            content = null,
-                            access = null,
-                            problem = ArtifactProblem.OriginalUnavailable,
-                        )
+                        copy(content = content as? ArtifactContent.PreparedImage, access = null)
                     }
                     val thumbnail =
                         readThumbnailAfterMissingOriginal(id, failedPreview.access?.url?.toString())
                     if (thumbnail != null) {
                         updatePreview(id) {
-                            copy(content = ArtifactContent.Image(thumbnail))
+                            previews.remove(id)
+                            copy(
+                                content = ArtifactContent.Image(thumbnail),
+                                problem = ArtifactProblem.OriginalUnavailable,
+                            )
                         }
                         return@launch
                     }
@@ -1146,7 +1217,14 @@ internal constructor(
                     copy(
                         item = item.takeUnless { revoked && externalImage },
                         info = info.takeUnless { revoked && !detailAuthorized },
-                        content = content.takeIf { hasReadableContent && !discardContent },
+                        content =
+                            content.takeIf {
+                                !discardContent &&
+                                    (hasReadableContent ||
+                                        content is ArtifactContent.HostedPresentation ||
+                                        content is ArtifactContent.Media ||
+                                        (content as? ArtifactContent.PreparedImage)?.bitmap != null)
+                            },
                         access =
                             access.takeUnless { revoked && (!fileAccessAuthorized || isImage) },
                         problem =
@@ -1159,14 +1237,26 @@ internal constructor(
         }
     }
 
-    private suspend fun optionalPreviewThumbnail(url: String?): Bitmap? =
+    private suspend fun websiteCover(
+        info: ArtifactInfo,
+        previous: ArtifactPreviewState,
+    ): ArtifactContent.WebsiteCover {
+        val retained =
+            (previous.content as? ArtifactContent.WebsiteCover)?.bitmap.takeIf {
+                previous.info?.resource == info.resource &&
+                    previous.info.thumbnailUrl == info.thumbnailUrl
+            }
+        return ArtifactContent.WebsiteCover(optionalPreviewThumbnail(info.thumbnailUrl, retained))
+    }
+
+    private suspend fun optionalPreviewThumbnail(url: String?, retained: Bitmap? = null): Bitmap? =
         try {
             service.thumbnail(url, edge = 1440)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             handleSessionFailure(error)
-            null
+            retained.takeIf { artifactProblem(error) == ArtifactProblem.Temporary }
         }
 
     private suspend fun readThumbnailAfterMissingOriginal(
@@ -1193,10 +1283,18 @@ internal constructor(
         currentCoroutineContext().ensureActive()
         val current = mutable.value
         val preview = current.preview(id) ?: return
+        val next = preview.change()
+        if ((next.content as? ArtifactContent.Text)?.markdown == null) {
+            val previousDocument = (preview.content as? ArtifactContent.Text)?.markdown
+            if (
+                previousDocument?.images?.isNotEmpty() == true ||
+                    (next.content == null && next.problem.isImageUnavailable)
+            )
+                invalidateDocumentImages(setOf(id))
+        }
         mutable.value =
-            if (current.preview?.id == id) current.copy(preview = preview.change())
-            else
-                current.copy(adjacentPreviews = current.adjacentPreviews + (id to preview.change()))
+            if (current.preview?.id == id) current.copy(preview = next)
+            else current.copy(adjacentPreviews = current.adjacentPreviews + (id to next))
     }
 
     private fun problem(error: Exception): ArtifactProblem {

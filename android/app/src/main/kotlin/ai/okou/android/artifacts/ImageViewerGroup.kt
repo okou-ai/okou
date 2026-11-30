@@ -15,7 +15,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -54,6 +53,7 @@ internal fun ImageViewerGroup(
             ArtifactImageViewerState?,
             List<CustomAccessibilityAction>,
             Modifier,
+            Float,
         ) -> Unit,
 ) {
     var expanded by expandedState
@@ -65,7 +65,7 @@ internal fun ImageViewerGroup(
             rememberArtifactImageViewerState(zoom.zoomable::viewpoint)
         }
     val scope = rememberCoroutineScope()
-    val reducedMotion = scope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+    val animationScale = rememberImageViewerAnimationScale()
     val previous =
         stringResource(
             if (mixedTypes) R.string.artifact_previous_item
@@ -80,7 +80,7 @@ internal fun ImageViewerGroup(
         val destination = selected + offset
         if (destination !in 0 until count || pager.isScrollInProgress) return false
         scope.launch {
-            if (reducedMotion) pager.scrollToPage(destination)
+            if (animationScale == 0f) pager.scrollToPage(destination)
             else pager.animateScrollToPage(destination)
         }
         return true
@@ -102,7 +102,7 @@ internal fun ImageViewerGroup(
         toolbar = toolbar,
     ) { modifier ->
         if (count == 1 && !keepNeighbors) {
-            content(0, zoom, viewer, emptyList(), modifier)
+            content(0, zoom, viewer, emptyList(), modifier, animationScale)
         } else {
             val pagingActions = buildList {
                 if (selected > 0) add(CustomAccessibilityAction(previous) { move(-1) })
@@ -132,6 +132,7 @@ internal fun ImageViewerGroup(
                         viewer.takeIf { active },
                         pagingActions.takeIf { active }.orEmpty(),
                         Modifier.fillMaxSize(),
+                        animationScale,
                     )
                 }
             }

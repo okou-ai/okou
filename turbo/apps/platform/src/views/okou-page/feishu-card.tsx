@@ -1,4 +1,7 @@
-import { worksChannelCards$ } from "../../signals/works-page/works-channel-cards.ts";
+import {
+  worksChannelCards$,
+  worksChannelCardsDefault,
+} from "../../signals/works-page/works-channel-cards.ts";
 import { ConnectedIndicator } from "./components/connected-indicator.tsx";
 import { worksFeishuConnections } from "../../signals/works-page/feishu-channel-status.ts";
 import {
@@ -1182,7 +1185,8 @@ export function FeishuCard({
 }: {
   platform?: FeishuPlatform;
 }) {
-  const compact = useLastResolved(worksChannelCards$);
+  const compact =
+    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   return compact ? (
     <CompactFeishuCard platform={platform} />
   ) : (

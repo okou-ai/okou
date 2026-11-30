@@ -31,6 +31,15 @@
     <string name="workflow_form_submitted">양식 응답 제출됨</string>
     <string name="workflow_forms">Google Forms</string>
     <string name="workflow_frequency">빈도</string>
+    <string name="workflow_weekly">매주</string>
+    <string name="workflow_monthly">매월</string>
+    <string name="workflow_days_of_week">실행 요일</string>
+    <string name="workflow_day_of_month">실행 날짜</string>
+    <string name="workflow_day_of_month_option">%1$d일</string>
+    <string name="workflow_choose_day">날짜 선택</string>
+    <string name="workflow_monthly_note">이 날짜가 있는 달에만 실행됩니다.</string>
+    <string name="workflow_weekly_schedule">매주 %1$s %2$s</string>
+    <string name="workflow_monthly_schedule">매월 %1$d일 %2$s</string>
     <string name="workflow_github">GitHub</string>
     <string name="workflow_github_commented">GitHub 이슈에 댓글 추가됨</string>
     <string name="workflow_github_deployed">GitHub 배포 상태 변경됨</string>

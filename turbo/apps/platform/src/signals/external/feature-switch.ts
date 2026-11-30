@@ -3,6 +3,7 @@ import type { BrowserClerk as Clerk } from "@clerk/shared/types";
 import {
   getAllFeatureStates,
   getEmailEnabledFeatureStates,
+  isFeatureEnabled,
   isFeatureSwitchAvailable,
 } from "@okouai/core/feature-switch";
 import { featureSwitchesContract } from "@okouai/api-contracts/client/feature-switches";
@@ -48,6 +49,15 @@ function applySwitches(
       }
     }
   }
+}
+
+/**
+ * The repository default for a switch, for the first render before
+ * `featureSwitches$` resolves, so default-on features never flash their
+ * switch-off UI.
+ */
+export function featureSwitchDefault(key: FeatureSwitchKey): boolean {
+  return isFeatureEnabled(key, {});
 }
 
 const internalReloadFeatureSwitches$ = state(0);

@@ -52,17 +52,31 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     await get(shellFeatures$),
   );
   signal.throwIfAborted();
+  const requestedHostId = body.data.hostId?.toLowerCase();
   const target =
     auth.tokenType === "agent"
       ? deviceMode
-        ? (body.data.hostId ?? auth.computerUseHostId)
+        ? (requestedHostId ?? auth.computerUseHostId)
         : auth.computerUseHostId
       : undefined;
+  if (
+    !deviceMode &&
+    requestedHostId !== undefined &&
+    requestedHostId !== target
+  ) {
+    return error(
+      403,
+      "SHELL_CONTEXT_UNSUPPORTED",
+      "The requested Desktop does not match this Run's computer. To use a different Desktop, select it in this Web Chat and start a new Run before requesting Shell access.",
+    );
+  }
   if (auth.tokenType !== "agent" || !target) {
     return error(
       403,
       "SHELL_CONTEXT_UNSUPPORTED",
-      "Select a computer for this chat before starting a new Run",
+      deviceMode
+        ? "Pass --channel-id with the Desktop channel ID from okou remote list --json"
+        : "Select a computer for this chat before starting a new Run",
     );
   }
   const id = await set(
@@ -80,7 +94,9 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     return error(
       409,
       "CONFLICT",
-      "Shell access requests require the current Web Chat and selected computer; refresh and retry",
+      deviceMode
+        ? "Request Shell access from the current Web Chat. Check that the Desktop channel belongs to a device you can access with okou remote list --json."
+        : "Request Shell access from the current Web Chat. If you changed the selected Desktop, start a new Run before requesting Shell access.",
     );
   }
   const result = await set(readDesktopShellAuthorization$, auth, id, signal);

@@ -78,6 +78,7 @@ import {
   executionExpiredCredits,
   executionOrgMetadata,
   executionOrgPlan,
+  executionOrgPresetPricingCategories,
   executionOrgSlots,
 } from "./execution-org-context.service";
 import { ORG_SENTINEL_USER_ID } from "./feature-switch-scope";
@@ -93,6 +94,7 @@ import {
   totalConcurrencyLimit,
 } from "./org-concurrency-entitlements.service";
 import { createRunTemplateSources } from "./run-template-sources.service";
+import { usagePricingByKey } from "./built-in-route-pricing";
 
 export interface BootstrapFeatureSwitchContext {
   readonly userId: string;
@@ -298,9 +300,7 @@ export function matchAgentRunContextSignals(
 // Private graph ownership metadata; no package cache or public interface change.
 const globalModelOwner = Symbol("agentRunGlobalModelOwner");
 type OwnedAgentRunContext = AgentRunContextSignals & {
-  readonly [globalModelOwner]: ReturnType<
-    typeof createGlobalModelContext
-  >["catalog$"];
+  readonly [globalModelOwner]: ReturnType<typeof createGlobalModelContext>;
 };
 function hasGlobalModelOwner(
   context: AgentRunContextSignals,
@@ -330,11 +330,7 @@ function createOrgContextReferences(
     sharedOrg?.userId === scope.userId ? sharedOrg : undefined;
   const globalReferences = supplied
     ? hasGlobalModelOwner(supplied)
-      ? {
-          managedModelKeys$: supplied.managedModelKeys$,
-          modelPricing$: supplied.modelPricing$,
-          catalog$: supplied[globalModelOwner],
-        }
+      ? supplied[globalModelOwner]
       : undefined
     : createGlobalModelContext();
   if (!globalReferences) {
@@ -366,13 +362,35 @@ function createOrgContext(
         return (await get(memberModels$)).member;
       }),
     managedModelKeys$: globalReferences.managedModelKeys$,
-    modelPricing$: globalReferences.modelPricing$,
   };
   const orgRows$ = sharedOrg?.orgRows$ ?? memberContext.orgRows$;
   const orgMetadata$ =
     sharedOrg?.orgMetadata$ ??
     computed(async (get) => {
       return executionOrgMetadata(await get(orgRows$));
+    });
+  const modelPricing$ =
+    sharedOrg?.modelPricing$ ??
+    computed(async (get) => {
+      const [globalPricing, org] = await Promise.all([
+        get(globalReferences.modelPricing$),
+        get(orgMetadata$),
+      ]);
+      const preset = org?.openrouterPreset ?? null;
+      if (preset === null) {
+        return globalPricing;
+      }
+      const categories = executionOrgPresetPricingCategories(
+        await get(orgRows$),
+      );
+      return usagePricingByKey([
+        ...Array.from(globalPricing.values()).filter((price) => {
+          return price.provider !== preset;
+        }),
+        ...categories.map((category) => {
+          return { kind: "model", provider: preset, category };
+        }),
+      ]);
     });
   const plan$ =
     sharedOrg?.plan$ ??
@@ -411,6 +429,7 @@ function createOrgContext(
     memberModels$,
     modelSources: {
       ...modelSources,
+      modelPricing$,
       modelCatalog$:
         sharedOrg?.modelCatalog$ ??
         computed(async (get) => {
@@ -509,7 +528,7 @@ function createIdentityContext(
   const disabledPaidTools$ =
     sharedMember?.disabledPaidTools$ ?? memberContext.disabledPaidTools$;
   return {
-    [globalModelOwner]: globalReferences.catalog$,
+    [globalModelOwner]: globalReferences,
     ...scope,
     orgRows$,
     orgMetadata$,

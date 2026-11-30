@@ -521,6 +521,9 @@ const handleFeishuArtifactPreview$ = command(
       }
       throw prepared.error;
     }
+    if (!prepared.value) {
+      return jsonResponse({});
+    }
     if (prepared.value.prompt) {
       waitUntil(
         tapError(
@@ -535,12 +538,12 @@ const handleFeishuArtifactPreview$ = command(
         ),
       );
     }
-    if (!prepared.value.resource) {
-      return jsonResponse(prepared.value.body);
-    }
     const rendering = set(
       renderFeishuArtifactPreview$,
-      { resource: prepared.value.resource, installationId: args.config.id },
+      {
+        resource: prepared.value.resource,
+        credentials: prepared.value.credentials,
+      },
       previewSignal,
     );
     waitUntil(settleIncludingAbort(rendering));
@@ -574,12 +577,14 @@ const handleFeishuArtifactCard$ = command(
       args.config,
       args.tenantKey,
     );
-    if (sharing?.kind === "invalid") {
+    if (sharing && sharing.kind !== "action") {
       return jsonResponse({
         toast: {
           type: "error",
           content:
-            "This sharing action has expired or belongs to another account. Share the link again.",
+            sharing.kind === "denied"
+              ? "You do not have permission to change access to this link."
+              : "This sharing action has expired or is no longer available. Share the link again.",
         },
       });
     }

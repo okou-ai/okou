@@ -1,4 +1,7 @@
-import { worksChannelCards$ } from "../../signals/works-page/works-channel-cards.ts";
+import {
+  worksChannelCards$,
+  worksChannelCardsDefault,
+} from "../../signals/works-page/works-channel-cards.ts";
 import { WorksChannelCardContent } from "./components/works-channel-card-content.tsx";
 import {
   useLastResolved,
@@ -40,7 +43,8 @@ type AgentPhoneCardActionsProps = {
 };
 
 function AgentPhoneCardActions(props: AgentPhoneCardActionsProps) {
-  const compact = useLastResolved(worksChannelCards$);
+  const compact =
+    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   return compact ? (
     <CompactAgentPhoneCardActions {...props} />
   ) : (
@@ -267,7 +271,8 @@ function CompactAgentPhoneCardActions({
 }
 
 export function AgentPhoneCard() {
-  const compact = useLastResolved(worksChannelCards$);
+  const compact =
+    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   const { t } = useTranslation();
   const statusLoadable = useLastLoadable(agentPhoneLinkStatus$);
   const [connectionCodeLoadable, createConnectionCode] = useLoadableSet(

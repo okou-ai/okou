@@ -32,6 +32,8 @@ type DispatchObservation =
 
 const dispatchTimingHeader = "x-okou-runner-dispatch-timing";
 const gzipMinBodyBytes = 160 * 1024;
+// Fit typical compressed dispatches in one output chunk to avoid worker resubmissions.
+const gzipOutputChunkBytes = 128 * 1024;
 const gzipAsync = promisify(gzip);
 
 export function runnerDispatchEncoding(
@@ -43,7 +45,7 @@ export function runnerDispatchEncoding(
 export async function gzipRunnerDispatchBody(body: string, bodyBytes: number) {
   const startedAt = monotonicNow();
   const compressed = await settleIncludingAbort(() => {
-    return gzipAsync(body, { level: 1 });
+    return gzipAsync(body, { level: 1, chunkSize: gzipOutputChunkBytes });
   });
   return {
     bytes:

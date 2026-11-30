@@ -11,6 +11,7 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
+  getAction,
   mockSlack,
   mockTeams,
   getIntegrationCard,
@@ -457,8 +458,6 @@ test("slack uninstall keeps confirmation while pending and recovers after failur
     expect(dialog).not.toBeInTheDocument();
   });
   await waitFor(() => {
-    expect(
-      within(slackCard()).getByText("Install to Slack"),
-    ).toBeInTheDocument();
+    expect(getAction("button", "Connect", slackCard())).toBeEnabled();
   });
 });

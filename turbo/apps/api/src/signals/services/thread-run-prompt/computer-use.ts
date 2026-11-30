@@ -16,16 +16,38 @@ export function createComputerUsePrompt(
     const host = event?.preparation.computerUseHostGrant;
     const automation =
       event?.contextType === "automation" || event?.contextType === "proactive";
+    const shellEnabled = isFeatureEnabled(
+      FeatureSwitchKey.DesktopShell,
+      features,
+    );
+    if (isFeatureEnabled(FeatureSwitchKey.RemoteDevices, features)) {
+      const computerUseContext =
+        event && !automation
+          ? [
+              "# Computer Use",
+              "Find the Desktop channel with `okou remote list --json`. After confirming device access, pass its ID as `--channel-id` to Computer Use commands.",
+              ...(shellEnabled && event.contextType === "web"
+                ? [
+                    "Desktop Shell also needs approval for this Web Chat and computer. Use `okou computer-use shell request-access --channel-id <desktop-channel-id> --reason <purpose>` and pass the same channel ID to Shell commands. See `okou computer-use shell --help` for approval and session behavior.",
+                  ]
+                : []),
+            ].join("\n")
+          : "";
+      return {
+        systemPromptVariables: { computerUseContext },
+        userPromptVariables: {},
+      };
+    }
     return {
       systemPromptVariables: {
         computerUseContext: host
           ? [
               "# Computer Use",
               `Computer Use is enabled for this run on ${host.displayName}.`,
-              ...(isFeatureEnabled(FeatureSwitchKey.DesktopShell, features)
+              ...(shellEnabled
                 ? [
                     "Interactive Mac Shell: use `okou computer-use shell --help`. Shell commands use this same authorized computer; no host or SSH connection is needed. The user must enable Shell Access in Desktop Developer Tools.",
-                    "Every Shell operation requires temporary user approval for this chat and computer. If access is required, run `okou computer-use shell request-access --reason '<why this task needs Shell>'`. When this is the turn's only access action, add `--callback-prompt '<brief task and next step>'` to continue automatically after approval. Omit the callback when other access actions are also needed. Share the link and end the current Run. The user can approve after this Run ends. Recheck access there. Do not wait for approval or replay uncertain input. Approval lasts one hour; expiry/revocation blocks subsequent operations while existing PTYs retain their normal idle lifetime.",
+                    "Every Shell operation requires temporary user approval for this Web Chat and computer. If access is required, run `okou computer-use shell request-access --reason '<why this task needs Shell>'`. When this is the turn's only access action, add `--callback-prompt '<brief task and next step>'` to continue automatically after approval. Omit the callback when other access actions are also needed. Share the link and end the current Run. The user can approve after this Run ends. Recheck access there. Do not wait for approval or replay uncertain input. Approval lasts one hour; expiry/revocation blocks subsequent operations while existing PTYs retain their normal idle lifetime.",
                     "Use `shell cmd '<command>'` to run, `shell cmd --session <id> --input '<exact text>'` or `--key Enter` / `--key Ctrl+C` to interact, and `shell cmd --session <id> --cursor <nextCursor>` with no command to observe without replaying input. A result with commandState=running is not command completion; use the returned state and exitCode.",
                     "Shell sessions belong to this computer/account/workspace across runs, start at Mac home unless --cwd is used for creation, and retain cd/environment. `shell list` lists its live sessions; multiple sessions require --session. Sessions close after 15 minutes without agent interaction, including unattended jobs. list/status and program output do not renew that timer. Never resend uncertain input after an operation timeout or reconnect.",
                   ]

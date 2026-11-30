@@ -9,7 +9,6 @@ import {
   artifactReferencesContract,
   artifactReferencePath,
 } from "@okouai/api-contracts/contracts/artifact-references";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -61,7 +60,6 @@ function permission(name: string) {
 
 async function previewArtifact(
   surface: "thread" | "catalog" | "viewer",
-  emailSharing = true,
   configureSharing?: () => void,
 ) {
   const detail = fileArtifactDetail(summary, {
@@ -172,9 +170,6 @@ async function previewArtifact(
         : surface === "catalog"
           ? "/artifacts"
           : canonical,
-    featureSwitches: {
-      [FeatureSwitchKey.ArtifactUserSharing]: emailSharing,
-    },
   });
   if (surface === "thread") {
     await openResourceArtifact(summary.title);
@@ -190,14 +185,9 @@ async function previewArtifact(
 
 async function openArtifact(
   surface: "thread" | "catalog" | "viewer",
-  emailSharing = true,
   configureSharing?: () => void,
 ) {
-  const { label } = await previewArtifact(
-    surface,
-    emailSharing,
-    configureSharing,
-  );
+  const { label } = await previewArtifact(surface, configureSharing);
   click(getButtonByName(label));
   const menu = await screen.findByRole("dialog", { name: "Share" });
   return { menu, label };
@@ -261,15 +251,9 @@ test.each(["thread", "catalog", "viewer"] as const)(
   },
 );
 
-test("ordinary file invitations stay behind the existing server switch", async () => {
-  const { menu } = await openArtifact("thread", false);
-  expect(permission("Only me")).toBeChecked();
-  expect(within(menu).queryByRole("combobox")).not.toBeInTheDocument();
-});
-
 test("A catalog snapshot copies its immutable reference without offering permission edits", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();
-  const { label } = await previewArtifact("catalog", true, () => {
+  const { label } = await previewArtifact("catalog", () => {
     context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
       return respond(200, {
         url: signed,
@@ -312,7 +296,7 @@ test("A catalog publication replacing its file shares the current resource", asy
       organization: { id: "org_test", name: "Acme" },
     };
   };
-  const { menu } = await openArtifact("catalog", true, () => {
+  const { menu } = await openArtifact("catalog", () => {
     context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
       return respond(
         200,
@@ -401,7 +385,7 @@ test("Closing a preview cancels its pending invitation and reopening reads the s
   const release = context.mocks.deferred<void>();
   const processed = context.mocks.deferred<void>();
   let shares: ArtifactUserShareEntry[] = [];
-  const { menu } = await openArtifact("catalog", true, () => {
+  const { menu } = await openArtifact("catalog", () => {
     context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
       return respond(200, { shares });
     });
@@ -464,7 +448,7 @@ test("Closing a preview cancels its pending invitation and reopening reads the s
 test("A failed file invitation releases dismissal and keeps the address available for retry", async () => {
   const began = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  const { menu } = await openArtifact("catalog", true, () => {
+  const { menu } = await openArtifact("catalog", () => {
     context.mocks.api(artifactAccessContract.addShare, async ({ respond }) => {
       began.resolve();
       await release.promise;
@@ -547,10 +531,10 @@ test.each(["file", "website"] as const)(
     };
     let menu: HTMLElement;
     if (kind === "file") {
-      ({ menu } = await openArtifact("catalog", true, configure));
+      ({ menu } = await openArtifact("catalog", configure));
     } else {
       configure();
-      ({ dialog: menu } = await openSharing(context, { emailSharing: true }));
+      ({ dialog: menu } = await openSharing(context));
     }
     await began.promise;
     await userEvent.setup().keyboard("{Escape}");
@@ -585,7 +569,7 @@ test.each(["invite", "remove"] as const)(
       operation === "remove"
         ? [{ userId: account.userId, email: account.email, name: account.name }]
         : [];
-    const { menu } = await openArtifact("catalog", true, () => {
+    const { menu } = await openArtifact("catalog", () => {
       context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
         return respond(200, { shares });
       });

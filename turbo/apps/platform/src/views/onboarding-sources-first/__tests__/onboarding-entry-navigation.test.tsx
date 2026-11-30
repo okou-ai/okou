@@ -111,31 +111,27 @@ test("onboarding-entry-skip-002 the redeemed task opens in chat while the authen
   );
   const task = "Prepare my event checklist";
   const sent = receiveFirstChat(context);
-  try {
-    await setupPage({
-      context,
-      path:
-        "/onboarding?" +
-        new URLSearchParams({
-          skipOnboarding: "true",
-          prompt: task,
-          redeemCode: "PRO-ENTRY",
-        }),
-    });
-    const req = await pending.promise;
-    await expect(redeem.promise).resolves.toBe("PRO-ENTRY");
-    await completed.promise;
-    const chat = await sent;
-    expect(chat.prompt).toBe(task);
-    await expect(findSentPrompt(task)).resolves.toBeVisible();
-    expect(location.pathname).toBe("/chats/" + chat.threadId);
-    expect(location.search).toBe("");
-    expect(req.credentials).toBe("include");
-    expect(req.headers.get("authorization")).toBe("Bearer test-token");
-    expect(req.signal.aborted).toBeFalsy();
-  } finally {
-    release.resolve();
-  }
+  await setupPage({
+    context,
+    path:
+      "/onboarding?" +
+      new URLSearchParams({
+        skipOnboarding: "true",
+        prompt: task,
+        redeemCode: "PRO-ENTRY",
+      }),
+  });
+  const req = await pending.promise;
+  await expect(redeem.promise).resolves.toBe("PRO-ENTRY");
+  await completed.promise;
+  const chat = await sent;
+  expect(chat.prompt).toBe(task);
+  await expect(findSentPrompt(task)).resolves.toBeVisible();
+  expect(location.pathname).toBe("/chats/" + chat.threadId);
+  expect(location.search).toBe("");
+  expect(req.credentials).toBe("include");
+  expect(req.headers.get("authorization")).toBe("Bearer test-token");
+  expect(req.signal.aborted).toBeFalsy();
 });
 
 test("onboarding-entry-skip-008 an explicit false skip flag leaves the linked task ready to edit", async () => {

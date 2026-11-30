@@ -28,6 +28,7 @@ import { computerUseOutputDir } from "../output-artifacts";
 import { registerCommands } from "../../../okou";
 
 let testOutputDir = "";
+const desktopChannelId = "00000000-0000-4000-8000-000000000123";
 
 function testScreenshotPath(): string {
   return path.join(testOutputDir, "Slack-Test-App-desktop_test_snapshot.png");
@@ -170,7 +171,7 @@ describe("computer-use command visibility", () => {
     expect(subNames).not.toContain("audit");
   });
 
-  it("should not expose host targeting options on agent-facing commands", () => {
+  it("exposes Desktop channel targeting on each Computer Use command", () => {
     const prog = new Command();
     registerCommands(prog, [computerUseCommand]);
 
@@ -183,8 +184,10 @@ describe("computer-use command visibility", () => {
       const longOptions = subCommand.options.map((option) => {
         return option.long;
       });
-      if (subCommand.name() !== "shell")
+      if (subCommand.name() !== "shell") {
         expect(longOptions).toContain("--timeout");
+        expect(longOptions).toContain("--channel-id");
+      }
       expect(longOptions).not.toContain("--host");
       expect(longOptions).not.toContain("--host-id");
     }
@@ -235,7 +238,7 @@ describe("computer-use command visibility", () => {
     },
   );
 
-  it("should guide missing computer-use capability errors to delegated authorization", async () => {
+  it("guides missing computer-use capability errors in both device modes", async () => {
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     vi.stubEnv("OKOU_TOKEN", "run-token-without-computer-use");
 
@@ -259,6 +262,11 @@ describe("computer-use command visibility", () => {
 
     const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
     expect(errorOutput).toContain("Computer Use authorization required");
+    expect(errorOutput).toContain(
+      "With Remote Devices enabled, start a new Run",
+    );
+    expect(errorOutput).toContain("okou remote list --json");
+    expect(errorOutput).toContain("--channel-id");
     expect(errorOutput).toContain(
       "ask the user to select an Okou Desktop host for this chat or Slack thread",
     );
@@ -340,12 +348,19 @@ describe("computer-use command visibility", () => {
     vi.stubEnv("OKOU_TOKEN", "test-token");
 
     server.use(
-      http.post("https://api.okou.ai/api/computer-use/commands", () => {
-        return HttpResponse.json({
-          commandId: "cmd_okou_origin",
-          status: "queued",
-        });
-      }),
+      http.post(
+        "https://api.okou.ai/api/computer-use/commands",
+        async ({ request }) => {
+          expect(await request.json()).toMatchObject({
+            kind: "apps.list",
+            hostId: desktopChannelId,
+          });
+          return HttpResponse.json({
+            commandId: "cmd_okou_origin",
+            status: "queued",
+          });
+        },
+      ),
       http.get(
         "https://api.okou.ai/api/computer-use/commands/cmd_okou_origin",
         () => {
@@ -366,7 +381,13 @@ describe("computer-use command visibility", () => {
       ),
     );
 
-    await computerUseCommand.parseAsync(["node", "cli", "list-apps"]);
+    await computerUseCommand.parseAsync([
+      "node",
+      "cli",
+      "list-apps",
+      "--channel-id",
+      desktopChannelId,
+    ]);
   });
 
   it("should prefer the canonical backend URL without adding a trailing slash", async () => {
@@ -545,7 +566,7 @@ describe("computer-use command visibility", () => {
     await expect(readFile(testAppStatePath(), "utf8")).resolves.toBe(appState);
   });
 
-  it("should send click snapshot coordinates and mouse options", async () => {
+  it("sends the Desktop channel along with click coordinates and mouse options", async () => {
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     vi.stubEnv("OKOU_TOKEN", "test-token");
 
@@ -556,6 +577,7 @@ describe("computer-use command visibility", () => {
           const body = (await request.json()) as Record<string, unknown>;
           expect(body).toMatchObject({
             kind: "element.click",
+            hostId: desktopChannelId,
             app: "Slack",
             snapshotId: "snap_1",
             x: 680,
@@ -601,6 +623,8 @@ describe("computer-use command visibility", () => {
       "node",
       "cli",
       "click",
+      "--channel-id",
+      desktopChannelId,
       "--app",
       "Slack",
       "--snapshot-id",

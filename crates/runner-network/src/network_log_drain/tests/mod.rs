@@ -123,11 +123,8 @@ async fn drainable_line_reader_processes_ready_line_before_ack() {
         BufReader::new(reader),
         cancel.clone(),
         drain_rx,
-        move |line| {
-            let handled = handled_for_task.clone();
-            async move {
-                handled.lock().unwrap().push(line);
-            }
+        async move |line| {
+            handled_for_task.lock().unwrap().push(line);
         },
     ));
 
@@ -172,25 +169,20 @@ async fn drainable_line_reader_returns_eof_on_normal_eof() {
 #[tokio::test]
 async fn drainable_line_reader_acknowledges_eof_after_ready_lines() {
     let cancel = CancellationToken::new();
-    let handled = Arc::new(Mutex::new(Vec::new()));
-    let ack_seen_in_handler = Arc::new(Mutex::new(None));
+    let handled = Mutex::new(Vec::new());
+    let ack_seen_in_handler = Mutex::new(None);
     let mut lines = TestReader::from_bytes(b"first\n").lines();
     let (ack, ack_rx) = oneshot::channel();
-    let ack_rx = Arc::new(Mutex::new(ack_rx));
+    let ack_rx = Mutex::new(ack_rx);
     let request = NetworkLogDrainRequest { ack };
 
     let outcome = process_drain_request(
         &mut lines,
         &cancel,
-        &mut |line| {
-            let handled = handled.clone();
-            let ack_seen_in_handler = ack_seen_in_handler.clone();
-            let ack_rx = ack_rx.clone();
-            async move {
-                let ack_result = ack_rx.lock().unwrap().try_recv();
-                *ack_seen_in_handler.lock().unwrap() = Some(ack_result.is_ok());
-                handled.lock().unwrap().push(line);
-            }
+        &mut async |line| {
+            let ack_result = ack_rx.lock().unwrap().try_recv();
+            *ack_seen_in_handler.lock().unwrap() = Some(ack_result.is_ok());
+            handled.lock().unwrap().push(line);
         },
         request,
     )
@@ -232,14 +224,11 @@ async fn drainable_line_reader_acknowledges_after_multiple_ready_line_slices() {
     let cancel = CancellationToken::new();
     let input = b"line\n".repeat(READY_LINE_DRAIN_SLICE_SIZE + 1);
     let mut lines = TestReader::from_bytes(&input).lines();
-    let handled = Arc::new(AtomicUsize::new(0));
+    let handled = AtomicUsize::new(0);
     let (ack, mut ack_rx) = oneshot::channel();
     let request = NetworkLogDrainRequest { ack };
-    let mut on_line = |_| {
-        let handled = handled.clone();
-        async move {
-            handled.fetch_add(1, Ordering::Relaxed);
-        }
+    let mut on_line = async |_| {
+        handled.fetch_add(1, Ordering::Relaxed);
     };
     let mut drain = std::pin::pin!(process_drain_request(
         &mut lines,
@@ -273,21 +262,17 @@ async fn drainable_line_reader_acknowledges_after_multiple_ready_line_slices() {
 async fn drainable_line_reader_abandons_always_ready_drain() {
     let cancel = CancellationToken::new();
     let mut lines = AlwaysReadyReader::new().lines();
-    let handled = Arc::new(AtomicUsize::new(0));
+    let handled = AtomicUsize::new(0);
     let (ack, ack_rx) = oneshot::channel();
-    let ack_rx = Arc::new(Mutex::new(Some(ack_rx)));
+    let ack_rx = Mutex::new(Some(ack_rx));
     let request = NetworkLogDrainRequest { ack };
 
     let outcome = process_drain_request(
         &mut lines,
         &cancel,
-        &mut |_| {
-            let handled = handled.clone();
-            let ack_rx = ack_rx.clone();
-            async move {
-                if handled.fetch_add(1, Ordering::Relaxed) == 0 {
-                    drop(ack_rx.lock().unwrap().take());
-                }
+        &mut async |_| {
+            if handled.fetch_add(1, Ordering::Relaxed) == 0 {
+                drop(ack_rx.lock().unwrap().take());
             }
         },
         request,
@@ -302,20 +287,16 @@ async fn drainable_line_reader_abandons_always_ready_drain() {
 async fn drainable_line_reader_cancels_always_ready_drain() {
     let cancel = CancellationToken::new();
     let mut lines = AlwaysReadyReader::new().lines();
-    let handled = Arc::new(AtomicUsize::new(0));
+    let handled = AtomicUsize::new(0);
     let (ack, ack_rx) = oneshot::channel();
     let request = NetworkLogDrainRequest { ack };
 
     let outcome = process_drain_request(
         &mut lines,
         &cancel,
-        &mut |_| {
-            let cancel = cancel.clone();
-            let handled = handled.clone();
-            async move {
-                if handled.fetch_add(1, Ordering::Relaxed) == 0 {
-                    cancel.cancel();
-                }
+        &mut async |_| {
+            if handled.fetch_add(1, Ordering::Relaxed) == 0 {
+                cancel.cancel();
             }
         },
         request,

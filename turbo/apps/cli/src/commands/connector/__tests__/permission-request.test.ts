@@ -895,7 +895,7 @@ describe("okou connector permission-request command", () => {
       "Computer Use access is not managed as a connector permission.",
     );
     expect(logCalls).toContain(
-      "issued only when an Okou Desktop Computer Use host is selected for the chat or thread",
+      "With Remote Devices disabled, select the Computer Use host",
     );
     expect(logCalls).toContain("Open Okou Desktop");
     expect(logCalls).toContain("Existing run tokens cannot be upgraded");
@@ -943,6 +943,36 @@ describe("okou connector permission-request command", () => {
       "Computer Use authorization link unavailable",
     );
     expect(mockConsoleError).not.toHaveBeenCalled();
+  });
+
+  it("points device-mode callers to Remote Devices instead of legacy host selection", async () => {
+    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+    vi.stubEnv("OKOU_TOKEN", "run-token");
+    const message = "Find the Desktop channel with okou remote list --json.";
+    server.use(
+      http.post(
+        "http://localhost:3000/api/computer-use/authorization-requests",
+        () => {
+          return HttpResponse.json(
+            { error: { code: "REMOTE_DEVICE_ACCESS_REQUIRED", message } },
+            { status: 409 },
+          );
+        },
+      ),
+    );
+
+    await permissionRequestCommand.parseAsync([
+      "node",
+      "cli",
+      "computer-use",
+      "--permission",
+      "computer-use:write",
+    ]);
+
+    const output = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(output).toContain(message);
+    expect(output).not.toContain("select the Computer Use host");
+    expect(output).not.toContain("authorization link unavailable");
   });
 
   it("recognizes computer-use:write even when the connector slug is wrong", async () => {

@@ -1,3 +1,4 @@
+import { resolveAudioUploadContentType } from "@okouai/core/upload-content-type";
 import { command } from "ccstate";
 import { integrationsPhoneUploadInitContract } from "@okouai/api-contracts/contracts/integrations";
 
@@ -21,12 +22,13 @@ const init$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   const body = bodyResult.data;
   const filename = sanitizeArtifactFilename(body.filename);
+  const contentType = resolveAudioUploadContentType(filename, body.contentType);
   const artifact = await set(
     allocateUploadedArtifact$,
     {
       userId: auth.userId,
       orgId: auth.orgId,
-      contentType: body.contentType,
+      contentType,
       size: body.length,
       filename: body.filename,
     },
@@ -37,7 +39,7 @@ const init$ = command(async ({ get, set }, signal: AbortSignal) => {
     generatePresignedPutUrl(
       artifact.bucket,
       artifact.key,
-      body.contentType,
+      contentType,
       {
         usePublicEndpoint: true,
         metadata: artifact.metadata,
@@ -54,7 +56,7 @@ const init$ = command(async ({ get, set }, signal: AbortSignal) => {
       uploadUrl,
       fileUrl: artifact.url,
       filename,
-      contentType: body.contentType,
+      contentType,
       size: body.length,
       ...(uploadHeaders ? { uploadHeaders } : {}),
     },

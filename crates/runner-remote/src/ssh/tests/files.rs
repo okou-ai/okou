@@ -214,6 +214,21 @@ pub(crate) async fn download(h: &Harness, path: &Path) -> (Value, Vec<u8>) {
     (outcome, data)
 }
 
+pub(super) async fn download_exact(h: &Harness, path: &Path, expected: &[u8]) -> Value {
+    let mut offset = 0;
+    let mut matched = true;
+    let outcome = download_with_data(h, path, |chunk| {
+        let end = offset + chunk.len();
+        matched &= expected.get(offset..end) == Some(chunk.as_slice());
+        offset = end;
+    })
+    .await;
+    // Check the bytes after draining the terminal response and transport EOF.
+    assert_eq!(offset, expected.len(), "downloaded byte count changed");
+    assert!(matched, "downloaded bytes changed");
+    outcome
+}
+
 async fn download_with_data(h: &Harness, path: &Path, on_data: impl FnMut(Vec<u8>)) -> Value {
     response_with_data(
         open(
@@ -272,24 +287,9 @@ async fn roundtrip(mode: &'static str) {
             std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600
         );
-        let mut received = 0;
-        let outcome = download_with_data(&h, &path, |chunk| {
-            let end = received + chunk.len();
-            assert_eq!(
-                chunk.as_slice(),
-                &bytes[received..end],
-                "downloaded bytes changed"
-            );
-            received = end;
-        })
-        .await;
+        let outcome = download_exact(&h, &path, &bytes).await;
         assert_eq!(outcome["type"], "completed", "{outcome}");
         assert_eq!(outcome["sha256"], expected_sha256);
-        assert_eq!(
-            received,
-            bytes.len(),
-            "download ended before all expected bytes"
-        );
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
     wait_for(|| h.observed.reservations.load(Ordering::SeqCst) == 0).await;
@@ -318,12 +318,11 @@ async fn sftp_upload_and_download_progress_with_withheld_out_of_order_replies() 
     assert_eq!(outcome["sha256"], expected_sha256);
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
 
-    let (outcome, received) = tokio::time::timeout(Duration::from_secs(5), download(&h, &path))
+    let outcome = tokio::time::timeout(Duration::from_secs(5), download_exact(&h, &path, &bytes))
         .await
         .expect("two reads must be sent before the first reply");
     assert_eq!(outcome["type"], "completed", "{outcome}");
     assert_eq!(outcome["sha256"], expected_sha256);
-    assert_eq!(received, bytes);
     h.shutdown().await;
 }
 
@@ -336,10 +335,9 @@ async fn sftp_short_reads_fill_missing_tails_without_reordering_output() {
     let bytes = repeated_file_bytes::<251>(2 * 32768 + 13);
     std::fs::write(&path, &bytes).unwrap();
 
-    let (outcome, received) = download(&h, &path).await;
+    let outcome = download_exact(&h, &path, &bytes).await;
     assert_eq!(outcome["type"], "completed", "{outcome}");
     assert_eq!(outcome["sha256"], hex::encode(Sha256::digest(&bytes)));
-    assert_eq!(received, bytes);
 }
 
 #[tokio::test]

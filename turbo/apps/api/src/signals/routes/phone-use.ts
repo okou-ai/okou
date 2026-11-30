@@ -242,20 +242,29 @@ const readPhoneDeviceGrant$ = command(
     return device;
   },
 );
+
+const legacyPhoneAccessRequired =
+  "Enable your phone in this chat's Connectors menu. Start a new Run after authorization.";
 const runGrant$ = command(
   async ({ get, set }, target: PhoneRunTarget, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
+    const features = await get(featureContext$);
+    signal.throwIfAborted();
+    const deviceMode = isFeatureEnabled(
+      FeatureSwitchKey.RemoteDevices,
+      features,
+    );
     if (
       auth.tokenType !== "agent" ||
       !auth.capabilities.includes("phone-use:write")
     ) {
       deny(
-        "Enable your phone in this chat's Connectors menu. Start a new Run after authorization.",
+        deviceMode
+          ? "Start a new Run to use Phone Use with Remote Devices."
+          : legacyPhoneAccessRequired,
       );
     }
-    const features = await get(featureContext$);
-    signal.throwIfAborted();
-    if (isFeatureEnabled(FeatureSwitchKey.RemoteDevices, features)) {
+    if (deviceMode) {
       const device = await set(readPhoneDeviceGrant$, auth, target, signal);
       if (
         !device ||
@@ -281,8 +290,14 @@ const runGrant$ = command(
       };
     }
     if (!auth.phoneUseGrantId || !auth.phoneUseDeviceId) {
+      deny(legacyPhoneAccessRequired);
+    }
+    if (
+      target.deviceId !== undefined &&
+      target.deviceId.toLowerCase() !== auth.phoneUseDeviceId.toLowerCase()
+    ) {
       deny(
-        "Enable your phone in this chat's Connectors menu. Start a new Run after authorization.",
+        "The requested iOS channel does not match the phone authorized for this Run",
       );
     }
     const [grant] = await get(db$)

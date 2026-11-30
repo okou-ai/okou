@@ -94,3 +94,35 @@ const ALLOWED_UPLOAD_TYPES: Readonly<Set<string>> = new Set([
 export function isAllowedUploadType(contentType: string): boolean {
   return ALLOWED_UPLOAD_TYPES.has(contentType);
 }
+
+const AUDIO_TYPES_BY_EXTENSION = new Map([
+  ["aac", "audio/aac"],
+  ["flac", "audio/flac"],
+  ["m4a", "audio/mp4"],
+  ["mp3", "audio/mpeg"],
+  ["mpga", "audio/mpeg"],
+  ["oga", "audio/ogg"],
+  ["ogg", "audio/ogg"],
+  ["opus", "audio/opus"],
+  ["wav", "audio/wav"],
+  ["wave", "audio/wave"],
+]);
+
+/** Recover a known audio type from uploads declared as generic binary. */
+export function resolveAudioUploadContentType(
+  filename: string,
+  contentType: string,
+): string {
+  if (
+    contentType.split(";", 1)[0]?.trim().toLowerCase() !==
+    "application/octet-stream"
+  ) {
+    return contentType;
+  }
+  const dot = filename.lastIndexOf(".");
+  if (dot <= 0) {
+    return contentType;
+  }
+  const extension = filename.slice(dot + 1).toLowerCase();
+  return AUDIO_TYPES_BY_EXTENSION.get(extension) ?? contentType;
+}

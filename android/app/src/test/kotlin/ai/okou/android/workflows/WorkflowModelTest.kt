@@ -1106,6 +1106,12 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
                 )
             val rule = openRule(service, model, service.weeklyRule().copy(schedule = schedule))
             model.edit(checkNotNull(rule.editableRule("UTC")))
+            val editing = model.state.value.editing as WorkflowEditSession.Rule
+            val weeklyDays = setOf(1, 3)
+            model.editRuleOptions(editing) {
+                it.copy(value = it.value.copy(weeklyDays = weeklyDays, monthDay = 31))
+            }
+            assertFalse(editing.draft.canSave)
             fun update(next: WorkflowAutomationVariant1) {
                 service.detail = service.detail.copy(automations = listOf(next))
                 service.rulesRead = {
@@ -1118,6 +1124,8 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             update(rule.copy(schedule = schedule.copy(cronExpression = "30 9 * * 1-5")))
             val pristine = model.state.value.editor as WorkflowEdit.Rule
             assertEquals("09:30", pristine.value.time)
+            assertEquals(weeklyDays, pristine.value.weeklyDays)
+            assertEquals(31, pristine.value.monthDay)
             assertFalse(pristine.canSave)
             val local = pristine.value.copy(time = "10:00")
             model.edit(pristine.copy(value = local))
@@ -1130,6 +1138,13 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             val matching = model.state.value.editor as WorkflowEdit.Rule
             assertEquals(local, matching.value)
             assertFalse(matching.canSave)
+
+            update(rule.copy(schedule = schedule.copy(cronExpression = "0 10 29 * *")))
+            val monthly = model.state.value.editor as WorkflowEdit.Rule
+            assertEquals(RuleFrequency.Monthly, monthly.value.frequency)
+            assertEquals(29, monthly.value.monthDay)
+            assertEquals(weeklyDays, monthly.value.weeklyDays)
+            assertFalse(monthly.canSave)
         }
 
     @Test

@@ -1,4 +1,7 @@
-import { worksChannelCards$ } from "../../signals/works-page/works-channel-cards.ts";
+import {
+  worksChannelCards$,
+  worksChannelCardsDefault,
+} from "../../signals/works-page/works-channel-cards.ts";
 import { WorksChannelCardContent } from "./components/works-channel-card-content.tsx";
 import {
   useLastResolved,
@@ -36,7 +39,8 @@ import { WechatConnectForm } from "./wechat-connect-form.tsx";
 const wechatIconImg = settingsIconAssetUrl("wechat");
 
 export function WechatCard() {
-  const compact = useLastResolved(worksChannelCards$);
+  const compact =
+    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   return compact ? <CompactWechatCard /> : <ClassicWechatCard />;
 }
 

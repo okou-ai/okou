@@ -1,5 +1,29 @@
 # Changelog
 
+## [8.891.0](https://github.com/okou-ai/okou/compare/core-v8.890.3...core-v8.891.0) (2026-11-30)
+
+
+### Features
+
+* **feature-switch:** enable chat share refresh, workflow list redesign and works channel cards ([#51948](https://github.com/okou-ai/okou/issues/51948)) ([6ba5e0b](https://github.com/okou-ai/okou/commit/6ba5e0bd898a5009fab4f736d12d6071c3917757))
+
+
+### Bug Fixes
+
+* **phone:** send voice memos and their captions separately ([#51967](https://github.com/okou-ai/okou/issues/51967)) ([95ed7f4](https://github.com/okou-ai/okou/commit/95ed7f4bfb1e1ca82e54e0039917351b0daa8c34))
+
+
+### Refactoring
+
+* remove the artifact user sharing feature switch ([#51961](https://github.com/okou-ai/okou/issues/51961)) ([4825fea](https://github.com/okou-ai/okou/commit/4825fea0498ae97e3954fde06a44ce5869a1dc9a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.147.1
+
 ## [8.890.3](https://github.com/okou-ai/okou/compare/core-v8.890.2...core-v8.890.3) (2026-11-30)
 
 
