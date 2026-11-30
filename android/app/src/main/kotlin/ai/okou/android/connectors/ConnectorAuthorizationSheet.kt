@@ -320,6 +320,15 @@ internal fun ConnectorAuthorizationSheet(
                         ),
                 keepConfirmFocusWhilePending = checkingCode,
                 useMaterialButtonDefaults = true,
+                secondaryAction = {
+                    if (step is ConnectorAuthorization.Browser && browserOpened)
+                        ConnectorButton(
+                            stringResource(R.string.connector_open_provider),
+                            continueInBrowser,
+                            treatment = ConnectorButtonTreatment.Outline,
+                            enabled = canContinue,
+                        )
+                },
             )
         },
     ) {
@@ -357,16 +366,8 @@ internal fun ConnectorAuthorizationSheet(
                         googleSecurityWarning = detail.data?.googleSecurityWarning == true,
                     )
                 }
-            is ConnectorAuthorization.Browser -> {
+            is ConnectorAuthorization.Browser ->
                 Text(stringResource(R.string.connector_return_browser), style = connectorBodyType())
-                if (browserOpened)
-                    ConnectorButton(
-                        stringResource(R.string.connector_open_provider),
-                        continueInBrowser,
-                        treatment = ConnectorButtonTreatment.Outline,
-                        enabled = canContinue,
-                    )
-            }
             is ConnectorAuthorization.Device -> {
                 Text(stringResource(R.string.connector_device_code), style = connectorBodyType())
                 SelectionContainer {
