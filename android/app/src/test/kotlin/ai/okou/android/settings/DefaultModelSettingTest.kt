@@ -15,6 +15,7 @@ import ai.okou.android.state.SettingsDestination
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -232,16 +233,17 @@ class DefaultModelSettingTest {
                 model.copy(id = "claude", label = "Claude", defaultEffort = ModelEffort.HIGH)
             val choices = mutableStateOf(listOf(model, other))
             val selectedId = mutableStateOf(model.id)
+            val changes = mutableStateListOf<Pair<String, ModelEffort>>()
             compose.setContent {
                 OkouTheme(dark = false) {
                     ModelPickerSheet(
                         title = "Default model",
                         choices = choices.value,
                         selectedId = selectedId.value,
-                        effort = null,
+                        effort = changes.lastOrNull { it.first == selectedId.value }?.second,
                         fast = false,
                         select = {},
-                        selectEffort = {},
+                        selectEffort = { changes.add(selectedId.value to it) },
                         selectFast = {},
                         dismiss = {},
                     )
@@ -252,15 +254,27 @@ class DefaultModelSettingTest {
             effort.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             effort.assertIsFocused()
 
+            effort.performKeyInput { keyDown(Key.DirectionLeft) }
             compose.runOnIdle { selectedId.value = other.id }
             effort.assertIsFocused()
             assertEquals(
                 "High",
                 effort.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
             )
-            compose.runOnIdle { selectedId.value = model.id }
-            effort.assertIsFocused()
+            effort.performKeyInput { keyUp(Key.DirectionLeft) }
 
+            compose.runOnIdle {
+                val levels = listOf(ModelEffort.LOW, ModelEffort.MEDIUM, ModelEffort.HIGH)
+                choices.value = listOf(model.copy(efforts = levels), other)
+                selectedId.value = model.id
+            }
+            effort.assertIsFocused()
+            effort.performKeyInput { keyDown(Key.DirectionRight) }
+            gpt.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            gpt.performKeyInput { keyUp(Key.DirectionRight) }
+            compose.runOnIdle { assertEquals(listOf(model.id to ModelEffort.HIGH), changes) }
+
+            effort.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             compose.runOnIdle {
                 choices.value = listOf(model.copy(efforts = listOf(ModelEffort.MEDIUM)))
             }

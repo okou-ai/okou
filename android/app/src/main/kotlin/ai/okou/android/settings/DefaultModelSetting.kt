@@ -408,8 +408,6 @@ internal fun ModelPickerSheet(
     }
 }
 
-private data class EffortPreview(val index: Int, val duringDrag: Boolean)
-
 @Composable
 private fun EffortControl(
     model: DefaultModelChoice,
@@ -421,15 +419,15 @@ private fun EffortControl(
     val selectedIndex =
         efforts.indexOf(current).takeIf { it >= 0 }
             ?: efforts.indexOf(model.defaultEffort).coerceAtLeast(0)
-    var preview by remember(model.id, efforts) { mutableStateOf<EffortPreview?>(null) }
-    val index = preview?.index ?: selectedIndex
+    var dragPreview by remember(model.id, efforts) { mutableStateOf<Int?>(null) }
+    val index = dragPreview ?: selectedIndex
     val label = stringResource(R.string.settings_model_effort)
     val value = stringResource(efforts[index].title)
     val twoPositions = efforts.size == 2
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     fun commit(target: Int): Boolean {
-        preview = null
+        dragPreview = null
         if (target == selectedIndex) return false
         select(efforts[target])
         return true
@@ -464,9 +462,8 @@ private fun EffortControl(
             LaunchedEffect(slider) {
                 interactionSource.interactions.collect { interaction ->
                     when (interaction) {
-                        is DragInteraction.Stop ->
-                            preview?.takeIf { it.duringDrag }?.let { latestCommit(it.index) }
-                        is DragInteraction.Cancel -> if (preview?.duringDrag == true) preview = null
+                        is DragInteraction.Stop -> dragPreview?.let(latestCommit)
+                        is DragInteraction.Cancel -> dragPreview = null
                     }
                 }
             }
@@ -474,9 +471,9 @@ private fun EffortControl(
             Slider(
                 state = slider,
                 interactionSource = interactionSource,
-                onValueChange = { preview = EffortPreview(it.roundToInt(), slider.isDragging) },
-                onValueChangeFinished = {
-                    preview?.takeUnless { it.duringDrag }?.let { commit(it.index) }
+                onValueChange = {
+                    val target = it.roundToInt()
+                    if (slider.isDragging) dragPreview = target else commit(target)
                 },
                 modifier =
                     modifier
@@ -496,7 +493,12 @@ private fun EffortControl(
                                     Key.NumPadPageDown -> 1
                                     else -> return@onPreviewKeyEvent false
                                 }
-                            if (event.type == KeyEventType.KeyUp) commit(target)
+                            if (
+                                event.type == KeyEventType.KeyDown &&
+                                    event.nativeKeyEvent.repeatCount == 0
+                            ) {
+                                commit(target)
+                            }
                             true
                         }
                         .semantics {
