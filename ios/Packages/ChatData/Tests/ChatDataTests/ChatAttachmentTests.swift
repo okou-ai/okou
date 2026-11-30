@@ -149,8 +149,8 @@ final class ChatAttachmentTests: XCTestCase {
     let upload = Task {
       try await commands.uploadAttachment(
         file: file, filename: "movie.mov", contentType: "video/quicktime"
-      ) {
-        fraction in progress.withLock { $0.append(fraction) }
+      ) { fraction in
+        progress.withLock { $0.append(fraction) }
       }
     }
     await fulfillment(of: [firstFour], timeout: 5)
