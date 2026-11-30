@@ -592,8 +592,9 @@ private fun SearchResults(
     val feedbackStart = activeReadStart?.let { startedAt ->
         scopeStartedAt?.takeIf { it.elapsedNow() < startedAt.elapsedNow() } ?: startedAt
     }
+    // Two selection changes can return to the same keyword and type before the next frame.
     val showDelayedFeedback =
-        key(keyword, type) {
+        key(keyword, type, scopeStartedAt) {
             rememberContentReadFeedbackAfter(
                 ContentReadFeedbackDelayMillis.takeIf { pending },
                 start = reading,
@@ -882,7 +883,7 @@ private fun SearchResults(
                 }
             }
         }
-        key(keyword, type) {
+        key(keyword, type, scopeStartedAt) {
             ContentReadProgress(R.string.chat_search_loading, visible = showProgress)
         }
         Box(Modifier.align(Alignment.BottomCenter)) {

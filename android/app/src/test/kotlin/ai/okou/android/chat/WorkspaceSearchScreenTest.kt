@@ -869,6 +869,28 @@ class WorkspaceSearchScreenTest {
         compose.mainClock.advanceTimeBy(128)
         feedback.assertIsDisplayed()
 
+        val all = compose.onNodeWithTag("search_type_All")
+        val chats = compose.onNodeWithTag("search_type_Chats")
+        val selectAll =
+            checkNotNull(all.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val selectChats =
+            checkNotNull(chats.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        compose.runOnIdle {
+            readClock += 320.milliseconds
+            // Dispatch both actions before the results have another frame.
+            assertTrue(selectChats())
+            assertTrue(selectAll())
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeByFrame()
+        all.assertIsSelected()
+        compose.onNodeWithText("Launch plan").assertIsDisplayed()
+        feedback.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(192)
+        feedback.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(128)
+        feedback.assertIsDisplayed()
+
         compose.runOnIdle {
             readClock += 320.milliseconds
             search.edit(TextFieldValue("Replacement"))
