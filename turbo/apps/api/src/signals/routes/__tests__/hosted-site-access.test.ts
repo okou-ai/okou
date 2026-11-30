@@ -1,7 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mockNow, now } from "../../../lib/time";
 import { expect, test } from "vitest";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { authMeRoutes } from "../auth-me";
@@ -16,7 +15,6 @@ import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
 import { hostedTextFile } from "./helpers/api-bdd-host-files";
 import { mockClerkUsers } from "./helpers/clerk-users";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 
@@ -1139,9 +1137,6 @@ test.each(["hosted-site", "presentation-html"] as const)(
     const { owner, api, input, prepared, artifactId, request } =
       await publish(artifactKind);
     await createRunsApi(context).grantProEntitlement(owner);
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.ArtifactUserSharing]: true,
-    });
     const colleague = createBddApi(context).user({ orgId: owner.orgId });
     const ownerProfile = {
       id: owner.userId,

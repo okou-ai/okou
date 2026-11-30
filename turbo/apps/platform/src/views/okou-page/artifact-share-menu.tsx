@@ -65,7 +65,7 @@ function ShareChoiceText({
   );
 }
 
-export function SharePermissionChoices({
+function SharePermissionChoices({
   selected,
   organizationName,
   saving,
@@ -303,7 +303,7 @@ export function ShareLoadError({ message }: { readonly message?: string }) {
   );
 }
 
-export function ShareSkeleton({
+function ShareSkeleton({
   showCopyButton = true,
 }: {
   readonly showCopyButton?: boolean;
@@ -551,10 +551,7 @@ function ShareSessionMenu({
   const details = useLastResolved(session.details$);
   const [audienceOperation, change] = useLoadableSet(session.change$);
   const people = useArtifactPeopleOperations(session);
-  const features = useLastResolved(featureSwitches$);
-  const emailSharing =
-    features?.[FeatureSwitchKey.ArtifactUserSharing] &&
-    details?.target.kind === "file";
+  const isFile = details?.target.kind === "file";
   const requestedOpen = useGet(session.open$);
   const signal = useGet(session.signal$);
   const open = useSet(session.show$);
@@ -600,9 +597,9 @@ function ShareSessionMenu({
       </PopoverTrigger>
 
       <ShareMenuContent
-        className={emailSharing ? "w-100 p-4" : undefined}
+        className={isFile ? "w-100 p-4" : undefined}
         permissions={
-          emailSharing ? (
+          isFile ? (
             <ArtifactPeoplePermissions
               session={session}
               {...people}

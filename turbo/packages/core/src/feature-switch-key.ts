@@ -57,7 +57,6 @@ export enum FeatureSwitchKey {
   WorksChannelCards = "worksChannelCards",
   HostedSiteCustomDomains = "hostedSiteCustomDomains",
   HostedSiteShareRows = "hostedSiteShareRows",
-  ArtifactUserSharing = "artifactUserSharing",
   FreePlanArtifactPaywall = "freePlanArtifactPaywall",
   OnboardingMultipleOutputs = "onboardingMultipleOutputs",
   ChatShareRefresh = "chatShareRefresh",

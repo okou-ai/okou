@@ -9,7 +9,6 @@ import {
 } from "@aws-sdk/client-s3";
 import { array, object, string } from "zod";
 import { beforeEach, expect, test } from "vitest";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   artifactAccessContract,
   type ArtifactVisibilityValue,
@@ -31,7 +30,6 @@ import { createHostBddApi } from "./helpers/api-bdd-host";
 import { hostedTextFile } from "./helpers/api-bdd-host-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { mockClerkUsers } from "./helpers/clerk-users";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -492,14 +490,6 @@ test("unified artifact shares support userId primary path, email fallback, non-m
     ...createBddApi(context).user(),
     orgId: owner.orgId,
   };
-  if (!owner.orgId) {
-    throw new Error("Fixture requires orgId");
-  }
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...owner, orgId: owner.orgId },
-    { [FeatureSwitchKey.ArtifactUserSharing]: true },
-  );
   directory(
     [
       profile(owner, "Owner", "User"),
@@ -626,48 +616,6 @@ test("unified artifact shares support userId primary path, email fallback, non-m
   );
 });
 
-test("unified /shares routes are gated by ArtifactUserSharing", async () => {
-  const owner = createBddApi(context).user();
-  if (!owner.orgId) {
-    throw new Error("Fixture requires orgId");
-  }
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...owner, orgId: owner.orgId },
-    { [FeatureSwitchKey.ArtifactUserSharing]: false },
-  );
-  directory([profile(owner)], [owner]);
-
-  const { artifactId } = await createFileArtifact(
-    owner,
-    "gated.pdf",
-    "application/pdf",
-  );
-
-  await accept(
-    app(owner)(artifactAccessContract).listShares({
-      headers,
-      params: { artifactId },
-    }),
-    [404],
-  );
-
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...owner, orgId: owner.orgId },
-    { [FeatureSwitchKey.ArtifactUserSharing]: true },
-  );
-
-  const allowed = await accept(
-    app(owner)(artifactAccessContract).listShares({
-      headers,
-      params: { artifactId },
-    }),
-    [200],
-  );
-  expect(allowed.body.shares).toStrictEqual([]);
-});
-
 async function assertHostedArtifactUnifiedAccess(
   artifactKind: "hosted-site" | "presentation-html",
 ) {
@@ -677,14 +625,6 @@ async function assertHostedArtifactUnifiedAccess(
     ...createBddApi(context).user(),
     orgId: owner.orgId,
   };
-  if (!owner.orgId) {
-    throw new Error("Fixture requires orgId");
-  }
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...owner, orgId: owner.orgId },
-    { [FeatureSwitchKey.ArtifactUserSharing]: true },
-  );
   const created = await createHostedArtifact(owner, artifactKind);
   expect(created.kind).toBe(
     artifactKind === "presentation-html" ? "presentation" : "hosted-site",
@@ -848,14 +788,6 @@ test("standalone hosted sites create a synchronous artifacts row and expose unif
 test("unshared user files are owner-only, and library delete soft-deletes artifacts without breaking owner file access", async () => {
   const owner = createBddApi(context).user();
   const colleague = { ...createBddApi(context).user(), orgId: owner.orgId };
-  if (!owner.orgId) {
-    throw new Error("Fixture requires orgId");
-  }
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...owner, orgId: owner.orgId },
-    { [FeatureSwitchKey.ArtifactUserSharing]: true },
-  );
   directory(
     [profile(owner, "Owner", "User"), profile(colleague, "Alice", "Member")],
     [owner, colleague],
@@ -1021,14 +953,6 @@ test("addShare returns 404 for unowned or missing artifacts before membership lo
   const owner = createBddApi(context).user();
   const otherOwner = { ...createBddApi(context).user(), orgId: owner.orgId };
   const colleague = { ...createBddApi(context).user(), orgId: owner.orgId };
-  if (!owner.orgId) {
-    throw new Error("Fixture requires orgId");
-  }
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...owner, orgId: owner.orgId },
-    { [FeatureSwitchKey.ArtifactUserSharing]: true },
-  );
   directory(
     [
       profile(owner, "Owner", "User"),

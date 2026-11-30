@@ -8,8 +8,6 @@ import {
   url as zUrl,
   enum as zEnum,
 } from "zod";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { slackOrgConnections } from "@okouai/db/schema/slack-org-connection";
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
 import {
@@ -38,7 +36,6 @@ import { artifactChannelPreview$ } from "./artifact-channel-preview.service";
 import { slackPreviewImageUrl } from "./slack-preview-image.service";
 import { settle } from "../utils";
 import { decryptPersistentSecretValue } from "./crypto.utils";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import {
   channelSharingResource$,
   resolveChannelSharingResource$,
@@ -110,18 +107,6 @@ const slackActor$ = command(
         scopes.includes("links:read") && scopes.includes("links:write"),
       client: createSlackClient(token, { automaticRetries: false }),
     };
-  },
-);
-
-const sharingEnabled$ = command(
-  async ({ set }, resource: ChannelSharingResource, signal: AbortSignal) => {
-    const context = await set(
-      loadUserFeatureSwitchContext$,
-      resource.orgId,
-      resource.userId,
-      signal,
-    );
-    return isFeatureEnabled(FeatureSwitchKey.ArtifactUserSharing, context);
   },
 );
 
@@ -345,8 +330,7 @@ export const refreshSlackArtifactChannelPreview$ = command(
     if (
       !resource ||
       resource.audience === "public" ||
-      resource.orgId !== state.orgId ||
-      !(await set(sharingEnabled$, resource, signal))
+      resource.orgId !== state.orgId
     ) {
       return;
     }
@@ -390,8 +374,7 @@ export const promptSlackArtifactChannelSharing$ = command(
       if (
         !resource ||
         resource.audience === "public" ||
-        prompted.has(`${resource.kind}:${resource.id}`) ||
-        !(await set(sharingEnabled$, resource, signal))
+        prompted.has(`${resource.kind}:${resource.id}`)
       ) {
         continue;
       }
@@ -615,12 +598,7 @@ export const applySlackArtifactChannelSharing$ = command(
       actor?.userId === state.userId
         ? await set(channelSharingResource$, state, signal)
         : null;
-    if (
-      !actor ||
-      !resource ||
-      resource.orgId !== state.orgId ||
-      !(await set(sharingEnabled$, resource, signal))
-    ) {
+    if (!actor || !resource || resource.orgId !== state.orgId) {
       return {
         text: "This sharing action is no longer available. Share the link again after checking your account and permissions.",
         outboxIds: [],

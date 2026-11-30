@@ -9,9 +9,9 @@ import { posthog } from "posthog-js/dist/module.slim";
 
 const context = testContext();
 
-const publicChoice = "Anyone with the link";
-const privateChoice = "Only me";
-const orgChoice = "Anyone at Default Org";
+const publicChoice = "Anyone";
+const privateChoice = "Invited people";
+const orgChoice = "Workspace";
 async function preview(url: string) {
   await waitFor(() => {
     return expect(document.querySelector("iframe")?.src).toBe(url);
@@ -88,7 +88,7 @@ test("hosted-site-sharing-034 Forbidden permission settings disable every audien
   await menu.findByText("Unable to load permissions");
   for (const name of [privateChoice, orgChoice, publicChoice]) {
     const audience = menu.getByRole("radio", { name });
-    expect(audience).toBeDisabled();
+    expect(audience).toHaveAttribute("aria-disabled", "true");
     expect(audience).not.toBeChecked();
   }
   await expect(button("Copy link")).resolves.toBeEnabled();
@@ -105,7 +105,7 @@ test("hosted-site-sharing-035 A conflicting private edit preserves the confirmed
   });
   expect(menu.getByRole("radio", { name: privateChoice })).not.toBeChecked();
 });
-test("hosted-site-sharing-040 Three rapid choices finish on Only me after the pending save settles", async () => {
+test("hosted-site-sharing-040 Three rapid choices finish on Invited people after the pending save settles", async () => {
   const held = context.mocks.deferred<void>(),
     release = context.mocks.deferred<void>();
   const { button, menu } = await openSharing(context, {

@@ -142,21 +142,11 @@ async function fixture(
 ) {
   integrations.configureSlackAppMocks();
   const owner = createBddApi(context).user({ orgRole: "org:admin" });
-  if (!owner.orgId) {
-    throw new Error("Expected an owner workspace");
-  }
   const sender = `U_OWNER_${randomUUID().slice(0, 8)}`;
   const { teamId } = await integrations.installSlackWorkspace(owner, {
     installerSlackUserId: sender,
   });
   await flushWaitUntilForTest();
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...owner, orgId: owner.orgId },
-    {
-      [FeatureSwitchKey.ArtifactUserSharing]: true,
-    },
-  );
   const directoryUsers: ApiTestUser[] = [owner];
   directory(directoryUsers);
   const publisher =
