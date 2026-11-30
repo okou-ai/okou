@@ -50,7 +50,8 @@ struct UserMessageView<SendingIndicator: View>: View {
           UserMessageBody(
             parts: parts, webURL: webURL, playback: playback,
             sourceTitle: document.annotation?.isForwardedChat == true
-              ? document.annotation?.titleSnapshot : nil)
+              ? document.annotation?.titleSnapshot : nil
+          )
           .padding(bubbleInset)
           .background(OkouColor.gray200, in: RoundedRectangle(cornerRadius: OkouRadius.chat))
           .background {
