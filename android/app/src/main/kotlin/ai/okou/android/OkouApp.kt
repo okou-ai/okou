@@ -840,6 +840,9 @@ internal fun OkouApp(
         closeFind()
         if (search == SearchRoute.Closed) searchState.reset()
         conversations.open(threadId)
+        if (destination is WorkspaceTarget.NewChat) {
+            conversations.open(ComposerTarget(projectId = destination.projectId).key)
+        }
         navigation =
             navigation.copy(
                 target = destination,
@@ -1168,6 +1171,7 @@ internal fun OkouApp(
                         navigation.copy(artifacts = navigation.artifacts?.copy(sourceId = null))
                 }
             } else if (pending != null && navigation.target == target) {
+                conversations.open(pending.key)
                 navigation = navigation.copy(target = WorkspaceTarget.NewChat(pending.projectId))
             } else if (thread != null) chats?.history?.open(thread)
             else if (
@@ -1282,7 +1286,13 @@ internal fun OkouApp(
         if (newChat != null && navigation.target == newChat && provisionalId != null) {
             conversations.open(provisionalId)
             if (provisionalChat != null) {
-                if (createdId != null)
+                if (createdId != null) {
+                    if (newChat.projectId != null) {
+                        conversations.handOffComposer(
+                            ComposerTarget(projectId = newChat.projectId).key,
+                            createdId,
+                        )
+                    }
                     openChat(
                         provisionalChat,
                         keepAttachmentVisit =
@@ -1291,7 +1301,7 @@ internal fun OkouApp(
                                     attachmentFocusMessage(navigation.chatArtifactFocusKey) !=
                                         null),
                     )
-                else chats?.history?.open(provisionalChat)
+                } else chats?.history?.open(provisionalChat)
             }
         }
     }
@@ -2434,6 +2444,25 @@ internal fun OkouApp(
                                 Modifier.fillMaxWidth().weight(1f).imePadding(),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
+                                val chatTarget = target as? WorkspaceTarget.Chat
+                                val confirmedTarget = actionableThread?.let {
+                                    ComposerTarget(threadId = it.id, projectId = it.projectId)
+                                }
+                                val composerTarget =
+                                    newTarget
+                                        ?: confirmedTarget
+                                        ?: chatTarget
+                                            ?.takeIf { awaitingCreatedChat && !conversationMissing }
+                                            ?.let { ComposerTarget(threadId = it.id) }
+                                val hasComposer =
+                                    composerTarget != null &&
+                                        composer != null &&
+                                        (newTarget != null ||
+                                            (pendingNewChat == null && controls != null))
+                                var followup by
+                                    remember(chatTarget, confirmedTarget) {
+                                        mutableStateOf<String?>(null)
+                                    }
                                 when (target) {
                                     WorkspaceTarget.ForYou ->
                                         if (
@@ -2451,28 +2480,6 @@ internal fun OkouApp(
                                             )
                                     is WorkspaceTarget.Chat ->
                                         conversations.Content(target.id) {
-                                            val confirmedTarget = actionableThread?.let {
-                                                ComposerTarget(
-                                                    threadId = it.id,
-                                                    projectId = it.projectId,
-                                                )
-                                            }
-                                            val composerTarget =
-                                                confirmedTarget
-                                                    ?: if (
-                                                        awaitingCreatedChat && !conversationMissing
-                                                    )
-                                                        ComposerTarget(threadId = target.id)
-                                                    else null
-                                            var followup by
-                                                remember(confirmedTarget) {
-                                                    mutableStateOf<String?>(null)
-                                                }
-                                            val hasComposer =
-                                                composerTarget != null &&
-                                                    pendingNewChat == null &&
-                                                    composer != null &&
-                                                    controls != null
                                             ConversationRoute(
                                                 checkNotNull(chats).history,
                                                 target.id,
@@ -2558,64 +2565,6 @@ internal fun OkouApp(
                                                     )
                                                 else AssistantFailureCard(failure.failureReason)
                                             }
-                                            Column(
-                                                contentWidth.fillMaxWidth(),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                            ) {
-                                                if (hasComposer) {
-                                                    val modelEdits by
-                                                        remember(listState, target.id) {
-                                                            derivedStateOf {
-                                                                listState.value
-                                                                    .conversationModelEdits[
-                                                                        target.id]
-                                                            }
-                                                        }
-                                                    ChatComposerField(
-                                                        composer,
-                                                        composerTarget,
-                                                        sendAvailable = confirmedTarget != null,
-                                                        stopPlacement = stopPlacement,
-                                                        appBarHeight = appBarHeight,
-                                                        attachmentPicker = attachmentPicker,
-                                                        openUploadedAttachment =
-                                                            openComposerAttachment,
-                                                        attachmentImages =
-                                                            chatArtifacts?.inlineImages,
-                                                        followup = followup,
-                                                        onFollowupInserted = { followup = null },
-                                                        defaultModel =
-                                                            defaultModel.takeIf {
-                                                                confirmedTarget != null
-                                                            },
-                                                        conversationModel =
-                                                            actionableThread?.let {
-                                                                ConversationModelControls(
-                                                                    chats,
-                                                                    it,
-                                                                    modelEdits,
-                                                                )
-                                                            },
-                                                        conversationSnackbar =
-                                                            conversationSnackbar.takeIf {
-                                                                visibleConversationId == target.id
-                                                            },
-                                                        onOptionsFeedbackInOverlay = {
-                                                            conversationFeedbackInOptions = it
-                                                        },
-                                                        connectorOptions =
-                                                            connectors?.chatOptions.takeIf {
-                                                                canOpenConnectors
-                                                            },
-                                                        manageConnectors = {
-                                                            manageChatConnectors(
-                                                                composerTarget,
-                                                                it,
-                                                            )
-                                                        },
-                                                    )
-                                                }
-                                            }
                                         }
                                     is WorkspaceTarget.NewChat,
                                     WorkspaceTarget.List -> {
@@ -2657,36 +2606,69 @@ internal fun OkouApp(
                                                 }
                                             }
                                         }
-                                        if (newTarget != null && composer != null) {
-                                            Column(contentWidth.fillMaxWidth()) {
-                                                conversations.Content(newTarget.key) {
-                                                    ChatComposerField(
-                                                        composer,
-                                                        newTarget,
-                                                        sendAvailable = workspaceReady,
-                                                        optionsAvailable = workspaceReady,
-                                                        stopPlacement = stopPlacement,
-                                                        appBarHeight = appBarHeight,
-                                                        attachmentPicker = attachmentPicker,
-                                                        openUploadedAttachment =
-                                                            openComposerAttachment,
-                                                        attachmentImages =
-                                                            chatArtifacts?.inlineImages,
-                                                        defaultModel = defaultModel,
-                                                        connectorOptions =
-                                                            connectors?.chatOptions.takeIf {
-                                                                canOpenConnectors
-                                                            },
-                                                        manageConnectors = {
-                                                            manageChatConnectors(newTarget, it)
-                                                        },
-                                                        beforeSend = {
-                                                            if (wideWelcome) startNewChat(null)
-                                                        },
-                                                    )
+                                    }
+                                }
+                                if (hasComposer) {
+                                    val composerId = chatTarget?.id ?: composerTarget.key
+                                    val conversationModel = actionableThread?.let {
+                                        val modelEdits by
+                                            remember(listState, it.id) {
+                                                derivedStateOf {
+                                                    listState.value.conversationModelEdits[it.id]
                                                 }
                                             }
-                                        }
+                                        ConversationModelControls(
+                                            checkNotNull(chats),
+                                            it,
+                                            modelEdits,
+                                        )
+                                    }
+                                    conversations.ComposerContent(composerId) {
+                                        ChatComposerField(
+                                            composer,
+                                            composerTarget,
+                                            modifier = contentWidth,
+                                            followup = followup,
+                                            onFollowupInserted = { followup = null },
+                                            beforeSend = {
+                                                if (wideWelcome) startNewChat(null)
+                                            },
+                                            sendAvailable =
+                                                if (newTarget != null) workspaceReady
+                                                else confirmedTarget != null,
+                                            optionsAvailable = newTarget == null || workspaceReady,
+                                            connectorOptions =
+                                                connectors?.chatOptions.takeIf {
+                                                    canOpenConnectors
+                                                },
+                                            manageConnectors = {
+                                                manageChatConnectors(composerTarget, it)
+                                            },
+                                            defaultModel =
+                                                defaultModel.takeIf {
+                                                    newTarget != null || confirmedTarget != null
+                                                },
+                                            conversationModel = conversationModel,
+                                            conversationSnackbar =
+                                                conversationSnackbar.takeIf {
+                                                    chatTarget != null &&
+                                                        visibleConversationId == chatTarget.id
+                                                },
+                                            onOptionsFeedbackInOverlay = {
+                                                if (chatTarget != null)
+                                                    conversationFeedbackInOptions = it
+                                            },
+                                            attachmentPicker = attachmentPicker,
+                                            openUploadedAttachment = openComposerAttachment,
+                                            attachmentImages = chatArtifacts?.inlineImages,
+                                            stopPlacement = stopPlacement,
+                                            appBarHeight = appBarHeight,
+                                            newChatProject =
+                                                projectSubtitle.takeIf {
+                                                    newTarget?.projectId != null
+                                                },
+                                            editorKey = Unit,
+                                        )
                                     }
                                 }
                             }
