@@ -253,7 +253,12 @@ internal fun ArtifactPreviewSequence(
         page.restoreSourceArtifactId = selected
         onSource(source)
     }
-    val source = sourceChat(current).takeIf { !image || revoked == null }
+    val finishSourceReturn: () -> Unit = {
+        if (page.restoreSourceArtifactId == selected) page.restoreSourceArtifactId = null
+    }
+    val imageSource = sourceChat(current).takeIf { image && revoked == null && onSource != null }
+    val linkSource = current?.linkSource.takeIf { revoked == null }
+    val hasImageActions = imageSource != null || original != null || linkSource != null
     val reading: @Composable (ChatArtifactActions?) -> Unit = { documentActions ->
         visit.readingHistory.Content { savedPages ->
             ImageViewerGroup(
@@ -267,7 +272,7 @@ internal fun ArtifactPreviewSequence(
                 expandedState = expanded,
                 toolbar = { expanded, toggle ->
                     ArtifactLinkControls(
-                        current?.linkSource.takeIf { revoked == null },
+                        linkSource,
                         current?.item?.title.orEmpty(),
                         model,
                         export.snackbar,
@@ -281,13 +286,10 @@ internal fun ArtifactPreviewSequence(
                             export.enabled,
                             original?.let { { export.save(it) } },
                             export.share,
-                            onSource =
-                                source
-                                    ?.takeIf { image && onSource != null }
-                                    ?.let { { openSource(it) } },
+                            onSource = imageSource?.let { { openSource(it) } },
                             links = links,
                             restoreSourceFocus = restoreSourceFocus && image,
-                            onSourceFocusRestored = { page.restoreSourceArtifactId = null },
+                            onSourceFocusRestored = finishSourceReturn,
                             scopeTitle = scopeTitle,
                             imageActions = image,
                             wideDetailInset = !image,
@@ -346,6 +348,13 @@ internal fun ArtifactPreviewSequence(
                                 pagingActions = pagingActions,
                                 focusForPaging = active && visit.hasPaging,
                                 restoreActionFocus = active && restoreSourceFocus,
+                                onViewportFocusRestored =
+                                    finishSourceReturn.takeIf {
+                                        active &&
+                                            restoreSourceFocus &&
+                                            !hasImageActions &&
+                                            preview?.hasReadResult == true
+                                    },
                                 saveResult = export.result.takeIf { active },
                                 shareSnackbar = export.snackbar.takeIf { active },
                                 sharing = active && export.sharing,
@@ -365,10 +374,9 @@ internal fun ArtifactPreviewSequence(
                                         LaunchedEffect(viewportFocus) {
                                             if (
                                                 viewportFocus.requestFocus() &&
-                                                    focusForMissingSource &&
-                                                    page.restoreSourceArtifactId == entry.source
+                                                    focusForMissingSource
                                             ) {
-                                                page.restoreSourceArtifactId = null
+                                                finishSourceReturn()
                                             }
                                         }
                                     }
@@ -383,7 +391,7 @@ internal fun ArtifactPreviewSequence(
                                 wide && !expanded.value,
                                 source,
                                 restoreSourceFocus = active && restoreSourceFocus,
-                                onSourceFocusRestored = { page.restoreSourceArtifactId = null },
+                                onSourceFocusRestored = finishSourceReturn,
                                 onSource = { if (index == pager.settledPage) openSource(it) },
                                 saveResult = export.result.takeIf { active },
                                 sharing = active && export.sharing,

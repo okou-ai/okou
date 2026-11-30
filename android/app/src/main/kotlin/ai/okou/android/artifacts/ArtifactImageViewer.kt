@@ -157,6 +157,14 @@ internal fun ArtifactImageViewer(
             modifier,
             animationScale,
             restoreActionFocus = restoreSourceFocus,
+            onViewportFocusRestored =
+                onSourceFocusRestored.takeIf {
+                    restoreSourceFocus &&
+                        preview.hasReadResult &&
+                        onSave == null &&
+                        onSource == null &&
+                        links == null
+                },
             saveResult = saveResult,
             shareSnackbar = shareSnackbar,
             sharing = sharing,
@@ -252,6 +260,7 @@ internal fun ImageViewerPage(
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
     focusForPaging: Boolean = pagingActions.isNotEmpty(),
     restoreActionFocus: Boolean = false,
+    onViewportFocusRestored: (() -> Unit)? = null,
     saveResult: ArtifactSaveResult? = null,
     shareSnackbar: SnackbarHostState? = null,
     sharing: Boolean = false,
@@ -303,19 +312,6 @@ internal fun ImageViewerPage(
         }
     val fallbackPainter = remember(fallback) { fallback?.let { BitmapPainter(it.asImageBitmap()) } }
     val image = original?.painter ?: fallbackPainter
-    val emptyPageFocus =
-        if (image == null && focusForPaging) {
-            val focus = remember { FocusRequester() }
-            val label =
-                if (unavailable) stringResource(R.string.artifact_image_unavailable)
-                else description
-            if (focusOnEntry || unavailable) LaunchedEffect(focus) { focus.requestFocus() }
-            Modifier.focusRequester(focus).focusable().semantics {
-                if (label != null) contentDescription = label
-                customActions = pagingActions
-            }
-        } else Modifier
-
     val tileSource =
         remember(data) {
             when (data) {
@@ -343,6 +339,24 @@ internal fun ImageViewerPage(
                 R.string.artifact_image_load_failed
             else -> null
         }
+    val emptyPageFocus =
+        if (image == null && focusForPaging) {
+            val focus = remember { FocusRequester() }
+            val label =
+                if (unavailable) stringResource(R.string.artifact_image_unavailable)
+                else description
+            // Let a pending source return reach the image once it replaces the loading state.
+            val onFailureFocusRestored = onViewportFocusRestored.takeIf { problem != null }
+            if (focusOnEntry || unavailable || onFailureFocusRestored != null) {
+                LaunchedEffect(focus) {
+                    if (focus.requestFocus()) onFailureFocusRestored?.invoke()
+                }
+            }
+            Modifier.focusRequester(focus).focusable().semantics {
+                if (label != null) contentDescription = label
+                customActions = pagingActions
+            }
+        } else Modifier
     val waiting = !adjacent && image == null && problem == null
     val loading =
         if (model == null || localFile != null)
@@ -377,6 +391,7 @@ internal fun ImageViewerPage(
                     viewer,
                     pagingActions,
                     focusOnEntry,
+                    onViewportFocusRestored,
                     reducedMotion = animationScale == 0f,
                 )
             } else if (image != null) {
@@ -729,6 +744,7 @@ private fun BoxScope.ZoomableArtifactImage(
     viewer: ArtifactImageViewerState,
     pagingActions: List<CustomAccessibilityAction>,
     focusOnEntry: Boolean,
+    onViewportFocusRestored: (() -> Unit)?,
     reducedMotion: Boolean,
 ) {
     val zoomIn = stringResource(R.string.artifact_image_zoom_in)
@@ -787,7 +803,11 @@ private fun BoxScope.ZoomableArtifactImage(
         scope.launch { zoomable.offsetBy(offset, animated = !reducedMotion) }
         return true
     }
-    if (focusOnEntry) LaunchedEffect(focus) { focus.requestFocus() }
+    if (focusOnEntry || onViewportFocusRestored != null) {
+        LaunchedEffect(focus) {
+            if (focus.requestFocus()) onViewportFocusRestored?.invoke()
+        }
+    }
     // Keep the zoom surface laid out while showing the fitted image until its transform is ready.
     val showFittedImage = previousPoint == null && !fitApplied
     if (showFittedImage) FittedViewerImage(image, Modifier.matchParentSize())
