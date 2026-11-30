@@ -2,31 +2,36 @@ import CCState
 import ChatData
 import Foundation
 
+enum ComposerVoiceInputPhase: Equatable { case idle, starting, recording, processing, saved }
+
+enum ComposerVoiceAudioUpload: Equatable {
+  case uploading
+  case uploaded(String)
+}
+
+/// What the voice controls read.
+struct ComposerVoiceInputContent: Equatable {
+  var phase = ComposerVoiceInputPhase.idle
+  var duration: Double = 0
+  var levels: [Float] = []
+  var error: String?
+  var microphoneDenied = false
+  var asVoiceMessage = false
+  var audioUpload: ComposerVoiceAudioUpload?
+  var recordingID: UUID?
+  var hasSession = false
+
+  var isWorking: Bool { phase == .starting || phase == .recording || phase == .processing }
+  var canUseRecording: Bool { hasSession && recordingID != nil }
+}
+
 /// Capture, transcription and insertion belong to one draft, including while its view unmounts.
 /// Its presented state lives in the owning composer's graph.
 @MainActor
 final class ComposerVoiceInputStore {
-  enum Phase: Equatable { case idle, starting, recording, processing, saved }
-  enum AudioUpload: Equatable {
-    case uploading
-    case uploaded(String)
-  }
-
-  /// What the voice controls read.
-  struct Content: Equatable {
-    var phase = Phase.idle
-    var duration: Double = 0
-    var levels: [Float] = []
-    var error: String?
-    var microphoneDenied = false
-    var asVoiceMessage = false
-    var audioUpload: AudioUpload?
-    var recordingID: UUID?
-    var hasSession = false
-
-    var isWorking: Bool { phase == .starting || phase == .recording || phase == .processing }
-    var canUseRecording: Bool { hasSession && recordingID != nil }
-  }
+  typealias Phase = ComposerVoiceInputPhase
+  typealias AudioUpload = ComposerVoiceAudioUpload
+  typealias Content = ComposerVoiceInputContent
 
   private(set) var phase: Phase {
     get { snapshot.phase }
