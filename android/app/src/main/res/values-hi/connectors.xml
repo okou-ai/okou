@@ -69,6 +69,7 @@
     <string name="connector_authorization_unconfirmed">अनुमति की पुष्टि नहीं हुई है। दोबारा कोशिश करने से पहले सेवा के खाते जाँचें।</string>
     <string name="connector_submitting">सबमिट किया जा रहा है…</string>
     <string name="connector_waiting_provider">सेवा प्रदाता से अनुमति की पुष्टि का इंतज़ार है…</string>
+    <string name="connector_waiting_authorization">अनुमति का इंतज़ार है…</string>
     <string name="connector_change_failed">यह कार्रवाई पूरी नहीं हो सकी। खाता जाँचें और फिर कोशिश करें।</string>
     <string name="connector_device_code">यह कोड सेवा प्रदाता के पेज पर डालें</string>
     <string name="connector_external_code">अनुमति का कोड</string>

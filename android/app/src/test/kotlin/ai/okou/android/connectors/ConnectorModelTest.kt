@@ -684,7 +684,7 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
     }
 
     @Test
-    fun aDeviceCodeAndItsProviderPageRemainUsableAfterForegrounding() {
+    fun aDeviceCodeCanRetryAFailedLaunchButOnlyOpensTheProviderOnce() {
         withModel(CONNECTOR_DEVICE_EXAMPLE, includeGrantExamples = true) { _, model ->
             model.startAuthorization(null, "device-auth", emptyMap())
             val ready = model.await {
@@ -695,13 +695,21 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
 
             model.pause()
             model.resume()
+            model.openBrowser { false }
+            val failed = requireNotNull(model.uiState.value.action)
+            assertEquals(ConnectorProblem.BrowserUnavailable, failed.problem)
+            assertFalse(failed.browserOpened)
+            assertEquals(attempt, failed.authorization)
+
             model.openBrowser { url ->
                 assertEquals(CONNECTOR_AUTHORIZATION_URL, url.toString())
                 true
             }
             val opened = requireNotNull(model.uiState.value.action)
             assertTrue(opened.browserOpened)
+            assertNull(opened.problem)
             assertEquals(attempt, opened.authorization)
+            model.openBrowser { error("The same device attempt must not reopen its provider") }
         }
     }
 

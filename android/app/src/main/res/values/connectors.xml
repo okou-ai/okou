@@ -69,6 +69,7 @@
     <string name="connector_authorization_unconfirmed">Authorization is unconfirmed. Check the service’s accounts before trying again.</string>
     <string name="connector_submitting">Submitting…</string>
     <string name="connector_waiting_provider">Waiting for the provider to confirm authorization…</string>
+    <string name="connector_waiting_authorization">Waiting for authorization…</string>
     <string name="connector_change_failed">Could not complete this action. Check the account and try again.</string>
     <string name="connector_device_code">Enter this code on the provider’s page</string>
     <string name="connector_external_code">Authorization code</string>
