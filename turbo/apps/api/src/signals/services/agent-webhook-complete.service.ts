@@ -1,3 +1,4 @@
+import { atomWorkflowEventDestination } from "./marketing-reward-event-delivery.service";
 import { waitUntil } from "../context/wait-until";
 import { notifyPhoneUseOwner$ } from "./phone-use-notifications.service";
 import {
@@ -105,7 +106,7 @@ interface CompletionSuccessResponse {
    * `scheduleReleasedSlotPicks$` for them before any side effect. */
   readonly releasedSlots: readonly ReleasedRunSlot[];
   readonly sideEffects?: CompleteSideEffectsInput;
-  readonly marketingRewardEventId?: string | null;
+  readonly workflowCompletionEventId?: string | null;
 }
 
 type CompletionResponse =
@@ -147,7 +148,7 @@ interface CompletionCommit {
 
 type ReleasedCompletionCommit = CompletionCommit & {
   readonly releasedSlots: readonly ReleasedRunSlot[];
-  readonly marketingRewardEventId?: string | null;
+  readonly workflowCompletionEventId?: string | null;
 };
 
 const L = logger("webhook:complete");
@@ -340,7 +341,7 @@ function completionResponse(
     status: 200,
     body: { success: true, status: commit.responseStatus },
     releasedSlots: commit.releasedSlots,
-    marketingRewardEventId: commit.marketingRewardEventId,
+    workflowCompletionEventId: commit.workflowCompletionEventId,
     ...(sideEffects ? { sideEffects } : {}),
   };
 }
@@ -663,6 +664,7 @@ export function createAgentRunCompletion(runId: string, userId: string) {
           expectedChatThreadId,
           at: nowDate(),
           environment: env("ENV"),
+          publishAtomWorkflowEvents: Boolean(atomWorkflowEventDestination()),
         });
         const result = await (async () => {
           const rows = await db
@@ -716,7 +718,7 @@ export function createAgentRunCompletion(runId: string, userId: string) {
             kind: "committed",
             commit: {
               ...committed,
-              marketingRewardEventId: row.marketingRewardEventId,
+              workflowCompletionEventId: row.workflowCompletionEventId,
             },
           } as const;
         })();

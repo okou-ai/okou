@@ -1,4 +1,7 @@
-import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
+import {
+  deliverAtomWorkflowEvents$,
+  deliverMarketingRewardEvents$,
+} from "../services/marketing-reward-event-delivery.service";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { command, computed } from "ccstate";
@@ -95,12 +98,19 @@ const completeAgentRunRoute$ = command(
     }
     if (result.status === 200) {
       set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
-      if (result.marketingRewardEventId) {
+      if (result.workflowCompletionEventId) {
+        waitUntil(
+          set(
+            deliverAtomWorkflowEvents$,
+            { sourceEventId: result.workflowCompletionEventId },
+            signal,
+          ),
+        );
         waitUntil(
           set(
             deliverMarketingRewardEvents$,
             {
-              jobId: result.marketingRewardEventId,
+              jobId: result.workflowCompletionEventId,
               handlerVersion: 4,
             },
             signal,

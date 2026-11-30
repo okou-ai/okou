@@ -1,3 +1,6 @@
+import { cronProcessBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
+import { cronProcessBackgroundJobsRoutes } from "../cron-process-background-jobs";
+import { mockNow, now } from "../../../lib/time";
 import { marketingRewardSettlementContract } from "@okouai/api-contracts/contracts/marketing-reward-settlement";
 import { marketingRewardSettlementRoutes } from "../marketing-reward-settlement";
 import { campaignRequest } from "./helpers/marketing-reward-consumer";
@@ -64,6 +67,34 @@ function capture() {
   return events;
 }
 
+function captureAtom(failFirst = false) {
+  const origin = "https://atom-workflows.example.test";
+  const secret = "atom-only-workflow-service-secret-123456789";
+  mockEnv("ATOM_WORKFLOW_EVENTS_ORIGIN", origin);
+  mockEnv("ATOM_WORKFLOW_EVENTS_SECRET", secret);
+  const events: MarketingRewardSourceEvent[] = [];
+  server.use(
+    http.post(`${origin}/api/internal/workflow-events`, async ({ request }) => {
+      expect(request.headers.get("authorization")).toBe(`Bearer ${secret}`);
+      const event = marketingRewardSourceEventSchema.parse(
+        await request.json(),
+      );
+      events.push(event);
+      return HttpResponse.json({
+        version: 1,
+        environment: event.environment,
+        eventId: event.id,
+        hash:
+          failFirst && events.length === 1
+            ? "0".repeat(64)
+            : createHash("sha256").update(JSON.stringify(event)).digest("hex"),
+        receivedAt: "2026-11-17T03:00:00.000Z",
+      });
+    }),
+  );
+  return events;
+}
+
 async function invoke(actor: ApiTestUser, workflowId: string) {
   mocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
   const sent = await accept(
@@ -90,6 +121,10 @@ async function invoke(actor: ApiTestUser, workflowId: string) {
 
 test("retains the creator separately from the executor and the complete lineage after Workflow deletion", async () => {
   const received = capture();
+  const atom = captureAtom(true);
+  // Keep retry availability earlier than the database clock.
+  mockNow(now() - 5 * 60_000);
+  mockEnv("CRON_SECRET", "workflow-cron-test-secret");
   const { actor } = await workflows.setupWorkflowOrg({
     tier: "team",
   });
@@ -174,11 +209,30 @@ test("retains the creator separately from the executor and the complete lineage 
       }),
     ).size,
   ).toBe(3);
+  const completionFact = facts.find((event) => {
+    return event.type === "workflow.run-completed";
+  });
+  expect(atom).toStrictEqual([completionFact]);
+  // A mismatching Atom receipt retries only Atom. Both survive a repeated Run callback.
+  const cron = setupApp({ context, routes: cronProcessBackgroundJobsRoutes })(
+    cronProcessBackgroundJobsContract,
+  );
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await accept(
+      cron.process({
+        headers: { authorization: "Bearer workflow-cron-test-secret" },
+      }),
+      [200],
+    );
+  }
+  expect(atom).toStrictEqual([completionFact, completionFact]);
+  expect(received).toHaveLength(3);
   await flushWaitUntilForTest();
 });
 
 test("records event automation provenance but never certifies a failed Run or an ordinary Run that mounts a Workflow", async () => {
   const received = capture();
+  const atom = captureAtom();
   const { actor } = await workflows.setupWorkflowOrg({
     tier: "team",
   });
@@ -195,6 +249,7 @@ test("records event automation provenance but never certifies a failed Run or an
   await completion.complete(actor, ordinary.runId, group, {});
   await flushWaitUntilForTest();
   expect(received).toHaveLength(2);
+  expect(atom).toStrictEqual([]);
   expect(
     received.map((event) => {
       return event.type;
@@ -205,6 +260,32 @@ test("records event automation provenance but never certifies a failed Run or an
     creatorUserId: actor.userId,
   });
   await flushWaitUntilForTest();
+});
+
+test("delivers a successful automation Run to Atom with Marketing delivery disabled", async () => {
+  mockEnv("MARKETING_REWARDS_EVENTS_ORIGIN", undefined);
+  mockEnv("MARKETING_REWARDS_EVENTS_SECRET", undefined);
+  const atom = captureAtom();
+  const { actor } = await workflows.setupWorkflowOrg({ tier: "team" });
+  installWorkflowVolumeS3Fixture(context);
+  runs.acceptStorageDownloads();
+  runs.acceptTelemetryIngest();
+  const group = await runs.configureRunnerGroup();
+  const automated = await workflows.startEventAutomationRun(actor);
+  await createPublicAutomationRunApi(context).complete(
+    actor,
+    automated.runId,
+    group,
+    {},
+  );
+  await flushWaitUntilForTest();
+  expect(atom).toStrictEqual([
+    expect.objectContaining({
+      type: "workflow.run-completed",
+      runId: automated.runId,
+      userId: actor.userId,
+    }),
+  ]);
 });
 
 test("continues publishing source facts after the creator has already earned the lifetime workflow reward", async () => {
