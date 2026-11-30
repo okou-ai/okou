@@ -44,3 +44,5 @@ src/signals/routes/__tests__/shared-content-public-run.test.ts	shared-threads-01
 src/signals/routes/__tests__/shared-content-public-run.test.ts	shared-thread-attachments-002	first-sweep	695.4,632.6,645.4	645.4	695.4	800	0
 src/signals/routes/__tests__/shared-content-public-run.test.ts	shared-thread-attachments-004	first-sweep	594.8,639.2,622.8	622.8	639.2	800	0
 src/signals/routes/__tests__/shared-content-public-run.test.ts	shared-threads-014	first-sweep	847.5,819.7,823.8	823.8	847.5	1000	0
+src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-004	old-case-retest	561.5,597.7,710.0	597.7	710.0	800	0
+src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-007	old-case-retest	436.1,432.7,466.8	436.1	466.8	600	0
