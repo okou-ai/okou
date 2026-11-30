@@ -15,7 +15,7 @@ use guest_agent::masker::SecretMasker;
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use guest_agent_tests as common;
-use guest_contracts::diagnostics::CliTerminationReason;
+use guest_contracts::diagnostics::{CliTerminationReason, FailureReason};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -124,6 +124,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
     for mode in [
         "success",
         "auth",
+        "quota",
         "missing",
         "malformed",
         "nonzero",
@@ -228,6 +229,17 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                             .unwrap()
                             .message
                             .contains("signed-in Google account")
+                    );
+                }
+                "quota" => {
+                    assert_eq!(result.exit_code, 1);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Error
+                    );
+                    assert_eq!(
+                        result.failure_diagnostic.unwrap().failure_reason,
+                        Some(FailureReason::UsageLimit)
                     );
                 }
                 "recovery" | "resume" | "resume-missing" => assert_eq!(result.exit_code, 0),
