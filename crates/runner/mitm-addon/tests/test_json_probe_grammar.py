@@ -436,19 +436,10 @@ def test_probe_reports_complete_result_when_configured_bounds_are_exceeded():
     _VALID_DOCUMENTS.values(),
     ids=_VALID_DOCUMENTS.keys(),
 )
-def test_probe_matches_json_oracle_for_complete_valid_objects(body: bytes):
-    assert probe_top_level_string_field(body) == _expected_probe_result(body)
-
-
-@pytest.mark.parametrize(
-    "body",
-    _VALID_DOCUMENTS.values(),
-    ids=_VALID_DOCUMENTS.keys(),
-)
 def test_probe_valid_document_prefixes_are_incomplete_or_correctly_terminal(body: bytes):
     expected = _expected_probe_result(body)
 
-    for end in range(len(body) + 1):
+    for end in range(len(body)):
         prefix = body[:end]
         result = probe_top_level_string_field(prefix)
 
@@ -457,21 +448,14 @@ def test_probe_valid_document_prefixes_are_incomplete_or_correctly_terminal(body
         else:
             assert result == expected, f"unexpected result at byte {end}: {prefix!r}"
 
-
-def test_probe_matches_json_oracle_for_generated_valid_objects():
-    for case_index, body in enumerate(_GENERATED_DOCUMENTS):
-        expected = _expected_probe_result(body)
-
-        assert probe_top_level_string_field(body) == expected, (
-            f"seed={_GENERATION_SEED} case={case_index} body={body!r}"
-        )
+    assert probe_top_level_string_field(body) == expected
 
 
 def test_probe_generated_valid_document_prefixes_are_incomplete_or_terminal():
     for case_index, body in enumerate(_GENERATED_DOCUMENTS):
         expected = _expected_probe_result(body)
 
-        for end in range(len(body) + 1):
+        for end in range(len(body)):
             prefix = body[:end]
             result = probe_top_level_string_field(prefix)
             if result.status == "incomplete":
@@ -482,6 +466,10 @@ def test_probe_generated_valid_document_prefixes_are_incomplete_or_terminal():
                 assert result == expected, (
                     f"seed={_GENERATION_SEED} case={case_index} byte={end} prefix={prefix!r}"
                 )
+
+        assert probe_top_level_string_field(body) == expected, (
+            f"seed={_GENERATION_SEED} case={case_index} body={body!r}"
+        )
 
 
 @pytest.mark.parametrize(
