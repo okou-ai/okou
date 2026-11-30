@@ -13,16 +13,21 @@ import {
   normalizeContext,
   type Message,
 } from "@earendil-works/pi-ai";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import {
+  SessionManager,
+  type RpcResponse,
+} from "@earendil-works/pi-coding-agent";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
+  onTestFailed,
   onTestFinished,
 } from "vitest";
 
@@ -33,6 +38,7 @@ import { resolvePiAgentModel } from "./model-catalog";
 import { MemoryPiSession } from "./session-memory";
 
 const MIB = 1024 * 1024;
+const RPC_HOST_TIMEOUT_MS = 20_000;
 const SESSION_ID = "00000000-0000-4000-8000-000000000915";
 const server = setupServer();
 beforeAll(() => {
@@ -123,6 +129,92 @@ function imageCount(
       }).length
     );
   }, 0);
+}
+
+async function startImageHistoryRpcHost() {
+  let phase = "writing the seed session";
+  let phaseStartedAt = performance.now();
+  let stderr = "";
+  let stdinError: Error | undefined;
+  onTestFailed(() => {
+    const elapsed = Math.round(performance.now() - phaseStartedAt);
+    console.error(
+      `Pi RPC image history failed while ${phase} (${elapsed} ms)\n${stderr}`,
+    );
+  });
+
+  const { directory, sessionFile } = await nativeFile();
+  phase = "waiting for the get_state response";
+  phaseStartedAt = performance.now();
+  const fixture = fileURLToPath(
+    new URL("./test/fixtures/pending-tool-rpc.ts", import.meta.url),
+  );
+  const child = spawn(
+    process.execPath,
+    [
+      "--import",
+      import.meta.resolve("tsx"),
+      fixture,
+      directory,
+      "image-history",
+    ],
+    {
+      cwd: directory,
+      stdio: ["pipe", "pipe", "pipe"],
+      timeout: RPC_HOST_TIMEOUT_MS,
+      killSignal: "SIGKILL",
+    },
+  );
+  const closed = new Promise<{
+    code: number | null;
+    signal: NodeJS.Signals | null;
+  }>((resolve) => {
+    child.once("close", (code, signal) => {
+      resolve({ code, signal });
+    });
+  });
+  onTestFinished(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+    }
+    await closed;
+  });
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  child.stdin.on("error", (error: Error) => {
+    stdinError = error;
+  });
+
+  await once(child, "spawn");
+  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  child.stdin.write(`${JSON.stringify({ type: "get_state", id: "ready" })}\n`);
+  let ready = false;
+  for await (const line of lines) {
+    const event = JSON.parse(line) as RpcResponse;
+    if (event.type === "response" && event.id === "ready") {
+      expect(event).toMatchObject({ command: "get_state", success: true });
+      ready = true;
+      break;
+    }
+  }
+  expect(ready, "RPC host closed stdout before responding to get_state").toBe(
+    true,
+  );
+
+  return {
+    sessionFile,
+    async closeStdinAndWaitForExit() {
+      phase = "waiting for process exit after stdin EOF";
+      phaseStartedAt = performance.now();
+      child.stdout.resume();
+      child.stdin.end();
+      expect(await closed).toEqual({ code: 0, signal: null });
+      expect(stdinError).toBeUndefined();
+      phase = "verifying the persisted session";
+      phaseStartedAt = performance.now();
+    },
+  };
 }
 
 describe("Pi image history at provider and native-session boundaries", () => {
@@ -317,59 +409,29 @@ describe("Pi image history at provider and native-session boundaries", () => {
     });
   });
 
-  it("persists tool-image omissions before the official RPC host exits on stdin EOF", async () => {
-    const { directory, sessionFile } = await nativeFile();
-    const fixture = fileURLToPath(
-      new URL("./test/fixtures/pending-tool-rpc.ts", import.meta.url),
-    );
-    const child = spawn(
-      process.execPath,
-      [
-        "--import",
-        import.meta.resolve("tsx"),
-        fixture,
-        directory,
-        "image-history",
-      ],
-      {
-        cwd: directory,
-        stdio: ["pipe", "pipe", "pipe"],
-        timeout: 20_000,
-        killSignal: "SIGKILL",
-      },
-    );
-    const exit = once(child, "exit");
-    onTestFinished(() => {
-      if (child.exitCode === null) child.kill("SIGKILL");
-    });
-    let stderr = "";
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
-      stderr += chunk;
-    });
-    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
-    child.stdin.write(
-      `${JSON.stringify({ type: "get_state", id: "ready" })}\n`,
-    );
-    for await (const line of lines) {
-      const event = JSON.parse(line) as { type: string; id?: string };
-      if (event.type === "response" && event.id === "ready") {
-        child.stdin.end();
-        break;
-      }
-    }
-    const [code, signal] = await exit;
-    expect({ code, signal, stderr }).toMatchObject({ code: 0, signal: null });
-    expect(
-      imageCount(
-        SessionManager.open(sessionFile).buildSessionContext().messages,
-      ),
-    ).toBe(4);
-    expect(
-      inspectPiSessionJsonl(await readFile(sessionFile, "utf8")),
-    ).toMatchObject({
-      sessionId: SESSION_ID,
-      hasPendingToolCalls: false,
-      isSettledHistory: true,
+  describe("official RPC shutdown", () => {
+    let host: Awaited<ReturnType<typeof startImageHistoryRpcHost>>;
+
+    // Allow for the host deadline and fixture I/O during startup. The test
+    // keeps Vitest's default budget for EOF, process exit, and session replay.
+    beforeEach(async () => {
+      host = await startImageHistoryRpcHost();
+    }, RPC_HOST_TIMEOUT_MS + 5_000);
+
+    it("persists tool-image omissions before the official RPC host exits on stdin EOF", async () => {
+      await host.closeStdinAndWaitForExit();
+      expect(
+        imageCount(
+          SessionManager.open(host.sessionFile).buildSessionContext().messages,
+        ),
+      ).toBe(4);
+      expect(
+        inspectPiSessionJsonl(await readFile(host.sessionFile, "utf8")),
+      ).toMatchObject({
+        sessionId: SESSION_ID,
+        hasPendingToolCalls: false,
+        isSettledHistory: true,
+      });
     });
   });
 });
