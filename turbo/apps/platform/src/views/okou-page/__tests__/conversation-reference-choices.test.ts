@@ -99,8 +99,10 @@ async function rankedChoices(newChat: boolean) {
   return { editor, user, panel };
 }
 test("chat-composer-mentions-008 An existing chat inserts its top conversation reference after returning to it", async () => {
-  const { editor, user } = await rankedChoices(false);
-  await user.keyboard("{ArrowUp}{Enter}");
+  const { editor, user, panel } = await rankedChoices(false);
+  await user.keyboard("{ArrowUp}");
+  expect(activeChoice(panel)).toStrictEqual([favorites[0]]);
+  await user.keyboard("{Enter}");
   await inserted(editor, favorites[0]);
 });
 test("chat-composer-mentions-010 The centred start page offers ranked chats above its composer", async () => {
