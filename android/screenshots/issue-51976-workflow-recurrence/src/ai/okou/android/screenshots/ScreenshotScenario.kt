@@ -46,7 +46,7 @@ class ScreenshotScenario {
 
     @Test
     fun phoneWeeklyCreate() = withDeviceSettings {
-        captureWindow(412, 892, UserPreferencesTheme.LIGHT) { _, fixture ->
+        captureWindow("phone", 412, 892, UserPreferencesTheme.LIGHT) { _, fixture ->
             openAutomations(fixture)
             action(By.text("Add automation")).click()
             chooseFrequency("Weekly")
@@ -82,23 +82,8 @@ class ScreenshotScenario {
     @Test
     fun wideMonthlyReadback() = withDeviceSettings {
         captureWindow(
-            1180, 820, UserPreferencesTheme.DARK,
-            prepare = { fixture ->
-                runBlocking {
-                    val added = fixture.service.createAutomation(
-                        WORKFLOW_SHARED,
-                        CreateWorkflowAutomationRequestVariant1(
-                            schedule = CreateWorkflowAutomationRequestVariant1ScheduleVariant1(
-                                CreateWorkflowAutomationRequestVariant1ScheduleVariant1Type.CRON,
-                                "15 9 31 * *",
-                                "Asia/Kathmandu",
-                            ),
-                            enabled = false,
-                        ),
-                    )
-                    assertEquals("shared-weekday", added.id)
-                }
-            },
+            "wide", 1180, 820, UserPreferencesTheme.DARK,
+            prepare = { fixture -> seedSchedule(fixture, "15 9 31 * *", "Asia/Kathmandu") },
         ) { _, fixture ->
             val directory = action(By.text(fixture.sharedTitle))
             val directoryBounds = directory.visibleBounds
@@ -115,9 +100,9 @@ class ScreenshotScenario {
             assertTrue(directoryBounds.right < dateField.visibleBounds.left)
             assertSaveDisabled()
             ScreenshotCapture.capture("wide-monthly.png")
-            dateField.click()
-            checked(By.text("Day 31"))
+            action(monthDay).click()
             assertTrue(action(By.text("Day 29")).visibleBounds.height() >= 48)
+            checked(By.text("Day 31"))
             ScreenshotCapture.capture("wide-month-menu.png")
             device.pressBack()
             node(By.text("Day 31"))
@@ -138,19 +123,20 @@ class ScreenshotScenario {
     @Test
     fun shortWeeklyAtLargeTextWithReducedMotion() = withDeviceSettings {
         device.executeShellCommand("settings put global animator_duration_scale 0")
-        captureWindow(412, 892, UserPreferencesTheme.DARK) { scenario, fixture ->
+        captureWindow(
+            "short", 412, 892, UserPreferencesTheme.DARK,
+            prepare = { fixture -> seedSchedule(fixture, "0 9 * * 1", "UTC") },
+        ) { scenario, fixture ->
             openAutomations(fixture)
-            action(By.text("Add automation")).click()
-            chooseFrequency("Weekly")
-            action(monday).click()
+            action(By.text("Edit")).click()
             checked(monday)
             device.executeShellCommand("wm size 360x460")
             device.executeShellCommand("settings put system font_scale 2.0")
             awaitWindow(scenario, 360, 460, 2f)
-            val first = reveal(monday)
+            val first = reveal(monday, inBody = true)
             assertTrue(first.visibleBounds.width() >= 48)
             val friday = By.desc("Friday")
-            val fifth = reveal(friday)
+            val fifth = reveal(friday, inBody = true)
             val firstAgain = checkNotNull(findAction(monday))
             assertTrue("Weekdays wrap while keeping their order",
                 fifth.visibleBounds.top > firstAgain.visibleBounds.top)
@@ -158,7 +144,7 @@ class ScreenshotScenario {
             checked(friday)
             device.waitForIdle()
             ScreenshotCapture.capture("short-weekly.png")
-            val saveAction = reveal(save)
+            val saveAction = reveal(save, inBody = false)
             assertTrue(saveAction.isEnabled && saveAction.visibleBounds.height() >= 48)
             saveAction.click()
             node(By.text("Weekly on Mon and Fri at 09:00"))
@@ -176,7 +162,25 @@ class ScreenshotScenario {
         node(By.text(value))
     }
 
+    private fun seedSchedule(fixture: WorkflowApiFixture, cron: String, timezone: String) {
+        runBlocking {
+            val added = fixture.service.createAutomation(
+                WORKFLOW_SHARED,
+                CreateWorkflowAutomationRequestVariant1(
+                    schedule = CreateWorkflowAutomationRequestVariant1ScheduleVariant1(
+                        CreateWorkflowAutomationRequestVariant1ScheduleVariant1Type.CRON,
+                        cron,
+                        timezone,
+                    ),
+                    enabled = false,
+                ),
+            )
+            assertEquals("shared-weekday", added.id)
+        }
+    }
+
     private fun captureWindow(
+        name: String,
         width: Int,
         height: Int,
         theme: UserPreferencesTheme,
@@ -210,10 +214,10 @@ class ScreenshotScenario {
                         capture(scenario, fixture)
                     } catch (error: Throwable) {
                         runCatching {
-                            TestStorage().openOutputFile("schedule-failure.xml")
+                            TestStorage().openOutputFile("$name-failure.xml")
                                 .use(device::dumpWindowHierarchy)
                         }
-                        runCatching { ScreenshotCapture.capture("schedule-failure.png") }
+                        runCatching { ScreenshotCapture.capture("$name-failure.png") }
                         throw error
                     }
                 }
@@ -297,7 +301,7 @@ class ScreenshotScenario {
         val enabled = object : Condition<UiDevice, Boolean> {
             override fun apply(device: UiDevice): Boolean = try {
                 device.findObjects(scoped(selector)).mapNotNull(::clickable)
-                    .any { it.isCheckable && it.isChecked }
+                    .any { it.isSelected || (it.isCheckable && it.isChecked) }
             } catch (_: StaleObjectException) {
                 false
             }
@@ -319,13 +323,15 @@ class ScreenshotScenario {
         return checkNotNull(device.wait(ready, 10_000)) { "Missing action $selector" }
     }
 
-    private fun reveal(selector: BySelector): UiObject2 {
+    private fun reveal(selector: BySelector, inBody: Boolean): UiObject2 {
         repeat(10) {
             val item = findAction(selector)
             if (item != null && item.visibleBounds.height() >= 48) return item
-            val viewport = device.findObjects(scoped(By.scrollable(true)))
-                .map { it.visibleBounds }.maxByOrNull { it.height() }
-                ?: error("No scrollable pane while seeking $selector")
+            val regions = device.findObjects(scoped(By.scrollable(true)))
+                .map { it.visibleBounds }.filter { it.height() >= 48 }
+            val viewport =
+                (if (inBody) regions.minByOrNull { it.height() } else regions.maxByOrNull { it.height() })
+                    ?: error("No scrollable pane while seeking $selector")
             val x = viewport.left + 24
             val from = viewport.bottom - 16
             val to = maxOf(viewport.top + 12, from - 76)
