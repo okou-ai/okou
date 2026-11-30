@@ -31,7 +31,6 @@ import {
   MoreHorizontal,
   Shield,
   ChevronRight,
-  KeyRound,
   Laptop,
   Monitor,
   Pencil,
@@ -953,21 +952,6 @@ export function RemoteDeviceDirectory({
           })}
         </p>
       )}
-      <Link
-        pathname="/connectors"
-        options={{
-          searchParams: new URLSearchParams({
-            ...directoryParams,
-            remoteView: "credentials",
-          }),
-        }}
-        className="inline-flex items-center gap-2 justify-self-start text-sm text-muted-foreground hover:underline"
-      >
-        <KeyRound size={16} aria-hidden />
-        {t(($) => {
-          return $.remoteControlSetup.manageCredentials;
-        })}
-      </Link>
       {id &&
         !covered &&
         (active && devices && load.state !== "hasError" ? (

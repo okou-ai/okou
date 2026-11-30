@@ -9,8 +9,10 @@ import {
   vncHost,
   REMOTE_TIMESTAMP,
 } from "./connectors-remote-control-test-helpers.ts";
-import { findFastControl } from "./chat-message-experience-test-helpers.ts";
-import { findNamedLink } from "./chat-attachment-test-helpers.ts";
+import {
+  findFastControl,
+  queryFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 
 const context = testContext();
 
@@ -169,14 +171,21 @@ test("connectors-remote-control-001 the connection inventory links to type-speci
   for (const label of ["Deployment", "Analytics", "Design desktop"]) {
     await within(list).findByText(label);
   }
-  click(await findNamedLink("Manage credentials"));
-  const ssh = await screen.findByRole("region", { name: "SSH" });
-  await within(ssh).findByText("Deployment login");
-  click(await findFastControl("radio", "VNC"));
-  const vnc = await screen.findByRole("region", { name: "VNC" });
-  await within(vnc).findByText("Desktop login");
-  expect(within(vnc).queryByText("Deployment login")).not.toBeInTheDocument();
+  expect(queryFastControl("link", "Manage credentials")).toBeNull();
+  click(await findFastControl("link", "Deployment", list));
+  const details = await screen.findByRole("dialog", {
+    name: "Connection details",
+  });
+  click(await findFastControl("button", "Edit connection", details));
+  click(await findFastControl("button", "Choose saved login details"));
+  const picker = await screen.findByRole("dialog", {
+    name: "Choose saved login details",
+  });
+  await within(picker).findByText("Deployment login", { exact: false });
+  expect(
+    within(picker).queryByText("Desktop login", { exact: false }),
+  ).toBeNull();
   await expect(
-    findFastControl("button", "Add credential", vnc),
+    findFastControl("button", "Add credential", picker),
   ).resolves.toBeEnabled();
 });

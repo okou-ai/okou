@@ -24,7 +24,6 @@ import {
   Terminal,
   Monitor,
   ChevronRight,
-  KeyRound,
 } from "lucide-react";
 import {
   Button,
@@ -381,26 +380,10 @@ export function GuidedRemoteControlPanel({
 }: {
   readonly covered: boolean;
 }) {
-  const { t } = useTranslation();
   const mount = useSet(mountRemoteControlPanel$);
   return (
     <div ref={mount} className="grid gap-6">
       <RemoteConnectionDirectory />
-      <Link
-        pathname="/connectors"
-        options={{
-          searchParams: new URLSearchParams({
-            scope: "remote-control",
-            remoteView: "credentials",
-          }),
-        }}
-        className="inline-flex items-center gap-2 justify-self-start rounded-sm text-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <KeyRound size={16} aria-hidden />
-        {t(($) => {
-          return $.remoteControlSetup.manageCredentials;
-        })}
-      </Link>
       {!covered && (
         <>
           <SshDialog />

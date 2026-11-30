@@ -62,7 +62,7 @@ async function select(label: string | RegExp, name: string | RegExp) {
   await choose.click(await screen.findByRole("option", { name }));
 }
 async function emptyDirectory() {
-  await press("Remote devices");
+  await press("Close");
   await screen.findByText("No devices added yet");
 }
 async function fromVncToShell() {
@@ -102,7 +102,7 @@ test.each([
 test("remote-control-guided-setup-031 Leaving a Cloudflare SSH draft for private networks starts a fresh add-connection page", async () => {
   await mount("setup=ssh&step=login");
   await select("Connection method", "Cloudflare home · Cloudflare Access");
-  await press("Connectors");
+  await press("Close");
   click(screen.getByTestId("connectors-scope-private-network"));
   await screen.findByText(networks().edge.name);
   click(screen.getByTestId("connectors-scope-remote-control"));
@@ -159,12 +159,14 @@ test("remote-control-guided-setup-098 Dismissing the saved-login picker preserve
   await fill(field("SSH username"), "manual-user");
   await fill(field("Password"), "sample-secret");
   await press("Choose saved login details");
-  await screen.findByRole("dialog");
+  await screen.findByRole("dialog", { name: "Choose saved login details" });
   await userEvent.setup({ delay: null }).keyboard("{Escape}");
   expect(field("Password")).toHaveValue("sample-secret");
   expect(field("SSH username")).toHaveValue("manual-user");
   await press("Choose saved login details");
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Choose saved login details",
+  });
   click(await within(dialog).findByText("Build login"));
   await screen.findByText("builder · Password");
   expect(screen.getByText("Build login")).toBeVisible();
@@ -232,7 +234,9 @@ test("remote-control-guided-setup-046 A Cloudflare VNC route enforces origin TLS
   expect(tls).toBeChecked();
   expect(tls).toHaveAttribute("aria-disabled", "true");
   await press("Where can I find the device address?");
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Where can I find the device address?",
+  });
   expect(within(dialog).getAllByRole("listitem")).toHaveLength(3);
   await userEvent.setup({ delay: null }).keyboard("{Escape}");
   expect(field("Device address")).toHaveValue("desktop.example.com");

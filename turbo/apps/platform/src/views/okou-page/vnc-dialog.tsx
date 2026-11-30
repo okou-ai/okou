@@ -710,7 +710,9 @@ function VncForm({
       onClose={onCancel ?? close}
     >
       {inline && dialog.kind === "create" && (
-        <RemoteSetupNavigation disabled={saving} />
+        <RemoteSetupNavigation
+          disabled={saving && setup?.vncStep === "profile"}
+        />
       )}
       <form
         ref={mount}

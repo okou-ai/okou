@@ -247,24 +247,15 @@ test("ssh saved login choices sort their displayed host labels", async () => {
   const chooser = await screen.findByRole("dialog", {
     name: "Choose saved login details",
   });
-  const labels = [
-    ["android, dev-11", "operator-0 · Password"],
-    ["DEV-1, dev-1", "operator-2 · Password"],
-    ["dev-2", "operator-3 · Password"],
-  ];
+  const saved = queryAllByRoleFast("button", chooser).filter((button) => {
+    return /operator-\d+ · Password/.test(button.textContent ?? "");
+  });
   expect(
-    queryAllByRoleFast("button", chooser)
-      .map((choice) => {
-        return choice.textContent?.trim();
-      })
-      .filter((text) => {
-        return text !== "";
-      }),
-  ).toStrictEqual(
-    labels.map(([label, description]) => {
-      return `${label}${description}`;
+    saved.map((button) => {
+      return within(button).getByText(/^(android, dev-11|DEV-1, dev-1|dev-2)$/)
+        .textContent;
     }),
-  );
+  ).toStrictEqual(["android, dev-11", "DEV-1, dev-1", "dev-2"]);
 
   click(within(chooser).getByText("android, dev-11"));
 

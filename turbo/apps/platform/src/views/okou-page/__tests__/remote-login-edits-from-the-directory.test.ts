@@ -126,13 +126,8 @@ test.each([
     expect(screen.getByText(account.name)).toBeVisible();
   },
 );
-test("remote-control-guided-setup-085 Saved logins have their own directory and explain disabled deletion for in-use credentials", async () => {
-  await start(base);
-  await screen.findByText(ssh.displayName);
-  await screen.findByText(vnc.displayName);
-  expect(queryFastControl("button", "Edit credential")).toBeNull();
-  const manage = screen.getByText("Manage credentials");
-  click(manage);
+test("remote-control-guided-setup-085 The saved-login bookmark still explains disabled deletion for in-use credentials", async () => {
+  await start(base + "&remoteView=credentials");
   await screen.findByText(inventory().shell.username);
   await expect(action("Delete credential")).resolves.toBeDisabled();
   await press("Why is deletion unavailable?");

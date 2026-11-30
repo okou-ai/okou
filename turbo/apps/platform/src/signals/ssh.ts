@@ -56,10 +56,97 @@ import {
 } from "./utils.ts";
 
 type PrivateKeyFileError = "size";
-const resetPrivateKeyRead$ = resetSignal();
-export const cancelSshPrivateKeyFile$ = command(({ set }) => {
-  set(resetPrivateKeyRead$);
-});
+function createSshPrivateKeyReader() {
+  const resetPrivateKeyRead$ = resetSignal();
+  const cancelSshPrivateKeyFile$ = command(({ set }) => {
+    set(resetPrivateKeyRead$);
+  });
+  const mountSshPrivateKey$ = onRef(
+    command(({ set }, input: HTMLTextAreaElement, signal: AbortSignal) => {
+      signal.addEventListener("abort", () => {
+        input.value = "";
+        set(cancelSshPrivateKeyFile$);
+      });
+    }),
+  );
+
+  const importSshPrivateKeyFile$ = command(
+    async (
+      { set },
+      input: HTMLInputElement | null,
+      parentSignal: AbortSignal,
+    ): Promise<PrivateKeyFileError | null> => {
+      set(cancelSshPrivateKeyFile$);
+      const file = input?.files?.[0];
+      if (input) {
+        input.value = "";
+      }
+      if (!file || !input) {
+        return null;
+      }
+      const signal = set(resetPrivateKeyRead$, parentSignal);
+      signal.throwIfAborted();
+      const privateKey = input.form?.elements.namedItem("privateKey");
+      if (!(privateKey instanceof HTMLTextAreaElement)) {
+        throw new Error("SSH credential form is missing its private key field");
+      }
+      privateKey.value = "";
+      if (file.size === 0 || file.size > SSH_PRIVATE_KEY_MAX_LENGTH) {
+        return "size";
+      }
+      // Keep native form validation active while replacing an optional existing key.
+      privateKey.setCustomValidity(
+        i18n.t(($) => {
+          return $.ssh.fileReading;
+        }),
+      );
+      const clearReadConstraint = () => {
+        return privateKey.setCustomValidity("");
+      };
+      signal.addEventListener("abort", clearReadConstraint, { once: true });
+      const aborted = createDeferredPromise<never>(signal);
+      // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
+      const result = await withCleanup(
+        // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
+        settle(Promise.race([file.text(), aborted.promise]), signal),
+        () => {
+          signal.removeEventListener("abort", clearReadConstraint);
+          if (!signal.aborted) {
+            clearReadConstraint();
+          }
+          if (!aborted.settled()) {
+            aborted.reject(
+              new DOMException("File read finished", "AbortError"),
+            );
+          }
+        },
+      );
+      signal.throwIfAborted();
+      if (!result.ok) {
+        throw result.error;
+      }
+      if (result.value.length === 0) {
+        return "size";
+      }
+      privateKey.value = result.value;
+      return null;
+    },
+  );
+
+  return {
+    cancelSshPrivateKeyFile$,
+    mountSshPrivateKey$,
+    importSshPrivateKeyFile$,
+  };
+}
+const connectionPrivateKeyReader = createSshPrivateKeyReader();
+export const savedLoginPrivateKeyReader = createSshPrivateKeyReader();
+export const {
+  cancelSshPrivateKeyFile$,
+  mountSshPrivateKey$,
+  importSshPrivateKeyFile$,
+} = connectionPrivateKeyReader;
+
 const resetFormSave$ = resetSignal();
 export const mountSshForm$ = onRef(
   command(({ get, set }, form: HTMLFormElement, signal: AbortSignal) => {
@@ -74,76 +161,6 @@ export const mountSshForm$ = onRef(
     });
   }),
 );
-export const mountSshPrivateKey$ = onRef(
-  command(({ set }, input: HTMLTextAreaElement, signal: AbortSignal) => {
-    signal.addEventListener("abort", () => {
-      input.value = "";
-      set(cancelSshPrivateKeyFile$);
-    });
-  }),
-);
-
-export const importSshPrivateKeyFile$ = command(
-  async (
-    { set },
-    input: HTMLInputElement | null,
-    parentSignal: AbortSignal,
-  ): Promise<PrivateKeyFileError | null> => {
-    set(cancelSshPrivateKeyFile$);
-    const file = input?.files?.[0];
-    if (input) {
-      input.value = "";
-    }
-    if (!file || !input) {
-      return null;
-    }
-    const signal = set(resetPrivateKeyRead$, parentSignal);
-    signal.throwIfAborted();
-    const privateKey = input.form?.elements.namedItem("privateKey");
-    if (!(privateKey instanceof HTMLTextAreaElement)) {
-      throw new Error("SSH credential form is missing its private key field");
-    }
-    privateKey.value = "";
-    if (file.size === 0 || file.size > SSH_PRIVATE_KEY_MAX_LENGTH) {
-      return "size";
-    }
-    // Keep native form validation active while replacing an optional existing key.
-    privateKey.setCustomValidity(
-      i18n.t(($) => {
-        return $.ssh.fileReading;
-      }),
-    );
-    const clearReadConstraint = () => {
-      return privateKey.setCustomValidity("");
-    };
-    signal.addEventListener("abort", clearReadConstraint, { once: true });
-    const aborted = createDeferredPromise<never>(signal);
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    const result = await withCleanup(
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      settle(Promise.race([file.text(), aborted.promise]), signal),
-      () => {
-        signal.removeEventListener("abort", clearReadConstraint);
-        if (!signal.aborted) {
-          clearReadConstraint();
-        }
-        if (!aborted.settled()) {
-          aborted.reject(new DOMException("File read finished", "AbortError"));
-        }
-      },
-    );
-    signal.throwIfAborted();
-    if (!result.ok) {
-      throw result.error;
-    }
-    if (result.value.length === 0) {
-      return "size";
-    }
-    privateKey.value = result.value;
-    return null;
-  },
-);
-
 export const sshIdentity$ = computed(async (get) => {
   // User changes invalidate SSH state; global org switching reloads the page.
   // Background token/profile updates must not reset credential forms.
@@ -154,7 +171,7 @@ export const sshIdentity$ = computed(async (get) => {
   return user ? `${identity.orgId}:${user.id}` : null;
 });
 const reload$ = state(0);
-const sshClients$ = computed(async (get) => {
+export const sshClients$ = computed(async (get) => {
   const [identity, clerk] = await Promise.all([get(sshIdentity$), get(clerk$)]);
   const createClient = get(apiClient$);
   const getSession = () => {
@@ -439,6 +456,30 @@ export const sshSummary$ = computed(async (get) => {
   );
   return result.status === 200 ? result.body : null;
 });
+// A name-only change does not rotate the login or invalidate the connection draft.
+export const applySshLoginRename$ = command(
+  (
+    { get, set },
+    previousRevision: number,
+    renamed: Pick<SshCredentialResponse, "id" | "name" | "revision" | "hosts">,
+  ) => {
+    const dialog = get(dialog$);
+    if (
+      dialog?.loginCredential?.id === renamed.id &&
+      dialog.loginCredential.revision === previousRevision
+    ) {
+      set(dialog$, {
+        ...dialog,
+        loginCredential: {
+          ...dialog.loginCredential,
+          name: renamed.name,
+          revision: renamed.revision,
+          hosts: renamed.hosts,
+        },
+      });
+    }
+  },
+);
 export const closeSshDialog$ = command(({ set }) => {
   set(resetRemoteLogin$);
   set(resetFormSave$);
@@ -727,15 +768,15 @@ export function sshLoginPatch(
   });
 }
 
-function credentialFromForm(
+export function sshCredentialFromForm(
   form: HTMLFormElement,
   editor: { readonly method: string },
 ) {
-  return createSshCredentialRequestSchema.parse({
+  return {
     name: textField(form, "credentialName"),
     username: textField(form, "username"),
     authentication: authenticationFromForm(form, editor),
-  });
+  };
 }
 async function saveCredentialForm(
   client: InitClientReturn<typeof sshCredentialsContract, InitClientArgs>,
@@ -841,7 +882,7 @@ function hostFieldsFromForm(
       : {
           credential:
             editor.selection === "new"
-              ? { create: credentialFromForm(form, editor) }
+              ? { create: sshCredentialFromForm(form, editor) }
               : { id: editor.selection },
         }),
   };
@@ -1038,7 +1079,12 @@ export const saveSshForDevice$ = command(
     let conflicted: string | null = null;
     if (dialog.kind === "create-credential") {
       const id = crypto.randomUUID();
-      const body = { ...credentialFromForm(form, editor), id };
+      const body = {
+        ...createSshCredentialRequestSchema.parse(
+          sshCredentialFromForm(form, editor),
+        ),
+        id,
+      };
       set(beginSshSave$, dialog, id);
       const result = await accept(
         clients.credentials.create({ body, fetchOptions: { signal } }),

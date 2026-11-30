@@ -461,6 +461,18 @@ const conflict$ = state(false);
 const resetSave$ = resetSignal();
 const resetRsaImport$ = resetSignal();
 const resetKerberosImport$ = resetSignal();
+const resetSavedLoginKerberosImport$ = resetSignal();
+export const mountSavedLoginKerberos$ = onRef(
+  command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(resetSavedLoginKerberosImport$);
+      },
+      { once: true },
+    );
+  }),
+);
 const editorLocked$ = computed((get) => {
   return get(uncertain$) || get(conflict$);
 });
@@ -838,6 +850,30 @@ export const replaceVncAuthentication$ = command(
   },
 );
 
+// A name-only change does not rotate the login or invalidate the connection draft.
+export const applyVncLoginRename$ = command(
+  (
+    { get, set },
+    previousRevision: number,
+    renamed: Pick<VncCredentialResponse, "id" | "name" | "revision" | "hosts">,
+  ) => {
+    const dialog = get(dialog$);
+    if (
+      dialog?.loginCredential?.id === renamed.id &&
+      dialog.loginCredential.revision === previousRevision
+    ) {
+      set(dialog$, {
+        ...dialog,
+        loginCredential: {
+          ...dialog.loginCredential,
+          name: renamed.name,
+          revision: renamed.revision,
+          hosts: renamed.hosts,
+        },
+      });
+    }
+  },
+);
 export const closeVncDialog$ = command(({ set }) => {
   set(resetRemoteLogin$);
   set(resetKerberosImport$);
@@ -923,9 +959,13 @@ export const importVncKerberos$ = command(
     { get, set },
     form: HTMLFormElement,
     file: File,
+    standalone: boolean,
     parentSignal: AbortSignal,
   ) => {
-    const signal = set(resetKerberosImport$, parentSignal);
+    const signal = set(
+      standalone ? resetSavedLoginKerberosImport$ : resetKerberosImport$,
+      parentSignal,
+    );
     const dialog = await get(vncDialog$);
     signal.throwIfAborted();
     const profile = get(editor$).profile;
@@ -936,15 +976,17 @@ export const importVncKerberos$ = command(
       !(field instanceof HTMLInputElement) ||
       (profile !== "qemu_kerberos_ticket" && profile !== "qemu_kerberos_keytab")
     ) {
-      return;
+      return false;
     }
     field.value = "";
     if (file.size === 0 || file.size > 65_536) {
-      set(notice$, {
-        code: VNC_ERROR_CODES.INVALID_INPUT,
-        source: "kerberos-import",
-      });
-      return;
+      if (!standalone) {
+        set(notice$, {
+          code: VNC_ERROR_CODES.INVALID_INPUT,
+          source: "kerberos-import",
+        });
+      }
+      return false;
     }
     const principal = [
       textField(form, "kerberosRealm"),
@@ -993,7 +1035,9 @@ export const importVncKerberos$ = command(
               ).bytes
             : canonicalKerberosKeytab(bytes, initiator);
           field.value = encodeAndClearKerberosMaterial(canonical);
-          set(notice$, null);
+          if (!standalone) {
+            set(notice$, null);
+          }
         })(),
         () => {
           bytes?.fill(0);
@@ -1003,16 +1047,20 @@ export const importVncKerberos$ = command(
     );
     if (!result.ok) {
       field.value = "";
-      set(notice$, {
-        code: VNC_ERROR_CODES.INVALID_INPUT,
-        source: "kerberos-import",
-      });
+      if (!standalone) {
+        set(notice$, {
+          code: VNC_ERROR_CODES.INVALID_INPUT,
+          source: "kerberos-import",
+        });
+      }
+      return false;
     }
+    return true;
   },
 );
 export const invalidateVncKerberosImport$ = command(
-  ({ set }, form: HTMLFormElement) => {
-    set(resetKerberosImport$);
+  ({ set }, form: HTMLFormElement, standalone = false) => {
+    set(standalone ? resetSavedLoginKerberosImport$ : resetKerberosImport$);
     const field = form.elements.namedItem("kerberosMaterial");
     if (field instanceof HTMLInputElement) {
       field.value = "";
@@ -1238,7 +1286,10 @@ function kerberosCredentialFields(
   };
 }
 
-function credentialFields(form: HTMLFormElement, profile: VncProfile) {
+export function vncCredentialFromForm(
+  form: HTMLFormElement,
+  profile: VncProfile,
+) {
   const name = textField(form, "credentialName");
   if (isVncKerberosMethod(profile)) {
     return { name, ...kerberosCredentialFields(form, profile) };
@@ -1429,7 +1480,7 @@ function connectionFields(form: HTMLFormElement, editor: Editor) {
       editor.profile === "x509_none"
         ? { type: "none" as const }
         : editor.selection === "new"
-          ? { create: credentialFields(form, editor.profile) }
+          ? { create: vncCredentialFromForm(form, editor.profile) }
           : { id: editor.selection },
     security: isRsaAesProfile(editor.profile)
       ? {
@@ -1565,7 +1616,7 @@ function credentialRequest(
 ) {
   if (dialog.kind === "create-credential") {
     const body = createVncCredentialRequestSchema.safeParse(
-      credentialFields(form, editor.profile),
+      vncCredentialFromForm(form, editor.profile),
     );
     return body.success
       ? () => {
@@ -1597,7 +1648,7 @@ function credentialRequest(
     name: textField(form, "credentialName"),
     ...(editor.replace
       ? {
-          authentication: credentialFields(
+          authentication: vncCredentialFromForm(
             form,
             vncProfileForAuthMethod(credential.authMethod),
           ).authentication,
@@ -1648,7 +1699,7 @@ function vncLoginPatch(
   return vncLoginChanged(form, credential)
     ? updateVncCredentialRequestSchema.safeParse({
         expectedRevision: credential.revision,
-        authentication: credentialFields(form, profile).authentication,
+        authentication: vncCredentialFromForm(form, profile).authentication,
       })
     : null;
 }

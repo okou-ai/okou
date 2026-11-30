@@ -133,14 +133,17 @@ test("remote-control-guided-setup-074 A delayed credential lookup keeps Edit bus
       context,
       path: directory + "&remoteResource=ssh:" + host.id,
     });
-    await screen.findByText(host.displayName);
-    const edit = await button("Edit connection");
+    const details = await screen.findByRole("dialog", {
+      name: "Connection details",
+    });
+    await within(details).findByText(host.displayName);
+    const edit = await button("Edit connection", details);
     click(edit);
     await arrived.promise;
     expect(edit).toBeDisabled();
     expect(edit).toHaveAttribute("aria-busy", "true");
     held.resolve();
-    await screen.findByText("Could not load SSH settings.");
+    await within(details).findByText("Could not load SSH settings.");
   } finally {
     if (!held.settled()) {
       held.resolve();
@@ -163,19 +166,26 @@ test("remote-control-guided-setup-071 A refreshed connection keeps the pending r
       context,
       path: directory + "&remoteResource=ssh:" + host.id,
     });
-    await screen.findByText(host.displayName);
-    await press("Delete connection");
-    const dialog = await screen.findByRole("dialog");
+    const details = await screen.findByRole("dialog", {
+      name: "Connection details",
+    });
+    await within(details).findByText(host.displayName);
+    await press("Delete connection", details);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Delete connection",
+    });
     await press(/^Delete(?: connection)?$/, dialog);
     await arrived.promise;
     inventory.ssh = [{ ...host, displayName: "Refreshed machine" }];
     context.mocks.ably.trigger("ssh:changed", { orgId: "org_default" });
-    await screen.findByText("Refreshed machine");
+    await within(details).findByText("Refreshed machine");
     expect(dialog).toBeVisible();
     await expect(button("Cancel", dialog)).resolves.toBeDisabled();
     held.resolve();
-    await screen.findByText(/unavailable|no longer have access/i);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await within(details).findByText(/unavailable|no longer have access/i);
+    expect(
+      screen.queryByRole("dialog", { name: "Delete connection" }),
+    ).toBeNull();
   } finally {
     if (!held.settled()) {
       held.resolve();
