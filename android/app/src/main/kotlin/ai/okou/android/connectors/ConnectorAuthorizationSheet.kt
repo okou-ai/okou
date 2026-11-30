@@ -332,7 +332,7 @@ internal fun ConnectorAuthorizationSheet(
                             ConnectorSkeleton(
                                 stringResource(R.string.connector_loading),
                                 rows = 1,
-                                visible = rememberContentReadSkeleton(),
+                                visible = rememberContentReadSkeleton(detail.startedAt),
                             )
                     }
                 } else {
