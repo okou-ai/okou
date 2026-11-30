@@ -14,8 +14,8 @@ use crate::cli::event_delivery::{EventDeliveryRuntime, EventDeliverySender};
 use crate::cli::heartbeat_monitor::wait_for_native_heartbeat;
 use crate::cli::jsonl_result::JsonlResultSummary;
 use crate::cli::native_execution::{
-    ANTIGRAVITY_ACP_LABEL, NativeRunError, NativeRunOutcome, NativeRunOutput,
-    native_execution_result, run_with_execution_deadline,
+    ANTIGRAVITY_ACP_LABEL, NativeRunError, NativeRunOutput, native_execution_result,
+    run_with_execution_deadline,
 };
 use crate::cli::{
     BestEffortAgentLog, CliEventIngestor, CliExecutionControls, CliExecutionResult,
@@ -404,27 +404,16 @@ async fn run_antigravity_acp(
         false
     };
 
-    let shutdown_result = match &run_outcome {
-        NativeRunOutcome::Completed(result) if result.is_ok() => client.shutdown().await,
-        NativeRunOutcome::ExecutionTimedOut { .. } | NativeRunOutcome::UserCancelled
-            if cancelled_cleanly =>
-        {
-            match client.shutdown().await {
-                Ok(()) => Ok(()),
-                Err(error) => {
-                    log_warn!(
-                        LOG_TAG,
-                        "Antigravity ACP shutdown failed after cancel; terminating: {}",
-                        masker.mask_string(&error.to_string())
-                    );
-                    client.terminate().await
-                }
-            }
-        }
-        NativeRunOutcome::Completed(_)
-        | NativeRunOutcome::ExecutionTimedOut { .. }
-        | NativeRunOutcome::UserCancelled => client.terminate().await,
-    };
+    let shutdown_result = run_outcome
+        .retire_child(
+            &mut client,
+            cancelled_cleanly,
+            AntigravityAcpClient::shutdown,
+            AntigravityAcpClient::terminate,
+            masker,
+            "Antigravity ACP shutdown failed after cancel; terminating",
+        )
+        .await;
 
     // Keep the temporary hooks directory alive until the child has exited.
     drop(launch);
