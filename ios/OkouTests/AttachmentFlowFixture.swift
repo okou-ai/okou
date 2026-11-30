@@ -39,7 +39,8 @@ final class AttachmentFlowFixture: Sendable {
     voiceInput: ChatHTTPFixture.Handler? = nil,
     attachment: ChatAttachment? = nil,
     threadList: ChatHTTPFixture.Handler? = nil,
-    connectorSettings: ChatHTTPFixture.Handler? = nil
+    connectorSettings: ChatHTTPFixture.Handler? = nil,
+    feed: ChatHTTPFixture.Handler? = nil
   ) {
     let state = self.state
     http = ChatHTTPFixture { request in
@@ -59,6 +60,9 @@ final class AttachmentFlowFixture: Sendable {
         return response
       }
       switch path {
+      case let path where path.hasPrefix("/api/feed/"):
+        guard let feed else { throw URLError(.unsupportedURL) }
+        return try await feed(request)
       case "/api/voice-io/quota", "/api/voice-io/transcribe/segment",
         "/api/voice-io/polish/segments":
         guard let voiceInput else { throw URLError(.unsupportedURL) }

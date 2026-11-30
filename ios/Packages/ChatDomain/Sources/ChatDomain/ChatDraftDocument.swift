@@ -110,6 +110,36 @@ public struct ChatDraftDocument: Codable, Equatable, Sendable {
     }
   }
 
+  /// Keep the destination's source and retain competing suggestion sources as prompt context.
+  public func prependingSuggestion(_ suggestion: ChatDraftDocument) throws -> ChatDraftDocument {
+    guard !parts.isEmpty else { return suggestion }
+    let prefix: [MessageJSON]
+    if parts.contains(where: Self.isSourcePart) {
+      let encoder = JSONEncoder()
+      encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+      prefix = try suggestion.parts.map { part in
+        guard Self.isSourcePart(part) else { return part }
+        let context = String(decoding: try encoder.encode(part), as: UTF8.self)
+        return .object([
+          "type": .string("additional_info"),
+          "text": .string("Suggested action source context: \(context)")
+        ])
+      }
+    } else {
+      prefix = suggestion.parts
+    }
+    let separator = MessageJSON.object(["type": .string("text"), "text": .string("\n\n")])
+    return ChatDraftDocument(parts: prefix + [separator] + parts)
+  }
+
+  private static func isSourcePart(_ part: MessageJSON) -> Bool {
+    switch part["type"]?.string {
+    case "source", "automation": true
+    case "chat_thread": part["runId"]?.string != nil
+    default: false
+    }
+  }
+
   /// Trim the sent body's edges without changing spacing around inline references or quoted notes.
   public func trimmingWhitespace() -> ChatDraftDocument {
     var result = self
