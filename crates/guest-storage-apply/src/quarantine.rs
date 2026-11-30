@@ -81,6 +81,20 @@ impl Quarantine {
         {
             return Ok(None);
         }
+        // Whole roots and selective children can only move from a directory.
+        // Let ordinary cleanup handle absent paths and other file types.
+        if eligible.iter().all(|path| {
+            matches!(
+                CleanupDirectory::open(path),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                    )
+            )
+        }) {
+            return Ok(None);
+        }
         if !check_targets(manifest, home, &targets)? {
             return Ok(None);
         }
@@ -364,6 +378,44 @@ fn overlaps(left: &Path, right: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn quarantine_is_prepared_only_when_a_directory_source_may_exist() {
+        let home = tempfile::tempdir().unwrap();
+        let runtime = runtime_paths::runtime_parent_for_home(home.path()).join("test-run");
+        let absent = home.path().join("absent");
+        let stale = home.path().join("stale");
+        let retained = home.path().join("retained");
+        fs::create_dir(&retained).unwrap();
+        let manifest = serde_json::from_value(serde_json::json!({
+            "storageMounts": [{"mountPath": retained, "cached": true}],
+            "cleanupPaths": [absent, stale]
+        }))
+        .unwrap();
+
+        assert!(
+            Quarantine::for_manifest(&manifest, &runtime)
+                .unwrap()
+                .is_none()
+        );
+        fs::write(&stale, b"stale").unwrap();
+        assert!(
+            Quarantine::for_manifest(&manifest, &runtime)
+                .unwrap()
+                .is_none()
+        );
+        assert!(!runtime.exists());
+
+        fs::remove_file(&stale).unwrap();
+        fs::create_dir(&stale).unwrap();
+        assert!(
+            Quarantine::for_manifest(&manifest, &runtime)
+                .unwrap()
+                .is_some()
+        );
+        assert!(runtime.is_dir());
+    }
 
     #[test]
     fn parallel_checks_return_the_first_unsuccessful_result_in_manifest_order() {
