@@ -122,8 +122,12 @@ class ComposerDestinationOverlayTest {
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle { project.value = null }
-            // The state write and the composition that applies it can be on different frames.
-            compose.mainClock.advanceTimeUntil(100) { confirmationApplied.get() }
+            // Let the Android looper deliver the snapshot notification between clock steps.
+            compose.waitUntil(5_000) {
+                compose.waitForIdle()
+                if (!confirmationApplied.get()) compose.mainClock.advanceTimeByFrame()
+                confirmationApplied.get()
+            }
             hint.assertDoesNotExist()
         } finally {
             compose.mainClock.autoAdvance = true
