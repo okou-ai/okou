@@ -23,6 +23,7 @@ import ai.okou.android.api.generated.InputStatusVariant3Status
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.ProjectArchive
+import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.RunActivitySummaryStatus
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SendRequestVariant1
@@ -89,6 +90,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToJsonElement
@@ -108,6 +110,9 @@ interface WorkspaceSession :
     WorkspaceSearchService,
     AssistantRecoveryService {
     val artifacts: ArtifactService
+    val forYou: ai.okou.android.foryou.ForYouService?
+        get() = null
+
     val connectors: ConnectorService?
         get() = null
 
@@ -162,6 +167,10 @@ class CanonicalWorkspaceSession(
     private val timezone: String? = initialTimezone(),
     onUpdateRequired: (RequiredUpdate) -> Unit = {},
 ) : WorkspaceSession, WorkflowService, ChatAttachmentService, ComposerWorkflowService {
+    override val forYou: ai.okou.android.foryou.ForYouService by lazy {
+        ai.okou.android.foryou.CanonicalForYouService(api)
+    }
+
     override val attachmentService: ChatAttachmentService
         get() = this
 
@@ -317,6 +326,9 @@ class CanonicalWorkspaceSession(
     override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
         api.saveComposerDraft(target, text)
 
+    override suspend fun saveComposerDocument(target: ServerDraftTarget, document: JsonObject) =
+        api.saveComposerDocument(target, document)
+
     override suspend fun saveAttachmentDraft(
         target: ServerDraftTarget,
         text: String,
@@ -464,6 +476,13 @@ class CanonicalWorkspaceSession(
 
     override suspend fun renameProject(projectId: String, name: String, eventId: String) =
         api.renameProject(projectId, name, eventId).asConfirmedProject(projectId)
+
+    override suspend fun setProjectArchived(projectId: String, archived: Boolean, eventId: String) {
+        api.setProjectArchived(projectId, archived, eventId).asConfirmedProject(projectId)
+    }
+
+    override suspend fun reorderProject(projectId: String, request: ReorderProjectRequest) =
+        api.reorderProject(projectId, request)
 
     override suspend fun moveThreadToProject(
         threadId: String,

@@ -2,11 +2,14 @@ package ai.okou.android
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -46,7 +49,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         compose.onNodeWithText("Personal chat").performClick()
         val emptyTranscript = "No messages yet."
         compose.waitUntilExactlyOneExists(hasText(emptyTranscript), 8_000)
-        val input = compose.onNodeWithTag("message_input")
+        val input = readyInput()
         input.performClick().performTextInput("/rel")
         compose.waitUntilExactlyOneExists(hasText("/release-check"), 8_000)
         compose.onNodeWithTag("chat_input_card").performTouchInput { click(Offset(2f, centerY)) }
@@ -65,7 +68,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         app.contextGate.countDown()
         app.sendGate.countDown()
         compose.onNodeWithText("New chat").performClick()
-        val input = compose.onNodeWithTag("message_input")
+        val input = readyInput()
         input.performTextInput("/missing")
         compose.waitUntilExactlyOneExists(hasText("Workflows are temporarily unavailable"), 8_000)
         input.assertTextContains("/missing").performTextReplacement("Ordinary message")
@@ -88,7 +91,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         try {
             app.contextGate.countDown()
             compose.onNodeWithText("New chat").performClick()
-            val input = compose.onNodeWithTag("message_input")
+            val input = readyInput()
             input.performClick().performTextInput("Please run /release-c")
             compose.waitUntilExactlyOneExists(hasText("Loading workflows"), 8_000)
             catalog.countDown()
@@ -123,7 +126,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         ComposerWorkflowApiFixture(app.fixture)
         app.contextGate.countDown()
         compose.onNodeWithText("New chat").performClick()
-        val input = compose.onNodeWithTag("message_input")
+        val input = readyInput()
         input.performTextInput("/rel\nKeep this line")
         input.performTextInputSelection(TextRange(4))
         compose.waitUntilExactlyOneExists(hasText("/release-check"), 8_000)
@@ -156,7 +159,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             app.sendGate.countDown()
             compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
             compose.onNodeWithText("Personal chat").performClick()
-            val input = compose.onNodeWithTag("message_input")
+            val input = readyInput()
             input.performClick().performTextInput("/")
             compose.waitUntilExactlyOneExists(hasText("/daily-digest"), 8_000)
             recent.countDown()
@@ -186,5 +189,11 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             recent.countDown()
             instrumentation.resetInTouchMode()
         }
+    }
+
+    private fun readyInput(): SemanticsNodeInteraction {
+        val input = hasTestTag("message_input") and isEnabled()
+        compose.waitUntilExactlyOneExists(input, 8_000)
+        return compose.onNode(input)
     }
 }

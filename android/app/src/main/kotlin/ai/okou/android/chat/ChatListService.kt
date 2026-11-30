@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.api.generated.ProjectEvents
 import ai.okou.android.api.generated.ProjectSnapshot
 import ai.okou.android.api.generated.ReadState
+import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.SetThreadModelRequest
 
 /** A signed-storage rejection does not revoke the first-party workspace session. */
@@ -29,6 +30,10 @@ interface ChatListService : ConversationHistoryService {
     suspend fun projectDetail(projectId: String): ConfirmedProject
 
     suspend fun renameProject(projectId: String, name: String, eventId: String): ConfirmedProject
+
+    suspend fun setProjectArchived(projectId: String, archived: Boolean, eventId: String)
+
+    suspend fun reorderProject(projectId: String, request: ReorderProjectRequest)
 
     suspend fun moveThreadToProject(threadId: String, projectId: String?, eventId: String)
 

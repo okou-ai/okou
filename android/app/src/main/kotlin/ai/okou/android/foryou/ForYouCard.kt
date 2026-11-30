@@ -1,0 +1,125 @@
+package ai.okou.android.foryou
+
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.api.generated.ForYouCardSnapshot
+import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.chat.attachmentReferences
+import ai.okou.android.chat.messageParts
+import ai.okou.android.chat.stringField
+import ai.okou.android.chat.textDraftPart
+import ai.okou.android.chat.withDraftFiles
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.put
+
+private val feedJson = Json { ignoreUnknownKeys = true }
+
+internal sealed interface ForYouCard {
+    val id: String
+
+    data class Suggestion(
+        override val id: String,
+        val content: SuggestionContent,
+        val snapshot: ForYouCardSnapshot?,
+        val contextVersion: String?,
+    ) : ForYouCard {
+        val source: String?
+            get() =
+                content.options.firstNotNullOfOrNull { it.threadId }
+                    ?: content.options
+                        .asSequence()
+                        .flatMap { it.draft.messageParts().orEmpty() }
+                        .firstNotNullOfOrNull { part ->
+                            part.stringField("threadId").takeIf {
+                                part.stringField("type") == "chat_thread"
+                            }
+                        }
+                    ?: content.customOption.threadId
+
+        fun customMessage(
+            note: String,
+            extraFiles: List<ChatAttachmentReference>,
+        ): List<JsonObject> {
+            val original = content.customOption.draft
+            val version = contextVersion ?: throw ApiFailure.IncompatibleResponse()
+            val background =
+                original.messageParts()?.singleOrNull { it.stringField("type") == "feedback" }
+                    ?: throw ApiFailure.IncompatibleResponse()
+            val files = original.attachmentReferences() ?: throw ApiFailure.IncompatibleResponse()
+            val context = buildJsonObject {
+                put("suggestionId", id)
+                put("draftId", id)
+                put("optionId", "custom")
+                put("titleSnapshot", content.title)
+                put("rationaleSnapshot", content.rationale)
+                put("contextVersion", version)
+                put("attachmentIds", JsonArray(files.map { JsonPrimitive(it.id) }))
+            }
+            return listOf(
+                    buildJsonObject {
+                        put("type", "additional_info")
+                        put("text", "Okou suggestion context v1:\n$context")
+                    },
+                    JsonObject(background + ("note" to JsonArray(listOf(textDraftPart(note))))),
+                )
+                .withDraftFiles((files + extraFiles).distinctBy { it.id })
+        }
+    }
+
+    data class Automation(override val id: String, val content: AutomationContent) : ForYouCard
+}
+
+@Serializable
+internal data class SuggestionContent(
+    val title: String,
+    val rationale: String,
+    val options: List<ForYouOption>,
+    val customOption: ForYouDirectionTarget,
+)
+
+@Serializable
+internal data class ForYouOption(
+    val id: String,
+    val label: String,
+    val description: String,
+    val threadId: String?,
+    val draft: ComposerDraft,
+)
+
+@Serializable
+internal data class ForYouDirectionTarget(val threadId: String?, val draft: ComposerDraft)
+
+@Serializable
+internal data class AutomationContent(
+    val automationId: String,
+    val automationName: String,
+    val automationDescription: String? = null,
+    val consecutiveFailures: Int,
+    val recoveryScheduled: Boolean,
+)
+
+internal fun ForYouCardSnapshot.toForYouCard(): ForYouCard? {
+    val item = JsonObject(this)
+    val id = item.stringField("id") ?: throw ApiFailure.IncompatibleResponse()
+    val content = item["content"] as? JsonObject ?: return null
+    return when (item.stringField("type")) {
+        "suggestion" ->
+            ForYouCard.Suggestion(
+                id,
+                feedJson.decodeFromJsonElement(content),
+                takeIf { item.stringField("consumeToken") != null },
+                item.stringField("customContextVersion"),
+            )
+        "event" ->
+            if (content.stringField("eventType") == "automation-disabled")
+                ForYouCard.Automation(id, feedJson.decodeFromJsonElement(content))
+            else null
+        else -> null
+    }
+}

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="for_you">Per te</string>
+    <string name="for_you_directions">Che cosa vuoi fare?</string>
+    <string name="for_you_write">Scrivi le tue indicazioni</string>
+    <string name="for_you_hide_editor">Chiudi l’editor</string>
+    <string name="for_you_target">Invia a %1$s</string>
+    <string name="for_you_feedback">Feedback</string>
+    <string name="for_you_feedback_title">Questo suggerimento ti è stato utile?</string>
+    <string name="for_you_feedback_done">L’ho già fatto</string>
+    <string name="for_you_feedback_not_planned">Non ho intenzione di farlo</string>
+    <string name="for_you_feedback_dismiss">Ignora questo suggerimento</string>
+    <string name="for_you_automation_paused">%1$s è in pausa</string>
+    <string name="for_you_automation_recovery">Okou proverà a riattivarlo automaticamente.</string>
+    <string name="for_you_enable">Riattiva</string>
+    <string name="for_you_dismiss_reminder">Ignora questo promemoria</string>
+    <string name="for_you_previous">Scheda precedente</string>
+    <string name="for_you_next">Scheda successiva</string>
+    <string name="for_you_position_description">Scheda %1$d di %2$d</string>
+    <string name="for_you_empty">Per ora non ci sono novità</string>
+    <string name="for_you_read_failed">Impossibile caricare Per te</string>
+    <string name="for_you_chat_failed">Impossibile aprire questa chat</string>
+    <string name="for_you_action_failed">Impossibile completare questa azione</string>
+    <string name="for_you_pending_action">Riprova l’azione precedente per confermarne l’esito</string>
+    <string name="for_you_draft_ready">Bozza preparata</string>
+    <string name="for_you_feedback_saved">Feedback salvato</string>
+    <string name="for_you_automation_enabled">Automazione attivata</string>
+    <string name="for_you_reminder_dismissed">Promemoria ignorato</string>
+    <string name="for_you_empty_detail">I nuovi suggerimenti e aggiornamenti sulle automazioni appariranno qui.</string>
+    <string name="for_you_source">Vedi origine</string>
+    <string name="for_you_source_named">Vedi origine · %1$s</string>
+    <string name="for_you_note">Cosa hai in mente?</string>
+    <string name="for_you_later">Più tardi</string>
+    <string name="for_you_feedback_less">Meno suggerimenti simili</string>
+    <string name="for_you_sent">Messaggio inviato</string>
+    <string name="for_you_loading">Caricamento dei suggerimenti</string>
+    <string name="for_you_position">%1$d / %2$d</string>
+    <string name="for_you_draft_option">Prepara una bozza nella chat esistente</string>
+    <string name="for_you_new_option">Invia a una nuova chat</string>
+    <plurals name="for_you_unread">
+        <item quantity="one">%s scheda non letta</item>
+        <item quantity="many">%s di schede non lette</item>
+        <item quantity="other">%s schede non lette</item>
+    </plurals>
+    <plurals name="for_you_automation_failures">
+        <item quantity="one">In pausa dopo %d errore consecutivo.</item>
+        <item quantity="many">In pausa dopo %d di errori consecutivi.</item>
+        <item quantity="other">In pausa dopo %d errori consecutivi.</item>
+    </plurals>
+</resources>

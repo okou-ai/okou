@@ -87,6 +87,11 @@
     <string name="chat_project_outside">Fora dos projetos</string>
     <string name="chat_project_moved_named">Movida para %1$s</string>
     <string name="chat_project_moved_outside">Movida para fora dos projetos</string>
+    <string name="chat_project_archive">Arquivar projeto</string>
+    <string name="chat_project_restore">Restaurar projeto</string>
+    <string name="chat_project_move_up">Mover projeto para cima</string>
+    <string name="chat_project_move_down">Mover projeto para baixo</string>
+    <string name="chat_project_organization_failed">Não foi possível atualizar o projeto.</string>
     <string name="chat_project_delete">Excluir projeto</string>
     <string name="chat_project_delete_title">Excluir projeto?</string>
     <string name="chat_project_delete_description">As conversas de “%1$s” serão movidas para fora dos projetos. As tarefas em execução continuarão.</string>

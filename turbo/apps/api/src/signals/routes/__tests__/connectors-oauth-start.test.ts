@@ -965,44 +965,60 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     );
   });
 
-  it("connectors-oauth-start-050 uses the direct Okou App callback for Notion and reuses its exact redirect URI", async () => {
-    configureClient("NOTION", "notion-test-client-id");
-    const requests = mockTokenEndpoint(
-      "https://api.notion.com/v1/oauth/token",
-      {
-        access_token: "notion-access-token",
-        refresh_token: "notion-refresh-token",
-        bot_id: "notion-bot-1",
-        owner: {
-          user: {
-            id: "notion-user-1",
-            name: "Notion User",
-            person: { email: "notion-user@example.test" },
-          },
-        },
-      },
-    );
-    signIn();
+  it("connectors-oauth-start-050 reuses Notion’s App redirect URI for an explicit App target", async () => {
+    const result = await authorizeNotion({ callbackTarget: "app" });
 
-    const started = await connectThroughApp("notion");
+    expect(result.redirectUri).toBe(appCallback("notion"));
+    expect(result.destination).toBe("https://app.okou.ai/connector/success");
+  });
 
-    expectAppAuthorization(started, {
-      authorizeUrl: "https://api.notion.com/v1/oauth/authorize",
-      clientId: "notion-test-client-id",
-      connectorSlug: "notion",
-    });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
-    );
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.json).toBeTruthy();
-    expect(Object.fromEntries(requests[0]?.body ?? [])).toStrictEqual({
-      grant_type: "authorization_code",
-      code: "notion-authorization-code",
-      redirect_uri: appCallback("notion"),
-    });
+  it("pf-288 reuses Notion’s App redirect URI when the client omits the target", async () => {
+    const result = await authorizeNotion({});
+
+    expect(result.redirectUri).toBe(appCallback("notion"));
+    expect(result.destination).toBe("https://app.okou.ai/connector/success");
   });
 });
+
+async function authorizeNotion(options: StartOptions) {
+  configureClient("NOTION", "notion-test-client-id");
+  const requests = mockTokenEndpoint("https://api.notion.com/v1/oauth/token", {
+    access_token: "notion-access-token",
+    refresh_token: "notion-refresh-token",
+    bot_id: "notion-bot-1",
+    owner: {
+      user: {
+        id: "notion-user-1",
+        name: "Notion User",
+        person: { email: "notion-user@example.test" },
+      },
+    },
+  });
+  signIn();
+
+  const started = await start("notion", options);
+  const location = await callback("notion", {
+    code: "notion-authorization-code",
+    state: started.state,
+  });
+
+  expectAppAuthorization(started, {
+    authorizeUrl: "https://api.notion.com/v1/oauth/authorize",
+    clientId: "notion-test-client-id",
+    connectorSlug: "notion",
+  });
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.json).toBeTruthy();
+  expect(Object.fromEntries(requests[0]?.body ?? [])).toStrictEqual({
+    grant_type: "authorization_code",
+    code: "notion-authorization-code",
+    redirect_uri: started.url.searchParams.get("redirect_uri"),
+  });
+  return {
+    redirectUri: started.url.searchParams.get("redirect_uri"),
+    destination: redirectTarget(location),
+  };
+}
 
 function mockVercel(): ProviderRequest[] {
   const requests = mockTokenEndpoint(

@@ -18,7 +18,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -196,9 +196,11 @@ internal fun ArtifactPreviewSequence(
     scopeTitle: String? = null,
     initiallyExpanded: Boolean = false,
 ) {
-    val pager = rememberPagerState(visit.selectedIndex) { visit.entries.size }
+    // The preview slot can host another visit. Resume only this visit's settled page.
+    val pager = remember(visit) { PagerState(visit.selectedIndex) { visit.entries.size } }
     val expanded = rememberImageViewerExpanded(initiallyExpanded)
-    val selectedEntry = visit.entries[pager.settledPage]
+    val settledPage = pager.settledPage
+    val selectedEntry = visit.entries[settledPage]
     val selected = selectedEntry.source
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
     val state by model.state.collectAsStateWithLifecycle()
@@ -209,13 +211,13 @@ internal fun ArtifactPreviewSequence(
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
     val currentStarted = current?.hasReadResult == true || revoked != null
-    LaunchedEffect(model, visit, selectedEntry, pager.settledPage) {
+    LaunchedEffect(model, visit, selectedEntry, settledPage) {
         if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
-        visit.selectedIndex = pager.settledPage
+        visit.selectedIndex = settledPage
         model.select(selected, selectedEntry.item)
     }
-    LaunchedEffect(model, visit, pager.settledPage, visit.entries.size, currentStarted) {
-        model.prepareNeighbors(visit, pager.settledPage, currentStarted)
+    LaunchedEffect(model, visit, settledPage, visit.entries.size, currentStarted) {
+        model.prepareNeighbors(visit, settledPage, currentStarted)
     }
     LaunchedEffect(model, visit, pager) {
         snapshotFlow {

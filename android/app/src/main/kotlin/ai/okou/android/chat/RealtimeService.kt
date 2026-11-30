@@ -35,6 +35,7 @@ data class ChatChanges(
     val messageThreads: Set<String> = emptySet(),
     val detailThreads: Set<String> = emptySet(),
     val artifactThreads: Set<String> = emptySet(),
+    val forYou: Boolean = false,
 ) {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -45,6 +46,7 @@ data class ChatChanges(
             messageThreads + other.messageThreads,
             detailThreads + other.detailThreads,
             artifactThreads + other.artifactThreads,
+            forYou || other.forYou,
         )
 }
 
@@ -62,6 +64,7 @@ internal fun chatChanges(topic: String?): ChatChanges? {
         "threadListChanged" -> return ChatChanges(list = true)
         "chatIndicatorsChanged" -> return ChatChanges(indicators = true)
         "chatThreadReadCursorUpdated" -> return ChatChanges(readCursor = true)
+        "agentSuggestionsChanged" -> return ChatChanges(forYou = true)
     }
     val name = topic?.substringBefore(':') ?: return null
     val id = topic.substringAfter(':', "")

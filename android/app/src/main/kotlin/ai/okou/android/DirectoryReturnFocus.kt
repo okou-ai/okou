@@ -18,9 +18,14 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalInputModeManager
 import kotlin.math.abs
 
-/** Owns one transient keyboard return for the current directory visit. */
+/** Owns one transient row return for the current directory visit. */
 internal class DirectoryReturnFocus {
-    class Request(val rowKey: String, val inputMode: InputMode, val previousIndex: Int?)
+    class Request(
+        val rowKey: String,
+        val inputMode: InputMode,
+        val previousIndex: Int?,
+        val revealItemSize: Int?,
+    )
 
     private val alternativeRows = mutableMapOf<Any, FocusRequester>()
 
@@ -32,12 +37,13 @@ internal class DirectoryReturnFocus {
         inputMode: InputMode,
         keyboardOnly: Boolean = true,
         previousIndex: Int? = null,
+        revealItemSize: Int? = null,
     ) {
         pending =
             rowKey
                 ?.takeIf { !keyboardOnly || inputMode == InputMode.Keyboard }
                 ?.let {
-                    Request(it, inputMode, previousIndex)
+                    Request(it, inputMode, previousIndex, revealItemSize)
                 }
     }
 
