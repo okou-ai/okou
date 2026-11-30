@@ -116,6 +116,9 @@ function serviceEnvSchema() {
     WORKFLOW_ATTACHMENT_CLEANUP_ENABLED: zEnum(["true", "false"]).default(
       "false",
     ),
+    LEGACY_WORKFLOW_BUNDLE_BACKFILL_ENABLED: zEnum(["true", "false"]).default(
+      "false",
+    ),
     R2_ACCESS_KEY_ID: string().min(1),
     R2_ACCOUNT_ID: string().min(1),
     R2_SECRET_ACCESS_KEY: string().min(1),

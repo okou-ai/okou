@@ -1857,6 +1857,11 @@ export const clientContractImportManifest = [
     ],
   },
   {
+    module: "staff-legacy-workflow-bundle-backfill",
+    contracts: ["staffLegacyWorkflowBundleBackfillContract"],
+    bindings: [],
+  },
+  {
     module: "tailscale",
     contracts: ["tailscaleContract"],
     bindings: [

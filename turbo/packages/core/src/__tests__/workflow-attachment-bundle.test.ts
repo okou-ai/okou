@@ -10,7 +10,11 @@ describe("Workflow attachment packages", () => {
     const id = randomUUID();
     const files = [
       { path: "references/参考.md", content: Buffer.from("  内容\n\n") },
-      { path: "scripts/data.bin", content: Buffer.from([0, 255, 128, 10]) },
+      {
+        path: "scripts/data.bin",
+        content: Buffer.from([0, 255, 128, 10]),
+        mode: 0o755 as const,
+      },
     ];
     const first = await prepareWorkflowAttachmentBundle("org_test", id, files);
     const second = await prepareWorkflowAttachmentBundle(

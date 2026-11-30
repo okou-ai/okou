@@ -18,6 +18,7 @@ import { prepareMarketingRewardSources$ } from "../services/marketing-reward-sou
 import { queryOf } from "../context/request";
 import { env } from "../../lib/env";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
+import { processLegacyWorkflowBundleBackfill$ } from "../services/legacy-workflow-bundle-backfill.service";
 
 const process$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!get(hasValidCronSecret$)) {
@@ -59,6 +60,7 @@ const process$ = command(async ({ get, set }, signal: AbortSignal) => {
     rewardProjections,
     invitationObservations,
     domainChecks,
+    workflowBundles,
   ] = await Promise.all([
     set(executeDurableUserExportWork$, {}, workSignal),
     set(executeOnboardingRecommendationWork$, { maxJobs: 1 }, workSignal),
@@ -68,6 +70,7 @@ const process$ = command(async ({ get, set }, signal: AbortSignal) => {
     set(deliverMarketingRewardProjections$, workSignal),
     set(captureMarketingInvitationAuthority$, {}, workSignal),
     set(processHostedDomainChecks$, workSignal),
+    set(processLegacyWorkflowBundleBackfill$, workSignal),
   ]);
   signal.throwIfAborted();
   return {
@@ -81,7 +84,8 @@ const process$ = command(async ({ get, set }, signal: AbortSignal) => {
         rewardEvents.processed +
         rewardProjections +
         invitationObservations.processed +
-        domainChecks,
+        domainChecks +
+        workflowBundles,
       cleaned: cleanedExports.processed + cleanedRecommendations.processed,
     },
   };
