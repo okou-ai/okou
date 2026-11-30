@@ -98,8 +98,7 @@ class LaterParkingReportTests(unittest.TestCase):
         return later.validate(self.root)
 
     def refused(self, changes):
-        original = copy.deepcopy(self.witnesses)
-        report_test.assert_indexed_witness_refusals(self, original, changes)
+        report_test.assert_indexed_witness_refusals(self, changes)
 
     def test_all_four_cases_retain_measurement_limits(self):
         value = self.validate()

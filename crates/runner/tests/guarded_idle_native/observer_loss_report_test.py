@@ -79,12 +79,7 @@ class ObserverLossReportTests(unittest.TestCase):
         return loss.validate(self.root)
 
     def refused(self, changes):
-        original = copy.deepcopy(self.witnesses)
-        for change in changes:
-            self.witnesses = copy.deepcopy(original)
-            change()
-            with self.assertRaises(ValueError):
-                self.validate()
+        report_test.assert_indexed_witness_refusals(self, changes)
 
     def test_all_four_cases_keep_parent_and_measurement_limits(self):
         value = self.validate()
