@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.74.0](https://github.com/okou-ai/okou/compare/android-v0.73.5...android-v0.74.0) (2026-11-30)
+
+
+### Features
+
+* **android:** add weekly and monthly workflow schedules ([#51993](https://github.com/okou-ai/okou/issues/51993)) ([9263bad](https://github.com/okou-ai/okou/commit/9263badf903caebaaba3a483e291bda3e7654338))
+
 ## [0.73.5](https://github.com/okou-ai/okou/compare/android-v0.73.4...android-v0.73.5) (2026-11-30)
 
 
