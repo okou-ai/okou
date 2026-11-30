@@ -169,7 +169,7 @@ class ForYouRootTest {
     }
 
     @Test
-    fun customDirectionKeepsNoteAndUsesAcceptedInputReceipt() {
+    fun customDirectionKeepsNoteAndRepairsFeedReceiptWithTheOriginalInput() {
         val fixture = feed
         fixture.composer.disconnectSend = true
         openFeed()
@@ -204,8 +204,9 @@ class ForYouRootTest {
                 .content,
         )
         assertTrue(fixture.consumes.isEmpty())
-        assertTrue(fixture.composer.requests.any { it.path.orEmpty().endsWith("/status") })
-        assertEquals(1, fixture.composer.requests.count { it.path == "/api/chat/events" })
+        val attempts = fixture.composer.requests.filter { it.path == "/api/chat/events" }
+        assertEquals(2, attempts.size)
+        assertEquals(attempts[0].body.clone().readUtf8(), attempts[1].body.clone().readUtf8())
     }
 
     @Test

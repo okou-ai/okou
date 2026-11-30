@@ -96,7 +96,7 @@ internal class ForYouApiFixture : Closeable {
                     else jsonResponse("""{"id":"$CHAT_PERSONAL","title":"Personal chat"}""")
                 path == "/api/chat/events" && request.method == "POST" -> {
                     val response = previous(request)
-                    if (response?.status?.contains(" 201 ") == true) {
+                    if (!composer.disconnectSend && response?.status?.contains(" 201 ") == true) {
                         val message =
                             Json.parseToJsonElement(request.body.clone().readUtf8())
                                 .jsonObject["userMessage"]

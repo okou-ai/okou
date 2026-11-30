@@ -1667,16 +1667,17 @@ internal class ChatComposerOwner(
         validated: RecoverySelection? = null,
         generation: Long? = null,
     ) {
-        var pending = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
+        val entry = checkNotNull(mutable.value.journal?.entries?.get(op.key))
+        var pending = checkNotNull(entry.pending)
         op.inputMayHaveBeenSent = pending.stage == TextStage.Sending
         op.connection.chatList?.showOutgoingActivity(pending)
-        val recoveryAttempt =
-            mutable.value.journal?.entries?.get(op.key)?.recovery?.takeIf {
-                it.send.clientEventId == pending.eventId
-            }
+        val recoveryAttempt = entry.recovery?.takeIf { it.send.clientEventId == pending.eventId }
         val recoveryGeneration = generation ?: op.connection.recovery?.generation
         val suggestion = op.key.startsWith(SuggestionDraftPrefix)
-        if ((recoveryAttempt != null || suggestion) && pending.stage == TextStage.Sending) {
+        // Replaying a custom direction's original input also repairs its feed receipt.
+        val reconcileInput =
+            recoveryAttempt != null || suggestion && entry.suggestionOption != "custom"
+        if (reconcileInput && pending.stage == TextStage.Sending) {
             val observed = op.connection.service.observeInput(pending.threadId, pending.eventId)
             requireCurrent(op)
             if (observed.threadId != pending.threadId || observed.eventId != pending.eventId)
