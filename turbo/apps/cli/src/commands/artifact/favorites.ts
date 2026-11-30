@@ -32,7 +32,7 @@ function parseLimit(value: string): number {
 const favoriteHelp = `
 Notes:
   - Favorites are personal and scoped to the current workspace
-  - Both artifactLibrary and star must be enabled in Lab
+  - artifactLibrary must be enabled in Lab
   - Saving a favorite does not change sharing or grant access
   - Only favorite or unfavorite when the user asks
   - Use a catalog artifact ID, an Artifact link, or a shared conversation link

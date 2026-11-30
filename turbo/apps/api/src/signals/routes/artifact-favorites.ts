@@ -37,10 +37,7 @@ const favoritesEnabled$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
-  return (
-    isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, context) &&
-    isFeatureEnabled(FeatureSwitchKey.Star, context)
-  );
+  return isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, context);
 });
 
 const statusInput$ = computed((get) => {

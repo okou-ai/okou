@@ -29,7 +29,6 @@ const SHARED_ID = "a0000000-0000-4000-a000-000000000002";
 const UNAVAILABLE_ID = "a0000000-0000-4000-a000-000000000003";
 const features = Object.freeze({
   [FeatureSwitchKey.ArtifactLibrary]: true,
-  [FeatureSwitchKey.Star]: true,
 });
 
 function menuItem(name: string, menu: HTMLElement): HTMLElement {
@@ -454,44 +453,9 @@ async function openExistingArtifactPage(
   expect(screen.queryByText("Favorites")).not.toBeInTheDocument();
 }
 
-test.each(["Grid view", "List view"])(
-  "The existing library keeps search and deletion without direct stars in %s when Star is disabled",
-  async (view) => {
-    await openExistingArtifactPage({
-      [FeatureSwitchKey.ArtifactLibrary]: true,
-      [FeatureSwitchKey.Star]: false,
-    });
-    expect(
-      screen.getByRole("searchbox", { name: "Search artifacts" }),
-    ).toBeInTheDocument();
-    const viewport = getCatalogViewport();
-    if (view === "List view") {
-      click(getButtonByName(view, getCatalogMain()));
-    }
-    await waitFor(() => {
-      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
-    });
-    expect(queryButtonByName("Add to favorites", viewport)).toBeUndefined();
-    expect(
-      queryButtonByName("Remove from favorites", viewport),
-    ).toBeUndefined();
-    click(getButtonByName("More artifact actions", viewport));
-    const menu = await screen.findByRole("menu");
-    expect(
-      queryAllByRoleFast("menuitem", menu).map((item) => {
-        return item.textContent?.trim();
-      }),
-    ).toStrictEqual(["Delete"]);
-  },
-);
-
 test("The existing gallery stays usable when Artifact Library is disabled", async () => {
   await openExistingArtifactPage({
     [FeatureSwitchKey.ArtifactLibrary]: false,
-    [FeatureSwitchKey.Star]: true,
   });
   expect(queryButtonByName("More artifact actions")).toBeUndefined();
   expect(queryButtonByName("Add to favorites")).toBeUndefined();

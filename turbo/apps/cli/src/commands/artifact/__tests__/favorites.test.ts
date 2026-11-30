@@ -199,7 +199,7 @@ describe("artifact favorites", () => {
           {
             error: {
               code: "FORBIDDEN",
-              message: "Enable artifactLibrary and star to use favorites",
+              message: "Favorites are not available",
             },
           },
           { status: 403 },
@@ -212,7 +212,7 @@ describe("artifact favorites", () => {
       }),
     ).rejects.toThrow("CLI exit");
     expect(error.mock.calls.flat().join("\n")).toContain(
-      "Enable artifactLibrary and star",
+      "Favorites are not available",
     );
     expect(exit).toHaveBeenCalledWith(1);
   });
