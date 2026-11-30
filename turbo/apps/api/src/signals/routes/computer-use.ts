@@ -92,22 +92,19 @@ const commandTarget$ = command(
   ) => {
     const auth = get(organizationAuthContext$);
     if (auth.tokenType !== "agent") {
-      return requestedHostId === undefined ? {} : null;
+      return {};
     }
     const deviceMode = await set(remoteDeviceMode$, auth, signal);
-    if (
-      !deviceMode &&
-      requestedHostId !== undefined &&
-      requestedHostId !== auth.computerUseHostId
-    ) {
-      return null;
-    }
+    const targetHostId = deviceMode
+      ? (requestedHostId ?? auth.computerUseHostId)
+      : auth.computerUseHostId;
     return {
       runId: auth.runId,
       deviceMode,
-      targetHostId: deviceMode
-        ? (requestedHostId ?? auth.computerUseHostId)
-        : auth.computerUseHostId,
+      targetHostId:
+        requestedHostId === undefined || requestedHostId === targetHostId
+          ? targetHostId
+          : undefined,
     };
   },
 );
@@ -123,7 +120,10 @@ const commandCreateInner$ = command(
     }
 
     const target = await set(commandTarget$, bodyResult.data.hostId, signal);
-    if (!target || (auth.tokenType === "agent" && !target.targetHostId)) {
+    if (
+      (auth.tokenType === "agent" || bodyResult.data.hostId !== undefined) &&
+      !target.targetHostId
+    ) {
       return computerUseHostNotAuthorized;
     }
 
@@ -203,7 +203,10 @@ const writeCommandCreateInner$ = command(
     }
 
     const target = await set(commandTarget$, bodyResult.data.hostId, signal);
-    if (!target || (auth.tokenType === "agent" && !target.targetHostId)) {
+    if (
+      (auth.tokenType === "agent" || bodyResult.data.hostId !== undefined) &&
+      !target.targetHostId
+    ) {
       return computerUseHostNotAuthorized;
     }
 
@@ -301,7 +304,6 @@ const shellCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       },
     };
   }
-  const target = await set(commandTarget$, parsed.data.hostId, signal);
   if (auth.tokenType !== "agent") {
     return {
       status: 403 as const,
@@ -314,7 +316,8 @@ const shellCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       },
     };
   }
-  if (!target?.targetHostId) {
+  const target = await set(commandTarget$, parsed.data.hostId, signal);
+  if (!target.targetHostId) {
     return computerUseHostNotAuthorized;
   }
   const body = parsed.data;
