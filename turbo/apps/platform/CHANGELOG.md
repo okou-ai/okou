@@ -13,6 +13,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1204.4](https://github.com/okou-ai/okou/compare/app-v0.1204.3...app-v0.1204.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **platform:** stand workspace page headers above their scroll regions ([#52117](https://github.com/okou-ai/okou/issues/52117)) ([8474f4d](https://github.com/okou-ai/okou/commit/8474f4de6e31ff61028a5e8dfb536192f715c73f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.4
+    * @okouai/core bumped to 8.892.0
+    * @okouai/ui bumped to 1.22.68
+
 ## [0.1204.3](https://github.com/okou-ai/okou/compare/app-v0.1204.2...app-v0.1204.3) (2026-11-30)
 
 
