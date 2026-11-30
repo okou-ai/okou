@@ -64,6 +64,16 @@ class ScreenshotScenario {
         val send = CountDownLatch(1)
         val second = UUID.randomUUID().toString()
         api.beforeSendReturn = { send.await() }
+        api.beforeInputStatusReturn = { send.await() }
+        api.beforeHistoryReturn = { threadId ->
+            if (api.created.any { it.getValue("clientThreadId").jsonPrimitive.content == threadId })
+                send.await()
+        }
+        val historyCatchUp = api.chats.historyCatchUp
+        api.chats.historyCatchUp = {
+            if (send.count != 0L) jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+            else historyCatchUp(it)
+        }
         api.chats.projects = {
             jsonResponse(
                 """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"},{"id":"$second","name":"$LongName","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":null,"latestSeqId":0}""",
