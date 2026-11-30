@@ -13,7 +13,7 @@ import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.contentReadStaleDelayMillis
+import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.settings.ModelEffort
 import ai.okou.android.settings.isAutoDefaultModel
@@ -51,9 +51,6 @@ import kotlinx.coroutines.yield
 
 private const val listRetryProgressThreshold = 3
 private const val unreadSnapshotRenewalMillis = 30_000L
-
-internal fun chatSyncNoticeDelayMillis(confirmedAt: Long, now: Long): Long =
-    contentReadStaleDelayMillis(confirmedAt.coerceAtMost(now), now)
 
 enum class ChatReadPhase {
     Idle,
@@ -317,9 +314,7 @@ private val ChatListUiState.unreadConfirmedAt: Long?
     get() = indicatorsConfirmedAt ?: cachedUnread?.confirmedAt
 
 private fun cacheWasStaleAtReadStart(confirmedAt: Long?, startedAt: Long?): Boolean =
-    confirmedAt != null &&
-        startedAt != null &&
-        chatSyncNoticeDelayMillis(confirmedAt, startedAt) == 0L
+    confirmedAt != null && startedAt != null && contentReadCacheIsStale(confirmedAt, startedAt)
 
 private val ChatListUiState.listReadStartedStale: Boolean
     get() = cacheWasStaleAtReadStart(confirmedAt, listReadStartedAt)
@@ -727,7 +722,7 @@ class ChatListModel(
                 (state.indicators == null ||
                     state.indicatorsPhase == ChatReadPhase.Failed ||
                     state.indicatorsConfirmedAt?.let {
-                        chatSyncNoticeDelayMillis(it, wallMillis()) == 0L
+                        contentReadCacheIsStale(it, wallMillis())
                     } == true)
         ) {
             refreshIndicators()

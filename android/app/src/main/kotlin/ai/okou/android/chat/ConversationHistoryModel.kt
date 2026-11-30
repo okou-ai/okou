@@ -4,6 +4,7 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.contentReadCacheIsStale
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -40,7 +41,7 @@ data class ConversationUiState(
     val detailPhase: ChatReadPhase = ChatReadPhase.Idle,
     val detailFailure: Exception? = null,
     val initialReadFailed: Boolean = false,
-    val syncProgressDelayMillis: Long? = null,
+    val refreshStartedStale: Boolean = false,
     val consecutiveReadFailures: Int = 0,
     val readRound: TimeMark? = null,
 )
@@ -217,11 +218,15 @@ class ConversationHistoryModel(
         val ticket = generation
         val eviction = accessEvictions[thread.id]
         val readRound = state.readRound ?: MemorySnapshotClock.markNow()
+        val startedAt = wallMillis()
         publish(
             state.copy(
                 phase = if (eviction == null) HistoryPhase.Loading else HistoryPhase.Missing,
                 confirmation = null,
-                syncProgressDelayMillis = confirmed?.history?.progressDelayMillis(),
+                refreshStartedStale =
+                    confirmed?.history?.let {
+                        contentReadCacheIsStale(it.confirmedAt, startedAt)
+                    } == true,
                 readRound = readRound,
                 consecutiveReadFailures = 0,
                 initialReadFailed = false,
@@ -248,7 +253,7 @@ class ConversationHistoryModel(
                         transcript = transcript,
                         source = ChatListSource.Cache,
                         initialReadFailed = false,
-                        syncProgressDelayMillis = saved.progressDelayMillis(),
+                        refreshStartedStale = contentReadCacheIsStale(saved.confirmedAt, startedAt),
                     ),
                 )
             }
@@ -288,7 +293,7 @@ class ConversationHistoryModel(
                         source = ChatListSource.Network,
                         cacheUnavailable = diskFailed,
                         initialReadFailed = false,
-                        syncProgressDelayMillis = null,
+                        refreshStartedStale = false,
                         readRound = null,
                         consecutiveReadFailures = 0,
                         // Equal rows still complete a new read; StateFlow may conflate phases.
@@ -302,7 +307,7 @@ class ConversationHistoryModel(
                     publish(
                         currentState.copy(
                             readRound = null,
-                            syncProgressDelayMillis = null,
+                            refreshStartedStale = false,
                             consecutiveReadFailures = 0,
                         ),
                     )
@@ -324,7 +329,7 @@ class ConversationHistoryModel(
                                 // A transient read can end before the visible visit starts its
                                 // retries. Keep the same initial feedback across that handoff.
                                 initialReadFailed = state.transcript == null && !retryable,
-                                syncProgressDelayMillis = null,
+                                refreshStartedStale = false,
                                 readRound =
                                     readRound.takeIf { state.transcript == null && retryable },
                                 consecutiveReadFailures = 0,
@@ -335,9 +340,6 @@ class ConversationHistoryModel(
             }
         }
     }
-
-    private fun CachedHistory.progressDelayMillis() =
-        chatSyncNoticeDelayMillis(confirmedAt, wallMillis())
 
     private suspend fun readWithRetry(
         threadId: String,
@@ -419,7 +421,7 @@ class ConversationHistoryModel(
                 phase = HistoryPhase.Missing,
                 confirmation = null,
                 initialReadFailed = false,
-                syncProgressDelayMillis = null,
+                refreshStartedStale = false,
                 readRound = null,
                 consecutiveReadFailures = 0,
                 detail = null,

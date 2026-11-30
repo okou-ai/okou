@@ -2215,7 +2215,7 @@ dependencies = [
 
 [[package]]
 name = "guest-state-restore"
-version = "0.4.58"
+version = "0.4.59"
 dependencies = [
  "guest-contracts",
  "guest-storage-apply",
@@ -2226,7 +2226,7 @@ dependencies = [
 
 [[package]]
 name = "guest-storage-apply"
-version = "0.32.70"
+version = "0.33.0"
 dependencies = [
  "cli-test-support",
  "flate2",
@@ -4161,7 +4161,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.254.9"
+version = "0.254.11"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4235,7 +4235,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.27.9"
+version = "0.27.11"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4308,7 +4308,7 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.18.61"
+version = "0.18.63"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4517,7 +4517,7 @@ dependencies = [
 
 [[package]]
 name = "runner-storage"
-version = "0.12.45"
+version = "0.12.47"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4562,7 +4562,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.30.10"
+version = "0.30.12"
 dependencies = [
  "api-contracts",
  "async-trait",

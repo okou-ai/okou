@@ -53,7 +53,7 @@ export default createRule({
         }
 
         const withoutRenderProp = firstArg.properties.find(
-          (prop): prop is TSESTree.Property =>
+          (prop): prop is TSESTree.ObjectExpressionProperty =>
             prop.type === AST_NODE_TYPES.Property &&
             prop.key.type === AST_NODE_TYPES.Identifier &&
             prop.key.name === "withoutRender",

@@ -1,5 +1,21 @@
 # Changelog
 
+## [10.47.6](https://github.com/okou-ai/okou/compare/cli-v10.47.5...cli-v10.47.6) (2026-11-30)
+
+
+### Bug Fixes
+
+* recover desktop authorization in both remote device modes ([#52005](https://github.com/okou-ai/okou/issues/52005)) ([048870f](https://github.com/okou-ai/okou/commit/048870fa6e7955cd64d190a9dee9bc94d6c2eb7f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.148.0
+    * @okouai/core bumped to 8.891.1
+    * @okouai/pi-agent-runtime bumped to 1.52.119
+
 ## [10.47.5](https://github.com/okou-ai/okou/compare/cli-v10.47.4...cli-v10.47.5) (2026-11-30)
 
 

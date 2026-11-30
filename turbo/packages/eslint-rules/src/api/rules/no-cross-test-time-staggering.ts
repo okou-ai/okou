@@ -272,11 +272,7 @@ export const noCrossTestTimeStaggering = createRule({
           return (
             (property.computed &&
               dependsOnSharedMutable(property.key, nextSeen)) ||
-            (property.value.type !== AST_NODE_TYPES.AssignmentPattern &&
-              dependsOnSharedMutable(
-                property.value as TSESTree.Expression,
-                nextSeen,
-              ))
+            dependsOnSharedMutable(property.value, nextSeen)
           );
         });
       }

@@ -13,8 +13,8 @@ import kotlinx.coroutines.delay
 internal const val ContentReadFeedbackDelayMillis = 250L
 private const val ContentReadFreshnessMillis = 10 * 60_000L
 
-internal fun contentReadStaleDelayMillis(confirmedAt: Long, nowMillis: Long): Long =
-    (ContentReadFreshnessMillis + 1 - (nowMillis - confirmedAt)).coerceAtLeast(0L)
+internal fun contentReadCacheIsStale(confirmedAt: Long, startedAt: Long): Boolean =
+    confirmedAt < startedAt - ContentReadFreshnessMillis
 
 @Composable
 internal fun rememberContentReadSkeleton(
