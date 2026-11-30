@@ -2,6 +2,7 @@
 
 pub mod app_state;
 mod authority_invalidation;
+mod authority_request;
 mod authority_response;
 mod cloudflare;
 mod connector_accounts;

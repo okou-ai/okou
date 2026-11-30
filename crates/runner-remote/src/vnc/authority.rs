@@ -543,19 +543,17 @@ impl Authority {
             failure_reason: observation.failure,
         };
         let report = async {
-            let body = serde_json::to_value(request).ok()?;
-            let mut request = self
-                .http
-                .json_request(
-                    routes::observations::route(routes::observations::Params {
-                        run_id: &run.to_string(),
-                    }),
-                    &self.token,
-                    &body,
-                )
-                .ok()?;
-            crate::authority_response::advertise_device_policy(&mut request);
-            let response = self.transport.execute(request).await.ok()?;
+            let response = crate::authority_request::send(
+                &self.http,
+                &self.transport,
+                &self.token,
+                routes::observations::route(routes::observations::Params {
+                    run_id: &run.to_string(),
+                }),
+                &request,
+            )
+            .await
+            .ok()?;
             response.status().is_success().then_some(())
         };
         // Reporting outages never change connection results.
@@ -593,22 +591,16 @@ impl Authority {
         route: api_contracts::ResolvedRoute,
         body: &impl Serialize,
     ) -> Result<(T, Option<chrono::DateTime<chrono::Utc>>, bool), Failure> {
-        let body = serde_json::to_value(body).map_err(|_| Failure::Authority)?;
-        let mut request = self
-            .http
-            .json_request(route, &self.token, &body)
-            .map_err(|_| Failure::Authority)?;
-        crate::authority_response::advertise_device_policy(&mut request);
-        let response = self
-            .transport
-            .execute(request)
-            .await
-            .map_err(|_| Failure::Authority)?;
-        let device_policy = crate::authority_response::uses_device_policy(&response);
-        crate::authority_response::decode(response, "x-vnc-connection-created-at")
-            .await
-            .map(|(body, created_at)| (body, created_at, device_policy))
-            .map_err(|_| Failure::Authority)
+        crate::authority_request::call(
+            &self.http,
+            &self.transport,
+            &self.token,
+            route,
+            body,
+            "x-vnc-connection-created-at",
+        )
+        .await
+        .map_err(|_| Failure::Authority)
     }
 
     pub(super) async fn resolve(
