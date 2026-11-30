@@ -61,6 +61,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -197,7 +198,8 @@ class SavedUiStateTest {
 
     @Test
     fun searchReportsReadFailuresAndShowsConfirmedEmptyResults() {
-        val search = ChatSearchState(TextFieldValue("Release"))
+        val readClock = TestTimeSource()
+        val search = ChatSearchState(TextFieldValue("Release"), markScopeStart = readClock::markNow)
         val savedChat = searchResult("release", "Release notes")
         var chats by
             mutableStateOf(
@@ -313,6 +315,8 @@ class SavedUiStateTest {
                 )
         }
         compose.onNodeWithText("Release notes").assertIsDisplayed()
+        compose.onNode(searchProgress).assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(320)
         compose.onNode(searchProgress).assertIsDisplayed()
         compose.onNodeWithTag("chat_search_feedback").assertDoesNotExist()
     }
