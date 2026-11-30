@@ -324,6 +324,7 @@ internal fun ChatConnectorOptionsButton(
             effort = choice?.let { selection.effortFor(it) },
             fast = selection.fast && choice?.fastMultiplier != null,
             catalogUnavailable = catalog == null && modelState?.catalogUnavailable == true,
+            catalogReadStartedAt = modelState?.catalogReadStartedAt,
             select = { id ->
                 val selectedChoice = modelChoices?.firstOrNull { it.id == id && it.canSelect }
                 if (id == null || selectedChoice != null) {

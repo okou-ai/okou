@@ -5,6 +5,8 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.markContentReadStart
+import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -24,6 +26,7 @@ internal data class ProactiveSettingState(
     val choice: ProactiveChoice? = null,
     val readFailed: Boolean = false,
     val hidden: Boolean = false,
+    val initialReadStartedAt: TimeMark? = null,
 ) {
     val pending: Boolean?
         get() = choice?.enabled
@@ -123,14 +126,26 @@ internal class ProactiveSettingOwner(
         }
         readRequested = false
         reading = scope.launch {
+            var startedAt: TimeMark? = null
             try {
                 restore()
+                if (mutable.value.confirmed == null) {
+                    startedAt = markContentReadStart()
+                    mutable.value =
+                        mutable.value.copy(
+                            readFailed = false,
+                            initialReadStartedAt = startedAt,
+                        )
+                }
                 publish(readPreference())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 failedRead(error)
             } finally {
+                val latest = mutable.value
+                if (startedAt != null && latest.initialReadStartedAt === startedAt)
+                    mutable.value = latest.copy(initialReadStartedAt = null)
                 if (reading == currentCoroutineContext()[Job]) {
                     reading = null
                     refreshIfRequested()
@@ -158,6 +173,9 @@ internal class ProactiveSettingOwner(
         val retiring = reading
         // A cancellation can run the reader's cleanup on this dispatcher immediately.
         reading = null
+        val current = mutable.value
+        if (current.initialReadStartedAt != null)
+            mutable.value = current.copy(initialReadStartedAt = null)
         retiring?.cancel()
     }
 
@@ -272,7 +290,12 @@ internal class ProactiveSettingOwner(
             discardConfirmation()
         } else {
             mutable.value =
-                mutable.value.copy(confirmed = value, readFailed = false, hidden = false)
+                mutable.value.copy(
+                    confirmed = value,
+                    readFailed = false,
+                    hidden = false,
+                    initialReadStartedAt = null,
+                )
             cache?.save(
                 identity,
                 setting.cacheKey,
@@ -290,6 +313,7 @@ internal class ProactiveSettingOwner(
                 choice = null,
                 readFailed = !hide,
                 hidden = hide,
+                initialReadStartedAt = null,
             )
         cache?.save(identity, setting.cacheKey, ProactivePreference.serializer(), null)
     }
@@ -317,7 +341,7 @@ internal class ProactiveSettingOwner(
         onSessionFailure(error)
         requireCurrent()
         if (error is ApiFailure.Http && error.status == 403) discardConfirmation()
-        else mutable.value = mutable.value.copy(readFailed = true)
+        else mutable.value = mutable.value.copy(readFailed = true, initialReadStartedAt = null)
     }
 
     private suspend fun requireCurrent() {

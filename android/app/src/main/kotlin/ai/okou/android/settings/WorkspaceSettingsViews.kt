@@ -324,7 +324,7 @@ internal fun SettingsReadError(
 @Composable
 internal fun SettingsPlaceholder(
     loadingLabel: String? = null,
-    visible: Boolean = rememberContentReadSkeleton(),
+    visible: Boolean,
     layoutReference: (@Composable () -> Unit)? = null,
 ) {
     val semantics =

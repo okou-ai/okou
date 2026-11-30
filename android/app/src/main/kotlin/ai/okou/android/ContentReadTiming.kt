@@ -8,10 +8,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 
 internal const val ContentReadFeedbackDelayMillis = 250L
 private const val ContentReadFreshnessMillis = 10 * 60_000L
+
+/** Keep replacement reads distinct even when the clock returns the same tick. */
+internal fun markContentReadStart(): TimeMark =
+    object : TimeMark by TimeSource.Monotonic.markNow() {}
 
 internal fun contentReadCacheIsStale(confirmedAt: Long, startedAt: Long): Boolean =
     confirmedAt < startedAt - ContentReadFreshnessMillis

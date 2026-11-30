@@ -4,6 +4,7 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.DefaultModelPreference
+import ai.okou.android.api.generated.RecoveryCatalog
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
@@ -102,10 +103,31 @@ class DefaultModelSettingsTest {
                 }
                 fixtureResponse(request)
             }
-            val model = model(api)
+            val releaseCatalog = CompletableDeferred<Unit>()
+            val remote =
+                object : WorkspaceSession by api.service {
+                    override suspend fun recoveryCatalog(): RecoveryCatalog {
+                        releaseCatalog.await()
+                        return api.service.recoveryCatalog()
+                    }
+                }
+            val model = model(api, service = remote)
             model.showSettings(SettingsDestination.Overview)
             model.foreground(true)
+            runCurrent()
+            val startedAt = checkNotNull(model.state.value.catalogReadStartedAt)
+            model.showComposerOptions(true)
+            model.showSettings(SettingsDestination.ModelAccounts)
+            assertTrue(model.state.value.catalogReadStartedAt === startedAt)
+            model.showComposerOptions(false)
+            assertNull(model.state.value.catalogReadStartedAt)
+
+            model.showSettings(SettingsDestination.Overview)
+            runCurrent()
+            assertTrue(checkNotNull(model.state.value.catalogReadStartedAt) !== startedAt)
+            releaseCatalog.complete(Unit)
             val loaded = model.state.first { it.options != null && it.record != null }
+            assertNull(loaded.catalogReadStartedAt)
             assertNull(loaded.selected)
             assertEquals(0, reads.get())
             model.showSettings(SettingsDestination.Instructions)
