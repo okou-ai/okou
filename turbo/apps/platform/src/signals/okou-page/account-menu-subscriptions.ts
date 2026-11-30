@@ -4,6 +4,7 @@ import type {
   ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
 import {
+  formatSubscriptionPlan,
   subscriptionUsageWindowRemainingPercent,
   subscriptionUsageWindows,
 } from "../../lib/subscription-usage-windows.ts";
@@ -24,6 +25,7 @@ export type AccountMenuSubscriptionUsageWindow = NonNullable<
 
 export interface AccountMenuSubscriptionUsageRow {
   readonly type: ModelProviderType;
+  readonly label: string;
   readonly usage: AccountMenuSubscriptionUsage | null;
   readonly credits?: ModelProviderResponse["subscriptionCredits"];
   readonly resetCredits?: number | null;
@@ -50,10 +52,12 @@ export const sidebarSubscriptionUsage$ = computed(async (get) => {
 });
 
 export const ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS = [
-  { type: "codex-oauth-token" },
-  { type: "claude-code-oauth-token" },
+  { type: "codex-oauth-token", label: "ChatGPT" },
+  { type: "claude-code-oauth-token", label: "Claude" },
+  { type: "antigravity", label: "Google AI" },
 ] as const satisfies readonly {
   readonly type: ModelProviderType;
+  readonly label: string;
 }[];
 
 interface AccountMenuSubscriptionUsageRowsCache {
@@ -139,12 +143,19 @@ export function accountMenuSubscriptionUsageRows(
     const credits = provider.needsReconnect
       ? undefined
       : provider.subscriptionCredits;
-    if (subscriptionUsageWindows(usage).length === 0 && credits === undefined) {
+    if (
+      provider.type !== "antigravity" &&
+      subscriptionUsageWindows(usage).length === 0 &&
+      credits === undefined
+    ) {
       return [];
     }
+    const plan =
+      provider.type === "antigravity" ? formatSubscriptionPlan(provider) : null;
     return [
       {
         type: definition.type,
+        label: plan ? `${definition.label} ${plan}` : definition.label,
         usage,
         ...(credits === undefined ? {} : { credits }),
         ...(provider.type !== "codex-oauth-token" ||

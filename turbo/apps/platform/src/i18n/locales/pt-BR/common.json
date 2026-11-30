@@ -5823,6 +5823,7 @@
         "resetTimeUnavailable": "Horário de redefinição indisponível",
         "usage": "Uso de {{provider}}",
         "usageRemaining": "{{provider}}: {{window}} restante",
+        "usageUnavailable": "Uso indisponível",
         "weeklyLimit": "Limite semanal"
       },
       "switchAccount": "Trocar de conta",

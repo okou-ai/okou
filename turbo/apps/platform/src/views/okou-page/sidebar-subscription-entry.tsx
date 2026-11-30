@@ -73,7 +73,7 @@ export function SidebarSubscriptionUsage({
         side="right"
         align="end"
         sideOffset={10}
-        className="w-[240px] p-1"
+        className="max-h-[var(--available-height)] w-[240px] overflow-y-auto p-1"
         aria-label={label}
       >
         <AccountMenuSubscriptionsPanel
