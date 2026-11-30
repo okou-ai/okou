@@ -184,9 +184,9 @@ internal fun ChatComposerField(
     val label = stringResource(R.string.composer_message)
     val sendLabel = stringResource(R.string.composer_send)
     val destination = newChatProject.takeIf { entry.createdThreadId == null }
-    val destinationDescription = destination?.let {
-        stringResource(R.string.composer_project_destination, it)
-    }
+    val editorDescription =
+        destination?.let { stringResource(R.string.composer_project_destination, label, it) }
+            ?: label
     val connectorStatus = connectorSave?.let { stringResource(it.message()) }
     val textStyle =
         MaterialTheme.typography.bodyLarge.copy(
@@ -572,11 +572,7 @@ internal fun ChatComposerField(
                                         true
                                     }
                                     .testTag("message_input")
-                                    .semantics {
-                                        contentDescription = label
-                                        if (destinationDescription != null)
-                                            stateDescription = destinationDescription
-                                    },
+                                    .semantics { contentDescription = editorDescription },
                             enabled = state.journal != null,
                             textStyle = textStyle,
                             cursorBrush = SolidColor(colors.onSurface),

@@ -74,7 +74,7 @@
     <string name="composer_message">Message</string>
     <string name="composer_send">Send</string>
     <string name="composer_send_to">Send to</string>
-    <string name="composer_project_destination">Send to %1$s</string>
+    <string name="composer_project_destination">%1$s. Send to %2$s</string>
     <string name="composer_local_failed">Draft changes could not be saved on this device.</string>
     <string name="composer_unconfirmed">Message delivery is unconfirmed.</string>
     <string name="composer_sending">Sending…</string>

@@ -73,7 +73,7 @@
     <string name="composer_message">Mensaje</string>
     <string name="composer_send">Enviar</string>
     <string name="composer_send_to">Enviar a</string>
-    <string name="composer_project_destination">Enviar a %1$s</string>
+    <string name="composer_project_destination">%1$s. Enviar a %2$s</string>
     <string name="composer_local_failed">No se pudieron guardar los cambios del borrador en este dispositivo.</string>
     <string name="composer_unconfirmed">La entrega del mensaje no está confirmada.</string>
     <string name="composer_sending">Enviando…</string>
