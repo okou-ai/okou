@@ -1,9 +1,13 @@
 package ai.okou.android
 
+import ai.okou.android.settings.DefaultModelChoice
+import ai.okou.android.settings.ModelPickerSheet
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.IntState
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -14,6 +18,7 @@ import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
@@ -40,6 +45,7 @@ class SettingsChoiceListTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val restoration = StateRestorationTester(compose)
     private val windowWidth = mutableIntStateOf(360)
+    private val windowHeight = mutableIntStateOf(480)
 
     @Test
     fun opensAtTheSelectionAndOnlySavesWhenTheFocusedChoiceIsActivated() = keyboard {
@@ -101,7 +107,83 @@ class SettingsChoiceListTest {
         compose.runOnIdle { assertEquals(listOf(19), submissions) }
     }
 
-    private fun show(selected: IntState, onSelect: (Int) -> Unit) {
+    @Test
+    fun modelPickerRetainsTheFocusedOptionAcrossWindowShapes() = keyboard {
+        val first = model("first")
+        val second = model("second")
+        val choices = mutableStateOf(listOf(first, second))
+        val selected = mutableStateOf(first.id)
+        val submissions = mutableListOf<String?>()
+        setAdaptiveContent {
+            ModelPickerSheet(
+                title = "Model picker",
+                choices = choices.value,
+                selectedId = selected.value,
+                effort = null,
+                fast = false,
+                select = {
+                    submissions.add(it)
+                    if (it != null) selected.value = it
+                },
+                selectEffort = {},
+                selectFast = {},
+                dismiss = {},
+            )
+        }
+        val firstRow = compose.onNode(hasText(first.label) and isSelectable())
+        val secondRow = compose.onNode(hasText(second.label) and isSelectable())
+        firstRow.assertIsSelected().assertIsFocused()
+        firstRow.performKeyInput { pressKey(Key.DirectionDown) }
+        secondRow.assertIsFocused().assertIsNotSelected()
+
+        compose.runOnIdle { windowWidth.intValue = 900 }
+        secondRow.assertIsDisplayed().assertIsFocused().assertIsNotSelected()
+        firstRow.assertIsSelected()
+        compose.runOnIdle { windowHeight.intValue = 400 }
+        secondRow.assertIsDisplayed().assertIsFocused().assertIsNotSelected()
+
+        compose.runOnIdle {
+            choices.value = listOf(first, second.copy(canSelect = false))
+            windowWidth.intValue = 360
+            windowHeight.intValue = 480
+        }
+        secondRow.assertIsNotEnabled()
+        firstRow.assertIsFocused().assertIsSelected()
+        compose.runOnIdle { assertEquals(emptyList<String?>(), submissions) }
+
+        firstRow.performKeyInput { pressKey(Key.DirectionUp) }
+        val auto = compose.onNode(hasText("Auto") and isSelectable()).assertIsFocused()
+        auto.assertIsNotSelected().performKeyInput { pressKey(Key.Enter) }
+        compose.runOnIdle { assertEquals(listOf<String?>(null), submissions) }
+    }
+
+    private fun model(id: String) =
+        DefaultModelChoice(id, "Model $id", canSelect = true, emptyList(), null, null)
+
+    private fun show(selected: IntState, onSelect: (Int) -> Unit) = setAdaptiveContent {
+        SettingsPickerRow("Settings entry", null, leading = {}) { dismiss ->
+            SettingsChoiceSheet(
+                "Choose entry",
+                dismiss,
+                (0..23).toList(),
+                selected.intValue,
+                Int::toString,
+            ) { option, position ->
+                SettingsChoiceRow(
+                    "Option $option",
+                    option == selected.intValue,
+                    enabled = true,
+                    onClick = {
+                        dismiss()
+                        onSelect(option)
+                    },
+                    modifier = position,
+                )
+            }
+        }
+    }
+
+    private fun setAdaptiveContent(content: @Composable () -> Unit) {
         val keyboard =
             object : InputModeManager {
                 override val inputMode = InputMode.Keyboard
@@ -118,32 +200,14 @@ class SettingsChoiceListTest {
                         override val containerSize: IntSize
                             get() =
                                 with(density) {
-                                    IntSize(windowWidth.intValue.dp.roundToPx(), 480.dp.roundToPx())
+                                    IntSize(
+                                        windowWidth.intValue.dp.roundToPx(),
+                                        windowHeight.intValue.dp.roundToPx(),
+                                    )
                                 }
                     },
             ) {
-                OkouTheme(dark = false) {
-                    SettingsPickerRow("Settings entry", null, leading = {}) { dismiss ->
-                        SettingsChoiceSheet(
-                            "Choose entry",
-                            dismiss,
-                            (0..23).toList(),
-                            selected.intValue,
-                            Int::toString,
-                        ) { option, position ->
-                            SettingsChoiceRow(
-                                "Option $option",
-                                option == selected.intValue,
-                                enabled = true,
-                                onClick = {
-                                    dismiss()
-                                    onSelect(option)
-                                },
-                                modifier = position,
-                            )
-                        }
-                    }
-                }
+                OkouTheme(dark = false, content = content)
             }
         }
     }
