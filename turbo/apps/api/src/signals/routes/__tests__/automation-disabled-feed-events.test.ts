@@ -6,8 +6,10 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { cronExecuteWorkflowAutomationsContract } from "@okouai/api-contracts/contracts/cron";
 import {
+  FEED_PAGE_SIZE,
   feedContract,
   type PlatformEvent,
+  type SuggestionCreate,
 } from "@okouai/api-contracts/contracts/feed";
 import {
   workflowAutomationsContract,
@@ -241,7 +243,7 @@ async function completeFailedManualRun(
 }
 
 describe("recurring automation auto-disable platform feed events", () => {
-  it("keeps platform events intact when an Agent reuses their identity for a suggestion", async () => {
+  it("keeps a platform event intact through an ID collision and outside the visible summary page", async () => {
     const scenario = await createScenario();
     for (let failure = 0; failure < 3; failure++) {
       await completeFailedManualRun(scenario);
@@ -263,57 +265,81 @@ describe("recurring automation auto-disable platform feed events", () => {
     );
     const execution = await runs.executionInput(run.runId);
     owned.sandboxToken = execution.sandboxToken;
-    await accept(
-      feedClient().create({
-        headers: {
-          authorization: `Bearer ${okouTokenFromExecution(execution)}`,
-        },
-        body: {
-          id: event.id,
-          type: "suggestion",
-          priority: 0,
-          content: {
-            title: "Review the failed automation",
-            rationale: "The scheduled report stopped after repeated failures.",
-            options: [
-              {
-                id: "review",
-                label: "Review automation",
-                description: "Investigate the report's failures.",
-                threadId: null,
-                draft: {
-                  draftUserMessage: {
-                    version: 1,
-                    parts: [{ type: "text", text: "Review this automation." }],
-                  },
-                  draftAttachments: null,
-                },
+    const agentHeaders = {
+      authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+    };
+    const suggestion: SuggestionCreate = {
+      id: event.id,
+      type: "suggestion",
+      priority: event.priority + 1,
+      content: {
+        title: "Review the failed automation",
+        rationale: "The scheduled report stopped after repeated failures.",
+        options: [
+          {
+            id: "review",
+            label: "Review automation",
+            description: "Investigate the report's failures.",
+            threadId: null,
+            draft: {
+              draftUserMessage: {
+                version: 1,
+                parts: [{ type: "text", text: "Review this automation." }],
               },
-            ],
-            customOption: {
-              id: "custom",
-              threadId: null,
-              draft: {
-                draftUserMessage: {
-                  version: 1,
-                  parts: [
-                    {
-                      type: "feedback",
-                      quote:
-                        "The scheduled report stopped after repeated failures.",
-                      note: [],
-                    },
-                  ],
-                },
-                draftAttachments: null,
-              },
+              draftAttachments: null,
             },
           },
+        ],
+        customOption: {
+          id: "custom",
+          threadId: null,
+          draft: {
+            draftUserMessage: {
+              version: 1,
+              parts: [
+                {
+                  type: "feedback",
+                  quote:
+                    "The scheduled report stopped after repeated failures.",
+                  note: [],
+                },
+              ],
+            },
+            draftAttachments: null,
+          },
         },
-      }),
+      },
+    };
+    const feed = feedClient();
+    await accept(
+      feed.create({ headers: agentHeaders, body: suggestion }),
       [409],
     );
     await expect(inbox(scenario.actor)).resolves.toStrictEqual([event]);
+    for (let index = 0; index < FEED_PAGE_SIZE; index++) {
+      await accept(
+        feed.create({
+          headers: agentHeaders,
+          body: { ...suggestion, id: randomUUID() },
+        }),
+        [200],
+      );
+    }
+    const headers = authHeaders(scenario.actor);
+    await accept(
+      feed.updateSources({
+        headers,
+        body: { suggestions: false, systemUpdates: true },
+      }),
+      [200],
+    );
+    expect((await accept(feed.summary({ headers }), [200])).body).toMatchObject(
+      {
+        unreadCount: 0,
+        hasUnread: false,
+        firstItem: { type: "suggestion" },
+      },
+    );
     const peer = workflows.user({ orgId: scenario.actor.orgId });
     const otherWorkspace = workflows.user({ userId: scenario.actor.userId });
     for (const outsider of [peer, otherWorkspace]) {
@@ -386,7 +412,7 @@ describe("recurring automation auto-disable platform feed events", () => {
     );
     expect(
       (await accept(feedClient().summary({ headers }), [200])).body,
-    ).toStrictEqual({ hasUnread: true, firstItem: delivered[0] });
+    ).toStrictEqual({ unreadCount: 1, hasUnread: true, firstItem: notice });
     await accept(
       feedClient().updateSources({
         headers,
@@ -395,8 +421,8 @@ describe("recurring automation auto-disable platform feed events", () => {
       [200],
     );
     expect(
-      (await accept(feedClient().summary({ headers }), [200])).body.hasUnread,
-    ).toBeFalsy();
+      (await accept(feedClient().summary({ headers }), [200])).body,
+    ).toStrictEqual({ unreadCount: 0, hasUnread: false, firstItem: notice });
     await expect(inbox(scenario.actor)).resolves.toStrictEqual(delivered);
     await accept(
       feedClient().updateSources({
@@ -409,8 +435,8 @@ describe("recurring automation auto-disable platform feed events", () => {
       (await accept(feedClient().sources({ headers }), [200])).body,
     ).toMatchObject({ systemUpdates: false, offers: true });
     expect(
-      (await accept(feedClient().summary({ headers }), [200])).body.hasUnread,
-    ).toBeFalsy();
+      (await accept(feedClient().summary({ headers }), [200])).body,
+    ).toMatchObject({ unreadCount: 0, hasUnread: false });
     await accept(
       feedClient().updateSources({
         headers,
@@ -419,15 +445,15 @@ describe("recurring automation auto-disable platform feed events", () => {
       [200],
     );
     expect(
-      (await accept(feedClient().summary({ headers }), [200])).body.hasUnread,
-    ).toBeTruthy();
+      (await accept(feedClient().summary({ headers }), [200])).body,
+    ).toMatchObject({ unreadCount: 1, hasUnread: true });
     await accept(
       feedClient().markRead({ headers, params: { id: notice.id } }),
       [200],
     );
     expect(
-      (await accept(feedClient().summary({ headers }), [200])).body.hasUnread,
-    ).toBeFalsy();
+      (await accept(feedClient().summary({ headers }), [200])).body,
+    ).toStrictEqual({ unreadCount: 0, hasUnread: false, firstItem: notice });
     await expect(inbox(scenario.actor)).resolves.toStrictEqual(delivered);
     expect((await readAutomation(scenario)).enabled).toBeFalsy();
   });

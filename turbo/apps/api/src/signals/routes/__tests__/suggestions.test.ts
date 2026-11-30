@@ -126,7 +126,7 @@ async function primaryRun() {
   };
 }
 describe("Agent suggestions", () => {
-  it("persists read receipts without consuming cards and scopes unread state to the five visible cards", async () => {
+  it("counts unread cards on the visible page and updates the count after read receipts", async () => {
     const fixture = await primaryRun();
     createRouteMocks(context).clerk.session(
       fixture.actor.userId,
@@ -136,6 +136,7 @@ describe("Agent suggestions", () => {
     expect(
       (await accept(api.summary({ headers: humanHeaders }), [200])).body,
     ).toStrictEqual({
+      unreadCount: 0,
       hasUnread: false,
       firstItem: null,
     });
@@ -180,6 +181,7 @@ describe("Agent suggestions", () => {
     expect(
       (await accept(api.summary({ headers: humanHeaders }), [200])).body,
     ).toStrictEqual({
+      unreadCount: 5,
       hasUnread: true,
       firstItem: displayed.body.items[0],
     });
@@ -210,6 +212,13 @@ describe("Agent suggestions", () => {
       [200],
     );
     expect(repeated.body.readAt).toBe(receipt.body.readAt);
+    expect(
+      (await accept(api.summary({ headers: humanHeaders }), [200])).body,
+    ).toStrictEqual({
+      unreadCount: 4,
+      hasUnread: true,
+      firstItem: firstDisplayed,
+    });
     for (const card of displayed.body.items.slice(1)) {
       await accept(
         api.markRead({ headers: humanHeaders, params: { id: card.id } }),
@@ -219,6 +228,7 @@ describe("Agent suggestions", () => {
     expect(
       (await accept(client().summary({ headers: humanHeaders }), [200])).body,
     ).toStrictEqual({
+      unreadCount: 0,
       hasUnread: false,
       firstItem: displayed.body.items[0],
     });
@@ -244,25 +254,22 @@ describe("Agent suggestions", () => {
       }),
     ).toBeTruthy();
     expect(
-      (await accept(api.summary({ headers: humanHeaders }), [200])).body
-        .hasUnread,
-    ).toBeTruthy();
+      (await accept(api.summary({ headers: humanHeaders }), [200])).body,
+    ).toMatchObject({ unreadCount: 1, hasUnread: true });
     await accept(
       api.markRead({ headers: humanHeaders, params: { id: overflow.id } }),
       [200],
     );
     expect(
-      (await accept(client().summary({ headers: humanHeaders }), [200])).body
-        .hasUnread,
-    ).toBeFalsy();
+      (await accept(client().summary({ headers: humanHeaders }), [200])).body,
+    ).toMatchObject({ unreadCount: 0, hasUnread: false });
     await accept(
       api.create({ headers: fixture.headers, body: input(12) }),
       [200],
     );
     expect(
-      (await accept(api.summary({ headers: humanHeaders }), [200])).body
-        .hasUnread,
-    ).toBeTruthy();
+      (await accept(api.summary({ headers: humanHeaders }), [200])).body,
+    ).toMatchObject({ unreadCount: 1, hasUnread: true });
   });
 
   it("keeps delivered cards when a source is disabled, persists partial source choices and resumes alerts when enabled", async () => {
@@ -302,9 +309,12 @@ describe("Agent suggestions", () => {
       systemUpdates: false,
     });
     expect(
-      (await accept(api.summary({ headers: humanHeaders }), [200])).body
-        .hasUnread,
-    ).toBeFalsy();
+      (await accept(api.summary({ headers: humanHeaders }), [200])).body,
+    ).toStrictEqual({
+      unreadCount: 0,
+      hasUnread: false,
+      firstItem: original.body,
+    });
     await accept(
       api.create({ headers: fixture.headers, body: input() }),
       [403],
@@ -317,9 +327,12 @@ describe("Agent suggestions", () => {
       [200],
     );
     expect(
-      (await accept(api.summary({ headers: humanHeaders }), [200])).body
-        .hasUnread,
-    ).toBeTruthy();
+      (await accept(api.summary({ headers: humanHeaders }), [200])).body,
+    ).toStrictEqual({
+      unreadCount: 1,
+      hasUnread: true,
+      firstItem: original.body,
+    });
     const resumed = await accept(
       api.create({ headers: fixture.headers, body: input() }),
       [200],
@@ -370,9 +383,8 @@ describe("Agent suggestions", () => {
       systemUpdates: true,
     });
     expect(
-      (await accept(client().summary({ headers: humanHeaders }), [200])).body
-        .hasUnread,
-    ).toBeFalsy();
+      (await accept(client().summary({ headers: humanHeaders }), [200])).body,
+    ).toStrictEqual({ unreadCount: 0, hasUnread: false, firstItem: null });
   });
 
   it("pages management without hiding overflow cards or coupling their feedback", async () => {

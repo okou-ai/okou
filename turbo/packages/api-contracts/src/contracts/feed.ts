@@ -316,13 +316,14 @@ export const feedContract = c.router({
     headers: authHeadersSchema,
     responses: {
       200: object({
+        unreadCount: number().int().nonnegative(),
         hasUnread: boolean(),
         firstItem: activeFeedItemSchema.nullable().optional(),
       }),
       ...errors,
     },
     summary:
-      "Read the first For you card and whether any enabled source has unread cards",
+      "Read the first For you card and the first-page unread count for enabled sources",
   },
   markRead: {
     method: "POST",
