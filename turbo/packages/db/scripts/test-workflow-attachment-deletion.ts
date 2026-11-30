@@ -42,16 +42,26 @@ export async function validateWorkflowAttachmentDeletion(
         (${sourceId}, ${orgId}, 'original', 'owner',
           'owner', 'owner', ${sql.json(descriptor)}),
         (${copyId}, ${orgId}, 'legacy--wf-original', 'owner',
-          'owner', 'owner', ${sql.json(descriptor)})
+          'owner', 'owner', ${sql.json(ownedCopy)})
     `;
-    await assert.rejects(deleteWorkflow(copyId), {
-      code: "P0001",
-      constraint_name: "workflow_deletion_attachment_owner",
-    });
-    const [invalidCopy] = await sql`
-      SELECT attachments FROM workflows WHERE org_id = ${orgId} AND id = ${copyId}
-    `;
-    assert.deepEqual(invalidCopy?.attachments, descriptor);
+    for (const objectKey of [
+      ownedCopy.objectKey.replace(orgId, "org_other"),
+      descriptor.objectKey,
+    ]) {
+      const foreign: typeof descriptor = { ...descriptor, objectKey };
+      await sql`
+        UPDATE workflows SET attachments = ${sql.json(foreign)}
+        WHERE org_id = ${orgId} AND id = ${copyId}
+      `;
+      await assert.rejects(deleteWorkflow(copyId), {
+        code: "P0001",
+        constraint_name: "workflow_deletion_attachment_owner",
+      });
+      const [invalidCopy] = await sql`
+        SELECT attachments FROM workflows WHERE org_id = ${orgId} AND id = ${copyId}
+      `;
+      assert.deepEqual(invalidCopy?.attachments, foreign);
+    }
     assert.equal(
       (await sql`SELECT id FROM background_jobs WHERE org_id = ${orgId}`)
         .length,
