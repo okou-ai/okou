@@ -156,3 +156,4 @@ pf-277	Atom member grant customer does not belong to the invoice workspace	Given
 pf-279	organization.created billing customer provisioning failed	Given: Stripe rejects the first customer creation at workspace creation
 webhooks-agent-firewall-auth.bdd-051	lark token refresh failed	Given: Lark returns a malformed token response and then HTTP 500; Then: classified upstream provider failures
 webhooks-agent-firewall-auth.bdd-062	Rejected forbidden model-provider owner	When: a Run presents model-provider metadata naming a different user; Then: HTTP 403
+pf-286	^\[WARN\]\[webhook:complete\] Run failed \{$	The authenticated sandbox deliberately reports finalization_failed. The scenario asserts the persisted failure reason in the Run and chat, and this is its expected production diagnostic.
