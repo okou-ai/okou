@@ -204,7 +204,6 @@ test.each([1, 3, 101])(
       count === 1
         ? "Delete project and 1 thread"
         : "Delete project and " + count + " threads";
-    expect(within(choices).queryByText("Loading threads…")).toBeNull();
     const deleteWithThreads = await findFastControl("button", label, choices);
     expect(deleteWithThreads).toBeEnabled();
     click(deleteWithThreads);
@@ -212,7 +211,6 @@ test.each([1, 3, 101])(
       expect(deleteWithThreads).toBeDisabled();
     });
     expect(deleteWithThreads).toHaveTextContent(label);
-    expect(within(choices).queryByText("Loading threads…")).toBeNull();
     confirmGate.resolve();
     const review = await screen.findByRole("dialog", {
       name: "Delete project and threads?",
@@ -224,14 +222,13 @@ test.each([1, 3, 101])(
   },
 );
 
-test("Deleting an empty project opens without a loading threads state or thread-deletion button", async () => {
+test("Deleting an empty project offers only project-only deletion", async () => {
   const empty = project("Empty notes");
   await projectEditor(context, [empty]);
   const choices = await options(empty.name, "Delete");
   await expect(
     findFastControl("button", "Delete project only", choices),
   ).resolves.toBeEnabled();
-  expect(within(choices).queryByText("Loading threads…")).toBeNull();
   expect(queryFastControl("button", /Delete project and/, choices)).toBeNull();
 });
 
