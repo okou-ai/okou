@@ -15,6 +15,7 @@ struct ChatComposerTextInput: UIViewRepresentable {
   var editorBlockID: UUID?
   var editorOrder = 0
   var isAppendTarget = true
+  var acceptsVoiceClips = true
   var document: Binding<ChatDraftDocument>?
   var searchableRanges: (@MainActor () -> [NSRange])?
   var focusRequested: (@MainActor () -> Void)?
@@ -70,6 +71,7 @@ struct ChatComposerTextInput: UIViewRepresentable {
     editor?.register(
       .init(
         view: view, blockID: editorBlockID, order: editorOrder, canAppend: isAppendTarget,
+        acceptsVoiceClips: acceptsVoiceClips,
         isCurrent: { [weak coordinator = context.coordinator] in
           coordinator?.input.isCurrent() == true
         },

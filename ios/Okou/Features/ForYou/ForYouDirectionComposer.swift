@@ -12,15 +12,21 @@ final class ForYouDirection {
 
   init(cardID: String, threadID: String?, commands: ChatCommands, workspace: WorkspaceStore) {
     self.cardID = cardID
-    models = ChatModelSelectionStore(models: workspace.modelStore, threadID: threadID)
+    models = ChatModelSelectionStore(
+      models: workspace.modelStore, threadID: threadID,
+      lifecycleTasks: workspace.sessionLifecycleTasks)
     composer = ComposerDraftStore(
       target: .unassigned, commands: commands, graph: workspace.graph,
-      didFail: { [weak workspace] in workspace?.reportWorkspaceFailure($0) })
+      voiceStorage: .ephemeral(), allowsVoiceMessages: false,
+      didFail: { [weak workspace] in workspace?.reportWorkspaceFailure($0) },
+      voiceCapture: workspace.makeVoiceCapture(for: .unassigned),
+      lifecycleTasks: workspace.sessionLifecycleTasks)
+    composer.setScenePhase(workspace.currentScenePhase)
     if let block = composer.editorBlocks.first { composer.requestEditorFocus(block.id) }
   }
 
   func close() {
-    composer.close()
+    composer.close(discardingDraft: true)
     models.close()
   }
 }

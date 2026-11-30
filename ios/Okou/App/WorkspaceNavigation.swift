@@ -64,6 +64,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       self.sidebar = sidebar
       self.presentation = presentation
       chat = WorkspaceChatHostingController(presentation: presentation)
+      forYou.view.backgroundColor = UIColor(ForYouCover.ground)
       // The chat's keyboard must not move the sidebar's list or footer during navigation.
       list.safeAreaRegions = .container
     }

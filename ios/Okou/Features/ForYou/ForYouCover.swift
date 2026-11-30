@@ -10,6 +10,8 @@ struct ForYouCover: View {
   /// Recedes under the page's canvas, so the card and the input stand alone and the glass and
   /// keyboard over it read plain.
   var veiled = false
+  /// Animates only the veil's opacity, never the cover's full-bleed layout frame.
+  var veilAnimation: Animation?
   @Environment(\.colorScheme) private var colorScheme
 
   static let ground = OkouGroupedColor.background
@@ -31,35 +33,39 @@ struct ForYouCover: View {
   private static let veil: Double = 0.8
 
   var body: some View {
-    GeometryReader { geometry in
-      let size = geometry.size
-      let side = size.width * Self.brushShare
-      // One brush per corner, each turned a quarter from the last so the lines run round the
-      // page, and set half off its edges.
-      ZStack {
-        brush(side).rotationEffect(.degrees(0))
-          .position(x: side * 0.3, y: side * 0.35)
-        brush(side).rotationEffect(.degrees(90))
-          .position(x: size.width - side * 0.3, y: side * 0.35)
-        brush(side).rotationEffect(.degrees(270))
-          .position(x: side * 0.3, y: size.height - side * 0.35)
-        brush(side).rotationEffect(.degrees(180))
-          .position(x: size.width - side * 0.3, y: size.height - side * 0.35)
+    ZStack {
+      Self.ground
+      Self.warmth
+      GeometryReader { geometry in
+        let size = geometry.size
+        let side = size.width * Self.brushShare
+        // One brush per corner, each turned a quarter from the last so the lines run round the
+        // page, and set half off its edges.
+        ZStack {
+          brush(side).rotationEffect(.degrees(0))
+            .position(x: side * 0.3, y: side * 0.35)
+          brush(side).rotationEffect(.degrees(90))
+            .position(x: size.width - side * 0.3, y: side * 0.35)
+          brush(side).rotationEffect(.degrees(270))
+            .position(x: side * 0.3, y: size.height - side * 0.35)
+          brush(side).rotationEffect(.degrees(180))
+            .position(x: size.width - side * 0.3, y: size.height - side * 0.35)
+        }
+        .frame(width: size.width, height: size.height)
+        // Strongest at the page's edges, gone well before the middle.
+        .mask {
+          EllipticalGradient(
+            stops: [
+              .init(color: .clear, location: 0), .init(color: .clear, location: 0.42),
+              .init(color: .black.opacity(0.6), location: 0.62), .init(color: .black, location: 0.8)
+            ], center: .center, startRadiusFraction: 0, endRadiusFraction: 0.75)
+        }
+        .opacity(colorScheme == .dark ? Self.nightInk : Self.dayInk)
       }
-      .frame(width: size.width, height: size.height)
-      // Strongest at the page's edges, gone well before the middle.
-      .mask {
-        EllipticalGradient(
-          stops: [
-            .init(color: .clear, location: 0), .init(color: .clear, location: 0.42),
-            .init(color: .black.opacity(0.6), location: 0.62), .init(color: .black, location: 0.8)
-          ], center: .center, startRadiusFraction: 0, endRadiusFraction: 0.75)
-      }
-      .opacity(colorScheme == .dark ? Self.nightInk : Self.dayInk)
+      OkouColor.background
+        .opacity(veiled ? Self.veil : 0)
+        .animation(veilAnimation, value: veiled)
     }
-    .background(Self.warmth)
-    .background(Self.ground)
-    .overlay { OkouColor.background.opacity(veiled ? Self.veil : 0) }
     .ignoresSafeArea()
     .accessibilityHidden(true)
   }

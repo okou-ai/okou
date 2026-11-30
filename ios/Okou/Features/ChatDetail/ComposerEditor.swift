@@ -50,7 +50,9 @@ final class ComposerEditor {
   }
 
   func insertVoiceClip(_ part: MessageJSON, at target: VoiceInsertion) -> Bool {
-    guard let view = voiceInputView(for: target) else { return false }
+    guard let view = voiceInputView(for: target),
+      inputs[ObjectIdentifier(view)]?.acceptsVoiceClips == true
+    else { return false }
     let insertion = NSMaxRange(target.range)
     view.replaceCharacters(
       in: NSRange(location: insertion, length: 0),
@@ -80,6 +82,7 @@ final class ComposerEditor {
     let blockID: UUID?
     let order: Int
     let canAppend: Bool
+    let acceptsVoiceClips: Bool
     let isCurrent: @MainActor () -> Bool
     let searchableRanges: @MainActor () -> [NSRange]?
     let focusRequested: @MainActor () -> Void

@@ -416,14 +416,17 @@ final class WorkspaceChatActions {
       message.role == .assistant, !message.isError, !message.isQueued,
       message.text.utf16.elementsEqual(selection.text.utf16), let runID = message.runID
     else { return }
-    fork = ChatForkStore(
+    let newFork = ChatForkStore(
       selection: selection, sourceRunID: runID, projectID: conversation.thread.projectId,
       commands: commands, graph: workspace.graph, models: workspace.modelStore,
       workflowSource: workspace.composerWorkflows,
       lifecycleTasks: lifecycleTasks,
+      voiceCapture: workspace.makeVoiceCapture(for: .unassigned),
       didCreate: { [weak self] thread in self?.workspace?.list.insertCreated(thread) },
       didSend: { [weak self] thread in self?.finishFork(thread) },
       didFail: { [weak self] in self?.handle($0) })
+    newFork.composer.setScenePhase(workspace.currentScenePhase)
+    fork = newFork
   }
 
   /// Removes the fork's sheet. A swipe makes SwiftUI clear the sheet's item, and run its

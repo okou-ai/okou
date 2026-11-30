@@ -198,6 +198,8 @@ final class ForYouStore {
     guard direction === editor, current?.id == card.id, editor.composer.attachments.isReady,
       editor.composer.canSend, editor.models.canSend, let workspace
     else { return }
+    // Ending native editing commits marked text and lowers the keyboard before capturing the note.
+    editor.composer.editor.dismissKeyboard()
     await perform {
       let draft = try card.directionDraft(note: editor.composer.value)
       let attempt = try beginSelection(

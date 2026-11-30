@@ -76,27 +76,28 @@ struct ForYouView: View {
   }
 
   private var layout: some View {
-    VStack(spacing: 0) {
-      ForYouHeader(isBusy: visit.busy, back: goBack)
-      content
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: CGFloat.self) {
-          $0.size.height
-        } action: {
-          roomHeight = $0
-        }
-        .overlay { if isComposing { aroundCard } }
-        .overlay(alignment: .top) { notices }
-      dock
+    ZStack {
+      ForYouCover(veiled: isComposing, veilAnimation: dockMotion)
+        .ignoresSafeArea()
+      VStack(spacing: 0) {
+        ForYouHeader(isBusy: visit.busy, back: goBack)
+        content
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+          } action: {
+            roomHeight = $0
+          }
+          .overlay { if isComposing { aroundCard } }
+          .overlay(alignment: .top) { notices }
+        dock
+      }
+      // A card settling, a confirmation arriving or the dock coming and going moves the page as one
+      // spring instead of jumping it.
+      .animation(dockMotion, value: layoutKey)
+      .modifier(
+        ComposerVoiceAnimation(voice: visit.direction?.composer.voice, animation: dockMotion))
     }
-    // A card settling, a confirmation arriving or the dock coming and going moves the page as one
-    // spring instead of jumping it.
-    .animation(dockMotion, value: layoutKey)
-    .background {
-      ForYouCover(veiled: isComposing)
-        .animation(dockMotion, value: isComposing)
-    }
-    .background(OkouColor.background)
     .composerSuggestionOverlay()
   }
 
@@ -392,7 +393,9 @@ struct ForYouView: View {
           ForYouDirectionComposer(
             direction: direction, card: card, suggestion: suggestion, workspace: workspace
           ) {
-            guard store.direction === direction, !direction.composer.hasContent else { return }
+            guard store.direction === direction, !direction.composer.hasContent,
+              (direction.composer.voice?.phase ?? .idle) == .idle
+            else { return }
             closeDirection()
           }
           .transition(reduceMotion ? .opacity : .forYouInputGrowth)
@@ -468,7 +471,7 @@ struct ForYouView: View {
 
   private func collapseDirection() {
     guard let direction = store.direction else { return }
-    if direction.composer.hasContent {
+    if direction.composer.hasContent || (direction.composer.voice?.phase ?? .idle) != .idle {
       direction.composer.editor.dismissKeyboard()
     } else {
       closeDirection()

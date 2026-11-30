@@ -191,6 +191,38 @@ final class VoiceInputTests: XCTestCase {
     let text = try await reopened.finish(recordingID: originalID)
     XCTAssertEqual(text, "Owner speech")
   }
+
+  func testEphemeralVoiceStorageIsolatesSessionsAndCleansUpOnDiscard() async throws {
+    let fixture = ChatHTTPFixture { request in
+      switch request.url?.path {
+      case "/api/voice-io/transcribe/segment":
+        return ChatHTTPResponse(body: #"{"transcript":"Ephemeral note","language":"en"}"#)
+      case "/api/voice-io/polish/segments":
+        return ChatHTTPResponse(body: #"{"text":"Ephemeral note"}"#)
+      default: throw URLError(.unsupportedURL)
+      }
+    }
+    let first = VoiceDraftStorage.ephemeral()
+    let second = VoiceDraftStorage.ephemeral()
+    defer {
+      try? first.remove()
+      try? second.remove()
+    }
+    XCTAssertFalse(first.hasRecording)
+    XCTAssertFalse(second.hasRecording)
+    let client = VoiceInputClient(client: fixture.client)
+    let session = try VoiceDraftSession(
+      client: client, storage: first, activityDetection: VoiceActivityFixture())
+    let context = VoiceEditorContext(before: "", selected: "", after: "")
+    let id = try await session.begin(context: context)
+    _ = try await session.append(Data(repeating: 1, count: 32_000), recordingID: id)
+    XCTAssertTrue(first.hasRecording)
+    XCTAssertFalse(second.hasRecording)
+    let text = try await session.finish(recordingID: id)
+    XCTAssertEqual(text, "Ephemeral note")
+    try await session.discard()
+    XCTAssertFalse(first.hasRecording)
+  }
 }
 
 private struct SegmentOptions: Decodable {

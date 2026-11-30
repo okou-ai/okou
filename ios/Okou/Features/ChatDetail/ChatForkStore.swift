@@ -67,6 +67,7 @@ final class ChatForkStore: Identifiable {
     selection: ChatFeedbackSelection, sourceRunID: String, projectID: String?,
     commands: ChatCommands, graph: CCState.Store, models: ChatModelStore,
     workflowSource: ComposerWorkflowSource, lifecycleTasks: LifecycleTasks,
+    voiceCapture: (any VoiceAudioCapture)? = nil,
     didCreate: @escaping @MainActor (ChatThread) -> Void,
     didSend: @escaping @MainActor (ChatThread) -> Void,
     didFail: @escaping @MainActor (Error) -> Void
@@ -83,15 +84,19 @@ final class ChatForkStore: Identifiable {
     self.didFail = didFail
     store = graph
     composer = ComposerDraftStore(
-      target: .unassigned, commands: commands, graph: graph, didFail: didFail,
+      target: .unassigned, commands: commands, graph: graph,
+      voiceStorage: .ephemeral(), didFail: didFail, voiceCapture: voiceCapture,
       lifecycleTasks: lifecycleTasks, preservesFeedbackNotes: true)
     let draftValue = composer.signals.value
     let uploadsValue = composer.attachments.value
+    let voicePhase = composer.voice?.phaseValue ?? ComposerVoiceInputStore.idlePhase
     composerEdits = Computed { get in
       let draft = try get(draftValue)
       let uploads = try get(uploadsValue)
-      return !draft.document.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        || uploads.hasAttachments
+      let recording = try get(voicePhase)
+      return recording != .idle || uploads.hasAttachments
+        || !draft.document.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        || draft.document.parts.contains { $0["type"]?.string == "voice" }
     }
     let modelSettings = CCState.State(
       ChatModelSelectionStore(models: models, lifecycleTasks: lifecycleTasks))
@@ -117,7 +122,8 @@ final class ChatForkStore: Identifiable {
     }
   }
 
-  /// Typed text or files in the fork's composer. The source quote alone is not an edit.
+  /// Typed text, files, voice clips or active/saved voice recordings in the fork's composer.
+  /// The source quote alone is not an edit.
   let composerEdits: Computed<Bool>
 
   var hasEdits: Bool {
@@ -228,7 +234,7 @@ final class ChatForkStore: Identifiable {
     guard !closed else { return }
     closed = true
     sendTask?.cancel()
-    composer.close()
+    composer.close(discardingDraft: true)
     modelSelection.close()
   }
 
