@@ -428,23 +428,19 @@ test("The pending conversation plays its inline QuickTime recording before its a
   await findEnabledButton("Remove recording.mov");
   click(await findEnabledButton("Send"));
   const id = await receipt.promise;
-  try {
-    await waitFor(() => {
-      return expect(sidebarThreadLinks()[0]).toHaveAttribute(
-        "href",
-        "/chats/" + id,
-      );
-    });
-    await screen.findByText("Review the recorded clip.");
-    await waitFor(() => {
-      return expect(document.querySelector("video")?.getAttribute("src")).toBe(
-        movie.url + "#t=0.001",
-      );
-    });
-    expect(screen.queryByText("Chat thread not found")).toBeNull();
-  } finally {
-    release.resolve();
-  }
+  await waitFor(() => {
+    return expect(sidebarThreadLinks()[0]).toHaveAttribute(
+      "href",
+      "/chats/" + id,
+    );
+  });
+  await screen.findByText("Review the recorded clip.");
+  await waitFor(() => {
+    return expect(document.querySelector("video")?.getAttribute("src")).toBe(
+      movie.url + "#t=0.001",
+    );
+  });
+  expect(screen.queryByText("Chat thread not found")).toBeNull();
 });
 
 test("The confirmed conversation restores the shipment draft supplied by the same draft endpoint", async () => {
@@ -503,21 +499,17 @@ test.each([
     await fill(editor, prompt);
     expect(editor).toHaveTextContent(prompt);
     click(await findEnabledButton("Send"));
-    try {
-      const { id, model } = await creation.promise;
-      expect(model).toBe("claude-sonnet-5");
-      await expect(
-        composerModelTrigger("Claude Sonnet 5"),
-      ).resolves.toBeVisible();
-      await waitFor(() => {
-        expect(sidebarThreadTitles()).toStrictEqual(["New chat"]);
-        expect(sidebarThreadLinks()[0]).toHaveAttribute("href", "/chats/" + id);
-      });
-      expect(
-        screen.getByRole("textbox", { name: "Message" }),
-      ).not.toHaveTextContent(savedDraft);
-    } finally {
-      acknowledge.resolve();
-    }
+    const { id, model } = await creation.promise;
+    expect(model).toBe("claude-sonnet-5");
+    await expect(
+      composerModelTrigger("Claude Sonnet 5"),
+    ).resolves.toBeVisible();
+    await waitFor(() => {
+      expect(sidebarThreadTitles()).toStrictEqual(["New chat"]);
+      expect(sidebarThreadLinks()[0]).toHaveAttribute("href", "/chats/" + id);
+    });
+    expect(
+      screen.getByRole("textbox", { name: "Message" }),
+    ).not.toHaveTextContent(savedDraft);
   },
 );

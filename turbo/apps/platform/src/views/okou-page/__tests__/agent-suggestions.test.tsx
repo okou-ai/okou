@@ -667,14 +667,10 @@ test("agent-suggestions-028 the next card is available while the prior choice is
       await activeCard(first),
     ),
   );
-  try {
-    await arrived.promise;
-    await screen.findByText("Sent to a new chat");
-    await expect(activeCard(next)).resolves.toBeVisible();
-    expect(location.pathname).toBe("/for-you");
-  } finally {
-    release.resolve();
-  }
+  await arrived.promise;
+  await screen.findByText("Sent to a new chat");
+  await expect(activeCard(next)).resolves.toBeVisible();
+  expect(location.pathname).toBe("/for-you");
 });
 
 async function appendDirection(editor: HTMLElement, text: string) {

@@ -721,22 +721,18 @@ test("chat-relations-rename-003 applies the cross-tab rename while the relations
   const chats = await within(panel).findByRole("region", { name: "Chats" });
   await within(chats).findByText("Release planning");
   holdRefresh = true;
-  try {
-    feed.setEvents([
-      chatListEvent(291, 2, "renamed", parent.id, {
-        title: "November release",
-      }),
-    ]);
-    context.mocks.ably.trigger("threadListChanged");
-    await refreshing.promise;
-    await waitFor(() => {
-      return expect(
-        within(chats).getByText("November release").closest("a"),
-      ).toHaveAttribute("href", `/chats/${parent.id}`);
-    });
-  } finally {
-    response.resolve();
-  }
+  feed.setEvents([
+    chatListEvent(291, 2, "renamed", parent.id, {
+      title: "November release",
+    }),
+  ]);
+  context.mocks.ably.trigger("threadListChanged");
+  await refreshing.promise;
+  await waitFor(() => {
+    return expect(
+      within(chats).getByText("November release").closest("a"),
+    ).toHaveAttribute("href", `/chats/${parent.id}`);
+  });
 });
 
 async function firstMarker(turns: number) {
