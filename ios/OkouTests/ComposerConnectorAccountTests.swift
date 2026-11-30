@@ -324,9 +324,13 @@ final class ComposerConnectorAccountTests: XCTestCase {
       target: .builtin("slack"), connectionID: FixtureData.siblingID, threadID: FixtureData.threadID
     )
     await composer.refresh()
+    let selectedPath = "/api/connector-accounts/\(FixtureData.siblingID)"
+    XCTAssertFalse(fixture.state.withLock { $0.requests.contains { $0.url?.path == selectedPath } })
     let resources = try open(composer)
     let pinned = try await resources.store.get(resources.page).value
     XCTAssertEqual(pinned.accounts.map(\.id), [FixtureData.siblingID, FixtureData.accountID])
+    XCTAssertEqual(
+      fixture.state.withLock { $0.requests.filter { $0.url?.path == selectedPath }.count }, 1)
     await resources.loadMore()
     try await composer.service.setCurrentAccount(
       target: .builtin("slack"), connectionID: FixtureData.accountID, threadID: FixtureData.threadID
@@ -335,6 +339,60 @@ final class ComposerConnectorAccountTests: XCTestCase {
     let loaded = try await resources.store.get(resources.page).value
     XCTAssertEqual(loaded.accounts.map(\.id), [FixtureData.accountID, FixtureData.siblingID])
     XCTAssertNil(loaded.nextCursor)
+  }
+
+  func testClosingTheAccountPageCancelsItsOffPageSelectionRead() async throws {
+    let started = expectation(description: "Off-page account read started")
+    let cancelled = expectation(description: "Off-page account read cancelled")
+    let gate = ModelResponseGate()
+    let fixture = AccountPageFixture { request in
+      guard request.url?.path == "/api/connector-accounts/\(FixtureData.siblingID)" else { return }
+      await withTaskCancellationHandler {
+        started.fulfill()
+        await gate.wait()
+      } onCancel: {
+        cancelled.fulfill()
+      }
+    }
+    let composer = await makeComposer(fixture, thread: true)
+    defer {
+      composer.close()
+      gate.open()
+    }
+    try await composer.service.setCurrentAccount(
+      target: .builtin("slack"), connectionID: FixtureData.siblingID, threadID: FixtureData.threadID
+    )
+    await composer.refresh()
+    let resources = try open(composer)
+    let page = try resources.store.get(resources.page)
+    await fulfillment(of: [started], timeout: 3)
+    resources.close()
+    await fulfillment(of: [cancelled], timeout: 3)
+    gate.open()
+    if case .success = await page.result { XCTFail("The closed page returned account details") }
+  }
+
+  func testUpgradeRequiredFromAnOffPageAccountRetiresTheWorkspace() async throws {
+    let fixture = AccountPageFixture(
+      upgradeRequiredPath: "/api/connector-accounts/\(FixtureData.siblingID)")
+    let client = fixture.http.client
+    let workspace = WorkspaceStore(client: client, webURL: fixture.http.baseURL)
+    defer { workspace.close() }
+
+    let commands = ChatCommands(client: client, sync: ChatSync(client: client))
+    var options = ChatComposerOptions()
+    options.connectorSelections = [
+      ChatConnectorSelection(target: .builtin("slack"), connectionId: FixtureData.siblingID)
+    ]
+    let thread = try await commands.createThread(modelSelection: .init(), composerOptions: options)
+    workspace.list.insertCreated(thread)
+    let composer = try XCTUnwrap(workspace.conversation(for: thread.id)?.modelSelection?.connectors)
+    await composer.refresh()
+    let resources = try open(composer)
+    let page = try resources.store.get(resources.page)
+    if case .success = await page.result { XCTFail("An upgrade response returned account data") }
+    XCTAssertTrue(workspace.needsUpgrade)
+    XCTAssertNil(workspace.conversation(for: thread.id))
   }
 
   func testRapidSearchRoundTripDoesNotReuseACancelledRead() async throws {
@@ -422,7 +480,7 @@ final class AccountPageFixture: Sendable {
   }
 
   init(
-    custom: Bool = false,
+    custom: Bool = false, upgradeRequiredPath: String? = nil,
     before: @escaping @Sendable (URLRequest) async -> Void = { _ in }
   ) {
     var initial = ConnectorAccessHTTPFixture.State()
@@ -437,6 +495,9 @@ final class AccountPageFixture: Sendable {
       state.withLock { $0.requests.append(request) }
       await before(request)
       let path = request.url!.path
+      if path == upgradeRequiredPath {
+        return ChatHTTPResponse(status: 426, body: #"{"error":{"message":"Update required"}}"#)
+      }
       if path == "/api/connector-accounts/\(FixtureData.accountID)/deletion-impact" {
         return ChatHTTPResponse(
           body: """
