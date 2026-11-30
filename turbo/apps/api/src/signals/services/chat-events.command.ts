@@ -2807,6 +2807,8 @@ const startNormalSendReads$ = command(
         requireVisibleThread: args.requireVisibleThread,
         presentationIds,
         userTemplateIds,
+        observeGlobalModelCatalogTiming:
+          args.enqueueTiming?.recordModelCatalogTiming,
       },
     );
     const { context } = graph;

@@ -68,7 +68,10 @@ import {
   contextJsonRows,
   contextProjectionSchema,
 } from "./context-rowset";
-import { createGlobalModelContext } from "./execution-global-model-context.service";
+import {
+  createGlobalModelContext,
+  type GlobalModelCatalogTimingObserver,
+} from "./execution-global-model-context.service";
 import { createExecutionPackageSources } from "./execution-package-sources";
 import { createExecutionOrgMemberContext } from "./execution-org-member-context.signals";
 import type { ExecutionMemberMetadata } from "./execution-member-metadata.service";
@@ -252,6 +255,7 @@ interface RunContextRequestInputs {
   readonly requireVisibleThread?: boolean;
   readonly presentationIds: readonly string[];
   readonly userTemplateIds: readonly string[];
+  readonly observeGlobalModelCatalogTiming?: GlobalModelCatalogTimingObserver;
 }
 
 /** Compose the authoritative read definitions once per execution identity. */
@@ -326,6 +330,7 @@ function capturedFeatureSwitchContext(
 function createOrgContextReferences(
   scope: { readonly orgId: string; readonly userId: string },
   supplied: AgentRunContextSignals | undefined,
+  observeGlobalModelCatalogTiming?: GlobalModelCatalogTimingObserver,
 ) {
   const sharedOrg = supplied?.orgId === scope.orgId ? supplied : undefined;
   const sharedMember =
@@ -334,7 +339,7 @@ function createOrgContextReferences(
     ? hasGlobalModelOwner(supplied)
       ? supplied[globalModelOwner]
       : undefined
-    : createGlobalModelContext();
+    : createGlobalModelContext(observeGlobalModelCatalogTiming);
   if (!globalReferences) {
     throw new Error("Agent run context has no global reference owner");
   }
@@ -349,9 +354,14 @@ function createOrgContext(
     { userId, orgId },
     supplied?.orgId !== orgId,
   ),
+  observeGlobalModelCatalogTiming?: GlobalModelCatalogTimingObserver,
 ) {
   const { sharedOrg, sharedMember, globalReferences } =
-    createOrgContextReferences({ orgId, userId }, supplied);
+    createOrgContextReferences(
+      { orgId, userId },
+      supplied,
+      observeGlobalModelCatalogTiming,
+    );
   // Unshared member sources ride on the member statement read before enqueue.
   const providers = sharedMember ?? {
     memberModels$: memberContext.memberModels$,
@@ -492,7 +502,13 @@ function createIdentityContext(
     globalReferences,
     memberModels$,
     modelSources,
-  } = createOrgContext(orgId, userId, supplied, preparedMemberContext);
+  } = createOrgContext(
+    orgId,
+    userId,
+    supplied,
+    preparedMemberContext,
+    requestInputs?.observeGlobalModelCatalogTiming,
+  );
   const sharedMember =
     supplied?.orgId === orgId && supplied.userId === userId
       ? supplied

@@ -35,6 +35,7 @@ export class ChatEnqueueTimingCollector {
   private threadKind: "new" | "existing" | undefined;
   private outcome: "accepted" | "replayed" = "accepted";
   private attachmentDetails: Record<string, unknown> = {};
+  private readonly modelCatalogTiming: Record<string, string | number> = {};
   private readonly dependencyReadyAt: Partial<
     Record<ContextDependency, number>
   > = {};
@@ -69,14 +70,22 @@ export class ChatEnqueueTimingCollector {
     });
   }
 
-  private contextReadyOffsets(startedAt: number): Record<string, number> {
-    const offsets: Record<string, number> = {};
+  readonly recordModelCatalogTiming = (
+    dimensions: Readonly<Record<string, string | number>>,
+  ): void => {
+    Object.assign(this.modelCatalogTiming, dimensions);
+  };
+
+  private contextReadyDimensions(
+    startedAt: number,
+  ): Record<string, string | number> {
+    const dimensions = { ...this.modelCatalogTiming };
     for (const [dependency, readyAt] of Object.entries(
       this.dependencyReadyAt,
     )) {
-      offsets[`context_${dependency}_ready_offset_ms`] = readyAt - startedAt;
+      dimensions[`context_${dependency}_ready_offset_ms`] = readyAt - startedAt;
     }
-    return offsets;
+    return dimensions;
   }
 
   setAttachmentDetails(details: {
@@ -118,7 +127,7 @@ export class ChatEnqueueTimingCollector {
     observation?: {
       readonly finishedAt?: number;
       readonly spanKind?: "parent" | "nested";
-      readonly dimensions?: Record<string, number>;
+      readonly dimensions?: Record<string, string | number>;
     },
   ): void {
     safeSync(() => {
@@ -163,7 +172,7 @@ export class ChatEnqueueTimingCollector {
         monotonicNow() - startedAt,
         success,
         stage === "context_ready"
-          ? { dimensions: this.contextReadyOffsets(startedAt) }
+          ? { dimensions: this.contextReadyDimensions(startedAt) }
           : undefined,
       );
     });
