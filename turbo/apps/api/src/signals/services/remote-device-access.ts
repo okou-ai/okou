@@ -1,5 +1,8 @@
 import { command } from "ccstate";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import {
+  getStaffOrgRolloutDigests,
+  isFeatureEnabled,
+} from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -10,6 +13,7 @@ import {
   eq,
   exists,
   gt,
+  inArray,
   isNull,
   or,
   sql,
@@ -31,18 +35,28 @@ interface SqlOwner {
 }
 
 const key = FeatureSwitchKey.RemoteDevices;
+const staffOrgRolloutDigests = getStaffOrgRolloutDigests(key);
 
 export function remoteDeviceMode(owner: SqlOwner) {
-  const fallback = isFeatureEnabled(key, {
+  const registryEnabled = isFeatureEnabled(key, {
     orgId: typeof owner.orgId === "string" ? owner.orgId : undefined,
     userId: typeof owner.userId === "string" ? owner.userId : undefined,
   });
+  const rolloutEnabled =
+    typeof owner.orgId !== "string" &&
+    !registryEnabled &&
+    staffOrgRolloutDigests.length > 0
+      ? inArray(
+          sql`encode(sha256(convert_to(${owner.orgId}, 'UTF8')), 'hex')`,
+          staffOrgRolloutDigests,
+        )
+      : registryEnabled;
   return sql`COALESCE((
     SELECT (${userFeatureSwitches.switches} ->> ${key})::boolean
     FROM ${userFeatureSwitches}
     WHERE ${userFeatureSwitches.orgId} = ${owner.orgId}
       AND ${userFeatureSwitches.userId} = ${owner.userId}
-  ), ${fallback})`.mapWith(pgBooleanDecoder);
+  ), ${rolloutEnabled})`.mapWith(pgBooleanDecoder);
 }
 
 export const remoteDeviceMode$ = command(
