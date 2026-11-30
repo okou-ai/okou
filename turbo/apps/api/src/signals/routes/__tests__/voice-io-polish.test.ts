@@ -14,7 +14,6 @@ import {
   vertexVoiceResponse,
 } from "./helpers/google-voice";
 import { voiceIoPolishRoutes } from "../voice-io-polish";
-import { createMcpWebApi } from "./helpers/mcp-web-api";
 
 const context = testContext();
 const mocks = createRouteMocks(context);
@@ -302,78 +301,69 @@ describe("POST /api/voice-io/polish", () => {
     }
   });
 
-  it.each(["session", "oauth"])(
-    "merges ordered segments with %s without answering speech or translating it",
-    async (credential) => {
-      const actor = await setupVoicePolish();
-      const authorization =
-        credential === "oauth"
-          ? `Bearer ${createMcpWebApi(context).authorize(actor)({ scope: "user:org:read okou:voice:transcribe" })}`
-          : "Bearer clerk-session";
-      let requestBody: unknown;
-      server.use(
-        http.post(VERTEX_VOICE_URL, async ({ request }) => {
-          requestBody = await request.json();
-          return HttpResponse.json({
-            candidates: [
-              {
-                finishReason: "STOP",
-                content: { parts: [{ text: "Ship the release on Monday." }] },
-              },
-            ],
-          });
-        }),
-      );
+  it("merges ordered segments without answering speech or translating it", async () => {
+    await setupVoicePolish();
+    let requestBody: unknown;
+    server.use(
+      http.post(VERTEX_VOICE_URL, async ({ request }) => {
+        requestBody = await request.json();
+        return HttpResponse.json({
+          candidates: [
+            {
+              finishReason: "STOP",
+              content: { parts: [{ text: "Ship the release on Monday." }] },
+            },
+          ],
+        });
+      }),
+    );
 
-      const response = await accept(
-        client().post({
-          headers: { authorization },
-          body: {
-            segments: ["um ship the nebula release Friday", "no Monday"],
-          },
-        }),
-        [200],
-      );
-
-      expect(response.body).toStrictEqual({
-        text: "Ship the release on Monday.",
-      });
-      expect(requestBody).toMatchObject({
-        generationConfig: {
-          maxOutputTokens:
-            "um ship the nebula release Friday".length +
-            "no Monday".length +
-            4096,
-          thinkingConfig: { thinkingLevel: "MINIMAL" },
+    const response = await accept(
+      client().post({
+        headers: { authorization: "Bearer clerk-session" },
+        body: {
+          segments: ["um ship the nebula release Friday", "no Monday"],
         },
-        systemInstruction: {
+      }),
+      [200],
+    );
+
+    expect(response.body).toStrictEqual({
+      text: "Ship the release on Monday.",
+    });
+    expect(requestBody).toMatchObject({
+      generationConfig: {
+        maxOutputTokens:
+          "um ship the nebula release Friday".length +
+          "no Monday".length +
+          4096,
+        thinkingConfig: { thinkingLevel: "MINIMAL" },
+      },
+      systemInstruction: {
+        parts: [
+          {
+            text: expect.stringContaining(
+              "Include every segment, not just the last one.",
+            ),
+          },
+        ],
+      },
+      contents: [
+        {
+          role: "user",
           parts: [
             {
-              text: expect.stringContaining(
-                "Include every segment, not just the last one.",
-              ),
+              text: JSON.stringify({
+                segments: ["um ship the nebula release Friday", "no Monday"],
+              }),
             },
           ],
         },
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: JSON.stringify({
-                  segments: ["um ship the nebula release Friday", "no Monday"],
-                }),
-              },
-            ],
-          },
-        ],
-      });
-      expect(requestBody).toHaveProperty("generationConfig.temperature", 0);
-      expect(requestBody).not.toHaveProperty(
-        "generationConfig.responseMimeType",
-      );
-    },
-  );
+      ],
+    });
+    expect(requestBody).toHaveProperty("generationConfig.temperature", 0);
+    expect(requestBody).not.toHaveProperty("generationConfig.responseMimeType");
+  });
 
   it.each([
     {

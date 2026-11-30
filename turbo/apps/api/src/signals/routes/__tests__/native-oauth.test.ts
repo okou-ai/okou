@@ -206,45 +206,52 @@ describe("native organization OAuth grants", () => {
       scope: "user:org:read okou:chat:send",
       path: "/api/realtime/token",
       method: "POST",
+      expectedStatus: 401,
     },
     {
       scope: "user:org:read okou:chat:read",
       path: "/api/projects",
       method: "GET",
+      expectedStatus: 403,
     },
     {
       scope: "user:org:read okou:chat:read",
       path: "/api/voice-io/quota",
       method: "GET",
+      expectedStatus: 401,
     },
     {
       scope: "user:org:read okou:chat:send",
       path: `/api/chat-threads/${randomUUID()}/metadata`,
       method: "GET",
+      expectedStatus: 403,
     },
     {
       scope: "user:org:read okou:chat:send",
       path: `/api/chat-threads/${randomUUID()}/mark-read`,
       method: "POST",
+      expectedStatus: 403,
     },
     {
       scope: "user:org:read okou:chat:read",
       path: "/api/voice-io/transcribe/segment",
       method: "POST",
+      expectedStatus: 401,
     },
     {
       scope: "user:org:read okou:chat:read",
       path: "/api/voice-io/polish/segments",
       method: "POST",
+      expectedStatus: 401,
     },
   ])(
-    "rejects insufficient grants on $path ($scope)",
-    async ({ scope, path, method }) => {
+    "rejects unauthorized OAuth requests on $path ($scope)",
+    async ({ scope, path, method, expectedStatus }) => {
       const token = mcp.authorize(bdd.user())({ scope });
       expect(
         (await request(token, path, method, method === "POST" ? {} : undefined))
           .status,
-      ).toBe(path === "/api/realtime/token" ? 401 : 403);
+      ).toBe(expectedStatus);
     },
   );
 
