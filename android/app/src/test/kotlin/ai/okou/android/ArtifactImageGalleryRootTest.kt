@@ -53,6 +53,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
         awaitImage(fixture.galleryImages.last().title)
         heading.assertTextEquals("Images")
+        compose.onNodeWithContentDescription("Image actions").assertIsFocused()
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
         compose.onNodeWithText(fixture.image.title).assertIsDisplayed()
     }

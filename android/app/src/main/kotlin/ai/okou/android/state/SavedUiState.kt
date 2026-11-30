@@ -707,13 +707,13 @@ internal fun rememberConversationLinkPosition(): MutableState<ConversationLinkPo
 internal class ArtifactPageState(
     filter: ArtifactFilter = ArtifactFilter.All,
     selectedId: String? = null,
-    restoreSource: Boolean = false,
+    restoreSourceArtifactId: String? = null,
     pickerArtifactId: String? = null,
     selectedRowIndex: Int? = null,
 ) {
     var filter by mutableStateOf(filter)
     var selectedId by mutableStateOf(selectedId)
-    var restoreSource by mutableStateOf(restoreSource)
+    var restoreSourceArtifactId by mutableStateOf(restoreSourceArtifactId)
     var pickerArtifactId by mutableStateOf(pickerArtifactId)
     var selectedRowIndex by mutableStateOf(selectedRowIndex)
 }
@@ -729,18 +729,20 @@ internal fun rememberArtifactPageState(): ArtifactPageState =
                         it.selectedId.orEmpty(),
                         "", // Former pending row slot. Keep the following fields at their saved
                         // indices.
-                        it.restoreSource,
+                        it.restoreSourceArtifactId.orEmpty(),
                         it.pickerArtifactId.orEmpty(),
                         it.selectedRowIndex,
                     )
                 },
                 restore = { saved ->
-                    val (filter, selectedId, _, restoreSource, pickerArtifactId) = saved
+                    val (filter, selectedId, _, sourceArtifactId, pickerArtifactId) = saved
                     ArtifactPageState(
                         ArtifactFilter.entries.firstOrNull { it.name == filter }
                             ?: ArtifactFilter.All,
                         (selectedId as String).ifEmpty { null },
-                        restoreSource as Boolean,
+                        // The earlier Boolean does not identify the artifact that opened the
+                        // source.
+                        (sourceArtifactId as? String)?.ifEmpty { null },
                         (pickerArtifactId as String).ifEmpty { null },
                         selectedRowIndex = saved.getOrNull(5) as Int?,
                     )

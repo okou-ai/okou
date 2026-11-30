@@ -3368,7 +3368,7 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithTag("conversation").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
         compose.waitUntilExactlyOneExists(website, 10_000)
-        assertEquals(start, source.getUnclippedBoundsInRoot())
+        assertEquals(start, source.assertIsFocused().getUnclippedBoundsInRoot())
         compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Chat resources")
     }
 
@@ -3407,10 +3407,13 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(bounds.width.value * 4f / 3f, bounds.height.value, 1f)
         assertNull(websiteView())
         assertTrue(fixture.requestedSiteGrants.isEmpty())
-        compose.onNodeWithText("Open in browser").performClick()
+        val open = compose.onNodeWithText("Open in browser").assertHeightIsAtLeast(48.dp)
+        open.performClick()
         val browser = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW, browser.action)
         assertEquals("https://fixture.okou.app/", browser.dataString)
+        resumeArtifactRoute()
+        open.assertIsFocused()
     }
 
     @Test

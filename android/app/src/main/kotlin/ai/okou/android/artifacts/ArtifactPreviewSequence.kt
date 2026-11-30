@@ -200,6 +200,7 @@ internal fun ArtifactPreviewSequence(
     val expanded = rememberImageViewerExpanded(initiallyExpanded)
     val selectedEntry = visit.entries[pager.settledPage]
     val selected = selectedEntry.source
+    val restoreSourceFocus = page.restoreSourceArtifactId == selected
     val state by model.state.collectAsStateWithLifecycle()
     val current = state.preview?.takeIf { it.id == selected }
     val revoked = model.previewVisitProblem(selected)
@@ -209,6 +210,7 @@ internal fun ArtifactPreviewSequence(
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
     val currentStarted = current?.hasReadResult == true || revoked != null
     LaunchedEffect(model, visit, selectedEntry, pager.settledPage) {
+        if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
         visit.selectedIndex = pager.settledPage
         model.select(selected, selectedEntry.item)
     }
@@ -248,7 +250,7 @@ internal fun ArtifactPreviewSequence(
     fun openSource(source: ConfirmedChat) {
         if (onSource == null) return
         export.cancelShare()
-        page.restoreSource = true
+        page.restoreSourceArtifactId = selected
         onSource(source)
     }
     val source = sourceChat(current).takeIf { !image || revoked == null }
@@ -284,8 +286,8 @@ internal fun ArtifactPreviewSequence(
                                     ?.takeIf { image && onSource != null }
                                     ?.let { { openSource(it) } },
                             links = links,
-                            restoreSourceFocus = page.restoreSource && image,
-                            onSourceFocusRestored = { page.restoreSource = false },
+                            restoreSourceFocus = restoreSourceFocus && image,
+                            onSourceFocusRestored = { page.restoreSourceArtifactId = null },
                             scopeTitle = scopeTitle,
                             imageActions = image,
                             wideDetailInset = !image,
@@ -343,6 +345,7 @@ internal fun ArtifactPreviewSequence(
                                 thumbnail = thumbnail,
                                 pagingActions = pagingActions,
                                 focusForPaging = active && visit.hasPaging,
+                                restoreActionFocus = active && restoreSourceFocus,
                                 saveResult = export.result.takeIf { active },
                                 shareSnackbar = export.snackbar.takeIf { active },
                                 sharing = active && export.sharing,
@@ -353,7 +356,7 @@ internal fun ArtifactPreviewSequence(
                                 if (active && visit.hasPaging) {
                                     val viewportFocus = remember { FocusRequester() }
                                     LaunchedEffect(viewportFocus) {
-                                        if (!page.restoreSource) viewportFocus.requestFocus()
+                                        if (!restoreSourceFocus) viewportFocus.requestFocus()
                                     }
                                     Modifier.focusRequester(viewportFocus).focusable().semantics {
                                         contentDescription = label
@@ -365,8 +368,8 @@ internal fun ArtifactPreviewSequence(
                                 rememberScrollState(),
                                 wide && !expanded.value,
                                 sourceChat(preview).takeIf { onSource != null },
-                                restoreSourceFocus = active && page.restoreSource,
-                                onSourceFocusRestored = { page.restoreSource = false },
+                                restoreSourceFocus = active && restoreSourceFocus,
+                                onSourceFocusRestored = { page.restoreSourceArtifactId = null },
                                 onSource = { if (index == pager.settledPage) openSource(it) },
                                 saveResult = export.result.takeIf { active },
                                 sharing = active && export.sharing,

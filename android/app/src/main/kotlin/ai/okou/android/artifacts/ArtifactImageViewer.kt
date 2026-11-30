@@ -37,6 +37,7 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
@@ -155,6 +156,7 @@ internal fun ArtifactImageViewer(
             viewer,
             modifier,
             animationScale,
+            restoreActionFocus = restoreSourceFocus,
             saveResult = saveResult,
             shareSnackbar = shareSnackbar,
             sharing = sharing,
@@ -249,12 +251,15 @@ internal fun ImageViewerPage(
     unavailableLocal: Boolean = false,
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
     focusForPaging: Boolean = pagingActions.isNotEmpty(),
+    restoreActionFocus: Boolean = false,
     saveResult: ArtifactSaveResult? = null,
     shareSnackbar: SnackbarHostState? = null,
     sharing: Boolean = false,
 ) {
     val imageSize = rememberConstraintsSizeResolver()
     val adjacent = zoom == null
+    // Keep the return target's priority even if the decoded image arrives after focus is restored.
+    val focusOnEntry = remember(adjacent) { !restoreActionFocus }
     val showEarlySkeleton = remember { adjacent }
     val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
     val originalUnavailable = preview?.problem == ArtifactProblem.OriginalUnavailable
@@ -304,7 +309,7 @@ internal fun ImageViewerPage(
             val label =
                 if (unavailable) stringResource(R.string.artifact_image_unavailable)
                 else description
-            LaunchedEffect(focus) { focus.requestFocus() }
+            if (focusOnEntry) LaunchedEffect(focus) { focus.requestFocus() }
             Modifier.focusRequester(focus).focusable().semantics {
                 if (label != null) contentDescription = label
                 customActions = pagingActions
@@ -371,6 +376,7 @@ internal fun ImageViewerPage(
                     viewport,
                     viewer,
                     pagingActions,
+                    focusOnEntry,
                     reducedMotion = animationScale == 0f,
                 )
             } else if (image != null) {
@@ -443,8 +449,7 @@ internal fun ImageViewerToolbar(
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide && !expanded && wideDetailInset) 28.dp else 12.dp
     LaunchedEffect(restoreSourceFocus, hasActions) {
-        if (restoreSourceFocus && hasActions) {
-            actionsFocus.requestFocus()
+        if (restoreSourceFocus && hasActions && actionsFocus.requestFocus()) {
             onSourceFocusRestored()
         }
     }
@@ -526,6 +531,7 @@ internal fun ImageViewerToolbar(
                 if (imageActions) R.string.artifact_image_actions
                 else R.string.artifact_more_actions,
                 links,
+                modifier = Modifier.focusProperties { canFocus = true },
                 focus = actionsFocus,
                 previewItems = previewItems,
                 iconColor = colors.onSurfaceVariant,
@@ -722,6 +728,7 @@ private fun BoxScope.ZoomableArtifactImage(
     viewport: IntSize,
     viewer: ArtifactImageViewerState,
     pagingActions: List<CustomAccessibilityAction>,
+    focusOnEntry: Boolean,
     reducedMotion: Boolean,
 ) {
     val zoomIn = stringResource(R.string.artifact_image_zoom_in)
@@ -780,7 +787,7 @@ private fun BoxScope.ZoomableArtifactImage(
         scope.launch { zoomable.offsetBy(offset, animated = !reducedMotion) }
         return true
     }
-    LaunchedEffect(focus) { focus.requestFocus() }
+    if (focusOnEntry) LaunchedEffect(focus) { focus.requestFocus() }
     // Keep the zoom surface laid out while showing the fitted image until its transform is ready.
     val showFittedImage = previousPoint == null && !fitApplied
     if (showFittedImage) FittedViewerImage(image, Modifier.matchParentSize())
