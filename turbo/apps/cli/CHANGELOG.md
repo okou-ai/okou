@@ -1,5 +1,21 @@
 # Changelog
 
+## [10.47.12](https://github.com/okou-ai/okou/compare/cli-v10.47.11...cli-v10.47.12) (2026-11-30)
+
+
+### Refactoring
+
+* **artifacts:** consolidate favorites under the library switch ([#52119](https://github.com/okou-ai/okou/issues/52119)) ([72c7375](https://github.com/okou-ai/okou/commit/72c73751a150668be57e7b1910183e1f1ddfe6b1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.148.5
+    * @okouai/core bumped to 8.892.1
+    * @okouai/pi-agent-runtime bumped to 1.52.125
+
 ## [10.47.11](https://github.com/okou-ai/okou/compare/cli-v10.47.10...cli-v10.47.11) (2026-11-30)
 
 
