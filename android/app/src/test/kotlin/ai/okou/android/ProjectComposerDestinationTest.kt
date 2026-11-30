@@ -75,7 +75,10 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
 
     private fun assertDestination(name: String) {
         input.assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Send to $name"),
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.ContentDescription,
+                listOf("Message. Send to $name"),
+            ),
         )
         val targetBounds = hint.assertIsDisplayed().getUnclippedBoundsInRoot()
         val cardBounds = card.getUnclippedBoundsInRoot()
@@ -174,7 +177,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.waitUntilExactlyOneExists(hasText("New conversation"), 10_000)
         input.assertIsFocused().assertTextContains(next)
         val activeEditor = input.fetchSemanticsNode()
-        assertTrue(!activeEditor.config.contains(SemanticsProperties.StateDescription))
+        assertEquals(listOf("Message"), activeEditor.config[SemanticsProperties.ContentDescription])
         assertEquals(editorId, activeEditor.id)
         assertEquals(selection, activeEditor.config[SemanticsProperties.TextSelectionRange])
         assertEquals(pendingCard, card.getUnclippedBoundsInRoot())
