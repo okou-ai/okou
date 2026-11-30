@@ -129,6 +129,12 @@ fn cached_descendant_keeps_its_root_identity_and_local_content() {
     fs::create_dir_all(&keep).unwrap();
     fs::write(keep.join("local.md"), b"local edit").unwrap();
     fs::write(memory.join("stale"), b"stale").unwrap();
+    let old = memory.join("old-tree");
+    fs::create_dir_all(old.join("nested")).unwrap();
+    fs::write(old.join("nested/file"), b"retired").unwrap();
+    let old_inode = fs::metadata(&old).unwrap().ino();
+    let keep_inode = fs::metadata(&keep).unwrap().ino();
+    symlink(&keep, memory.join("stale-link")).unwrap();
     let original = fs::metadata(&memory).unwrap().ino();
     let mut manifest = manifest(&fixture).unwrap();
     manifest["storageMounts"]
@@ -146,10 +152,17 @@ fn cached_descendant_keeps_its_root_identity_and_local_content() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(fs::metadata(&memory).unwrap().ino(), original);
+    assert_eq!(fs::metadata(&keep).unwrap().ino(), keep_inode);
     assert_eq!(fs::read(keep.join("local.md")).unwrap(), b"local edit");
     assert_eq!(fs::read(memory.join("new.md")).unwrap(), b"new memory");
     assert_eq!(fs::read_dir(&memory).unwrap().count(), 2);
-    assert!(discarded(&fixture).unwrap().is_empty());
+    let retired = discarded(&fixture).unwrap();
+    assert_eq!(retired.len(), 1);
+    assert_eq!(fs::metadata(&retired[0]).unwrap().ino(), old_inode);
+    assert_eq!(
+        fs::read(retired[0].join("nested/file")).unwrap(),
+        b"retired"
+    );
 }
 
 #[test]
