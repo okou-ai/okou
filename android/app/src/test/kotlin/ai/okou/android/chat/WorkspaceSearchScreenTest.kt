@@ -742,11 +742,12 @@ class WorkspaceSearchScreenTest {
     @Test
     fun coldRemoteReadSkipsFeedbackWhenTheResponseIsFast() {
         val readClock = TestTimeSource()
+        val origin = readClock.markNow()
         val search =
             ChatSearchState(
                 TextFieldValue("Launch"),
                 type = WorkspaceSearchType.Messages,
-                markScopeStart = readClock::markNow,
+                uptimeMillis = { origin.elapsedNow().inWholeMilliseconds },
             )
         var startedAt by mutableStateOf<TimeMark?>(null)
         var messages by mutableStateOf<SearchRead<SearchMessageHit>>(SearchRead.Scheduled)
@@ -807,11 +808,12 @@ class WorkspaceSearchScreenTest {
     fun aLateMountKeepsTheDeadlineAndATypeChangeRestartsFeedbackForAnActiveRead() {
         animationScale.floatValue = 0f
         val readClock = TestTimeSource()
+        val startedAt = readClock.markNow()
         val search =
             ChatSearchState(
                 TextFieldValue("Launch"),
                 type = WorkspaceSearchType.Messages,
-                markScopeStart = readClock::markNow,
+                uptimeMillis = { startedAt.elapsedNow().inWholeMilliseconds },
             )
         val date = "2026-11-30T00:00:00Z"
         val chat =
@@ -830,7 +832,7 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchResults(
                     "Launch",
                     messages = SearchRead.Retrying,
-                    messagesReadStartedAt = readClock.markNow(),
+                    messagesReadStartedAt = startedAt,
                 ),
             )
         readClock += 260.milliseconds
@@ -886,8 +888,7 @@ class WorkspaceSearchScreenTest {
 
     @Test
     fun chatListRetryProgressWaitsAfterAFilterChangeWithLocalMatches() {
-        val readClock = TestTimeSource()
-        val search = ChatSearchState(TextFieldValue("Launch"), markScopeStart = readClock::markNow)
+        val search = ChatSearchState(TextFieldValue("Launch"), uptimeMillis = { 0L })
         val date = "2026-11-30T00:00:00Z"
         val chat =
             ConfirmedChat(

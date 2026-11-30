@@ -14,7 +14,7 @@ import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.hasPendingSearchText
-import ai.okou.android.markContentReadStart
+import android.os.SystemClock
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
@@ -38,6 +38,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 
 /**
@@ -337,17 +338,30 @@ internal data class SearchResultAnchor(val key: String, val offset: Int, val ind
 private data class WorkspaceSearchScope(
     val keyword: String,
     val type: WorkspaceSearchType,
-    val startedAt: TimeMark? = null,
+    val startedAt: WorkspaceSearchScopeStart? = null,
 )
+
+private class WorkspaceSearchScopeStart(val uptimeMillis: Long, private val clock: () -> Long) :
+    TimeMark {
+    override fun elapsedNow() = (clock() - uptimeMillis).milliseconds
+}
 
 internal class ChatSearchState(
     query: TextFieldValue = TextFieldValue(),
     anchor: SearchResultAnchor? = null,
     type: WorkspaceSearchType = WorkspaceSearchType.All,
-    private val markScopeStart: () -> TimeMark = ::markContentReadStart,
+    restoredScopeStartMillis: Long? = null,
+    private val uptimeMillis: () -> Long = SystemClock::uptimeMillis,
 ) {
     private var committed = query
-    private var scope by mutableStateOf(WorkspaceSearchScope(query.text.trim(), type))
+    private var scope by
+        mutableStateOf(
+            WorkspaceSearchScope(
+                query.text.trim(),
+                type,
+                restoredScopeStartMillis?.let { WorkspaceSearchScopeStart(it, uptimeMillis) },
+            ),
+        )
     var query by mutableStateOf(query)
         private set
 
@@ -362,6 +376,10 @@ internal class ChatSearchState(
 
     val scopeStartedAt: TimeMark?
         get() = scope.startedAt
+
+    fun savedScopeStartMillis(): Long? = scope.startedAt?.uptimeMillis
+
+    private fun markScopeStart() = WorkspaceSearchScopeStart(uptimeMillis(), uptimeMillis)
 
     val position = LazyListState()
     var pendingAnchor by mutableStateOf(anchor)
@@ -442,7 +460,9 @@ internal class ChatSearchState(
 }
 
 @Composable
-internal fun rememberChatSearchState(): ChatSearchState {
+internal fun rememberChatSearchState(
+    uptimeMillis: () -> Long = SystemClock::uptimeMillis,
+): ChatSearchState {
     val inputMode = LocalInputModeManager.current
     return rememberSaveable(
         saver =
@@ -462,6 +482,7 @@ internal fun rememberChatSearchState(): ChatSearchState {
                             request?.rowKey.orEmpty(),
                             anchor?.index ?: 0,
                             request?.inputMode == InputMode.Keyboard,
+                            it.savedScopeStartMillis() ?: -1L,
                         )
                     } else emptyList()
                 },
@@ -481,6 +502,10 @@ internal fun rememberChatSearchState(): ChatSearchState {
                             WorkspaceSearchType.entries.firstOrNull {
                                 it.name == fields.getOrNull(5)
                             } ?: WorkspaceSearchType.All,
+                            // The workspace's in-flight read can outlive this Activity.
+                            restoredScopeStartMillis =
+                                (fields.getOrNull(9) as? Long)?.takeIf { it in 0L..uptimeMillis() },
+                            uptimeMillis = uptimeMillis,
                         )
                         .also { search ->
                             val mode =
@@ -495,7 +520,7 @@ internal fun rememberChatSearchState(): ChatSearchState {
                 },
             ),
     ) {
-        ChatSearchState()
+        ChatSearchState(uptimeMillis = uptimeMillis)
     }
 }
 
