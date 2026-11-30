@@ -1,6 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.generated.defaultImageToolModel
@@ -377,11 +376,7 @@ internal class BuiltInToolsSettings(
                 val wait =
                     if (retryableRejection) boundedRetryDelayMillis(retries++, error) else null
                 if (wait == null) {
-                    return if (
-                        retryableRejection ||
-                            error.definitivelyRejectedWrite() ||
-                            error is ApiFailure.UpdateRequired
-                    )
+                    return if (retryableRejection || error.definitivelyRejectedWrite())
                         SettingWrite.Rejected
                     else SettingWrite.Unresolved
                 }
