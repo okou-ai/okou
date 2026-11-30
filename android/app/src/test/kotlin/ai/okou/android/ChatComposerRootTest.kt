@@ -282,6 +282,21 @@ internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
     application = ComposerRootApplication::class,
 )
 internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
+    private fun setReasoningEffort(position: Float) {
+        compose.onNodeWithContentDescription("Reasoning effort").performSemanticsAction(
+            SemanticsActions.SetProgress,
+        ) {
+            assertTrue(it(position))
+        }
+    }
+
+    private fun assertReasoningEffort(label: String) {
+        val slider = compose.onNodeWithContentDescription("Reasoning effort")
+        assertEquals(
+            label,
+            slider.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+        )
+    }
 
     @Test
     @Config(application = DraftModelRootApplication::class)
@@ -399,9 +414,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.onNodeWithText("2.75×", substring = true).assertExists()
             assertTrue(started.await(5, TimeUnit.SECONDS))
             fast.performClick().assertIsOn()
-            compose.onNodeWithText("Medium").performClick()
-            compose.onNodeWithText("High").performClick()
-            compose.onNodeWithText("High").assertExists()
+            setReasoningEffort(0.05f)
+            assertReasoningEffort("High")
             assertEquals(1, requests.size)
 
             closeModel()
@@ -426,7 +440,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.onAllNodes(saveFailure).assertCountEquals(1)
             compose.waitUntilExactlyOneExists(hasText("Fast mode") and isOff(), 8_000)
             gpt.assertIsSelected()
-            compose.onNodeWithText("High").assertExists()
+            assertReasoningEffort("High")
 
             // The rejection Snackbar can cover the switch once the save footer is gone.
             compose
@@ -468,9 +482,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             }
             compose.waitUntilDoesNotExist(hasText("Fast mode"), 8_000)
             gpt.assertIsFocused()
-            compose.onNodeWithText("High").performClick()
-            compose.onNodeWithText("Medium").performClick()
-            compose.waitUntilExactlyOneExists(hasText("Medium") and isEnabled(), 8_000)
+            setReasoningEffort(0.95f)
+            assertReasoningEffort("Medium")
             awaitConversation { requests.size == 5 }
             compose.waitUntilDoesNotExist(saving, 8_000)
             val tierWrite = requests.elementAt(1)
@@ -490,10 +503,12 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             assertTrue(app.modelFixture.writes.isEmpty())
 
             compose.waitUntilDoesNotExist(saveFailure, 8_000)
-            compose.onNodeWithText("Medium").performClick()
-            compose.onNodeWithText("High").performClick()
+            val effort = compose.onNodeWithContentDescription("Reasoning effort")
+            effort.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            setReasoningEffort(1f)
             compose.waitUntilExactlyOneExists(saveFailure and inModelPicker, 8_000)
-            compose.onNodeWithText("Medium").assertIsDisplayed()
+            assertReasoningEffort("Medium")
+            effort.assertIsFocused()
             // Drive each transition without consuming the notice's accessible timeout.
             compose.mainClock.autoAdvance = false
             try {
@@ -560,12 +575,11 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.onNodeWithText("2.75×", substring = true).assertExists()
             fast.assertIsOff().performClick().assertIsOn()
             claude.performClick().assertIsSelected()
-            compose.onNodeWithText("High").assertIsDisplayed()
+            assertReasoningEffort("High")
             fast.assertDoesNotExist()
             gpt.performClick().assertIsSelected()
             fast.assertIsOff()
-            compose.onNodeWithText("Medium").performClick()
-            compose.onNodeWithText("High").performClick()
+            setReasoningEffort(1f)
             fast.performClick().assertIsOn()
             compose
                 .onNode(
@@ -676,7 +690,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         compose.onNode(model).performClick()
         compose.onNodeWithText("Claude Sonnet 5").performClick()
         compose.onNodeWithText("GPT 5.6 Sol").performClick()
-        compose.onNodeWithText("Medium").assertIsDisplayed()
+        assertReasoningEffort("Medium")
         compose
             .onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("model-picker")))
             .performClick()
