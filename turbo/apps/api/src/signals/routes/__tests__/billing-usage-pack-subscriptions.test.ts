@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import {
   billingConcurrencyCheckoutContract,
   billingRestoreContract,
@@ -1335,7 +1336,7 @@ function usagePackCatalog() {
 /** A workspace that bought the legacy Pro Plan before usage packs existed. */
 async function legacyProWorkspace() {
   const owner = admin();
-  const customerId = `cus_${randomUUID()}`;
+  const customerId = apiTestStripeCustomerId(owner.orgId);
   const subscriptionId = `sub_${randomUUID()}`;
   const periodEnd = Math.floor(now() / 1000) + 20 * 86_400;
   await postSubscriptionInvoicePaid(context.signal, {
@@ -1661,7 +1662,7 @@ describe("legacy subscription migration", () => {
     invoiceAmountCents: 20_000 | 0,
   ) {
     const owner = admin();
-    const customerId = `cus_${randomUUID()}`;
+    const customerId = apiTestStripeCustomerId(owner.orgId);
     const subscriptionId = `sub_${randomUUID()}`;
     const invitationId = `orginv_${randomUUID()}`;
     const inviteeEmail = "pending-migration@example.test";

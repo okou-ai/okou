@@ -5,6 +5,7 @@ import {
 } from "@okouai/api-contracts/contracts/billing";
 import { describe, expect, it } from "vitest";
 
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -174,7 +175,7 @@ describe("workspace creation credit grants", () => {
       orgId: ws.orgId,
       userId: ws.creatorId,
       tier: "pro",
-      customerId: `cus_${randomUUID().slice(0, 8)}`,
+      customerId: apiTestStripeCustomerId(ws.orgId),
       subscriptionId: `sub_${randomUUID().slice(0, 8)}`,
       currentPeriodEnd: new Date(now() + 30 * 86_400_000),
     });

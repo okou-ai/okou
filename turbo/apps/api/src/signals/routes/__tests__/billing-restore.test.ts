@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import {
   billingRestoreContract,
   billingStatusContract,
@@ -53,10 +54,11 @@ async function subscribe(
   cancelAtPeriodEnd: boolean,
   currentPeriodEnd = new Date("2099-07-04T00:00:00.000Z"),
 ): Promise<Subscriber> {
+  const orgId = `org_${randomUUID()}`;
   const subscriber = {
-    orgId: `org_${randomUUID()}`,
+    orgId,
     userId: `user_${randomUUID()}`,
-    customerId: `cus_${randomUUID().slice(0, 8)}`,
+    customerId: apiTestStripeCustomerId(orgId),
     subscriptionId: `sub_${randomUUID().slice(0, 8)}`,
   };
   await postSubscriptionInvoicePaid(context.signal, {
