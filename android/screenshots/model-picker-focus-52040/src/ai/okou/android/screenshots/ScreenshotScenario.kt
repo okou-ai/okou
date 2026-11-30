@@ -14,6 +14,7 @@ import ai.okou.android.openChatListSettings
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -44,7 +45,11 @@ class ScreenshotScenario {
                 "settings",
                 app.getString(R.string.settings_default_model),
                 selected = modelLabel,
-            )
+            ) {
+                focusSelectedModel(modelLabel)
+                check(device.pressDPadDown()) { "Could not inject Down from the selected model" }
+                device.awaitKeyboardFocus(text(target))
+            }
             check(models.writes.isEmpty()) { "Moving focus changed the saved default model" }
         }
     }
@@ -59,28 +64,40 @@ class ScreenshotScenario {
                 "chat",
                 app.getString(R.string.chat_options_model),
                 selected = app.getString(R.string.settings_auto_model),
-            )
+            ) {
+                focusThroughTabOrder(target)
+            }
         }
     }
 
-    private fun verifyResize(prefix: String, title: String, selected: String) {
-        assertChoice(selected, checked = true)
-        assertChoice(target, checked = false)
-        instrumentation.setInTouchMode(false)
-        focusThroughTabOrder(target)
-        assertChoice(target, checked = false)
-        assertChoice(selected, checked = true)
-        ScreenshotCapture.capture("$prefix-model-phone.png")
+    private fun verifyResize(prefix: String, title: String, selected: String, moveFocus: () -> Unit) {
+        try {
+            assertChoice(selected, checked = true)
+            assertChoice(target, checked = false)
+            instrumentation.setInTouchMode(false)
+            moveFocus()
+            assertChoice(target, checked = false)
+            assertChoice(selected, checked = true)
+            ScreenshotCapture.capture("$prefix-model-phone.png")
 
-        device.executeShellCommand("wm size 2400x1600")
-        waitFor("the centered model picker") {
-            val width = device.displayWidth
-            width >= 2300 && device.findObjects(text(title)).any { it.visibleBounds.left > width / 5 }
+            device.executeShellCommand("wm size 2400x1600")
+            waitFor("the centered model picker") {
+                val width = device.displayWidth
+                width >= 2300 &&
+                    device.findObjects(text(title)).any { it.visibleBounds.left > width / 5 }
+            }
+            device.awaitKeyboardFocus(text(target))
+            assertChoice(target, checked = false)
+            assertChoice(selected, checked = true)
+            ScreenshotCapture.capture("$prefix-model-wide.png")
+        } catch (failure: Throwable) {
+            try {
+                ScreenshotCapture.capture("$prefix-model-failure.png")
+            } catch (diagnostic: Throwable) {
+                failure.addSuppressed(diagnostic)
+            }
+            throw failure
         }
-        device.awaitKeyboardFocus(text(target))
-        assertChoice(target, checked = false)
-        assertChoice(selected, checked = true)
-        ScreenshotCapture.capture("$prefix-model-wide.png")
     }
 
     private fun withModelFixture(test: (DefaultModelApiFixture) -> Unit) {
@@ -132,6 +149,26 @@ class ScreenshotScenario {
             device.waitForIdle()
         }
         device.awaitKeyboardFocus(selector)
+    }
+
+    private fun focusSelectedModel(label: String) {
+        var row: AccessibilityNodeInfo? = null
+        waitFor("an enabled, selected radio row for $label") {
+            val root = instrumentation.uiAutomation.rootInActiveWindow
+            row =
+                root?.findAccessibilityNodeInfosByText(label)?.firstNotNullOfOrNull { node ->
+                    if (node.text?.toString() != label || !node.isVisibleToUser) null
+                    else generateSequence(node) { it.parent }.firstOrNull {
+                        it.isCheckable && it.isChecked && it.isEnabled && it.isFocusable
+                    }
+                }
+            row != null
+        }
+        val selected = checkNotNull(row)
+        check(selected.isFocused || selected.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) {
+            "Could not give input focus to the selected model $label"
+        }
+        device.awaitKeyboardFocus(text(label))
     }
 
     private fun assertChoice(label: String, checked: Boolean) {
