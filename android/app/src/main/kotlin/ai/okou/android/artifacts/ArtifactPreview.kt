@@ -250,11 +250,7 @@ internal fun ArtifactPreview(
                         },
                     ),
                 )
-                if (
-                    preview?.hasReadableContent == true ||
-                        preview?.content is ArtifactContent.HostedPresentation ||
-                        preview?.content is ArtifactContent.Media
-                ) {
+                if (preview?.hasReadableContent == true) {
                     preview.problem?.let { PreviewFeedback(it.previewLabel()) }
                 }
                 if (feedback != null) PreviewFeedback(feedback)
@@ -395,14 +391,23 @@ private fun PreviewContent(
                     markup.Content(style, documentActions)
                 else Text(content.rendered, Modifier.fillMaxWidth(), style = style)
             }
-        hosted ->
+        hosted -> {
             Surface(
                 surface.aspectRatio(PreviewAspectRatio),
                 color =
                     if (waiting && !showLoading) colors.surface else colors.surfaceContainerHigh,
             ) {
-                HostedPreviewContent(content, problem, showLoading, active) { documentVisible = it }
+                HostedPreviewContent(
+                    content,
+                    problem.takeUnless { documentVisible },
+                    showLoading,
+                    active,
+                ) {
+                    documentVisible = it
+                }
             }
+            if (documentVisible) problem?.let { PreviewFeedback(it.previewLabel()) }
+        }
         content is ArtifactContent.Image ->
             Image(
                 remember(content) { content.bitmap.asImageBitmap() },
@@ -411,7 +416,7 @@ private fun PreviewContent(
                 contentScale = ContentScale.Fit,
             )
         content is ArtifactContent.Media ->
-            key(preview.info?.resource) { MediaArtifactPreview(content, active, surface) }
+            key(preview.info?.resource) { MediaArtifactPreview(content, active, problem, surface) }
         problem != null || content == ArtifactContent.Unsupported ->
             Box(surface) {
                 PreviewStatus(
@@ -452,8 +457,9 @@ private fun HostedPreviewContent(
                         HostedArtifactPreview(
                             content,
                             siteScroll,
-                            showLoading,
-                            active,
+                            pendingProblem = problem,
+                            showLoading = showLoading,
+                            active = active,
                             onScroll = { siteScroll = it },
                             onVisibilityChanged = onDocumentVisibilityChanged,
                         )
@@ -529,6 +535,7 @@ private fun ArtifactProblem.previewLabel(): Int =
 private fun HostedArtifactPreview(
     content: ArtifactContent.HostedPresentation,
     scrollY: Int,
+    pendingProblem: ArtifactProblem?,
     showLoading: Boolean,
     active: Boolean,
     onScroll: (Int) -> Unit,
@@ -547,6 +554,7 @@ private fun HostedArtifactPreview(
     key(attempt) {
         val failure = attempt.failure
         val remainingRetries = currentRead.remainingRetries - usedRetries
+        val retrying = failure?.problem == ArtifactProblem.Temporary && remainingRetries > 0
         when {
             failure == null -> {
                 AndroidView(
@@ -557,7 +565,9 @@ private fun HostedArtifactPreview(
                         isolatedPreview(
                                 it,
                                 currentRead.url,
-                                onFailure = attempt::recordFailure,
+                                onFailure = {
+                                    if (attempt.recordFailure(it)) onVisibilityChanged(false)
+                                },
                                 onVisible = { view ->
                                     if (attempt.active) {
                                         view.alpha = 1f
@@ -589,9 +599,8 @@ private fun HostedArtifactPreview(
                             else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                     },
                 )
-                if (showLoading) PreviewLoading(Modifier.fillMaxSize(), announce = active)
             }
-            failure.problem == ArtifactProblem.Temporary && remainingRetries > 0 -> {
+            retrying -> {
                 val lifecycle = LocalLifecycleOwner.current.lifecycle
                 LaunchedEffect(lifecycle) {
                     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -599,9 +608,14 @@ private fun HostedArtifactPreview(
                         usedRetries++
                     }
                 }
-                if (showLoading) PreviewLoading(Modifier.fillMaxSize(), announce = active)
             }
             else -> PreviewStatusText(failure.problem.previewLabel())
+        }
+        if (failure == null || retrying) {
+            when {
+                showLoading -> PreviewLoading(Modifier.fillMaxSize(), announce = active)
+                pendingProblem != null -> PreviewStatusText(pendingProblem.previewLabel())
+            }
         }
     }
 }
@@ -620,8 +634,10 @@ private class HostedDocumentAttempt {
     val active: Boolean
         get() = !released && failure == null
 
-    fun recordFailure(failure: HostedDocumentFailure) {
-        if (active) this.failure = failure
+    fun recordFailure(failure: HostedDocumentFailure): Boolean {
+        if (!active) return false
+        this.failure = failure
+        return true
     }
 
     fun release() {
@@ -747,6 +763,7 @@ private fun isolatedPreview(
 private fun MediaArtifactPreview(
     content: ArtifactContent.Media,
     active: Boolean,
+    problem: ArtifactProblem?,
     modifier: Modifier,
 ) {
     val opened = rememberArtifactMediaOpened()
@@ -754,20 +771,22 @@ private fun MediaArtifactPreview(
     val frame =
         if (content.video) modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
         else modifier
-    Box(frame) {
-        // A renewed delivery URL replaces the player but keeps the artifact position.
-        key(content.url) {
-            val currentRead by rememberUpdatedState(content)
-            var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
-            val onPlaybackFailure = { failedRead = currentRead }
+    // A renewed delivery URL replaces the player but keeps the artifact position.
+    key(content.url) {
+        val currentRead by rememberUpdatedState(content)
+        var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
+        val onPlaybackFailure = { failedRead = currentRead }
+        val failed = failedRead === content
+        Box(frame) {
             when {
-                failedRead === content ->
+                failed ->
                     PreviewStatus(R.string.artifact_preview_unavailable, ratio = content.video)
                 content.video ->
                     VideoArtifactPreview(content, active, opened, position, onPlaybackFailure)
                 else -> AudioArtifactPreview(content, active, opened, position, onPlaybackFailure)
             }
         }
+        if (!failed) problem?.let { PreviewFeedback(it.previewLabel()) }
     }
 }
 

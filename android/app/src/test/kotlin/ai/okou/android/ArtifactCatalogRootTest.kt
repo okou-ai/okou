@@ -5,6 +5,7 @@ import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPage
+import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.artifacts.ConfirmedArtifactCatalog
 import ai.okou.android.artifacts.ConfirmedWorkflowResources
@@ -134,6 +135,14 @@ internal abstract class ArtifactCatalogRootTestFixture {
         val scenario = compose.activityRule.scenario
         scenario.moveToState(Lifecycle.State.CREATED)
         scenario.moveToState(Lifecycle.State.RESUMED)
+    }
+
+    protected fun awaitPreviewRefreshFailure() {
+        val model = artifactModel
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            model.state.value.preview?.problem == ArtifactProblem.Temporary
+        }
     }
 
     protected fun assertToolbarButtonSize(label: String) {
@@ -2580,6 +2589,36 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun failedVideoShowsOneStatusWhenTheGrantRefreshAlsoFails() {
+        val api = app.fixture
+        val fixture = ArtifactApiFixture(api, includeVideo = true).apply { install() }
+        val failRefresh = AtomicBoolean()
+        val respond = api.commandResponse
+        api.commandResponse = { request ->
+            if (
+                failRefresh.get() &&
+                    request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.video.id}"
+            )
+                MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+            else respond(request)
+        }
+        openVideoPreview(fixture)
+        compose.onNodeWithText("Play").performClick()
+        compose.runOnIdle {
+            val view = checkNotNull(compose.activity.window.decorView.videoPreview())
+            shadowOf(view).onErrorListener.onError(null, MediaPlayer.MEDIA_ERROR_UNKNOWN, 0)
+        }
+        val failure = "Temporarily unable to load preview"
+        awaitText(failure)
+
+        failRefresh.set(true)
+        resumeArtifactRoute()
+        awaitPreviewRefreshFailure()
+
+        compose.onNodeWithText(failure).assertIsDisplayed()
+    }
+
+    @Test
     fun mediaDoesNotStartWhenThePlayFrameArrivesAfterPause() {
         openVideoPreview()
         val scenario = compose.activityRule.scenario
@@ -2884,6 +2923,37 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun presentationRefreshShowsFeedbackOnlyWhileTheDocumentIsUsable() {
+        val api = app.fixture
+        val fixture = ArtifactApiFixture(api).apply { install() }
+        val failRefresh = AtomicBoolean()
+        val respond = api.commandResponse
+        api.commandResponse = { request ->
+            if (
+                failRefresh.get() &&
+                    request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.slides.id}"
+            )
+                MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+            else respond(request)
+        }
+        openPresentation(fixture)
+        val view = checkNotNull(websiteView())
+        val address = checkNotNull(loadedWebsiteUrl())
+        compose.runOnIdle { view.webViewClient.onPageCommitVisible(view, address) }
+        failRefresh.set(true)
+        resumeArtifactRoute()
+        awaitPreviewRefreshFailure()
+
+        val refresh = "Temporarily unable to load preview"
+        compose.onNodeWithText(refresh).assertIsDisplayed()
+        assertTrue(websiteView() === view)
+
+        failWebsiteDocument(view, 404)
+        awaitText("Source unavailable")
+        compose.onNodeWithText(refresh).assertDoesNotExist()
+    }
+
     @Test
     fun missingPresentationGrantKeepsTheFrameAndSourceAcrossForegrounding() {
         val fixture = ArtifactApiFixture(app.fixture)
