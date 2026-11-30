@@ -28,8 +28,7 @@ function app() {
 }
 
 describe("legacy Workflow bundle backfill", () => {
-  it("requires a staff session for read-only progress and processes candidates only after activation", async () => {
-    mockEnv("LEGACY_WORKFLOW_BUNDLE_BACKFILL_ENABLED", "false");
+  it("requires a staff session for read-only progress and processes candidates on cron ticks", async () => {
     mockEnv("CRON_SECRET", cronSecret);
     const { actor: member } = await workflows.setupWorkflowOrg();
     const { actor: staff } = await workflows.setupWorkflowOrg({
@@ -67,19 +66,16 @@ describe("legacy Workflow bundle backfill", () => {
     expect((await client.request(progressPath, session)).status).toBe(403);
 
     mocks.clerk.session(staff.userId, staff.orgId, staff.orgRole);
-    expect((await client.request(cronPath, cron)).status).toBe(200);
-    const paused = await client.request(progressPath, session);
-    expect(paused.status).toBe(200);
-    expect(paused.headers.get("Cache-Control")).toBe("private, no-store");
-    await expect(paused.json()).resolves.toMatchObject({
-      enabled: false,
+    const beforeTick = await client.request(progressPath, session);
+    expect(beforeTick.status).toBe(200);
+    expect(beforeTick.headers.get("Cache-Control")).toBe("private, no-store");
+    await expect(beforeTick.json()).resolves.toMatchObject({
       discoveryComplete: false,
       canonical: 0,
       retryable: 0,
       lastActivity: null,
     });
 
-    mockEnv("LEGACY_WORKFLOW_BUNDLE_BACKFILL_ENABLED", "true");
     const ticks = await Promise.all([
       client.request(cronPath, cron),
       client.request(cronPath, cron),
@@ -90,7 +86,6 @@ describe("legacy Workflow bundle backfill", () => {
     const completed = await client.request(progressPath, session);
     expect(completed.status).toBe(200);
     await expect(completed.json()).resolves.toMatchObject({
-      enabled: true,
       discoveryComplete: true,
       pending: 0,
       running: 0,

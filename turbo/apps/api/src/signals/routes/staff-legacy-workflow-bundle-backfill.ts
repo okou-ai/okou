@@ -1,7 +1,6 @@
 import { staffLegacyWorkflowBundleBackfillContract } from "@okouai/api-contracts/contracts/staff-legacy-workflow-bundle-backfill";
 import { isStaffOrg } from "@okouai/core/staff-org";
 import { command } from "ccstate";
-import { env } from "../../lib/env";
 import { resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -20,10 +19,7 @@ const progress$ = command(async ({ get, set }, signal: AbortSignal) => {
   const progress = await set(readWorkflowBundleBackfillProgress$, signal);
   return {
     status: 200 as const,
-    body: {
-      enabled: env("LEGACY_WORKFLOW_BUNDLE_BACKFILL_ENABLED") === "true",
-      ...progress,
-    },
+    body: progress,
   };
 });
 

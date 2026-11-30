@@ -251,9 +251,6 @@ const migrateWorkflowBundle$ = command(
 
 export const processLegacyWorkflowBundleBackfill$ = command(
   async ({ set }, signal: AbortSignal) => {
-    if (env("LEGACY_WORKFLOW_BUNDLE_BACKFILL_ENABLED") !== "true") {
-      return 0;
-    }
     const budget = AbortSignal.timeout(TICK_BUDGET_MS);
     const workSignal = AbortSignal.any([signal, budget]);
     const outcome = await settleIncludingAbort(async () => {

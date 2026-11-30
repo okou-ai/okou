@@ -13,7 +13,6 @@ export const staffLegacyWorkflowBundleBackfillContract = c.router({
     headers: authHeadersSchema,
     responses: {
       200: object({
-        enabled: boolean(),
         discoveryComplete: boolean(),
         pending: count,
         running: count,
