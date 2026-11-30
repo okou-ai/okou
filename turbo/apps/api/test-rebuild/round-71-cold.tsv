@@ -7,3 +7,7 @@ src/signals/routes/__tests__/agentphone-public-journey.test.ts	agentphone.bdd-09
 src/signals/routes/__tests__/agentphone-public-journey.test.ts	agentphone.bdd-142	first-sweep	661.5,634.2,655.3	655.3	661.5	800	0
 src/signals/routes/__tests__/agentphone-public-journey.test.ts	agentphone.bdd-143	first-sweep	667.1,669.2,656.0	667.1	669.2	800	0
 src/signals/routes/__tests__/agentphone-public-journey.test.ts	agentphone.bdd-128	first-sweep	895.0,830.0,952.2	895.0	952.2	1000	0
+src/signals/routes/__tests__/chat-thread-run-authority.test.ts	chat-threads-get-002	first-sweep	566.1,552.9,589.0	566.1	589.0	600	0
+src/signals/routes/__tests__/chat-thread-run-authority.test.ts	chat-threads-archive-001	first-sweep	600.3,622.0,595.9	600.3	622.0	800	0
+src/signals/routes/__tests__/chat-thread-run-authority.test.ts	chat-threads-model-selection-012	first-sweep	572.9,574.3,574.3	574.3	574.3	600	0
+src/signals/routes/__tests__/chat-thread-run-authority.test.ts	chat-threads-create-015	first-sweep	633.9,656.8,669.1	656.8	669.1	800	0
