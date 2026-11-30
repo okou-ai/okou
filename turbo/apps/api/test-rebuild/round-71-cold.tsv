@@ -32,3 +32,6 @@ src/signals/routes/__tests__/telegram-run-delivery.test.ts	integrations-telegram
 src/signals/routes/__tests__/telegram-run-delivery.test.ts	integrations-telegram-message-004	first-sweep	605.7,586.4,584.6	586.4	605.7	800	0
 src/signals/routes/__tests__/telegram-run-delivery.test.ts	integrations-telegram-upload-complete-001	first-sweep	657.7,651.8,653.5	653.5	657.7	800	0
 src/signals/routes/__tests__/telegram-run-delivery.test.ts	integrations-telegram-upload-complete-004	first-sweep	630.5,628.5,647.1	630.5	647.1	800	0
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-057	old-case-retest	536.5,521.8,535.6	535.6	536.5	600	0
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-001	old-case-retest	536.2,520.5,535.0	535.0	536.2	600	0
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-140	old-case-retest	679.3,702.2,677.9	679.3	702.2	800	0

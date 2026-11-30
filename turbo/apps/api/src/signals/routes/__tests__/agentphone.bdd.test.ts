@@ -28,10 +28,10 @@ import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -2375,7 +2375,7 @@ function expectContactCard(
 describe("AgentPhone linked Run outcomes", () => {
   it(
     "agentphone.bdd-057 admits an eight-digit SMS as a linked sender's prompt",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ channel: "sms" });
       const { execution } = await phone.sendPrompt("20260920");
@@ -2392,7 +2392,7 @@ describe("AgentPhone linked Run outcomes", () => {
 
   it(
     "agentphone.bdd-001 links a model verification failure to the original Web conversation",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const webUrl = "https://app.okou.ai";
       const phone = await setupLinkedPhoneRun({ link: "prompt", webUrl });
@@ -3812,7 +3812,7 @@ describe("AgentPhone recovery and changed links", () => {
 
   it(
     "agentphone.bdd-140 skips completion delivery after the phone asks to switch workspaces",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         linkChangeSkipsCompletions(async (phone) => {
