@@ -86,14 +86,16 @@ fn collaboration_event(states: Value) -> Result<Value, &'static str> {
         .as_object()
         .ok_or("child states must be an object")?
         .keys()
-        .collect::<Vec<_>>();
+        .cloned()
+        .map(Value::String)
+        .collect();
     let item = Value::Object(serde_json::Map::from_iter([
         ("id".into(), "wait".into()),
         ("type".into(), "collab_agent_tool_call".into()),
         ("tool".into(), "wait".into()),
         ("status".into(), "completed".into()),
         ("sender_thread_id".into(), "parent".into()),
-        ("receiver_thread_ids".into(), json!(receiver_ids)),
+        ("receiver_thread_ids".into(), Value::Array(receiver_ids)),
         ("prompt".into(), Value::Null),
         ("model".into(), "test-model".into()),
         ("reasoning_effort".into(), "high".into()),
@@ -252,18 +254,19 @@ async fn collaboration_fallback_preserves_structure_beyond_content_discovery_lim
         (1, 257, Some("x".repeat(LIMIT))),
         (30_000, 0, Some("\0".repeat(30))),
     ] {
+        let child_state = json!({"status": "errored", "message": message});
+        let expected_message = message
+            .as_ref()
+            .map(|_| "[event content truncated for delivery]");
+        let expected_child_state = json!({"status": "errored", "message": expected_message});
+        let key_suffix = "k".repeat(key_bytes);
         let mut states = serde_json::Map::new();
         let mut expected_states = serde_json::Map::new();
-        for index in 0..child_count {
-            let key = format!("child-{index:04}{}", "k".repeat(key_bytes));
-            let expected_message = message
-                .as_ref()
-                .map(|_| "[event content truncated for delivery]");
-            expected_states.insert(
-                key.clone(),
-                json!({"status": "errored", "message": expected_message}),
-            );
-            states.insert(key, json!({"status": "errored", "message": message}));
+        let children = std::iter::repeat_n((child_state, expected_child_state), child_count);
+        for (index, (state, expected_state)) in children.enumerate() {
+            let key = format!("child-{index:04}{key_suffix}");
+            expected_states.insert(key.clone(), expected_state);
+            states.insert(key, state);
         }
         if message.is_none() {
             states.insert(

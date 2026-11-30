@@ -643,3 +643,13 @@ The Round 68 starting commit (00f81adc, Turbo 46456468909, attempt 1) passed all
 
 - `file-size-check` (46463996316, job 142007859127) flagged `baseline.json` (2.20 MB) and `reconciliation.tsv` (1.29 MB). Apply the final ledger preservation and deletion sequence above after settlement.
 - `lint-knip` (46463996316, job 142007997704) reported unused test helpers and exports, the API test fixture `tar-archive.ts`, and the API dev dependency `@opentelemetry/context-async-hooks`. Recheck these after the last rewrites, including test helpers for VNC, Runner finalization, and Stripe. Production paths reported by Knip have separate owners and fall outside this test rewrite.
+
+### Round 69 public integration cases
+
+The starting head `2ae999b0` passed API shards 1–8, API ESLint, and API types in Turbo run 46472898660. Main advanced to `88586479` through the guest-agent event fixture change (#52171) and the Runner Remote Apple VNC change (#52172). Neither touched the API, so this round adds no post-freeze IDs.
+
+The first sweep covered 64 IDs. Email contributed 13, Wallet 19, general integrations 20, and WeChat 12. The frozen ledger now has 2,804 rewritten and 215 revisit. This round rewrote 51 IDs and documented 13 specific follow-ups. The 53 new Run rows use local tiers of 600 ms (4), 800 ms (27), and 1000 ms (22). Six ordinary rows use the default timeout and passed the non-first 200 ms budget. The comparable outstanding pool is 554, with the previous 12 measurements over 1000 ms tracked separately. The four Slack upload follow-ups remain in the preceding round's evidence.
+
+The Stripe fixture retest queue is in `round-69-retests.tsv`. All nine affected Email IDs were retested after the final changes. Eight had originally used a 400 ms timeout. One ID split into independently prepared actions, yielding ten accepted execution rows at 600 ms (6) and 800 ms (4). The remaining 138 execution rows are listed by file and ID. `round-69-cold.tsv` holds the three-process samples, including the oversized Slack and Email drafts that were split. The combined external Slack reply and Stop also timed out at 1079.4 ms in local shuffle seed 188119. Their final independent Givens peaked at 835.9 and 821.9 ms.
+
+Wallet approval continuation and cron recovery still require the private Worker. The Slack billing retry needs a verified plan cancellation instead of an expired invoice. The WeChat tests cover member QR binding, welcome history, and date/cursor handling. A private Worker callback is still required to construct the frozen inbound scenarios, so their specific blockers are in the ledger. The existing cleanup entries for the ledger size and unused test fixtures remain open.
