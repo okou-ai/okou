@@ -1,23 +1,32 @@
 //! Own reused preparation until optional prefetch can safely hand off to Agent execution.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use chrono::Utc;
 use sandbox::{Sandbox, SandboxFactory};
+use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-use super::agent_run::{PreparedGuestRuntime, PreparedRunInputs, RunStart};
+use super::agent_run::{
+    PreparationCancellation, PreparedGuestRuntime, PreparedRunInputs, RunControls, RunStart,
+};
 use super::sandbox_run::{
     DiskReplacement, FreshPreparation, NewSandboxHooks, PreparedSandboxRun,
-    SANDBOX_PROXY_REGISTER_FAILED, cancel_prepared_storage,
+    SANDBOX_PROXY_REGISTER_FAILED, StoragePreparation, cancel_prepared_storage,
     execute_new_sandbox_with_prepared_notifier, execute_prepared_sandbox_attempt, prepare_storage,
     register_proxy, replace_disk_full_sandbox, unregister_proxy_registry,
 };
-use super::{ExecuteOutcome, ExecutionFailure, ExecutorConfig, JobParams, NewSandboxDispatch};
+use super::{
+    ExecuteOutcome, ExecutionFailure, ExecutorConfig, JobParams, NewSandboxDispatch, RunnerResult,
+};
 use crate::error::RunnerError;
 use crate::home_image_cache::HomeImageLease;
 use crate::idle_pool::IdleSandboxKind;
+use crate::network_log_manager::NetworkLogSession;
+use crate::storage_cache::PreparedStorage;
 use crate::telemetry::JobTelemetry;
-use runner_types::types::ExecutionContext;
+use runner_types::types::{ExecutionContext, SandboxStartupPath};
 
 const BLANK_PREFETCH_REPLACEMENT: &str = "runner_blank_sandbox_retry_without_codex_prefetch";
 
@@ -42,79 +51,93 @@ pub(super) async fn execute_reused_sandbox(
     let disk_recovery = inputs.controls.disk_recovery;
     info!(run_id = %context.run_id, sandbox_id = %run.sandbox.id(), "reusing kept-alive sandbox");
     let prepare_started = Instant::now();
-    let prepared_storage = prepare_storage(
-        context,
-        start.prev_storage,
-        config,
-        &inputs.controls.cancel,
-        telemetry,
-    )
-    .await;
-    let network_log_session = match prepared_storage {
-        Ok(storage) => {
-            inputs.controls.prepared_storage = storage;
-            // Validate all storage inputs before consuming a selected Home.
-            // The same lease retains source pins, fingerprints and history proof.
-            if run.kind == IdleSandboxKind::Blank
-                && let Some(lease) = run.home_image.as_mut().filter(|lease| lease.is_cache_hit())
-            {
-                let started = Instant::now();
-                let replacement = async {
-                    let drive = lease
-                        .home_drive_config()
-                        .await
-                        .map_err(|error| error.to_string())?
-                        .ok_or_else(|| "cached Home has no drive configuration".to_string())?;
-                    run.sandbox
-                        .replace_home_drive(&drive)
-                        .await
-                        .map_err(|error| error.to_string())
-                }
-                .await;
-                telemetry.record(
-                    "runner_blank_home_rebind",
-                    started.elapsed(),
-                    replacement.is_ok(),
-                    replacement
-                        .as_ref()
-                        .err()
-                        .map(|_| "blank_home_rebind_failed"),
-                );
-                if let Err(error) = replacement {
-                    cancel_prepared_storage(&mut inputs.controls, telemetry).await;
-                    telemetry.record(
-                        "runner_reused_sandbox_prepare",
-                        prepare_started.elapsed(),
-                        false,
-                        Some("blank_home_rebind_failed"),
-                    );
-                    return ExecuteOutcome::reused_sandbox_failure(
-                        ExecutionFailure::from_error(error),
-                        run.sandbox,
-                        run.source_ip,
-                        None,
-                    );
-                }
+    let preparation = if run.kind == IdleSandboxKind::Blank
+        && start.sandbox_startup_path == SandboxStartupPath::Blank
+        && start.restore_guest_state
+        && start.prev_storage.is_none()
+        && !disk_recovery
+        && StoragePreparation::has_archive_inputs(context)
+    {
+        match StoragePreparation::new(context, start.prev_storage, telemetry) {
+            Ok(storage) => {
+                Box::pin(prepare_blank_with_storage(
+                    &run,
+                    context,
+                    config,
+                    &start,
+                    &mut inputs.controls,
+                    telemetry,
+                    async |cancel, telemetry| storage.prepare(config, cancel, telemetry).await,
+                ))
+                .await
             }
-            // Time required registration separately from storage preparation;
-            // addon receipt completion is not awaited.
-            let proxy_register_started = Instant::now();
-            let registration = register_proxy(config, context, &run.source_ip, telemetry).await;
-            telemetry.record(
-                "runner_reused_sandbox_proxy_register",
-                proxy_register_started.elapsed(),
-                registration.is_ok(),
-                registration
-                    .as_ref()
-                    .err()
-                    .map(|_| SANDBOX_PROXY_REGISTER_FAILED),
-            );
-            registration
+            Err(error) => Err(error),
         }
-        Err(error) => Err(error),
+    } else {
+        let prepared_storage = prepare_storage(
+            context,
+            start.prev_storage,
+            config,
+            &inputs.controls.cancel,
+            telemetry,
+        )
+        .await;
+        match prepared_storage {
+            Ok(storage) => {
+                inputs.controls.prepared_storage = storage;
+                // Validate all storage inputs before consuming a selected Home.
+                // The same lease retains source pins, fingerprints and history proof.
+                if run.kind == IdleSandboxKind::Blank
+                    && let Some(lease) =
+                        run.home_image.as_mut().filter(|lease| lease.is_cache_hit())
+                {
+                    let started = Instant::now();
+                    let replacement = async {
+                        let drive = lease
+                            .home_drive_config()
+                            .await
+                            .map_err(|error| error.to_string())?
+                            .ok_or_else(|| "cached Home has no drive configuration".to_string())?;
+                        run.sandbox
+                            .replace_home_drive(&drive)
+                            .await
+                            .map_err(|error| error.to_string())
+                    }
+                    .await;
+                    telemetry.record(
+                        "runner_blank_home_rebind",
+                        started.elapsed(),
+                        replacement.is_ok(),
+                        replacement
+                            .as_ref()
+                            .err()
+                            .map(|_| "blank_home_rebind_failed"),
+                    );
+                    if let Err(error) = replacement {
+                        cancel_prepared_storage(&mut inputs.controls, telemetry).await;
+                        telemetry.record(
+                            "runner_reused_sandbox_prepare",
+                            prepare_started.elapsed(),
+                            false,
+                            Some("blank_home_rebind_failed"),
+                        );
+                        return ExecuteOutcome::reused_sandbox_failure(
+                            ExecutionFailure::from_error(error),
+                            run.sandbox,
+                            run.source_ip,
+                            None,
+                        );
+                    }
+                }
+                register_reused_proxy(config, context, &run.source_ip, telemetry)
+                    .await
+                    .map(|session| (session, None, Instant::now()))
+            }
+            Err(error) => Err(error),
+        }
     };
-    let network_log_session = match network_log_session {
-        Ok(session) => session,
+    let (network_log_session, mut restored_runtime, prepare_completed) = match preparation {
+        Ok(prepared) => prepared,
         Err(error) => {
             cancel_prepared_storage(&mut inputs.controls, telemetry).await;
             telemetry.record(
@@ -157,22 +180,28 @@ pub(super) async fn execute_reused_sandbox(
             return outcome;
         }
     };
-    telemetry.record(
+    telemetry.record_at(
         "runner_reused_sandbox_prepare",
-        prepare_started.elapsed(),
+        prepare_completed.duration_since(prepare_started),
         true,
         None,
+        Utc::now() - prepare_completed.elapsed(),
     );
 
+    if matches!(restored_runtime, Some(PreparedGuestRuntime::Ready(..))) {
+        inputs.controls = inputs.controls.with_guest_state_prepared(true);
+        restored_runtime = None;
+    }
     // A blank with a replacement Home can combine its outstanding restore and
     // Instructions check. Inspect early preparation while recovery owns the VM.
-    let prepared_guest_runtime = if run.kind == IdleSandboxKind::Blank {
+    let prepared_guest_runtime = if run.kind == IdleSandboxKind::Blank && restored_runtime.is_none()
+    {
         inputs
             .controls
             .prepare_blank_guest_runtime(run.sandbox.as_ref(), context, &start, telemetry)
             .await
     } else {
-        None
+        restored_runtime
     };
     let prepared = PreparedSandboxRun {
         sandbox: run.sandbox,
@@ -233,6 +262,112 @@ pub(super) async fn execute_reused_sandbox(
     let mut outcome = attempt.outcome;
     outcome.home_image = run.home_image;
     outcome
+}
+
+async fn register_reused_proxy(
+    config: &ExecutorConfig,
+    context: &ExecutionContext,
+    source_ip: &str,
+    telemetry: &mut JobTelemetry,
+) -> RunnerResult<NetworkLogSession> {
+    let started = Instant::now();
+    let registration = register_proxy(config, context, source_ip, telemetry).await;
+    telemetry.record(
+        "runner_reused_sandbox_proxy_register",
+        started.elapsed(),
+        registration.is_ok(),
+        registration
+            .as_ref()
+            .err()
+            .map(|_| SANDBOX_PROXY_REGISTER_FAILED),
+    );
+    registration
+}
+
+/// The original Blank Home needs no rebind or cached Instructions check.
+/// Restore can start after registration while the validated host plan selects
+/// its sources. Optional prefetch still waits for both owners to settle.
+pub(super) async fn prepare_blank_with_storage(
+    run: &ReusedSandboxRun<'_>,
+    context: &ExecutionContext,
+    config: &ExecutorConfig,
+    start: &RunStart<'_>,
+    controls: &mut RunControls,
+    telemetry: &mut JobTelemetry,
+    prepare_storage: impl AsyncFnOnce(
+        &CancellationToken,
+        &mut JobTelemetry,
+    ) -> RunnerResult<PreparedStorage>,
+) -> RunnerResult<(NetworkLogSession, Option<PreparedGuestRuntime>, Instant)> {
+    let activation_cancel = controls.cancel.child_token();
+    let storage_failed = AtomicBool::new(false);
+    let (storage, activation) = {
+        let mut phase = telemetry.concurrent_phase();
+        let (activation_telemetry, storage_telemetry) = phase.collectors();
+        tokio::join!(
+            biased;
+            async {
+                let storage = Box::pin(prepare_storage(&controls.cancel, storage_telemetry)).await;
+                if storage.is_err() {
+                    storage_failed.store(true, Ordering::Relaxed);
+                    activation_cancel.cancel();
+                }
+                storage.map(|prepared| (prepared, Instant::now()))
+            },
+            async {
+                // Only a Storage failure skips registration. A user cancellation
+                // still follows the established pre-spawn cancellation and cleanup.
+                if storage_failed.load(Ordering::Relaxed) {
+                    return Err(RunnerError::Cancelled);
+                }
+                let session = register_reused_proxy(
+                    config,
+                    context,
+                    &run.source_ip,
+                    activation_telemetry,
+                )
+                .await?;
+                let registered = Instant::now();
+                let restored = if controls.guest_state_prepared {
+                    None
+                } else {
+                    Some(
+                        PreparedGuestRuntime::prepare_without_codex_model_catalog_prefetch(
+                            run.sandbox.as_ref(),
+                            context,
+                            start.restore_guest_state,
+                            PreparationCancellation::new(&activation_cancel, &controls.hard_cancel),
+                            activation_telemetry,
+                        )
+                        .await,
+                    )
+                };
+                Ok((session, restored, registered))
+            },
+        )
+    };
+    match storage {
+        Ok((prepared, storage_completed)) => {
+            controls.prepared_storage = Some(prepared);
+            activation.map(|(session, restored, registered)| {
+                (session, restored, storage_completed.max(registered))
+            })
+        }
+        Err(error) => {
+            if let Ok((session, _, _)) = activation {
+                if let Err(cleanup_error) =
+                    unregister_proxy_registry(config, &run.source_ip, context.run_id).await
+                {
+                    warn!(run_id = %context.run_id, error = %cleanup_error,
+                        "failed to unregister Blank Sandbox after Storage preparation failed");
+                }
+                session
+                    .close_for_upload(context.run_id, &config.network_log_drain)
+                    .await;
+            }
+            Err(error)
+        }
+    }
 }
 
 struct BlankReplacement {

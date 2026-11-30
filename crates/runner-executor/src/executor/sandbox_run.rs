@@ -447,13 +447,23 @@ pub(super) async fn execute_new_sandbox(
     .await
 }
 
-struct StoragePreparation {
+pub(super) struct StoragePreparation {
     plan: StoragePlan,
     started: Instant,
 }
 
 impl StoragePreparation {
-    fn new(
+    pub(super) fn has_archive_inputs(context: &ExecutionContext) -> bool {
+        context.storage_manifest.as_ref().is_some_and(|manifest| {
+            !manifest.storages.is_empty()
+                || manifest
+                    .artifacts
+                    .iter()
+                    .any(|artifact| !artifact.empty.unwrap_or(false))
+        })
+    }
+
+    pub(super) fn new(
         context: &ExecutionContext,
         previous_storage: Option<&StorageFingerprints>,
         telemetry: &mut JobTelemetry,
@@ -467,7 +477,7 @@ impl StoragePreparation {
         Ok(Self { plan, started })
     }
 
-    async fn prepare(
+    pub(super) async fn prepare(
         self,
         config: &ExecutorConfig,
         cancel: &CancellationToken,
@@ -591,13 +601,7 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
             && !home_image
                 .as_ref()
                 .is_some_and(HomeImageLease::is_cache_hit)
-            && context.storage_manifest.as_ref().is_some_and(|manifest| {
-                !manifest.storages.is_empty()
-                    || manifest
-                        .artifacts
-                        .iter()
-                        .any(|artifact| !artifact.empty.unwrap_or(false))
-            });
+            && StoragePreparation::has_archive_inputs(context);
         if overlap {
             return Ok(Some(storage));
         }
