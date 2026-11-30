@@ -4241,6 +4241,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         val app = compose.activity.application as ChatListApplication
         val readback = CountDownLatch(1)
         val release = CountDownLatch(1)
+        val renameResponse = CountDownLatch(1)
         val pinResponse = CountDownLatch(1)
         val renameEvent = AtomicReference<String>()
         val fixture = app.fixture
@@ -4264,6 +4265,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
                                 title = body.getValue("title").jsonPrimitive.content,
                             ),
                         )
+                        renameResponse.await()
                         MockResponse().setResponseCode(503)
                     }
                     "/api/chat-threads/$CHAT_PERSONAL/pin" -> {
@@ -4317,6 +4319,9 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
                     model.uiState.value.pendingRowActions[CHAT_PERSONAL],
                 )
             }
+            compose.waitUntil(10_000) { compose.runOnIdle { renameEvent.get() != null } }
+            row.assert(hasText("Personal chat"))
+            renameResponse.countDown()
             awaitRowActionSettled(CHAT_PERSONAL)
             row.assert(hasText("Personal chat"))
             assertEquals(1, commands.size)
@@ -4374,6 +4379,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
                     .size,
             )
         } finally {
+            renameResponse.countDown()
             release.countDown()
             pinResponse.countDown()
         }
