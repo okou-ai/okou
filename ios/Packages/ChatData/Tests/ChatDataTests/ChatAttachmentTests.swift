@@ -94,12 +94,83 @@ final class ChatAttachmentTests: XCTestCase {
     commands.closeFileCache()
   }
 
+  func testMultipartKeepsFourPartsInFlightAndRetriesOnlyTheFailedPart() async throws {
+    let partSize = 5 * 1024 * 1024
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    var contents = Data()
+    for number in 1...4 { contents.append(Data(repeating: UInt8(number), count: partSize)) }
+    contents.append(5)
+    try contents.write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+
+    let firstFour = expectation(description: "Four independent PUTs reached storage")
+    firstFour.expectedFulfillmentCount = 4
+    let tail = expectation(description: "The next part uses the first free slot")
+    let gates = (0..<4).map { _ in AsyncStream<Void>.makeStream() }
+    defer { for gate in gates { gate.continuation.finish() } }
+    let attempts = Mutex<[Int: Int]>([:])
+    let stored = Mutex<Set<Int>>([])
+    let progress = Mutex<[Double]>([])
+    let fixture = ChatHTTPFixture { request in
+      switch request.url?.path {
+      case "/api/uploads/prepare":
+        return preparedUpload(request: request, partCount: 5)
+      case "/api/uploads/multipart/complete":
+        XCTAssertEqual(stored.withLock { $0 }, Set(1...5))
+        return ChatHTTPResponse(body: "{\"id\":\"\(fileID)\",\"url\":\"artifact://\(fileID)\"}")
+      default:
+        let number = try XCTUnwrap(Int(request.url?.lastPathComponent ?? ""))
+        XCTAssertEqual(request.httpMethod, "PUT")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(
+          chatRequestBody(request),
+          Data(repeating: UInt8(number), count: number == 5 ? 1 : partSize))
+        let attempt = attempts.withLock {
+          $0[number, default: 0] += 1
+          return $0[number, default: 0]
+        }
+        if number <= 4 && attempt == 1 {
+          firstFour.fulfill()
+          for await _ in gates[number - 1].stream { break }
+        }
+        if number == 4 {
+          if attempt == 1 { throw URLError(.timedOut) }
+          if attempt == 2 { return ChatHTTPResponse(status: 503, body: "") }
+        }
+        if number == 5 {
+          XCTAssertEqual(stored.withLock { $0 }, [4])
+          tail.fulfill()
+        }
+        _ = stored.withLock { $0.insert(number) }
+        return ChatHTTPResponse(body: "")
+      }
+    }
+    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let upload = Task {
+      try await commands.uploadAttachment(
+        file: file, filename: "movie.mov", contentType: "video/quicktime"
+      ) { fraction in
+        progress.withLock { $0.append(fraction) }
+      }
+    }
+    await fulfillment(of: [firstFour], timeout: 5)
+    gates[3].continuation.finish()
+    await fulfillment(of: [tail], timeout: 5)
+    for gate in gates { gate.continuation.finish() }
+    let attachment = try await upload.value
+    XCTAssertEqual(attachment.id, fileID)
+    XCTAssertEqual(attempts.withLock { $0 }, [1: 1, 2: 1, 3: 1, 4: 3, 5: 1])
+    let fractions = progress.withLock { $0 }
+    XCTAssertEqual(fractions, fractions.sorted())
+    XCTAssertEqual(fractions.last, 1)
+  }
+
   func testMultipartFailureAbortsAndExplicitRetryUploadsAllPartsBeforeCompletion() async throws {
     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try Data(repeating: 42, count: 5 * 1024 * 1024 + 1).write(to: file)
     defer { try? FileManager.default.removeItem(at: file) }
     let paths = Mutex<[String]>([])
-    let shouldFail = Mutex(true)
+    let failureStatus = Mutex<Int?>(nil)
     let fixture = ChatHTTPFixture { request in
       let path = request.url?.path ?? ""
       paths.withLock { $0.append(path) }
@@ -107,11 +178,13 @@ final class ChatAttachmentTests: XCTestCase {
       case "/api/uploads/prepare":
         let body = try JSONDecoder().decode(Prepare.self, from: chatRequestBody(request))
         XCTAssertEqual(body.multipart, true)
-        return preparedUpload(request: request, multipart: true)
+        return preparedUpload(request: request, partCount: 2)
       case "/storage/1":
         XCTAssertEqual(chatRequestBody(request), Data(repeating: 42, count: 5 * 1024 * 1024))
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-        if shouldFail.withLock({ $0 }) { return ChatHTTPResponse(status: 500, body: "") }
+        if let status = failureStatus.withLock({ $0 }) {
+          return ChatHTTPResponse(status: status, body: "")
+        }
         return ChatHTTPResponse(status: 200, body: "")
       case "/storage/2":
         XCTAssertEqual(chatRequestBody(request), Data([42]))
@@ -126,24 +199,34 @@ final class ChatAttachmentTests: XCTestCase {
       }
     }
     let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
-    do {
-      _ = try await commands.uploadAttachment(
-        file: file, filename: "movie.mov", contentType: "video/quicktime")
-      XCTFail("Failed storage writes must not produce a ready attachment")
-    } catch {
-      guard case APIClientError.uploadFailed(status: 500) = error else { throw error }
+    for (status, expectedAttempts) in [(503, 5), (403, 1)] {
+      failureStatus.withLock { $0 = status }
+      paths.withLock { $0 = [] }
+      do {
+        _ = try await commands.uploadAttachment(
+          file: file, filename: "movie.mov", contentType: "video/quicktime")
+        XCTFail("Failed storage writes must not produce a ready attachment")
+      } catch {
+        guard case APIClientError.uploadFailed(let responseStatus) = error else { throw error }
+        XCTAssertEqual(responseStatus, status)
+      }
+      let failed = paths.withLock { $0 }
+      XCTAssertEqual(failed.filter { $0 == "/storage/1" }.count, expectedAttempts)
+      XCTAssertEqual(
+        failed.filter { $0.hasPrefix("/api/") },
+        [
+          "/api/uploads/prepare", "/api/uploads/multipart/abort"
+        ])
     }
-    XCTAssertEqual(
-      paths.withLock { $0 },
-      ["/api/uploads/prepare", "/storage/1", "/api/uploads/multipart/abort"])
-    shouldFail.withLock { $0 = false }
+    failureStatus.withLock { $0 = nil }
     paths.withLock { $0 = [] }
     let attachment = try await commands.uploadAttachment(
       file: file, filename: "movie.mov", contentType: "video/quicktime")
     XCTAssertEqual(attachment.id, fileID)
-    XCTAssertEqual(
-      paths.withLock { $0 },
-      ["/api/uploads/prepare", "/storage/1", "/storage/2", "/api/uploads/multipart/complete"])
+    let retried = paths.withLock { $0 }
+    XCTAssertEqual(retried.first, "/api/uploads/prepare")
+    XCTAssertEqual(retried.dropFirst().dropLast().sorted(), ["/storage/1", "/storage/2"])
+    XCTAssertEqual(retried.last, "/api/uploads/multipart/complete")
     XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
   }
 
@@ -153,14 +236,16 @@ final class ChatAttachmentTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: file) }
     let started = expectation(description: "Multipart transfer started")
     let aborted = expectation(description: "Multipart transfer aborted")
-    let (stream, continuation) = AsyncStream<Void>.makeStream()
-    defer { continuation.finish() }
+    started.expectedFulfillmentCount = 2
+    let gates = (0..<2).map { _ in AsyncStream<Void>.makeStream() }
+    defer { for gate in gates { gate.continuation.finish() } }
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/uploads/prepare": return preparedUpload(request: request, multipart: true)
-      case "/storage/1":
+      case "/api/uploads/prepare": return preparedUpload(request: request, partCount: 2)
+      case "/storage/1", "/storage/2":
+        let index = request.url?.lastPathComponent == "1" ? 0 : 1
         started.fulfill()
-        for await _ in stream { break }
+        for await _ in gates[index].stream { break }
         return ChatHTTPResponse(status: 200, body: "")
       case "/api/uploads/multipart/abort":
         aborted.fulfill()
@@ -230,12 +315,19 @@ private struct SentMessage: Decodable {
   }
 }
 
-private func preparedUpload(request: URLRequest, multipart: Bool = false) -> ChatHTTPResponse {
+private func preparedUpload(request: URLRequest, partCount: Int? = nil) -> ChatHTTPResponse {
   let origin = "https://\(request.url!.host!)"
-  let transfer =
-    multipart
-    ? "\"multipart\":{\"uploadId\":\"multipart-identity\",\"partSize\":5242880,\"parts\":[{\"partNumber\":1,\"uploadUrl\":\"\(origin)/storage/1\"},{\"partNumber\":2,\"uploadUrl\":\"\(origin)/storage/2\"}]}"
-    : "\"uploadUrl\":\"\(origin)/storage/file\",\"uploadHeaders\":{\"x-amz-meta-owner\":\"signed-owner\"}"
+  let transfer: String
+  if let partCount {
+    let parts = (1...partCount).map { number in
+      "{\"partNumber\":\(number),\"uploadUrl\":\"\(origin)/storage/\(number)\"}"
+    }.joined(separator: ",")
+    transfer =
+      "\"multipart\":{\"uploadId\":\"multipart-identity\",\"partSize\":5242880,\"parts\":[\(parts)]}"
+  } else {
+    transfer =
+      "\"uploadUrl\":\"\(origin)/storage/file\",\"uploadHeaders\":{\"x-amz-meta-owner\":\"signed-owner\"}"
+  }
   return ChatHTTPResponse(
     body:
       "{\"id\":\"\(fileID)\",\"filename\":\"invoice.pdf\",\"contentType\":\"application/pdf\",\"size\":7,\"url\":\"artifact://\(fileID)\",\(transfer)}"
