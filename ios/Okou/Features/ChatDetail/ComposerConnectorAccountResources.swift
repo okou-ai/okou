@@ -273,12 +273,15 @@ final class ComposerConnectorAccountResources {
     _ id: String, service: ChatConnectorService, signal: EvaluationSignal
   ) -> Task<ChatConnectorAccount?, Error> {
     let target = connector.target
-    let task = Task<ChatConnectorAccount?, Error> {
+    let task = Task<ChatConnectorAccount?, Error> { @MainActor [weak self] in
       do {
         return try await service.account(id: id, target: target)
       } catch let error as APIClientError where error.statusCode == 404 {
         // The account was removed after the overview was read.
         return nil
+      } catch {
+        if let self, !isClosed, !Task.isCancelled, !signal.isCancelled { didFail(error) }
+        throw error
       }
     }
     pinnedTask = task
