@@ -154,7 +154,7 @@
         ]
       case "failure":
         var failure = row(2, "run.failed")
-        failure["failureReason"] = "run_timeout"
+        failure["failureReason"] = "execution_timeout"
         messages = [failure]
       default:
         let source = "Above the card · design review notes\n\n[\(title)](\(link))\n\nBelow the card · next steps"

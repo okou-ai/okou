@@ -119,6 +119,8 @@
                       "type": "oauth",
                       "label": "OAuth",
                       "grantKind": "user",
+                      "manualFields": [],
+                      "startOptions": [],
                       "description": "Sign in to connect Slack"
                     }
                   ],
@@ -147,6 +149,7 @@
                 },
                 "authMethod": "oauth",
                 "ready": true,
+                "connectionStatus": "connected",
                 "authStatus": "connected",
                 "externalEmail": "qa@example.com",
                 "externalUsername": "QA account",
@@ -161,6 +164,8 @@
               "body": {
                 "currentConnectionId": null,
                 "enabledConnectionIds": [],
+                "accounts": [],
+                "available": true,
                 "target": {
                   "kind": "builtin",
                   "connectorSlug": "slack"
@@ -190,6 +195,8 @@
                       "type": "oauth",
                       "label": "OAuth",
                       "grantKind": "user",
+                      "manualFields": [],
+                      "startOptions": [],
                       "description": "Sign in to connect Slack"
                     }
                   ],
@@ -218,6 +225,7 @@
                 },
                 "authMethod": "oauth",
                 "ready": true,
+                "connectionStatus": "connected",
                 "authStatus": "connected",
                 "externalEmail": "qa@example.com",
                 "externalUsername": "QA account",
@@ -232,6 +240,8 @@
               "body": {
                 "currentConnectionId": null,
                 "enabledConnectionIds": [],
+                "accounts": [],
+                "available": true,
                 "target": {
                   "kind": "builtin",
                   "connectorSlug": "slack"
@@ -585,6 +595,8 @@
                 "id": "74000000-0000-4000-8000-000000000101",
                 "chatThreadId": "74000000-0000-4000-8000-000000000016",
                 "connectionId": "74000000-0000-4000-8000-000000000102",
+                "requestedByRunId": "74000000-0000-4000-8000-000000000110",
+                "requiredSshHosts": [],
                 "displayName": "Preview Mac",
                 "username": "preview",
                 "host": "mac.example.test",
@@ -615,6 +627,8 @@
                 "id": "74000000-0000-4000-8000-000000000101",
                 "chatThreadId": "74000000-0000-4000-8000-000000000017",
                 "connectionId": "74000000-0000-4000-8000-000000000102",
+                "requestedByRunId": "74000000-0000-4000-8000-000000000110",
+                "requiredSshHosts": [],
                 "displayName": "Preview Mac",
                 "username": "preview",
                 "host": "mac.example.test",
@@ -645,6 +659,8 @@
                 "id": "74000000-0000-4000-8000-000000000101",
                 "chatThreadId": "74000000-0000-4000-8000-000000000018",
                 "connectionId": "74000000-0000-4000-8000-000000000102",
+                "requestedByRunId": "74000000-0000-4000-8000-000000000110",
+                "requiredSshHosts": [],
                 "displayName": "Preview Mac",
                 "username": "preview",
                 "host": "mac.example.test",
@@ -767,10 +783,10 @@
           "key": "browser-input",
           "title": "Browser user action · unavailable",
           "threadID": "74000000-0000-4000-8000-000000000023",
-          "link": "/browser/actions/bau_test_card_request_001?threadId=74000000-0000-4000-8000-000000000023&callbackPrompt=Continue%20the%20review",
+          "link": "/browser/actions/vm0_browser_user_action_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?threadId=74000000-0000-4000-8000-000000000023&callbackPrompt=Continue%20the%20review",
           "replies": [
             {
-              "path": "/api/browser/user-actions/bau_test_card_request_001",
+              "path": "/api/browser/user-actions/vm0_browser_user_action_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
               "body": {
                 "error": {
                   "code": "NOT_FOUND",
@@ -790,10 +806,9 @@
             {
               "path": "/api/banking/access-requests/current",
               "body": {
+                "connection": null,
                 "grant": null,
-                "session": null,
-                "accounts": [],
-                "institutions": []
+                "session": null
               },
               "status": 200
             }
