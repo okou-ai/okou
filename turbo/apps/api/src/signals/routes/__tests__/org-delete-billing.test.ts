@@ -206,7 +206,7 @@ async function adminWorkspace() {
   /** The workspace subscribes to Pro; Stripe records the customer and subscription. */
   async function subscribePlan() {
     // #52077: the workspace already owns its Stripe customer.
-    const customerId = apiTestStripeCustomerId(orgId);
+    const customerId = apiTestStripeCustomerId(orgId ?? "");
     const subscription = stripeSubscription({
       customer: customerId,
       price: livePrice("price_bdd_pro"),
