@@ -15,7 +15,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 
 class ChatComposerModel(
-    service: ChatComposerService,
+    service: ChatComposerService?,
     private val store: ComposerJournalStore,
     private val identity: WorkspaceIdentity,
     authorized: () -> Boolean,
@@ -26,13 +26,13 @@ class ChatComposerModel(
     chatList: ChatListModel? = null,
     connectors: ConnectorService? = null,
 ) : ViewModel() {
-    internal val acceptsAttachments = service.attachmentService != null
+    internal val acceptsAttachments = service?.attachmentService != null
     internal val attachmentPickerKey =
         scopeHash(
             listOf(identity.workspaceStorageKey(), identity.sessionId, identity.authorizationScope),
         )
     internal val workflowCatalog =
-        service.composerWorkflowService?.let {
+        service?.composerWorkflowService?.let {
             ComposerWorkflowCatalog(
                 it,
                 store.workflowCacheFile(identity),
