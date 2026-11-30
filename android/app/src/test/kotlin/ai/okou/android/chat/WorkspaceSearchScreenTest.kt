@@ -805,6 +805,7 @@ class WorkspaceSearchScreenTest {
 
     @Test
     fun aLateMountKeepsTheDeadlineAndATypeChangeRestartsFeedbackForAnActiveRead() {
+        animationScale.floatValue = 0f
         val readClock = TestTimeSource()
         val search =
             ChatSearchState(
@@ -853,12 +854,17 @@ class WorkspaceSearchScreenTest {
         val feedback = compose.onNodeWithContentDescription("Searching…")
         feedback.assertIsDisplayed()
 
-        compose.runOnIdle { search.selectType(WorkspaceSearchType.All) }
-        compose.mainClock.advanceTimeBy(192)
+        compose.runOnIdle {
+            search.selectType(WorkspaceSearchType.All)
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithTag("search_type_All").assertIsSelected()
+        feedback.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(192)
         compose.onNodeWithText("Launch plan").assertIsDisplayed()
         feedback.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(96)
+        compose.mainClock.advanceTimeBy(128)
         feedback.assertIsDisplayed()
 
         compose.runOnIdle {
@@ -870,6 +876,7 @@ class WorkspaceSearchScreenTest {
                     messages = SearchRead.Loading,
                     messagesReadStartedAt = readClock.markNow(),
                 )
+            Snapshot.sendApplyNotifications()
         }
         compose.mainClock.advanceTimeByFrame()
         feedback.assertDoesNotExist()
