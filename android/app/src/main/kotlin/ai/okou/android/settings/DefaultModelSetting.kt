@@ -16,7 +16,6 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.settingsPanelContentPadding
-import ai.okou.android.state.rememberSettingsChoiceFocus
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -203,7 +202,8 @@ internal fun ModelPickerSheet(
 ) {
     val fullScreen = isShortWindowHeight()
     val scroll = rememberScrollState()
-    val focusedModel = rememberSettingsChoiceFocus()
+    // Retain focus across panel presentations. A restored picker opens at the restored selection.
+    val focusedModel = remember { mutableStateOf<String?>(null) }
     val contentPadding = settingsPanelContentPadding(compactHeight = fullScreen)
     var footerHeight by remember { mutableIntStateOf(0) }
     val selected = choices?.firstOrNull { it.id == selectedId }
