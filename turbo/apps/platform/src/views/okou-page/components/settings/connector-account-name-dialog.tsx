@@ -12,8 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
-  Radio,
-  RadioGroup,
+  ToggleButton,
 } from "@okouai/ui";
 
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
@@ -21,18 +20,12 @@ import {
   CONNECTOR_ACCOUNT_NAME_PRESETS,
   type ConnectorAccountNamePreset,
   closeConnectorAccountNamePrompt$,
-  connectorAccountNamePromptChoice$,
   connectorAccountNamePromptValue$,
-  isConnectorAccountNameChoice,
   saveConnectorAccountNamePrompt$,
-  setConnectorAccountNamePromptChoice$,
   setConnectorAccountNamePromptValue$,
 } from "../../../../signals/okou-page/settings/connector-account-dialogs.ts";
 import { visibleConnectorAccountNamePrompt$ } from "../../../../signals/okou-page/settings/connector-account-name-prompt.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-
-const NAME_PROMPT_LABEL_ID = "connector-account-name-label";
-const NAME_PROMPT_CUSTOM_HINT_ID = "connector-account-name-custom-hint";
 
 function presetLabel(t: TFunction, preset: ConnectorAccountNamePreset): string {
   switch (preset) {
@@ -72,8 +65,6 @@ function presetLabel(t: TFunction, preset: ConnectorAccountNamePreset): string {
 export function ConnectorAccountNameDialog() {
   const { t } = useTranslation();
   const prompt = useGet(visibleConnectorAccountNamePrompt$);
-  const choice = useGet(connectorAccountNamePromptChoice$);
-  const setChoice = useSet(setConnectorAccountNamePromptChoice$);
   const value = useGet(connectorAccountNamePromptValue$);
   const setValue = useSet(setConnectorAccountNamePromptValue$);
   const close = useSet(closeConnectorAccountNamePrompt$);
@@ -115,70 +106,36 @@ export function ConnectorAccountNameDialog() {
               })}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-3">
-            <div id={NAME_PROMPT_LABEL_ID} className="text-sm font-medium">
-              {t(($) => {
+          <div className="flex flex-col gap-2.5">
+            <Input
+              autoFocus
+              aria-label={t(($) => {
                 return $.connectors.accounts.accountName;
               })}
-            </div>
-            <RadioGroup
-              aria-labelledby={NAME_PROMPT_LABEL_ID}
-              value={choice}
-              onValueChange={(next) => {
-                if (isConnectorAccountNameChoice(next)) {
-                  setChoice(next);
-                }
+              value={value}
+              onChange={(event) => {
+                return setValue(event.target.value);
               }}
-              className="flex flex-col gap-3"
-            >
-              <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
-                {CONNECTOR_ACCOUNT_NAME_PRESETS.map((preset) => {
-                  return (
-                    <label
-                      key={preset}
-                      className="flex cursor-default items-center gap-2.5 py-0.5 text-sm text-foreground"
-                    >
-                      <Radio value={preset} />
-                      <span>{presetLabel(t, preset)}</span>
-                    </label>
-                  );
-                })}
-              </div>
-              <div className="flex flex-col gap-2">
-                <label className="flex cursor-default items-center gap-2.5 py-0.5 text-sm text-foreground">
-                  <Radio value="custom" />
-                  <span>
-                    {t(($) => {
-                      return $.connectors.accounts.namePresetCustom;
-                    })}
-                  </span>
-                </label>
-                {choice === "custom" ? (
-                  <div className="flex flex-col gap-1.5 pl-6.5">
-                    <Input
-                      autoFocus
-                      aria-label={t(($) => {
-                        return $.connectors.accounts.namePresetCustom;
-                      })}
-                      aria-describedby={NAME_PROMPT_CUSTOM_HINT_ID}
-                      value={value}
-                      onChange={(event) => {
-                        return setValue(event.target.value);
-                      }}
-                      maxLength={255}
-                    />
-                    <p
-                      id={NAME_PROMPT_CUSTOM_HINT_ID}
-                      className="text-xs text-muted-foreground"
-                    >
-                      {t(($) => {
-                        return $.connectors.accounts.namePromptCustomHint;
-                      })}
-                    </p>
-                  </div>
-                ) : null}
-              </div>
-            </RadioGroup>
+              maxLength={255}
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {CONNECTOR_ACCOUNT_NAME_PRESETS.map((preset) => {
+                const label = presetLabel(t, preset);
+                return (
+                  <ToggleButton
+                    key={preset}
+                    selected={value.trim() === label}
+                    layout="inline"
+                    className="h-8 px-3 py-0"
+                    onClick={() => {
+                      setValue(label);
+                    }}
+                  >
+                    {label}
+                  </ToggleButton>
+                );
+              })}
+            </div>
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={close}>

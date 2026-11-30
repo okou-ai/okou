@@ -267,7 +267,7 @@ test("connectors-auth-methods-015 retrying saves the same Ahrefs account with it
   const naming = await screen.findByRole("dialog", {
     name: "Name your Ahrefs account",
   });
-  const field = within(naming).getByRole("textbox", { name: "Custom" });
+  const field = within(naming).getByRole("textbox", { name: "Account name" });
   await fill(field, " Work ");
   click(await findEnabledButton("Save", naming));
   await screen.findByText("Rename failed");
@@ -309,7 +309,7 @@ test("connectors-auth-methods-016 a pending save for the first Ahrefs account le
   click(await findButton("Connect Ahrefs"));
   const first = await submitCredentials("first-fixture");
   await fill(
-    within(first).getByRole("textbox", { name: "Custom" }),
+    within(first).getByRole("textbox", { name: "Account name" }),
     "First account",
   );
   click(await findEnabledButton("Save", first));
@@ -318,7 +318,7 @@ test("connectors-auth-methods-016 a pending save for the first Ahrefs account le
   click(await findButton("Manage Ahrefs accounts"));
   click(await findButton("Add account"));
   const second = await submitCredentials("second-fixture");
-  const draft = within(second).getByRole("textbox", { name: "Custom" });
+  const draft = within(second).getByRole("textbox", { name: "Account name" });
   await fill(draft, "Second account draft");
   expect(queryButton("Save", second)).toBeDisabled();
   resume.resolve();
@@ -335,7 +335,7 @@ test("connectors-auth-methods-016 a pending save for the first Ahrefs account le
   ).toStrictEqual(["First account", null]);
 });
 
-test("connectors-auth-methods-019 naming prompt supports preset radio choices and blank custom save", async () => {
+test("connectors-auth-methods-019 naming prompt fills the name from a preset and saves a blank name as unnamed", async () => {
   const saved = ahrefsAccounts();
   const renamed: (string | null)[] = [];
   context.mocks.api(
@@ -351,7 +351,7 @@ test("connectors-auth-methods-019 naming prompt supports preset radio choices an
   );
   await setupPage({ context, path: "/connectors" });
 
-  // First account: select a preset radio; custom input hides and preset label is saved.
+  // First account: a preset fills the name field and marks itself pressed.
   click(await findButton("Connect Ahrefs"));
   await fill(
     await screen.findByPlaceholderText("your-ahrefs-api-token"),
@@ -361,35 +361,34 @@ test("connectors-auth-methods-019 naming prompt supports preset radio choices an
   const firstPrompt = await screen.findByRole("dialog", {
     name: "Name your Ahrefs account",
   });
-  expect(
-    within(firstPrompt).getByRole("textbox", { name: "Custom" }),
-  ).toBeInTheDocument();
-  click(
-    within(firstPrompt).getByLabelText("Work", { selector: '[role="radio"]' }),
-  );
-  expect(
-    within(firstPrompt).queryByRole("textbox", { name: "Custom" }),
-  ).not.toBeInTheDocument();
+  const firstInput = within(firstPrompt).getByRole("textbox", {
+    name: "Account name",
+  });
+  expect(firstInput).toHaveValue("");
+  const work = within(firstPrompt).getByRole("button", { name: "Work" });
+  expect(work).toHaveAttribute("aria-pressed", "false");
+  click(work);
+  expect(firstInput).toHaveValue("Work");
+  expect(work).toHaveAttribute("aria-pressed", "true");
   click(await findEnabledButton("Save", firstPrompt));
   await waitFor(() => {
     return expect(firstPrompt).not.toBeInTheDocument();
   });
 
-  // Second account: keep Custom selected with blank input; saves null.
+  // Second account: saving an empty name leaves the account unnamed.
   click(await findButton("Manage Ahrefs accounts"));
   click(await findButton("Add account"));
   await fill(
     await screen.findByPlaceholderText("your-ahrefs-api-token"),
-    "blank-custom-fixture",
+    "blank-name-fixture",
   );
   click(await findButton("Save"));
   const secondPrompt = await screen.findByRole("dialog", {
     name: "Name your Ahrefs account",
   });
-  const customInput = within(secondPrompt).getByRole("textbox", {
-    name: "Custom",
-  });
-  expect(customInput).toHaveValue("");
+  expect(
+    within(secondPrompt).getByRole("textbox", { name: "Account name" }),
+  ).toHaveValue("");
   click(await findEnabledButton("Save", secondPrompt));
   await waitFor(() => {
     return expect(secondPrompt).not.toBeInTheDocument();

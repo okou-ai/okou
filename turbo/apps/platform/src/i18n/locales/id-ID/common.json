@@ -3037,7 +3037,6 @@
       "loading": "Memuat akun…",
       "loadMore": "Muat lebih banyak",
       "managerTitle": "Kelola akun {{connector}}",
-      "namePresetCustom": "Kustom",
       "namePresets": {
         "company": "Perusahaan",
         "customer": "Pelanggan",
@@ -3046,8 +3045,7 @@
         "secondary": "Sekunder",
         "work": "Kerja"
       },
-      "namePromptCustomHint": "Biarkan kosong untuk menyimpan tanpa nama.",
-      "namePromptDescription": "Anda dapat melewati langkah ini dan memberi nama akun nanti.",
+      "namePromptDescription": "Opsional. Anda dapat mengganti namanya kapan saja.",
       "namePromptTitle": "Beri nama akun {{connector}} Anda",
       "noAccounts": "Tidak ada akun",
       "noAccountsFound": "Akun tidak ditemukan",
