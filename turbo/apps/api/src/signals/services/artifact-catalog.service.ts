@@ -384,48 +384,56 @@ export const upsertFileArtifact$ = command(
           ? { url: args.sourceUrl }
           : null;
     const createdAt = args.createdAt ?? nowDate();
-    const updatedAt = nowDate();
+    const metadata = {
+      displayKind,
+      entityId: args.fileId,
+      sourceUrl: args.sourceUrl,
+      aliasUrl: args.aliasUrl ?? null,
+      title: args.filename,
+      thumbnail,
+      category,
+      updatedAt: nowDate(),
+    };
+    const returning = {
+      id: artifacts.id,
+      authorUserId: artifacts.authorUserId,
+      chatThreadId: artifacts.chatThreadId,
+    };
     const db = set(writeDb$);
-    const [row] = await db
+    // Both unique keys can collide on first publication. The separate update
+    // sees the winner with a fresh statement snapshot.
+    let [row] = await db
       .insert(artifacts)
       .values({
+        ...metadata,
         orgId: args.orgId,
         authorUserId: ownership.authorUserId,
         kind: "file",
-        displayKind,
-        entityId: args.fileId,
         logicalKey,
         chatThreadId: ownership.chatThreadId,
-        sourceUrl: args.sourceUrl,
-        aliasUrl: args.aliasUrl ?? null,
-        title: args.filename,
-        thumbnail,
         visibility: "private",
-        category,
         createdAt,
-        updatedAt,
       })
-      .onConflictDoUpdate({
-        target: [artifacts.orgId, artifacts.authorUserId, artifacts.logicalKey],
-        set: {
-          displayKind,
-          entityId: args.fileId,
-          sourceUrl: args.sourceUrl,
-          aliasUrl: args.aliasUrl ?? null,
-          title: args.filename,
-          thumbnail,
-          category,
-          updatedAt,
-        },
-      })
-      .returning({
-        id: artifacts.id,
-        authorUserId: artifacts.authorUserId,
-        chatThreadId: artifacts.chatThreadId,
-      });
+      .onConflictDoNothing()
+      .returning(returning);
     signal.throwIfAborted();
     if (!row) {
-      throw new Error("File artifact upsert returned no row");
+      [row] = await db
+        .update(artifacts)
+        .set(metadata)
+        .where(
+          and(
+            eq(artifacts.orgId, args.orgId),
+            eq(artifacts.authorUserId, ownership.authorUserId),
+            eq(artifacts.logicalKey, logicalKey),
+            eq(artifacts.kind, "file"),
+          ),
+        )
+        .returning(returning);
+      signal.throwIfAborted();
+      if (!row) {
+        throw new Error("File artifact conflict did not match a catalog row");
+      }
     }
     await set(notifyArtifactCatalogChanged$, row);
     signal.throwIfAborted();
