@@ -1399,8 +1399,11 @@ async fn populate_storage_plan(
     startup_path: SandboxStartupPath,
 ) -> RunnerResult<(Option<DeferredBackgroundFill>, PendingGuestArchives)> {
     let cache_started = started.unwrap_or_else(Instant::now);
-    let result = if startup_path == SandboxStartupPath::Blank {
-        crate::storage_cache::populate_cache_for_blank(
+    let result = if matches!(
+        startup_path,
+        SandboxStartupPath::Blank | SandboxStartupPath::Cold
+    ) {
+        crate::storage_cache::populate_cache_retaining_warm_archives(
             plan,
             sandbox,
             &config.home,

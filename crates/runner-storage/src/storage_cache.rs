@@ -1055,8 +1055,8 @@ impl<Ownership> Default for GuestStageBatch<Ownership> {
     }
 }
 
-/// A batch still owned by Blank startup. The caller attaches it to its
-/// ordinary apply or settles it through the existing file writer.
+/// An archive batch held for startup apply or for delivery through the
+/// existing file writer if attachment is ineligible.
 #[derive(Default)]
 pub struct PendingGuestArchives {
     batch: GuestStageBatch,
@@ -1702,9 +1702,8 @@ pub fn populate_cache_with_fresh_delivery<'a>(
     )
 }
 
-/// Prepare the normal Blank Storage plan and retain an eligible warm batch
-/// for the same accepted startup phase to deliver.
-pub async fn populate_cache_for_blank(
+/// Prepare Storage and retain an eligible warm archive batch for startup apply.
+pub async fn populate_cache_retaining_warm_archives(
     plan: &mut StoragePlan,
     sandbox: &dyn Sandbox,
     home: &HomePaths,

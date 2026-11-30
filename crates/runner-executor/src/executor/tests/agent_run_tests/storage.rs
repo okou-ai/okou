@@ -18,7 +18,7 @@ use crate::executor::tests::support::{
 use crate::storage_fingerprints::{StorageFingerprint, StorageFingerprints};
 use crate::test_fixtures::raw_http::{RawHttpAction, RawHttpTestServer, http_response};
 use runner_types::storage_manifest::StorageManifest;
-use runner_types::types::{SandboxReuseResult, SandboxStartupPath};
+use runner_types::types::{HomeReuseResult, SandboxReuseResult, SandboxStartupPath};
 
 async fn spawn_storage_archive_server(body: &[u8]) -> RawHttpTestServer {
     let probe_response = format!(
@@ -50,7 +50,7 @@ fn extracted_archive() -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn run_in_sandbox_hands_warm_archives_with_artifact_to_blank_apply() {
+async fn run_in_sandbox_inlines_warm_archives_with_artifact_for_fresh_home() {
     let dir = tempfile::tempdir().unwrap();
     let config = test_executor_config(dir.path()).await;
     let name = "warm-storage";
@@ -61,20 +61,49 @@ async fn run_in_sandbox_hands_warm_archives_with_artifact_to_blank_apply() {
     let mount = "/home/user/storage";
     let storage_id = "artifact-storage-id";
     let archive_url = "https://r2.example/archive";
-    for (startup_path, artifact_mount, version, inline) in [
+    for (startup_path, home_reuse_result, artifact_mount, version, inline) in [
         (
             SandboxStartupPath::Blank,
+            HomeReuseResult::NotConfigured,
             "/home/user/artifact",
             "blank",
             true,
         ),
         (
             SandboxStartupPath::Cold,
+            HomeReuseResult::CacheMiss,
             "/home/user/artifact",
             "cold",
+            true,
+        ),
+        (
+            SandboxStartupPath::Blank,
+            HomeReuseResult::NotConfigured,
+            "/mnt/custom",
+            "blank-custom",
             false,
         ),
-        (SandboxStartupPath::Blank, "/mnt/custom", "custom", false),
+        (
+            SandboxStartupPath::Cold,
+            HomeReuseResult::CacheMiss,
+            "/mnt/custom",
+            "cold-custom",
+            false,
+        ),
+        (
+            SandboxStartupPath::Home,
+            HomeReuseResult::Reused,
+            "/home/user/artifact",
+            "home",
+            false,
+        ),
+        (
+            SandboxStartupPath::Sandbox,
+            HomeReuseResult::SandboxReused,
+            "/home/user/artifact",
+            "sandbox",
+            false,
+        ),
     ] {
         let archive_dir = config.home.storage_cache_dir(name, version);
         std::fs::create_dir_all(&archive_dir).unwrap();
@@ -94,6 +123,19 @@ async fn run_in_sandbox_hands_warm_archives_with_artifact_to_blank_apply() {
             )],
         });
         let mut telemetry = test_telemetry(&config, &ctx);
+        let mut controls = RunControls::new(tokio_util::sync::CancellationToken::new(), None);
+        if startup_path == SandboxStartupPath::Cold {
+            controls.prepared_storage = crate::executor::sandbox_run::prepare_storage(
+                &ctx,
+                None,
+                &config,
+                &controls.cancel,
+                &mut telemetry,
+            )
+            .await
+            .unwrap();
+            assert!(controls.prepared_storage.is_some());
+        }
         run_in_sandbox(
             sandbox.as_ref(),
             &ctx,
@@ -102,11 +144,11 @@ async fn run_in_sandbox_hands_warm_archives_with_artifact_to_blank_apply() {
                 sandbox_startup_path: startup_path,
                 restore_guest_state: false,
                 reuse_result: SandboxReuseResult::PoolMiss,
-                home_reuse_result: runner_types::types::HomeReuseResult::NotConfigured,
+                home_reuse_result,
                 prev_storage: None,
             },
             &mut telemetry,
-            RunControls::new(tokio_util::sync::CancellationToken::new(), None),
+            controls,
         )
         .await
         .unwrap();
