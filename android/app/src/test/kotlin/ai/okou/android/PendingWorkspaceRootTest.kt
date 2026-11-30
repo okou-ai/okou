@@ -20,11 +20,15 @@ import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.scopeHash
+import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatCheckpoint
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatCursor
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.chat.ConversationHistorySync
+import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
@@ -70,6 +74,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -85,6 +90,9 @@ import org.robolectric.annotation.Config
 open class PendingWorkspaceApplication : TestOkouApplication() {
     protected open val selectedAccess: MembershipAccess? = null
     protected open val seedChats = true
+    protected open val seedHistory = false
+    protected open val holdHistory = false
+    var historyResponse = CompletableDeferred(Unit)
     protected open val chatCacheAgeMillis = 0L
     var authorizationResponse = CompletableDeferred<Unit>()
     var membershipsResponse = CompletableDeferred(Unit)
@@ -149,14 +157,19 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                 override suspend fun historySnapshot(threadId: String): HistorySnapshot =
                     throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
 
-                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
-                    if (cursor.seqId == 0L) {
+                override suspend fun historyRows(
+                    threadId: String,
+                    cursor: HistoryCursor,
+                ): HistoryPage {
+                    historyResponse.await()
+                    return if (cursor.seqId == 0L) {
                         HistoryPage(
                             listOf(HistoryEvent.decode(historyEventWire(thread = threadId))),
                             HistoryCursor(HISTORY_LAST_EVENT, 37),
                             false,
                         )
                     } else HistoryPage(emptyList(), cursor, false)
+                }
 
                 override suspend fun markRead(threadId: String) = ReadState(CHAT_DATE)
             }
@@ -174,6 +187,15 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                 else scopeHash(listOf("org:member", "org:member", "known")),
             )
         runBlocking {
+            if (seedHistory) {
+                val checkpoint =
+                    ConversationHistorySync(chatService).synchronize(CHAT_PERSONAL, null)
+                chatCache
+                    .open(identity) { true }
+                    .use {
+                        it.saveHistory(checkpoint, System.currentTimeMillis())
+                    }
+            }
             if (seedChats) {
                 chatCache
                     .open(identity) { true }
@@ -199,6 +221,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                 )
             }
         }
+        if (holdHistory) historyResponse = CompletableDeferred()
         super.onCreate()
     }
 
@@ -244,6 +267,21 @@ open class FreshWorkspaceAccessApplication : PendingWorkspaceApplication() {
     override fun onCreate() {
         composerService =
             object : ChatComposerService by TestChatComposerService() {
+                override val attachmentService =
+                    object : ChatAttachmentService {
+                        override suspend fun uploadChatAttachment(
+                            file: File,
+                            attachment: DraftChatAttachment,
+                            progress: (Long) -> Unit,
+                        ) = error("Unexpected upload")
+
+                        override suspend fun saveAttachmentDraft(
+                            target: ServerDraftTarget,
+                            text: String,
+                            attachments: List<ChatAttachmentReference>,
+                        ) {}
+                    }
+
                 override suspend fun newChatReady() = true
 
                 override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) {}
@@ -258,6 +296,14 @@ class UncachedWorkspaceApplication : FreshWorkspaceAccessApplication() {
 
 class StaleCachedWorkspaceApplication : FreshWorkspaceAccessApplication() {
     override val chatCacheAgeMillis = 11 * 60_000L
+}
+
+open class HeldConversationStartupApplication : FreshWorkspaceAccessApplication() {
+    override val holdHistory = true
+}
+
+class CachedConversationStartupApplication : HeldConversationStartupApplication() {
+    override val seedHistory = true
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -284,6 +330,7 @@ class PendingWorkspaceRootTest {
             application.organizationResponse.complete(Unit)
             application.preferencesResponse.complete(Unit)
             application.listResponse.complete(Unit)
+            application.historyResponse.complete(Unit)
             runBlocking { application.chatCache.close() }
             connectorFixture?.close()
         }
@@ -312,7 +359,7 @@ class PendingWorkspaceRootTest {
             app.organizationResponse.complete(Unit)
         }
         compose.waitUntil(10_000) { sessionState().opening is OpeningWorkspace.Authorized }
-        add.assertIsNotEnabled()
+        add.assertIsEnabled()
         send.assertIsNotEnabled()
         input.assertIsFocused()
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
@@ -396,7 +443,7 @@ class PendingWorkspaceRootTest {
         val toolBounds = tools.map { it.getUnclippedBoundsInRoot() }
         check(!app.listRequested.isCompleted)
         val row = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
-        row.assertIsDisplayed().assertIsNotEnabled()
+        row.assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithContentDescription("Loading chats…").assertDoesNotExist()
         compose
             .onNodeWithContentDescription(app.getString(R.string.chat_syncing))
@@ -603,7 +650,7 @@ class PendingWorkspaceRootTest {
             failed.completeExceptionally(ApiFailure.Network(java.io.IOException("connection lost")))
         }
         compose.waitUntil(10_000) { sessionState().stage == SessionStage.Unavailable }
-        row.assertIsDisplayed().assertIsNotEnabled()
+        row.assertIsDisplayed().assertIsEnabled()
         compose.runOnIdle { app.authorizationResponse.complete(Unit) }
         compose.waitUntil(10_000) { sessionState().opening is OpeningWorkspace.Authorized }
         row.assertIsDisplayed().assertIsEnabled()
@@ -620,6 +667,76 @@ class PendingWorkspaceRootTest {
         compose
             .onNodeWithText(compose.activity.getString(R.string.auth_access_removed))
             .assertIsDisplayed()
+        compose.onNodeWithTag("message_input").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(application = CachedConversationStartupApplication::class)
+    fun cachedConversationKeepsItsDraftAcrossStagedReadiness() {
+        awaitCachedRow()
+        compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertIsEnabled().performClick()
+        compose.waitUntil(10_000) {
+            compose
+                .onAllNodesWithText("Native history", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        val input = compose.onNodeWithTag("message_input")
+        val add = compose.onNodeWithTag("chat-options-button")
+        val send = compose.onNodeWithContentDescription("Send")
+        add.assertIsDisplayed().assertIsNotEnabled()
+        send.assertIsDisplayed().assertIsNotEnabled()
+        input.performClick().performTextReplacement("A cached chat reply")
+        val selection = TextRange(2, 8)
+        input.performTextInputSelection(selection)
+        val bounds = input.getUnclippedBoundsInRoot()
+
+        compose.runOnIdle {
+            app.authorizationResponse.complete(Unit)
+            app.organizationResponse.complete(Unit)
+        }
+        compose.waitUntil(10_000) { sessionState().opening is OpeningWorkspace.Authorized }
+        add.assertIsEnabled()
+        send.assertIsNotEnabled()
+        input.assertIsFocused().assert(hasText("A cached chat reply"))
+        assertEquals(
+            selection,
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+        add.performClick()
+        compose.onNodeWithTag("chat-options-files").assertIsEnabled()
+        compose.onNodeWithTag("chat-options-model").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithTag("chat-options-connectors").assertIsDisplayed().assertIsNotEnabled()
+
+        compose.runOnIdle { app.preferencesResponse.complete(Unit) }
+        compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
+        compose.onNodeWithTag("chat-options-files").assertIsEnabled()
+        compose
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        send.assertIsEnabled()
+        input.assertIsFocused().assert(hasText("A cached chat reply"))
+        assertEquals(
+            selection,
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+        assertEquals(bounds, input.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    @Config(application = HeldConversationStartupApplication::class)
+    fun uncachedConversationKeepsItsEditorWhileHistoryWaitsAndClosesOnDenial() {
+        awaitCachedRow()
+        compose.onNodeWithTag("chat_$CHAT_PERSONAL").performClick()
+        compose.mainClock.advanceTimeBy(304)
+        compose.onNodeWithContentDescription(app.getString(R.string.history_loading)).assertExists()
+        compose.onNodeWithTag("message_input").assertExists()
+        compose.onNodeWithTag("chat-options-button").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+        compose.runOnIdle {
+            app.authorizationResponse.completeExceptionally(ApiFailure.Unauthenticated())
+        }
+        compose.onNodeWithText(app.getString(R.string.auth_access_removed)).assertIsDisplayed()
         compose.onNodeWithTag("message_input").assertDoesNotExist()
     }
 
@@ -676,7 +793,8 @@ class PendingWorkspaceRootTest {
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
-        compose.onNodeWithTag("message_input").assertDoesNotExist()
+        compose.onNodeWithTag("message_input").assertExists()
+        compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("New chat").assertIsEnabled()
         compose.onNodeWithContentDescription("More actions").assertIsEnabled()
@@ -687,7 +805,8 @@ class PendingWorkspaceRootTest {
 
         compose.activityRule.scenario.recreate()
         compose.onNodeWithTag("conversation").assertExists()
-        compose.onNodeWithTag("message_input").assertDoesNotExist()
+        compose.onNodeWithTag("message_input").assertExists()
+        compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
         compose.onNodeWithTag("message_input").assertExists()
         compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
@@ -816,7 +935,8 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithTag("conversation").assertExists()
         compose.onNodeWithText("Try again").assertDoesNotExist()
         compose.onNodeWithTag("conversation").assertExists()
-        compose.onNodeWithTag("message_input").assertDoesNotExist()
+        compose.onNodeWithTag("message_input").assertExists()
+        compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
         compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
         compose.onNodeWithTag("message_input").assertExists()

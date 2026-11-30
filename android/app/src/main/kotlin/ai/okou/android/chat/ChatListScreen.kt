@@ -166,6 +166,7 @@ internal fun ChatListScreen(
     wide: Boolean,
     newChatEnabled: Boolean,
     chatActionsEnabled: Boolean,
+    cachedRowsOpen: Boolean,
     startupSyncPending: Boolean,
     startupPending: Boolean,
     startupRecovery: @Composable (() -> Unit)?,
@@ -806,7 +807,8 @@ internal fun ChatListScreen(
                                             ?.let { state.rowActions(it, group, threadIndex) }
                                             .orEmpty(),
                                     pendingAction = state.pendingRowActions[id],
-                                    enabled = chatActionsEnabled,
+                                    enabled =
+                                        chatActionsEnabled || cachedRowsOpen && thread != null,
                                     deleteDialogOpen = deletingId == id,
                                     undoFocus = undoRowFocus.takeIf { id == undoFocus?.rowKey },
                                     rename = { restore -> renameThread(id, restore) },

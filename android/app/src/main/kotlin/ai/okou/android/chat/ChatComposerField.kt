@@ -139,7 +139,7 @@ internal fun ChatComposerField(
     onFollowupInserted: () -> Unit = {},
     beforeSend: () -> Unit = {},
     sendAvailable: Boolean = true,
-    optionsAvailable: Boolean = true,
+    workspacePreparing: Boolean = false,
     connectorOptions: ChatConnectorOptions? = null,
     manageConnectors: (ConnectorAccountTarget?) -> Unit = {},
     defaultModel: DefaultModelSettings? = null,
@@ -212,10 +212,11 @@ internal fun ChatComposerField(
     val sendFocus = remember(editorKey) { FocusRequester() }
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
     val latestInput by rememberUpdatedState(input)
+    var inputBeforeOptions by remember(target.key) { mutableStateOf<TextFieldValue?>(null) }
     val hasDraft = state.journal != null
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
-    val workflowCatalog = model.workflowCatalog.takeIf { optionsAvailable }
+    val workflowCatalog = model.workflowCatalog
     val workflowState =
         workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()
     val workflowToken =
@@ -482,7 +483,7 @@ internal fun ChatComposerField(
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     if (
-                        !optionsAvailable ||
+                        workspacePreparing ||
                             connectorOptions != null ||
                             defaultModel != null ||
                             attachmentPicker != null ||
@@ -501,7 +502,18 @@ internal fun ChatComposerField(
                             conversationSnackbar = conversationSnackbar,
                             onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
                             buttonFocus = attachmentOptionsFocus,
-                            enabled = optionsAvailable,
+                            workspacePreparing = workspacePreparing,
+                            onOpen = {
+                                inputBeforeOptions = latestInput.value.takeIf { inputFocused }
+                            },
+                            onRestoreEditor = {
+                                val previous = inputBeforeOptions
+                                val editor = latestInput
+                                if (previous != null && previous.text == editor.value.text) {
+                                    editor.edit(editor.value.copy(selection = previous.selection))
+                                }
+                                inputBeforeOptions = null
+                            },
                             attachmentPickerActive = attachmentPicker?.active == true,
                             selectWorkflow =
                                 workflowCatalog?.let { { item -> chooseWorkflow(item, null) } },
