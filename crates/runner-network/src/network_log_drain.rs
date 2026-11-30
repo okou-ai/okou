@@ -237,7 +237,8 @@ enum DrainReadyLinesOutcome {
     Stop(DrainableLineReaderExit),
 }
 
-pub(crate) async fn run_drainable_line_reader<R, F, Fut>(
+/// Await each callback in place so it can borrow state across an append.
+pub(crate) async fn run_drainable_line_reader<R, F>(
     reader: R,
     cancel: CancellationToken,
     mut drain_rx: mpsc::Receiver<NetworkLogDrainRequest>,
@@ -245,8 +246,7 @@ pub(crate) async fn run_drainable_line_reader<R, F, Fut>(
 ) -> DrainableLineReaderExit
 where
     R: AsyncBufRead + Unpin,
-    F: FnMut(String) -> Fut,
-    Fut: Future<Output = ()>,
+    F: AsyncFnMut(String),
 {
     let mut lines = reader.lines();
     loop {
@@ -281,7 +281,7 @@ where
     }
 }
 
-async fn process_drain_request<R, F, Fut>(
+async fn process_drain_request<R, F>(
     lines: &mut Lines<R>,
     cancel: &CancellationToken,
     on_line: &mut F,
@@ -289,8 +289,7 @@ async fn process_drain_request<R, F, Fut>(
 ) -> DrainReadyLinesOutcome
 where
     R: AsyncBufRead + Unpin,
-    F: FnMut(String) -> Fut,
-    Fut: Future<Output = ()>,
+    F: AsyncFnMut(String),
 {
     if cancel.is_cancelled() {
         return DrainReadyLinesOutcome::Stop(DrainableLineReaderExit::Cancelled);

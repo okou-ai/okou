@@ -83,15 +83,11 @@ impl BlockedWriter {
                     tokio::io::BufReader::new(stderr),
                     cancel,
                     drain_rx,
-                    move |line| {
-                        let entered = callback_entered.clone();
-                        let manager = callback_manager.clone();
-                        async move {
-                            entered.notify_one();
-                            manager
-                                .append_for_ip(SOURCE_IP, json!({"observed": line}))
-                                .await;
-                        }
+                    async move |line| {
+                        callback_entered.notify_one();
+                        callback_manager
+                            .append_for_ip(SOURCE_IP, json!({"observed": line}))
+                            .await;
                     },
                 )
             },

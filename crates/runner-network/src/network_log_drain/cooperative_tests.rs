@@ -30,20 +30,16 @@ async fn exhausted_budget_drain_awaits_callbacks_and_preserves_partial_input() {
     let (ack, mut ack_rx) = oneshot::channel();
     let (release, callback_release) = oneshot::channel();
     let mut callback_release = Some(callback_release);
-    let handled = Arc::new(Mutex::new(Vec::new()));
-    let mut on_line = |line| {
-        let callback_release = callback_release.take();
-        let handled = handled.clone();
-        async move {
-            if let Some(callback_release) = callback_release {
-                // The readiness probe must restore the caller's exhausted budget,
-                // not disable cooperative scheduling for the callback as well.
-                assert!(!tokio::task::coop::has_budget_remaining());
-                callback_release.await.unwrap();
-            }
-            handled.lock().unwrap().push(line);
-            exhaust_budget().await;
+    let handled = Mutex::new(Vec::new());
+    let mut on_line = async |line| {
+        if let Some(callback_release) = callback_release.take() {
+            // The readiness probe must restore the caller's exhausted budget,
+            // not disable cooperative scheduling for the callback as well.
+            assert!(!tokio::task::coop::has_budget_remaining());
+            callback_release.await.unwrap();
         }
+        handled.lock().unwrap().push(line);
+        exhaust_budget().await;
     };
 
     {
@@ -93,15 +89,12 @@ async fn close_for_upload_keeps_prequeued_row_when_drain_budget_is_exhausted() {
     let (producer, mut drain_rx) = NetworkLogDrainProducer::channel("dns");
     let coordinator = NetworkLogDrainCoordinator::new(vec![producer]);
     let cancel = CancellationToken::new();
-    let mut on_line = |line: String| {
-        let manager = manager.clone();
-        async move {
-            assert!(
-                manager
-                    .append_for_ip("10.200.0.2", serde_json::from_str(&line).unwrap())
-                    .await
-            );
-        }
+    let mut on_line = async |line: String| {
+        assert!(
+            manager
+                .append_for_ip("10.200.0.2", serde_json::from_str(&line).unwrap())
+                .await
+        );
     };
 
     let (observation, outcome) = tokio::join!(
@@ -150,15 +143,12 @@ async fn close_for_upload_keeps_ready_row_when_drain_ends() {
         let (producer, mut drain_rx) = NetworkLogDrainProducer::channel("dns");
         let coordinator = NetworkLogDrainCoordinator::new(vec![producer]);
         let cancel = CancellationToken::new();
-        let mut on_line = |line: String| {
-            let manager = manager.clone();
-            async move {
-                assert!(
-                    manager
-                        .append_for_ip("10.200.0.2", serde_json::from_str(&line).unwrap())
-                        .await
-                );
-            }
+        let mut on_line = async |line: String| {
+            assert!(
+                manager
+                    .append_for_ip("10.200.0.2", serde_json::from_str(&line).unwrap())
+                    .await
+            );
         };
 
         let (observation, outcome) = timeout(Duration::from_secs(5), async {
