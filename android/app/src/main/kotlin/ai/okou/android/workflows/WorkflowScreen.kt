@@ -238,6 +238,13 @@ internal fun WorkflowScreen(
         WorkflowSnackbarHost(detailSnackbar, manageTimeout = false)
     }
     var editorReturnFocus by rememberWorkflowEditorReturnFocus(route.id, route.tab)
+    val savedScheduleRuleId =
+        state.savedScheduleRuleId?.takeIf { id ->
+            editing == null &&
+                !state.writing &&
+                route.tab == WorkflowTab.Automations &&
+                detail?.automations?.any { it.id == id } == true
+        }
     var discard by rememberWorkflowDiscardConfirmation(route.id, editing != null)
     val returnFocus = remember(query, query.keyword, route.scope) { DirectoryReturnFocus() }
     val directoryState = rememberWorkflowPageState()
@@ -377,8 +384,13 @@ internal fun WorkflowScreen(
                             timezone = timezone,
                             feedback = detailFeedback,
                             onTab = { if (it != route.tab) changeRoute(route.copy(tab = it)) },
-                            editorReturnFocus = editorReturnFocus,
-                            onEditorFocusRestored = { editorReturnFocus = null },
+                            editorReturnFocus =
+                                savedScheduleRuleId?.let(::ruleEditorFocusKey) ?: editorReturnFocus,
+                            savedScheduleRuleId = savedScheduleRuleId,
+                            onEditorFocusRestored = {
+                                editorReturnFocus = null
+                                savedScheduleRuleId?.let(model::scheduleSaveFocusRestored)
+                            },
                             onEdit = { edit, focused ->
                                 editorReturnFocus = edit.focusKey.takeIf { focused }
                                 model.edit(edit)
@@ -843,6 +855,7 @@ private fun WorkflowDetailPane(
     feedback: @Composable () -> Unit,
     onTab: (WorkflowTab) -> Unit,
     editorReturnFocus: String?,
+    savedScheduleRuleId: String?,
     onEditorFocusRestored: () -> Unit,
     onEdit: (WorkflowEdit, Boolean) -> Unit,
     onToggle: (WorkflowAutomation) -> Unit,
@@ -876,6 +889,22 @@ private fun WorkflowDetailPane(
             listHeight == 0 || listHeight - tabsHeight >= minimumBodyHeight.roundToPx()
         }
     val editEnabled = !state.writing && !handoffPending
+    val connectionFeedback =
+        state.connectionAccessFeedback().takeIf {
+            tab == WorkflowTab.Automations && detail.automations.any { it.source.connector != null }
+        }
+    val savedRuleIndex =
+        savedScheduleRuleId?.let { id -> detail.automations.indexOfFirst { it.id == id } } ?: -1
+    LaunchedEffect(savedScheduleRuleId, savedRuleIndex, connectionFeedback, position) {
+        if (
+            savedRuleIndex >= 0 &&
+                position.layoutInfo.visibleItemsInfo.none { it.key == savedScheduleRuleId }
+        ) {
+            // The workflow header, tabs and Trigger rules heading precede the rule rows.
+            val rulesStart = if (connectionFeedback == null) 3 else 4
+            position.scrollToItem(rulesStart + savedRuleIndex)
+        }
+    }
     val historyRowFocus = remember { FocusRequester() }
     val historyTabFocus = remember { FocusRequester() }
     val historyRow = historyReturnFocus.pending?.rowKey
@@ -963,10 +992,6 @@ private fun WorkflowDetailPane(
                                 }
                             }
                         }
-                        val connectionFeedback =
-                            state.connectionAccessFeedback().takeIf {
-                                detail.automations.any { it.source.connector != null }
-                            }
                         if (connectionFeedback != null)
                             item(key = "workflow_connections_read_feedback") {
                                 WorkflowNotice(connectionFeedback, PaddingValues(bottom = 12.dp))

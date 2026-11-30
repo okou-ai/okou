@@ -31,6 +31,15 @@
     <string name="workflow_form_submitted">Jawaban formulir dikirim</string>
     <string name="workflow_forms">Google Forms</string>
     <string name="workflow_frequency">Frekuensi</string>
+    <string name="workflow_weekly">Setiap minggu</string>
+    <string name="workflow_monthly">Setiap bulan</string>
+    <string name="workflow_days_of_week">Hari pelaksanaan</string>
+    <string name="workflow_day_of_month">Tanggal dalam bulan</string>
+    <string name="workflow_day_of_month_option">Tanggal %1$d</string>
+    <string name="workflow_choose_day">Pilih tanggal</string>
+    <string name="workflow_monthly_note">Hanya berjalan pada bulan yang memiliki tanggal ini.</string>
+    <string name="workflow_weekly_schedule">Setiap minggu, %1$s pukul %2$s</string>
+    <string name="workflow_monthly_schedule">Setiap tanggal %1$d pukul %2$s</string>
     <string name="workflow_github">GitHub</string>
     <string name="workflow_github_commented">Komentar isu GitHub dibuat</string>
     <string name="workflow_github_deployed">Status deployment GitHub berubah</string>
