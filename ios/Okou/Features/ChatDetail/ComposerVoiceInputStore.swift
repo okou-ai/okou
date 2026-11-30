@@ -372,7 +372,7 @@ final class ComposerVoiceInputStore {
   ) async throws {
     guard generation == owner, composer.canEditVoice else { return }
     update { $0.audioUpload = .uploaded(fileID) }
-    composer.insertVoiceClip(fileID, recordingID: id, at: insertion)
+    composer.insertVoiceClip(fileID, recordingID: id)
     guard !composer.hasLocalFailure else {
       error = "Save the draft on this device before discarding the recording."
       return
@@ -404,14 +404,16 @@ final class ComposerVoiceInputStore {
     guard phase == .recording || phase == .saved,
       let composer, composer.canEditVoice, let session, let id = recordingID
     else { return }
+    let uploadsAudio = allowsVoiceMessages && asVoiceMessage && asAudio != false
     let usingSavedRecording = phase == .saved
-    if usingSavedRecording { insertion = composer.editor.voiceInsertion() }
-    guard insertion != nil else {
-      error = "Finish editing and place the cursor where you want to insert the recording."
-      return
+    if !uploadsAudio {
+      if usingSavedRecording { insertion = composer.editor.voiceInsertion() }
+      guard insertion != nil else {
+        error = "Finish editing and place the cursor where you want to insert the recording."
+        return
+      }
     }
     let owner = generation
-    let uploadsAudio = allowsVoiceMessages && asVoiceMessage && asAudio != false
     update {
       $0.phase = .processing
       $0.audioUpload = uploadsAudio ? .uploading : nil

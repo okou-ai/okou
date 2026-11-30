@@ -29,6 +29,9 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -75,6 +78,7 @@ class WorkspaceSearchModelTest {
             model.update("older", WorkspaceSearchType.All)
             advanceTimeBy(299)
             assertEquals(SearchRead.Scheduled, model.results.value.messages)
+            assertNull(model.results.value.messagesReadStartedAt)
             assertTrue(requests.isEmpty())
             model.update("older", WorkspaceSearchType.Chats)
             advanceTimeBy(1)
@@ -85,14 +89,20 @@ class WorkspaceSearchModelTest {
             model.update("older", WorkspaceSearchType.Messages)
             runCurrent()
             assertEquals(SearchRead.Loading, model.results.value.messages)
+            val earlierStart = checkNotNull(model.results.value.messagesReadStartedAt)
+            model.update("older", WorkspaceSearchType.All)
+            assertSame(earlierStart, model.results.value.messagesReadStartedAt)
             assertEquals(listOf("older"), requests)
             model.update("current", WorkspaceSearchType.Messages)
+            assertNull(model.results.value.messagesReadStartedAt)
             advanceTimeBy(300)
             runCurrent()
+            assertNotSame(earlierStart, checkNotNull(model.results.value.messagesReadStartedAt))
             pending.remove("current")!!.resume(listOf(hit))
             pending.remove("older")!!.resume(listOf(hit.copy(content = "obsolete")))
             runCurrent()
             assertEquals(SearchRead.Ready(listOf(hit)), model.results.value.messages)
+            assertNull(model.results.value.messagesReadStartedAt)
             model.update("current", WorkspaceSearchType.Chats)
             advanceTimeBy(300)
             assertEquals(listOf("older", "current"), requests)
@@ -142,6 +152,7 @@ class WorkspaceSearchModelTest {
             runCurrent()
             assertEquals(listOf("launch"), requests)
             assertEquals(SearchRead.Retrying, model.results.value.messages)
+            val startedAt = checkNotNull(model.results.value.messagesReadStartedAt)
             advanceTimeBy(999)
             runCurrent()
             assertEquals(1, requests.size)
@@ -149,6 +160,7 @@ class WorkspaceSearchModelTest {
             runCurrent()
             assertEquals(2, requests.size)
             assertEquals(SearchRead.Retrying, model.results.value.messages)
+            assertSame(startedAt, model.results.value.messagesReadStartedAt)
             advanceTimeBy(11_999)
             runCurrent()
             assertEquals(2, requests.size)

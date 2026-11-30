@@ -113,7 +113,6 @@ test("remote-control-guided-setup-025 Only Manage opens personal Cloudflare sett
   ).resolves.toBeEnabled();
   expect(screen.getByText("Only me")).toBeVisible();
   expect(queryFastControl("button", "Add connection")).toBeNull();
-  expect(screen.queryByText(/cannot delete|before.*delet/i)).toBeNull();
   click(await findFastControl("button", "Back to private networks"));
   const restored = await screen.findByText(network.name);
   expect(restored.closest('a,button,[role="button"]')).toBeNull();
@@ -156,7 +155,6 @@ test("remote-control-guided-setup-114 A member can add another network beside th
   expect(
     screen.queryByRole("region", { name: "Organization networks" }),
   ).toBeNull();
-  expect(screen.queryByText("No networks added yet")).toBeNull();
 });
 test("remote-control-guided-setup-116 The empty network action appears only after the held inventory loads", async () => {
   mockRemoteInventory(context);

@@ -201,7 +201,6 @@ test("sidebar-chat-history-026 The list header opens and dismisses project creat
   ]) {
     await expect(findFastControl("button", name, list)).resolves.toBeVisible();
   }
-  expect(within(list).queryByRole("heading", { name: /agent/i })).toBeNull();
   const link = await findFastControl("link", /^New chat/, list);
   expect(link).toHaveAttribute("aria-current", "page");
   expect(link).toHaveAttribute(

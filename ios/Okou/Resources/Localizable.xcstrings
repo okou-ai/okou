@@ -1,6 +1,154 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Add connection on Web": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Verbindung im Web hinzufügen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Añadir una conexión en la web" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Ajouter une connexion sur le Web" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "वेब पर कनेक्शन जोड़ें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tambahkan koneksi di web" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Aggiungi una connessione sul web" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Web で接続を追加" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "웹에서 연결 추가" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Adicionar uma conexão na web" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "在网页版添加连接" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "在網頁版新增連線" }
+        }
+      }
+    },
+    "Connections": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Verbindungen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Conexiones" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Connexions" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "कनेक्शन" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Koneksi" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Connessioni" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "接続" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "연결" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Conexões" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "连接" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "連線" }
+        }
+      }
+    },
+    "No connections": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Keine Verbindungen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Sin conexiones" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Aucune connexion" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "कोई कनेक्शन नहीं" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tidak ada koneksi" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Nessuna connessione" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "接続なし" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "연결 없음" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Sem conexões" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "暂无连接" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "沒有連線" }
+        }
+      }
+    },
+    "Set up a connection on Web": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Verbindung im Web einrichten" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Configurar una conexión en la web" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Configurer une connexion sur le Web" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "वेब पर कनेक्शन सेट अप करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Siapkan koneksi di web" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Configura una connessione sul web" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Web で接続を設定" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "웹에서 연결 설정" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Configurar uma conexão na web" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "在网页版设置连接" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "在網頁版設定連線" }
+        }
+      }
+    },
     "Allow across your chats. Select this account here.": {
       "localizations": {
         "de": {

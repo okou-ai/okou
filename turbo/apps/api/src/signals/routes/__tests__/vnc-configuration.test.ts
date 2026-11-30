@@ -2124,7 +2124,7 @@ describe("VNC owner configuration (client certificates)", () => {
     const attached = directory.body.devices.find((device) => {
       return device.id === ownerDeviceId;
     });
-    expect(attached?.channels).toContainEqual(
+    expect(attached?.connections).toContainEqual(
       expect.objectContaining({
         id: hostId,
         kind: "vnc",
@@ -2133,7 +2133,7 @@ describe("VNC owner configuration (client certificates)", () => {
     );
   });
 
-  it("pf-151 deletes dependent channels together and protects channels on other devices", async () => {
+  it("pf-151 deletes dependent connections together and protects connections on other devices", async () => {
     const owner = await signedInAdmin();
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
@@ -2206,15 +2206,15 @@ describe("VNC owner configuration (client certificates)", () => {
       devices.delete({ headers, params: { deviceId: gatewayDeviceId } }),
       [409],
     );
-    expect(blocked.body.error.message).toContain("channel dependency");
+    expect(blocked.body.error.message).toContain("connection dependency");
 
     await accept(
-      devices.moveChannel({
+      devices.moveConnection({
         headers,
         params: {
           deviceId: gatewayDeviceId,
           kind: "vnc",
-          channelId: vncId,
+          connectionId: vncId,
         },
       }),
       [204],

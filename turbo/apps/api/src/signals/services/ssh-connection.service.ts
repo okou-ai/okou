@@ -1,4 +1,4 @@
-import { publishRemoteChannelDevice } from "./remote-device-publication";
+import { publishRemoteConnectionDevice } from "./remote-device-publication";
 import { command } from "ccstate";
 import { readNetworkConfig } from "./network-config-binding";
 import { cloudflareAccessConfigs } from "@okouai/db/schema/cloudflare-access-config";
@@ -558,7 +558,7 @@ const commitSshConnectionCreationAttempt$ = command(
     );
     const devices =
       args.body.remoteDeviceId === undefined
-        ? [publishRemoteChannelDevice(db, written, args.body.displayName)]
+        ? [publishRemoteConnectionDevice(db, written, args.body.displayName)]
         : [];
     const complete =
       sql`1 / CASE WHEN (${db.select({ count: count() }).from(written)}) = (${db.select({ count: count() }).from(ready)}) THEN 1 ELSE 0 END`.mapWith(

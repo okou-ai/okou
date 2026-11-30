@@ -79,16 +79,23 @@ export const prepareUserMessageFromDraft$ = command(
     signal.throwIfAborted();
 
     const ready = collectSuccessfulAttachmentInfos(allAttachments, allInfos);
+    const hasVoice = get(draft.voiceClipIds$).length > 0;
 
     const trimmedPrompt = prompt.trim();
-    if (!trimmedPrompt && ready.length === 0) {
+    if (!trimmedPrompt && ready.length === 0 && !hasVoice) {
       return null;
     }
 
     // User prompt is clean text only — file description blocks are appended
     // server-side via buildFullPrompt so the agent gets the [Web file] [ID]
     // format it knows how to download with `okou web download-file`.
-    const finalPrompt = trimmedPrompt || ATTACH_ONLY_PLACEHOLDER;
+    const finalPrompt =
+      trimmedPrompt ||
+      (hasVoice
+        ? i18n.t(($) => {
+            return $.chat.messageDocument.voice;
+          })
+        : ATTACH_ONLY_PLACEHOLDER);
 
     const attachments: ResolvedAttachFile[] | undefined =
       ready.length > 0
@@ -120,7 +127,7 @@ export const prepareUserMessageFromDraft$ = command(
     return {
       prompt: finalPrompt,
       attachments,
-      hasTextContent: trimmedPrompt.length > 0,
+      hasTextContent: trimmedPrompt.length > 0 || hasVoice,
     };
   },
 );

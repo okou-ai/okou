@@ -369,7 +369,7 @@ describe("Phone Use chat consent", () => {
         accept(remoteDevicesApi.list({ headers }), [200]),
       ]);
       const remoteDevice = directory.body.devices.find((entry) => {
-        return entry.channels.some((channel) => {
+        return entry.connections.some((channel) => {
           return channel.kind === "ios" && channel.id === device.id;
         });
       });

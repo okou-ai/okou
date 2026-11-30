@@ -396,12 +396,12 @@ describe("private Runner VNC authority", () => {
         [200],
       );
       const vncDevice = listed.body.devices.find((device) => {
-        return device.channels.some((channel) => {
+        return device.connections.some((channel) => {
           return channel.kind === "vnc" && channel.id === vncId;
         });
       });
       const sshDevice = listed.body.devices.find((device) => {
-        return device.channels.some((channel) => {
+        return device.connections.some((channel) => {
           return channel.kind === "ssh" && channel.id === sshId;
         });
       });
@@ -413,7 +413,7 @@ describe("private Runner VNC authority", () => {
       expect(vncDevice.id).not.toBe(sshDevice.id);
       expect(vncDevice).toMatchObject({ accessAllowed: false });
       expect(sshDevice).toMatchObject({ accessAllowed: false });
-      expect(vncDevice.channels).toContainEqual(
+      expect(vncDevice.connections).toContainEqual(
         expect.objectContaining({
           id: vncId,
           kind: "vnc",
@@ -431,7 +431,7 @@ describe("private Runner VNC authority", () => {
       expect(runDirectory.body.devices).toContainEqual(
         expect.objectContaining({
           id: vncDevice.id,
-          channels: expect.arrayContaining([
+          connections: expect.arrayContaining([
             expect.objectContaining({
               id: vncId,
               kind: "vnc",

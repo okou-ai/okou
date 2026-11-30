@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { publishRemoteChannelDevice } from "./remote-device-publication";
+import { publishRemoteConnectionDevice } from "./remote-device-publication";
 import {
   remoteDeviceAllowed,
   remoteDeviceMode,
@@ -1179,7 +1179,7 @@ export const startComputerUseHost$ = command(
           connectionGeneration: computerUseHosts.connectionGeneration,
         }),
     );
-    const device = publishRemoteChannelDevice(
+    const device = publishRemoteConnectionDevice(
       db,
       paired,
       displayName,

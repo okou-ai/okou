@@ -182,7 +182,7 @@ Command guide (read the relevant subcommand's --help before use):
   - Manage owned configuration: okou ssh host list --scope configured --json; okou ssh host --help
   - Manage write-only credentials: okou ssh credential --help
     Management uses connector:read/write, preserves ownership, and never grants this Run SSH access.
-  - With Remote Devices enabled, use okou remote list --json to find the SSH channel and its device. Use okou remote request-access <device-id> --reason <purpose> if access is needed.
+  - With Remote Devices enabled, use okou remote list --json to find the SSH connection and its device. Use okou remote request-access <device-id> --reason <purpose> if access is needed.
   - In legacy mode, request current-chat access with okou ssh request-access <connection-id> --reason <purpose>. Share its exact URL and end this Run for approval and automatic continuation.
   - Run one command: okou ssh exec <connection-id> --command <command> --json
   - Long commands or persistent shells: okou ssh session --help

@@ -1421,7 +1421,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
         [200],
       );
       const device = directory.body.devices.find((candidate) => {
-        return candidate.channels.some((channel) => {
+        return candidate.connections.some((channel) => {
           return channel.kind === "ssh" && channel.id === host1.id;
         });
       });
@@ -2066,7 +2066,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
         [200],
       );
       const device = directory.body.devices.find((candidate) => {
-        return candidate.channels.some((channel) => {
+        return candidate.connections.some((channel) => {
           return channel.kind === "ssh" && channel.id === host.id;
         });
       });

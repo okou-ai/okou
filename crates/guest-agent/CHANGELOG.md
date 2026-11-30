@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.115.8](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.7...guest-agent-v0.115.8) (2026-11-30)
+
+
+### Refactoring
+
+* **guest-agent:** share native child shutdown policy ([#52035](https://github.com/okou-ai/okou/issues/52035)) ([63e8d65](https://github.com/okou-ai/okou/commit/63e8d65cb7493b4431193617e6b2e53f2f8ec2ed))
+
 ## [0.115.7](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.6...guest-agent-v0.115.7) (2026-11-29)
 
 

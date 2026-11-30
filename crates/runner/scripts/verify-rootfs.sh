@@ -318,6 +318,9 @@ else
   errors+=("python3 not found at /usr/bin/python3")
 fi
 
+# Agents commonly invoke `python`; Ubuntu ships only `python3` without python-is-python3.
+check_required_executable "/usr/bin/python" "python"
+
 if [[ "$MODE" == "rootfs" ]]; then
   # Check guest binaries
   for dest in "${GUEST_DESTINATIONS[@]}"; do

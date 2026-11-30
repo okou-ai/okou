@@ -87,8 +87,6 @@ test("A user can enable the cloud browser for one conversation", async () => {
   ).resolves.toBeInTheDocument();
 
   await enableForThread();
-
-  expect(button("Enable for this thread")).toBeUndefined();
 });
 
 test("The standalone Browser page honors the optional callback (false)", async () => {

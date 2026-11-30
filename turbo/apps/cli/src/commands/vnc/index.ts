@@ -155,7 +155,7 @@ export function createVncCommand() {
       `
 Start with okou vnc host list --json and use an exact current ID only when availability.status=ready; blocked needs_rebind IDs are diagnostic only. ${REBIND_HELP} Read the relevant subcommand's --help. Execution uses saved credentials and trust configuration, with no endpoint, password or insecure override. Manage owned configuration with host list --scope configured and credential commands (connector:read/write); management does not grant VNC execution access. Supply credential-bearing JSON only through --input <file|->.
 
-With Remote Devices enabled, use okou remote list --json to find the VNC channel and its device. Use okou remote request-access <device-id> --reason <purpose> if access is needed. Request access separately for a required SSH tunnel or KDC on another device.
+With Remote Devices enabled, use okou remote list --json to find the VNC connection and its device. Use okou remote request-access <device-id> --reason <purpose> if access is needed. Request access separately for a required SSH tunnel or KDC on another device.
 
 In legacy mode, approve required SSH tunnel and KDC hosts first. Request current-chat access with okou vnc request-access <connection-id> --reason <purpose>. Share its exact URL and end this Run for approval and automatic continuation.
 

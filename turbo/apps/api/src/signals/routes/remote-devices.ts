@@ -1,7 +1,8 @@
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import {
   remoteDevicesContract,
-  type RemoteDeviceChannelKind,
+  type RemoteDeviceConnectionKind,
+  type RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
@@ -41,7 +42,7 @@ import {
   type RemoteDeviceOwner,
 } from "../services/remote-device-access";
 import {
-  channelTables,
+  connectionTables,
   readRemoteDeviceDirectory,
   remoteDeviceView,
 } from "../services/remote-device-directory";
@@ -63,13 +64,19 @@ const ownerAuth = {
   accept: ["session"],
 } as const;
 
+const runAuth = {
+  ...ownerAuth,
+  accept: ["agent"],
+  requiredCapability: "connector:read",
+} as const;
+
 const discoveryCapabilities = [
   ["desktop", "computer-use:write"],
   ["ios", "phone-use:read"],
   ["ssh", "ssh:read"],
   ["vnc", "vnc:read"],
 ] as const satisfies readonly (readonly [
-  RemoteDeviceChannelKind,
+  RemoteDeviceConnectionKind,
   Capability,
 ])[];
 
@@ -113,6 +120,35 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
   return {
     status: 200 as const,
     body: { chatThreadId: run.chatThreadId, devices },
+  };
+});
+
+function legacyDirectoryItem({
+  connections,
+  ...device
+}: RemoteDeviceDirectoryItem) {
+  return { ...device, channels: connections };
+}
+
+const legacyList$ = command(async ({ set }, signal: AbortSignal) => {
+  const { body } = await set(list$, signal);
+  signal.throwIfAborted();
+  return {
+    status: 200 as const,
+    body: { devices: body.devices.map(legacyDirectoryItem) },
+  };
+});
+
+const legacyListForRun$ = command(async ({ set }, signal: AbortSignal) => {
+  const result = await set(listForRun$, signal);
+  signal.throwIfAborted();
+  if (result.status !== 200) {
+    return result;
+  }
+  const { chatThreadId, devices } = result.body;
+  return {
+    status: 200 as const,
+    body: { chatThreadId, devices: devices.map(legacyDirectoryItem) },
   };
 });
 
@@ -173,46 +209,54 @@ const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: remoteDeviceView(row) };
 });
 
-const moveChannel$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const owner = get(organizationAuthContext$);
+const moveParams$ = pathParamsOf(remoteDevicesContract.moveConnection);
+const legacyMoveParams$ = computed((get) => {
   const { deviceId, kind, channelId } = get(
-    pathParamsOf(remoteDevicesContract.moveChannel),
+    pathParamsOf(remoteDevicesContract.legacyMove),
   );
-  const table = channelTables[kind];
-  const result = await settle(
-    set(writeDb$)
-      .update(table)
-      .set({ remoteDeviceId: deviceId })
-      .where(
-        and(
-          eq(table.id, channelId),
-          eq(table.orgId, owner.orgId),
-          eq(table.userId, owner.userId),
-          remoteDeviceDestination(owner, deviceId),
-          kind === "desktop" ? isNull(computerUseHosts.revokedAt) : undefined,
-        ),
-      )
-      .returning({ id: table.id }),
-  );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    if (
-      isForeignKeyViolation(
-        result.error,
-        `${getTableName(table)}_remote_device_owner_fk`,
-      )
-    ) {
+  return { deviceId, kind, connectionId: channelId };
+});
+
+function moveConnection(params$: typeof moveParams$) {
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const { deviceId, kind, connectionId } = get(params$);
+    const owner = get(organizationAuthContext$);
+    const table = connectionTables[kind];
+    const result = await settle(
+      set(writeDb$)
+        .update(table)
+        .set({ remoteDeviceId: deviceId })
+        .where(
+          and(
+            eq(table.id, connectionId),
+            eq(table.orgId, owner.orgId),
+            eq(table.userId, owner.userId),
+            remoteDeviceDestination(owner, deviceId),
+            kind === "desktop" ? isNull(computerUseHosts.revokedAt) : undefined,
+          ),
+        )
+        .returning({ id: table.id }),
+    );
+    signal.throwIfAborted();
+    if (!result.ok) {
+      if (
+        isForeignKeyViolation(
+          result.error,
+          `${getTableName(table)}_remote_device_owner_fk`,
+        )
+      ) {
+        return missing;
+      }
+      throw result.error;
+    }
+    if (result.value.length === 0) {
       return missing;
     }
-    throw result.error;
-  }
-  if (result.value.length === 0) {
-    return missing;
-  }
-  await publishRemoteDevicesChangedSafely(owner);
-  signal.throwIfAborted();
-  return { status: 204 as const, body: undefined };
-});
+    await publishRemoteDevicesChangedSafely(owner);
+    signal.throwIfAborted();
+    return { status: 204 as const, body: undefined };
+  });
+}
 
 const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
@@ -270,7 +314,7 @@ async function deleteRemoteDeviceRows(
       WHERE ${ownedRemoteDevice(owner, deviceId)}
       RETURNING id
     ), desktop AS (
-      DELETE FROM ${channelTables.desktop}
+      DELETE FROM ${connectionTables.desktop}
       WHERE remote_device_id = (SELECT id FROM target)
       RETURNING id
     ), desktop_commands AS (
@@ -286,15 +330,15 @@ async function deleteRemoteDeviceRows(
           OR command_id IN (SELECT id FROM desktop_commands)
         )
     ), ios AS (
-      DELETE FROM ${channelTables.ios}
+      DELETE FROM ${connectionTables.ios}
       WHERE remote_device_id = (SELECT id FROM target)
       RETURNING id
     ), vnc AS (
-      DELETE FROM ${channelTables.vnc}
+      DELETE FROM ${connectionTables.vnc}
       WHERE remote_device_id = (SELECT id FROM target)
       RETURNING id
     ), ssh AS (
-      DELETE FROM ${channelTables.ssh}
+      DELETE FROM ${connectionTables.ssh}
       WHERE remote_device_id = (SELECT id FROM target)
       RETURNING id
     )
@@ -321,7 +365,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
       isForeignKeyViolation(deleted.error, "vnc_connections_kdc_ssh_owner_fk")
     ) {
       return conflict(
-        "Remove the channel dependency on the other device before deleting this one.",
+        "Remove the connection dependency on the other device before deleting this one.",
       );
     }
     if (
@@ -407,10 +451,15 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   },
   {
     route: remoteDevicesContract.listForRun,
-    handler: authRoute(
-      { ...ownerAuth, accept: ["agent"], requiredCapability: "connector:read" },
-      listForRun$,
-    ),
+    handler: authRoute(runAuth, listForRun$),
+  },
+  {
+    route: remoteDevicesContract.legacyList,
+    handler: authRoute(ownerAuth, legacyList$),
+  },
+  {
+    route: remoteDevicesContract.legacyListForRun,
+    handler: authRoute(runAuth, legacyListForRun$),
   },
   {
     route: remoteDevicesContract.create,
@@ -421,8 +470,12 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
     handler: authRoute(ownerAuth, renameDevice$),
   },
   {
-    route: remoteDevicesContract.moveChannel,
-    handler: authRoute(ownerAuth, moveChannel$),
+    route: remoteDevicesContract.moveConnection,
+    handler: authRoute(ownerAuth, moveConnection(moveParams$)),
+  },
+  {
+    route: remoteDevicesContract.legacyMove,
+    handler: authRoute(ownerAuth, moveConnection(legacyMoveParams$)),
   },
   {
     route: remoteDevicesContract.setAccess,

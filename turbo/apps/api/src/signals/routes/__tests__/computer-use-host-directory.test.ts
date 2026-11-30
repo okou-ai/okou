@@ -54,7 +54,7 @@ async function findDesktopDevice(
     [200],
   );
   const device = response.body.devices.find((candidate) => {
-    return candidate.channels.some((channel) => {
+    return candidate.connections.some((channel) => {
       return channel.kind === "desktop" && channel.id === hostId;
     });
   });

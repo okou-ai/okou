@@ -97,7 +97,7 @@ export function createHostRequestAccessCommand(protocol: "ssh" | "vnc") {
             result.body?.error?.code === "REMOTE_DEVICE_ACCESS_REQUIRED"
           ) {
             throw new Error(
-              `Find the device for the ${label} channel with okou remote list --json. If access is needed, use okou remote request-access <device-id> --reason <purpose>.`,
+              `Find the device for the ${label} connection with okou remote list --json. If access is needed, use okou remote request-access <device-id> --reason <purpose>.`,
             );
           }
           if (result.status !== 200)

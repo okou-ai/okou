@@ -30,7 +30,6 @@ import { formatFeedbackPrompt, type FeedbackSource } from "./chat-feedback.ts";
 import { serializeChatThreadMention } from "./chat-thread-suggestion-domain.ts";
 import { generationTemplateKind } from "@okouai/core/generation-template-kind";
 
-export const VOICE_CLIP_NODE_NAME = "voiceClip";
 export const PROJECT_MENTION_NODE_NAME = "projectMention";
 export const CHAT_THREAD_MENTION_NODE_NAME = "chatThreadMention";
 export const TEMPLATE_ATTACHMENT_NODE_NAME = "templateAttachment";
@@ -45,6 +44,7 @@ export type MessageDocumentAttachment = PersistedAttachment & {
 export interface EditorDocumentContext {
   readonly selectedTemplate?: GenerationTemplateRequest;
   readonly attachments?: readonly MessageDocumentAttachment[];
+  readonly voiceClipIds?: readonly string[];
 }
 
 export interface EditorDocumentSnapshot {
@@ -195,14 +195,6 @@ function appendParagraphParts(
       appendTextPart(parts, "\n");
       continue;
     }
-    if (node.type.name === VOICE_CLIP_NODE_NAME) {
-      const fileId: unknown = node.attrs.fileId;
-      if (typeof fileId !== "string") {
-        return false;
-      }
-      parts.push({ type: "voice", clips: [{ fileId }] });
-      continue;
-    }
     if (node.type.name === PROJECT_MENTION_NODE_NAME) {
       const parsed = projectMentionSchema.safeParse({
         type: "project",
@@ -256,14 +248,47 @@ function appendFileParts(
   }
 }
 
-/** Serialize an unmounted draft using its owned document and current files. */
+function appendVoicePart(
+  parts: UserMessagePart[],
+  voiceClipIds: readonly string[],
+): void {
+  if (voiceClipIds.length === 0) {
+    return;
+  }
+  parts.push({
+    type: "voice",
+    clips: voiceClipIds.map((fileId) => {
+      return { fileId };
+    }),
+  });
+}
+
+/** Collects every voice clip ID in recording order across all voice parts. */
+export function userMessageVoiceClipIds(
+  document: UserMessageDocument,
+): string[] {
+  return document.parts.flatMap((part) => {
+    return part.type === "voice"
+      ? part.clips.map((clip) => {
+          return clip.fileId;
+        })
+      : [];
+  });
+}
+
+/** Serialize an unmounted draft using its owned document, voice clips, and current files. */
 export function restoredMessageToDraftDocument(
   document: UserMessageDocument,
   attachments: readonly MessageDocumentAttachment[],
+  voiceClipIds?: readonly string[],
 ): UserMessageInputDocument | null {
   const parts: UserMessagePart[] = [];
+  appendVoicePart(parts, voiceClipIds ?? userMessageVoiceClipIds(document));
   let filesAppended = false;
   for (const part of document.parts) {
+    if (part.type === "voice") {
+      continue;
+    }
     if (part.type === "file") {
       if (!filesAppended) {
         appendFileParts(parts, attachments);
@@ -505,6 +530,7 @@ function editorDocToDraftDocument(
 
   const parts: UserMessagePart[] = [];
   const attachments = context.attachments ?? [];
+  appendVoicePart(parts, context.voiceClipIds ?? []);
   let filesAppended = false;
   const documentTemplateCount = selectedTemplateNodeCount(document);
   if (documentTemplateCount === null) {
@@ -563,11 +589,16 @@ function editorDocToDraftDocument(
 export function createEditorDocumentSnapshot(
   document: ProseMirrorNode,
   additionalInfo?: string,
+  defaultVoiceClipIds?: readonly string[],
 ): EditorDocumentSnapshot {
   const toDraft = (
     context: EditorDocumentContext = {},
   ): EditorDraftDocument | null => {
-    const draft = editorDocToDraftDocument(document, context);
+    const voiceClipIds = context.voiceClipIds ?? defaultVoiceClipIds;
+    const draft = editorDocToDraftDocument(document, {
+      ...context,
+      ...(voiceClipIds ? { voiceClipIds } : {}),
+    });
     if (!draft || !additionalInfo) {
       return draft;
     }
@@ -606,6 +637,7 @@ export function createMessageDocumentSnapshot(
     const userMessage = restoredMessageToDraftDocument(
       normalizedDocument,
       context.attachments ?? [],
+      context.voiceClipIds,
     );
     return userMessage ? { userMessage } : null;
   };
@@ -629,8 +661,10 @@ export function textToMessageDocument(
   text: string,
   template?: TextMessageTemplateSnapshot,
   attachments: readonly MessageDocumentAttachment[] = [],
+  voiceClipIds: readonly string[] = [],
 ): UserMessageInputDocument | null {
   const parts: UserMessagePart[] = [];
+  appendVoicePart(parts, voiceClipIds);
   if (template) {
     parts.push({
       type: "template",
@@ -839,13 +873,6 @@ function restoredEditorDoc(userMessage: UserMessageDocument): JSONContent {
       continue;
     }
     if (part.type === "voice") {
-      for (const { fileId } of part.clips) {
-        state.paragraphContent.push({
-          type: VOICE_CLIP_NODE_NAME,
-          attrs: { fileId },
-        });
-      }
-      state.trailingParagraph = false;
       continue;
     }
     if (part.type === "chat_thread") {
@@ -1029,8 +1056,26 @@ export function messageDocumentToDisplayText(value: unknown): string | null {
     }
   };
 
+  const hasVoice = parsed.data.parts.some((part) => {
+    return part.type === "voice";
+  });
+  if (hasVoice) {
+    blocks.push(
+      i18n.t(($) => {
+        return $.chat.messageDocument.voice;
+      }),
+    );
+  }
+
+  let droppedVoice = false;
   for (const part of parsed.data.parts) {
+    const followsDroppedVoice = droppedVoice;
+    droppedVoice = false;
     if (isChatRunReference(part)) {
+      continue;
+    }
+    if (part.type === "voice") {
+      droppedVoice = true;
       continue;
     }
     if (part.type === "feedback") {
@@ -1048,7 +1093,11 @@ export function messageDocumentToDisplayText(value: unknown): string | null {
     }
     flushFeedback();
     if (part.type === "text") {
-      inlineText += part.text;
+      inlineText +=
+        followsDroppedVoice &&
+        (inlineText.length === 0 || inlineText.endsWith(" "))
+          ? part.text.replace(/^ +/u, "")
+          : part.text;
       continue;
     }
     if (part.type === "chat_thread") {
@@ -1080,16 +1129,6 @@ export function messageDocumentToDisplayText(value: unknown): string | null {
         { title: part.titleSnapshot },
       );
       inlineText += templateLabel;
-      continue;
-    }
-
-    if (part.type === "voice") {
-      flushInlineText();
-      blocks.push(
-        i18n.t(($) => {
-          return $.chat.messageDocument.voice;
-        }),
-      );
       continue;
     }
 

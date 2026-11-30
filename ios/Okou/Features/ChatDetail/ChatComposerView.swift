@@ -124,6 +124,7 @@ private struct ChatComposerContent: View {
   private var hasContent: Bool {
     if writesDirection {
       return hasText
+        || !current.voiceClipIDs.isEmpty
         || current.draft.document.parts.contains {
           $0["type"]?.string != "text" && ComposerAttributedDocument.isInline($0)
         }
@@ -148,13 +149,9 @@ private struct ChatComposerContent: View {
   /// A draft keeps the open layout after the keyboard closes; collapsing it cut the text to
   /// one truncated line under the controls. Voice input opens it too, and the model sheet
   /// keeps it open while the keyboard is down under the sheet.
-  private var hasMultipleVoiceParts: Bool {
-    current.draft.document.parts.lazy.filter { $0["type"]?.string == "voice" }.prefix(2).count == 2
-  }
-
   private var expandsInput: Bool {
     if voiceActive { return hasContent && !current.containsOnlyFinishingRecording }
-    return writesDirection || showsEditingLayout || hasText || hasMultipleVoiceParts
+    return writesDirection || showsEditingLayout || hasText
       || current.draft.document.hasFeedback || showsModels
   }
   private var presentsTool: Bool {
@@ -237,6 +234,13 @@ private struct ChatComposerContent: View {
           OkouBanner(Text(warning), icon: "refresh-cw") {
             Button("Sync draft") { Task { await draftState.synchronize() } }
           }
+        }
+        if !current.voiceClipIDs.isEmpty && !current.containsOnlyFinishingRecording {
+          ComposerVoiceDraftChip(
+            fileIDs: current.voiceClipIDs,
+            playback: draftState.voicePlayback,
+            isDisabled: isBusy || needsUpgrade || voiceActive,
+            onRemove: { draftState.removeVoiceClips() })
         }
         if current.attachments.hasAttachments {
           ChatAttachmentChips(
@@ -328,7 +332,6 @@ private struct ChatComposerContent: View {
           ? sendTransition?.composerAnimation : nil,
         value: hasText
       )
-      .animation(focusAnimation, value: hasMultipleVoiceParts)
     }
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: voiceActive)
     .padding(.horizontal, writesDirection ? 0 : OkouControl.pageInset)
@@ -591,6 +594,33 @@ private struct ChatComposerPrimaryAction: View {
       .frame(width: actionSize, height: actionSize)
       .contentShape(Circle())
       .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hasContent)
+    }
+  }
+}
+
+private struct ComposerVoiceDraftChip: View {
+  let fileIDs: [String]
+  let playback: VoiceClipPlayback
+  let isDisabled: Bool
+  let onRemove: () -> Void
+
+  var body: some View {
+    HStack(spacing: OkouSpace.xs) {
+      MessageVoicePlayer(
+        fileIDs: fileIDs, style: .compact, playback: playback,
+        identifier: "composer-voice-player"
+      )
+      .id(fileIDs)
+      Button(action: onRemove) {
+        OkouToolbarIcon("circle-x")
+          .foregroundStyle(OkouColor.mutedForeground)
+          .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .disabled(isDisabled)
+      .accessibilityLabel("Remove voice draft")
+      .accessibilityIdentifier("remove-composer-voice-draft")
     }
   }
 }

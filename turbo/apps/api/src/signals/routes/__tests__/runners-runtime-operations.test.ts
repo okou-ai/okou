@@ -1592,8 +1592,8 @@ describe("Runner runtime operations", () => {
           remoteDevicesApi.list({ headers: sessionHeadersFor(actor) }),
           [200],
         );
-        const macDevice = devices.body.devices.find(({ channels }) => {
-          return channels.some(({ id, kind }) => {
+        const macDevice = devices.body.devices.find(({ connections }) => {
+          return connections.some(({ id, kind }) => {
             return id === hostId && kind === "desktop";
           });
         });

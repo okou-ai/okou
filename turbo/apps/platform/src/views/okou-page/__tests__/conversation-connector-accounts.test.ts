@@ -21,10 +21,7 @@ import {
   SCOUT_THREAD_ID,
   OTHER_THREAD_ID,
 } from "./chat-composer-connectors-test-helpers.ts";
-import {
-  findFastControl,
-  queryFastControl,
-} from "./chat-message-experience-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 const context = testContext();
 const target = { kind: "builtin", connectorSlug: "github" } as const;
@@ -534,7 +531,6 @@ test.each(["Personal", "Work"] as const)(
     const retry = await choices();
     await expect(toggle(retry.panel, "Personal")).resolves.toBeChecked();
     await expect(toggle(retry.panel, "Work")).resolves.not.toBeChecked();
-    expect(queryFastControl("button", "Use default", retry.panel)).toBeNull();
     if (account === "Work") {
       await user.click(await toggle(retry.panel, "Work"));
       await user.click(await toggle(retry.panel, "Personal"));

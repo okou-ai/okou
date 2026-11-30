@@ -968,7 +968,7 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     const originalDevice = beforeDirectory.body.devices.find((device) => {
-      return device.channels.some((channel) => {
+      return device.connections.some((channel) => {
         return channel.kind === "desktop" && channel.id === setup.hostId;
       });
     });
@@ -1035,7 +1035,7 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     const freshDevice = reconnectedDirectory.body.devices.find((device) => {
-      return device.channels.some((channel) => {
+      return device.connections.some((channel) => {
         return (
           channel.kind === "desktop" && channel.id === reconnected.body.hostId
         );
@@ -1077,7 +1077,7 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     const ownedDevice = beforeDirectory.body.devices.find((device) => {
-      return device.channels.some((channel) => {
+      return device.connections.some((channel) => {
         return (
           channel.kind === "desktop" && channel.id === registered.body.hostId
         );

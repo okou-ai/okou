@@ -113,12 +113,12 @@ describe("SSH remote device channel management", () => {
     expect(created.body.id).toBe(channelId);
 
     await accept(
-      remoteDevicesApi.moveChannel({
+      remoteDevicesApi.moveConnection({
         headers,
         params: {
           deviceId: targetDeviceId,
           kind: "ssh",
-          channelId,
+          connectionId: channelId,
         },
       }),
       [204],
@@ -135,14 +135,14 @@ describe("SSH remote device channel management", () => {
       id: sourceDeviceId,
       accessAllowed: true,
       accessExpiresAt: null,
-      channels: [],
+      connections: [],
     });
     expect(target).toMatchObject({
       id: targetDeviceId,
       accessAllowed: false,
       accessExpiresAt: null,
     });
-    expect(target?.channels).toContainEqual(
+    expect(target?.connections).toContainEqual(
       expect.objectContaining({
         id: channelId,
         kind: "ssh",
@@ -349,7 +349,7 @@ describe("SSH remote device channel management", () => {
         expect.objectContaining({
           id: deviceId,
           accessAllowed: false,
-          channels: [
+          connections: [
             expect.objectContaining({ id: connectionId, kind: "ssh" }),
           ],
         }),

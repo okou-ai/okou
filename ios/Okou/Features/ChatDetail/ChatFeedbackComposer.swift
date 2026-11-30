@@ -76,7 +76,6 @@ struct ChatFeedbackComposer: View {
                   pasteImages: state.attachments.importPastedImages,
                   editor: state.editor, editorBlockID: block.id, editorOrder: order,
                   isAppendTarget: block.id == appendID,
-                  acceptsVoiceClips: !block.isFeedback,
                   document: Binding(
                     get: {
                       state.editorBlocks.first(where: { $0.id == block.id })?.content
@@ -93,7 +92,7 @@ struct ChatFeedbackComposer: View {
                   followup: block.isFeedback ? nil : followup,
                   identifier: block.isFeedback ? "feedback-note-\(block.id)" : "message-input",
                   expanded: expanded || presentation.draft.document.hasFeedback || isFocused,
-                  mentionSource: mentionSource, voicePlayback: state.voicePlayback
+                  mentionSource: mentionSource
                 )
               }
               .id(block.id)

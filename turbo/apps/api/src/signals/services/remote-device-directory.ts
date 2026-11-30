@@ -1,7 +1,7 @@
 import {
-  remoteDeviceChannelKindSchema,
+  remoteDeviceConnectionKindSchema,
   type RemoteDevice,
-  type RemoteDeviceChannelKind,
+  type RemoteDeviceConnectionKind,
   type RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
@@ -29,7 +29,7 @@ const remoteDeviceFields = Object.freeze({
   accessExpiresAt: remoteDevices.accessExpiresAt,
 });
 
-export const channelTables = Object.freeze({
+export const connectionTables = Object.freeze({
   desktop: computerUseHosts,
   ios: phoneUseDevices,
   ssh: sshConnections,
@@ -53,18 +53,18 @@ export function remoteDeviceView(
   };
 }
 
-const kindDecoder = zodEnumDriverValueDecoder(remoteDeviceChannelKindSchema);
+const kindDecoder = zodEnumDriverValueDecoder(remoteDeviceConnectionKindSchema);
 const timestampDecoder = nullableDriverValueDecoder(
   computerUseHosts.lastSeenAt,
 );
 const idDecoder = nullableDriverValueDecoder(pgTextDecoder);
 
-function channelQuery(
+function connectionQuery(
   db: ReadonlyDb,
-  kind: RemoteDeviceChannelKind,
+  kind: RemoteDeviceConnectionKind,
   owner: RemoteDeviceOwner,
 ) {
-  const channel = channelTables[kind];
+  const connection = connectionTables[kind];
   const lastSeenAt =
     kind === "desktop"
       ? computerUseHosts.lastSeenAt
@@ -77,9 +77,9 @@ function channelQuery(
     kind === "vnc" ? vncConnections.kdcSshConnectionId : sql`NULL::uuid`;
   return db
     .select({
-      id: channel.id,
-      deviceId: channel.remoteDeviceId,
-      displayName: channel.displayName,
+      id: connection.id,
+      deviceId: connection.remoteDeviceId,
+      displayName: connection.displayName,
       kind: sql`${kind}::text`.mapWith(kindDecoder).as("kind"),
       lastSeenAt: sql`${lastSeenAt}`
         .mapWith(timestampDecoder)
@@ -87,11 +87,11 @@ function channelQuery(
       sshId: sql`${sshId}`.mapWith(idDecoder).as("ssh_id"),
       kdcId: sql`${kdcId}`.mapWith(idDecoder).as("kdc_id"),
     })
-    .from(channel)
+    .from(connection)
     .where(
       and(
-        eq(channel.orgId, owner.orgId),
-        eq(channel.userId, owner.userId),
+        eq(connection.orgId, owner.orgId),
+        eq(connection.userId, owner.userId),
         kind === "desktop" ? isNull(computerUseHosts.revokedAt) : undefined,
       ),
     );
@@ -100,66 +100,67 @@ function channelQuery(
 export async function readRemoteDeviceDirectory(
   db: ReadonlyDb,
   owner: RemoteDeviceOwner,
-  kinds: readonly RemoteDeviceChannelKind[],
+  kinds: readonly RemoteDeviceConnectionKind[],
   runActive?: SQL,
 ): Promise<RemoteDeviceDirectoryItem[]> {
   const [first, second, ...rest] = kinds;
   if (first === undefined) {
     return [];
   }
-  const firstChannel = channelQuery(db, first, owner);
-  const channels = (
+  const firstConnection = connectionQuery(db, first, owner);
+  const connections = (
     second === undefined
-      ? firstChannel
+      ? firstConnection
       : unionAll(
-          firstChannel,
-          channelQuery(db, second, owner),
+          firstConnection,
+          connectionQuery(db, second, owner),
           ...rest.map((kind) => {
-            return channelQuery(db, kind, owner);
+            return connectionQuery(db, kind, owner);
           }),
         )
-  ).as("remote_device_channels");
+  ).as("remote_device_connections");
   const directory = db
     .select({
       device: remoteDeviceFields,
-      channel: {
-        id: channels.id,
-        kind: channels.kind,
-        displayName: channels.displayName,
-        lastSeenAt: channels.lastSeenAt,
-        sshId: channels.sshId,
-        kdcId: channels.kdcId,
+      connection: {
+        id: connections.id,
+        kind: connections.kind,
+        displayName: connections.displayName,
+        lastSeenAt: connections.lastSeenAt,
+        sshId: connections.sshId,
+        kdcId: connections.kdcId,
       },
     })
     .from(remoteDevices);
-  const matchingDevice = eq(remoteDevices.id, channels.deviceId);
+  const matchingDevice = eq(remoteDevices.id, connections.deviceId);
   const rows = await (
     runActive === undefined
-      ? directory.leftJoin(channels, matchingDevice)
-      : directory.innerJoin(channels, matchingDevice)
+      ? directory.leftJoin(connections, matchingDevice)
+      : directory.innerJoin(connections, matchingDevice)
   )
     .where(and(ownedDevices(owner), runActive))
     .orderBy(
       asc(remoteDevices.displayName),
       asc(remoteDevices.id),
-      asc(channels.kind),
-      asc(channels.displayName),
-      asc(channels.id),
+      asc(connections.kind),
+      asc(connections.displayName),
+      asc(connections.id),
     );
   const devices = new Map<string, RemoteDeviceDirectoryItem>();
   for (const row of rows) {
     const device = devices.get(row.device.id) ?? {
       ...remoteDeviceView(row.device),
-      channels: [],
+      connections: [],
     };
-    if (row.channel) {
-      const { id, kind, displayName, lastSeenAt, sshId, kdcId } = row.channel;
+    if (row.connection) {
+      const { id, kind, displayName, lastSeenAt, sshId, kdcId } =
+        row.connection;
       const sshDependencyIds = [...new Set([sshId, kdcId])].filter(
         (dependency) => {
           return dependency !== null;
         },
       );
-      device.channels.push({
+      device.connections.push({
         id,
         kind,
         displayName,
