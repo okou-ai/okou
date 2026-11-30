@@ -13,6 +13,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1203.0](https://github.com/okou-ai/okou/compare/app-v0.1202.0...app-v0.1203.0) (2026-11-30)
+
+
+### Features
+
+* **api:** include unread count in the feed summary ([#52006](https://github.com/okou-ai/okou/issues/52006)) ([7606923](https://github.com/okou-ai/okou/commit/76069233a7d397cbaabcaff653de7f2f158ac2d6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.0
+    * @okouai/core bumped to 8.891.1
+    * @okouai/ui bumped to 1.22.63
+
 ## [0.1202.0](https://github.com/okou-ai/okou/compare/app-v0.1201.1...app-v0.1202.0) (2026-11-30)
 
 

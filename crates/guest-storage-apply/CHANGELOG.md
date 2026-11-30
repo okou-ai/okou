@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.70...guest-storage-apply-v0.33.0) (2026-11-30)
+
+
+### Features
+
+* **guest:** report legacy workflow document apply timings ([#51991](https://github.com/okou-ai/okou/issues/51991)) ([1bac595](https://github.com/okou-ai/okou/commit/1bac595622ef26206cb8bad51fbe1d2a84f29484))
+
 ## [0.32.70](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.32.69...guest-storage-apply-v0.32.70) (2026-11-30)
 
 
