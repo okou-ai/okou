@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -46,9 +48,13 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -56,6 +62,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
@@ -67,6 +74,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -74,6 +82,44 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = TestOkouApplication::class)
 class ConnectorSheetLayoutTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    @Config(qualifiers = "es-rES-w320dp-h800dp")
+    fun largeTextConnectorTabsKeepFullLabelsAndKeyboardSelection() {
+        val originalScale = RuntimeEnvironment.getFontScale()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            ConnectorApiFixture().use { fixture ->
+                withConnectors(fixture) {
+                    for (label in listOf("Descubrir", "Conectados")) {
+                        val text = compose.onNodeWithText(label, useUnmergedTree = true)
+                        val layouts = mutableListOf<TextLayoutResult>()
+                        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                            it(layouts)
+                        }
+                        assertEquals(1, layouts.single().lineCount)
+                    }
+                    val discover = compose.onNodeWithText("Descubrir").assertIsSelected()
+                    val connected = compose.onNodeWithText("Conectados")
+                    val discoverBounds = discover.getUnclippedBoundsInRoot()
+                    val connectedBounds = connected.getUnclippedBoundsInRoot()
+                    assertEquals(
+                        discoverBounds.right - discoverBounds.left,
+                        connectedBounds.right - connectedBounds.left,
+                    )
+                    discover.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                    discover.performKeyInput { pressKey(Key.DirectionRight) }
+                    connected.assertIsSelected().assertIsFocused().assertIsDisplayed()
+                }
+            }
+        } finally {
+            instrumentation.resetInTouchMode()
+            RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
