@@ -2667,6 +2667,7 @@ internal fun OkouApp(
                                                 projectSubtitle.takeIf {
                                                     newTarget?.projectId != null
                                                 },
+                                            editorKey = Unit,
                                         )
                                     }
                                 }

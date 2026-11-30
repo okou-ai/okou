@@ -156,6 +156,7 @@ internal fun ChatComposerField(
     editAvailable: Boolean = true,
     submitInPlace: ((AttachmentSkip?) -> Unit)? = null,
     newChatProject: String? = null,
+    editorKey: Any = target.key,
 ) {
     val state by model.uiState.collectAsStateWithLifecycle()
     val connectorSave = connectorOptions?.let { options ->
@@ -171,7 +172,7 @@ internal fun ChatComposerField(
     val entry = state.entry(target)
     val attachments = state.attachments(target)
     val draftKey = state.draftKey(target)
-    val input = rememberJournalEditor(state.journal?.let { entry.text })
+    val input = rememberJournalEditor(state.journal?.let { entry.text }, editorKey)
     val window = currentWindowSizeDp()
     val shortWindow = isShortWindowHeight(window.height)
     val listPaneWidth = workspaceListPaneWidth(window.width, window.height)
@@ -207,9 +208,9 @@ internal fun ChatComposerField(
     var inputFocused by remember { mutableStateOf(false) }
     val restoreFocusOnResize = remember(shortWindow) { inputFocused }
     val currentShortWindow by rememberUpdatedState(shortWindow)
-    val editorFocus = remember { FocusRequester() }
-    val sendFocus = remember { FocusRequester() }
-    val attachmentOptionsFocus = remember { FocusRequester() }
+    val editorFocus = remember(editorKey) { FocusRequester() }
+    val sendFocus = remember(editorKey) { FocusRequester() }
+    val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
     val latestInput by rememberUpdatedState(input)
     val hasDraft = state.journal != null
     val keyboard = LocalSoftwareKeyboardController.current
