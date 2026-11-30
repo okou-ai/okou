@@ -121,6 +121,7 @@ internal fun ChatArtifactResources(
         if (unavailable != null) {
             page.selectedId = null
             page.selectedRowIndex = null
+            page.restoreSourceArtifactId = null
             model.showArtifactVisit(null)
         }
     }
@@ -152,6 +153,7 @@ internal fun ChatArtifactResources(
             )
             page.selectedId = null
             page.selectedRowIndex = null
+            page.restoreSourceArtifactId = null
             model.showArtifactVisit(null)
             model.select(null)
         }
@@ -402,6 +404,7 @@ internal fun ChatArtifactResources(
                                 .artifactVisit(item.id, query, result?.nextCursor)
                         model.showArtifactVisit(visit)
                         page.selectedId = item.id
+                        page.restoreSourceArtifactId = null
                         model.select(item.id, item)
                     }
                 }

@@ -200,6 +200,7 @@ internal fun ArtifactPreviewSequence(
     val expanded = rememberImageViewerExpanded(initiallyExpanded)
     val selectedEntry = visit.entries[pager.settledPage]
     val selected = selectedEntry.source
+    val restoreSourceFocus = page.restoreSourceArtifactId == selected
     val state by model.state.collectAsStateWithLifecycle()
     val current = state.preview?.takeIf { it.id == selected }
     val revoked = model.previewVisitProblem(selected)
@@ -209,6 +210,7 @@ internal fun ArtifactPreviewSequence(
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
     val currentStarted = current?.hasReadResult == true || revoked != null
     LaunchedEffect(model, visit, selectedEntry, pager.settledPage) {
+        if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
         visit.selectedIndex = pager.settledPage
         model.select(selected, selectedEntry.item)
     }
@@ -248,10 +250,15 @@ internal fun ArtifactPreviewSequence(
     fun openSource(source: ConfirmedChat) {
         if (onSource == null) return
         export.cancelShare()
-        page.restoreSource = true
+        page.restoreSourceArtifactId = selected
         onSource(source)
     }
-    val source = sourceChat(current).takeIf { !image || revoked == null }
+    val finishSourceReturn: () -> Unit = {
+        if (page.restoreSourceArtifactId == selected) page.restoreSourceArtifactId = null
+    }
+    val imageSource = sourceChat(current).takeIf { image && revoked == null && onSource != null }
+    val linkSource = current?.linkSource.takeIf { revoked == null }
+    val hasImageActions = imageSource != null || original != null || linkSource != null
     val reading: @Composable (ChatArtifactActions?) -> Unit = { documentActions ->
         visit.readingHistory.Content { savedPages ->
             ImageViewerGroup(
@@ -265,7 +272,7 @@ internal fun ArtifactPreviewSequence(
                 expandedState = expanded,
                 toolbar = { expanded, toggle ->
                     ArtifactLinkControls(
-                        current?.linkSource.takeIf { revoked == null },
+                        linkSource,
                         current?.item?.title.orEmpty(),
                         model,
                         export.snackbar,
@@ -279,13 +286,10 @@ internal fun ArtifactPreviewSequence(
                             export.enabled,
                             original?.let { { export.save(it) } },
                             export.share,
-                            onSource =
-                                source
-                                    ?.takeIf { image && onSource != null }
-                                    ?.let { { openSource(it) } },
+                            onSource = imageSource?.let { { openSource(it) } },
                             links = links,
-                            restoreSourceFocus = page.restoreSource && image,
-                            onSourceFocusRestored = { page.restoreSource = false },
+                            restoreSourceFocus = restoreSourceFocus && image,
+                            onSourceFocusRestored = finishSourceReturn,
                             scopeTitle = scopeTitle,
                             imageActions = image,
                             wideDetailInset = !image,
@@ -343,17 +347,38 @@ internal fun ArtifactPreviewSequence(
                                 thumbnail = thumbnail,
                                 pagingActions = pagingActions,
                                 focusForPaging = active && visit.hasPaging,
+                                restoreActionFocus = active && restoreSourceFocus,
+                                onViewportFocusRestored =
+                                    finishSourceReturn.takeIf {
+                                        active &&
+                                            restoreSourceFocus &&
+                                            !hasImageActions &&
+                                            preview?.hasReadResult == true
+                                    },
                                 saveResult = export.result.takeIf { active },
                                 shareSnackbar = export.snackbar.takeIf { active },
                                 sharing = active && export.sharing,
                             )
                         } else {
                             val label = preview?.item?.title ?: entry.description
+                            val source = sourceChat(preview).takeIf { onSource != null }
                             val paging =
                                 if (active && visit.hasPaging) {
                                     val viewportFocus = remember { FocusRequester() }
-                                    LaunchedEffect(viewportFocus) {
-                                        if (!page.restoreSource) viewportFocus.requestFocus()
+                                    val focusOnEntry = remember { !restoreSourceFocus }
+                                    val focusForMissingSource =
+                                        source == null &&
+                                            (preview?.problem.isImageUnavailable ||
+                                                (restoreSourceFocus && preview?.info != null))
+                                    if (focusOnEntry || focusForMissingSource) {
+                                        LaunchedEffect(viewportFocus) {
+                                            if (
+                                                viewportFocus.requestFocus() &&
+                                                    focusForMissingSource
+                                            ) {
+                                                finishSourceReturn()
+                                            }
+                                        }
                                     }
                                     Modifier.focusRequester(viewportFocus).focusable().semantics {
                                         contentDescription = label
@@ -364,9 +389,9 @@ internal fun ArtifactPreviewSequence(
                                 preview ?: ArtifactPreviewState(entry.source, entry.item),
                                 rememberScrollState(),
                                 wide && !expanded.value,
-                                sourceChat(preview).takeIf { onSource != null },
-                                restoreSourceFocus = active && page.restoreSource,
-                                onSourceFocusRestored = { page.restoreSource = false },
+                                source,
+                                restoreSourceFocus = active && restoreSourceFocus,
+                                onSourceFocusRestored = finishSourceReturn,
                                 onSource = { if (index == pager.settledPage) openSource(it) },
                                 saveResult = export.result.takeIf { active },
                                 sharing = active && export.sharing,
