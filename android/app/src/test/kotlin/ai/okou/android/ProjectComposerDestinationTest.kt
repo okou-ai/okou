@@ -139,6 +139,19 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     @Test
     fun aFirstSendWithListReadbackAlreadyAvailableKeepsFocusAndSelection() {
         val app = compose.activity.application as ProjectComposerRootApplication
+        // List publication can proceed while every authoritative input receipt is held.
+        app.fixture.beforeInputStatusReturn = { app.sendGate.await() }
+        app.fixture.beforeHistoryReturn = { threadId ->
+            if (
+                app.fixture.created.any {
+                    it.getValue("clientThreadId").jsonPrimitive.content == threadId
+                }
+            )
+                app.sendGate.await()
+        }
+        app.fixture.chats.historyCatchUp = {
+            jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+        }
         app.contextGate.countDown()
         openProjectDraft("Research")
         captureOwners()
