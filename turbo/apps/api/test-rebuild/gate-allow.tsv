@@ -154,3 +154,5 @@ pf-223	\[ERROR\]\[App\] Unhandled request error: Storage dependency offline	When
 pf-277	stripe customer has missing or mismatched org metadata	Given: the invoice's Stripe customer names another workspace
 pf-277	Atom member grant customer does not belong to the invoice workspace	Given: the invoice's Stripe customer names another workspace (refused with a retryable 500)
 pf-279	organization.created billing customer provisioning failed	Given: Stripe rejects the first customer creation at workspace creation
+webhooks-agent-firewall-auth.bdd-051	lark token refresh failed	Given: Lark returns a malformed token response and then HTTP 500; Then: classified upstream provider failures
+webhooks-agent-firewall-auth.bdd-062	Rejected forbidden model-provider owner	When: a Run presents model-provider metadata naming a different user; Then: HTTP 403

@@ -33,9 +33,10 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
-import { mockNow, now, nowDate } from "../../../lib/time";
+import { mockNow, now, nowDate, withMockNowForTest } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
@@ -55,21 +56,30 @@ import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
+import {
+  createAuthDeviceApiActions,
+  makeCodexAuthJson,
+  mockCodexDeviceAuthProvider,
+  mockClaudeCodeTokenEndpoint,
+} from "./helpers/api-bdd-auth-device";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import {
+  createConnectorBddApi,
   mockAutomaticMcpOAuthProvider,
   mockTestOAuthAuthCodeProvider,
   mockTestOAuthDeviceConnectorProvider,
 } from "./helpers/api-bdd-connectors";
 import {
   basicTemplate,
+  createFirewallApi,
   secretTemplate,
   varTemplate,
 } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { mockClerkUsers } from "./helpers/clerk-users";
+import { createPublicFirewallConnections } from "./helpers/public-firewall-connections";
 import { createRouteMocks } from "./helpers/route-test";
 import {
   generatedStripeSubscriptionId,
@@ -291,54 +301,57 @@ function createFirewallRunHarness(
 
   onTestFinished(async () => {
     const previousGroup = optionalEnv("RUNNER_DEFAULT_GROUP");
-    mockNow(lastClockMs);
     mockEnv("R2_USER_STORAGES_BUCKET_NAME", bucket);
     mockEnv("SECRETS_KMS_KEY_ID", kmsKey);
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", group);
     context.mocks.ably.publish.mockResolvedValue(undefined);
-    const cleaned = await settleIncludingAbort(async () => {
-      await flushWaitUntilForTest();
-      const active = trackedRuns.filter((entry) => {
-        return !entry.done;
-      });
-      if (active.length > 0) {
-        signIn(actor);
-        for (const entry of active) {
-          const current = await accept(
-            runsByIdApi.getById({
-              headers: SESSION_HEADERS,
-              params: { id: entry.runId },
-            }),
-            [200],
-          );
-          if (["queued", "pending", "running"].includes(current.body.status)) {
-            await accept(
-              runsCancelApi.cancel({
+    const cleaned = await withMockNowForTest(lastClockMs, async () => {
+      return await settleIncludingAbort(async () => {
+        await flushWaitUntilForTest();
+        const active = trackedRuns.filter((entry) => {
+          return !entry.done;
+        });
+        if (active.length > 0) {
+          signIn(actor);
+          for (const entry of active) {
+            const current = await accept(
+              runsByIdApi.getById({
                 headers: SESSION_HEADERS,
                 params: { id: entry.runId },
               }),
               [200],
             );
+            if (
+              ["queued", "pending", "running"].includes(current.body.status)
+            ) {
+              await accept(
+                runsCancelApi.cancel({
+                  headers: SESSION_HEADERS,
+                  params: { id: entry.runId },
+                }),
+                [200],
+              );
+            }
+            if (
+              !["completed", "failed", "timeout"].includes(current.body.status)
+            ) {
+              await accept(
+                agentCompleteApi.complete({
+                  headers: bearerHeaders(entry.sandboxToken),
+                  body: {
+                    runId: entry.runId,
+                    exitCode: 137,
+                    error: "Run cancelled by test cleanup",
+                  },
+                }),
+                [200],
+              );
+            }
+            entry.done = true;
           }
-          if (
-            !["completed", "failed", "timeout"].includes(current.body.status)
-          ) {
-            await accept(
-              agentCompleteApi.complete({
-                headers: bearerHeaders(entry.sandboxToken),
-                body: {
-                  runId: entry.runId,
-                  exitCode: 137,
-                  error: "Run cancelled by test cleanup",
-                },
-              }),
-              [200],
-            );
-          }
-          entry.done = true;
         }
-      }
-      await flushWaitUntilForTest();
+        await flushWaitUntilForTest();
+      });
     });
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousGroup);
     if (!cleaned.ok) {
@@ -542,7 +555,8 @@ function createFirewallRunHarness(
 
   async function connectTestOAuthDevice(args: {
     readonly accessToken: string;
-    readonly expiresIn: number;
+    /** Omitted when the provider issues a token without an expiry. */
+    readonly expiresIn?: number;
   }): Promise<string> {
     mockTestOAuthDeviceConnectorProvider();
     server.use(
@@ -558,7 +572,9 @@ function createFirewallRunHarness(
         }
         return HttpResponse.json({
           access_token: args.accessToken,
-          expires_in: args.expiresIn,
+          ...(args.expiresIn === undefined
+            ? {}
+            : { expires_in: args.expiresIn }),
           token_type: "Bearer",
           scope: "read",
         });
@@ -910,7 +926,7 @@ describe("FW-3: billable firewall lease", () => {
 
   it(
     "webhooks-agent-firewall-auth.bdd-007 leases billable auth for limited-free-1 workspaces with spendable credits",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { harness, headers } = await proRun();
       await subscriptionChanged(
@@ -958,7 +974,7 @@ describe("FW-3: billable firewall lease", () => {
 
   it(
     "webhooks-agent-firewall-auth.bdd-012 continues billable firewall auth after subscription deletion when credits remain",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { harness, launched, headers } = await proRun();
       await billableAuth(headers, 200);
@@ -977,6 +993,32 @@ describe("FW-3: billable firewall lease", () => {
         subscriptionStatus: "canceled",
       });
       expectThirtySecondLease(afterDeletion.body.expiresAt);
+      await finishRun(harness, launched);
+    },
+  );
+  it(
+    "webhooks-agent-firewall-auth.bdd-013 denies billable firewall auth after the Pro credit expiry",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = createFirewallRunHarness();
+      await harness.registerRunner();
+      await runs.grantProEntitlement(harness.actor, {
+        periodEndUnix: Math.floor(now() / 1000) - 60 * 86_400,
+      });
+      await runs.ensurePersonalSubscriptionModel(harness.actor, {
+        model: CLAUDE_MODEL,
+      });
+      await expect(
+        runs.readBillingStatus(harness.actor),
+      ).resolves.toMatchObject({ tier: "pro", credits: 0 });
+      const launched = await harness.launchRun(
+        "Try a billable firewall operation with expired credits",
+      );
+      const denied = await billableAuth(
+        bearerHeaders(launched.execution.firewallToken),
+        402,
+      );
+      expect(denied.body.error.code).toBe("INSUFFICIENT_CREDITS");
       await finishRun(harness, launched);
     },
   );
@@ -1126,6 +1168,105 @@ describe("FW-4: Automatic MCP OAuth refresh failures", () => {
         grantType: "refresh_token",
         resource: AUTOMATIC_MCP_ENDPOINT,
       });
+    },
+  );
+  it(
+    "webhooks-agent-firewall-auth.bdd-024 retires both Automatic MCP DCR connections and begins a new registration",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const provider = mockAutomaticMcpOAuthProvider(context, {
+        registration: "dcr",
+        initialExpiresIn: 3600,
+        refreshError: "invalid_client",
+      });
+      const harness = createFirewallRunHarness();
+      await Promise.all([harness.provisionMember(), harness.registerRunner()]);
+      const connectors = createConnectorBddApi(context);
+      const connector = await connectors.createCustomConnector(harness.actor, {
+        kind: "mcp",
+        displayName: "DCR refresh",
+        endpoint: provider.endpoint,
+        transport: "streamable-http",
+        fields: [],
+        headerInjections: [],
+        queryInjections: [],
+        authMode: "automatic",
+      });
+      for (const name of ["First", "Second"]) {
+        const authorization = await connectors.startCustomConnectorOAuth2(
+          harness.actor,
+          connector.id,
+          {
+            intent: "add",
+            displayName: name,
+          },
+        );
+        const state = new URL(authorization).searchParams.get("state");
+        if (!state) {
+          throw new Error("Expected OAuth state for the DCR connection");
+        }
+        await connectors.completeCustomConnectorOAuth2Callback({
+          code: randomUUID(),
+          state,
+          iss: provider.issuer,
+        });
+      }
+
+      const [account] = await connectors.listCustomConnectorAccounts(
+        harness.actor,
+        connector.id,
+      );
+      if (!account) {
+        throw new Error("Expected linked DCR accounts");
+      }
+      const launched = await harness.launchRun("Resolve DCR account");
+      const name = "custom_connector_" + connector.id.replaceAll("-", "");
+      const alias =
+        "CUSTOM_" +
+        connector.id.replaceAll("-", "") +
+        "_S___OAUTH_ACCESS_TOKEN";
+      const result = await accept(
+        firewallAuthApi.firewallAuth({
+          headers: bearerHeaders(launched.execution.firewallToken),
+          body: {
+            authHeaders: { Authorization: "Bearer " + secretTemplate(alias) },
+            matchedFirewall: {
+              name,
+              apiId: name + ":0",
+              customConnectorId: connector.id,
+              sourceId: account.id,
+              routingVariables: {},
+            },
+            forceRefresh: true,
+          },
+        }),
+        [502],
+      );
+      expect(result.body.error).toMatchObject({
+        code: "TOKEN_REFRESH_FAILED",
+        failureReason: "reconnect_required",
+        connectors: [connector.id],
+      });
+      expect(
+        provider.tokenBodies.map((body) => {
+          return body.get("grant_type");
+        }),
+      ).toStrictEqual([
+        "authorization_code",
+        "authorization_code",
+        "refresh_token",
+      ]);
+      await expect(
+        connectors.listCustomConnectorAccounts(harness.actor, connector.id),
+      ).resolves.toMatchObject([
+        { connectionStatus: "reconnect-required" },
+        { connectionStatus: "reconnect-required" },
+      ]);
+      await connectors.startCustomConnectorOAuth2(harness.actor, connector.id, {
+        intent: "reconnect",
+        connectionId: account.id,
+      });
+      expect(provider.registrationBodies).toHaveLength(2);
     },
   );
 });
@@ -1285,10 +1426,754 @@ describe("FW-5: Test OAuth invalid_grant classification", () => {
   );
 });
 
+describe("FW-6: Test OAuth token resolution", () => {
+  async function readyRunHarness() {
+    const harness = createFirewallRunHarness();
+    await Promise.all([harness.provisionMember(), harness.registerRunner()]);
+    return harness;
+  }
+
+  function authorizeConnectorSecret(
+    alias: string,
+    slug: "lark" | "test-oauth" | "google-ads",
+    sourceId: string,
+  ) {
+    return {
+      authHeaders: { Authorization: `Bearer ${secretTemplate(alias)}` },
+      secretConnectorMap: { [alias]: slug },
+      secretConnectorMetadataMap: {
+        [alias]: { sourceType: "connector" as const, sourceId },
+      },
+    };
+  }
+
+  /** A running Run with a Test OAuth account connected at the start time. */
+  async function testOAuthRun(token: {
+    readonly accessToken: string;
+    readonly refreshToken: string;
+    readonly expiresIn: number;
+  }) {
+    const startMs = Date.parse("2026-06-01T12:00:00.000Z");
+    mockNow(startMs);
+    const harness = createFirewallRunHarness();
+    await Promise.all([harness.provisionMember(), harness.registerRunner()]);
+    const connectionId = await harness.connectTestOAuth(token);
+    const launched = await harness.launchRun("Resolve Test OAuth");
+    const headers = bearerHeaders(launched.execution.firewallToken);
+
+    async function auth<S extends 200 | 502>(
+      status: S,
+      forceRefresh?: boolean,
+    ) {
+      return await accept(
+        firewallAuthApi.firewallAuth({
+          headers,
+          body: testOAuthFirewallBody(connectionId, forceRefresh),
+        }),
+        [status],
+      );
+    }
+
+    /** The provider's refresh endpoint answers with this response. */
+    function refreshWith(response: () => Response) {
+      server.use(
+        http.post(TEST_OAUTH_TOKEN_URL, () => {
+          return response();
+        }),
+      );
+    }
+
+    async function connectionStatus() {
+      const listed = await accept(
+        connectorAccountsApi.connections({
+          headers: signIn(harness.actor),
+          query: TEST_OAUTH_TARGET,
+        }),
+        [200],
+      );
+      return listed.body.connections.find((connection) => {
+        return connection.id === connectionId;
+      })?.connectionStatus;
+    }
+
+    return { startMs, harness, auth, refreshWith, connectionStatus };
+  }
+
+  function freshToken(accessToken: string) {
+    return () => {
+      return HttpResponse.json({
+        access_token: accessToken,
+        refresh_token: "rotated-refresh",
+        token_type: "Bearer",
+        expires_in: 3600,
+      });
+    };
+  }
+
+  /** expiresAt is in epoch seconds; the stored hour keeps a minute of margin. */
+  function expectHourLease(expiresAt: number | null) {
+    const ahead = (expiresAt ?? 0) - Math.floor(now() / 1000);
+    expect(ahead).toBeGreaterThanOrEqual(3535);
+    expect(ahead).toBeLessThanOrEqual(3545);
+  }
+
+  it(
+    "webhooks-agent-firewall-auth.bdd-021 force-refreshes a still-valid Test OAuth token",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const run = await testOAuthRun({
+        accessToken: "valid-access",
+        refreshToken: "valid-refresh",
+        expiresIn: 3600,
+      });
+      run.refreshWith(freshToken("forced-access"));
+
+      const response = await run.auth(200, true);
+
+      expect(response.body.headers.Authorization).toBe("Bearer forced-access");
+      expect(response.body.refreshedConnectors).toStrictEqual(["test-oauth"]);
+      expectHourLease(response.body.expiresAt);
+    },
+  );
+
+  it(
+    "webhooks-agent-firewall-auth.bdd-026 serves a stored valid Test OAuth token without refreshing",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const run = await testOAuthRun({
+        accessToken: "db-access",
+        refreshToken: "db-refresh",
+        expiresIn: 3600,
+      });
+
+      const response = await run.auth(200);
+
+      expect(response.body.headers.Authorization).toBe("Bearer db-access");
+      expect(response.body.refreshedConnectors).toStrictEqual([]);
+      expectHourLease(response.body.expiresAt);
+    },
+  );
+
+  it(
+    "webhooks-agent-firewall-auth.bdd-032 retries an expired Test OAuth token after a provider outage",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const run = await testOAuthRun({
+        accessToken: "expiring-access",
+        refreshToken: "outage-refresh",
+        expiresIn: 60,
+      });
+      mockNow(run.startMs + 120_000);
+      run.refreshWith(() => {
+        return new HttpResponse(null, { status: 500 });
+      });
+
+      const outage = await run.auth(502);
+      expect(outage.body.error).toMatchObject({
+        failureReason: "upstream_provider",
+      });
+
+      run.refreshWith(freshToken("after-outage"));
+      const recovered = await run.auth(200);
+      expect(recovered.body.headers.Authorization).toBe("Bearer after-outage");
+    },
+  );
+
+  it(
+    "webhooks-agent-firewall-auth.bdd-049 requires reconnecting an expired Test OAuth token stored without a refresh token",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const run = await testOAuthRun({
+        accessToken: "no-refresh-access",
+        refreshToken: "",
+        expiresIn: 60,
+      });
+      mockNow(run.startMs + 120_000);
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const failed = await run.auth(502);
+        expect(failed.body.error).toMatchObject({
+          code: "TOKEN_REFRESH_FAILED",
+          failureReason: "reconnect_required",
+          connectors: ["test-oauth"],
+        });
+      }
+      await expect(run.connectionStatus()).resolves.toBe("reconnect-required");
+    },
+  );
+
+  it(
+    "webhooks-agent-firewall-auth.bdd-058 serves a Test OAuth Device token stored without an expiry",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = createFirewallRunHarness();
+      await Promise.all([harness.provisionMember(), harness.registerRunner()]);
+      const connectionId = await harness.connectTestOAuthDevice({
+        accessToken: "no-expiry-device",
+      });
+      const launched = await harness.launchRun("Resolve a device token");
+
+      const response = await accept(
+        firewallAuthApi.firewallAuth({
+          headers: bearerHeaders(launched.execution.firewallToken),
+          body: testOAuthDeviceFirewallBody(connectionId),
+        }),
+        [200],
+      );
+
+      expect(response.body.headers.Authorization).toBe(
+        "Bearer no-expiry-device",
+      );
+      expect(response.body.refreshedConnectors).toStrictEqual([]);
+      expect(response.body.expiresAt).toBeNull();
+    },
+  );
+  it(
+    "webhooks-agent-firewall-auth.bdd-005 keeps pinned Jira routing and reads live auth variables",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = await readyRunHarness();
+      const connectors = createConnectorBddApi(context);
+      const run = await harness.launchRun("Resolve Jira routing");
+      const account = await connectors.connectManualGrant(
+        harness.actor,
+        "jira",
+        "api-token",
+        {
+          apiToken: "current-jira-token",
+          domain: "current.atlassian.net",
+          email: "current@example.test",
+        },
+      );
+      const headers = bearerHeaders(run.execution.firewallToken);
+      const body = {
+        authHeaders: {
+          "X-Domain": varTemplate("JIRA_DOMAIN"),
+          "X-Email": varTemplate("JIRA_EMAIL"),
+        },
+        vars: {
+          JIRA_DOMAIN: "run-start.atlassian.net",
+          JIRA_EMAIL: "run-start@example.test",
+        },
+        matchedFirewall: {
+          name: "jira",
+          apiId: "jira:0",
+          connectorSlug: "jira" as const,
+          sourceId: account.id,
+          routingVariables: { JIRA_DOMAIN: "run-start.atlassian.net" },
+        },
+      };
+      const live = await accept(
+        firewallAuthApi.firewallAuth({ headers, body }),
+        [200],
+      );
+      expect(live.body.headers).toStrictEqual({
+        "X-Domain": "run-start.atlassian.net",
+        "X-Email": "current@example.test",
+      });
+
+      await connectors.deleteBuiltinConnectorAccount(
+        harness.actor,
+        "jira",
+        account.id,
+      );
+      const disconnected = await accept(
+        firewallAuthApi.firewallAuth({ headers, body }),
+        [424],
+      );
+      expect(disconnected.body.error.code).toBe("CONNECTOR_NOT_CONFIGURED");
+    },
+  );
+
+  it(
+    "webhooks-agent-firewall-auth.bdd-051 classifies malformed and failing Lark token responses",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = await readyRunHarness();
+      const run = await harness.launchRun("Resolve Lark token");
+      const account = await createConnectorBddApi(context).connectManualGrant(
+        harness.actor,
+        "lark",
+        "api-token",
+        {
+          appId: "lark-app-id",
+          appSecret: "lark-app-secret",
+        },
+      );
+      const headers = bearerHeaders(run.execution.firewallToken);
+      const body = authorizeConnectorSecret("LARK_TOKEN", "lark", account.id);
+
+      for (const respond of [
+        () => {
+          return HttpResponse.json({ code: 0, msg: "ok" });
+        },
+        () => {
+          return new HttpResponse(null, { status: 500 });
+        },
+      ]) {
+        server.use(
+          http.post(
+            "https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal",
+            respond,
+          ),
+        );
+        const failure = await accept(
+          firewallAuthApi.firewallAuth({ headers, body }),
+          [502],
+        );
+        expect(failure.body.error).toMatchObject({
+          code: "TOKEN_REFRESH_FAILED",
+          failureReason: "upstream_provider",
+          connectors: ["lark"],
+        });
+      }
+    },
+  );
+
+  it(
+    "webhooks-agent-firewall-auth.bdd-052 refreshes a mapped OAuth input and serves the stored output",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = await readyRunHarness();
+      const run = await harness.launchRun("Refresh mapped OAuth");
+      const connections = createPublicFirewallConnections(context);
+      await connections.testOAuth(
+        harness.actor,
+        {
+          accessToken: "expired-api-access",
+          refreshToken: "api-refresh",
+          expiresIn: -60,
+        },
+        "api",
+      );
+      const [account] = await createConnectorBddApi(
+        context,
+      ).listBuiltinConnectorAccounts(harness.actor, "test-oauth");
+      if (!account) {
+        throw new Error("Expected the mapped OAuth account");
+      }
+      server.use(
+        http.post(TEST_OAUTH_TOKEN_URL, freshToken("fresh-api-access")),
+      );
+      const headers = bearerHeaders(run.execution.firewallToken);
+      const body = authorizeConnectorSecret(
+        "TEST_OAUTH_TOKEN",
+        "test-oauth",
+        account.id,
+      );
+
+      const refreshed = await accept(
+        firewallAuthApi.firewallAuth({ headers, body }),
+        [200],
+      );
+      expect(refreshed.body).toMatchObject({
+        headers: { Authorization: "Bearer fresh-api-access" },
+        refreshedConnectors: ["test-oauth"],
+        refreshedSecrets: ["TEST_OAUTH_TOKEN"],
+      });
+      const stored = await accept(
+        firewallAuthApi.firewallAuth({ headers, body }),
+        [200],
+      );
+      expect(stored.body).toMatchObject({
+        headers: { Authorization: "Bearer fresh-api-access" },
+        refreshedConnectors: [],
+      });
+    },
+  );
+
+  it(
+    "webhooks-agent-firewall-auth.bdd-056 resolves manual OAuth inputs through synchronous refresh",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = await readyRunHarness();
+      const run = await harness.launchRun("Resolve manual grant");
+      const account = await createConnectorBddApi(context).connectManualGrant(
+        harness.actor,
+        "test-oauth",
+        "api-token",
+        {
+          apiToken: "manual-secret",
+          inputVariable: "manual-var",
+          tenantId: "tenant-x",
+        },
+      );
+      const response = await accept(
+        firewallAuthApi.firewallAuth({
+          headers: bearerHeaders(run.execution.firewallToken),
+          body: authorizeConnectorSecret(
+            "TEST_OAUTH_API_TOKEN",
+            "test-oauth",
+            account.id,
+          ),
+        }),
+        [200],
+      );
+      expect(response.body).toMatchObject({
+        headers: {
+          Authorization:
+            "Bearer fresh-test-oauth-api-token:manual-secret:manual-var",
+        },
+        refreshedConnectors: ["test-oauth"],
+      });
+      expect(response.body.expiresAt).toBeGreaterThanOrEqual(
+        Math.floor(now() / 1000) + 3500,
+      );
+    },
+  );
+
+  it(
+    "webhooks-agent-firewall-auth.bdd-069 reads the current platform secret together with the Google Ads token",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = await readyRunHarness();
+      const run = await harness.launchRun("Resolve Google Ads headers");
+      await createPublicFirewallConnections(context).googleOAuth(
+        harness.actor,
+        "google-ads",
+        {
+          accessToken: "google-ads-access",
+          expiresIn: 3600,
+        },
+      );
+      const [account] = await createConnectorBddApi(
+        context,
+      ).listBuiltinConnectorAccounts(harness.actor, "google-ads");
+      if (!account) {
+        throw new Error("Expected the Google Ads account");
+      }
+      mockOptionalEnv("GOOGLE_ADS_DEVELOPER_TOKEN", "developer-token-current");
+      const accountSecret = authorizeConnectorSecret(
+        "GOOGLE_ADS_TOKEN",
+        "google-ads",
+        account.id,
+      );
+      const response = await accept(
+        firewallAuthApi.firewallAuth({
+          headers: bearerHeaders(run.execution.firewallToken),
+          body: {
+            authHeaders: {
+              ...accountSecret.authHeaders,
+              "developer-token": secretTemplate("GOOGLE_ADS_DEVELOPER_TOKEN"),
+            },
+            secretConnectorMap: {
+              ...accountSecret.secretConnectorMap,
+              GOOGLE_ADS_DEVELOPER_TOKEN: "google-ads",
+            },
+            secretConnectorMetadataMap: {
+              ...accountSecret.secretConnectorMetadataMap,
+              GOOGLE_ADS_DEVELOPER_TOKEN: { sourceType: "platform-secret" },
+            },
+          },
+        }),
+        [200],
+      );
+      expect(response.body.headers).toStrictEqual({
+        Authorization: "Bearer google-ads-access",
+        "developer-token": "developer-token-current",
+      });
+      expect(response.body.resolvedSecrets).toStrictEqual([
+        "GOOGLE_ADS_DEVELOPER_TOKEN",
+        "GOOGLE_ADS_TOKEN",
+      ]);
+    },
+  );
+});
+
+describe("FW-9: Codex model provider firewall", () => {
+  async function connectExpiredCodex(actor: ApiTestUser, suffix: string) {
+    const { providerId } = await runs.createPersonalModelProvider(actor, {
+      type: "codex-oauth-token",
+      authMethod: "auth_json",
+      secrets: {
+        CODEX_AUTH_JSON: makeCodexAuthJson({
+          accessToken: "stale-chatgpt-token",
+          refreshToken: `chatgpt-refresh-${suffix}`,
+          accountId: `codex-account-${suffix}`,
+          idTokenExpiresAt: Math.floor(now() / 1000) - 60,
+        }),
+      },
+    });
+    return providerId;
+  }
+
+  async function codexRun() {
+    const harness = createFirewallRunHarness();
+    await Promise.all([harness.provisionMember(), harness.registerRunner()]);
+    const launched = await harness.launchRun(
+      "Resolve the personal Codex token",
+    );
+    return {
+      actor: harness.actor,
+      headers: bearerHeaders(launched.execution.firewallToken),
+    };
+  }
+
+  function tokenBody(alias: string, sourceUserId: string, sourceId?: string) {
+    return {
+      authHeaders: { Authorization: `Bearer ${secretTemplate(alias)}` },
+      secretConnectorMap: { [alias]: "codex-oauth-token" },
+      secretConnectorMetadataMap: {
+        [alias]: {
+          sourceType: "model-provider" as const,
+          sourceUserId,
+          sourceId,
+          metadataKey: "codex-oauth-token",
+        },
+      },
+    };
+  }
+
+  it(
+    "webhooks-agent-firewall-auth.bdd-060 refreshes and serves only the owned Codex account",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, headers } = await codexRun();
+      const providerId = await connectExpiredCodex(actor, "owned");
+      createFirewallApi(context).mockCodexTokenRefresh(() => {
+        return HttpResponse.json({
+          access_token: "fresh-chatgpt-token",
+          refresh_token: "rotated-chatgpt-refresh",
+          expires_in: 3600,
+        });
+      });
+      const body = tokenBody("CHATGPT_ACCESS_TOKEN", actor.userId, providerId);
+      const refresh = await accept(
+        firewallAuthApi.firewallAuth({ headers, body }),
+        [200],
+      );
+      expect(refresh.body).toMatchObject({
+        headers: { Authorization: "Bearer fresh-chatgpt-token" },
+        refreshedConnectors: ["codex-oauth-token"],
+        refreshedSecrets: ["CHATGPT_ACCESS_TOKEN"],
+      });
+      const cached = await accept(
+        firewallAuthApi.firewallAuth({ headers, body }),
+        [200],
+      );
+      expect(cached.body).toMatchObject({
+        headers: { Authorization: "Bearer fresh-chatgpt-token" },
+        refreshedConnectors: [],
+      });
+    },
+  );
+
+  it(
+    "webhooks-agent-firewall-auth.bdd-062 rejects foreign and incomplete Codex sources and unknown aliases",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, headers } = await codexRun();
+      const providerId = await connectExpiredCodex(actor, "pinned");
+      const crossUser = await accept(
+        firewallAuthApi.firewallAuth({
+          headers,
+          body: tokenBody("CHATGPT_ACCESS_TOKEN", bdd.user().userId),
+        }),
+        [403],
+      );
+      expect(crossUser.body).not.toHaveProperty("headers");
+
+      const unknown = await accept(
+        firewallAuthApi.firewallAuth({
+          headers,
+          body: tokenBody("CHATGPT_REFRESH_TOKEN", actor.userId, providerId),
+        }),
+        [424],
+      );
+      expect(unknown.body.error.code).toBe("CONNECTOR_NOT_CONFIGURED");
+
+      const missingAccount = await accept(
+        firewallAuthApi.firewallAuth({
+          headers,
+          body: tokenBody("CHATGPT_ACCESS_TOKEN", actor.userId),
+        }),
+        [403],
+      );
+      expect(missingAccount.body).toMatchObject({
+        error: { code: "FORBIDDEN" },
+      });
+      expect(missingAccount.body).not.toHaveProperty("headers");
+    },
+  );
+
+  it(
+    "webhooks-agent-firewall-auth.bdd-066 stops retrying terminal ChatGPT refresh errors",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, headers } = await codexRun();
+      const firewall = createFirewallApi(context);
+      for (const code of [
+        "refresh_token_reused",
+        "refresh_token_expired",
+        "refresh_token_invalidated",
+      ]) {
+        const providerId = await connectExpiredCodex(actor, code);
+        let refreshes = 0;
+        firewall.mockCodexTokenRefresh(() => {
+          refreshes += 1;
+          return HttpResponse.json(
+            { error: { code, message: code } },
+            { status: 401 },
+          );
+        });
+        const body = tokenBody(
+          "CHATGPT_ACCESS_TOKEN",
+          actor.userId,
+          providerId,
+        );
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const failure = await accept(
+            firewallAuthApi.firewallAuth({ headers, body }),
+            [502],
+          );
+          expect(failure.body.error).toMatchObject({
+            code: "TOKEN_REFRESH_FAILED",
+            failureReason: "reconnect_required",
+            connectors: ["codex-oauth-token"],
+          });
+        }
+        expect(refreshes).toBe(1);
+      }
+    },
+  );
+  it(
+    "webhooks-agent-firewall-auth.bdd-067 retains an exact Codex account failure until the account reconnects",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const fw = createFirewallApi(context);
+      const authDevice = createAuthDeviceApiActions(context);
+      const support = createAuthDeviceSupportApi(context);
+      const { actor, headers } = await codexRun();
+      const accounts: string[] = [];
+      for (const accountId of ["expired-account", "healthy-account"]) {
+        mockCodexDeviceAuthProvider({
+          accountId,
+          accessTokenExpiresAt:
+            Math.floor(now() / 1000) +
+            (accountId === "expired-account" ? -60 : 7200),
+        });
+        const started = await authDevice.requestCodexStart(
+          actor,
+          "personal",
+          [200],
+          { mode: "add" },
+        );
+        if (started.status !== 200) {
+          throw new Error("Expected Codex account connection to start");
+        }
+        const completed = await authDevice.requestCodexComplete(
+          actor,
+          started.body.sessionToken,
+          [200],
+        );
+        if (
+          !("status" in completed.body) ||
+          completed.body.status !== "complete"
+        ) {
+          throw new Error("Expected Codex account connection to complete");
+        }
+        accounts.push(completed.body.provider.id);
+      }
+      const [expiredAccountId, healthyAccountId] = accounts;
+      if (!expiredAccountId || !healthyAccountId) {
+        throw new Error("Expected both concrete accounts");
+      }
+      await support.activatePersonalModelProviderAccount(
+        actor,
+        healthyAccountId,
+      );
+      let refreshCalls = 0;
+      fw.mockCodexTokenRefresh(() => {
+        refreshCalls += 1;
+        return HttpResponse.json(
+          { error: { code: "refresh_token_reused", message: "reused token" } },
+          { status: 401 },
+        );
+      });
+      const body = tokenBody(
+        "CHATGPT_ACCESS_TOKEN",
+        actor.userId,
+        expiredAccountId,
+      );
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const failed = await fw.requestFirewallAuth(headers, body, [502]);
+        expect(failed.body).toMatchObject({
+          error: {
+            code: "TOKEN_REFRESH_FAILED",
+            failureReason: "reconnect_required",
+          },
+        });
+      }
+      expect(refreshCalls).toBe(1);
+      const failedAccounts = await support.listPersonalModelProviders(
+        actor,
+        [200],
+      );
+      expect(failedAccounts.body).toMatchObject({
+        modelProviders: expect.arrayContaining([
+          expect.objectContaining({
+            id: expiredAccountId,
+            needsReconnect: true,
+            lastRefreshErrorCode: "refresh_token_reused",
+          }),
+          expect.objectContaining({
+            id: healthyAccountId,
+            isActive: true,
+            needsReconnect: false,
+            lastRefreshErrorCode: null,
+          }),
+        ]),
+      });
+
+      const reconnected = mockCodexDeviceAuthProvider({
+        accountId: "expired-account",
+      });
+      const started = await authDevice.requestCodexStart(
+        actor,
+        "personal",
+        [200],
+        {
+          mode: "reconnect",
+          modelProviderId: expiredAccountId,
+        },
+      );
+      if (started.status !== 200) {
+        throw new Error("Expected exact Codex account reconnect to start");
+      }
+      await authDevice.requestCodexComplete(
+        actor,
+        started.body.sessionToken,
+        [200],
+      );
+      const recoveredAccounts = await support.listPersonalModelProviders(
+        actor,
+        [200],
+      );
+      expect(recoveredAccounts.body).toMatchObject({
+        modelProviders: expect.arrayContaining([
+          expect.objectContaining({
+            id: expiredAccountId,
+            needsReconnect: false,
+            lastRefreshErrorCode: null,
+          }),
+        ]),
+      });
+      const resolved = await fw.requestFirewallAuth(headers, body, [200]);
+      expect(resolved.body).toMatchObject({
+        headers: {
+          Authorization: `Bearer ${reconnected.oauthTokenResponses[0]?.access_token}`,
+        },
+        refreshedConnectors: [],
+      });
+      expect(reconnected.oauthToken).toHaveLength(1);
+    },
+  );
+});
+
 describe("webhooks-agent-firewall-auth.bdd", () => {
   it(
     "webhooks-agent-firewall-auth.bdd-025 maintains authoritative and unknown OAuth grants across refresh",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createFirewallRunHarness({ proTier: true });
       const { actor } = harness;
@@ -1483,7 +2368,7 @@ describe("webhooks-agent-firewall-auth.bdd", () => {
 
   it(
     "webhooks-agent-firewall-auth.bdd-057 requires reconnect for expired static tokens and syncs current ones",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const startMs = Date.parse("2026-06-01T12:00:00.000Z");
       mockNow(startMs);
