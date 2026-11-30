@@ -28,6 +28,10 @@ def _message_is_large(message: websocket.WebSocketMessage) -> bool:
     return len(message.content) > MAX_RETAINED_MESSAGE_BYTES
 
 
+def _discard_large_messages(messages: list[websocket.WebSocketMessage]) -> None:
+    messages[:] = [message for message in messages if not _message_is_large(message)]
+
+
 def schedule_message_trim(flow: http.HTTPFlow) -> None:
     """Schedule one deferred history trim when this WebSocket flow needs one.
 
@@ -74,9 +78,7 @@ def release_terminal_messages(flow: http.HTTPFlow) -> None:
     if flow_metadata.run_id(flow.metadata):
         websocket_data.messages.clear()
         return
-    websocket_data.messages[:] = [
-        message for message in websocket_data.messages if not _message_is_large(message)
-    ]
+    _discard_large_messages(websocket_data.messages)
 
 
 def _trim_messages(flow: http.HTTPFlow) -> None:
@@ -87,9 +89,7 @@ def _trim_messages(flow: http.HTTPFlow) -> None:
     if websocket_data is None or not websocket_data.messages:
         return
     if not flow_metadata.run_id(flow.metadata):
-        websocket_data.messages[:] = [
-            message for message in websocket_data.messages if not _message_is_large(message)
-        ]
+        _discard_large_messages(websocket_data.messages)
         return
     latest = websocket_data.messages[-1]
     if _message_is_large(latest):
