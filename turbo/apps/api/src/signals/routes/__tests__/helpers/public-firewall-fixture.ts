@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { expect } from "vitest";
 
+import { apiTestStripeCustomerId } from "../../../../__tests__/mocks";
 import type { TestContext } from "../../../../__tests__/test-context";
 import { env, mockEnv } from "../../../../lib/env";
 import { flushWaitUntilForTest } from "../../../context/wait-until";
@@ -27,7 +28,7 @@ export function createPublicFirewallFixture(
   if (!orgId) {
     throw new Error("Expected an owned firewall organization");
   }
-  const customerId = `cus_firewall_${randomUUID()}`;
+  const customerId = apiTestStripeCustomerId(orgId);
   const subscriptionId = `sub_firewall_${randomUUID()}`;
   const invoiceId = `in_public_cash_${randomUUID()}`;
   const kmsKeyId = env("SECRETS_KMS_KEY_ID");
