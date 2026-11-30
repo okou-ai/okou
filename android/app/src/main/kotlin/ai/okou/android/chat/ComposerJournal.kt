@@ -82,6 +82,8 @@ data class ComposerEntry(
     val receipt: TextReceipt? = null,
     val createdThreadId: String? = null,
     val recovery: ComposerRecovery? = null,
+    val suggestionOption: String? = null,
+    val suggestionDraftThreadId: String? = null,
 )
 
 @Serializable
@@ -102,9 +104,10 @@ internal fun ComposerJournal.withoutOrdinaryPending(): ComposerJournal =
     copy(
         entries =
             entries
-                .mapValues { (_, entry) ->
+                .mapValues { (key, entry) ->
                     if (
-                        entry.pending != null &&
+                        !key.startsWith(SuggestionDraftPrefix) &&
+                            entry.pending != null &&
                             entry.pending.eventId != entry.recovery?.send?.clientEventId
                     )
                         entry.copy(pending = null)
@@ -116,7 +119,8 @@ internal fun ComposerJournal.withoutOrdinaryPending(): ComposerJournal =
 internal fun ComposerJournal.restoreDraftsWithoutReplaying(): ComposerJournal {
     val recovered =
         entries
-            .mapNotNull { (_, entry) ->
+            .mapNotNull { (key, entry) ->
+                if (key.startsWith(SuggestionDraftPrefix)) return@mapNotNull null
                 val pending = entry.pending ?: return@mapNotNull null
                 if (pending.eventId == entry.recovery?.send?.clientEventId) return@mapNotNull null
                 pending.eventId to pending.send.prompt
@@ -132,9 +136,18 @@ internal fun ComposerJournal.acceptedNewChats(): List<ProvisionalChat> =
         ProvisionalChat(id, key.removePrefix("new:").ifEmpty { null })
     }
 
-data class ComposerTarget(val threadId: String? = null, val projectId: String? = null) {
+internal const val SuggestionDraftPrefix = "suggestion:"
+
+data class ComposerTarget(
+    val threadId: String? = null,
+    val projectId: String? = null,
+    val suggestionId: String? = null,
+) {
     val key: String
-        get() = threadId?.let { "thread:$it" } ?: "new:${projectId.orEmpty()}"
+        get() =
+            suggestionId?.let { "$SuggestionDraftPrefix$it" }
+                ?: threadId?.let { "thread:$it" }
+                ?: "new:${projectId.orEmpty()}"
 }
 
 class PendingAttachmentSelection(val draftKey: String, val source: String) {
@@ -167,7 +180,7 @@ enum class RecoveryOperationPhase {
 }
 
 internal data class AttachmentSkip(
-    val target: ComposerTarget,
+    val targetKey: String,
     val draftKey: String,
     val attachments: List<DraftChatAttachment>,
 )
@@ -188,6 +201,7 @@ data class ComposerState(
     internal val readingAttachmentSelections: List<PendingAttachmentSelection> = emptyList(),
 ) {
     fun draftKey(target: ComposerTarget): String {
+        if (target.suggestionId != null) return target.key
         val redirected = journal?.entries?.get(target.key)?.createdThreadId
         return redirected?.let { "thread:$it" } ?: target.threadId?.let { "thread:$it" } ?: "new:"
     }
@@ -222,11 +236,14 @@ data class ComposerState(
     internal fun attachments(target: ComposerTarget): List<DraftChatAttachment> =
         journal?.drafts?.get(draftKey(target))?.attachments.orEmpty()
 
+    internal fun canRestoreDraft(target: ComposerTarget): Boolean =
+        journal?.drafts?.get(draftKey(target))?.let { it.text.isEmpty() && !it.hasContent } != false
+
     internal fun attachmentSkip(target: ComposerTarget): AttachmentSkip? =
         attachments(target)
             .filter { it.reference == null && it.failure != null }
             .takeIf { it.isNotEmpty() }
-            ?.let { AttachmentSkip(target, draftKey(target), it) }
+            ?.let { AttachmentSkip(target.key, draftKey(target), it) }
 
     internal fun canEditDraftModel(target: ComposerTarget) =
         journal != null &&
@@ -250,7 +267,8 @@ data class ComposerState(
     }
 
     internal fun pendingNewChat(threadId: String): ComposerTarget? =
-        journal?.entries?.values?.firstNotNullOfOrNull { entry ->
+        journal?.entries?.entries?.firstNotNullOfOrNull { (key, entry) ->
+            if (key.startsWith(SuggestionDraftPrefix)) return@firstNotNullOfOrNull null
             entry.pending
                 ?.takeIf { it.threadId == threadId }
                 ?.create
@@ -258,7 +276,8 @@ data class ComposerState(
         }
 
     internal fun pendingNewChats(): List<ProvisionalChat> =
-        journal?.entries.orEmpty().values.toList().asReversed().mapNotNull { entry ->
+        journal?.entries.orEmpty().entries.toList().asReversed().mapNotNull { (key, entry) ->
+            if (key.startsWith(SuggestionDraftPrefix)) return@mapNotNull null
             val pending = entry.pending ?: return@mapNotNull null
             val create = pending.create ?: return@mapNotNull null
             ProvisionalChat(pending.threadId, create.projectId)
@@ -272,10 +291,12 @@ data class ComposerState(
             (target.key !in busy || target.key in checking) &&
             entry.pending == null &&
             target.threadId?.let(::pendingNewChat) == null &&
-            entry.createdThreadId == null &&
+            (entry.createdThreadId == null || target.suggestionId != null) &&
             readingAttachmentSelections.none { it.destination(journal) == draftKey } &&
             attachments.all { it.reference != null || it.failure != null } &&
-            (!entry.text.isBlankWebDraft() || attachments.any { it.reference != null })
+            (!entry.text.isBlankWebDraft() ||
+                attachments.any { it.reference != null } ||
+                journal.drafts[draftKey]?.hasStructuredContent == true)
     }
 }
 

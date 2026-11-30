@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="for_you">For you</string>
+    <string name="for_you_source">View source</string>
+    <string name="for_you_directions">What would you like to do?</string>
+    <string name="for_you_write">Write your own direction</string>
+    <string name="for_you_hide_editor">Close editor</string>
+    <string name="for_you_note">What do you have in mind?</string>
+    <string name="for_you_target">Sending to %1$s</string>
+    <string name="for_you_later">Later</string>
+    <string name="for_you_feedback">Feedback</string>
+    <string name="for_you_feedback_title">Was this suggestion useful?</string>
+    <string name="for_you_feedback_done">I’ve already done this</string>
+    <string name="for_you_feedback_not_planned">I’m not planning to do this</string>
+    <string name="for_you_feedback_less">Less like this</string>
+    <string name="for_you_feedback_dismiss">Dismiss this suggestion</string>
+    <string name="for_you_automation_paused">%1$s was paused</string>
+    <string name="for_you_automation_recovery">Okou will try to re-enable it automatically.</string>
+    <string name="for_you_enable">Re-enable</string>
+    <string name="for_you_dismiss_reminder">Dismiss this reminder</string>
+    <string name="for_you_previous">Previous card</string>
+    <string name="for_you_next">Next card</string>
+    <string name="for_you_position">%1$d / %2$d</string>
+    <string name="for_you_position_description">Card %1$d of %2$d</string>
+    <string name="for_you_loading">Loading suggestions</string>
+    <string name="for_you_empty">Nothing new for now</string>
+    <string name="for_you_read_failed">Couldn’t load For you</string>
+    <string name="for_you_chat_failed">Couldn’t open this chat</string>
+    <string name="for_you_action_failed">Couldn’t complete this action</string>
+    <string name="for_you_pending_action">Retry the previous action to confirm its result</string>
+    <string name="for_you_sent">Message sent</string>
+    <string name="for_you_draft_ready">Draft prepared</string>
+    <string name="for_you_feedback_saved">Feedback saved</string>
+    <string name="for_you_automation_enabled">Automation enabled</string>
+    <string name="for_you_reminder_dismissed">Reminder dismissed</string>
+    <plurals name="for_you_unread"><item quantity="one">%s unread card</item><item quantity="other">%s unread cards</item></plurals>
+    <plurals name="for_you_automation_failures"><item quantity="one">Paused after %d consecutive failure.</item><item quantity="other">Paused after %d consecutive failures.</item></plurals>
+    <string name="for_you_source_named">View source · %1$s</string>
+    <string name="for_you_empty_detail">New suggestions and automation updates will appear here.</string>
+    <string name="for_you_draft_option">Prepare a draft in the existing chat</string>
+    <string name="for_you_new_option">Send to a new chat</string>
+</resources>

@@ -446,6 +446,8 @@ class ChatListModel(
     internal val cache = cacheStore.open(identity) { current() }
     private val artifactChanges = MutableSharedFlow<ChatChanges>()
     internal val artifactCatalogChanges = artifactChanges.asSharedFlow()
+    private val feedChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    internal val forYouChanges = feedChanges.asSharedFlow()
     private val readWrites = mutableMapOf<String, Job>()
     val history =
         ConversationHistoryModel(
@@ -617,6 +619,7 @@ class ChatListModel(
             foregroundChanged = warming::foreground,
         ) { changes ->
             if (current()) {
+                if (changes.resync || changes.forYou) feedChanges.tryEmit(Unit)
                 if (changes.resync || changes.list) {
                     refreshList()
                     projectOwner.invalidate()

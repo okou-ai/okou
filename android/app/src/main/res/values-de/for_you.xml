@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="for_you">Für dich</string>
+    <string name="for_you_directions">Was möchtest du tun?</string>
+    <string name="for_you_write">Eigene Richtung vorgeben</string>
+    <string name="for_you_hide_editor">Editor schließen</string>
+    <string name="for_you_target">Senden an %1$s</string>
+    <string name="for_you_feedback">Feedback</string>
+    <string name="for_you_feedback_title">War dieser Vorschlag hilfreich?</string>
+    <string name="for_you_feedback_done">Das habe ich schon erledigt</string>
+    <string name="for_you_feedback_not_planned">Das habe ich nicht vor</string>
+    <string name="for_you_feedback_dismiss">Diesen Vorschlag ausblenden</string>
+    <string name="for_you_automation_paused">%1$s wurde pausiert</string>
+    <string name="for_you_automation_recovery">Okou versucht, die Automatisierung automatisch wieder zu aktivieren.</string>
+    <string name="for_you_enable">Wieder aktivieren</string>
+    <string name="for_you_dismiss_reminder">Hinweis ausblenden</string>
+    <string name="for_you_previous">Vorherige Karte</string>
+    <string name="for_you_next">Nächste Karte</string>
+    <string name="for_you_position_description">Karte %1$d von %2$d</string>
+    <string name="for_you_empty">Zurzeit nichts Neues</string>
+    <string name="for_you_read_failed">Für dich konnte nicht geladen werden</string>
+    <string name="for_you_chat_failed">Dieser Chat konnte nicht geöffnet werden</string>
+    <string name="for_you_action_failed">Die Aktion konnte nicht abgeschlossen werden</string>
+    <string name="for_you_pending_action">Wiederhole die letzte Aktion, um das Ergebnis zu bestätigen</string>
+    <string name="for_you_draft_ready">Entwurf vorbereitet</string>
+    <string name="for_you_feedback_saved">Feedback gespeichert</string>
+    <string name="for_you_automation_enabled">Automatisierung aktiviert</string>
+    <string name="for_you_reminder_dismissed">Hinweis ausgeblendet</string>
+    <string name="for_you_empty_detail">Neue Vorschläge und Hinweise zu Automatisierungen erscheinen hier.</string>
+    <string name="for_you_source">Quelle ansehen</string>
+    <string name="for_you_source_named">Quelle ansehen · %1$s</string>
+    <string name="for_you_note">Was hast du im Sinn?</string>
+    <string name="for_you_later">Später</string>
+    <string name="for_you_feedback_less">Weniger davon</string>
+    <string name="for_you_sent">Nachricht gesendet</string>
+    <string name="for_you_loading">Vorschläge werden geladen</string>
+    <string name="for_you_position">%1$d / %2$d</string>
+    <string name="for_you_draft_option">Entwurf im bestehenden Chat vorbereiten</string>
+    <string name="for_you_new_option">In einem neuen Chat senden</string>
+    <plurals name="for_you_unread"><item quantity="one">%s ungelesene Karte</item><item quantity="other">%s ungelesene Karten</item></plurals>
+    <plurals name="for_you_automation_failures"><item quantity="one">Nach %d Fehler in Folge pausiert.</item><item quantity="other">Nach %d Fehlern in Folge pausiert.</item></plurals>
+</resources>

@@ -92,6 +92,7 @@ data class ReadyWorkspace(
     val connectors: ConnectorModel? = null,
     val search: WorkspaceSearchModel,
     internal val namePresentation: WorkspaceNamePresentation,
+    val forYou: ai.okou.android.foryou.ForYouModel? = null,
 ) {
     // Cached refresh results can outlive the workflow destination and the Activity.
     internal val workflowReadAnnouncements = workflows?.let { WorkflowReadAnnouncements() }
@@ -897,6 +898,18 @@ class SessionModel(
                     )
                 }
             }
+        val forYou =
+            owner.forYou?.let { service ->
+                store.workspaceModel {
+                    ai.okou.android.foryou.ForYouModel(
+                        service,
+                        opened.chats,
+                        opened.composer,
+                        { current(ticket, snapshot) },
+                        { workspaceFailure(ticket, snapshot, it) },
+                    )
+                }
+            }
         mutable.value =
             mutable.value.copy(
                 stage = SessionStage.Ready,
@@ -918,6 +931,7 @@ class SessionModel(
                         connectors = connectors,
                         search = opened.search,
                         namePresentation = opened.namePresentation,
+                        forYou = forYou,
                     ),
                 working = false,
                 cachedPreferences = null,

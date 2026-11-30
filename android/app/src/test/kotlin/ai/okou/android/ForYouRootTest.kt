@@ -1,0 +1,676 @@
+package ai.okou.android
+
+import ai.okou.android.api.generated.ChatThreadMetadata
+import ai.okou.android.auth.SessionModel
+import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.foryou.ForYouService
+import android.net.Uri
+import android.os.Looper
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.IOException
+import java.io.InputStream
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+class ForYouRootApplication : TestOkouApplication() {
+    internal val feed = ForYouApiFixture()
+    internal val summaryRequested = CountDownLatch(1)
+    internal val releaseSummary = CountDownLatch(1)
+    @Volatile internal var afterSourceResponse: suspend (ChatThreadMetadata?) -> Unit = {}
+
+    override fun onCreate() {
+        feed.beforeSummary = {
+            summaryRequested.countDown()
+            releaseSummary.await()
+        }
+        chatService = feed.composer.service
+        composerService = feed.composer.service
+        forYouService =
+            object : ForYouService by feed.service {
+                override suspend fun source(id: String) =
+                    feed.service.source(id).also { afterSourceResponse(it) }
+            }
+        journalStore =
+            ComposerJournalStore(this, noBackupFilesDir.resolve("feed-${UUID.randomUUID()}"))
+        super.onCreate()
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = ForYouRootApplication::class, sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ForYouRootTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val application
+        get() = RuntimeEnvironment.getApplication() as ForYouRootApplication
+
+    private val feed
+        get() = application.feed
+
+    @After
+    fun close() {
+        application.releaseSummary.countDown()
+        feed.use {
+            try {
+                val jobs =
+                    compose.activityRule.scenario.use {
+                        compose.runOnIdle {
+                            ViewModelProvider(compose.activity)[SessionModel::class.java]
+                                .uiState
+                                .value
+                                .ready
+                                ?.let { ready ->
+                                    listOfNotNull(
+                                        ready.chats.viewModelScope.coroutineContext[Job],
+                                        ready.composer.viewModelScope.coroutineContext[Job],
+                                        ready.forYou?.viewModelScope?.coroutineContext?.get(Job),
+                                    )
+                                }
+                                .orEmpty()
+                        }
+                    }
+                compose.waitUntil(10_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    jobs.all { it.isCompleted }
+                }
+            } finally {
+                runBlocking { checkNotNull(application.journalStore).close() }
+            }
+        }
+    }
+
+    @Test
+    fun inboxOpensWhileSummaryIsPendingAndCountFollowsVisibleCards() {
+        val fixture = feed
+        compose.waitUntil(10_000) { application.summaryRequested.count == 0L }
+        awaitText("Personal chat")
+        compose
+            .onNodeWithTag("for_you_entry")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        assertEquals(0, fixture.listVisits)
+        assertTrue(fixture.reads.isEmpty())
+        application.releaseSummary.countDown()
+        compose.waitUntil(10_000) {
+            compose.onNodeWithTag("for_you_entry").fetchSemanticsNodeOrNull()?.config?.getOrElse(
+                SemanticsProperties.StateDescription,
+            ) {
+                ""
+            } == "3 unread cards"
+        }
+        compose.onNodeWithTag("for_you_entry").performClick()
+        awaitText(FIRST_SUGGESTION_TITLE)
+        compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION) }
+        compose.onNodeWithContentDescription(label(R.string.for_you_next)).performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION) }
+        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        compose.waitUntil(10_000) {
+            compose.onNodeWithTag("for_you_entry").fetchSemanticsNodeOrNull()?.config?.getOrElse(
+                SemanticsProperties.StateDescription,
+            ) {
+                ""
+            } == "1 unread card"
+        }
+        compose
+            .onNodeWithTag("for_you_entry")
+            .assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 unread card"),
+            )
+            .performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(listOf(FIRST_SUGGESTION, NEXT_SUGGESTION), fixture.reads)
+    }
+
+    @Test
+    fun aClickRetainedFromThePreviousCardCannotSubmitFeedbackForTheCurrentCard() {
+        openFeed()
+        val later = compose.onNodeWithText(label(R.string.for_you_later)).performScrollTo()
+        val staleClick =
+            checkNotNull(later.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val next = compose.onNodeWithContentDescription(label(R.string.for_you_next))
+        val nextClick =
+            checkNotNull(next.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        // Both actions arrive before recomposition can update the click targets.
+        compose.runOnIdle {
+            assertTrue(nextClick())
+            assertTrue(staleClick())
+        }
+        awaitText(NEXT_SUGGESTION_TITLE)
+
+        compose.onNodeWithText(label(R.string.for_you_feedback)).performScrollTo().performClick()
+        compose
+            .onNodeWithText(label(R.string.for_you_feedback_done))
+            .performScrollTo()
+            .performClick()
+        awaitText(label(R.string.for_you_automation_paused, "Interview summary"))
+        val feedback = feed.feedback.single()
+        assertEquals("already_done", feedback.getValue("kind").jsonPrimitive.content)
+        assertEquals(
+            NEXT_SUGGESTION,
+            feedback.getValue("snapshot").jsonObject.getValue("id").jsonPrimitive.content,
+        )
+    }
+
+    @Test
+    fun failedFeedbackRestartsTheRefreshInterruptedByTheAction() {
+        openFeed()
+        val fixture = feed
+        val refreshStarted = CountDownLatch(1)
+        val releaseRefresh = CountDownLatch(1)
+        fixture.beforeCards = {
+            refreshStarted.countDown()
+            releaseRefresh.await()
+        }
+        try {
+            compose.runOnIdle {
+                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                checkNotNull(session.uiState.value.ready?.forYou).load()
+            }
+            compose.waitUntil(10_000) { refreshStarted.count == 0L }
+            fixture.empty = true
+            fixture.failFeedback = true
+            compose.onNodeWithText(label(R.string.for_you_later)).performScrollTo().performClick()
+            compose.waitUntil(10_000) { fixture.feedback.isNotEmpty() }
+        } finally {
+            releaseRefresh.countDown()
+        }
+        awaitText(label(R.string.for_you_empty))
+    }
+
+    @Test
+    fun aLateSourceReadCannotRestoreAConfirmedRemovedChat() {
+        val earlierLookup = CompletableDeferred<Job>()
+        val releaseEarlierLookup = CompletableDeferred<Unit>()
+        application.afterSourceResponse = { source ->
+            if (source != null && earlierLookup.complete(currentCoroutineContext().job)) {
+                releaseEarlierLookup.await()
+            }
+        }
+        val source = compose.onNodeWithText(label(R.string.for_you_source), substring = true)
+        try {
+            openFeed()
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                earlierLookup.isCompleted
+            }
+            feed.missingSource = true
+            source.performScrollTo().performClick()
+            awaitText(label(R.string.for_you_chat_failed))
+            source.assertDoesNotExist()
+        } finally {
+            releaseEarlierLookup.complete(Unit)
+        }
+
+        val earlierJob = runBlocking { earlierLookup.await() }
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            earlierJob.isCompleted
+        }
+        source.assertDoesNotExist()
+        compose.onNodeWithText("Start a new chat and send").assertExists()
+    }
+
+    @Test
+    fun deletedCustomTargetCreatesAChatAndKeepsTheWorkspaceDraft() {
+        val fixture = feed
+        val path = "/api/chat-drafts/composer"
+        val workspaceDraft = ai.okou.android.chat.plainDraftDocument("Keep these notes")
+        fixture.composer.drafts[path] = workspaceDraft
+        openFeed()
+        compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
+        awaitText(label(R.string.for_you_target, "Personal chat"))
+        compose.onNodeWithTag("message_input").performTextInput(SUGGESTION_NOTE)
+        fixture.missingSource = true
+        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val thread = fixture.composer.created.single().getValue("clientThreadId")
+        assertEquals(thread, fixture.composer.inputs.values.single()["threadId"])
+        assertEquals(workspaceDraft, fixture.composer.drafts[path])
+    }
+
+    @Test
+    fun aRejectedDirectionRetriesInTheUpdatedExistingChat() {
+        val fixture = feed
+        fixture.firstDirectionThread = null
+        fixture.composer.rejectSend = true
+        val revisedTitle = "Prioritize the revised interview notes"
+        fixture.composer.beforeSendReturn = {
+            fixture.firstSuggestionTitle = revisedTitle
+            fixture.firstDirectionThread = CHAT_PERSONAL
+        }
+        openFeed()
+        compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
+        awaitText(label(R.string.for_you_target, label(R.string.composer_new)))
+        val input = compose.onNodeWithTag("message_input")
+        input.performTextInput(SUGGESTION_NOTE)
+        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
+        awaitText(label(R.string.for_you_action_failed))
+        awaitText(revisedTitle)
+        input.assertTextContains(SUGGESTION_NOTE)
+        assertTrue(fixture.composer.inputs.isEmpty())
+
+        fixture.composer.rejectSend = false
+        compose.onNodeWithText(label(R.string.retry)).performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val created = fixture.composer.created.single().getValue("clientThreadId")
+        val requests = fixture.composer.requests.filter { it.path == "/api/chat/events" }
+        assertEquals(2, requests.size)
+        val first = Json.parseToJsonElement(requests.first().body.clone().readUtf8()).jsonObject
+        assertEquals(created, first.getValue("threadId"))
+        val sent = fixture.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, sent.getValue("threadId").jsonPrimitive.content)
+    }
+
+    @Test
+    fun feedbackRestoresFocusAndReusesReceiptIdAfterFailure() = withHardwareKeyboard {
+        val fixture = feed
+        fixture.failFeedback = true
+        openFeed()
+        val feedback = compose.onNodeWithText(label(R.string.for_you_feedback))
+        feedback.performScrollTo().pressEnter()
+        awaitText(label(R.string.for_you_feedback_title))
+        compose.onNodeWithText(label(R.string.settings_cancel)).performScrollTo().pressEnter()
+        feedback.assertIsFocused()
+        // The title can remain above the viewport when the trigger was scrolled into view.
+        compose.onNodeWithText(FIRST_SUGGESTION_TITLE).assertExists()
+        assertTrue(fixture.feedback.isEmpty())
+        feedback.performKeyInput { pressKey(Key.Enter) }
+        compose
+            .onNodeWithText(label(R.string.for_you_feedback_done))
+            .performScrollTo()
+            .performClick()
+        awaitText(label(R.string.for_you_action_failed))
+        fixture.failFeedback = false
+        compose.onNodeWithText(label(R.string.retry)).performScrollTo().performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(2, fixture.feedback.size)
+        assertEquals(fixture.feedback[0], fixture.feedback[1])
+        assertNotNull(fixture.feedback[0]["snapshot"])
+    }
+
+    @Test
+    fun customDirectionKeepsNoteAndRepairsFeedReceiptWithTheOriginalInput() {
+        val fixture = feed
+        fixture.composer.disconnectSend = true
+        openFeed()
+        val action = label(R.string.for_you_write)
+        compose.onNodeWithText(action).performScrollTo().performClick()
+        awaitText(label(R.string.for_you_target, "Personal chat"))
+        compose.onNodeWithTag("message_input").performTextInput(SUGGESTION_NOTE)
+        compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor)).performClick()
+        compose.onNodeWithText(action).performScrollTo().performClick()
+        awaitText(label(R.string.for_you_target, "Personal chat"))
+        compose.onNodeWithTag("message_input").assertTextContains(SUGGESTION_NOTE)
+        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
+        awaitText(label(R.string.for_you_action_failed))
+        compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor)).performClick()
+        compose.onNodeWithText(action).performScrollTo().performClick()
+        awaitText(label(R.string.for_you_target, "Personal chat"))
+        compose.onNodeWithTag("message_input").assertTextContains(SUGGESTION_NOTE)
+        fixture.composer.disconnectSend = false
+        compose.onNodeWithText(label(R.string.retry)).performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val send = fixture.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, send.getValue("threadId").jsonPrimitive.content)
+        val parts = send.getValue("userMessage").jsonObject.getValue("parts").jsonArray
+        assertTrue(
+            parts[0].jsonObject.getValue("text").jsonPrimitive.content.contains(FIRST_SUGGESTION),
+        )
+        assertEquals(
+            SUGGESTION_NOTE,
+            parts[1]
+                .jsonObject
+                .getValue("note")
+                .jsonArray
+                .single()
+                .jsonObject
+                .getValue("text")
+                .jsonPrimitive
+                .content,
+        )
+        assertTrue(fixture.consumes.isEmpty())
+        val attempts = fixture.composer.requests.filter { it.path == "/api/chat/events" }
+        assertEquals(2, attempts.size)
+        assertEquals(attempts[0].body.clone().readUtf8(), attempts[1].body.clone().readUtf8())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun customDirectionCanSendToExistingChatWithoutTheFailedAttachment() {
+        openFeed()
+        compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
+        awaitText(label(R.string.for_you_target, "Personal chat"))
+        compose.onNodeWithTag("message_input").performTextInput(SUGGESTION_NOTE)
+
+        val selection = Uri.parse("content://unavailable-test-document/unavailable.txt")
+        shadowOf(application.contentResolver)
+            .registerInputStream(
+                selection,
+                object : InputStream() {
+                    override fun read(): Int = throw IOException("The file is unreadable")
+                },
+            )
+        val target = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = FIRST_SUGGESTION)
+        compose.runOnIdle {
+            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            checkNotNull(session.uiState.value.ready?.composer)
+                .addAttachments(target.key, target.key, listOf(selection))
+        }
+        val attachment = compose.onNodeWithContentDescription("unavailable.txt")
+        val reselect = label(R.string.chat_attachment_reselect)
+        compose.waitUntil(10_000) {
+            attachment.fetchSemanticsNodeOrNull()?.config?.getOrElse(
+                SemanticsProperties.StateDescription,
+            ) {
+                ""
+            } == reselect
+        }
+        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
+        awaitText(label(R.string.composer_skip_attachments_title))
+        compose.onNodeWithText(label(R.string.composer_skip_attachments_send)).performClick()
+
+        val nextCard = compose.onNodeWithText(NEXT_SUGGESTION_TITLE)
+        val failure = compose.onNodeWithText(label(R.string.for_you_action_failed))
+        compose.waitUntil(10_000) {
+            nextCard.fetchSemanticsNodeOrNull() != null ||
+                failure.fetchSemanticsNodeOrNull() != null
+        }
+        nextCard.assertIsDisplayed()
+        assertEquals(1, feed.composer.requests.count { it.path == "/api/chat/events" })
+        val send = feed.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, send.getValue("threadId").jsonPrimitive.content)
+        val parts = send.getValue("userMessage").jsonObject.getValue("parts").jsonArray
+        assertTrue(parts.none { it.jsonObject.getValue("type").jsonPrimitive.content == "file" })
+        val note = parts[1].jsonObject.getValue("note").jsonArray.single().jsonObject
+        assertEquals(SUGGESTION_NOTE, note.getValue("text").jsonPrimitive.content)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun retryingAPreparedDraftUsesItsOriginalChatAfterThePresetChanges() {
+        val fixture = feed
+        val draftWriteStarted = CountDownLatch(1)
+        val releaseDraftWrite = CountDownLatch(1)
+        fixture.composer.beforeDraftWrite = {
+            draftWriteStarted.countDown()
+            releaseDraftWrite.await()
+        }
+        fixture.failConsume = true
+        try {
+            openFeed()
+            val option = compose.onNodeWithText("Continue in the original chat")
+            option.performScrollTo().performClick()
+            awaitText(label(R.string.for_you_action_failed))
+            assertEquals(1, fixture.consumes.size)
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS)
+                draftWriteStarted.count == 0L
+            }
+
+            fixture.firstPresetThread = null
+            fixture.firstSuggestionTitle = "Updated interview follow-up"
+            fixture.failConsume = false
+            reloadFeed()
+            awaitText("Updated interview follow-up")
+            option.performScrollTo().performClick()
+
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                fixture.consumes.size >= 2 || fixture.composer.inputs.isNotEmpty()
+            }
+            assertTrue(fixture.composer.inputs.isEmpty())
+            assertTrue(fixture.composer.created.isEmpty())
+            awaitText("Personal chat")
+            compose
+                .onNodeWithTag("message_input")
+                .assertTextContains("Sort the interview notes into next steps.")
+        } finally {
+            releaseDraftWrite.countDown()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun retryingAPreparedDraftSettlesTheCardWhenItsOriginalChatIsGone() {
+        val fixture = feed
+        fixture.failConsume = true
+        openFeed()
+        val option = compose.onNodeWithText("Continue in the original chat")
+        option.performScrollTo().performClick()
+        awaitText(label(R.string.for_you_action_failed))
+        assertEquals(1, fixture.consumes.size)
+
+        fixture.missingSource = true
+        fixture.failConsume = false
+        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        openFeed()
+        val retry = compose.onNodeWithText(label(R.string.retry))
+        compose.waitUntil(10_000) { retry.fetchSemanticsNodeOrNull() != null }
+        retry.performScrollTo().performClick()
+
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(2, fixture.consumes.size)
+        assertTrue(fixture.composer.created.isEmpty())
+        assertTrue(fixture.composer.inputs.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun retryingAnAcceptedPresetDoesNotSwitchItToACurrentChatDraft() {
+        val fixture = feed
+        fixture.firstPresetThread = null
+        fixture.failConsume = true
+        openFeed()
+        val option = compose.onNodeWithText("Continue in the original chat")
+        option.performScrollTo().performClick()
+        awaitText(label(R.string.for_you_action_failed))
+        assertEquals(1, fixture.consumes.size)
+        val input = fixture.composer.inputs.values.single()
+
+        fixture.firstPresetThread = CHAT_PERSONAL
+        fixture.firstSuggestionTitle = "Updated interview follow-up"
+        fixture.failConsume = false
+        reloadFeed()
+        awaitText("Updated interview follow-up")
+        option.performScrollTo().performClick()
+
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(listOf(input), fixture.composer.inputs.values.toList())
+        assertEquals(1, fixture.composer.created.size)
+        assertEquals(2, fixture.consumes.size)
+        assertTrue(fixture.composer.drafts.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun aRetainedPresetClickCannotSendAnOutdatedOption() {
+        val fixture = feed
+        fixture.firstPresetThread = null
+        openFeed()
+        val option = compose.onNodeWithText("Continue in the original chat").performScrollTo()
+        val outdatedClick =
+            checkNotNull(option.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+
+        fixture.firstPresetThread = CHAT_PERSONAL
+        fixture.firstSuggestionTitle = "Updated interview follow-up"
+        reloadFeed()
+        awaitText("Updated interview follow-up")
+        compose.runOnIdle { assertTrue(outdatedClick()) }
+        option.performScrollTo().performClick()
+
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            fixture.consumes.isNotEmpty() || fixture.composer.inputs.isNotEmpty()
+        }
+        assertTrue(fixture.composer.inputs.isEmpty())
+        assertTrue(fixture.composer.created.isEmpty())
+        awaitText("Personal chat")
+        compose
+            .onNodeWithTag("message_input")
+            .assertTextContains("Sort the interview notes into next steps.")
+    }
+
+    @Test
+    fun editingAndSendingAPresetKeepsTheDestinationReferencesInPlace() {
+        val fixture = feed
+        val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+        val presetSource =
+            Json.parseToJsonElement("""{"type":"source","kind":"slack"}""").jsonObject
+        fixture.presetSource = presetSource
+        fixture.composer.drafts[path] =
+            Json.parseToJsonElement(
+                    """
+            {"draftUserMessage":{"version":1,"parts":[
+              {"type":"text","text":"My next step"},
+              {"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Project chat","runId":"$HISTORY_RUN"},
+              {"type":"text","text":" after the call"},
+              {"type":"file","fileId":"$CHAT_EVENT","filenameSnapshot":"notes.txt","contentType":"text/plain"}
+            ]},"draftAttachments":[{"id":"$CHAT_EVENT","filename":"notes.txt","contentType":"text/plain","size":35,"url":"https://static.example.test/notes.txt"}]}
+            """
+                        .trimIndent(),
+                )
+                .jsonObject
+        openFeed()
+        compose.onNodeWithText("Continue in the original chat").performScrollTo().performClick()
+        awaitText("Personal chat")
+        val input = compose.onNodeWithTag("message_input")
+        val original = "Sort the interview notes into next steps.\n\nMy next step after the call"
+        val firstEdit = original.replace("My next step", "My revised next step")
+        input.assertTextContains(original)
+        input.performTextReplacement(firstEdit)
+        input.performTextReplacement("$firstEdit this week")
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS)
+            fixture.composer.drafts[path].toString().contains("after the call this week")
+        }
+        fun assertReferencedText(parts: JsonArray) {
+            val suggestionContext =
+                parts
+                    .map { it.jsonObject }
+                    .single {
+                        it.getValue("type").jsonPrimitive.content == "additional_info"
+                    }
+            assertEquals(
+                "Suggested action source context: $presetSource",
+                suggestionContext.getValue("text").jsonPrimitive.content,
+            )
+            assertTrue(
+                parts.none { it.jsonObject.getValue("type").jsonPrimitive.content == "source" },
+            )
+            val tail = parts.takeLast(4).map { it.jsonObject }
+            assertEquals("My revised next step", tail[0].getValue("text").jsonPrimitive.content)
+            assertEquals(CHAT_IN_PROJECT, tail[1].getValue("threadId").jsonPrimitive.content)
+            assertEquals(HISTORY_RUN, tail[1].getValue("runId").jsonPrimitive.content)
+            assertEquals(
+                " after the call this week",
+                tail[2].getValue("text").jsonPrimitive.content,
+            )
+            assertEquals(CHAT_EVENT, tail[3].getValue("fileId").jsonPrimitive.content)
+        }
+        val merged = checkNotNull(fixture.composer.drafts[path])
+        assertReferencedText(
+            merged.getValue("draftUserMessage").jsonObject.getValue("parts").jsonArray,
+        )
+        assertEquals(1, fixture.consumes.size)
+        assertTrue(fixture.composer.inputs.isEmpty())
+        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
+        compose.waitUntil(10_000) { fixture.composer.inputs.isNotEmpty() }
+        val sent = fixture.composer.inputs.values.single()
+        assertReferencedText(sent.getValue("userMessage").jsonObject.getValue("parts").jsonArray)
+    }
+
+    private fun openFeed() {
+        application.releaseSummary.countDown()
+        compose.waitUntil(10_000) {
+            compose.onNodeWithTag("for_you_entry").fetchSemanticsNodeOrNull() != null
+        }
+        compose.onNodeWithTag("for_you_entry").performClick()
+        awaitText(FIRST_SUGGESTION_TITLE)
+    }
+
+    private fun reloadFeed() {
+        compose.runOnIdle {
+            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            checkNotNull(session.uiState.value.ready?.forYou).load()
+        }
+    }
+
+    private fun withHardwareKeyboard(run: () -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            run()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    private fun SemanticsNodeInteraction.pressEnter() =
+        performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused().performKeyInput {
+            pressKey(Key.Enter)
+        }
+
+    private fun label(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+
+    private fun awaitText(text: String) {
+        compose.waitUntil(10_000) {
+            compose.onNodeWithText(text).fetchSemanticsNodeOrNull() != null
+        }
+        compose.onNodeWithText(text).assertIsDisplayed()
+    }
+}
+
+private fun androidx.compose.ui.test.SemanticsNodeInteraction.fetchSemanticsNodeOrNull() =
+    try {
+        fetchSemanticsNode()
+    } catch (_: AssertionError) {
+        null
+    }

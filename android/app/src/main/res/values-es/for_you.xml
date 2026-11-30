@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="for_you">Para ti</string>
+    <string name="for_you_directions">¿Qué quieres hacer?</string>
+    <string name="for_you_write">Escribe tu propia indicación</string>
+    <string name="for_you_hide_editor">Cerrar el editor</string>
+    <string name="for_you_target">Enviar a %1$s</string>
+    <string name="for_you_feedback">Comentarios</string>
+    <string name="for_you_feedback_title">¿Te ha resultado útil esta sugerencia?</string>
+    <string name="for_you_feedback_done">Ya lo he hecho</string>
+    <string name="for_you_feedback_not_planned">No tengo previsto hacerlo</string>
+    <string name="for_you_feedback_dismiss">Descartar esta sugerencia</string>
+    <string name="for_you_automation_paused">Se ha pausado %1$s</string>
+    <string name="for_you_automation_recovery">Okou intentará reactivar la automatización automáticamente.</string>
+    <string name="for_you_enable">Reactivar</string>
+    <string name="for_you_dismiss_reminder">Descartar este aviso</string>
+    <string name="for_you_previous">Tarjeta anterior</string>
+    <string name="for_you_next">Tarjeta siguiente</string>
+    <string name="for_you_position_description">Tarjeta %1$d de %2$d</string>
+    <string name="for_you_empty">Por ahora no hay novedades</string>
+    <string name="for_you_read_failed">No se pudo cargar Para ti</string>
+    <string name="for_you_chat_failed">No se pudo abrir este chat</string>
+    <string name="for_you_action_failed">No se pudo completar la acción</string>
+    <string name="for_you_pending_action">Vuelve a intentar la acción anterior para confirmar su resultado</string>
+    <string name="for_you_draft_ready">Borrador preparado</string>
+    <string name="for_you_feedback_saved">Comentarios guardados</string>
+    <string name="for_you_automation_enabled">Automatización activada</string>
+    <string name="for_you_reminder_dismissed">Aviso descartado</string>
+    <string name="for_you_empty_detail">Las nuevas sugerencias y noticias de automatización aparecerán aquí.</string>
+    <string name="for_you_source">Ver origen</string>
+    <string name="for_you_source_named">Ver origen · %1$s</string>
+    <string name="for_you_note">¿Qué tienes en mente?</string>
+    <string name="for_you_later">Más tarde</string>
+    <string name="for_you_feedback_less">Menos como esta</string>
+    <string name="for_you_sent">Mensaje enviado</string>
+    <string name="for_you_loading">Cargando sugerencias</string>
+    <string name="for_you_position">%1$d / %2$d</string>
+    <string name="for_you_draft_option">Preparar un borrador en el chat existente</string>
+    <string name="for_you_new_option">Enviar a un chat nuevo</string>
+    <plurals name="for_you_unread">
+        <item quantity="one">%s tarjeta sin leer</item>
+        <item quantity="many">%s tarjetas sin leer</item>
+        <item quantity="other">%s tarjetas sin leer</item>
+    </plurals>
+    <plurals name="for_you_automation_failures">
+        <item quantity="one">En pausa tras %d fallo consecutivo.</item>
+        <item quantity="many">En pausa tras %d fallos consecutivos.</item>
+        <item quantity="other">En pausa tras %d fallos consecutivos.</item>
+    </plurals>
+</resources>

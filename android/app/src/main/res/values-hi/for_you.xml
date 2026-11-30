@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="for_you">आपके लिए</string>
+    <string name="for_you_directions">आप क्या करना चाहेंगे?</string>
+    <string name="for_you_write">अपना निर्देश लिखें</string>
+    <string name="for_you_hide_editor">एडिटर बंद करें</string>
+    <string name="for_you_target">%1$s में भेजें</string>
+    <string name="for_you_feedback">फ़ीडबैक</string>
+    <string name="for_you_feedback_title">क्या यह सुझाव उपयोगी था?</string>
+    <string name="for_you_feedback_done">मैं यह पहले ही कर चुका हूँ</string>
+    <string name="for_you_feedback_not_planned">मैं यह करने की योजना नहीं बना रहा हूँ</string>
+    <string name="for_you_feedback_dismiss">यह सुझाव हटाएँ</string>
+    <string name="for_you_automation_paused">%1$s को रोक दिया गया</string>
+    <string name="for_you_automation_recovery">Okou इसे अपने आप फिर से चालू करने की कोशिश करेगा।</string>
+    <string name="for_you_enable">फिर से चालू करें</string>
+    <string name="for_you_dismiss_reminder">यह रिमाइंडर हटाएँ</string>
+    <string name="for_you_previous">पिछला कार्ड</string>
+    <string name="for_you_next">अगला कार्ड</string>
+    <string name="for_you_position_description">%2$d में से %1$dवाँ कार्ड</string>
+    <string name="for_you_empty">फ़िलहाल कुछ नया नहीं है</string>
+    <string name="for_you_read_failed">आपके लिए सुझाव लोड नहीं हो सके</string>
+    <string name="for_you_chat_failed">यह चैट नहीं खुल सकी</string>
+    <string name="for_you_action_failed">यह कार्रवाई पूरी नहीं हो सकी</string>
+    <string name="for_you_pending_action">नतीजे की पुष्टि करने के लिए पिछली कार्रवाई फिर से आज़माएँ</string>
+    <string name="for_you_draft_ready">ड्राफ़्ट तैयार है</string>
+    <string name="for_you_feedback_saved">फ़ीडबैक सेव हो गया</string>
+    <string name="for_you_automation_enabled">ऑटोमेशन चालू हो गया</string>
+    <string name="for_you_reminder_dismissed">रिमाइंडर हटा दिया गया</string>
+    <string name="for_you_empty_detail">नए सुझाव और ऑटोमेशन के अपडेट यहाँ दिखेंगे।</string>
+    <string name="for_you_source">स्रोत देखें</string>
+    <string name="for_you_source_named">स्रोत देखें · %1$s</string>
+    <string name="for_you_note">आपके मन में क्या है?</string>
+    <string name="for_you_later">बाद में</string>
+    <string name="for_you_feedback_less">ऐसे सुझाव कम दिखाएँ</string>
+    <string name="for_you_sent">संदेश भेजा गया</string>
+    <string name="for_you_loading">सुझाव लोड हो रहे हैं</string>
+    <string name="for_you_position">%1$d / %2$d</string>
+    <string name="for_you_draft_option">मौजूदा चैट में ड्राफ़्ट तैयार करें</string>
+    <string name="for_you_new_option">नई चैट में भेजें</string>
+    <plurals name="for_you_unread"><item quantity="one">%s अपठित कार्ड</item><item quantity="other">%s अपठित कार्ड</item></plurals>
+    <plurals name="for_you_automation_failures"><item quantity="one">लगातार %d बार विफल होने पर रोका गया।</item><item quantity="other">लगातार %d बार विफल होने पर रोका गया।</item></plurals>
+</resources>

@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Badge
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -89,6 +90,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -121,6 +123,9 @@ internal val ChatListMotionEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private val projectPlacement = tween<IntOffset>(ProjectMotionMillis, easing = ChatListMotionEasing)
 private val projectChildFade = tween<Float>(ProjectMotionMillis, easing = ChatListMotionEasing)
 private val immediatePlacement = snap<IntOffset>()
+internal const val ForYouRowKey = "for-you"
+
+internal data class ForYouEntry(val unread: Long, val selected: Boolean, val open: () -> Unit)
 
 @Composable
 internal fun chatRowShapes(): ListItemShapes =
@@ -161,8 +166,11 @@ internal fun ChatListScreen(
     startupPending: Boolean,
     startupRecovery: @Composable (() -> Unit)?,
     dismissProjectRenameRejection: (ProjectRenameRejection) -> Unit,
+    forYou: ForYouEntry? = null,
     feedback: @Composable () -> Unit,
 ) {
+    val inboxForYou = forYou.takeIf { state.filter == ChatListFilter.Inbox }
+    val forYouOffset = if (inboxForYou == null) 0 else 1
     val draftIds by
         remember(composer, state.draftThreadIds) {
             derivedStateOf(structuralEqualityPolicy()) {
@@ -373,7 +381,7 @@ internal fun ChatListScreen(
         feedback = feedback,
     ) { viewportHeight, bottomSpace, inlineControls ->
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
-            sections.findScrollAnchor(key, offset, projectNoticeIds)
+            sections.findScrollAnchor(key, offset, projectNoticeIds, leadingRows = forYouOffset)
         }
         if (moveFocus != null) {
             val pending = state.pendingRowActions[moveFocus.threadId] == ChatRowAction.MoveProject
@@ -381,9 +389,11 @@ internal fun ChatListScreen(
                 if (moveFocusSection?.collapsed == true) {
                     val key = projectRowKey(moveFocus.projectId)
                     if (listState.layoutInfo.visibleItemsInfo.none { it.key == key }) {
-                        sections.findScrollAnchor(key, 0, projectNoticeIds)?.let {
-                            listState.requestScrollToItem(it.index)
-                        }
+                        sections
+                            .findScrollAnchor(key, 0, projectNoticeIds, leadingRows = forYouOffset)
+                            ?.let {
+                                listState.requestScrollToItem(it.index)
+                            }
                     }
                 } else if (moveFocusSection != null || !pending) {
                     onMoveFocusFinished(moveFocus)
@@ -397,6 +407,7 @@ internal fun ChatListScreen(
                         renameFocusKey,
                         0,
                         projectNoticeIds,
+                        leadingRows = forYouOffset,
                         allowCollapsedChat = false,
                     )
                 if (anchor == null) onRenameFocusFinished(renameFocus)
@@ -473,6 +484,19 @@ internal fun ChatListScreen(
                 ),
             state = listState,
         ) {
+            if (inboxForYou != null) {
+                item(key = ForYouRowKey) {
+                    ForYouRow(
+                        inboxForYou,
+                        Modifier.padding(top = 4.dp)
+                            .then(
+                                if (undoFocus?.rowKey == ForYouRowKey)
+                                    Modifier.focusRequester(undoRowFocus)
+                                else Modifier,
+                            ),
+                    )
+                }
+            }
             item(key = "list_header") {
                 ChatListHeader(
                     resultViewportHeight =
@@ -480,7 +504,8 @@ internal fun ChatListScreen(
                         else 0.dp,
                     controls = {
                         if (inlineControls != null) inlineControls()
-                        else if (state.filter == ChatListFilter.Inbox) Spacer(Modifier.height(4.dp))
+                        else if (state.filter == ChatListFilter.Inbox && inboxForYou == null)
+                            Spacer(Modifier.height(4.dp))
                         startupRecovery?.invoke()
                         if (state.filter != ChatListFilter.Inbox) {
                             ChatListFilterHeading(state.filter) {
@@ -536,7 +561,7 @@ internal fun ChatListScreen(
                                 modifier = Modifier.animateItem(null, placement, null),
                                 activity = collapsedActivity[project.id],
                                 runningFrame = runningFrame,
-                                row = section.firstRow,
+                                row = section.firstRow + forYouOffset,
                                 toggle = { projectExpansion?.toggle(project.id) },
                                 newChat = if (newChatEnabled) ({ newChat(project.id) }) else null,
                                 rename = { restore -> renameProject(project.id, restore) },
@@ -660,7 +685,7 @@ internal fun ChatListScreen(
                                     hasDraft = thread != null && id in draftIds,
                                     isSelected = id == selectedChatId,
                                     runningFrame = runningFrame,
-                                    row = section.firstChatRow + index,
+                                    row = section.firstChatRow + index + forYouOffset,
                                     actions =
                                         thread
                                             ?.takeIf { chatActionsEnabled }
@@ -835,8 +860,9 @@ private fun List<ChatListSection>.findScrollAnchor(
     offset: Int,
     projectNoticeIds: Set<String>,
     allowCollapsedChat: Boolean = true,
+    leadingRows: Int = 0,
 ): ChatListScrollAnchor? {
-    var row = 1 // The stable list header occupies the first lazy item.
+    var row = 1 + leadingRows // The stable list header occupies the first lazy item.
     for (section in this) {
         val project = section.group.project
         val header = row
@@ -865,6 +891,60 @@ private fun List<ChatListSection>.findScrollAnchor(
         }
     }
     return null
+}
+
+@Composable
+private fun ForYouRow(entry: ForYouEntry, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val itemColors = ListItemDefaults.colors()
+    val foreground =
+        if (entry.selected) itemColors.selectedContentColor else itemColors.contentColor
+    val locale = LocalConfiguration.current.locales[0]
+    val count =
+        remember(locale, entry.unread) {
+            NumberFormat.getIntegerInstance(locale).format(entry.unread)
+        }
+    val unread =
+        if (entry.unread > 0)
+            pluralStringResource(
+                R.plurals.for_you_unread,
+                entry.unread.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                count,
+            )
+        else null
+    WithButtonFocusOutline(foreground, inset = ChatListRowFocusInset) {
+        ListItem(
+            selected = entry.selected,
+            onClick = entry.open,
+            shapes = chatRowShapes(),
+            colors = itemColors,
+            modifier =
+                modifier.fillMaxWidth().testTag("for_you_entry").semantics {
+                    role = Role.Button
+                    if (unread != null) stateDescription = unread
+                },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painterResource(R.drawable.ic_volunteer_activism),
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(ChatListLeadingIconSize),
+                )
+                Spacer(Modifier.width(ChatListLeadingIconGap))
+                Text(stringResource(R.string.for_you), Modifier.weight(1f))
+                if (entry.unread > 0) {
+                    Badge(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary,
+                        modifier = Modifier.clearAndSetSemantics {}.testTag("for_you_unread"),
+                    ) {
+                        Text(count, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun Modifier.projectChildIndent(color: Color): Modifier = drawBehind {
