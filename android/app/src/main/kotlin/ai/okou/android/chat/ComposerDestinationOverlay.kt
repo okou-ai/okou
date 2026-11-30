@@ -1,13 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -18,10 +14,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
@@ -47,24 +49,30 @@ internal fun ComposerDestinationOverlay(
     projectName: String?,
     composer: @Composable (cardAnchor: Modifier) -> Unit,
 ) {
-    val transition = updateTransition(projectName, label = "Project send destination")
     val reduceMotion =
         rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
-    val showOverlay = projectName != null || (!reduceMotion && transition.currentState != null)
+    val opacity = remember { Animatable(1f) }
+    var lastProject by remember { mutableStateOf(projectName) }
+    LaunchedEffect(projectName, reduceMotion) {
+        if (projectName != null) {
+            lastProject = projectName
+            opacity.snapTo(1f)
+        } else if (lastProject != null) {
+            if (!reduceMotion) opacity.animateTo(0f, DestinationExit)
+            lastProject = null
+        }
+    }
+    val name = projectName ?: lastProject.takeUnless { reduceMotion }
     Layout(
         content = {
-            composer(if (showOverlay) CardAnchor else Modifier)
-            if (reduceMotion) {
-                if (projectName != null) DestinationLabel(projectName)
-            } else if (showOverlay) {
-                transition.AnimatedContent(
-                    transitionSpec = {
-                        (EnterTransition.None togetherWith fadeOut(DestinationExit)).using(null)
+            composer(if (name != null) CardAnchor else Modifier)
+            if (name != null) {
+                DestinationLabel(
+                    name,
+                    Modifier.graphicsLayer {
+                        alpha = if (projectName != null) 1f else opacity.value
                     },
-                    contentKey = { it != null },
-                ) { name ->
-                    if (name != null) DestinationLabel(name)
-                }
+                )
             }
         },
     ) { measurables, constraints ->
@@ -82,10 +90,11 @@ internal fun ComposerDestinationOverlay(
 }
 
 @Composable
-private fun DestinationLabel(projectName: String) {
+private fun DestinationLabel(projectName: String, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.testTag("composer_destination")
+        modifier
+            .testTag("composer_destination")
             .clearAndSetSemantics { hideFromAccessibility() }
             .background(colors.surfaceContainerLow, RoundedCornerShape(12.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp),
