@@ -373,17 +373,23 @@ internal class ChatComposerOwner(
         restoring?.join()
         val key = ComposerTarget(threadId = threadId).key
         val suggestionKey = ComposerTarget(suggestionId = cardId).key
-        while (true) {
-            val job = draftWork[key]?.job ?: break
-            job.join()
-        }
         val operation = begin(connection, suggestionKey) ?: throw ApiFailure.IncompatibleResponse()
         try {
-            check(key !in operations)
-            var journal = checkNotNull(mutable.value.journal)
-            val prepared = journal.entries[suggestionKey]
-            check(prepared?.suggestionOption == null || prepared.suggestionOption == option)
+            val prepared = checkNotNull(mutable.value.journal).entries[suggestionKey]
+            check(
+                prepared?.suggestionOption == null ||
+                    prepared.suggestionOption == option &&
+                        prepared.suggestionDraftThreadId == threadId,
+            )
             if (prepared?.suggestionOption == null) {
+                // Only a new handoff needs to merge with the destination's draft work.
+                while (true) {
+                    val job = draftWork[key]?.job ?: break
+                    job.join()
+                }
+                requireCurrent(operation)
+                check(key !in operations)
+                var journal = checkNotNull(mutable.value.journal)
                 val target = ServerDraftTarget(threadId)
                 val before = journal.drafts[key]
                 val original = connection.service.composerDraft(target)
@@ -465,14 +471,21 @@ internal class ChatComposerOwner(
                         drafts = journal.drafts + (key to merged),
                         entries =
                             journal.entries +
-                                (suggestionKey to ComposerEntry(suggestionOption = option)),
+                                (suggestionKey to
+                                    ComposerEntry(
+                                        suggestionOption = option,
+                                        suggestionDraftThreadId = threadId,
+                                    )),
                     ),
                 )
             }
             val saved = store.load(identity)
             requireCurrent(operation)
+            val savedAttempt = saved.journal.entries[suggestionKey]
             check(
-                saved.durable && saved.journal.entries[suggestionKey]?.suggestionOption == option,
+                saved.durable &&
+                    savedAttempt?.suggestionOption == option &&
+                    savedAttempt.suggestionDraftThreadId == threadId,
             )
             synchronize(connection, ServerDraftTarget(threadId))
         } finally {
@@ -495,6 +508,11 @@ internal class ChatComposerOwner(
         val journal = state.journal ?: return null
         val previous = state.entry(target)
         check(previous.suggestionOption == null || previous.suggestionOption == option)
+        check(
+            previous.suggestionOption == null ||
+                previous.pending != null ||
+                previous.receipt != null,
+        )
         previous.receipt?.let {
             return it
         }

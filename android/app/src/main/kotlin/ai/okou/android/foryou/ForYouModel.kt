@@ -12,6 +12,7 @@ import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.chat.AttachmentSkip
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ComposerEntry
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.messageParts
 import ai.okou.android.chat.stringField
@@ -290,22 +291,6 @@ internal constructor(
         val state = mutable.value
         val card = state.current?.takeIf { it.id == cardId } ?: return
         if (!authorized() || !visible || !foreground || state.busy) return
-        val attempt = composer.uiState.value.entry(ComposerTarget(suggestionId = card.id))
-        val option =
-            when (action) {
-                is ForYouAction.Choose -> action.option.id
-                is ForYouAction.SendDirection,
-                ForYouAction.OpenDirection -> "custom"
-                else -> null
-            }
-        if (
-            attempt.suggestionOption != null &&
-                action !is ForYouAction.Source &&
-                attempt.suggestionOption != option
-        ) {
-            announce(R.string.for_you_pending_action, inPanel = state.feedbackOpen)
-            return
-        }
         // Keep the interrupted refresh pending until this action settles.
         deckDirty = deckDirty || deck?.isActive == true
         deck?.cancel()
@@ -313,6 +298,27 @@ internal constructor(
         mutable.value = state.copy(busy = true, notice = null)
         viewModelScope.launch {
             try {
+                val attempt =
+                    if (action is ForYouAction.Source) ComposerEntry()
+                    else composer.suggestionAttempt(card.id)
+                requireCurrent()
+                val option =
+                    when (action) {
+                        is ForYouAction.Choose -> action.option.id
+                        is ForYouAction.SendDirection,
+                        ForYouAction.OpenDirection -> "custom"
+                        else -> null
+                    }
+                if (attempt.suggestionOption != null && attempt.suggestionOption != option) {
+                    announce(R.string.for_you_pending_action, inPanel = state.feedbackOpen)
+                    return@launch
+                }
+                if (
+                    action is ForYouAction.Choose &&
+                        attempt.suggestionOption == null &&
+                        action.option !in (card as ForYouCard.Suggestion).content.options
+                )
+                    return@launch
                 when (action) {
                     is ForYouAction.Source -> {
                         openChat(requiredSource(action.id))
@@ -368,7 +374,8 @@ internal constructor(
                         // The input acceptance path consumes custom directions.
                         remove(card, R.string.for_you_sent)
                     }
-                    is ForYouAction.Choose -> choose(card as ForYouCard.Suggestion, action.option)
+                    is ForYouAction.Choose ->
+                        choose(card as ForYouCard.Suggestion, action.option, attempt)
                     is ForYouAction.Respond -> {
                         val suggestion = card as ForYouCard.Suggestion
                         val id = feedbackIds.getOrPut(card.id to action.kind) { action.requestId }
@@ -423,9 +430,18 @@ internal constructor(
         }
     }
 
-    private suspend fun choose(card: ForYouCard.Suggestion, option: ForYouOption) {
+    private suspend fun choose(
+        card: ForYouCard.Suggestion,
+        option: ForYouOption,
+        attempt: ComposerEntry,
+    ) {
         val target = ComposerTarget(suggestionId = card.id)
-        val threadId = option.threadId
+        val threadId =
+            when {
+                attempt.suggestionDraftThreadId != null -> attempt.suggestionDraftThreadId
+                attempt.pending != null || attempt.receipt != null -> null
+                else -> option.threadId
+            }
         if (threadId == null) {
             check(
                 composer.sendSuggestion(target, null, card.content.title, option.id) {

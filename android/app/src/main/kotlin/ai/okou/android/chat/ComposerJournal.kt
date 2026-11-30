@@ -83,6 +83,7 @@ data class ComposerEntry(
     val createdThreadId: String? = null,
     val recovery: ComposerRecovery? = null,
     val suggestionOption: String? = null,
+    val suggestionDraftThreadId: String? = null,
 )
 
 @Serializable

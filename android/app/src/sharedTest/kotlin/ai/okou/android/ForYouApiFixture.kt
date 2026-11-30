@@ -31,9 +31,11 @@ internal class ForYouApiFixture : Closeable {
     @Volatile var beforeCards: () -> Unit = {}
     @Volatile var firstSuggestionTitle = FIRST_SUGGESTION_TITLE
     @Volatile var firstDirectionThread: String? = CHAT_PERSONAL
+    @Volatile var firstPresetThread: String? = CHAT_PERSONAL
     @Volatile var presetSource: JsonObject? = null
     @Volatile var failCards = false
     @Volatile var failFeedback = false
+    @Volatile var failConsume = false
     @Volatile var missingSource = false
     @Volatile var listVisits = 0
     @Volatile var empty = false
@@ -63,6 +65,7 @@ internal class ForYouApiFixture : Closeable {
                                             id,
                                             firstSuggestionTitle,
                                             firstDirectionThread,
+                                            firstPresetThread,
                                             presetSource,
                                         )
                                     NEXT_SUGGESTION -> suggestion(id, NEXT_SUGGESTION_TITLE, null)
@@ -92,8 +95,11 @@ internal class ForYouApiFixture : Closeable {
                         path.endsWith("/consume") -> {
                             consumes +=
                                 Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
-                            handled += id
-                            jsonResponse("{}")
+                            if (failConsume) MockResponse().setResponseCode(503)
+                            else {
+                                handled += id
+                                jsonResponse("{}")
+                            }
                         }
                         path.endsWith("/dismiss") -> {
                             handled += id
@@ -147,6 +153,7 @@ private fun suggestion(
     id: String,
     title: String,
     thread: String?,
+    presetThread: String? = CHAT_PERSONAL,
     presetSource: JsonObject? = null,
 ): String =
     """
@@ -159,7 +166,7 @@ private fun suggestion(
         "title":"$title",
         "rationale":"Two interviews mentioned first-time setup. Look for recurring problems before prioritizing what to validate next.",
         "options":[
-          {"id":"continue","label":"Continue in the original chat","description":"Add this suggestion to the existing draft","threadId":"$CHAT_PERSONAL",
+          {"id":"continue","label":"Continue in the original chat","description":"Add this suggestion to the existing draft","threadId":${presetThread?.let(::JsonPrimitive)},
            "draft":{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Sort the interview notes into next steps."}${presetSource?.let { ",$it" }.orEmpty()}]},"draftAttachments":null}},
           {"id":"new","label":"Start a new chat and send","description":"Organize the interviews and follow-up actions","threadId":null,
            "draft":{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Organize the interview notes."}]},"draftAttachments":null}}

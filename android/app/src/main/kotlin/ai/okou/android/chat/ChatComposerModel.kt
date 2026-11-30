@@ -99,6 +99,12 @@ class ChatComposerModel(
     internal suspend fun prefillNew(prefix: String): ComposerPrefillResult =
         owner.prefillNew(connection, prefix)
 
+    internal suspend fun suggestionAttempt(cardId: String): ComposerEntry {
+        val target = ComposerTarget(suggestionId = cardId)
+        owner.open(connection, target)?.join()
+        return uiState.value.entry(target)
+    }
+
     internal suspend fun prependSuggestion(
         cardId: String,
         option: String,

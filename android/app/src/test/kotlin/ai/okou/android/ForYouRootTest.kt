@@ -433,6 +433,106 @@ class ForYouRootTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun retryingAPreparedDraftUsesItsOriginalChatAfterThePresetChanges() {
+        val fixture = feed
+        val draftWriteStarted = CountDownLatch(1)
+        val releaseDraftWrite = CountDownLatch(1)
+        fixture.composer.beforeDraftWrite = {
+            draftWriteStarted.countDown()
+            releaseDraftWrite.await()
+        }
+        fixture.failConsume = true
+        try {
+            openFeed()
+            val option = compose.onNodeWithText("Continue in the original chat")
+            option.performScrollTo().performClick()
+            awaitText(label(R.string.for_you_action_failed))
+            assertEquals(1, fixture.consumes.size)
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS)
+                draftWriteStarted.count == 0L
+            }
+
+            fixture.firstPresetThread = null
+            fixture.firstSuggestionTitle = "Updated interview follow-up"
+            fixture.failConsume = false
+            reloadFeed()
+            awaitText("Updated interview follow-up")
+            option.performScrollTo().performClick()
+
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                fixture.consumes.size >= 2 || fixture.composer.inputs.isNotEmpty()
+            }
+            assertTrue(fixture.composer.inputs.isEmpty())
+            assertTrue(fixture.composer.created.isEmpty())
+            awaitText("Personal chat")
+            compose
+                .onNodeWithTag("message_input")
+                .assertTextContains("Sort the interview notes into next steps.")
+        } finally {
+            releaseDraftWrite.countDown()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun retryingAnAcceptedPresetDoesNotSwitchItToACurrentChatDraft() {
+        val fixture = feed
+        fixture.firstPresetThread = null
+        fixture.failConsume = true
+        openFeed()
+        val option = compose.onNodeWithText("Continue in the original chat")
+        option.performScrollTo().performClick()
+        awaitText(label(R.string.for_you_action_failed))
+        assertEquals(1, fixture.consumes.size)
+        val input = fixture.composer.inputs.values.single()
+
+        fixture.firstPresetThread = CHAT_PERSONAL
+        fixture.firstSuggestionTitle = "Updated interview follow-up"
+        fixture.failConsume = false
+        reloadFeed()
+        awaitText("Updated interview follow-up")
+        option.performScrollTo().performClick()
+
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(listOf(input), fixture.composer.inputs.values.toList())
+        assertEquals(1, fixture.composer.created.size)
+        assertEquals(2, fixture.consumes.size)
+        assertTrue(fixture.composer.drafts.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun aRetainedPresetClickCannotSendAnOutdatedOption() {
+        val fixture = feed
+        fixture.firstPresetThread = null
+        openFeed()
+        val option = compose.onNodeWithText("Continue in the original chat").performScrollTo()
+        val outdatedClick =
+            checkNotNull(option.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+
+        fixture.firstPresetThread = CHAT_PERSONAL
+        fixture.firstSuggestionTitle = "Updated interview follow-up"
+        reloadFeed()
+        awaitText("Updated interview follow-up")
+        compose.runOnIdle { assertTrue(outdatedClick()) }
+        option.performScrollTo().performClick()
+
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            fixture.consumes.isNotEmpty() || fixture.composer.inputs.isNotEmpty()
+        }
+        assertTrue(fixture.composer.inputs.isEmpty())
+        assertTrue(fixture.composer.created.isEmpty())
+        awaitText("Personal chat")
+        compose
+            .onNodeWithTag("message_input")
+            .assertTextContains("Sort the interview notes into next steps.")
+    }
+
+    @Test
     fun editingAndSendingAPresetKeepsTheDestinationReferencesInPlace() {
         val fixture = feed
         val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
@@ -508,6 +608,13 @@ class ForYouRootTest {
         }
         compose.onNodeWithTag("for_you_entry").performClick()
         awaitText(FIRST_SUGGESTION_TITLE)
+    }
+
+    private fun reloadFeed() {
+        compose.runOnIdle {
+            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            checkNotNull(session.uiState.value.ready?.forYou).load()
+        }
     }
 
     private fun withHardwareKeyboard(run: () -> Unit) {
