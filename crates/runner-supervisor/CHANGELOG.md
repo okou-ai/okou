@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.30.18](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.17...runner-supervisor-v0.30.18) (2026-11-30)
+
+
+### Bug Fixes
+
+* preserve run finalization failure reasons ([#52127](https://github.com/okou-ai/okou/issues/52127)) ([918eace](https://github.com/okou-ai/okou/commit/918eace2223209bc6a6858504127967302879b62))
+
+## [0.30.17](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.16...runner-supervisor-v0.30.17) (2026-11-30)
+
 ## [0.30.16](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.15...runner-supervisor-v0.30.16) (2026-11-30)
 
 ## [0.30.15](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.14...runner-supervisor-v0.30.15) (2026-11-30)

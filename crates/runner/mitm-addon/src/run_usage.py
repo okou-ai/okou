@@ -270,20 +270,17 @@ def observe(
             run.revision += 1
 
 
-def websocket_pending(flow: http.HTTPFlow, *, pending: bool) -> None:
+def mark_websocket_pending(flow: http.HTTPFlow) -> None:
     with _lock:
         state = _state(flow)
         if state is None:
             return
         run = state.run
-        if pending and state.flow_id not in run.pending:
+        if state.flow_id not in run.pending:
             if len(run.pending) >= MAX_RESPONSES_PER_RUN:
                 _mark(run, "retention_lost")
                 return
             run.pending.add(state.flow_id)
-            run.revision += 1
-        elif not pending and state.flow_id in run.pending:
-            run.pending.remove(state.flow_id)
             run.revision += 1
 
 

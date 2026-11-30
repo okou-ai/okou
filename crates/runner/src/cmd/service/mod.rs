@@ -515,23 +515,17 @@ fn selected_config_live_instance_from_instances(
     }
 }
 
-async fn selected_config_live_instance(
+async fn require_selected_live_instance(
     unit: &RunnerServiceUnit,
-    config_path: &Path,
     home: &HomePaths,
-) -> RunnerResult<Option<LiveRunnerInstance>> {
+    config_path: Option<PathBuf>,
+    missing_config: impl FnOnce() -> RunnerError,
+    missing_instance: impl FnOnce(&Path) -> RunnerError,
+) -> RunnerResult<LiveRunnerInstance> {
+    let config_path = config_path.ok_or_else(missing_config)?;
     let instances = live_runner_instances::try_list(home).await?;
-    selected_config_live_instance_from_instances(unit, config_path, &instances)
-}
-
-async fn selected_config_base_dir(
-    unit: &RunnerServiceUnit,
-    config_path: &Path,
-    home: &HomePaths,
-) -> RunnerResult<Option<PathBuf>> {
-    Ok(selected_config_live_instance(unit, config_path, home)
-        .await?
-        .map(|instance| instance.base_dir))
+    selected_config_live_instance_from_instances(unit, &config_path, &instances)?
+        .ok_or_else(|| missing_instance(&config_path))
 }
 
 fn wait_running_timeout_error(

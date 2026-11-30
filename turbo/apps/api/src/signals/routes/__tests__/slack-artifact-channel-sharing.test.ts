@@ -902,7 +902,6 @@ describe("Slack artifact channel sharing", () => {
       { ...viewer, orgId: viewerOrgId },
       {
         [FeatureSwitchKey.ArtifactLibrary]: true,
-        [FeatureSwitchKey.Star]: true,
       },
     );
     await w.postLink(file.url);

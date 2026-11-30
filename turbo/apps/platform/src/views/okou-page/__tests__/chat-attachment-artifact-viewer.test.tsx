@@ -115,6 +115,29 @@ test("chat-attachment-artifact-viewer-002 reselecting the hosted site and then a
   expect(side.querySelector("iframe")).toBeNull();
   expect(screen.queryByTestId("attachment-lightbox")).toBeNull();
 });
+test("chat-attachment-artifact-viewer-026 the sidebar player takes the video's own frame ratio once its metadata loads", async () => {
+  const f = attachment("walkthrough.mp4", "video/mp4");
+  serveReference(context, f);
+  await conversation(context, {
+    chatEvents: [assistantRow("[Walkthrough](" + f.path + ")")],
+    artifacts: [
+      artifactFile(f.filename, { url: f.path, contentType: f.contentType }),
+    ],
+  });
+  click(await findAction("link", "Walkthrough"));
+  const side = await screen.findByTestId("artifact-sidebar");
+  const player = await within(side).findByLabelText(
+    "Video preview for walkthrough.mp4",
+  );
+  Object.defineProperties(player, {
+    videoWidth: { configurable: true, value: 1440 },
+    videoHeight: { configurable: true, value: 900 },
+  });
+  fireEvent(player, new Event("loadedmetadata"));
+  expect(player.style.getPropertyValue("--artifact-video-aspect-ratio")).toBe(
+    "1440 / 900",
+  );
+});
 test("chat-attachment-artifact-viewer-003 the public site's preview shows its title and publication date", async () => {
   const dialog = await openSite();
   async function header(surface: HTMLElement) {

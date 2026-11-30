@@ -78,8 +78,20 @@ export async function findArtifactAction(title: string): Promise<HTMLElement> {
   return action;
 }
 
+/** The catalog's main region: its toolbar and the scroll region below it. */
+export function getCatalogMain(): HTMLElement {
+  const main = document.querySelector<HTMLElement>("main");
+  if (!main) {
+    throw new Error("Expected the artifact catalog main region");
+  }
+  return main;
+}
+
+/** The element that scrolls the catalog results under the toolbar. */
 export function getCatalogViewport(): HTMLElement {
-  const viewport = document.querySelector<HTMLElement>("main");
+  const viewport = getCatalogMain().querySelector<HTMLElement>(
+    '[data-slot="scroll-area-viewport"]',
+  );
   if (!viewport) {
     throw new Error("Expected the artifact catalog scroll region");
   }

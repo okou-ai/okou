@@ -15,6 +15,8 @@ use crate::masker::SecretMasker;
 use super::acp::{AcpNotification, JsonRpcError};
 
 const MAX_TOOL_CALLS: usize = 65_536;
+const QUOTA_NOTICE_PREFIX: &str = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ";
+const USAGE_LIMIT_MESSAGE: &str = "Google reported an Antigravity usage limit";
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct UsageTotals {
@@ -86,6 +88,8 @@ pub(super) struct EventProjector<'a> {
     active_tools: HashSet<String>,
     completed_tools: HashSet<String>,
     last_text: String,
+    /// Whether the latest projected output is Antigravity's quota notice.
+    ends_with_quota_notice: bool,
     usage: UsageTotals,
     completed_prompts: u64,
 }
@@ -106,6 +110,7 @@ impl<'a> EventProjector<'a> {
             active_tools: HashSet::new(),
             completed_tools: HashSet::new(),
             last_text: String::new(),
+            ends_with_quota_notice: false,
             usage: UsageTotals::default(),
             completed_prompts: 0,
         }
@@ -171,10 +176,19 @@ impl<'a> EventProjector<'a> {
         events
     }
 
-    pub(super) fn finish_success(&mut self) -> Vec<Value> {
+    /// Finish after every prompt settled. Antigravity reports an exhausted
+    /// Google AI subscription quota as the final assistant text of a normally
+    /// ended prompt, so that notice turns the settled Run into a usage limit.
+    pub(super) fn finish_settled(&mut self) -> (Vec<Value>, Option<CliFailureDiagnostic>) {
         let mut events = Vec::new();
         if let Some(text_event) = self.flush_active_text() {
             events.push(text_event);
+        }
+        if self.ends_with_quota_notice {
+            let (result, diagnostic) =
+                self.error_result(Some(FailureReason::UsageLimit), USAGE_LIMIT_MESSAGE);
+            events.push(result);
+            return (events, Some(diagnostic));
         }
         let mut fields = Map::from_iter([
             ("type".into(), json!("result")),
@@ -188,7 +202,7 @@ impl<'a> EventProjector<'a> {
             fields.insert("usage".into(), usage);
         }
         events.push(Value::Object(fields));
-        events
+        (events, None)
     }
 
     pub(super) fn finish_rpc_error(
@@ -200,6 +214,16 @@ impl<'a> EventProjector<'a> {
             events.push(text_event);
         }
         let (reason, safe_message) = classify_rpc_error(error);
+        let (result, diagnostic) = self.error_result(reason, safe_message);
+        events.push(result);
+        (events, diagnostic)
+    }
+
+    fn error_result(
+        &self,
+        reason: Option<FailureReason>,
+        safe_message: &'static str,
+    ) -> (Value, CliFailureDiagnostic) {
         let mut fields = Map::from_iter([
             ("type".into(), json!("result")),
             ("subtype".into(), json!("error")),
@@ -214,14 +238,13 @@ impl<'a> EventProjector<'a> {
         if let Some(usage) = self.usage.to_json() {
             fields.insert("usage".into(), usage);
         }
-        events.push(Value::Object(fields));
         let diagnostic = CliFailureDiagnostic {
             message: safe_message.to_string(),
             source: FailureDetailSource::AntigravityResult,
             failure_reason: reason,
             codex_failure: None,
         };
-        (events, diagnostic)
+        (Value::Object(fields), diagnostic)
     }
 
     pub(super) fn flush_active_text(&mut self) -> Option<Value> {
@@ -229,6 +252,7 @@ impl<'a> EventProjector<'a> {
         if active.text.is_empty() {
             return None;
         }
+        self.ends_with_quota_notice = is_quota_notice(&active.text);
         self.last_text = active.text.clone();
         let mut event = self.assistant_event(json!({"type": "text", "text": active.text}));
         if let (Some(preview), Some(fields)) = (active.preview, event.as_object_mut()) {
@@ -292,6 +316,7 @@ impl<'a> EventProjector<'a> {
             .cloned()
             .unwrap_or_else(|| json!({}));
         self.active_tools.insert(tool_call_id.to_owned());
+        self.ends_with_quota_notice = false;
         events.push(self.assistant_event(json!({
             "type": "tool_use",
             "id": tool_call_id,
@@ -345,6 +370,7 @@ impl<'a> EventProjector<'a> {
             })));
         }
         self.completed_tools.insert(tool_call_id.to_owned());
+        self.ends_with_quota_notice = false;
 
         let is_error = status == Some("failed")
             || update
@@ -422,6 +448,31 @@ fn extract_tool_output(update: &Map<String, Value>, is_error: bool) -> String {
     }
 }
 
+/// Match the complete notice, e.g. `⚠ Individual quota reached. Please upgrade
+/// your subscription to increase your limits. Resets in 68h12m36s.`
+fn is_quota_notice(text: &str) -> bool {
+    text.trim()
+        .strip_prefix(QUOTA_NOTICE_PREFIX)
+        .and_then(|reset| reset.strip_suffix('.'))
+        .is_some_and(is_reset_duration)
+}
+
+/// Descending whole hour, minute and second fields such as `68h12m36s`.
+fn is_reset_duration(duration: &str) -> bool {
+    let mut rest = duration;
+    let mut fields = 0;
+    for unit in ['h', 'm', 's'] {
+        if let Some((value, tail)) = rest.split_once(unit)
+            && !value.is_empty()
+            && value.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            rest = tail;
+            fields += 1;
+        }
+    }
+    fields > 0 && rest.is_empty()
+}
+
 fn classify_rpc_error(error: &JsonRpcError) -> (Option<FailureReason>, &'static str) {
     let msg_lower = error.message.to_ascii_lowercase();
     if msg_lower.starts_with("authentication required")
@@ -436,7 +487,7 @@ fn classify_rpc_error(error: &JsonRpcError) -> (Option<FailureReason>, &'static 
     {
         (
             Some(FailureReason::ProviderRateLimited),
-            "Google reported an Antigravity usage limit",
+            USAGE_LIMIT_MESSAGE,
         )
     } else {
         (None, "Antigravity reported an execution error")

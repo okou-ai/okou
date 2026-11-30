@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
+import { PageScrollArea } from "./page-scroll-area.tsx";
 
 const DETAIL_PAGE_CONTENT_CLASS = "mx-auto w-full max-w-[900px]";
 
@@ -89,21 +90,23 @@ export function DetailPageMain({
   readonly constrainContent?: boolean;
   readonly scrollable?: boolean;
 }) {
-  return (
-    <main
-      className={cn(
-        scrollable ? "min-h-0 flex-1 overflow-auto" : "shrink-0",
-        "px-4 pt-4 pb-safe-or-16 sm:px-6 sm:pt-6",
-        className,
-      )}
-    >
-      {constrainContent ? (
-        <div className={cn(DETAIL_PAGE_CONTENT_CLASS, contentClassName)}>
-          {children}
-        </div>
-      ) : (
-        children
-      )}
+  const content = constrainContent ? (
+    <div className={cn(DETAIL_PAGE_CONTENT_CLASS, contentClassName)}>
+      {children}
+    </div>
+  ) : (
+    children
+  );
+  const padding = "px-4 pt-4 pb-safe-or-16 sm:px-6 sm:pt-6";
+  // A scrollable main is the page's own scroll region under a header that
+  // stays put, so it takes the shared region rather than a native scroller.
+  return scrollable ? (
+    <main className="flex min-h-0 flex-1 flex-col">
+      <PageScrollArea className={cn(padding, className)}>
+        {content}
+      </PageScrollArea>
     </main>
+  ) : (
+    <main className={cn("shrink-0", padding, className)}>{content}</main>
   );
 }

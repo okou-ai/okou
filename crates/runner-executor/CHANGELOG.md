@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.27.17](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.16...runner-executor-v0.27.17) (2026-11-30)
+
+## [0.27.16](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.15...runner-executor-v0.27.16) (2026-11-30)
+
+
+### Performance Improvements
+
+* **runner:** overlap blank activation with storage selection ([#52116](https://github.com/okou-ai/okou/issues/52116)) ([e51c0dd](https://github.com/okou-ai/okou/commit/e51c0dd8029431999f70f78562d71da432416ff8))
+
 ## [0.27.15](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.14...runner-executor-v0.27.15) (2026-11-30)
 
 ## [0.27.14](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.13...runner-executor-v0.27.14) (2026-11-30)

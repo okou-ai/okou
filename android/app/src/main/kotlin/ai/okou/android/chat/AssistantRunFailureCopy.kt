@@ -125,6 +125,7 @@ internal fun assistantRunFailureCopy(reason: String?): AssistantRunFailureCopy =
                 R.string.run_failure_usage_limit_description,
             )
         KnownRunFailureReason.UNKNOWN,
+        KnownRunFailureReason.FINALIZATION_FAILED,
         KnownRunFailureReason.FIREWALL_AUTH_FAILED ->
             AssistantRunFailureCopy(
                 R.string.run_failure_unknown_title,

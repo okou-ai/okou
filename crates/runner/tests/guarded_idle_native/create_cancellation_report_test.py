@@ -96,11 +96,11 @@ class CreateCancellationTests(unittest.TestCase):
     def test_every_ownership_data_clock_and_completion_field_is_required(self):
         original=copy.deepcopy(self.witnesses)
         self.witnesses=original
-        report_test.assert_scalar_refusals(self, original[:6], self.validate)
+        report_test.assert_scalar_refusals(self, original[:6], create.PREFIX, create.validate)
         self.validate()
 
     def test_missing_duplicate_identity_and_real_file_source_are_refused(self):
-        report_test.assert_witness_omission_and_duplication_refused(self)
+        report_test.assert_witness_omission_and_duplication_refused(self, create.PREFIX, create.validate)
 
 
 if __name__ == "__main__": unittest.main()

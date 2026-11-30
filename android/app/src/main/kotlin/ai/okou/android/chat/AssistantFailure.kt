@@ -155,6 +155,7 @@ internal fun classifyRunFailure(
         KnownRunFailureReason.USAGE_LIMIT ->
             FailureClassification(FailureKind.Usage, personal, RecoveryLimit.Unknown)
         KnownRunFailureReason.UNKNOWN,
+        KnownRunFailureReason.FINALIZATION_FAILED,
         KnownRunFailureReason.ACCOUNT_VERIFICATION_REQUIRED,
         KnownRunFailureReason.FIREWALL_AUTH_FAILED -> FailureClassification(FailureKind.Unknown)
     }

@@ -13,6 +13,45 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1204.5](https://github.com/okou-ai/okou/compare/app-v0.1204.4...app-v0.1204.5) (2026-11-30)
+
+
+### Bug Fixes
+
+* **app:** fit artifact sidebar videos and small images to the panel ([#52128](https://github.com/okou-ai/okou/issues/52128)) ([8309e6b](https://github.com/okou-ai/okou/commit/8309e6b14c471f0ffcf5bec258193d8780e56b6f))
+* **platform:** replace account name radios with a name field and preset chips ([#52095](https://github.com/okou-ai/okou/issues/52095)) ([499cf71](https://github.com/okou-ai/okou/commit/499cf71e4bad34fc9ecf927827fbbfbb5070919d))
+* preserve run finalization failure reasons ([#52127](https://github.com/okou-ai/okou/issues/52127)) ([918eace](https://github.com/okou-ai/okou/commit/918eace2223209bc6a6858504127967302879b62))
+
+
+### Refactoring
+
+* **artifacts:** consolidate favorites under the library switch ([#52119](https://github.com/okou-ai/okou/issues/52119)) ([72c7375](https://github.com/okou-ai/okou/commit/72c73751a150668be57e7b1910183e1f1ddfe6b1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.5
+    * @okouai/core bumped to 8.892.1
+    * @okouai/ui bumped to 1.22.69
+
+## [0.1204.4](https://github.com/okou-ai/okou/compare/app-v0.1204.3...app-v0.1204.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **platform:** stand workspace page headers above their scroll regions ([#52117](https://github.com/okou-ai/okou/issues/52117)) ([8474f4d](https://github.com/okou-ai/okou/commit/8474f4de6e31ff61028a5e8dfb536192f715c73f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.4
+    * @okouai/core bumped to 8.892.0
+    * @okouai/ui bumped to 1.22.68
+
 ## [0.1204.3](https://github.com/okou-ai/okou/compare/app-v0.1204.2...app-v0.1204.3) (2026-11-30)
 
 

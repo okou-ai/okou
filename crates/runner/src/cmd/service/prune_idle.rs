@@ -8,7 +8,7 @@ use crate::idle_prune_control;
 use runner_host::paths::HomePaths;
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 
-use super::{RunnerServiceUnit, read_unit_config_path, selected_config_live_instance};
+use super::{RunnerServiceUnit, read_unit_config_path, require_selected_live_instance};
 
 #[derive(Args)]
 pub(super) struct PruneIdleArgs {
@@ -36,12 +36,14 @@ async fn run_with_home(args: PruneIdleArgs, home: &HomePaths) -> RunnerResult<()
         RunnerProcessIdentity::new(args.expected_runner_id, args.expected_heartbeat_generation)
             .map_err(|error| RunnerError::Config(error.to_string()))?;
     let report = tokio::time::timeout(Duration::from_secs(args.timeout_secs), async {
-        let config = read_unit_config_path(&unit).await?.ok_or_else(|| {
-            RunnerError::Internal("service has no Runner config; nothing was pruned".into())
-        })?;
-        let instance = selected_config_live_instance(&unit, &config, home).await?.ok_or_else(|| {
-            RunnerError::Internal("service has no live Runner process; nothing was pruned".into())
-        })?;
+        let instance = require_selected_live_instance(
+            &unit,
+            home,
+            read_unit_config_path(&unit).await?,
+            || RunnerError::Internal("service has no Runner config; nothing was pruned".into()),
+            |_| RunnerError::Internal("service has no live Runner process; nothing was pruned".into()),
+        )
+        .await?;
         idle_prune_control::request(home, &instance.base_dir, identity, instance.pid).await
             .map_err(|error| RunnerError::Internal(format!(
                 "could not prune the expected Runner generation: {error}; verify the deployment identity and command support"

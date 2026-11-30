@@ -15,11 +15,14 @@ extension AssistantFailureCopy {
     )
   }
 
+  private static let genericCopy: CopyKeys = (
+    "This run couldn't finish",
+    "Open the chat on the Okou website for details."
+  )
+
   private static let runCopy = KnownRunFailureReason.Values<CopyKeys>(
-    unknown: (
-      "This run couldn't finish",
-      "Open the chat on the Okou website for details."
-    ),
+    unknown: genericCopy,
+    finalizationFailed: genericCopy,
     sessionHistoryLimit: (
       "This chat has reached its limit",
       "Start a new chat and include any important details you want to carry over."

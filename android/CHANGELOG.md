@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.75.1](https://github.com/okou-ai/okou/compare/android-v0.75.0...android-v0.75.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* preserve run finalization failure reasons ([#52127](https://github.com/okou-ai/okou/issues/52127)) ([918eace](https://github.com/okou-ai/okou/commit/918eace2223209bc6a6858504127967302879b62))
+
 ## [0.75.0](https://github.com/okou-ai/okou/compare/android-v0.74.3...android-v0.75.0) (2026-11-30)
 
 

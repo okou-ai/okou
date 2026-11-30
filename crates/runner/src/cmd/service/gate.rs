@@ -6,7 +6,7 @@ use runner_host::paths::HomePaths;
 use runner_types::ids::RunId;
 use tracing::info;
 
-use super::{ServiceFuture, selected_config_base_dir};
+use super::{ServiceFuture, require_selected_live_instance};
 use runner_host::service::{RunnerServiceUnit, status_field_preview};
 
 pub(super) trait ActiveJobsGateOps {
@@ -212,21 +212,26 @@ pub(super) async fn check_active_jobs_gate(
         return Ok(());
     }
 
-    let config_path = ops.read_unit_config_path(unit).await?.ok_or_else(|| {
-        RunnerError::Internal(format!(
-            "{} does not select a runner --config path; refusing service {command_name} while the unit is active; retry or pass --force to override the active-jobs gate",
-            unit.unit_name()
-        ))
-    })?;
-    let base_dir = selected_config_base_dir(unit, &config_path, home)
-        .await?
-        .ok_or_else(|| {
+    let base_dir = require_selected_live_instance(
+        unit,
+        home,
+        ops.read_unit_config_path(unit).await?,
+        || {
+            RunnerError::Internal(format!(
+                "{} does not select a runner --config path; refusing service {command_name} while the unit is active; retry or pass --force to override the active-jobs gate",
+                unit.unit_name()
+            ))
+        },
+        |config_path| {
             RunnerError::Internal(format!(
                 "cannot resolve a live runner instance for {} from selected config {}; refusing service {command_name} while the unit is active; retry or pass --force to override the active-jobs gate",
                 unit.unit_name(),
                 config_path.display()
             ))
-        })?;
+        },
+    )
+    .await?
+    .base_dir;
     let status = read_runner_status(&base_dir).await.map_err(|error| {
         RunnerError::Internal(format!(
             "cannot read status.json for {} at {} while checking active jobs before service {command_name}: {error}; retry or pass --force to override the active-jobs gate",

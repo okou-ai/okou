@@ -307,35 +307,42 @@ describe("Discord Gateway relay", () => {
 
   it("reports head-of-queue delivery failures and the oldest pending age", async ({
     relay,
+    signal,
   }) => {
+    const retryReceipt = Promise.withResolvers<void>();
+    const releaseRetry = () => {
+      retryReceipt.resolve();
+    };
+    signal.addEventListener("abort", releaseRetry, { once: true });
     relay.reply = () => {
+      relay.reply = async () => {
+        await retryReceipt.promise;
+        return Response.json({ ok: true, outcome: "accepted" });
+      };
       return new Response(null, { status: 503 });
     };
-    const gateway = await relay.start();
-    gateway.hello();
-    await gateway.next(2);
-    gateway.ready();
-    gateway.message();
-    await relay.deliveries.next();
-    await expect
-      .poll(async () => {
-        const health = object({
-          pending: number(),
-          deliveryFailures: number(),
-          oldestPendingAgeMs: number().nullable(),
-        }).parse(await relay.health());
-        return (
-          health.pending === 1 &&
-          health.deliveryFailures >= 1 &&
-          health.oldestPendingAgeMs !== null &&
-          health.oldestPendingAgeMs >= 0
-        );
-      })
-      .toBe(true);
 
-    relay.reply = () => {
-      return Response.json({ ok: true, outcome: "accepted" });
-    };
+    try {
+      const gateway = await relay.start();
+      gateway.hello();
+      await gateway.next(2);
+      gateway.ready();
+      gateway.message();
+      await relay.deliveries.next();
+      // Retry ingress follows the persisted failure. Keep its receipt pending
+      // while health reads the still-queued delivery.
+      await relay.deliveries.next();
+      const health = object({
+        pending: number(),
+        deliveryFailures: number().min(1),
+        oldestPendingAgeMs: number().nonnegative(),
+      }).parse(await relay.health());
+      expect(health.pending).toBe(1);
+    } finally {
+      signal.removeEventListener("abort", releaseRetry);
+      releaseRetry();
+    }
+
     await expect
       .poll(
         () => {

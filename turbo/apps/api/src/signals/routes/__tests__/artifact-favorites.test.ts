@@ -47,7 +47,7 @@ function api(actor: ApiTestUser) {
   return setupApp({ context, routes });
 }
 
-async function flags(actor: ApiTestUser, library = true, star = true) {
+async function flags(actor: ApiTestUser, library = true) {
   if (!actor.orgId) {
     throw new Error("Expected workspace");
   }
@@ -56,7 +56,6 @@ async function flags(actor: ApiTestUser, library = true, star = true) {
     { ...actor, orgId: actor.orgId },
     {
       [FeatureSwitchKey.ArtifactLibrary]: library,
-      [FeatureSwitchKey.Star]: star,
     },
   );
 }
@@ -182,6 +181,66 @@ beforeEach(() => {
 });
 
 describe("artifact favorites", () => {
+  it("pf-284 requires Artifact Library for every favorites entry point", async () => {
+    const owner = bdd.user();
+    const file = await upload(owner);
+    await flags(owner, false);
+    const client = api(owner)(artifactFavoritesContract);
+    const params = { artifactId: file.artifactId };
+    const gated = await accept(client.create({ headers, body: params }), [403]);
+    expect(gated.body).toMatchObject({
+      error: { message: "Favorites are not available" },
+    });
+    await accept(client.remove({ headers, params }), [403]);
+    await accept(client.list({ headers, query: {} }), [403]);
+    await accept(
+      client.status({
+        headers,
+        query: { artifactIds: `${file.artifactId},${randomUUID()}` },
+      }),
+      [403],
+    );
+    await accept(client.resolve({ headers, query: { url: file.url } }), [403]);
+    await accept(client.get({ headers, params }), [403]);
+    await accept(
+      client.get({ headers, params: { artifactId: randomUUID() } }),
+      [403],
+    );
+    // The existing gallery/catalog contract remains available.
+    await accept(
+      api(owner)(artifactCatalogContract).list({ headers, query: {} }),
+      [200],
+    );
+  });
+
+  it("pf-285 authenticates reads and writes and requires an active workspace", async () => {
+    const actor = bdd.user({ orgId: null });
+    await accept(
+      api(actor)(artifactFavoritesContract).list({ headers, query: {} }),
+      [401],
+    );
+    await accept(
+      api(actor)(artifactFavoritesContract).create({
+        headers,
+        body: { artifactId: randomUUID() },
+      }),
+      [401],
+    );
+    context.mocks.clerk.authenticateRequest.mockResolvedValue({
+      isAuthenticated: false,
+    });
+    const client = setupApp({ context, routes })(artifactFavoritesContract);
+    const unauthenticated = await accept(
+      client.status({ query: { artifactIds: randomUUID() } }),
+      [401],
+    );
+    expect(unauthenticated.body).not.toHaveProperty("favorites");
+    await accept(
+      client.remove({ params: { artifactId: randomUUID() } }),
+      [401],
+    );
+  });
+
   it("pf-216 (1/2) is idempotent, orders by favorite time and UUID, and batches status", async () => {
     const owner = bdd.user();
     await flags(owner);

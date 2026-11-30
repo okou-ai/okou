@@ -27,7 +27,6 @@ const path = "/artifacts/70000000000040008000000000000022.png";
 const filename = "Shared survey.png";
 const features = Object.freeze({
   [FeatureSwitchKey.ArtifactLibrary]: true,
-  [FeatureSwitchKey.Star]: true,
 });
 
 function publicImage(snapshot = false) {

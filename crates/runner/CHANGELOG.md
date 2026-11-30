@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.254.17](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.16...runner-rs-v0.254.17) (2026-11-30)
+
+
+### Refactoring
+
+* **runner:** make websocket inference admission explicit ([#52144](https://github.com/okou-ai/okou/issues/52144)) ([f35926b](https://github.com/okou-ai/okou/commit/f35926b4b8b79340e7ad809687869a1722f20fdf))
+* **runner:** share required service instance lookup ([#52135](https://github.com/okou-ai/okou/issues/52135)) ([646b6dc](https://github.com/okou-ai/okou/commit/646b6dcf056711a68ab5cf695f2f4ccb041d1f4b))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.254.16](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.15...runner-rs-v0.254.16) (2026-11-30)
+
+
+### Refactoring
+
+* **runner:** share oversized websocket history filtering ([#52126](https://github.com/okou-ai/okou/issues/52126)) ([f9f9719](https://github.com/okou-ai/okou/commit/f9f9719ca81b6b76d80cc1b48349da2d72e0d3d2))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.254.15](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.14...runner-rs-v0.254.15) (2026-11-30)
 
 ### Release Dependencies
