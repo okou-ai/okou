@@ -9,6 +9,7 @@ export const MCP_DEFAULT_SCOPES = [
   "profile",
   ...MCP_REQUIRED_SCOPES,
   "okou:project:read",
+  "okou:subscription:read",
   "okou:chat:send",
   "okou:chat:manage",
   "okou:run:cancel",

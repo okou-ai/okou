@@ -60,6 +60,9 @@ export const meModelProvidersListRoutes: readonly RouteEntry[] = [
 export const meThirdPartySubscriptionsListRoutes: readonly RouteEntry[] = [
   {
     route: thirdPartySubscriptionsMainContract.list,
-    handler: authRoute(listAuthOptions, listSubscriptionsInner$),
+    handler: authRoute(
+      { ...listAuthOptions, oauthScope: "okou:subscription:read" },
+      listSubscriptionsInner$,
+    ),
   },
 ];

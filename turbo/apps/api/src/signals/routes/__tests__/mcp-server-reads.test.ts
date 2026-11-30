@@ -36,7 +36,12 @@ import { now, withMockNowForTest } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { mcpServerRoutes } from "../mcp-server";
 import { mcpProjectChatSearchContract } from "@okouai/api-contracts/contracts/mcp-chat-search";
+import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { createBddApi } from "./helpers/api-bdd";
+import {
+  createAuthDeviceApiActions,
+  mockCodexDeviceAuthProvider,
+} from "./helpers/api-bdd-auth-device";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createMcpWebApi } from "./helpers/mcp-web-api";
@@ -137,6 +142,7 @@ describe("thin MCP Web adapters", () => {
           "get_chat_thread_list",
           "list_project_threads",
           "list_projects",
+          "list_subscriptions",
           "list_models",
           "rename_chat_thread",
           "revoke_queued_message",
@@ -426,6 +432,7 @@ describe("thin MCP Web adapters", () => {
   it("preserves send/manage/cancel grants and checks each Web event operation's scope", async () => {
     const f = await fixture();
     for (const [scope, present, absent] of [
+      ["okou:subscription:read", "list_subscriptions", "send_chat_message"],
       ["okou:chat:send", "send_chat_message", "revoke_queued_message"],
       ["okou:run:cancel", "revoke_queued_message", "send_chat_message"],
       ["okou:chat:manage", "rename_chat_thread", "cancel_run"],
@@ -474,10 +481,11 @@ describe("thin MCP Web adapters", () => {
     expect(deniedSend.status).toBe(403);
   });
 
-  it("returns unmodified Web project and model lists", async () => {
+  it("returns unmodified Web project, subscription, and model lists", async () => {
     const f = await fixture();
     for (const [name, path] of [
       ["list_projects", "/api/projects"],
+      ["list_subscriptions", "/api/me/3rd-party-subscriptions"],
       ["list_models", "/api/run-models"],
     ]) {
       if (!name || !path) {
@@ -489,6 +497,121 @@ describe("thin MCP Web adapters", () => {
       expect(result.isError).not.toBeTruthy();
       expect(body(result)).toStrictEqual(web.body);
     }
+  });
+
+  it("lists connected personal subscriptions with live quota details and owner isolation", async () => {
+    const f = await fixture();
+    const accountId = `mcp-sub-${randomUUID()}`;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", ({ request }) => {
+        if (request.headers.get("chatgpt-account-id") !== accountId) {
+          return new HttpResponse(null, { status: 401 });
+        }
+        return HttpResponse.json({
+          plan_type: "pro",
+          credits: {
+            has_credits: true,
+            unlimited: false,
+            balance: "1250.5000",
+          },
+          rate_limit: {
+            primary_window: {
+              limit_window_seconds: 18_000,
+              reset_at: 1_893_441_600,
+              used_percent: 25,
+            },
+            secondary_window: {
+              limit_window_seconds: 604_800,
+              reset_at: 1_893_456_000,
+              used_percent: 40,
+            },
+          },
+          rate_limit_reset_credits: { available_count: 3 },
+        });
+      }),
+    );
+    mockCodexDeviceAuthProvider({
+      accountId,
+      workspaceName: "MCP Codex Workspace",
+    });
+    const device = createAuthDeviceApiActions(context);
+    const started = await device.requestCodexStart(f.actor, "personal", [200], {
+      mode: "add",
+    });
+    if (started.status !== 200) {
+      throw new Error("Expected device authentication to start");
+    }
+    const completed = await device.requestCodexComplete(
+      f.actor,
+      started.body.sessionToken,
+      [200],
+    );
+    if (!("status" in completed.body) || completed.body.status !== "complete") {
+      throw new Error("Expected a connected subscription");
+    }
+    const subscriptionId = completed.body.provider.id;
+
+    const web = await mcp.web(f.token(), "/api/me/3rd-party-subscriptions");
+    expect(web.status).toBe(200);
+    const result = await mcp.call(f.token(), "list_subscriptions");
+    expect(result.isError).not.toBeTruthy();
+    const parsed =
+      thirdPartySubscriptionsMainContract.list.responses[200].parse(
+        body(result),
+      );
+    expect(parsed).toStrictEqual(web.body);
+    expect(parsed.subscriptions).toStrictEqual([
+      expect.objectContaining({
+        id: subscriptionId,
+        type: "codex-oauth-token",
+        isActive: true,
+        subscriptionCredits: { balance: 1250.5, unlimited: false },
+        subscriptionResetSupported: true,
+        subscriptionResetCredits: 3,
+        subscriptionUsage: {
+          fiveHour: {
+            usedPercent: 25,
+            remainingPercent: 75,
+            resetAt: "2029-12-31T20:00:00.000Z",
+            windowSeconds: 18_000,
+          },
+          weekly: {
+            usedPercent: 40,
+            remainingPercent: 60,
+            resetAt: "2030-01-01T00:00:00.000Z",
+            windowSeconds: 604_800,
+          },
+        },
+      }),
+    ]);
+    for (const account of parsed.subscriptions) {
+      expect(account).not.toHaveProperty("secrets");
+      expect(account).not.toHaveProperty("externalAccountId");
+      expect(account).not.toHaveProperty("orgId");
+      expect(account).not.toHaveProperty("userId");
+    }
+
+    const deniedWeb = await mcp.web(
+      f.token({ scope: "user:org:read okou:chat:read" }),
+      "/api/me/3rd-party-subscriptions",
+    );
+    expect(deniedWeb.status).toBe(403);
+
+    const peer = f.token({ sub: `user_${randomUUID()}` });
+    expect(body(await mcp.call(peer, "list_subscriptions"))).toStrictEqual({
+      subscriptions: [],
+    });
+
+    const otherOrgActor = bdd.user({
+      userId: f.actor.userId,
+      orgId: `org_${randomUUID()}`,
+    });
+    const otherOrgToken = mcp.authorize(otherOrgActor);
+    expect(
+      body(await mcp.call(otherOrgToken(), "list_subscriptions")),
+    ).toStrictEqual({
+      subscriptions: [],
+    });
   });
 
   it("starts a Chat in an owned Project and continues a retained Agent Chat by thread ID", async () => {
