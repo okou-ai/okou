@@ -263,6 +263,7 @@ class ForYouRootTest {
         compose.onNodeWithTag("message_input").performTextInput(SUGGESTION_NOTE)
         compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor)).performClick()
         compose.onNodeWithText(action).performScrollTo().performClick()
+        awaitText(label(R.string.for_you_target, "Personal chat"))
         compose.onNodeWithTag("message_input").assertTextContains(SUGGESTION_NOTE)
         compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
         awaitText(label(R.string.for_you_action_failed))
