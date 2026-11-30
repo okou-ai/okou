@@ -12,6 +12,7 @@ import type {
   cronConnectorOauthStateCleanupContract as OriginalCronConnectorOauthStateCleanupContract,
   cronDrainEmailOutboxContract as OriginalCronDrainEmailOutboxContract,
   cronExecuteWorkflowAutomationsContract as OriginalCronExecuteWorkflowAutomationsContract,
+  cronLegacyWorkflowBundleInventoryContract as OriginalCronLegacyWorkflowBundleInventoryContract,
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
@@ -159,6 +160,20 @@ export const cronExecuteWorkflowAutomationsContract: ClientDescriptor<
     statuses: {
       200: true,
       401: true,
+    },
+  },
+};
+
+export const cronLegacyWorkflowBundleInventoryContract: ClientDescriptor<
+  typeof OriginalCronLegacyWorkflowBundleInventoryContract
+> = {
+  inventory: {
+    method: "GET",
+    path: "/api/cron/legacy-workflow-bundle-inventory",
+    statuses: {
+      200: true,
+      401: true,
+      503: true,
     },
   },
 };

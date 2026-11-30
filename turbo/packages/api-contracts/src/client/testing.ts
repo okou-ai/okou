@@ -236,6 +236,7 @@ import {
   cronConnectorOauthStateCleanupContract as OriginalCronConnectorOauthStateCleanupContract,
   cronDrainEmailOutboxContract as OriginalCronDrainEmailOutboxContract,
   cronExecuteWorkflowAutomationsContract as OriginalCronExecuteWorkflowAutomationsContract,
+  cronLegacyWorkflowBundleInventoryContract as OriginalCronLegacyWorkflowBundleInventoryContract,
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
@@ -265,6 +266,7 @@ import {
   cronConnectorOauthStateCleanupContract,
   cronDrainEmailOutboxContract,
   cronExecuteWorkflowAutomationsContract,
+  cronLegacyWorkflowBundleInventoryContract,
   cronMonitorChatEventQueueContract,
   cronProactiveContract,
   cronProcessBackgroundJobsContract,
@@ -976,6 +978,10 @@ export const clientDescriptorContracts: readonly (readonly [
   [
     cronExecuteWorkflowAutomationsContract,
     OriginalCronExecuteWorkflowAutomationsContract,
+  ],
+  [
+    cronLegacyWorkflowBundleInventoryContract,
+    OriginalCronLegacyWorkflowBundleInventoryContract,
   ],
   [
     cronMonitorChatEventQueueContract,
