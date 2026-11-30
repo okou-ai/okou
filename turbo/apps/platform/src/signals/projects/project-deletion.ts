@@ -1,4 +1,5 @@
 import { command, computed, state } from "ccstate";
+import type { EventDrivenChatThread } from "@okouai/core/chat-thread-event-replay";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { now } from "../../lib/time.ts";
 import { projectsContract } from "@okouai/api-contracts/client/projects";
@@ -8,11 +9,11 @@ import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import {
+  eventDrivenChatThreads$,
   registerOptimisticChatThreadEvent$,
   catchUpChatThreadEventSource$,
 } from "../chat-page/chat-thread-event-sourcing.ts";
 import { navigateToNewChat$ } from "../okou-page/nav.ts";
-import { onRef } from "../utils.ts";
 import { pathParams$ } from "../route.ts";
 import {
   closeProjectDialog$,
@@ -21,13 +22,14 @@ import {
 } from "./project-ui.ts";
 import { deleteProjectWithEventId$, syncProjects$ } from "./projects.ts";
 
+const EMPTY_DELETION_THREADS: readonly EventDrivenChatThread[] = Object.freeze(
+  [],
+);
+
 const deletionSession$ = computed((get) => {
   const dialog = get(projectDialogSession$);
   return {
     projectId: dialog?.kind === "delete" ? dialog.projectId : null,
-    threads$: state<Promise<readonly ChatThreadSnapshotProjection[]> | null>(
-      null,
-    ),
     confirmation$: state<readonly ChatThreadSnapshotProjection[] | null>(null),
     changed$: state(false),
     deletedThreadIds$: state<readonly string[]>([]),
@@ -58,8 +60,14 @@ const readProjectDeletionThreads$ = command(
   },
 );
 
-export const projectDeletionThreads$ = computed(async (get) => {
-  return (await get(get(deletionSession$).threads$)) ?? [];
+export const projectDeletionThreads$ = computed((get) => {
+  const projectId = get(deletionSession$).projectId;
+  if (!projectId) {
+    return EMPTY_DELETION_THREADS;
+  }
+  return get(eventDrivenChatThreads$).filter((thread) => {
+    return thread.projectId === projectId;
+  });
 });
 
 export const projectDeletionConfirmation$ = computed((get) => {
@@ -68,27 +76,32 @@ export const projectDeletionConfirmation$ = computed((get) => {
 export const projectDeletionChanged$ = computed((get) => {
   return get(get(deletionSession$).changed$);
 });
-export const refreshProjectDeletion$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+export const confirmProjectThreadDeletion$ = command(
+  async (
+    { get, set },
+    dialog: Extract<ProjectDialog, { kind: "delete" }>,
+    signal: AbortSignal,
+  ) => {
+    if (get(projectDialogSession$) !== dialog) {
+      return;
+    }
     const session = get(deletionSession$);
     if (!session.projectId) {
-      return [];
+      return;
     }
-    const result = set(readProjectDeletionThreads$, session.projectId, signal);
-    set(session.threads$, result);
-    return await result;
-  },
-);
-export const initializeProjectDeletion$ = onRef(
-  command(async ({ set }, _element: HTMLElement, signal: AbortSignal) => {
-    await set(refreshProjectDeletion$, signal);
-  }),
-);
-export const confirmProjectThreadDeletion$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const session = get(deletionSession$);
-    const threads = await set(refreshProjectDeletion$, signal);
+    const threads = await set(
+      readProjectDeletionThreads$,
+      session.projectId,
+      signal,
+    );
     signal.throwIfAborted();
+    if (get(projectDialogSession$) !== dialog) {
+      return;
+    }
+    if (threads.length === 0) {
+      await set(catchUpChatThreadEventSource$, signal);
+      return;
+    }
     set(session.confirmation$, threads);
     set(session.changed$, false);
   },
@@ -176,7 +189,11 @@ export const deleteProjectAndThreads$ = command(
     }
     // Reconcile before each attempt. A failed request may already have deleted
     // its thread, and membership may have changed while confirmation was open.
-    const current = await set(refreshProjectDeletion$, signal);
+    const current = await set(
+      readProjectDeletionThreads$,
+      session.projectId,
+      signal,
+    );
     signal.throwIfAborted();
     const confirmedIds = new Set(
       confirmed.map((thread) => {
@@ -224,7 +241,11 @@ export const deleteProjectAndThreads$ = command(
         );
       });
     }
-    const remaining = await set(refreshProjectDeletion$, signal);
+    const remaining = await set(
+      readProjectDeletionThreads$,
+      session.projectId,
+      signal,
+    );
     signal.throwIfAborted();
     if (remaining.length > 0) {
       set(session.confirmation$, remaining);

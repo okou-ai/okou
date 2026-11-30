@@ -3,7 +3,10 @@ import {
   type Project,
   type ProjectEvent,
 } from "@okouai/api-contracts/contracts/projects";
-import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  chatThreadsContract,
+  type ChatThreadSnapshotProjection,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import {
   click,
   setupPage,
@@ -30,6 +33,7 @@ export async function projectEditor(
   projects: Project[],
   options: {
     path?: string;
+    threads?: readonly ChatThreadSnapshotProjection[];
     createGate?: Promise<void>;
     renameGate?: Promise<void>;
     rejectedName?: string;
@@ -40,7 +44,7 @@ export async function projectEditor(
   const ordinary = chatListThread(811, "Existing conversation");
   const { pageOptions } = installContinuityWorkspace(context, {
     caseId: 719,
-    threads: [ordinary],
+    threads: [ordinary, ...(options.threads ?? [])],
   });
   const copied = projects.map((p) => {
     return { ...p };

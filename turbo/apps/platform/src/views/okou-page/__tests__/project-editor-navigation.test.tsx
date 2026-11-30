@@ -176,14 +176,16 @@ test.each([1, 3, 101])(
   "Deleting a project with %i conversations previews the named threads",
   async (count) => {
     const collection = project("Field notes");
-    await projectEditor(context, [collection]);
     const records = Array.from({ length: count }, (_, index) => {
       return chatListThread(index + 1, "Field record " + (index + 1), {
         archived: true,
         projectId: collection.id,
       });
     });
-    context.mocks.api(projectsContract.threads, ({ query, respond }) => {
+    await projectEditor(context, [collection], { threads: records });
+    const confirmGate = context.mocks.deferred<void>();
+    context.mocks.api(projectsContract.threads, async ({ query, respond }) => {
+      await confirmGate.promise;
       if (query.archived === "false") {
         return respond(200, { threads: [], nextAfter: null });
       }
@@ -202,7 +204,16 @@ test.each([1, 3, 101])(
       count === 1
         ? "Delete project and 1 thread"
         : "Delete project and " + count + " threads";
-    click(await findFastControl("button", label, choices));
+    expect(within(choices).queryByText("Loading threads…")).toBeNull();
+    const deleteWithThreads = await findFastControl("button", label, choices);
+    expect(deleteWithThreads).toBeEnabled();
+    click(deleteWithThreads);
+    await waitFor(() => {
+      expect(deleteWithThreads).toBeDisabled();
+    });
+    expect(deleteWithThreads).toHaveTextContent(label);
+    expect(within(choices).queryByText("Loading threads…")).toBeNull();
+    confirmGate.resolve();
     const review = await screen.findByRole("dialog", {
       name: "Delete project and threads?",
     });
@@ -212,6 +223,57 @@ test.each([1, 3, 101])(
     expect(within(review).getAllByRole("listitem")).toHaveLength(count);
   },
 );
+
+test("Deleting an empty project opens without a loading threads state or thread-deletion button", async () => {
+  const empty = project("Empty notes");
+  await projectEditor(context, [empty]);
+  const choices = await options(empty.name, "Delete");
+  await expect(
+    findFastControl("button", "Delete project only", choices),
+  ).resolves.toBeEnabled();
+  expect(within(choices).queryByText("Loading threads…")).toBeNull();
+  expect(queryFastControl("button", /Delete project and/, choices)).toBeNull();
+});
+
+test("Retrying a failed project thread confirmation loads the review dialog without resetting the choice label", async () => {
+  const collection = project("Harbor logs");
+  const entry = chatListThread(1, "Harbor entry", {
+    archived: true,
+    projectId: collection.id,
+  });
+  await projectEditor(context, [collection], { threads: [entry] });
+  let failNext = true;
+  context.mocks.api(projectsContract.threads, ({ respond }) => {
+    if (failNext) {
+      failNext = false;
+      return respond(500, {
+        error: { code: "INTERNAL_ERROR", message: "Thread listing failed" },
+      });
+    }
+    return respond(200, { threads: [entry], nextAfter: null });
+  });
+  const choices = await options(collection.name, "Delete");
+  const deleteWithThreads = await findFastControl(
+    "button",
+    "Delete project and 1 thread",
+    choices,
+  );
+  click(deleteWithThreads);
+  await expect(
+    within(choices).findByText(
+      "Could not load all threads. Try again before deleting them.",
+    ),
+  ).resolves.toBeInTheDocument();
+  expect(deleteWithThreads).toBeEnabled();
+  expect(deleteWithThreads).toHaveTextContent("Delete project and 1 thread");
+  click(deleteWithThreads);
+  const review = await screen.findByRole("dialog", {
+    name: "Delete project and threads?",
+  });
+  expect(
+    within(review).getByText("Harbor entry", { exact: true }),
+  ).toBeInTheDocument();
+});
 
 function chatListProject(name: string, sortOrder: string): Project {
   return {
