@@ -371,7 +371,10 @@ internal fun ChatListUiState.unreadChatIds(): Set<String> {
 internal fun ChatListUiState.projectUnreadChatIds(
     unreadIds: Set<String> = unreadChatIds(),
 ): Set<String> {
-    if (unreadIds.isEmpty() || projects.none { it.lastArchivedAt != null }) return unreadIds
+    if (unreadIds.isEmpty()) return unreadIds
+    // While archiving, hide the summary until the Project stream supplies the cutoff.
+    val archivingId = projectList.archivingProjectId
+    if (archivingId == null && projects.none { it.lastArchivedAt != null }) return unreadIds
     val cutoffs =
         projects
             .mapNotNull { project ->
@@ -382,6 +385,10 @@ internal fun ChatListUiState.projectUnreadChatIds(
     return unreadIds.toMutableSet().apply {
         for (thread in threads) {
             if (thread.id !in this) continue
+            if (archivingId != null && thread.projectId == archivingId) {
+                remove(thread.id)
+                continue
+            }
             val cutoff = cutoffs[thread.projectId] ?: continue
             if (unreadAt[thread.id]?.let { chatTime(it) > cutoff } != true) remove(thread.id)
         }

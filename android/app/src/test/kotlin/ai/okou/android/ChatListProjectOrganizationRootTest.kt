@@ -3,6 +3,9 @@ package ai.okou.android
 import ai.okou.android.chat.ChatReadPhase
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -222,6 +225,150 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         writes.forEach {
             assertEquals(setOf("eventId", "targetId", "side"), it.keys)
             assertEquals(second, it.getValue("targetId").jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun movingPastAnExpandedProjectRevealsTheMovedHeaderAtTheViewportEdge() = withKeyboard {
+        val app = compose.activity.application as ChatListApplication
+        val fixture = app.fixture
+        val operations = "33333333-3333-4333-8333-333333333333"
+        fixture.projects = {
+            val projects =
+                listOf(
+                    project(CHAT_PROJECT, "Research", "a0"),
+                    project(operations, "Operations", "a1"),
+                ) +
+                    (1..16).map { index ->
+                        val suffix = index.toString().padStart(12, '0')
+                        project(
+                            "73000000-0000-4000-8000-$suffix",
+                            "Other project $index",
+                            "b$suffix",
+                        )
+                    }
+            jsonResponse(
+                """{"projects":[${projects.joinToString(",")}],"latestEventId":null,"latestSeqId":0}""",
+            )
+        }
+        val children =
+            (1..16).joinToString(",") { index ->
+                val suffix = index.toString().padStart(12, '0')
+                chatEventWire(
+                    id = "71000000-0000-4000-8000-$suffix",
+                    seq = index.toLong(),
+                    thread = "72000000-0000-4000-8000-$suffix",
+                    title = "Operations chat $index",
+                    extra = ""","projectId":"$operations"""",
+                )
+            }
+        fixture.events = { request ->
+            val rows =
+                if (request.requestUrl?.queryParameter("sinceSeqId") == null) children else ""
+            jsonResponse("""{"events":[$rows],"hasMore":false}""")
+        }
+        val events = projectTail(fixture)
+        fixture.commandResponse = { request ->
+            if (request.method == "POST" && request.path == "/api/projects/$CHAT_PROJECT/reorder") {
+                val body = request.jsonCommandBody()
+                val id = body.getValue("eventId").jsonPrimitive.content
+                val sortOrder =
+                    if (body.getValue("side").jsonPrimitive.content == "after") "a2" else "a0"
+                events +=
+                    projectEvent(
+                        id,
+                        events.size + 1L,
+                        CHAT_PROJECT,
+                        "Research",
+                        "sort_updated",
+                        ""","sortOrder":"$sortOrder"""",
+                    )
+                MockResponse().setResponseCode(204)
+            } else null
+        }
+        app.responseGate.countDown()
+        awaitListAndNames()
+        compose.waitUntil(10_000) { currentList()?.projectList?.canOrganize == true }
+        compose.onNodeWithText("Operations").performSemanticsAction(SemanticsActions.Expand)
+        compose.onNodeWithText("Operations chat 16").assertIsDisplayed()
+        openProjectMenu("Research")
+        compose.onNodeWithText("Move Project down").performClick()
+        compose.waitUntil(10_000) {
+            currentList()?.projectList?.let {
+                !it.organizing && it.rows.first().id == operations
+            } == true
+        }
+
+        val research = compose.onNodeWithText("Research").assertIsDisplayed().assertIsFocused()
+        val row = research.getUnclippedBoundsInRoot()
+        val list = compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Moved header should stay near the bottom of the viewport",
+            row.top > (list.top + list.bottom) / 2,
+        )
+        assertTrue(row.bottom <= list.bottom)
+
+        openProjectMenu("Research")
+        compose.onNodeWithText("Move Project up").performClick()
+        compose.waitUntil(10_000) {
+            currentList()?.projectList?.let {
+                !it.organizing && it.rows.first().id == CHAT_PROJECT
+            } == true
+        }
+        val movedBack = research.assertIsDisplayed().assertIsFocused().getUnclippedBoundsInRoot()
+        assertTrue(movedBack.top < (list.top + list.bottom) / 2)
+        assertTrue(movedBack.top >= list.top)
+    }
+
+    @Test
+    fun pendingArchiveKeepsThePreviousUnreadOutOfTheProjectSummary() {
+        val app = compose.activity.application as ChatListApplication
+        val fixture = app.fixture
+        val requested = CountDownLatch(1)
+        val commit = CountDownLatch(1)
+        val events = projectTail(fixture)
+        fixture.commandResponse = { request ->
+            if (request.method == "PATCH" && request.path == "/api/projects/$CHAT_PROJECT") {
+                requested.countDown()
+                check(commit.await(10, TimeUnit.SECONDS))
+                val id = request.jsonCommandBody().getValue("eventId").jsonPrimitive.content
+                events +=
+                    projectEvent(
+                        id,
+                        1,
+                        CHAT_PROJECT,
+                        "Research",
+                        "renamed",
+                        ""","archived":true,"lastArchivedAt":"$CHAT_DATE"""",
+                    )
+                jsonResponse(project(CHAT_PROJECT, "Research", "a0", archived = true))
+            } else null
+        }
+        try {
+            app.responseGate.countDown()
+            awaitListAndNames()
+            compose.waitUntil(10_000) { currentList()?.projectList?.canOrganize == true }
+            val research = compose.onNodeWithText("Research")
+            research.assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread 1"),
+            )
+            research.performSemanticsAction(SemanticsActions.OnLongClick)
+            compose.onNodeWithText("Archive Project").performClick()
+            compose.waitUntil(10_000) { requested.count == 0L }
+
+            compose.onNodeWithContentDescription("Filter").performClick()
+            compose.onNodeWithText("Archived").performClick()
+            research
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+            research.performSemanticsAction(SemanticsActions.Expand)
+            compose
+                .onNodeWithText("Project chat")
+                .assert(
+                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread"),
+                )
+        } finally {
+            commit.countDown()
         }
     }
 

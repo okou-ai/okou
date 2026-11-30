@@ -22,6 +22,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -213,7 +214,13 @@ internal fun ChatListScreen(
     val indicators = state.indicators?.threads.orEmpty()
     val unreadChatIds = remember(unreadAt, state.readIntents) { state.unreadChatIds() }
     val projectUnreadChatIds =
-        remember(unreadAt, unreadChatIds, state.threads, state.projects) {
+        remember(
+            unreadAt,
+            unreadChatIds,
+            state.threads,
+            state.projects,
+            state.projectList.archivingProjectId,
+        ) {
             state.projectUnreadChatIds(unreadChatIds)
         }
     val groups =
@@ -452,43 +459,38 @@ internal fun ChatListScreen(
         }
         val undoFocus = undoReturnFocus.pending
         val inputMode = LocalInputModeManager.current
-        val projectFocusAnchor =
-            undoFocus
-                ?.rowKey
-                ?.takeIf { it.startsWith("group_") }
-                ?.let {
-                    sections.findScrollAnchor(it, 0, projectNoticeIds)
-                }
-        LaunchedEffect(undoFocus, projectFocusAnchor) {
+        fun finishUndoFocus(request: DirectoryReturnFocus.Request) {
             if (
-                projectFocusAnchor != null &&
-                    chatActionsEnabled &&
-                    undoReturnFocus.isCurrent(undoFocus, inputMode.inputMode) &&
-                    listState.layoutInfo.visibleItemsInfo.none { it.key == undoFocus.rowKey }
+                undoReturnFocus.isCurrent(request, inputMode.inputMode) &&
+                    inputMode.inputMode == InputMode.Keyboard
             ) {
-                listState.requestScrollToItem(projectFocusAnchor.index)
+                val visible =
+                    chatActionsEnabled &&
+                        listState.layoutInfo.visibleItemsInfo.any { it.key == request.rowKey }
+                if (!visible || !undoRowFocus.requestFocus()) listFocus.requestFocus()
             }
+            undoReturnFocus.finish(request)
         }
         val restoreUndoFocus =
             if (undoFocus == null) Modifier
-            else
-                Modifier.onGloballyPositioned {
-                    if (undoReturnFocus.isCurrent(undoFocus, inputMode.inputMode)) {
-                        val visible =
-                            chatActionsEnabled &&
-                                listState.layoutInfo.visibleItemsInfo.any {
-                                    it.key == undoFocus.rowKey
-                                }
-                        if (chatActionsEnabled && !visible && projectFocusAnchor != null)
-                            return@onGloballyPositioned
-                        if (
-                            inputMode.inputMode == InputMode.Keyboard &&
-                                (!visible || !undoRowFocus.requestFocus())
-                        )
-                            listFocus.requestFocus()
+            else {
+                val size = undoFocus.revealItemSize
+                val anchor =
+                    if (chatActionsEnabled && size != null)
+                        sections.findScrollAnchor(undoFocus.rowKey, 0, projectNoticeIds)
+                    else null
+                if (anchor == null || size == null) {
+                    Modifier.onGloballyPositioned { finishUndoFocus(undoFocus) }
+                } else {
+                    LaunchedEffect(undoFocus, anchor) {
+                        if (undoReturnFocus.isCurrent(undoFocus, inputMode.inputMode)) {
+                            listState.revealMovedProject(undoFocus.rowKey, anchor.index, size)
+                        }
+                        finishUndoFocus(undoFocus)
                     }
-                    undoReturnFocus.finish(undoFocus)
+                    Modifier
                 }
+            }
         LazyColumn(
             Modifier.widthIn(max = 720.dp)
                 .fillMaxSize()
@@ -576,14 +578,6 @@ internal fun ChatListScreen(
                             val canOrganize =
                                 chatActionsEnabled && state.projectList.canOrganize && !deleting
                             val archived = project.archived == true
-                            fun restoreFocusIf(accepted: Boolean, keyboardOnly: Boolean = true) {
-                                if (accepted)
-                                    undoReturnFocus.returningFrom(
-                                        key,
-                                        inputMode.inputMode,
-                                        keyboardOnly,
-                                    )
-                            }
                             val organizationActions = buildList {
                                 if (state.filter == ChatListFilter.Inbox && chatActionsEnabled) {
                                     val index = inboxProjects.indexOfFirst { it.id == project.id }
@@ -602,10 +596,17 @@ internal fun ChatListScreen(
                                                         (if (up) index > 0
                                                         else index < inboxProjects.lastIndex),
                                             ) {
-                                                restoreFocusIf(
-                                                    stepProject(project.id, up),
-                                                    keyboardOnly = false,
-                                                )
+                                                val rowSize =
+                                                    listState.layoutInfo.visibleItemsInfo
+                                                        .firstOrNull { it.key == key }
+                                                        ?.size
+                                                if (stepProject(project.id, up))
+                                                    undoReturnFocus.returningFrom(
+                                                        key,
+                                                        inputMode.inputMode,
+                                                        keyboardOnly = false,
+                                                        revealItemSize = rowSize,
+                                                    )
                                             },
                                         )
                                     }
@@ -621,9 +622,11 @@ internal fun ChatListScreen(
                                             else R.drawable.ic_archive,
                                             enabled = canOrganize,
                                         ) {
-                                            restoreFocusIf(
-                                                setProjectArchived(project.id, !archived),
-                                            )
+                                            if (setProjectArchived(project.id, !archived))
+                                                undoReturnFocus.returningFrom(
+                                                    key,
+                                                    inputMode.inputMode,
+                                                )
                                         },
                                     )
                                 }
@@ -887,6 +890,29 @@ private fun ChatListFilter.emptyMessage(): Int =
     }
 
 private data class ChatListScrollAnchor(val index: Int, val offset: Int)
+
+private suspend fun LazyListState.revealMovedProject(key: String, index: Int, previousSize: Int) {
+    val layout = layoutInfo
+    val item = layout.visibleItemsInfo.firstOrNull { it.key == key && it.index == index }
+    val start = layout.viewportStartOffset
+    val end =
+        maxOf(
+            start + (item?.size ?: previousSize),
+            layout.viewportEndOffset - layout.afterContentPadding,
+        )
+    if (item == null) {
+        val offset = if (index < firstVisibleItemIndex) -start else previousSize - end
+        scrollToItem(index, offset)
+    } else {
+        val delta =
+            when {
+                item.offset < start -> item.offset - start
+                item.offset + item.size > end -> item.offset + item.size - end
+                else -> 0
+            }
+        if (delta != 0) scrollBy(delta.toFloat())
+    }
+}
 
 private class ChatListProjectIds(var ids: Set<String>?)
 

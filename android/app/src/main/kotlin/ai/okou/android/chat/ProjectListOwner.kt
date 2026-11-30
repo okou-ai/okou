@@ -65,6 +65,7 @@ internal constructor(
     internal val creation: ProjectCreation? = null,
     internal val hasArchiveMetadata: Boolean = false,
     internal val organizing: Boolean = false,
+    internal val archivingProjectId: String? = null,
     internal val organizationFailure: Long? = null,
 ) {
     internal val canRename: Boolean
@@ -595,6 +596,8 @@ internal class ProjectListOwner(
                             if (receipt == null) row else row.copy(name = receipt.name)
                         },
                 hasArchiveMetadata = confirmedProjects?.hasArchiveMetadata == true,
+                archivingProjectId =
+                    (organization?.action as? Organization.Archive)?.takeIf { it.archived }?.id,
                 renamingId = pending?.id,
             )
     }
