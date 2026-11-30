@@ -469,8 +469,17 @@ test("voice-draft-audio-015 sends the recorded worklet samples as a playable voi
     "Meta+Shift+E Control+Shift+E",
   );
   click(voiceButton);
-  const composer = await screen.findByRole("textbox", { name: "Message" });
-  const play = await findNamedButton("Play voice message", composer);
+  const editor = await screen.findByRole("textbox", { name: "Message" });
+  const card = editor.closest<HTMLElement>('[data-slot="chat-composer-card"]');
+  if (!card) {
+    throw new Error("Missing composer card");
+  }
+  const play = await findNamedButton("Play voice message", card);
+  expect(
+    queryAllByRoleFast("button", editor).filter((button) => {
+      return button.getAttribute("aria-label") === "Play voice message";
+    }),
+  ).toHaveLength(0);
   const wav = await stored.promise;
   expect(wav.type).toBe("audio/wav");
   const bytes = await wav.arrayBuffer();
@@ -500,8 +509,8 @@ test("voice-draft-audio-015 sends the recorded worklet samples as a playable voi
     expect(play).toHaveTextContent("0:12");
   });
   click(play);
-  click(await findNamedButton("Pause voice message", composer));
-  await findNamedButton("Play voice message", composer);
+  click(await findNamedButton("Pause voice message", card));
+  await findNamedButton("Play voice message", card);
   expect(submitted).toHaveLength(0);
   click(await findEnabledButton("Send"));
   await waitFor(() => {
@@ -603,7 +612,16 @@ test("voice-draft-audio-016 Text button and shortcut transcribe to text while Vo
     uploadingLabel.closest("[data-composer-voice-tray]"),
   ).toHaveTextContent(/^Uploading recording…$/u);
   uploadReady.resolve();
-  await findNamedButton("Play voice message", editor);
+  const card = editor.closest<HTMLElement>('[data-slot="chat-composer-card"]');
+  if (!card) {
+    throw new Error("Missing composer card");
+  }
+  await findNamedButton("Play voice message", card);
+  expect(
+    queryAllByRoleFast("button", editor).filter((button) => {
+      return button.getAttribute("aria-label") === "Play voice message";
+    }),
+  ).toHaveLength(0);
   expect(uploadRequests).toHaveLength(1);
 });
 
@@ -669,85 +687,184 @@ test("voice-draft-audio-017 keeps Text enabled on the recovery tray after a Voic
   });
 });
 
-test.each(["Backspace", "Delete"] as const)(
-  "%s removes only the adjacent draft recording",
-  async (key) => {
-    const fileId = "b0000000-0000-4000-a000-000000000612";
-    const clip = { type: "voice" as const, clips: [{ fileId }] };
-    const reference = {
-      type: "chat_thread" as const,
-      threadId: ATTACHMENT_THREAD_ID,
-      titleSnapshot: "Project notes",
-    };
-    const text = { type: "text" as const, text: "Please summarize " };
-    const submitted: unknown[] = [];
-    mockAttachmentChat(context, {
-      draft: {
-        draftUserMessage: { version: 1, parts: [clip, text, clip, reference] },
-        draftAttachments: null,
+test("restores legacy interleaved voice clips into one composer voice slot and removes all clips at once", async () => {
+  const firstFileId = "b0000000-0000-4000-a000-000000000612";
+  const secondFileId = "b0000000-0000-4000-a000-000000000613";
+  const firstClip = {
+    type: "voice" as const,
+    clips: [{ fileId: firstFileId }],
+  };
+  const secondClip = {
+    type: "voice" as const,
+    clips: [{ fileId: secondFileId }],
+  };
+  const reference = {
+    type: "chat_thread" as const,
+    threadId: ATTACHMENT_THREAD_ID,
+    titleSnapshot: "Project notes",
+  };
+  const text = { type: "text" as const, text: "Please summarize " };
+  const submitted: unknown[] = [];
+  mockAttachmentChat(context, {
+    draft: {
+      draftUserMessage: {
+        version: 1,
+        parts: [firstClip, text, secondClip, reference],
       },
-      onSendRequest: (body) => {
-        submitted.push(body.userMessage);
-      },
-    });
-    mockPrivateUrlSequence(context, {
-      [fileId]: ["https://private-files.example/recording.wav"],
-    });
-    await setupPage({ context, path: `/chats/${ATTACHMENT_THREAD_ID}` });
-    const editor = await screen.findByRole("textbox", { name: "Message" });
-    await waitFor(() => {
-      expect(
-        queryAllByRoleFast("button", editor).filter((button) => {
-          return button.getAttribute("aria-label") === "Play voice message";
-        }),
-      ).toHaveLength(2);
-    });
+      draftAttachments: null,
+    },
+    onSendRequest: (body) => {
+      submitted.push(body.userMessage);
+    },
+  });
+  mockPrivateUrlSequence(context, {
+    [firstFileId]: ["https://private-files.example/recording-1.wav"],
+    [secondFileId]: ["https://private-files.example/recording-2.wav"],
+  });
+  await setupPage({ context, path: `/chats/${ATTACHMENT_THREAD_ID}` });
+  const editor = await screen.findByRole("textbox", { name: "Message" });
+  const card = editor.closest<HTMLElement>('[data-slot="chat-composer-card"]');
+  if (!card) {
+    throw new Error("Missing composer card");
+  }
+  const play = await findNamedButton("Play voice message", card);
+  expect(
+    queryAllByRoleFast("button", card).filter((button) => {
+      return button.getAttribute("aria-label") === "Play voice message";
+    }),
+  ).toHaveLength(1);
+  expect(
+    queryAllByRoleFast("button", editor).filter((button) => {
+      return button.getAttribute("aria-label") === "Play voice message";
+    }),
+  ).toHaveLength(0);
+
+  const [, firstMeta, secondMeta] = play.querySelectorAll("audio");
+  if (!firstMeta || !secondMeta) {
+    throw new Error(
+      "Expected metadata elements for both aggregated voice clips",
+    );
+  }
+  Object.defineProperty(firstMeta, "duration", { value: 5 });
+  fireEvent.durationChange(firstMeta);
+  Object.defineProperty(secondMeta, "duration", { value: 7 });
+  fireEvent.durationChange(secondMeta);
+  await waitFor(() => {
+    expect(play).toHaveTextContent("0:12");
+  });
+
+  click(await findNamedButton("Remove voice draft", card));
+  await waitFor(() => {
     expect(
-      queryAllByRoleFast("button", editor).filter((button) => {
-        return button.getAttribute("aria-label") === "Remove voice draft";
+      queryAllByRoleFast("button", card).filter((button) => {
+        return button.getAttribute("aria-label") === "Play voice message";
       }),
     ).toHaveLength(0);
-    editor.focus();
-    const draftText = Array.from(editor.querySelector("p")!.childNodes).find(
-      (node) => {
-        return (
-          node.nodeType === Node.TEXT_NODE && node.textContent === text.text
-        );
+  });
+  expect(editor).toHaveTextContent("Please summarize");
+  expect(editor).toHaveTextContent("Project notes");
+
+  click(await findEnabledButton("Send"));
+  await waitFor(() => {
+    expect(submitted).toStrictEqual([userMessage([text, reference])]);
+  });
+});
+
+test("aggregates consecutive recordings into one voice slot and submits them in recording order", async () => {
+  const firstFileId = "b0000000-0000-4000-a000-000000000631";
+  const secondFileId = "b0000000-0000-4000-a000-000000000632";
+  const uploadedIds = [firstFileId, secondFileId];
+  let uploadIndex = 0;
+  const submitted: unknown[] = [];
+
+  createChatCapabilityHelpers(context).installCapabilityChat({
+    events: completedConversation("Ready for multi-clip voice."),
+    onSend: (send) => {
+      submitted.push(send.userMessage);
+    },
+  });
+  context.mocks.browser.voiceInput({ rms: 0.2 });
+  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
+    return respond(200, {
+      switches: {},
+      effectiveSwitches: { composerVoiceMessages: true },
+    });
+  });
+  context.mocks.api(uploadsContract.preparePrivate, ({ body, respond }) => {
+    const id = uploadedIds[uploadIndex]!;
+    uploadIndex += 1;
+    return respond(200, {
+      id,
+      filename: "Voice recording.wav",
+      url: new URL(
+        artifactReferencePath(id, "Voice recording.wav"),
+        location.origin,
+      ).href,
+      contentType: body.contentType,
+      size: body.size,
+      uploadUrl: `https://storage.example.test/${id}`,
+      uploadHeaders: {},
+    });
+  });
+  for (const id of uploadedIds) {
+    context.mocks.http.put(`https://storage.example.test/${id}`, () => {
+      return new HttpResponse(null, { status: 200 });
+    });
+  }
+  context.mocks.api(uploadsContract.complete, ({ body, respond }) => {
+    return respond(200, {
+      id: body.id,
+      filename: "Voice recording.wav",
+      url: new URL(
+        artifactReferencePath(body.id, "Voice recording.wav"),
+        location.origin,
+      ).href,
+      contentType: "audio/wav",
+      size: 54,
+    });
+  });
+  mockPrivateUrlSequence(context, {
+    [firstFileId]: ["https://private-files.example/recording-a.wav"],
+    [secondFileId]: ["https://private-files.example/recording-b.wav"],
+  });
+
+  await setupPage({ context, path: RUN_PATH });
+  await screen.findByText("Ready for multi-clip voice.");
+  const editor = await screen.findByRole("textbox", { name: "Message" });
+  const card = editor.closest<HTMLElement>('[data-slot="chat-composer-card"]');
+  if (!card) {
+    throw new Error("Missing composer card");
+  }
+
+  click(await findEnabledButton("Voice input"));
+  click(await findEnabledButton("Voice"));
+  await findNamedButton("Play voice message", card);
+
+  click(await findEnabledButton("Voice input"));
+  click(await findEnabledButton("Voice"));
+  await waitFor(() => {
+    const play = queryAllByRoleFast("button", card).filter((button) => {
+      return button.getAttribute("aria-label") === "Play voice message";
+    });
+    expect(play).toHaveLength(1);
+    expect(play[0]?.querySelectorAll("audio")).toHaveLength(3);
+  });
+
+  click(await findEnabledButton("Send"));
+  await waitFor(() => {
+    expect(submitted).toStrictEqual([
+      {
+        version: 1,
+        parts: [
+          {
+            type: "voice",
+            clips: [{ fileId: firstFileId }, { fileId: secondFileId }],
+          },
+        ],
       },
-    );
-    if (!draftText) {
-      throw new Error("Missing text between the two recordings");
-    }
-    window
-      .getSelection()!
-      .collapse(draftText, key === "Backspace" ? 0 : text.text.length);
-    document.dispatchEvent(new Event("selectionchange"));
-    fireEvent.keyDown(editor, {
-      key,
-      code: key,
-      keyCode: key === "Backspace" ? 8 : 46,
-    });
-    await waitFor(() => {
-      expect(
-        queryAllByRoleFast("button", editor).filter((button) => {
-          return button.getAttribute("aria-label") === "Play voice message";
-        }),
-      ).toHaveLength(1);
-    });
-    expect(editor).toHaveTextContent("Please summarize");
-    expect(editor).toHaveTextContent("Project notes");
-    click(await findEnabledButton("Send"));
-    await waitFor(() => {
-      expect(submitted).toStrictEqual([
-        userMessage(
-          key === "Backspace"
-            ? [text, clip, reference]
-            : [clip, text, reference],
-        ),
-      ]);
-    });
-  },
-);
+    ]);
+  });
+});
 
 async function visitAs(id: string) {
   const app = createTestRuntime(context);

@@ -1,13 +1,12 @@
 import SwiftUI
 import UIKit
 
-/// A single playback target, whether TextKit places it among words or a row presents it alone.
+/// A single playback target for a voice message or composer voice draft.
 final class VoiceClipControl: UIControl {
   enum Style: Hashable {
-    case inline, compact, full
+    case compact, full
   }
 
-  static let visualHeight: CGFloat = 28
   private static let barHeights: [CGFloat] = [
     5, 9, 16, 12, 6, 18, 24, 14, 7, 13, 20, 10, 5, 11, 18, 23, 14, 6, 12, 17, 8, 4
   ]
@@ -33,10 +32,6 @@ final class VoiceClipControl: UIControl {
   private var metadata: Task<Void, Never>?
   var duration: TimeInterval?
   private var progress = 0.0
-
-  nonisolated static func preferredWidth(font: UIFont) -> CGFloat {
-    max(104, ceil(font.pointSize * 6))
-  }
 
   init(
     fileIDs: [String], style: Style, playback: VoiceClipPlayback?, fontSize: CGFloat,
@@ -100,16 +95,12 @@ final class VoiceClipControl: UIControl {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    let inline = style == .inline
-    let height = inline ? min(bounds.height, Self.visualHeight) : bounds.height
-    let width = max(0, bounds.width - (inline ? OkouSpace.xs : 0))
+    let height = bounds.height
+    let width = bounds.width
     let inset: CGFloat
     let discSize: CGFloat
     let minimumTimeWidth: CGFloat
     switch style {
-    case .inline:
-      (inset, discSize, minimumTimeWidth) = (OkouSpace.xs, 20, 38)
-      chip.layer.cornerRadius = OkouRadius.small
     case .compact:
       (inset, discSize, minimumTimeWidth) = (OkouSpace.sm, 26, 33)
       chip.layer.cornerRadius = 12
@@ -117,20 +108,19 @@ final class VoiceClipControl: UIControl {
       (inset, discSize, minimumTimeWidth) = (OkouSpace.md, 32, 48)
       chip.layer.cornerRadius = height / 2
     }
-    chip.frame = CGRect(x: 0, y: (bounds.height - height) / 2, width: width, height: height)
+    chip.frame = CGRect(x: 0, y: 0, width: width, height: height)
     disc.frame = CGRect(x: inset, y: (height - discSize) / 2, width: discSize, height: discSize)
     disc.layer.cornerRadius = discSize / 2
-    let glyphInset: CGFloat = inline ? 0 : discSize / 4
+    let glyphInset = discSize / 4
     glyph.frame = disc.bounds.insetBy(dx: glyphInset, dy: glyphInset)
     let timeWidth = min(
       max(minimumTimeWidth, time.intrinsicContentSize.width),
       max(0, width - disc.frame.maxX - inset))
     time.frame = CGRect(
-      x: width - timeWidth - (inline ? OkouSpace.sm : inset), y: 0, width: timeWidth, height: height
+      x: width - timeWidth - inset, y: 0, width: timeWidth, height: height
     )
-    let gap: CGFloat = inline ? OkouSpace.xs : inset
-    let start = disc.frame.maxX + gap
-    let pitch = max(0, time.frame.minX - gap - start) / CGFloat(bars.count)
+    let start = disc.frame.maxX + inset
+    let pitch = max(0, time.frame.minX - inset - start) / CGFloat(bars.count)
     for (index, bar) in bars.enumerated() {
       let barHeight = Self.barHeights[index] * (style == .full ? 1 : 0.67)
       bar.frame = CGRect(
@@ -145,7 +135,7 @@ final class VoiceClipControl: UIControl {
   }
 
   func updateFontSize(_ fontSize: CGFloat) {
-    let size = max(12, fontSize * (style == .inline ? 0.71 : 0.82))
+    let size = max(12, fontSize * 0.82)
     if time.font?.pointSize != size {
       time.font = UIFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)
     }
@@ -171,10 +161,10 @@ final class VoiceClipControl: UIControl {
     progress = duration.map { $0 > 0 ? elapsed / $0 : 0 } ?? 0
     switch state {
     case .ready, .paused:
-      glyph.image = OkouIcon.uiImage(style == .inline ? "circle-play" : "play")
+      glyph.image = OkouIcon.uiImage("play")
       accessibilityLabel = String(localized: "Play voice recording")
     case .playing:
-      glyph.image = OkouIcon.uiImage(style == .inline ? "circle-pause" : "pause")
+      glyph.image = OkouIcon.uiImage("pause")
       accessibilityLabel = String(localized: "Pause voice recording")
     case .loading:
       glyph.image = OkouIcon.uiImage("hourglass")
@@ -199,13 +189,53 @@ final class VoiceClipControl: UIControl {
     chip.backgroundColor = UIColor(isHighlighted ? OkouColor.statePressed : fill)
     chip.layer.borderWidth = OkouSpace.hairline
     chip.layer.borderColor = UIColor(OkouColor.border).resolvedColor(with: traitCollection).cgColor
-    disc.backgroundColor = style == .inline ? .clear : UIColor(OkouColor.foreground)
-    glyph.tintColor = UIColor(style == .inline ? OkouColor.foreground : OkouColor.background)
+    disc.backgroundColor = UIColor(OkouColor.foreground)
+    glyph.tintColor = UIColor(OkouColor.background)
     time.textColor = UIColor(OkouColor.mutedForeground)
     for (index, bar) in bars.enumerated() {
       let played = Double(index + 1) / Double(bars.count) <= progress
       bar.backgroundColor = UIColor(
         played ? OkouMediaColor.voiceProgress : OkouColor.mutedForeground)
     }
+  }
+}
+
+/// Renders all recorded segments for one message or draft in a single sequential player.
+struct MessageVoicePlayer: UIViewRepresentable {
+  let fileIDs: [String]
+  let style: VoiceClipControl.Style
+  let playback: VoiceClipPlayback?
+  let identifier: String
+  @ScaledMetric(relativeTo: .body) private var fontSize: CGFloat = 17
+
+  init(
+    fileIDs: [String], style: VoiceClipControl.Style, playback: VoiceClipPlayback?,
+    identifier: String = "message-voice-player"
+  ) {
+    self.fileIDs = fileIDs
+    self.style = style
+    self.playback = playback
+    self.identifier = identifier
+  }
+
+  func makeUIView(context: Context) -> VoiceClipControl {
+    let control = VoiceClipControl(
+      fileIDs: fileIDs, style: style, playback: playback, fontSize: fontSize)
+    control.accessibilityIdentifier = identifier
+    return control
+  }
+
+  func updateUIView(_ control: VoiceClipControl, context: Context) {
+    control.playback = playback
+    control.updateFontSize(fontSize)
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, uiView: VoiceClipControl, context: Context)
+    -> CGSize?
+  {
+    let width: CGFloat = style == .full ? 245 : 136
+    let height: CGFloat = style == .full ? 48 : OkouControl.minimumTarget
+    return CGSize(
+      width: min(width, proposal.width ?? width), height: max(height, ceil(fontSize * 1.5)))
   }
 }

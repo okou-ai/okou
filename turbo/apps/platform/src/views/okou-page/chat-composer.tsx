@@ -172,6 +172,7 @@ import {
 } from "./subscription-linking.tsx";
 import { LoadingSwitch } from "../components/loading-switch.tsx";
 import { AttachmentChips } from "./attachment-chips.tsx";
+import { VoiceMessagePlayer } from "./voice-message-player.tsx";
 import { ComposerModelPanel } from "./components/composer-model-panel.tsx";
 import {
   selectedModelDisplayName,
@@ -3684,6 +3685,45 @@ function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
   );
 }
 
+function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
+  const voicePlayer = useGet(signals.draft.voicePlayer$);
+  const voiceClipIds = useGet(signals.draft.voiceClipIds$);
+  const clearVoiceClips = useSet(signals.draft.clearVoiceClips$);
+  const notifyDraftChanged = useComposerDraftChange(signals);
+  const { t } = useTranslation();
+
+  if (!voicePlayer) {
+    return null;
+  }
+  return (
+    <div
+      data-slot="composer-voice-draft"
+      className="flex flex-wrap items-center gap-2 px-4 pt-3"
+    >
+      <div className="relative inline-flex items-center">
+        <VoiceMessagePlayer
+          key={voiceClipIds.join(",")}
+          player={voicePlayer}
+          variant="compact"
+        />
+        <IconTooltipButton
+          type="button"
+          onClick={() => {
+            clearVoiceClips();
+            notifyDraftChanged();
+          }}
+          className="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-muted hover:bg-destructive hover:text-destructive-foreground transition-colors"
+          aria-label={t(($) => {
+            return $.chat.voice.removeDraft;
+          })}
+        >
+          <X size={9} />
+        </IconTooltipButton>
+      </div>
+    </div>
+  );
+}
+
 function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
   const attachments = useGet(signals.draft.attachments$);
   const removeAttachment = useSet(signals.draft.removeAttachment$);
@@ -4171,6 +4211,7 @@ function ComposerCard({
           ref={actions.bind}
           className={cn("flex flex-col", layoutHeightClassNames.shell)}
         >
+          <ComposerVoiceDraft signals={signals} />
           <ComposerAttachments signals={signals} />
           <ComposerInputSlot
             signals={signals}

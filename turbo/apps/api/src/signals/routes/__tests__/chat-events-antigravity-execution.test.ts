@@ -268,16 +268,23 @@ describe("Antigravity execution", () => {
       );
       expect(execution.appendSystemPrompt).toContain("# Conversation Guidance");
 
-      // Queue a voice message while the Antigravity run is active and verify
-      // mid-turn steering uses the same voice command and silent-first guidance.
+      // Queue an interleaved voice + text message while the Antigravity run is
+      // active and verify mid-turn steering aggregates all clips into one
+      // leading [Voice message] block before the unified text body.
       await requestSendEvent(
         actor,
         {
           threadId: run.threadId,
-          prompt: "[Voice message]",
+          prompt: "Before middle after",
           userMessage: {
             version: 1,
-            parts: [{ type: "voice", clips: [{ fileId: steerClip }] }],
+            parts: [
+              { type: "text", text: "Before " },
+              { type: "voice", clips: [{ fileId: clip1 }] },
+              { type: "text", text: " middle " },
+              { type: "voice", clips: [{ fileId: steerClip }] },
+              { type: "text", text: " after" },
+            ],
           },
         },
         [201],
@@ -289,11 +296,16 @@ describe("Antigravity execution", () => {
       if (!steered.input) {
         throw new Error("Expected steered voice input");
       }
+      expect(steered.input.prompt.match(/\[Voice message\]/gu)).toHaveLength(1);
       expect(steered.input.prompt).toContain(
-        `okou transcribe ${VOICE_TRANSCRIPTION_MODEL} --file-id ${steerClip}`,
+        `okou transcribe ${VOICE_TRANSCRIPTION_MODEL} --file-id ${clip1} --file-id ${steerClip}`,
       );
       expect(steered.input.prompt).toContain(
         "before sending any visible reply or progress update",
+      );
+      expect(steered.input.prompt).toContain("\n\nBefore middle after");
+      expect(steered.input.prompt.indexOf("[Voice message]")).toBeLessThan(
+        steered.input.prompt.indexOf("Before middle after"),
       );
       await expect(
         fixture.api.declareSteeredInput(

@@ -19,9 +19,7 @@ struct UserMessageView<SendingIndicator: View>: View {
   var body: some View {
     let files = message.attachments.filter { !$0.isVoiceRecording }
     let parts = document.transcriptBodyParts
-    let voiceIDs =
-      parts.contains { $0.type == "voice" }
-      ? [] : message.attachments.filter(\.isVoiceRecording).map(\.id)
+    let voiceIDs = message.attachments.filter(\.isVoiceRecording).map(\.id)
     let hasBody = !parts.isEmpty || message.inputError != nil
     let playback = loadsAttachments ? voicePlayback : nil
     let bubbleInset: CGFloat = 14
@@ -49,7 +47,7 @@ struct UserMessageView<SendingIndicator: View>: View {
         UserMessageBubbleLayout {
           VStack(alignment: .leading, spacing: OkouSpace.ten) {
             UserMessageBody(
-              parts: parts, webURL: webURL, playback: playback,
+              parts: parts, webURL: webURL,
               sourceTitle: document.annotation?.isForwardedChat == true
                 ? document.annotation?.titleSnapshot : nil)
             if let error = message.inputError {
@@ -122,7 +120,6 @@ struct ConversationSendingIndicator: View {
 private struct UserMessageBody: View {
   let parts: [ChatUserMessage.Part]
   let webURL: URL
-  let playback: VoiceClipPlayback?
   let sourceTitle: String?
 
   private struct Group: Identifiable {
@@ -164,8 +161,6 @@ private struct UserMessageBody: View {
               UserMessageInlineText(parts: part.note ?? [], webURL: webURL)
             }
           }
-        } else if group.parts.contains(where: { $0.type == "voice" }) {
-          UserMessageVoiceText(parts: group.parts, webURL: webURL, playback: playback)
         } else {
           UserMessageInlineText(parts: group.parts, webURL: webURL)
         }
