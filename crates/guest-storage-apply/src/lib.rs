@@ -77,7 +77,6 @@ mod source;
 mod tar_metadata;
 mod telemetry;
 mod template_guidance;
-mod workflow_document;
 
 use guest_contracts::storage_manifest::Manifest;
 use guest_telemetry::{log_error, log_info, telemetry::record_sandbox_op};
@@ -430,19 +429,7 @@ fn run_manifest_with_files_in_runtime(
         result.is_ok(),
         None,
     );
-    result?;
-    // Temporary migration reader: shared immutable packages retain their source
-    // names/layout. Normalize only the materialized Workflow, never the cache.
-    // Retire once staff and external copies declare their own names in SKILL.md
-    // and old readers have drained.
-    // https://github.com/okou-ai/okou/issues/46783
-    match workflow_document::apply(&manifest.storages) {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            log_error!(LOG_TAG, "Workflow document materialization failed: {error}");
-            Err(ApplyFailure::from_target_io(&error))
-        }
-    }
+    result
 }
 
 fn bind_inline_archives<'input>(

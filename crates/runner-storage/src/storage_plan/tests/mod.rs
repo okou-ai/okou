@@ -410,6 +410,10 @@ fn only_current_memory_without_other_storage_work_uses_root_observation() {
     ));
     let workflow_previous = StorageFingerprints::from_manifest(&workflow);
     let plan = build_storage_plan(&workflow, Some(&workflow_previous)).unwrap();
+    assert!(plan.needs_only_memory_root_check(memory));
+
+    workflow.storages[0].vas_version_id = "v2".into();
+    let plan = build_storage_plan(&workflow, Some(&workflow_previous)).unwrap();
     assert!(!plan.needs_only_memory_root_check(memory));
 }
 

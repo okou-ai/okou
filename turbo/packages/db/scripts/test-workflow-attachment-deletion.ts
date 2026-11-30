@@ -4,11 +4,11 @@ import { prepareWorkflowAttachmentBundle } from "@okouai/core/workflow-attachmen
 import postgres from "postgres";
 
 /** Validate the installed deletion function on replayed and fresh schemas. */
-export async function validateInactiveWorkflowAttachmentDeletion(
+export async function validateWorkflowAttachmentDeletion(
   databaseUrl: string,
 ): Promise<void> {
   const sql = postgres(databaseUrl, { max: 1 });
-  const orgId = `inactive-attachments-${randomUUID()}`;
+  const orgId = `workflow-attachments-${randomUUID()}`;
   const sourceId = "81234567-49ab-4ef0-b234-56789abcdef0";
   // Stable ID assigned by the inactive batch migration for this source.
   const copyId = "1cf8de92-33c5-5a65-841e-5abfa45c3b6d";
@@ -18,10 +18,12 @@ export async function validateInactiveWorkflowAttachmentDeletion(
     [{ path: "reference.txt", content: Buffer.from("source attachment") }],
   );
   assert.ok(descriptor.kind === "bundle");
-  const foreignDescriptor = {
-    ...descriptor,
-    objectKey: descriptor.objectKey.replace(orgId, "org_other"),
-  };
+  const { descriptor: ownedCopy } = await prepareWorkflowAttachmentBundle(
+    orgId,
+    copyId,
+    [{ path: "reference.txt", content: Buffer.from("copied attachment") }],
+  );
+  assert.ok(ownedCopy.kind === "bundle");
 
   const deleteWorkflow = async (workflowId: string) => {
     const [row] = await sql`
@@ -40,7 +42,7 @@ export async function validateInactiveWorkflowAttachmentDeletion(
         (${sourceId}, ${orgId}, 'original', 'owner',
           'owner', 'owner', ${sql.json(descriptor)}),
         (${copyId}, ${orgId}, 'legacy--wf-original', 'owner',
-          'owner', 'owner', ${sql.json(foreignDescriptor)})
+          'owner', 'owner', ${sql.json(descriptor)})
     `;
     await assert.rejects(deleteWorkflow(copyId), {
       code: "P0001",
@@ -49,10 +51,15 @@ export async function validateInactiveWorkflowAttachmentDeletion(
     const [invalidCopy] = await sql`
       SELECT attachments FROM workflows WHERE org_id = ${orgId} AND id = ${copyId}
     `;
-    assert.deepEqual(invalidCopy?.attachments, foreignDescriptor);
+    assert.deepEqual(invalidCopy?.attachments, descriptor);
+    assert.equal(
+      (await sql`SELECT id FROM background_jobs WHERE org_id = ${orgId}`)
+        .length,
+      0,
+    );
 
     await sql`
-      UPDATE workflows SET attachments = ${sql.json(descriptor)}
+      UPDATE workflows SET attachments = ${sql.json(ownedCopy)}
       WHERE org_id = ${orgId} AND id = ${copyId}
     `;
     assert.equal(await deleteWorkflow(copyId), "true");
@@ -62,15 +69,20 @@ export async function validateInactiveWorkflowAttachmentDeletion(
     assert.deepEqual(Array.from(remaining), [
       { id: sourceId, attachments: descriptor },
     ]);
-    assert.equal(
-      (await sql`SELECT id FROM background_jobs WHERE org_id = ${orgId}`)
-        .length,
-      0,
-    );
+    const copyJobs = await sql`
+      SELECT kind, input FROM background_jobs WHERE org_id = ${orgId}
+    `;
+    assert.deepEqual(Array.from(copyJobs), [
+      {
+        kind: "workflow-attachment-cleanup",
+        input: { workflowId: copyId, objectKey: ownedCopy.objectKey },
+      },
+    ]);
 
     assert.equal(await deleteWorkflow(sourceId), "true");
     const jobs = await sql`
-      SELECT kind, input FROM background_jobs WHERE org_id = ${orgId}
+      SELECT kind, input FROM background_jobs
+      WHERE org_id = ${orgId} AND input->>'workflowId' = ${sourceId}
     `;
     assert.deepEqual(Array.from(jobs), [
       {
