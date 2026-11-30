@@ -29,8 +29,9 @@ Admission and callback ordering
 ``begin_delivery()`` counts the entire pending flush before admission starts
 because a delivery callback may complete synchronously inside the enqueue call.
 Each callback decrements ``remaining_batch_count`` and records a retryable
-outcome when applicable. Admission completion then reconciles that callback
-state with the admitted prefix:
+outcome by batch identity when applicable. The flush and callbacks keep the
+batch objects alive. Admission completion then reconciles that callback state
+with the admitted prefix:
 
 * When admitted callbacks remain unresolved, the admitted prefix stays in the
   delivering domain, ``remaining_batch_count`` becomes the number of unresolved
@@ -339,20 +340,17 @@ class _UsageBufferState:
             return None
 
         if outcome == "retryable_failure":
-            delivering_flush.retryable_batches.append(pending_batch)
+            delivering_flush.retryable_batch_ids.add(id(pending_batch))
         delivering_flush.remaining_batch_count -= 1
         if delivering_flush.remaining_batch_count > 0:
             return None
 
         del self._delivering_flushes[id(pending_flush)]
         completed_flush = delivering_flush.pending_flush
-        retryable_batch_ids = {
-            id(pending_batch) for pending_batch in delivering_flush.retryable_batches
-        }
         retryable_batches = [
             pending_batch
             for pending_batch in completed_flush.batches
-            if id(pending_batch) in retryable_batch_ids
+            if id(pending_batch) in delivering_flush.retryable_batch_ids
         ]
         retain_result = self._retain_batches_for_retry(
             completed_flush.flush_sequence,
@@ -390,13 +388,11 @@ class _UsageBufferState:
                 )
                 delivering_flush.remaining_batch_count = remaining_admitted_count
             else:
-                retryable_batch_ids = {
-                    id(pending_batch) for pending_batch in delivering_flush.retryable_batches
-                }
                 batches_to_retain = [
                     pending_batch
                     for index, pending_batch in enumerate(pending_flush.batches)
-                    if index >= admitted_batch_count or id(pending_batch) in retryable_batch_ids
+                    if index >= admitted_batch_count
+                    or id(pending_batch) in delivering_flush.retryable_batch_ids
                 ]
                 retain_result = self._retain_batches_for_retry(
                     pending_flush.flush_sequence,
