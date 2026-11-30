@@ -10,6 +10,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.147.3](https://github.com/okou-ai/okou/compare/api-v2.147.2...api-v2.147.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* target remote channels and recover device access ([#51984](https://github.com/okou-ai/okou/issues/51984)) ([3a61865](https://github.com/okou-ai/okou/commit/3a6186550bbc788226e2ef50fc7e9a2c32c47866))
+
 ## [2.147.2](https://github.com/okou-ai/okou/compare/api-v2.147.1...api-v2.147.2) (2026-11-30)
 
 
