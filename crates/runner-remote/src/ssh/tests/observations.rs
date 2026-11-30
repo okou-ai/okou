@@ -266,11 +266,21 @@ async fn report_failure_or_timeout_cannot_hold_the_guest_stream_or_replay_comman
         let mut h = Harness::new(Reply::default()).await;
         let dispatcher = h.take_dispatcher();
         let resolve = h.resolve(h.credential(true)).await;
+        let report_received = std::sync::Arc::new(tokio::sync::Notify::new());
+        let report_path = format!("/api/runners/runs/{}/ssh/observations", h.run);
         let report = h
             .api
             .mock_async(|when, then| {
-                when.method("POST")
-                    .path(format!("/api/runners/runs/{}/ssh/observations", h.run));
+                let when = when.method("POST").path(report_path.as_str());
+                if !delay.is_zero() {
+                    let report_received = std::sync::Arc::clone(&report_received);
+                    when.is_true(move |request| {
+                        if request.method_str() == "POST" && request.uri().path() == report_path {
+                            report_received.notify_one();
+                        }
+                        true
+                    });
+                }
                 then.status(status).delay(delay);
             })
             .await;
@@ -280,10 +290,19 @@ async fn report_failure_or_timeout_cannot_hold_the_guest_stream_or_replay_comman
         assert_eq!(super::terminal(&frames)["type"], "finished");
         assert_eq!(h.observed.reservations.load(Ordering::SeqCst), 0);
         drop(h.control.try_fence_normal_operations().unwrap());
-        tokio::time::timeout(Duration::from_secs(3), dispatcher.shutdown())
-            .await
-            .unwrap()
-            .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            let (result, ()) = tokio::join!(dispatcher.shutdown(), async {
+                if !delay.is_zero() {
+                    report_received.notified().await;
+                    // The HTTP peer has the full POST and still holds its reply.
+                    raw_http_test_support::clock::advance_timer_phase(Duration::from_secs(1)).await;
+                }
+            });
+            result
+        })
+        .await
+        .unwrap()
+        .unwrap();
         report.assert_calls_async(1).await;
         resolve.assert_calls_async(1).await;
         assert_eq!(h.observed.commands.lock().unwrap().len(), 1);

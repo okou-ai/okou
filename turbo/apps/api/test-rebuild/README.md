@@ -663,3 +663,13 @@ The comparable outstanding pool decreased from 554 to 502. The separate pool abo
 The Stripe retest queue separately records 3 existing IDs and 4 accepted execution rows in 1 file(s). Local tiers are 600 ms (3), 800 ms (1). 134 execution rows remain across 9 files. The queue includes the individual file and ID for each remaining row.
 
 Main advanced through the Runner idle-tail refactor (#52175) and the Runner rootfs fixture change (#52176). The sync introduced no API files or post-freeze IDs. The file-size and Knip cleanup entries remain open while the working evidence is needed. Each accepted file passed its gate and one seeded shuffle. The five whole-pool shuffles are due when the first sweep finishes.
+
+### Round 71 public API journeys and Stripe retests
+
+The first sweep handled 52 IDs and rewrote 46. Accepted first-sweep Run tiers were 600 ms (2), 800 ms (23), 1000 ms (21). The round also revisited 6 older cases, with accepted tiers of 800 ms (3), 1000 ms (3). The frozen ledger has 2,903 rewritten, 153 revisit and 495 skipped.
+
+The comparable outstanding pool went from 502 to 444. The separate pool above 1000 ms went from 17 to 23. Newly measured over-budget IDs are integration-model-recovery-slack-003 integration-model-recovery-slack-010 integration-model-recovery-slack-012 integrations-feishu-message-003 integrations-slack-message-002 integrations-slack-message-003. `round-71-cold.tsv` contains the independent samples for the round.
+
+The Stripe retest queue recorded 3 existing IDs and 3 accepted execution rows. Their local tiers were 600 ms (2), 800 ms (1). The detailed queue retains 131 pending execution rows across 9 files, including 69 rows at their original 400 ms tier.
+
+Main was synchronized at `67458063`. The synchronized Runner SSH observation and Ably reconnect changes introduced no API test files or post-freeze IDs. The earlier PDF cross-Run replay gap remains open. The Feishu DM file send `integrations-feishu-message-025` passed its functional run and remains in the pool pending independent cold calibration. Timer-dependent Telegram multi-part sends remain deferred. Every accepted test file passed its gate and one shuffle. The five whole-pool shuffles are due when the first sweep finishes. The file-size and Knip cleanup entries remain open.
