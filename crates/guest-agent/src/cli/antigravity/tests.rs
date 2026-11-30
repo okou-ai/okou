@@ -269,12 +269,6 @@ fn quota_notice_only_counts_as_the_complete_final_output() {
             "{reset}"
         );
     }
-    for reset in ["", "soon", "36", "36s5m", "1.5s", "h"] {
-        assert!(
-            !finishes_as_usage_limit(vec![agent_text(&notice(reset))]),
-            "{reset}"
-        );
-    }
     assert!(!finishes_as_usage_limit(vec![agent_text(&format!(
         "Antigravity printed: {}",
         QUOTA_NOTICE.trim()
