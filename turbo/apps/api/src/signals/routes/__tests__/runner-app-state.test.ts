@@ -11,10 +11,13 @@ import {
   DIRECT_APP_STATE_CAPABILITY,
   runnerAppStateContract,
 } from "@okouai/api-contracts/contracts/computer-use";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { env, mockEnv } from "../../../lib/env";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { testContext } from "../../../__tests__/test-context";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { remoteDevicesRoutes } from "../remote-devices";
 import { runnerAppStateRoutes } from "../runner-app-state";
+import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 test("requires official Runner authentication and a current direct command", async () => {
@@ -47,7 +50,35 @@ test("only the assigned Runner and claimed Mac can deliver an opted-in capture",
   const mac = await api.startComputerUseHost(actor, {
     supportedCapabilities: capabilities,
   });
-  const run = await owner.launchRun(actor, mac.hostId);
+  const run = await owner.launchRun(actor);
+  await owner.run(async () => {
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const headers = { authorization: "Bearer clerk-session" };
+    const directory = await accept(devices.list({ headers }), [200]);
+    const macDevice = directory.body.devices.find(({ channels }) => {
+      return channels.some(({ id, kind }) => {
+        return id === mac.hostId && kind === "desktop";
+      });
+    });
+    if (!macDevice) {
+      throw new Error("Expected the registered Mac's Remote Device");
+    }
+    await accept(
+      devices.approve({
+        headers,
+        params: { threadId: run.threadId },
+        body: { deviceId: macDevice.id },
+      }),
+      [200],
+    );
+  });
   const { runnerId, heartbeatGeneration } = createRunsApi(
     context,
   ).dispatchedRun(run.runId);
@@ -56,6 +87,7 @@ test("only the assigned Runner and claimed Mac can deliver an opted-in capture",
   const auth = { bearer: run.token };
   const request = {
     kind: "app.state",
+    hostId: mac.hostId,
     app: "com.apple.TextEdit",
     appStateRunner: receiver,
   } as const;

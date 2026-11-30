@@ -49,6 +49,7 @@ describe("isFeatureEnabled", () => {
     ).toBe(false);
   });
   it.each([
+    FeatureSwitchKey.RemoteDevices,
     FeatureSwitchKey.MemberConnectorAccountAccess,
     FeatureSwitchKey.ComposerVoiceMessages,
     FeatureSwitchKey.HideEmptyForYou,
