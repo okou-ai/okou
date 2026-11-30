@@ -152,7 +152,7 @@ def observe_client_event(
     """Track bounded request intent on one WebSocket flow."""
     state = flow.metadata.get(_MODEL_WEBSOCKET_PREWARM_STATE)
     if event.request_kind != "unknown" and not event.is_prewarm:
-        run_usage.websocket_pending(flow, pending=True)
+        run_usage.mark_websocket_pending(flow)
     if not isinstance(state, _OpenAIResponsesPrewarmState):
         return
 
@@ -294,7 +294,7 @@ def feed_usage(
                 or prewarm_state.active_response.intent != "prewarm"
             )
         ):
-            run_usage.websocket_pending(flow, pending=True)
+            run_usage.mark_websocket_pending(flow)
 
     usage_result = inspection.usage
     inspection_error = inspection.usage_error
