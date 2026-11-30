@@ -15,3 +15,8 @@ src/signals/routes/__tests__/teams-bot-public-run.test.ts	integrations-teams-004
 src/signals/routes/__tests__/teams-bot-public-run.test.ts	integrations-teams-005	first-sweep	790.6,756.7,774.2	774.2	790.6	800	0
 src/signals/routes/__tests__/teams-bot-public-run.test.ts	chat-event-annotations-003	first-sweep	718.4,742.1,846.1	742.1	846.1	1000	0
 src/signals/routes/__tests__/teams-bot-public-run.test.ts	teams-bot-compose-owner-001	first-sweep	735.5,742.2,722.9	735.5	742.2	-	0
+src/signals/routes/__tests__/banking-public-run.test.ts	banking-002	first-sweep	661.4,643.5,642.9	643.5	661.4	800	0
+src/signals/routes/__tests__/banking-public-run.test.ts	banking-003	first-sweep	679.4,679.2,665.7	679.2	679.4	800	0
+src/signals/routes/__tests__/banking-public-run.test.ts	banking-004	first-sweep	657.3,656.6,635.3	656.6	657.3	800	0
+src/signals/routes/__tests__/banking-public-run.test.ts	banking-006	first-sweep	719.3,757.1,721.9	721.9	757.1	800	0
+src/signals/routes/__tests__/banking-public-run.test.ts	banking-007	first-sweep	652.7,666.9,663.5	663.5	666.9	800	0
