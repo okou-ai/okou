@@ -61,6 +61,28 @@ class ProactiveSettingsModelTest {
     }
 
     @Test
+    fun pendingMorningReadHasItsOwnClockAndLeavingClearsIt() = runTest {
+        ChatListApiFixture().use { api ->
+            val fixture = ProactiveSettingsApiFixture(api)
+            val response = CountDownLatch(1)
+            fixture.beforeMorningRead = { check(response.await(10, TimeUnit.SECONDS)) }
+            val model = model(api)
+            try {
+                assertNull(model.morningBrief.state.value.initialReadStartedAt)
+                model.visible(true)
+                val suggestions = model.suggestions.state.first { it.confirmed != null }
+                assertNull(suggestions.initialReadStartedAt)
+                val morning = model.morningBrief.state.first { it.initialReadStartedAt != null }
+                assertNull(morning.confirmed)
+                model.visible(false)
+                assertNull(model.morningBrief.state.value.initialReadStartedAt)
+            } finally {
+                response.countDown()
+            }
+        }
+    }
+
+    @Test
     fun rapidChangesKeepTheLatestIntentWhileTheOtherServiceCanSave() = runTest {
         ChatListApiFixture().use { api ->
             val fixture = ProactiveSettingsApiFixture(api)
