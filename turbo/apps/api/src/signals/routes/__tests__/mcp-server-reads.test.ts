@@ -437,7 +437,7 @@ describe("thin MCP Web adapters", () => {
       ["okou:run:cancel", "revoke_queued_message", "send_chat_message"],
       ["okou:chat:manage", "rename_chat_thread", "cancel_run"],
     ]) {
-      const token = f.token({ scope: `user:org:read okou:chat:read ${scope}` });
+      const token = f.token({ scope });
       const listed = object({
         result: object({ tools: array(object({ name: string() })) }),
       }).parse(await mcp.rpc(token, "tools/list"));
@@ -445,6 +445,9 @@ describe("thin MCP Web adapters", () => {
         return tool.name;
       });
       expect(names).toContain(present);
+      if (scope === "okou:subscription:read") {
+        expect(names).toStrictEqual(["list_subscriptions"]);
+      }
       expect(names).not.toContain(absent);
       expect(
         object({ error: object({ code: number() }) }).safeParse(
@@ -553,7 +556,10 @@ describe("thin MCP Web adapters", () => {
 
     const web = await mcp.web(f.token(), "/api/me/3rd-party-subscriptions");
     expect(web.status).toBe(200);
-    const result = await mcp.call(f.token(), "list_subscriptions");
+    const result = await mcp.call(
+      f.token({ scope: "okou:subscription:read" }),
+      "list_subscriptions",
+    );
     expect(result.isError).not.toBeTruthy();
     const parsed =
       thirdPartySubscriptionsMainContract.list.responses[200].parse(
