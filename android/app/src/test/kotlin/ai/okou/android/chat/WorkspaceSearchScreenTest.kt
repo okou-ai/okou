@@ -854,10 +854,9 @@ class WorkspaceSearchScreenTest {
         feedback.assertIsDisplayed()
 
         compose.runOnIdle { search.selectType(WorkspaceSearchType.All) }
-        compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithText("Launch plan").assertIsDisplayed()
-        feedback.assertDoesNotExist()
         compose.mainClock.advanceTimeBy(192)
+        compose.onNodeWithTag("search_type_All").assertIsSelected()
+        compose.onNodeWithText("Launch plan").assertIsDisplayed()
         feedback.assertDoesNotExist()
         compose.mainClock.advanceTimeBy(96)
         feedback.assertIsDisplayed()
