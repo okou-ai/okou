@@ -138,6 +138,7 @@ function serviceEnvSchema() {
     PUBLIC_ARTIFACTS_BASE_URL: url(),
     OKOU_PUBLIC_ARTIFACTS_BASE_URL: url(),
     PUBLIC_ARTIFACT_SHARES_BASE_URL: url().optional(),
+    HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES: string().min(1).optional(),
     HOSTED_SITE_DOMAIN_CONNECT_PRIVATE_KEY_BASE64: string().min(1).optional(),
     HOSTED_SITE_DOMAIN_CONNECT_KEY_HOST: string()
       .regex(/^[a-z0-9_-]+$/u)

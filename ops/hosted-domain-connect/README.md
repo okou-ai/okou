@@ -73,6 +73,21 @@ Follow the current [Cloudflare Domain Connect procedure](https://developers.clou
    signed consent flow. Until that support check and published-key validation
    succeed, the application keeps manual DNS setup available.
 
+During Cloudflare preview, set
+`HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES` to a comma-separated list of
+owned acceptance-test hostnames. An unset value keeps Cloudflare on manual
+setup. The support endpoint returns a version in preview for any domain; it
+cannot establish live status or account eligibility. Keep the allowlist until
+Cloudflare explicitly confirms live mode by email, then set it to `*` to allow
+all eligible subdomains. Both API runtimes receive this setting through the
+shared deployment environment.
+
+Use a new, unused subdomain for acceptance. Signed apply URLs always include a
+nonempty `host`; apex domains stay on manual setup because Cloudflare ignores
+`hostRequired` and a CNAME there replaces the existing apex records. The
+ownership TXT is relative to domain plus host, and verification must match the
+current exact token even when older TXT values remain.
+
 Logo: <https://static.okou.io/public/okou-logo-wordmark-light-339c25e162eb.svg>.
 The redirect to `https://app.okou.ai/artifacts` is navigation only; it does not
 verify ownership or select a website address. Users return to the setup panel

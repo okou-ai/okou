@@ -752,6 +752,7 @@ REGISTRY_PID=""
 
 # Custom-domain configuration is scoped to the API and its Doppler environment.
 hosted_domain_keys=(
+  HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES
   HOSTED_SITE_DOMAIN_CONNECT_PRIVATE_KEY_BASE64
   HOSTED_SITE_DOMAIN_CONNECT_KEY_HOST
   HOSTED_SITE_CUSTOM_DOMAIN_API_TOKEN
@@ -770,6 +771,7 @@ for hosted_domain_mode in api:preview api:production web:production; do
   hosted_domain_dir="$(mktemp -d)"
   TEMP_DIRS+=("$hosted_domain_dir")
   hosted_domain_json="$(build_doppler_secrets_json | jq -c --arg environment "$hosted_domain_environment" '. + {
+    HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES: ("preview-" + $environment + ".example.test"),
     HOSTED_SITE_DOMAIN_CONNECT_PRIVATE_KEY_BASE64: "ZmFrZS1kb21haW4tY29ubmVjdC1rZXk=",
     HOSTED_SITE_DOMAIN_CONNECT_KEY_HOST: "_key1",
     HOSTED_SITE_CUSTOM_DOMAIN_API_TOKEN: ("fixture-domain-token-" + $environment),
