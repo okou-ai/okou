@@ -544,6 +544,10 @@ export const clientDescriptorManifest = [
     contracts: ["mcpServerContract"],
   },
   {
+    module: "member-reward-receipt",
+    contracts: ["memberRewardReceiptContract"],
+  },
+  {
     module: "model-catalog",
     contracts: ["modelCatalogContract"],
   },

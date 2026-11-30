@@ -517,6 +517,8 @@ import { mcpOAuthContract as OriginalMcpOAuthContract } from "../contracts/mcp-o
 import { mcpOAuthContract } from "./mcp-oauth";
 import { mcpServerContract as OriginalMcpServerContract } from "../contracts/mcp-server";
 import { mcpServerContract } from "./mcp-server";
+import { memberRewardReceiptContract as OriginalMemberRewardReceiptContract } from "../contracts/member-reward-receipt";
+import { memberRewardReceiptContract } from "./member-reward-receipt";
 import { modelCatalogContract as OriginalModelCatalogContract } from "../contracts/model-catalog";
 import { modelCatalogContract } from "./model-catalog";
 import { morningBriefPreferenceContract as OriginalMorningBriefPreferenceContract } from "../contracts/morning-brief-preference";
@@ -1228,6 +1230,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [mcpConnectorsContract, OriginalMcpConnectorsContract],
   [mcpOAuthContract, OriginalMcpOAuthContract],
   [mcpServerContract, OriginalMcpServerContract],
+  [memberRewardReceiptContract, OriginalMemberRewardReceiptContract],
   [modelCatalogContract, OriginalModelCatalogContract],
   [morningBriefPreferenceContract, OriginalMorningBriefPreferenceContract],
   [notificationsContract, OriginalNotificationsContract],

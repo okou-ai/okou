@@ -1226,6 +1226,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "member-reward-receipt",
+    contracts: ["memberRewardReceiptContract"],
+    bindings: [],
+  },
+  {
     module: "model-catalog",
     contracts: ["modelCatalogContract"],
     bindings: [
