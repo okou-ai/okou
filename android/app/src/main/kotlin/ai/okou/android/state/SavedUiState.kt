@@ -14,6 +14,7 @@ import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.hasPendingSearchText
+import ai.okou.android.markContentReadStart
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
@@ -37,6 +38,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import kotlin.time.TimeMark
 
 /**
  * Saved values are restoration metadata. Documents and pending writes belong to their data owner.
@@ -332,23 +334,34 @@ private const val MAX_SAVED_SEARCH_QUERY_CHARS = 256
 
 internal data class SearchResultAnchor(val key: String, val offset: Int, val index: Int)
 
+private data class WorkspaceSearchScope(
+    val keyword: String,
+    val type: WorkspaceSearchType,
+    val startedAt: TimeMark? = null,
+)
+
 internal class ChatSearchState(
     query: TextFieldValue = TextFieldValue(),
     anchor: SearchResultAnchor? = null,
     type: WorkspaceSearchType = WorkspaceSearchType.All,
+    private val markScopeStart: () -> TimeMark = ::markContentReadStart,
 ) {
     private var committed = query
+    private var scope by mutableStateOf(WorkspaceSearchScope(query.text.trim(), type))
     var query by mutableStateOf(query)
         private set
 
-    var keyword by mutableStateOf(query.text.trim())
-        private set
+    val keyword: String
+        get() = scope.keyword
 
     val hasPendingInput: Boolean
         get() = hasPendingSearchText(query.text, query.composition, keyword)
 
-    var type by mutableStateOf(type)
-        private set
+    val type: WorkspaceSearchType
+        get() = scope.type
+
+    val scopeStartedAt: TimeMark?
+        get() = scope.startedAt
 
     val position = LazyListState()
     var pendingAnchor by mutableStateOf(anchor)
@@ -362,15 +375,16 @@ internal class ChatSearchState(
         query = value
         if (value.composition != null) return
         committed = value
-        if (keyword != value.text.trim()) {
-            keyword = value.text.trim()
+        val nextKeyword = value.text.trim()
+        if (keyword != nextKeyword) {
+            scope = scope.copy(keyword = nextKeyword, startedAt = markScopeStart())
             resetPosition()
         }
     }
 
     fun selectType(value: WorkspaceSearchType) {
         if (type == value) return
-        type = value
+        scope = scope.copy(type = value, startedAt = markScopeStart())
         resetPosition()
     }
 
@@ -391,7 +405,7 @@ internal class ChatSearchState(
     fun savedQuery(): TextFieldValue = committed
 
     fun reset() {
-        type = WorkspaceSearchType.All
+        scope = WorkspaceSearchScope("", WorkspaceSearchType.All)
         clearQuery()
         readFailureAnnouncement.reset()
         resetPosition()
