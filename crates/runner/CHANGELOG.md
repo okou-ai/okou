@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.254.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.6...runner-rs-v0.254.7) (2026-11-30)
+
+
+### Refactoring
+
+* **runner:** share x ndjson abandonment test fixture ([#51942](https://github.com/okou-ai/okou/issues/51942)) ([e54e9f9](https://github.com/okou-ai/okou/commit/e54e9f9d20741e679433985d707972cbfe28c7da))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.254.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.5...runner-rs-v0.254.6) (2026-11-29)
 
 

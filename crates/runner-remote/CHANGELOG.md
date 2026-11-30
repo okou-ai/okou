@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.16](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.15...runner-remote-v0.33.16) (2026-11-30)
+
+
+### Refactoring
+
+* **runner-remote:** share ssh and vnc authority requests ([#51944](https://github.com/okou-ai/okou/issues/51944)) ([d73b042](https://github.com/okou-ai/okou/commit/d73b0426a3cecbb7539df1f2c54b32dcb9d3897f))
+
 ## [0.33.15](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.14...runner-remote-v0.33.15) (2026-11-29)
 
 ## [0.33.14](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.13...runner-remote-v0.33.14) (2026-11-29)

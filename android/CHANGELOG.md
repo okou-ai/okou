@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.73.3](https://github.com/okou-ai/okou/compare/android-v0.73.2...android-v0.73.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **android:** time connector skeletons from active reads ([#51943](https://github.com/okou-ai/okou/issues/51943)) ([9fa0d5d](https://github.com/okou-ai/okou/commit/9fa0d5d9e440e6cb89d02e9a0b097294aee1202c))
+
 ## [0.73.2](https://github.com/okou-ai/okou/compare/android-v0.73.1...android-v0.73.2) (2026-11-29)
 
 
