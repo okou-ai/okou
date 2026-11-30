@@ -174,7 +174,7 @@ test("remote-control-guided-setup-033 Reopening network settings discards the re
   await press("Show entered value", parent);
   expect(secret).toHaveAttribute("type", "text");
   expect(secret).toHaveValue("local-secret");
-  await press("Back");
+  await press("Close");
   await press("Edit settings");
   const reopened = await screen.findByRole("checkbox", {
     name: "Replace OAuth credentials",
@@ -192,7 +192,9 @@ test("remote-control-guided-setup-013 The Tailscale-only preparation guide close
   mockRemoteInventory(context);
   await setupPage({ context, path: base + "&setup=computer" });
   await press("Set up Tailscale");
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Download Tailscale",
+  });
   const download = await findFastControl("link", /Download Tailscale/, dialog);
   expect(download).toHaveAttribute(
     "href",
@@ -204,7 +206,7 @@ test("remote-control-guided-setup-013 The Tailscale-only preparation guide close
   await waitFor(() => {
     return expect(dialog).not.toBeInTheDocument();
   });
-  await press("Back");
+  await press("Close");
   await screen.findByText("Step 1 · Prepare the connection");
   await press("Back");
   await screen.findByText("Add remote connection");
@@ -214,7 +216,7 @@ test("remote-control-guided-setup-050 Switching to private networks abandons an 
   await setupPage({ context, path: base + "&setup=ssh&step=login" });
   const name = await screen.findByLabelText("SSH username");
   await fill(name, "draft-owner");
-  await press("Connectors");
+  await press("Close");
   click(screen.getByTestId("connectors-scope-private-network"));
   await screen.findByText("No networks added yet");
   click(screen.getByTestId("connectors-scope-remote-control"));

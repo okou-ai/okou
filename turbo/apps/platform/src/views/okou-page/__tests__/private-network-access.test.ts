@@ -114,7 +114,7 @@ test.each([
       click(await screen.findByRole("radio", { name: /Organization members/ }));
       click(await findFastControl("button", "Save network"));
       await received.promise;
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByRole("dialog")).toContainElement(name);
       transfer.resolve();
       await screen.findByRole("heading", { name: "Shared office draft" });
       expect(
@@ -168,7 +168,7 @@ test.each([
       });
       expect(name).toHaveValue("Retained after sharing failure");
       expect(save).toBeDisabled();
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByRole("dialog")).toContainElement(name);
     } finally {
       if (!transfer.settled()) {
         transfer.resolve();
@@ -189,7 +189,9 @@ test("remote-control-guided-setup-048 The deletion explanation identifies the li
     "Why can't I delete this network?",
   );
   click(info);
-  const explanation = await screen.findByRole("dialog");
+  const explanation = await screen.findByRole("dialog", {
+    name: "Delete Tailscale",
+  });
   expect(explanation).toHaveTextContent(/SSH or VNC hosts/i);
   expect(explanation).toHaveTextContent(/rebind|rebound/i);
   expect(explanation).toHaveTextContent(/delet/i);
@@ -275,14 +277,17 @@ async function mac() {
 }
 test("remote-control-guided-setup-090 Opening identity and permissions shows one endpoint and network and enables this desktop for chats by default", async () => {
   const { device, net, changed } = await mac();
-  await screen.findByText(device.displayName);
+  const details = within(
+    await screen.findByRole("dialog", { name: "Connection details" }),
+  );
+  await details.findByText(device.displayName);
   const section = await screen.findByText(
     "Server identity and chat permissions",
     { selector: "summary" },
   );
   click(section);
-  expect(screen.getAllByText(net.name)).toHaveLength(1);
-  expect(screen.getAllByText(device.host + ":" + device.port)).toHaveLength(1);
+  expect(details.getAllByText(net.name)).toHaveLength(1);
+  expect(details.getAllByText(device.host + ":" + device.port)).toHaveLength(1);
   expect(screen.getByText("Mac operator")).toBeVisible();
   await expect(
     screen.findByText(/Mac VNC \(Apple DH\)/),

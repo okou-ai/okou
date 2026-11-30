@@ -373,7 +373,7 @@ test("A tailscale network shows linked hosts in natural order", async () => {
   }
   expect(
     queryAllByRoleFast("listitem", section).map((item) => {
-      return item.textContent;
+      return item.getAttribute("aria-label");
     }),
   ).toStrictEqual([
     ...naturalNames(),

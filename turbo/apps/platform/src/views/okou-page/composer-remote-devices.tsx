@@ -1,12 +1,7 @@
-import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
-import type {
-  RemoteDeviceAccess,
-  RemoteDeviceDirectoryItem,
-} from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import { Button, cn, Input, PopoverClose, Skeleton } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
-import { useLoadableSet } from "ccstate-react/experimental";
 import {
   ArrowLeft,
   ChevronRight,
@@ -19,75 +14,25 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { now } from "../../lib/time.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   composerRemoteDeviceClock$,
+  deviceAccessAllowed,
   focusDeviceMenuControl$,
   mountComposerRemoteDeviceExpiry$,
   mountRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
-  updateRemoteDeviceAccess$,
-  remoteDeviceAccessPending$,
 } from "../../signals/remote-devices.ts";
-import { detach, Reason } from "../../signals/utils.ts";
 import { Link } from "../router/link.tsx";
 import { ChatConnectorMenu } from "./chat-connector-menu.tsx";
-import { AccessPolicyDropdown } from "./components/settings/connector-account-policy-control.tsx";
 import {
   connectionKindLabel,
   connectionIcons,
-  deviceAccessAllowed,
   deviceLink,
   directoryParams,
   RemoteDeviceLoadError,
+  RemoteDevicePolicyControl,
+  matchesRemoteDevice,
 } from "./remote-device-directory.tsx";
-
-const devicePolicies: Record<ConnectorAccountPolicyChoice, RemoteDeviceAccess> =
-  Object.freeze({
-    "allow-always": { mode: "always" },
-    "allow-1h": { mode: "for", hours: 1 },
-    "allow-24h": { mode: "for", hours: 24 },
-    "allow-7d": { mode: "for", hours: 168 },
-    deny: { mode: "denied" },
-  });
-
-function ComposerDevicePolicy({
-  device,
-  enabled,
-}: {
-  readonly device: RemoteDeviceDirectoryItem;
-  readonly enabled: boolean;
-}) {
-  const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
-  const [saving, save] = useLoadableSet(updateRemoteDeviceAccess$);
-  const pending = useGet(remoteDeviceAccessPending$).has(device.id);
-  return (
-    <AccessPolicyDropdown
-      policy={{ enabled, expiresAt: enabled ? device.accessExpiresAt : null }}
-      accessLabel={t(
-        ($) => {
-          return $.connectorChatAccess.accountAccess;
-        },
-        { account: device.displayName },
-      )}
-      pending={pending}
-      error={
-        saving.state === "hasError"
-          ? t(($) => {
-              return $.remoteDevices.saveFailed;
-            })
-          : undefined
-      }
-      onChange={(choice) => {
-        detach(
-          save(device.id, devicePolicies[choice], signal),
-          Reason.DomCallback,
-        );
-      }}
-    />
-  );
-}
 
 function ComposerDeviceRow({
   device,
@@ -138,7 +83,7 @@ function ComposerDeviceRow({
               })}
         </span>
       </div>
-      <ComposerDevicePolicy
+      <RemoteDevicePolicyControl
         device={device}
         enabled={deviceAccessAllowed(device, time)}
       />
@@ -162,16 +107,7 @@ function ComposerDeviceList({
   const { t } = useTranslation();
   const term = search.trim().toLocaleLowerCase();
   const visible = devices?.filter(({ displayName, connections }) => {
-    return (
-      displayName.toLocaleLowerCase().includes(term) ||
-      connections.some(({ kind, displayName: name }) => {
-        return (
-          kind.includes(term) ||
-          name.toLocaleLowerCase().includes(term) ||
-          connectionKindLabel(kind).toLocaleLowerCase().includes(term)
-        );
-      })
-    );
+    return matchesRemoteDevice({ displayName, connections }, term);
   });
   return (
     <>

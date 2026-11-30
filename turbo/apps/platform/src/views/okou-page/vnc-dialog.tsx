@@ -1,3 +1,4 @@
+import { RemoteSetupNavigation } from "./remote-setup-navigation.tsx";
 import type { ReactNode } from "react";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { useLastResolved, useGet, useLoadable, useSet } from "ccstate-react";
@@ -702,12 +703,15 @@ function VncForm({
     dialog.kind === "delete" || dialog.kind === "delete-credential";
   return (
     <RemoteEditorFrame
-      inline={inline}
+      wide={inline}
       title={title}
       description={description}
       busy={saving}
       onClose={onCancel ?? close}
     >
+      {inline && dialog.kind === "create" && (
+        <RemoteSetupNavigation disabled={saving} />
+      )}
       <form
         ref={mount}
         id="remote-vnc-edit-form"

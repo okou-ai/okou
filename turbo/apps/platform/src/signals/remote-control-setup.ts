@@ -1,10 +1,11 @@
 import { openRemoteNetworkGuide$ } from "./remote-network-guide.ts";
 import {
   remoteDevicesEnabled$,
+  deviceConnectionSearch$,
+  setDeviceConnectionSearch$,
   selectedRemoteDeviceId$,
 } from "./remote-devices.ts";
 import {
-  remoteNetworkLocation$,
   openRemoteNetworkEditor$,
   closeRemoteNetworkEditor$,
 } from "./remote-network-location.ts";
@@ -390,6 +391,13 @@ export const leaveRemoteSetup$ = command(({ get, set }) => {
   }
   set(updateSearchParams$, params);
 });
+const finishAttachedConnection$ = command(({ get, set }) => {
+  set(leaveRemoteSetup$);
+  if (get(deviceConnectionSearch$)) {
+    set(setDeviceConnectionSearch$, "");
+  }
+});
+
 export const enterRemoteSetup$ = command(
   (
     { get, set },
@@ -680,6 +688,10 @@ export const saveRemoteSsh$ = command(
       get(remoteSetup$)?.sessionKey === current.sessionKey &&
       get(remoteSetup$)?.flowId === current.flowId
     ) {
+      if (deviceId && get(selectedRemoteDeviceId$) === deviceId) {
+        set(finishAttachedConnection$);
+        return savedId;
+      }
       set(updateRemoteSetup$, {
         step: "saved",
         formStarted: false,
@@ -716,6 +728,10 @@ export const saveRemoteVnc$ = command(
       get(remoteSetup$)?.sessionKey === current.sessionKey &&
       get(remoteSetup$)?.flowId === current.flowId
     ) {
+      if (deviceId && get(selectedRemoteDeviceId$) === deviceId) {
+        set(finishAttachedConnection$);
+        return savedId;
+      }
       set(updateRemoteSetup$, {
         step: "saved",
         formStarted: false,
@@ -727,9 +743,6 @@ export const saveRemoteVnc$ = command(
   },
 );
 
-export const remoteNetworkPicker$ = computed((get) => {
-  return get(remoteNetworkLocation$)?.provider === "add";
-});
 export const setRemoteNetworkPicker$ = command(({ set }, open: boolean) => {
   if (open) {
     set(openRemoteNetworkEditor$, "add");

@@ -11,6 +11,7 @@ import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
   createMessageExperienceHelpers,
   findFastControl,
+  queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 
 const context = testContext();
@@ -146,26 +147,56 @@ test("creates an empty device and moves an existing connection from the director
     "Personal Mac",
   );
   click(await findFastControl("button", "Create device", createDialog));
-  await screen.findByRole("heading", { name: "Personal Mac" });
-  click(await findFastControl("button", "Add connection"));
-  await screen.findByRole("heading", {
+  const personal = await screen.findByRole("dialog", { name: "Personal Mac" });
+  click(await findFastControl("button", "Add connection", personal));
+  const attach = await screen.findByRole("dialog", {
     name: "Add a connection to Personal Mac",
   });
-  expect(screen.getByText("SSH")).toBeInTheDocument();
-  expect(screen.getByText("VNC")).toBeInTheDocument();
-  expect(screen.queryByText("Computer use")).not.toBeInTheDocument();
-  click(await findFastControl("button", "Back"));
-  await screen.findByRole("heading", { name: "Personal Mac" });
-  click(await findFastControl("link", "Remote devices"));
+  expect(within(attach).getByText("SSH")).toBeInTheDocument();
+  expect(within(attach).getByText("VNC")).toBeInTheDocument();
+  expect(within(attach).queryByText("Computer use")).toBeNull();
+  click(await findFastControl("button", "Back", attach));
+  const returned = await screen.findByRole("dialog", { name: "Personal Mac" });
+  click(await findFastControl("button", "Close", returned));
+
+  const search = await screen.findByRole("textbox", { name: "Search devices" });
+  await fill(search, "build login");
+  expect(queryFastControl("link", "Personal Mac")).toBeNull();
   click(await findFastControl("link", "Build Mac"));
-  click(await findFastControl("button", "Move Build login to another device"));
-  const destinations = await screen.findByRole("menu");
-  expect(within(destinations).getByText("Off")).toBeInTheDocument();
-  click(within(destinations).getByText("Personal Mac"));
-  await screen.findByText("No connections");
+  const sourceDialog = await screen.findByRole("dialog", { name: "Build Mac" });
+  const searchConnections = within(sourceDialog).getByRole("textbox", {
+    name: "Find connections",
+  });
+  await fill(searchConnections, "VNC");
+  expect(
+    within(sourceDialog).getByText("No matching connections"),
+  ).toBeVisible();
+  await fill(searchConnections, "ssh");
+  await user.click(
+    await findFastControl(
+      "button",
+      "More options for Build login",
+      sourceDialog,
+    ),
+  );
+  await user.click(await findFastControl("menuitem", "Move"));
+  const moveDialog = await screen.findByRole("dialog", {
+    name: "Move Build login to another device",
+  });
+  expect(
+    within(moveDialog).getByRole("combobox", { name: "Destination device" }),
+  ).toHaveTextContent("Personal Mac · Off");
+  expect(moves).toStrictEqual([]);
+  await user.click(await findFastControl("button", "Move", moveDialog));
+  const destination = await screen.findByRole("dialog", {
+    name: "Personal Mac",
+  });
+  await within(destination).findByText("Build login");
   expect(moves).toStrictEqual([
     { connectionId, deviceId: createdIds[0], kind: "ssh" },
   ]);
+  click(await findFastControl("button", "Close", destination));
+  expect(search).toHaveValue("build login");
   click(await findFastControl("radio", "Connected"));
   click(await findFastControl("radio", /^Remote devices/));
   await findFastControl("button", "Add device");
@@ -211,9 +242,10 @@ test("renames a device from the detail header and retains the draft after a fail
     path: `/connectors?scope=remote-control&remoteDevice=${deviceId}`,
   });
   const user = userEvent.setup({ delay: null });
-  const trigger = await findFastControl("button", "Rename");
+  const trigger = await findFastControl("button", "More options for Build Mac");
   trigger.focus();
   await user.keyboard("{Enter}");
+  await user.click(await findFastControl("menuitem", "Rename"));
   const dialog = await screen.findByRole("dialog", { name: "Rename device" });
   const input = within(dialog).getByRole("textbox", { name: "Device name" });
   const save = await findFastControl("button", "Save", dialog);
@@ -230,6 +262,7 @@ test("renames a device from the detail header and retains the draft after a fail
   });
 
   await user.click(trigger);
+  await user.click(await findFastControl("menuitem", "Rename"));
   const reopened = await screen.findByRole("dialog", { name: "Rename device" });
   const draft = within(reopened).getByRole("textbox", { name: "Device name" });
   const submit = await findFastControl("button", "Save", reopened);
@@ -251,11 +284,11 @@ test("renames a device from the detail header and retains the draft after a fail
   );
   expect(draft).toHaveValue("  Studio Mac  ");
   await user.click(submit);
-  await screen.findByRole("heading", { name: "Studio Mac" });
+  const renamed = await screen.findByRole("dialog", { name: "Studio Mac" });
   await waitFor(() => {
     expect(trigger).toHaveFocus();
   });
-  click(await findFastControl("link", "Remote devices"));
+  click(await findFastControl("button", "Close", renamed));
   await findFastControl("link", "Studio Mac");
 });
 
@@ -293,11 +326,12 @@ test("deletes a device from the detail header only after confirming", async () =
   });
 
   await expect(
-    screen.findByRole("group", { name: "Access for Build Mac, Off" }),
+    findFastControl("button", /Build Mac access, Deny/),
   ).resolves.toBeVisible();
-  const trigger = await findFastControl("button", "Delete");
+  const trigger = await findFastControl("button", "More options for Build Mac");
   const user = userEvent.setup({ delay: null });
   await user.click(trigger);
+  await user.click(await findFastControl("menuitem", "Delete"));
   const confirmation = await screen.findByRole("dialog", {
     name: "Delete Build Mac?",
   });
@@ -313,6 +347,7 @@ test("deletes a device from the detail header only after confirming", async () =
   expect(deleted).toStrictEqual([]);
 
   await user.click(trigger);
+  await user.click(await findFastControl("menuitem", "Delete"));
   const reopened = await screen.findByRole("dialog", {
     name: "Delete Build Mac?",
   });
@@ -324,7 +359,7 @@ test("deletes a device from the detail header only after confirming", async () =
   expect(window.location.search).toBe("?scope=remote-control");
 });
 
-test("device access changes after choosing a duration and can be denied from the card", async () => {
+test("device access changes after choosing a duration and can be denied in device details", async () => {
   enableRemoteDevices();
   let device = {
     id: deviceId,
@@ -355,26 +390,39 @@ test("device access changes after choosing a duration and can be denied from the
   );
 
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  const denied = await screen.findByRole("group", {
-    name: "Access for Build Mac, Off",
-  });
-  const allow = await findFastControl("button", "Allow", denied);
+  click(await findFastControl("link", "Build Mac"));
+  const detail = await screen.findByRole("dialog", { name: "Build Mac" });
+  const allow = await findFastControl(
+    "button",
+    /Build Mac access, Deny/,
+    detail,
+  );
   const user = userEvent.setup({ delay: null });
-  click(allow);
+  await user.click(allow);
   await screen.findByRole("menu");
   expect(policies).toStrictEqual([]);
   await user.keyboard("{Escape}");
-  expect(allow).toHaveFocus();
-  click(allow);
-  click(
+  await waitFor(() => {
+    expect(allow).toHaveFocus();
+  });
+  await user.click(allow);
+  await user.click(
     await within(await screen.findByRole("menu")).findByText("Allow for 1h"),
   );
-
-  const allowed = await screen.findByRole("group", {
-    name: "Access for Build Mac, 1h",
-  });
-  click(await findFastControl("button", "Deny", allowed));
-  await screen.findByRole("group", { name: "Access for Build Mac, Off" });
+  const granted = await findFastControl(
+    "button",
+    /Build Mac access, Allow/,
+    detail,
+  );
+  await user.click(granted);
+  await user.click(
+    await within(await screen.findByRole("menu")).findByText("Deny"),
+  );
+  await findFastControl("button", /Build Mac access, Deny/, detail);
+  click(await findFastControl("button", "Close", detail));
+  await expect(
+    screen.findByLabelText("Access for Build Mac, Off"),
+  ).resolves.toBeVisible();
   expect(policies).toStrictEqual([
     { deviceId, body: { mode: "for", hours: 1 } },
     { deviceId, body: { mode: "denied" } },

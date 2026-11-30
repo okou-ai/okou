@@ -1,17 +1,23 @@
 import { RemoteNetworkAccessSummary } from "./remote-network-scope.tsx";
 import { useTranslation } from "react-i18next";
-import { useGet } from "ccstate-react";
+import { useGet, useLoadable } from "ccstate-react";
+import { sshConnections$ } from "../../signals/ssh.ts";
+import { vncConnections$ } from "../../signals/vnc.ts";
 import { locale$ } from "../../signals/locale.ts";
 import { sortRemoteHosts } from "../../lib/remote-resource-order.ts";
 import type { ScopedCloudflareAccessConfig } from "@okouai/api-contracts/contracts/cloudflare-access";
 import {
+  cn,
   Button,
   IconButton,
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@okouai/ui";
-import { Info } from "lucide-react";
+import { Link } from "../router/link.tsx";
+import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
+import { searchParams$ } from "../../signals/route.ts";
+import { ChevronRight, Monitor, Terminal, Info } from "lucide-react";
 import { CloudflareConnectorReferences } from "./cloudflare-connector-references.tsx";
 export function RemoteNetworkSummary({
   config,
@@ -71,6 +77,9 @@ export function RemoteNetworkConnections({
 }) {
   const { t } = useTranslation();
   const locale = useGet(locale$);
+  const params = useGet(searchParams$);
+  const ssh = useLoadable(sshConnections$);
+  const vnc = useLoadable(vncConnections$);
   const hosts = [
     ...sortRemoteHosts(config.sshHosts, locale).map((host) => {
       return { ...host, protocol: "ssh" as const };
@@ -104,12 +113,64 @@ export function RemoteNetworkConnections({
           aria-label={t(($) => {
             return $.remoteControlSetup.linkedConnections;
           })}
-          className="grid list-disc gap-2 pl-5 text-sm leading-6 marker:text-muted-foreground"
+          className="divide-y divide-divider rounded-lg border border-divider"
         >
           {hosts.map((host) => {
+            const owned = host.protocol === "ssh" ? ssh : vnc;
+            const canOpen =
+              owned.state === "hasData" &&
+              owned.data?.some((item) => {
+                return item.id === host.id;
+              });
+            const row = (
+              <>
+                {host.protocol === "ssh" ? (
+                  <Terminal size={16} aria-hidden />
+                ) : (
+                  <Monitor size={16} aria-hidden />
+                )}
+                <span className="min-w-0 flex-1 truncate">
+                  {host.displayName}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {t(($) => {
+                    return host.protocol === "ssh" ? $.ssh.label : $.vnc.label;
+                  })}
+                </span>
+              </>
+            );
+            const rowClass =
+              "flex min-w-0 items-center gap-3 rounded-lg px-3 py-2 text-sm";
             return (
-              <li key={`${host.protocol}:${host.id}`} className="break-words">
-                {host.displayName}
+              <li
+                key={`${host.protocol}:${host.id}`}
+                aria-label={host.displayName}
+              >
+                {canOpen ? (
+                  <Link
+                    pathname="/connectors"
+                    options={{
+                      searchParams: remoteResourceSearchParams(
+                        params,
+                        host.protocol,
+                        host.id,
+                      ),
+                    }}
+                    className={cn(
+                      rowClass,
+                      "hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-ring",
+                    )}
+                  >
+                    {row}
+                    <ChevronRight
+                      size={14}
+                      aria-hidden
+                      className="text-muted-foreground"
+                    />
+                  </Link>
+                ) : (
+                  <div className={rowClass}>{row}</div>
+                )}
               </li>
             );
           })}

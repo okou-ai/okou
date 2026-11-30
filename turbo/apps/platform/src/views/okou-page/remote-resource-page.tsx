@@ -1,4 +1,7 @@
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
+import { mountRemoteControlPanel$ } from "../../signals/remote-management-realtime.ts";
+import { searchParams$ } from "../../signals/route.ts";
+import { remoteDevicesEnabled$ } from "../../signals/remote-devices.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { remoteNetworkInitialization$ } from "../../signals/remote-network-page-setup.ts";
 import {
@@ -10,29 +13,23 @@ import {
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft } from "lucide-react";
-import { Button, Card, LoadErrorRow } from "@okouai/ui";
+import { Button, LoadErrorRow } from "@okouai/ui";
 import {
   remoteResource$,
   closeRemoteResource$,
+  mountDeviceConnectionAction$,
   remoteNetworkPage$,
   closeRemoteNetworkPage$,
   saveRemoteTailscale$,
   saveRemoteCloudflare$,
 } from "../../signals/remote-resource-detail.ts";
-import {
-  sshConnections$,
-  sshDialog$,
-  closeSshDialog$,
-} from "../../signals/ssh.ts";
-import {
-  vncConnections$,
-  vncDialog$,
-  closeVncDialog$,
-} from "../../signals/vnc.ts";
+import { sshConnections$, sshDialog$ } from "../../signals/ssh.ts";
+import { vncConnections$, vncDialog$ } from "../../signals/vnc.ts";
 import { tailscaleConfigs$ } from "../../signals/tailscale.ts";
 import { cloudflareAccessConfigs$ } from "../../signals/cloudflare-access.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
-import { RemoteDetailPage } from "./remote-detail-page.tsx";
+import { RemoteEditorFrame } from "./remote-editor-frame.tsx";
+import { RemoteResourceMove } from "./remote-device-connection-actions.tsx";
 import { SshHostCard, SshDialog } from "./ssh-management.tsx";
 import { VncHostCard } from "./vnc-management.tsx";
 import { VncDialog } from "./vnc-dialog.tsx";
@@ -43,10 +40,6 @@ import {
   CloudflareAccessDeletionDialog,
 } from "./cloudflare-access.tsx";
 import { NetworkProviderPicker } from "./remote-network-picker.tsx";
-import {
-  mountPrivateNetworkPanel$,
-  mountRemoteControlPanel$,
-} from "../../signals/remote-management-realtime.ts";
 
 function useRemoteResourceRecords() {
   const resource = useGet(remoteResource$);
@@ -154,33 +147,21 @@ function RemoteResourceDetails() {
   const canManageOrg = admin.state === "hasData" && admin.data;
   return (
     <>
-      {sshHost && !sshEdit && (
-        <Card surface="composer" className="grid gap-5 p-5 sm:p-6">
-          <SshHostCard connection={sshHost} />
-        </Card>
-      )}
-      {vncHost && !vncEdit && (
-        <Card surface="composer" className="grid gap-5 p-5 sm:p-6">
-          <VncHostCard connection={vncHost} />
-        </Card>
-      )}
+      {sshHost && !sshEdit && <SshHostCard connection={sshHost} />}
+      {vncHost && !vncEdit && <VncHostCard connection={vncHost} />}
       {ts && (
-        <Card surface="composer" className="p-5 sm:p-6">
-          <TailscaleSection
-            scope={ts.scope}
-            configs={[ts]}
-            admin={canManageOrg}
-          />
-        </Card>
+        <TailscaleSection
+          scope={ts.scope}
+          configs={[ts]}
+          admin={canManageOrg}
+        />
       )}
       {cf && (
-        <Card surface="composer" className="p-5 sm:p-6">
-          <CloudflareAccessSection
-            scope={cf.scope}
-            configs={[cf]}
-            canManage={cf.scope === "personal" || canManageOrg}
-          />
-        </Card>
+        <CloudflareAccessSection
+          scope={cf.scope}
+          configs={[cf]}
+          canManage={cf.scope === "personal" || canManageOrg}
+        />
       )}
       {!sshHost && !vncHost && !ts && !cf && !sshEdit && !vncEdit && (
         <p role="status">
@@ -207,105 +188,108 @@ function RemoteResourceContent() {
   );
 }
 export function RemoteResourcePage() {
+  const returnToNetwork = useGet(searchParams$).has("returnNetwork");
+  const devicesEnabled = useLastResolved(remoteDevicesEnabled$);
+  const mountRemote = useSet(mountRemoteControlPanel$);
+  const mountAction = useSet(mountDeviceConnectionAction$);
   const { t } = useTranslation();
   const resource = useGet(remoteResource$);
   const close = useSet(closeRemoteResource$);
-  const { sshEdit, vncEdit } = useRemoteResourceEditing();
   const sessionKey = useGet(authenticatedSessionKey$);
-  const closeSsh = useSet(closeSshDialog$);
-  const closeVnc = useSet(closeVncDialog$);
-  const editingSsh = resource?.kind === "ssh" && sshEdit;
-  const editingVnc = resource?.kind === "vnc" && vncEdit;
-  const editing = editingSsh || editingVnc;
+  if (!sessionKey || !resource) {
+    return null;
+  }
   const network =
-    resource?.kind === "tailscale" || resource?.kind === "cloudflare";
-  const mount = useSet(
-    network ? mountPrivateNetworkPanel$ : mountRemoteControlPanel$,
-  );
+    resource.kind === "tailscale" || resource.kind === "cloudflare";
   return (
-    <RemoteDetailPage
-      network={network}
+    <RemoteEditorFrame
+      key={`${sessionKey}:${resource.kind}:${resource.id}`}
       title={t(($) => {
         return network
           ? $.remoteControlSetup.networkSettings
-          : editing
-            ? $.remoteControlSetup.editConnection
-            : $.remoteControlSetup.connectionDetails;
+          : $.remoteControlSetup.connectionDetails;
       })}
-      onBack={close}
+      onClose={close}
     >
-      <div ref={mount} className="mx-auto grid max-w-[760px] gap-6">
-        <Button
-          variant="quiet"
-          className="justify-self-start"
-          onClick={editingSsh ? closeSsh : editingVnc ? closeVnc : close}
-        >
-          <ArrowLeft size={16} aria-hidden />
+      <div ref={devicesEnabled && !network ? mountRemote : undefined}>
+        <RemoteResourceContent />
+      </div>
+      <div
+        ref={mountAction}
+        className="flex flex-wrap items-center justify-between gap-2"
+      >
+        <Button size="sm" variant="quiet" onClick={close}>
+          <ArrowLeft size={14} aria-hidden />
           {t(($) => {
-            return network
+            return network || returnToNetwork
               ? $.remoteControlSetup.backToNetworks
-              : editing
-                ? $.remoteControlSetup.backToDetails
-                : $.remoteControlSetup.backToConnections;
+              : $.remoteControlSetup.backToConnections;
           })}
         </Button>
-        {sessionKey && (
-          <RemoteResourceContent
-            key={`${sessionKey}:${resource?.kind}:${resource?.id}`}
-          />
+        {(resource.kind === "ssh" || resource.kind === "vnc") && (
+          <RemoteResourceMove connectionId={resource.id} kind={resource.kind} />
         )}
       </div>
-    </RemoteDetailPage>
+    </RemoteEditorFrame>
   );
 }
+
 export function RemoteNetworkPage() {
   const { t } = useTranslation();
   const page = useGet(remoteNetworkPage$);
   const initialization = useLoadable(remoteNetworkInitialization$);
   const close = useSet(closeRemoteNetworkPage$);
-  return (
-    <RemoteDetailPage
-      network
-      title={t(($) => {
-        return $.remoteControlSetup.networkSettings;
-      })}
-      onBack={close}
-    >
-      <div className="mx-auto grid max-w-[760px] gap-6">
-        <Button variant="quiet" className="justify-self-start" onClick={close}>
-          <ArrowLeft size={16} aria-hidden />
+  if (initialization.state !== "hasData") {
+    return (
+      <RemoteEditorFrame
+        title={t(($) => {
+          return $.remoteControlSetup.networkSettings;
+        })}
+        onClose={close}
+      >
+        {initialization.state === "hasError" ? (
+          <p role="alert">
+            {t(($) => {
+              return $.remoteControlSetup.failedLoad;
+            })}
+          </p>
+        ) : (
+          <LoadingSkeleton
+            variant="fields"
+            count={2}
+            label={t(($) => {
+              return $.remoteControlSetup.loading;
+            })}
+          />
+        )}
+        <Button
+          variant="quiet"
+          size="sm"
+          className="self-start"
+          onClick={close}
+        >
+          <ArrowLeft size={14} aria-hidden />
           {t(($) => {
             return $.remoteControlSetup.back;
           })}
         </Button>
-        {initialization.state !== "hasData" ? (
-          initialization.state === "hasError" ? (
-            <p role="alert">
-              {t(($) => {
-                return $.remoteControlSetup.failedLoad;
-              })}
-            </p>
-          ) : (
-            <LoadingSkeleton
-              variant="fields"
-              count={2}
-              label={t(($) => {
-                return $.remoteControlSetup.loading;
-              })}
-            />
-          )
-        ) : page === "provider" ? (
-          <NetworkProviderPicker inline />
-        ) : page === "tailscale" ? (
-          <div>
-            <TailscaleDialog inline saveAction={saveRemoteTailscale$} />
-          </div>
-        ) : (
-          <div>
-            <CloudflareAccessDialog inline saveAction={saveRemoteCloudflare$} />
-          </div>
-        )}
-      </div>
-    </RemoteDetailPage>
+      </RemoteEditorFrame>
+    );
+  }
+  if (page === "provider") {
+    return <NetworkProviderPicker />;
+  }
+  return page === "tailscale" ? (
+    <TailscaleDialog
+      inline
+      onCancel={close}
+      saveAction={saveRemoteTailscale$}
+    />
+  ) : (
+    <CloudflareAccessDialog
+      inline
+      onCancel={close}
+      saveAction={saveRemoteCloudflare$}
+    />
   );
 }

@@ -28,7 +28,10 @@ export function RemoteFieldHelp({
       >
         <CircleHelp size={16} aria-hidden />
       </PopoverTrigger>
-      <PopoverContent className="grid max-h-96 w-80 max-w-[calc(100vw-2rem)] gap-3 overflow-y-auto text-sm leading-6">
+      <PopoverContent
+        aria-label={title}
+        className="grid max-h-96 w-80 max-w-[calc(100vw-2rem)] gap-3 overflow-y-auto text-sm leading-6"
+      >
         {children}
       </PopoverContent>
     </Popover>

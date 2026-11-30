@@ -46,9 +46,7 @@ test("connectors-cloudflare-access-001 Private network offers management for the
     name: /private network/i,
   });
   await within(networks).findByText(name);
-  await expect(
-    findFastControl("button", "Add network", networks),
-  ).resolves.toBeEnabled();
+  await expect(findFastControl("button", "Add network")).resolves.toBeEnabled();
   await expect(
     findNamedLink("Manage Protected applications", networks),
   ).resolves.toBeInTheDocument();

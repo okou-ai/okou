@@ -541,7 +541,9 @@ test.each([
     click(getConnectorAction("button", "Cancel", dialog));
 
     await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: "Delete connection" }),
+    ).not.toBeInTheDocument();
   },
 );
 

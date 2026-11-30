@@ -1,7 +1,6 @@
 import {
   remoteDeviceDirectory$,
   remoteDevicesEnabled$,
-  selectedRemoteDeviceId$,
 } from "../../signals/remote-devices.ts";
 import {
   BuiltinConnectorAccountDialogs,
@@ -18,10 +17,9 @@ import {
 } from "./remote-resource-page.tsx";
 import {
   remoteSetup$,
-  leaveRemoteSetup$,
-  type RemoteSetup,
+  enterRemoteSetup$,
+  setRemoteNetworkPicker$,
 } from "../../signals/remote-control-setup.ts";
-import { RemoteDetailPage } from "./remote-detail-page.tsx";
 import { RemoteConnectionSetup } from "./remote-connection-setup.tsx";
 import { remoteCredentialsPage$ } from "../../signals/okou-page/settings/remote-control-directory.ts";
 import { RemoteCredentialsPage } from "./remote-credentials-page.tsx";
@@ -37,7 +35,7 @@ import {
   type Loadable,
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Search, Filter, ChevronDown } from "lucide-react";
+import { Filter, ChevronDown, Plus } from "lucide-react";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import type { PublicConnectorCatalogDiscoveryResponse } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -114,7 +112,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuRadioItemIndicator,
   DropdownMenuSeparator,
-  Input,
+  Skeleton,
   SegmentControl,
   SegmentControlItem,
 } from "@okouai/ui";
@@ -126,7 +124,7 @@ import {
   PrivateNetworkPanel,
   RemoteControlPanel,
 } from "./connectors-remote-panels.tsx";
-import { AddRemoteDeviceButton } from "./remote-device-directory.tsx";
+import { ConnectorDirectorySearch } from "./connector-directory-search.tsx";
 import { WorkspaceCanvasBackdrop } from "./workspace-inset.tsx";
 
 const ALL_CONNECTORS_FILTER_VALUE = "__all__";
@@ -173,8 +171,11 @@ function CustomScopeCount() {
 }
 
 function RemoteControlScopeCount() {
-  const enabled = useLastResolved(remoteDevicesEnabled$);
-  return enabled ? (
+  const enabled = useLastLoadable(remoteDevicesEnabled$);
+  if (enabled.state === "loading") {
+    return null;
+  }
+  return enabled.state === "hasData" && enabled.data ? (
     <RemoteDeviceScopeCount />
   ) : (
     <LegacyRemoteControlScopeCount />
@@ -292,7 +293,6 @@ function ConnectorsScopeSegment() {
  * built.
  */
 function ConnectorsDirectoryToolbar() {
-  const scope = useGet(connectorsScope$);
   return (
     // The controls outlive the header: the title scrolls away and the scope and
     // the search stay reachable. The negative margins hand back the page's own
@@ -313,11 +313,8 @@ function ConnectorsDirectoryToolbar() {
     <div className="sticky top-0 z-30 -mb-6 -mt-6">
       <div className="relative isolate flex flex-col gap-3 pt-6">
         <WorkspaceCanvasBackdrop />
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 overflow-x-auto">
-            <ConnectorsScopeSegment />
-          </div>
-          {scope === "remote-control" && <RemoteDeviceDirectoryAction />}
+        <div className="min-w-0 overflow-x-auto">
+          <ConnectorsScopeSegment />
         </div>
         <DirectoryControlsPresence />
       </div>
@@ -328,17 +325,62 @@ function ConnectorsDirectoryToolbar() {
   );
 }
 
-function RemoteDeviceDirectoryAction() {
-  const enabled = useLastResolved(remoteDevicesEnabled$);
-  const setup = useGet(remoteSetup$);
-  const selected = useGet(selectedRemoteDeviceId$);
-  return enabled && !setup && !selected ? <AddRemoteDeviceButton /> : null;
-}
-
 function DirectoryControlsPresence() {
   const scope = useGet(connectorsScope$);
-  return scope === "remote-control" || scope === "private-network" ? null : (
-    <DirectoryControls />
+  if (scope === "remote-control" || scope === "private-network") {
+    return <RemoteDirectoryControls network={scope === "private-network"} />;
+  }
+  return <DirectoryControls />;
+}
+
+function RemoteDirectoryControls({ network }: { readonly network: boolean }) {
+  const { t } = useTranslation();
+  const flag = useLastLoadable(remoteDevicesEnabled$);
+  const devices = flag.state === "hasData" && flag.data;
+  const search = useGet(connectorsSearch$);
+  const setSearch = useSet(setConnectorsSearch$);
+  const addDevice = useSet(enterRemoteSetup$);
+  const addNetwork = useSet(setRemoteNetworkPicker$);
+  return (
+    <div className="flex items-center gap-2">
+      <ConnectorDirectorySearch
+        id="connector-directory-search"
+        label={t(($) => {
+          return network
+            ? $.remoteNetworkScope.find
+            : devices
+              ? $.remoteDevices.find
+              : $.remoteDevices.findConnections;
+        })}
+        value={search}
+        onChange={setSearch}
+      />
+      {!network && flag.state === "loading" ? (
+        <Skeleton className="h-8 w-28 shrink-0" />
+      ) : (
+        <Button
+          size="sm"
+          variant="outline"
+          className="shrink-0 gap-2"
+          onClick={() => {
+            if (network) {
+              addNetwork(true);
+            } else {
+              addDevice();
+            }
+          }}
+        >
+          <Plus size={14} aria-hidden />
+          {t(($) => {
+            return network
+              ? $.remoteControlSetup.addNetwork
+              : devices
+                ? $.remoteDevices.add
+                : $.remoteControlSetup.add;
+          })}
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -370,139 +412,127 @@ function DirectoryControls() {
           }}
         />
       )}
-      {scope !== "remote-control" && scope !== "private-network" && (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative min-w-0 sm:flex-1">
-            <Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/60"
-              aria-hidden="true"
-            />
-            <Input
-              type="text"
-              placeholder={t(($) => {
-                return scope === "connected"
-                  ? $.connectors.catalog.scope.searchConnected
-                  : scope === "custom"
-                    ? $.connectors.catalog.scope.searchCustom
-                    : $.connectors.catalog.search;
-              })}
-              value={search}
-              onChange={(event) => {
-                return setSearch(event.target.value);
-              }}
-              className="pl-9 pr-3"
-            />
-          </div>
-          {scope === "connected" ? null : scope === "custom" ? (
-            <AdminNewCustomConnectorButton />
-          ) : (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-9 shrink-0 self-end gap-1.5"
-                    aria-label={t(($) => {
-                      return $.connectors.catalog.filters.aria;
-                    })}
-                  />
-                }
-              >
-                <Filter size={14} aria-hidden="true" />
-                <span className="max-w-[160px] truncate">
-                  {t(
-                    ($) => {
-                      return $.connectors.catalog.filterWith;
-                    },
-                    {
-                      category:
-                        (customScope
-                          ? t(($) => {
-                              return $.connectors.catalog.directory.custom;
-                            })
-                          : active?.menuLabel) ??
-                        t(($) => {
-                          return $.connectors.catalog.filters.all;
-                        }),
-                    },
-                  )}
-                </span>
-                <ChevronDown size={14} aria-hidden="true" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                className="max-h-[min(420px,var(--available-height))] w-64 overflow-y-auto"
-              >
-                <DropdownMenuRadioGroup
-                  value={
-                    customScope
-                      ? null
-                      : (categoryFilter ?? ALL_CONNECTORS_FILTER_VALUE)
-                  }
-                  onValueChange={(
-                    next:
-                      | (typeof categories)[number]["category"]
-                      | typeof ALL_CONNECTORS_FILTER_VALUE,
-                  ) => {
-                    setCategoryFilter(
-                      next === ALL_CONNECTORS_FILTER_VALUE ? null : next,
-                    );
-                  }}
-                >
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel>
-                      {t(($) => {
-                        return $.connectors.catalog.directory.browse;
-                      })}
-                    </DropdownMenuLabel>
-                    <DropdownMenuRadioItem
-                      value={ALL_CONNECTORS_FILTER_VALUE}
-                      closeOnClick
-                    >
-                      {t(($) => {
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <ConnectorDirectorySearch
+          id="connector-directory-search"
+          label={t(($) => {
+            return scope === "connected"
+              ? $.connectors.catalog.scope.searchConnected
+              : scope === "custom"
+                ? $.connectors.catalog.scope.searchCustom
+                : $.connectors.catalog.search;
+          })}
+          value={search}
+          onChange={setSearch}
+        />
+        {scope === "connected" ? null : scope === "custom" ? (
+          <AdminNewCustomConnectorButton />
+        ) : (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-9 shrink-0 self-end gap-1.5"
+                  aria-label={t(($) => {
+                    return $.connectors.catalog.filters.aria;
+                  })}
+                />
+              }
+            >
+              <Filter size={14} aria-hidden="true" />
+              <span className="max-w-[160px] truncate">
+                {t(
+                  ($) => {
+                    return $.connectors.catalog.filterWith;
+                  },
+                  {
+                    category:
+                      (customScope
+                        ? t(($) => {
+                            return $.connectors.catalog.directory.custom;
+                          })
+                        : active?.menuLabel) ??
+                      t(($) => {
                         return $.connectors.catalog.filters.all;
-                      })}
-                      <DropdownMenuRadioItemIndicator />
-                    </DropdownMenuRadioItem>
-                  </DropdownMenuGroup>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel>
-                      {t(($) => {
-                        return $.connectors.catalog.filterCategory;
-                      })}
-                    </DropdownMenuLabel>
-                    {categories.map((section) => {
-                      const total = categoryCounts?.[section.category];
-                      return (
-                        <DropdownMenuRadioItem
-                          key={section.category}
-                          value={section.category}
-                          closeOnClick
-                        >
-                          <span className="flex min-w-0 items-center gap-2">
-                            <span className="min-w-0 truncate">
-                              {section.menuLabel}
-                            </span>
-                            {total !== undefined && (
-                              <span className="shrink-0 text-xs tabular-nums text-muted-foreground/70">
-                                {total}
-                              </span>
-                            )}
-                          </span>
-                          <DropdownMenuRadioItemIndicator />
-                        </DropdownMenuRadioItem>
-                      );
+                      }),
+                  },
+                )}
+              </span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className="max-h-[min(420px,var(--available-height))] w-64 overflow-y-auto"
+            >
+              <DropdownMenuRadioGroup
+                value={
+                  customScope
+                    ? null
+                    : (categoryFilter ?? ALL_CONNECTORS_FILTER_VALUE)
+                }
+                onValueChange={(
+                  next:
+                    | (typeof categories)[number]["category"]
+                    | typeof ALL_CONNECTORS_FILTER_VALUE,
+                ) => {
+                  setCategoryFilter(
+                    next === ALL_CONNECTORS_FILTER_VALUE ? null : next,
+                  );
+                }}
+              >
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>
+                    {t(($) => {
+                      return $.connectors.catalog.directory.browse;
                     })}
-                  </DropdownMenuGroup>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </div>
-      )}
+                  </DropdownMenuLabel>
+                  <DropdownMenuRadioItem
+                    value={ALL_CONNECTORS_FILTER_VALUE}
+                    closeOnClick
+                  >
+                    {t(($) => {
+                      return $.connectors.catalog.filters.all;
+                    })}
+                    <DropdownMenuRadioItemIndicator />
+                  </DropdownMenuRadioItem>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>
+                    {t(($) => {
+                      return $.connectors.catalog.filterCategory;
+                    })}
+                  </DropdownMenuLabel>
+                  {categories.map((section) => {
+                    const total = categoryCounts?.[section.category];
+                    return (
+                      <DropdownMenuRadioItem
+                        key={section.category}
+                        value={section.category}
+                        closeOnClick
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="min-w-0 truncate">
+                            {section.menuLabel}
+                          </span>
+                          {total !== undefined && (
+                            <span className="shrink-0 text-xs tabular-nums text-muted-foreground/70">
+                              {total}
+                            </span>
+                          )}
+                        </span>
+                        <DropdownMenuRadioItemIndicator />
+                      </DropdownMenuRadioItem>
+                    );
+                  })}
+                </DropdownMenuGroup>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
     </>
   );
 }
@@ -1213,13 +1243,17 @@ function ConnectedDirectoryPanel() {
   );
 }
 
-function ConnectorsCurrentScopeContent() {
+function ConnectorsCurrentScopeContent({
+  covered,
+}: {
+  readonly covered: boolean;
+}) {
   const scope = useGet(connectorsScope$);
   if (scope === "remote-control") {
-    return <RemoteControlPanel />;
+    return <RemoteControlPanel covered={covered} />;
   }
   if (scope === "private-network") {
-    return <PrivateNetworkPanel />;
+    return <PrivateNetworkPanel covered={covered} />;
   }
   if (scope === "connected") {
     return <ConnectedDirectoryPanel />;
@@ -1227,57 +1261,31 @@ function ConnectorsCurrentScopeContent() {
   return <ConnectorsDirectoryContent builtin={<BuiltinDirectoryPanel />} />;
 }
 
-function isRemoteSetupDetailPage(
-  setup: RemoteSetup | null,
-): setup is RemoteSetup {
-  // Network-origin flows keep their form owner mounted when returning to entry.
-  return (
-    setup !== null && (setup.step !== "entry" || setup.sourceNetwork !== null)
-  );
-}
-
-function RemoteSetupDetailPage({ setup }: { readonly setup: RemoteSetup }) {
-  const { t } = useTranslation();
-  const leaveSetup = useSet(leaveRemoteSetup$);
-  return (
-    <RemoteDetailPage
-      network={setup.sourceNetwork !== null && !setup.fromComputer}
-      title={t(($) => {
-        return setup.step === "computer-network" ||
-          (setup.step === "entry" && setup.fromComputer)
-          ? $.remoteComputerSetup.title
-          : setup.protocol === "ssh"
-            ? $.remoteControlSetup.sshSetup
-            : $.remoteControlSetup.vncSetup;
-      })}
-      onBack={leaveSetup}
-    >
-      <RemoteConnectionSetup />
-    </RemoteDetailPage>
-  );
-}
-
 export function ConnectorsPage() {
-  const remoteSetup = useGet(remoteSetup$);
-  const remoteResource = useGet(remoteResource$);
-  const credentialsPage = useGet(remoteCredentialsPage$);
-  const networkPage = useGet(remoteNetworkPage$);
-  if (networkPage) {
-    return <RemoteNetworkPage />;
-  }
-  if (remoteResource && !remoteSetup) {
-    return <RemoteResourcePage />;
-  }
-  if (isRemoteSetupDetailPage(remoteSetup)) {
-    return <RemoteSetupDetailPage setup={remoteSetup} />;
-  }
-  if (credentialsPage) {
+  const setup = useGet(remoteSetup$);
+  const resource = useGet(remoteResource$);
+  const network = useGet(remoteNetworkPage$);
+  const credentials = useGet(remoteCredentialsPage$);
+  if (credentials && !setup && !resource && !network) {
     return <RemoteCredentialsPage />;
   }
-  return <ConnectorsDirectoryPage />;
+  return (
+    <>
+      <ConnectorsDirectoryPage
+        covered={Boolean(network || setup || resource)}
+      />
+      {network ? (
+        <RemoteNetworkPage />
+      ) : setup ? (
+        <RemoteConnectionSetup />
+      ) : resource ? (
+        <RemoteResourcePage />
+      ) : null}
+    </>
+  );
 }
 
-function ConnectorsDirectoryPage() {
+function ConnectorsDirectoryPage({ covered }: { readonly covered: boolean }) {
   return (
     <div
       data-testid="connectors-scroll-viewport"
@@ -1292,7 +1300,7 @@ function ConnectorsDirectoryPage() {
         <div className="relative mx-auto w-full max-w-[900px]">
           <div className="min-w-0 flex w-full max-w-[900px] flex-col gap-6">
             <ConnectorsDirectoryToolbar />
-            <ConnectorsCurrentScopeContent />
+            <ConnectorsCurrentScopeContent covered={covered} />
           </div>
         </div>
       </main>

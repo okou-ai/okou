@@ -77,7 +77,9 @@ test("connectors-ssh-005 an in-use SSH gateway explains how to change the depend
     ),
   );
   click(await findFastControl("button", "Delete connection"));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Delete connection",
+  });
   click(await findFastControl("button", /Delete/i, dialog));
   await within(dialog).findByText(
     /This SSH host is used by a VNC route.*switch them explicitly to Direct/,

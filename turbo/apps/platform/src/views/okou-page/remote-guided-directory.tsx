@@ -16,10 +16,11 @@ import type { ScopedCloudflareAccessConfig } from "@okouai/api-contracts/contrac
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
-  Laptop,
   Network,
   Cloud,
-  Plus,
+  MoreHorizontal,
+  Pencil,
+  Trash2,
   Terminal,
   Monitor,
   ChevronRight,
@@ -27,7 +28,11 @@ import {
 } from "lucide-react";
 import {
   Button,
-  Card,
+  IconButton,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
   Dialog,
   DialogBody,
   DialogContent,
@@ -37,25 +42,29 @@ import {
   LoadErrorRow,
   Skeleton,
 } from "@okouai/ui";
+import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { Reason, detach } from "../../signals/utils.ts";
+import { RemoteDirectoryCard } from "./remote-directory-card.tsx";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { Link } from "../router/link.tsx";
-import {
-  enterRemoteSetup$,
-  remoteSetup$,
-  setRemoteNetworkPicker$,
-} from "../../signals/remote-control-setup.ts";
 import { sshConnections$, sshIdentity$ } from "../../signals/ssh.ts";
 import { locale$ } from "../../signals/locale.ts";
 import { sortByName } from "../../lib/remote-resource-order.ts";
 import { vncConnections$ } from "../../signals/vnc.ts";
-import { tailscaleConfigs$ } from "../../signals/tailscale.ts";
-import { cloudflareAccessConfigs$ } from "../../signals/cloudflare-access.ts";
+import {
+  openTailscaleDialog$,
+  tailscaleConfigs$,
+} from "../../signals/tailscale.ts";
+import {
+  openCloudflareAccessDialog$,
+  openCloudflareAccessDeletion$,
+  cloudflareAccessConfigs$,
+} from "../../signals/cloudflare-access.ts";
 import { SshDialog } from "./ssh-management.tsx";
 import { VncDialog } from "./vnc-dialog.tsx";
 import { SshLoadError } from "./ssh-load-error.tsx";
 import { VncLoadError } from "./vnc-load-error.tsx";
-import { RemoteConnectionSetup } from "./remote-connection-setup.tsx";
-import { REMOTE_PAGE_ACTION } from "./remote-editor-frame.tsx";
 import { RemoteNetworkConnections } from "./remote-network-summary.tsx";
 import { RemoteHostDefaultToggle } from "./remote-access-controls.tsx";
 import {
@@ -68,30 +77,6 @@ import {
   CloudflareAccessLoadError,
   CloudflareAccessDeletionDialog,
 } from "./cloudflare-access.tsx";
-
-function PrivateNetworkGroup({
-  title,
-  description,
-  children,
-}: {
-  readonly title: string;
-  readonly description: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <section aria-label={title}>
-      <Card className="overflow-hidden rounded-3xl border-divider">
-        <header className="border-b border-divider bg-gray-50 px-4 py-4 sm:px-5">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
-            <h2 className="text-sm font-semibold">{title}</h2>
-            <p className="text-sm text-muted-foreground">{description}</p>
-          </div>
-        </header>
-        {children}
-      </Card>
-    </section>
-  );
-}
 
 function RemoteConnectionRow({
   connection,
@@ -108,45 +93,40 @@ function RemoteConnectionRow({
     searchParams: remoteResourceSearchParams(params, protocol, connection.id),
   };
   return (
-    <li
-      aria-label={connection.displayName}
-      className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:gap-6 sm:p-5"
-    >
-      <Link
-        pathname="/connectors"
-        options={options}
-        className="flex min-w-0 flex-1 items-center gap-3 rounded-lg outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <span className="shrink-0 rounded-lg bg-gray-50 p-2">
-          {protocol === "ssh" ? (
-            <Terminal size={20} aria-hidden />
+    <li aria-label={connection.displayName}>
+      <RemoteDirectoryCard
+        name={connection.displayName}
+        linkLabel={connection.displayName}
+        params={options.searchParams}
+        icon={
+          protocol === "ssh" ? (
+            <Terminal size={18} aria-hidden />
           ) : (
-            <Monitor size={20} aria-hidden />
-          )}
-        </span>
-        <span className="grid min-w-0 flex-1 gap-1">
-          <strong className="truncate text-sm">{connection.displayName}</strong>
-          <span className="break-all text-sm text-muted-foreground">
-            {children}
-          </span>
-        </span>
-      </Link>
-      <div className="flex items-center justify-between gap-4 sm:shrink-0 sm:gap-6">
-        <RemoteHostDefaultToggle
-          protocol={protocol}
-          connectionId={connection.id}
-          inline
-        />
-        <Link
-          pathname="/connectors"
-          options={options}
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-        >
-          {t(($) => {
-            return $.remoteNetworkScope.manage;
-          })}
-        </Link>
-      </div>
+            <Monitor size={18} aria-hidden />
+          )
+        }
+        description={<span className="break-all">{children}</span>}
+        summary={
+          <div className="relative z-20">
+            <RemoteHostDefaultToggle
+              protocol={protocol}
+              connectionId={connection.id}
+              inline
+            />
+          </div>
+        }
+        actions={
+          <Link
+            pathname="/connectors"
+            options={options}
+            className={buttonVariants({ variant: "quiet", size: "sm" })}
+          >
+            {t(($) => {
+              return $.remoteNetworkScope.manage;
+            })}
+          </Link>
+        }
+      />
     </li>
   );
 }
@@ -194,10 +174,12 @@ function RemoteVncConnectionRow({
 function RemoteConnectionRows({
   sshRows,
   vncRows,
+  allSshRows,
   networkLabel,
 }: {
   readonly sshRows: readonly SshConnectionResponse[] | null;
   readonly vncRows: readonly VncConnectionResponse[] | null;
+  readonly allSshRows: readonly SshConnectionResponse[] | null;
   readonly networkLabel: (type: string, id: string | undefined) => string;
 }) {
   const { t } = useTranslation();
@@ -205,200 +187,82 @@ function RemoteConnectionRows({
     return null;
   }
   return (
-    <Card className="overflow-hidden rounded-3xl border-divider">
-      <ul
-        aria-label={t(($) => {
-          return $.remoteControlSetup.title;
-        })}
-        className="divide-y divide-divider"
-      >
-        {sshRows?.map((connection) => {
-          return (
-            <RemoteConnectionRow
-              key={connection.id}
-              connection={connection}
-              protocol="ssh"
-            >
-              {t(($) => {
-                return $.ssh.label;
-              })}{" "}
-              · {connection.username}@{connection.host}:{connection.port} ·{" "}
-              {"transport" in connection
-                ? networkLabel(
-                    connection.transport.type,
-                    "configId" in connection.transport
-                      ? connection.transport.configId
-                      : undefined,
-                  )
-                : t(($) => {
-                    return $.remoteControlSetup.direct;
-                  })}
-            </RemoteConnectionRow>
-          );
-        })}
-        {vncRows?.map((connection) => {
-          return (
-            <RemoteVncConnectionRow
-              key={connection.id}
-              connection={connection}
-              sshRows={sshRows}
-            />
-          );
-        })}
-      </ul>
-    </Card>
+    <ul
+      aria-label={t(($) => {
+        return $.remoteControlSetup.title;
+      })}
+      className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+    >
+      {sshRows?.map((connection) => {
+        return (
+          <RemoteConnectionRow
+            key={connection.id}
+            connection={connection}
+            protocol="ssh"
+          >
+            {t(($) => {
+              return $.ssh.label;
+            })}{" "}
+            · {connection.username}@{connection.host}:{connection.port} ·{" "}
+            {"transport" in connection
+              ? networkLabel(
+                  connection.transport.type,
+                  "configId" in connection.transport
+                    ? connection.transport.configId
+                    : undefined,
+                )
+              : t(($) => {
+                  return $.remoteControlSetup.direct;
+                })}
+          </RemoteConnectionRow>
+        );
+      })}
+      {vncRows?.map((connection) => {
+        return (
+          <RemoteVncConnectionRow
+            key={connection.id}
+            connection={connection}
+            sshRows={allSshRows}
+          />
+        );
+      })}
+    </ul>
   );
 }
 
 function RemoteConnectionSkeleton() {
   const { t } = useTranslation();
   return (
-    <Card
+    <div
       role="status"
       aria-label={t(($) => {
         return $.remoteControlSetup.title;
       })}
-      className="overflow-hidden rounded-3xl border-divider"
+      className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
     >
       <span className="sr-only">
         {t(($) => {
           return $.remoteControlSetup.loading;
         })}
       </span>
-      <div aria-hidden="true" className="divide-y divide-divider">
-        {[0, 1].map((index) => {
-          return (
-            <div
-              key={index}
-              className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:gap-6 sm:p-5"
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <Skeleton className="size-9 shrink-0" />
-                <div className="grid min-w-0 flex-1 grid-cols-1 gap-1">
-                  <Skeleton className="h-5 w-28 max-w-full" />
-                  <Skeleton className="h-5 w-80 max-w-full" />
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-4 sm:shrink-0 sm:gap-6">
-                <div className="flex min-w-0 items-center gap-3">
-                  <Skeleton className="h-5 w-44 max-w-full" />
-                  <Skeleton className="h-5 w-9 shrink-0 rounded-full" />
-                </div>
-                <Skeleton className="h-8 w-20 shrink-0" />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </Card>
+      {[0, 1, 2].map((index) => {
+        return <Skeleton key={index} className="h-28 w-full rounded-xl" />;
+      })}
+    </div>
   );
 }
 
-function RemoteDirectoryContent({
-  description,
-  actionLabel,
-  emptyActionLabel = actionLabel,
-  emptyTitle,
-  icon,
-  onAdd,
-  empty,
-  loading,
-  loadingPlaceholder,
-  hasRows,
-  children,
-}: {
-  readonly description: string;
-  readonly actionLabel: string;
-  readonly emptyActionLabel?: string;
-  readonly emptyTitle: string;
-  readonly icon: ReactNode;
-  readonly onAdd: () => void;
-  readonly empty: boolean;
-  readonly loading: boolean;
-  readonly loadingPlaceholder?: ReactNode;
-  readonly hasRows: boolean;
-  readonly children: ReactNode;
-}) {
-  const { t } = useTranslation();
+function DirectoryMessage({ children }: { readonly children: ReactNode }) {
   return (
-    <>
-      <header className="flex min-h-10 flex-wrap items-center justify-between gap-4">
-        <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-          {description}
-        </p>
-        {(hasRows || (!loading && !empty)) && (
-          <Button type="button" className={REMOTE_PAGE_ACTION} onClick={onAdd}>
-            <Plus size={16} aria-hidden />
-            {actionLabel}
-          </Button>
-        )}
-      </header>
-      <div className="grid gap-3">
-        {loading && hasRows && (
-          <p role="status" className="sr-only">
-            {t(($) => {
-              return $.remoteControlSetup.loading;
-            })}
-          </p>
-        )}
-        {children}
-        {(empty || (loading && !hasRows)) &&
-          (loading && loadingPlaceholder ? (
-            loadingPlaceholder
-          ) : (
-            <RemoteDirectoryPlaceholder
-              loading={loading}
-              icon={icon}
-              title={emptyTitle}
-              actionLabel={emptyActionLabel}
-              onAdd={onAdd}
-            />
-          ))}
-      </div>
-    </>
+    <p
+      role="status"
+      className="rounded-xl border border-dashed border-divider px-4 py-8 text-center text-sm text-muted-foreground"
+    >
+      {children}
+    </p>
   );
 }
 
-function RemoteDirectoryPlaceholder({
-  icon,
-  title,
-  actionLabel,
-  onAdd,
-  loading,
-}: {
-  readonly icon: ReactNode;
-  readonly title: string;
-  readonly actionLabel: string;
-  readonly onAdd: () => void;
-  readonly loading: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <Card className="flex flex-col items-center gap-5 rounded-3xl border-divider px-6 py-10 text-center sm:py-12">
-      <span className="flex size-12 items-center justify-center rounded-2xl bg-muted">
-        {icon}
-      </span>
-      {loading ? (
-        <LoadingSkeleton
-          label={t(($) => {
-            return $.remoteControlSetup.loading;
-          })}
-          variant="rows"
-        />
-      ) : (
-        <h2 className="text-base font-semibold">{title}</h2>
-      )}
-      <div className="min-h-10">
-        {!loading && (
-          <Button type="button" className={REMOTE_PAGE_ACTION} onClick={onAdd}>
-            <Plus size={16} aria-hidden />
-            {actionLabel}
-          </Button>
-        )}
-      </div>
-    </Card>
-  );
-}
 function RemoteConnectionDirectory() {
   const identity = useLoadable(sshIdentity$);
   if (identity.state !== "hasData" || !identity.data) {
@@ -407,21 +271,23 @@ function RemoteConnectionDirectory() {
   return <OwnerRemoteConnectionDirectory key={identity.data} />;
 }
 
-function OwnerRemoteConnectionDirectory() {
+function filterConnections<
+  T extends { readonly displayName: string; readonly host: string },
+>(rows: readonly T[] | null, protocol: string, search: string) {
+  return (
+    rows?.filter((row) => {
+      return [row.displayName, row.host, protocol].some((value) => {
+        return value.toLowerCase().includes(search);
+      });
+    }) ?? null
+  );
+}
+
+function useNetworkLabel() {
   const { t } = useTranslation();
-  const start = useSet(enterRemoteSetup$);
-  const ssh = useLastLoadable(sshConnections$);
-  const vnc = useLastLoadable(vncConnections$);
   const tailscale = useLoadable(tailscaleConfigs$);
   const access = useLoadable(cloudflareAccessConfigs$);
-  const sshRows = ssh.state === "hasData" ? ssh.data : null;
-  const vncRows = vnc.state === "hasData" ? vnc.data : null;
-  const loading = ssh.state === "loading" || vnc.state === "loading";
-  const hasRows = [sshRows, vncRows].some((rows) => {
-    return Boolean(rows?.length);
-  });
-  const empty = sshRows?.length === 0 && vncRows?.length === 0;
-  const networkLabel = (type: string, id: string | undefined) => {
+  return (type: string, id: string | undefined) => {
     if (type === "direct") {
       return t(($) => {
         return $.remoteControlSetup.direct;
@@ -445,29 +311,46 @@ function OwnerRemoteConnectionDirectory() {
           }))
     );
   };
+}
+
+function anyConnections(...groups: readonly (readonly unknown[] | null)[]) {
+  return groups.some((rows) => {
+    return Boolean(rows?.length);
+  });
+}
+
+function OwnerRemoteConnectionDirectory() {
+  const { t } = useTranslation();
+  const search = useGet(connectorsSearch$).trim().toLowerCase();
+  const ssh = useLastLoadable(sshConnections$);
+  const vnc = useLastLoadable(vncConnections$);
+  const sshRows = ssh.state === "hasData" ? ssh.data : null;
+  const vncRows = vnc.state === "hasData" ? vnc.data : null;
+  const loading = ssh.state === "loading" || vnc.state === "loading";
+  const hasRows = anyConnections(sshRows, vncRows);
+  const empty = sshRows?.length === 0 && vncRows?.length === 0;
+  const networkLabel = useNetworkLabel();
+  const visibleSsh = filterConnections(sshRows, "SSH", search);
+  const visibleVnc = filterConnections(vncRows, "VNC", search);
+  const noMatches =
+    !loading && hasRows && !anyConnections(visibleSsh, visibleVnc);
   return (
-    <RemoteDirectoryContent
-      description={t(($) => {
-        return $.remoteControlSetup.description;
-      })}
-      actionLabel={t(($) => {
-        return $.remoteControlSetup.add;
-      })}
-      emptyActionLabel={t(($) => {
-        return $.remoteControlSetup.add;
-      })}
-      emptyTitle={t(($) => {
-        return $.remoteControlSetup.emptyTitle;
-      })}
-      icon={<Laptop size={24} aria-hidden />}
-      onAdd={() => {
-        start();
-      }}
-      empty={empty}
-      loading={loading}
-      loadingPlaceholder={<RemoteConnectionSkeleton />}
-      hasRows={hasRows}
-    >
+    <div className="grid gap-3">
+      {loading && !hasRows && <RemoteConnectionSkeleton />}
+      {empty && (
+        <DirectoryMessage>
+          {t(($) => {
+            return $.remoteControlSetup.emptyTitle;
+          })}
+        </DirectoryMessage>
+      )}
+      {noMatches && (
+        <DirectoryMessage>
+          {t(($) => {
+            return $.remoteDevices.noMatchingConnections;
+          })}
+        </DirectoryMessage>
+      )}
       {ssh.state === "hasError" && <SshLoadError />}
       {vnc.state === "hasError" && <VncLoadError />}
       {ssh.state === "hasData" && !ssh.data && (
@@ -485,20 +368,21 @@ function OwnerRemoteConnectionDirectory() {
         </p>
       )}
       <RemoteConnectionRows
-        sshRows={sshRows}
-        vncRows={vncRows}
+        sshRows={visibleSsh}
+        vncRows={visibleVnc}
+        allSshRows={sshRows}
         networkLabel={networkLabel}
       />
-    </RemoteDirectoryContent>
+    </div>
   );
 }
-export function GuidedRemoteControlPanel() {
+export function GuidedRemoteControlPanel({
+  covered,
+}: {
+  readonly covered: boolean;
+}) {
   const { t } = useTranslation();
-  const setup = useGet(remoteSetup$);
   const mount = useSet(mountRemoteControlPanel$);
-  if (setup) {
-    return <RemoteConnectionSetup />;
-  }
   return (
     <div ref={mount} className="grid gap-6">
       <RemoteConnectionDirectory />
@@ -517,13 +401,110 @@ export function GuidedRemoteControlPanel() {
           return $.remoteControlSetup.manageCredentials;
         })}
       </Link>
-      <SshDialog />
-      <VncDialog />
-      <TailscaleDialog />
-      <CloudflareAccessDialog />
+      {!covered && (
+        <>
+          <SshDialog />
+          <VncDialog />
+          <TailscaleDialog />
+          <CloudflareAccessDialog />
+        </>
+      )}
     </div>
   );
 }
+type NetworkCardResource =
+  | { readonly kind: "tailscale"; readonly config: TailscaleConfig }
+  | {
+      readonly kind: "cloudflare";
+      readonly config: ScopedCloudflareAccessConfig;
+    };
+
+function PrivateNetworkCardMenu({
+  row,
+  params,
+}: {
+  readonly row: NetworkCardResource;
+  readonly params: URLSearchParams;
+}) {
+  const { t } = useTranslation();
+  const { kind, config } = row;
+  const count = privateNetworkHostCount(config);
+  const signal = useGet(pageSignal$);
+  const openTs = useSet(openTailscaleDialog$);
+  const openCf = useSet(openCloudflareAccessDialog$);
+  const deleteOrgCf = useSet(openCloudflareAccessDeletion$);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <IconButton
+            aria-label={t(
+              ($) => {
+                return $.remoteDevices.moreOptions;
+              },
+              { name: config.name },
+            )}
+            className="size-7"
+          />
+        }
+      >
+        <MoreHorizontal size={16} aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem
+          nativeButton={false}
+          render={
+            <Link pathname="/connectors" options={{ searchParams: params }} />
+          }
+        >
+          {t(($) => {
+            return $.remoteNetworkScope.manage;
+          })}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            detach(
+              kind === "tailscale"
+                ? openTs("edit", config, signal)
+                : openCf("edit", config, signal),
+              Reason.DomCallback,
+            );
+          }}
+        >
+          <Pencil size={14} aria-hidden />
+          {t(($) => {
+            return $.remoteControlSetup.networkEditSettings;
+          })}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={
+            count > 0 ||
+            (kind === "cloudflare" && !!config.customConnectors?.length)
+          }
+          className="text-destructive focus:text-destructive"
+          onClick={() => {
+            detach(
+              kind === "tailscale"
+                ? openTs("delete", config, signal)
+                : config.scope === "organization"
+                  ? deleteOrgCf(config, signal)
+                  : openCf("delete", config, signal),
+              Reason.DomCallback,
+            );
+          }}
+        >
+          <Trash2 size={14} aria-hidden />
+          {t(($) => {
+            return kind === "tailscale"
+              ? $.tailscale.delete
+              : $.cloudflareAccess.delete;
+          })}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function PrivateNetworkGroupRows({
   ts,
   cf,
@@ -557,18 +538,19 @@ function PrivateNetworkGroupRows({
     }),
   ];
   return (
-    <ul className="divide-y divide-divider">
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {sortByName(rows, locale, ({ config, kind }) => {
         return { name: config.name, id: `${kind}:${config.id}` };
-      }).map(({ config, kind, label }) => {
+      }).map((row) => {
+        const { config, kind, label } = row;
         const detailParams = remoteResourceSearchParams(
           params,
           kind,
           config.id,
         );
-        const connectionParams = new URLSearchParams(detailParams);
-        connectionParams.delete("remoteResource");
-        connectionParams.set("networkConnections", `${kind}:${config.id}`);
+        const connections = new URLSearchParams(detailParams);
+        connections.delete("remoteResource");
+        connections.set("networkConnections", `${kind}:${config.id}`);
         const canManage =
           config.scope === "personal" ||
           (admin.state === "hasData" && admin.data);
@@ -577,58 +559,54 @@ function PrivateNetworkGroupRows({
             ? $.remoteNetworkScope.manage
             : $.remoteNetworkScope.view;
         });
+        const count = privateNetworkHostCount(config);
         const countLabel = t(
           ($) => {
             return $.remoteNetworkScope.connectionCount;
           },
-          { count: privateNetworkHostCount(config) },
+          { count },
         );
         return (
-          <li
-            key={`${kind}:${config.id}`}
-            className="flex items-center gap-3 p-4 sm:p-5"
-          >
-            <span className="shrink-0 rounded-lg bg-gray-50 p-2">
-              {kind === "cloudflare" ? (
-                <Cloud size={20} aria-hidden />
-              ) : (
-                <Network size={20} aria-hidden />
-              )}
-            </span>
-            <div className="grid min-w-0 flex-1 gap-1">
-              <p className="truncate text-sm font-semibold" title={config.name}>
-                {config.name}
-              </p>
-              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
-                <span>{label}</span>
-                <span aria-hidden>·</span>
+          <li key={`${kind}:${config.id}`} aria-label={config.name}>
+            <RemoteDirectoryCard
+              name={config.name}
+              linkLabel={`${action} ${config.name}`}
+              params={detailParams}
+              icon={
+                kind === "tailscale" ? (
+                  <Network size={18} aria-hidden />
+                ) : (
+                  <Cloud size={18} aria-hidden />
+                )
+              }
+              description={label}
+              summary={
                 <Button
                   variant="link"
-                  onClick={() => {
-                    updateParams(connectionParams);
-                  }}
+                  size="sm"
+                  className="relative z-20 h-auto gap-1 p-0 text-xs text-muted-foreground hover:text-foreground"
                   aria-label={`${config.name} · ${countLabel}`}
-                  className="h-auto p-0 text-sm font-normal text-muted-foreground gap-1 hover:text-foreground"
+                  onClick={() => {
+                    updateParams(connections);
+                  }}
                 >
                   {countLabel}
-                  <ChevronRight size={14} aria-hidden />
+                  <ChevronRight size={12} aria-hidden />
                 </Button>
-              </div>
-            </div>
-            <Link
-              pathname="/connectors"
-              options={{ searchParams: detailParams }}
-              aria-label={`${action} ${config.name}`}
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-            >
-              {action}
-            </Link>
+              }
+              actions={
+                canManage ? (
+                  <PrivateNetworkCardMenu row={row} params={detailParams} />
+                ) : null
+              }
+            />
           </li>
         );
       })}
     </ul>
   );
 }
+
 function PrivateNetworkRows({
   ts,
   cf,
@@ -637,43 +615,86 @@ function PrivateNetworkRows({
   readonly cf: readonly ScopedCloudflareAccessConfig[] | null;
 }) {
   const { t } = useTranslation();
-  const admin = useLoadable(isOrgAdmin$);
-  if (!ts?.length && !cf?.length) {
-    return null;
+  const search = useGet(connectorsSearch$).trim().toLowerCase();
+  const groupTitle = (scope: "personal" | "organization") => {
+    return t(($) => {
+      return scope === "personal"
+        ? $.remoteNetworkScope.personalGroup
+        : $.remoteNetworkScope.organizationGroup;
+    });
+  };
+  const matches = (
+    name: string,
+    scope: "personal" | "organization",
+    provider: string,
+  ) => {
+    return [name, groupTitle(scope), provider, scope].some((text) => {
+      return text.toLowerCase().includes(search);
+    });
+  };
+  const tailscale =
+    ts?.filter((n) => {
+      return matches(
+        n.name,
+        n.scope,
+        t(($) => {
+          return $.tailscale.title;
+        }),
+      );
+    }) ?? [];
+  const cloudflare =
+    cf?.filter((n) => {
+      return matches(
+        n.name,
+        n.scope,
+        t(($) => {
+          return $.cloudflareAccess.title;
+        }),
+      );
+    }) ?? [];
+  if (
+    search &&
+    !tailscale.length &&
+    !cloudflare.length &&
+    ts &&
+    cf &&
+    (ts.length || cf.length)
+  ) {
+    return (
+      <DirectoryMessage>
+        {t(($) => {
+          return $.remoteNetworkScope.noMatches;
+        })}
+      </DirectoryMessage>
+    );
   }
   return (
     <div className="grid gap-5">
       {(["personal", "organization"] as const).map((scope) => {
-        const tailscale =
-          ts?.filter((config) => {
-            return config.scope === scope;
-          }) ?? [];
-        const cloudflare =
-          cf?.filter((config) => {
-            return config.scope === scope;
-          }) ?? [];
-        const count = tailscale.length + cloudflare.length;
-        if (count === 0) {
+        const tsGroup = tailscale.filter((n) => {
+          return n.scope === scope;
+        });
+        const cfGroup = cloudflare.filter((n) => {
+          return n.scope === scope;
+        });
+        const count = tsGroup.length + cfGroup.length;
+        if (!count) {
           return null;
         }
         return (
-          <PrivateNetworkGroup
+          <section
             key={scope}
-            title={t(($) => {
-              return scope === "personal"
-                ? $.remoteNetworkScope.personalGroup
-                : $.remoteNetworkScope.organizationGroup;
-            })}
-            description={t(($) => {
-              return scope === "personal"
-                ? $.remoteNetworkScope.personalGroupHelp
-                : admin.state === "hasData" && admin.data
-                  ? $.remoteNetworkScope.organizationGroupHelp
-                  : $.remoteNetworkScope.organizationMemberHelp;
-            })}
+            aria-label={groupTitle(scope)}
+            className="grid gap-2"
           >
-            <PrivateNetworkGroupRows ts={tailscale} cf={cloudflare} />
-          </PrivateNetworkGroup>
+            <h2 className="flex items-baseline gap-2 text-sm font-semibold">
+              {groupTitle(scope)}
+              <span className="text-xs font-normal tabular-nums text-muted-foreground">
+                {count}
+              </span>
+            </h2>
+            <PrivateNetworkGroupRows ts={tsGroup} cf={cfGroup} />
+          </section>
         );
       })}
     </div>
@@ -724,12 +745,18 @@ function PrivateNetworkConnectionsDialog({
   );
 }
 
-export function GuidedPrivateNetworkPanel() {
+export function GuidedPrivateNetworkPanel({
+  covered,
+}: {
+  readonly covered: boolean;
+}) {
   const sessionKey = useGet(authenticatedSessionKey$);
-  return sessionKey ? <OwnerPrivateNetworkPanel key={sessionKey} /> : null;
+  return sessionKey ? (
+    <OwnerPrivateNetworkPanel key={sessionKey} covered={covered} />
+  ) : null;
 }
 
-function OwnerPrivateNetworkPanel() {
+function OwnerPrivateNetworkPanel({ covered }: { readonly covered: boolean }) {
   const { t } = useTranslation();
   const mount = useSet(mountPrivateNetworkPanel$);
   const params = useGet(searchParams$);
@@ -740,7 +767,6 @@ function OwnerPrivateNetworkPanel() {
   connectionsParams.delete("setup");
   const tailscale = useLastLoadable(tailscaleConfigs$);
   const access = useLastLoadable(cloudflareAccessConfigs$);
-  const open = useSet(setRemoteNetworkPicker$);
   const ts = tailscale.state === "hasData" ? tailscale.data : null;
   const cf = access.state === "hasData" ? access.data : null;
   const loading = access.state === "loading" || tailscale.state === "loading";
@@ -754,35 +780,32 @@ function OwnerPrivateNetworkPanel() {
       })}
       className="grid gap-6"
     >
-      <RemoteDirectoryContent
-        description={t(($) => {
-          return $.remoteControlSetup.networkDescription;
-        })}
-        actionLabel={t(($) => {
-          return $.remoteControlSetup.addNetwork;
-        })}
-        emptyTitle={t(($) => {
-          return $.remoteControlSetup.networkEmptyTitle;
-        })}
-        icon={<Network size={24} aria-hidden />}
-        onAdd={() => {
-          open(true);
-        }}
-        empty={empty}
-        loading={loading}
-        hasRows={hasRows}
-      >
-        {access.state === "hasError" && <CloudflareAccessLoadError />}
-        {tailscale.state === "hasError" && (
-          <LoadErrorRow
-            message={t(($) => {
-              return $.tailscale.loadFailed;
-            })}
-          />
-        )}
-        <PrivateNetworkRows ts={ts} cf={cf} />
-      </RemoteDirectoryContent>
-      <PrivateNetworkConnectionsDialog ts={ts} cf={cf} />
+      {loading && !hasRows && (
+        <LoadingSkeleton
+          variant="cards"
+          count={2}
+          label={t(($) => {
+            return $.remoteControlSetup.loading;
+          })}
+        />
+      )}
+      {empty && (
+        <DirectoryMessage>
+          {t(($) => {
+            return $.remoteControlSetup.networkEmptyTitle;
+          })}
+        </DirectoryMessage>
+      )}
+      {access.state === "hasError" && <CloudflareAccessLoadError />}
+      {tailscale.state === "hasError" && (
+        <LoadErrorRow
+          message={t(($) => {
+            return $.tailscale.loadFailed;
+          })}
+        />
+      )}
+      <PrivateNetworkRows ts={ts} cf={cf} />
+      {!covered && <PrivateNetworkConnectionsDialog ts={ts} cf={cf} />}
       <Link
         pathname="/connectors"
         options={{ searchParams: connectionsParams }}
@@ -793,9 +816,13 @@ function OwnerPrivateNetworkPanel() {
           return $.remoteControlSetup.manageConnections;
         })}
       </Link>
-      <TailscaleDialog />
-      <CloudflareAccessDialog />
-      <CloudflareAccessDeletionDialog />
+      {!covered && (
+        <>
+          <TailscaleDialog />
+          <CloudflareAccessDialog />
+          <CloudflareAccessDeletionDialog />
+        </>
+      )}
     </section>
   );
 }

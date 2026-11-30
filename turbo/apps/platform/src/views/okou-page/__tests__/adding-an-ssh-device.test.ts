@@ -1,3 +1,5 @@
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -191,7 +193,9 @@ test("remote-control-guided-setup-052 SSH key help names local and cloud key loc
   click(
     await findFastControl("button", /Where can I find the SSH private key/),
   );
-  const guide = await screen.findByRole("dialog");
+  const guide = await screen.findByRole("dialog", {
+    name: "Where can I find the SSH private key?",
+  });
   expect(within(guide).getAllByRole("listitem")).toHaveLength(3);
   for (const hint of ["%USERPROFILE%", ".pem", "target account"]) {
     expect(guide).toHaveTextContent(hint);
@@ -251,7 +255,9 @@ test("remote-control-guided-setup-039 A direct SSH device keeps its name, passwo
   click(await findFastControl("button", "Hide entered value"));
   expect(pass).toHaveAttribute("type", "password");
   click(await findFastControl("button", /username/i));
-  const help = await screen.findByRole("dialog");
+  const help = await screen.findByRole("dialog", {
+    name: "Where can I find my username?",
+  });
   await userEvent.setup({ delay: null }).keyboard("{Escape}");
   await waitFor(() => {
     return expect(help).not.toBeInTheDocument();
@@ -265,6 +271,93 @@ test("remote-control-guided-setup-039 A direct SSH device keeps its name, passwo
   expect(queryFastControl("link", "Open chat")).toBeNull();
   click(await findFastControl("link", "View connection"));
   await screen.findByRole("heading", { name: "Editing station" });
-  await screen.findByText(/studio\.example\.test/);
-  await screen.findByText(/\b22\b/);
+  const details = within(
+    await screen.findByRole("dialog", { name: "Connection details" }),
+  );
+  await details.findByText(/studio\.example\.test/);
+  await details.findByText(/\b22\b/);
+});
+
+test("an SSH connection added inside a device saves to that device and opens its management actions", async () => {
+  const deviceId = remoteId("b", 89);
+  const inventory = mockRemoteInventory(context);
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Studio Mac",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: inventory.ssh.map(({ id, displayName }) => {
+            return {
+              kind: "ssh" as const,
+              id,
+              displayName,
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            };
+          }),
+        },
+      ],
+    });
+  });
+  context.mocks.api(sshConnectionsContract.create, ({ body, respond }) => {
+    expect(body.remoteDeviceId).toBe(deviceId);
+    const record = sshHost(89, body.displayName, {
+      id: body.id,
+      host: body.host,
+      port: body.port,
+    });
+    inventory.ssh.push(record);
+    return respond(201, record);
+  });
+  await setupPage({
+    context,
+    path:
+      "/connectors?scope=remote-control&connectionSearch=screen&remoteDevice=" +
+      deviceId,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: true },
+  });
+  const device = await screen.findByRole("dialog", { name: "Studio Mac" });
+  click(await findFastControl("button", "Add connection", device));
+  const chooser = await screen.findByRole("dialog", {
+    name: "Add a connection to Studio Mac",
+  });
+  click(await findFastControl("button", /^SSH/, chooser));
+  await credentials();
+  click(await findFastControl("button", "Add connection"));
+  const returned = await screen.findByRole("dialog", { name: "Studio Mac" });
+  await within(returned).findByText("Editing station");
+  const user = userEvent.setup({ delay: null });
+  await user.click(
+    await findFastControl(
+      "button",
+      "More options for Editing station",
+      returned,
+    ),
+  );
+  const actions = await screen.findByRole("menu");
+  expect(queryFastControl("menuitem", "Move", actions)).toBeNull();
+  const edit = await findFastControl("menuitem", "Edit connection", actions);
+  await waitFor(() => {
+    expect(edit).not.toHaveAttribute("aria-disabled", "true");
+  });
+  await user.click(edit);
+  const editor = await screen.findByRole("dialog", { name: "Edit connection" });
+  await user.click(await findFastControl("button", "Close", editor));
+  const details = await screen.findByRole("dialog", {
+    name: "Connection details",
+  });
+  click(await findFastControl("button", "Close", details));
+  const owner = await screen.findByRole("dialog", { name: "Studio Mac" });
+  await user.click(
+    await findFastControl("button", "More options for Editing station", owner),
+  );
+  await user.click(await findFastControl("menuitem", "Delete connection"));
+  const confirm = await screen.findByRole("dialog", {
+    name: "Delete connection",
+  });
+  await user.click(await findFastControl("button", "Cancel", confirm));
+  expect(inventory.ssh).toHaveLength(1);
 });

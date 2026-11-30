@@ -420,7 +420,12 @@ test.each([
     expect(getConnectorAction("button", "Edit connection")).toBeEnabled();
     expect(getConnectorAction("button", "Reset host key")).toBeEnabled();
     expect(getConnectorAction("button", "Delete connection")).toBeEnabled();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Connection details" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("dialog", { name: "Edit connection" }),
+    ).toBeNull();
   },
 );
 

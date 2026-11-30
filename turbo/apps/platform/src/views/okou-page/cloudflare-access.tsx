@@ -397,9 +397,11 @@ function CloudflareAccessEditorFields({
 
 export function CloudflareAccessDialog({
   inline = false,
+  onCancel,
   saveAction = saveCloudflareAccess$,
 }: {
   readonly inline?: boolean;
+  readonly onCancel?: () => void;
   readonly saveAction?: typeof saveCloudflareAccess$;
 } = {}) {
   const { t } = useTranslation();
@@ -422,11 +424,11 @@ export function CloudflareAccessDialog({
   return (
     <RemoteEditorFrame
       key={`${dialog.identity}:${dialog.kind}:${dialog.config?.id ?? "new"}`}
-      inline={inline}
+      wide={inline}
       title={title}
       description={description}
       busy={isSaving}
-      onClose={close}
+      onClose={onCancel ?? close}
     >
       <form
         id="remote-network-cloudflare"
@@ -456,7 +458,7 @@ export function CloudflareAccessDialog({
         </DialogBody>
         <RemoteFormFooter
           separated={inline}
-          onCancel={inline ? undefined : close}
+          onCancel={onCancel ?? close}
           cancelLabel={t(($) => {
             return $.cloudflareAccess.cancel;
           })}

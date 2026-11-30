@@ -3,7 +3,6 @@ import { searchParams$ } from "../../signals/route.ts";
 import type { ReactNode } from "react";
 import {
   IconButton,
-  Card,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -20,46 +19,39 @@ import { CircleHelp } from "lucide-react";
 export const REMOTE_PAGE_ACTION = "min-h-10";
 
 export function RemoteEditorFrame({
-  inline,
+  wide = false,
   title,
   description,
-  busy,
+  busy = false,
   onClose,
   children,
 }: {
-  readonly inline: boolean;
-  readonly title: string;
+  readonly wide?: boolean;
+  readonly title: ReactNode;
   readonly description?: string | null;
-  readonly busy: boolean;
+  readonly busy?: boolean;
   readonly onClose: () => void;
   readonly children: ReactNode;
 }) {
-  if (inline) {
-    return (
-      <Card surface="composer" className="grid gap-6 p-6 text-sm">
-        <header className="grid gap-1.5">
-          <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
-          {description && (
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              {description}
-            </p>
-          )}
-        </header>
-        {children}
-      </Card>
-    );
-  }
   return (
     <Dialog
       open
-      onOpenChange={(open) => {
-        if (!open && !busy) {
-          onClose();
+      onOpenChange={(open, details) => {
+        if (!open) {
+          if (busy) {
+            details.cancel();
+          } else {
+            onClose();
+          }
         }
       }}
     >
-      <DialogContent contentClassName="flex flex-col">
-        <DialogHeader>
+      <DialogContent
+        maxWidth={wide ? "2xl" : "lg"}
+        hideWhenNestedOpen
+        contentClassName="flex flex-col"
+      >
+        <DialogHeader className="pr-7">
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
@@ -86,7 +78,12 @@ export function RemoteUsernameHelp() {
       >
         <CircleHelp size={16} aria-hidden />
       </PopoverTrigger>
-      <PopoverContent className="grid max-w-sm gap-3 text-sm leading-6">
+      <PopoverContent
+        aria-label={t(($) => {
+          return $.remoteControlSetup.usernameHelp;
+        })}
+        className="grid max-w-sm gap-3 text-sm leading-6"
+      >
         <ul className="grid list-disc gap-3 pl-5 marker:text-muted-foreground">
           <li>
             {t(($) => {

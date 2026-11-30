@@ -93,8 +93,8 @@ test("remote-control-guided-setup-009 A password entered on the SSH login step s
 test("remote-control-guided-setup-010 A saved SSH link opens the named connection and points to its details", async () => {
   const host = sshHost(7, "Staging build station");
   await enter("setup=ssh&step=saved&savedConnection=" + host.id, host);
-  await screen.findByText("Connection added");
-  expect(screen.getByText(host.displayName)).toBeInTheDocument();
+  const saved = await screen.findByRole("dialog", { name: "Connection added" });
+  expect(within(saved).getByText(host.displayName)).toBeInTheDocument();
   const target = new URL(
     (await findFastControl("link", "View connection")).getAttribute("href")!,
     location.origin,
@@ -119,7 +119,7 @@ test("remote-control-guided-setup-026 VNC setup returns directly to the connecti
   expect(screen.queryByText(/Install Tailscale/)).toBeNull();
   click(control);
   await screen.findByRole("heading", { name: /login method/i });
-  await findFastControl("button", "Remote devices");
+  await findFastControl("button", "Close");
   click(await findFastControl("button", "Back"));
   await expect(
     findFastControl("button", /Control.*screen/i),

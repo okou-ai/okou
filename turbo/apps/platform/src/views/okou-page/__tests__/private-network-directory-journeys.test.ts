@@ -8,6 +8,7 @@ import {
 import type { ScopedCloudflareAccessConfig } from "@okouai/api-contracts/contracts/cloudflare-access";
 import {
   click,
+  fill,
   setupPage,
   startPage,
   queryAllByRoleFast,
@@ -18,6 +19,7 @@ import {
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 import {
+  sshHost,
   mockRemoteInventory,
   REMOTE_TIMESTAMP,
   remoteId,
@@ -156,7 +158,7 @@ test("remote-control-guided-setup-114 A member can add another network beside th
     screen.queryByRole("region", { name: "Organization networks" }),
   ).toBeNull();
 });
-test("remote-control-guided-setup-116 The empty network action appears only after the held inventory loads", async () => {
+test("remote-control-guided-setup-116 The network toolbar stays available while the inventory loads", async () => {
   mockRemoteInventory(context);
   const reply = context.mocks.deferred<void>();
   context.mocks.api(tailscaleContract.list, async ({ respond }) => {
@@ -171,12 +173,13 @@ test("remote-control-guided-setup-116 The empty network action appears only afte
     });
     const panel = within(directory);
     await panel.findByText("Loading…");
-    expect(queryFastControl("button", "Add network", directory)).toBeNull();
+    const add = await findFastControl("button", "Add network");
+    expect(add).toBeEnabled();
     expect(panel.queryByText("No networks added yet")).toBeNull();
     expect(panel.queryByRole("region")).toBeNull();
     reply.resolve();
     await panel.findByText("No networks added yet");
-    expect(queryFastControl("button", "Add network", directory)).toBeVisible();
+    await expect(findFastControl("button", "Add network")).resolves.toBe(add);
     expect(panel.queryByText("Loading…")).toBeNull();
   } finally {
     if (!reply.settled()) {
@@ -255,4 +258,52 @@ test("remote-control-guided-setup-131 Engineering members see personal ownership
       "Organization administrators create and manage organization networks.",
     ),
   ).toBeVisible();
+});
+
+test("network search preserves its query when following a linked host and returning", async () => {
+  member();
+  const host = sshHost(19, "Build login");
+  const shared = {
+    ...station(),
+    scope: "organization" as const,
+    sshHosts: [{ id: host.id, displayName: host.displayName }],
+  };
+  await visit({ ssh: [host], tailscale: [shared], cloudflare: [gateway()] });
+  const search = await screen.findByRole("textbox", {
+    name: "Find private networks",
+  });
+  await fill(search, "tailscale");
+  expect(queryFastControl("link", "Manage Field access")).toBeNull();
+  const readOnly = await findFastControl("link", "View " + shared.name);
+  expect(
+    queryFastControl("button", "More options for " + shared.name),
+  ).toBeNull();
+  click(readOnly);
+  const settings = await screen.findByRole("dialog", {
+    name: "Private network settings",
+  });
+  click(await findFastControl("link", /Build login/, settings));
+  const connection = await screen.findByRole("dialog", {
+    name: "Connection details",
+  });
+  await within(connection).findByText(host.displayName);
+  click(await findFastControl("button", "Close", connection));
+  const returned = await screen.findByRole("dialog", {
+    name: "Private network settings",
+  });
+  expect(queryFastControl("button", "Edit settings", returned)).toBeNull();
+  click(await findFastControl("button", "Close", returned));
+  await expect(
+    screen.findByRole("textbox", { name: "Find private networks" }),
+  ).resolves.toHaveValue("tailscale");
+  const restored = await screen.findByRole("textbox", {
+    name: "Find private networks",
+  });
+  await fill(restored, "missing");
+  await expect(
+    screen.findByText("No matching private networks"),
+  ).resolves.toBeVisible();
+  click(await findFastControl("button", "Clear search"));
+  expect(restored).toHaveFocus();
+  await findFastControl("link", "Manage Field access");
 });

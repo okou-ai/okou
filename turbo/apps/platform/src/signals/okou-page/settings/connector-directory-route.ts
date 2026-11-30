@@ -52,7 +52,9 @@ export const setConnectorsScope$ = command(
     // nothing in a catalog of four thousand.
     params.delete("setup");
     params.delete("remoteDevice");
+    params.delete("connectionSearch");
     params.delete("remoteResource");
+    params.delete("returnNetwork");
     params.delete("remoteView");
     params.delete("networkConnections");
     params.delete("keywords");

@@ -4,6 +4,7 @@ import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devic
 import type {
   RemoteDeviceAccess,
   RemoteDeviceConnection,
+  RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { phoneUseDevicesChangedEvent } from "@okouai/api-contracts/validators/phone-use";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -14,7 +15,11 @@ import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { featureSwitches$ } from "./external/feature-switch.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
-import { searchParams$, updateSearchParams$ } from "./route.ts";
+import {
+  searchParams$,
+  updateSearchParams$,
+  replaceSearchParams$,
+} from "./route.ts";
 import { onRef } from "./utils.ts";
 
 const revision$ = state(0);
@@ -118,11 +123,14 @@ export const finishRemoteDeviceRenameClose$ = command(({ get, set }) => {
 });
 
 export const mountRemoteDeviceRename$ = onRef(
-  command(({ set }, _element: HTMLButtonElement, signal: AbortSignal) => {
+  command(({ get, set }, element: HTMLButtonElement, signal: AbortSignal) => {
+    const id = element.dataset.deviceId;
     signal.addEventListener(
       "abort",
       () => {
-        set(renameDraft$, null);
+        if (get(renameDraft$)?.deviceId === id) {
+          set(renameDraft$, null);
+        }
       },
       { once: true },
     );
@@ -133,9 +141,41 @@ export const remoteDevicesEnabled$ = computed(async (get) => {
   return (await get(featureSwitches$))[FeatureSwitchKey.RemoteDevices];
 });
 
+export function deviceAccessAllowed(
+  device: RemoteDeviceDirectoryItem,
+  time: number,
+) {
+  return (
+    device.accessAllowed &&
+    (device.accessExpiresAt === null ||
+      Date.parse(device.accessExpiresAt) > time)
+  );
+}
+
 export const selectedRemoteDeviceId$ = computed((get) => {
   const selected = uuid().safeParse(get(searchParams$).get("remoteDevice"));
   return selected.success ? selected.data : undefined;
+});
+
+export const deviceConnectionSearch$ = computed((get) => {
+  return get(searchParams$).get("connectionSearch") ?? "";
+});
+export const setDeviceConnectionSearch$ = command(
+  ({ get, set }, value: string) => {
+    const params = new URLSearchParams(get(searchParams$));
+    if (value.trim()) {
+      params.set("connectionSearch", value);
+    } else {
+      params.delete("connectionSearch");
+    }
+    set(replaceSearchParams$, params);
+  },
+);
+export const closeDeviceDetails$ = command(({ get, set }) => {
+  const params = new URLSearchParams(get(searchParams$));
+  params.delete("remoteDevice");
+  params.delete("connectionSearch");
+  set(updateSearchParams$, params);
 });
 
 export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
@@ -246,9 +286,7 @@ export const deleteRemoteDevice$ = command(
     signal.throwIfAborted();
     set(invalidateRemoteDeviceDirectory$);
     if (get(selectedRemoteDeviceId$) === deviceId) {
-      const params = new URLSearchParams(get(searchParams$));
-      params.delete("remoteDevice");
-      set(updateSearchParams$, params);
+      set(closeDeviceDetails$);
     }
   },
 );
@@ -294,9 +332,12 @@ export const moveRemoteDeviceConnection$ = command(
   async (
     { get, set },
     connection: Pick<RemoteDeviceConnection, "id" | "kind">,
+    sourceId: string,
     deviceId: string,
     signal: AbortSignal,
   ) => {
+    const owner = get(authenticatedSessionKey$);
+    const origin = get(searchParams$).toString();
     await accept(
       get(apiClient$)(remoteDevicesContract).moveConnection({
         params: {
@@ -310,6 +351,20 @@ export const moveRemoteDeviceConnection$ = command(
       [204],
       signal,
     );
+    signal.throwIfAborted();
     set(invalidateRemoteDeviceDirectory$);
+    const params = new URLSearchParams(get(searchParams$));
+    if (
+      owner === get(authenticatedSessionKey$) &&
+      params.toString() === origin &&
+      (get(selectedRemoteDeviceId$) === sourceId ||
+        params.get("remoteResource") === `${connection.kind}:${connection.id}`)
+    ) {
+      params.set("remoteDevice", deviceId);
+      params.delete("remoteResource");
+      params.delete("returnNetwork");
+      params.delete("connectionSearch");
+      set(updateSearchParams$, params);
+    }
   },
 );

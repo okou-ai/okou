@@ -1,3 +1,5 @@
+import { sshCloudflareConfigId } from "../../signals/remote-resource-detail.ts";
+import { RemoteSetupNavigation } from "./remote-setup-navigation.tsx";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { RemoteSecretInput } from "./remote-secret-input.tsx";
 import {
@@ -1429,12 +1431,15 @@ function SshHostForm({
   const hostEditor = dialog.kind === "create" || dialog.kind === "edit";
   return (
     <RemoteEditorFrame
-      inline={inline}
+      wide={inline}
       title={title}
       description={description}
       busy={isSaving}
       onClose={onCancel ?? close}
     >
+      {inline && dialog.kind === "create" && (
+        <RemoteSetupNavigation disabled={isSaving} />
+      )}
       <form
         ref={mountForm}
         id="remote-ssh-edit-form"
@@ -1533,14 +1538,6 @@ export function SshDialog({
   );
 }
 
-function cloudflareConfigId(connection: SshConnectionResponse): string | null {
-  return "transport" in connection &&
-    connection.transport.type === "cloudflare_access" &&
-    "configId" in connection.transport
-    ? connection.transport.configId
-    : null;
-}
-
 function HostKeyIdentity({
   connection,
 }: {
@@ -1599,7 +1596,7 @@ function useSshHostDetails(connection: SshConnectionResponse) {
   const configs = useLoadable(cloudflareAccessConfigs$);
   const transport = "transport" in connection ? connection.transport : null;
   const tailscale = usesTailscaleNetwork(connection);
-  const configId = cloudflareConfigId(connection);
+  const configId = sshCloudflareConfigId(connection);
   const needsRebind =
     "transport" in connection && "needsRebind" in connection.transport;
   const unavailable =

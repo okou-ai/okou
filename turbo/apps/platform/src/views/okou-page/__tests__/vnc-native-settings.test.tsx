@@ -468,7 +468,8 @@ test.each([
       await deliver();
     }
     await screen.findByLabelText("Survey Manager");
-    click(await findFastControl("link", "Connectors"));
+    const setup = await screen.findByRole("dialog");
+    click(await findFastControl("button", "Close", setup));
     click(await screen.findByTestId("connectors-scope-remote-control"));
     await waitFor(() => {
       expect(getConnectorAction("button", "Add connection")).toBeEnabled();
