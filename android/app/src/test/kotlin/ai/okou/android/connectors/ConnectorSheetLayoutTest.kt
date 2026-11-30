@@ -222,6 +222,15 @@ class ConnectorSheetLayoutTest {
                     val skeleton = compose.onAllNodesWithTag(skeletonTag)[0]
                     skeleton.assertHeightIsEqualTo(72.dp)
                     assertEquals(16.dp, skeleton.getUnclippedBoundsInRoot().left)
+                    val bars =
+                        compose.onAllNodes(
+                            hasTestTag("workspace_tool_skeleton_text") and
+                                hasAnyAncestor(hasTestTag(skeletonTag)),
+                            useUnmergedTree = true,
+                        )
+                    bars.assertCountEquals(6)
+                    bars[0].assertHeightIsEqualTo(14.dp)
+                    bars[1].assertHeightIsEqualTo(14.dp)
                 } finally {
                     discovery.countDown()
                 }
