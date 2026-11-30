@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { GetObjectCommand } from "@aws-sdk/client-s3";
+import { cronProcessBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
+import { staffLegacyWorkflowBundleBackfillContract } from "@okouai/api-contracts/contracts/staff-legacy-workflow-bundle-backfill";
 import { describe, expect, it } from "vitest";
-import { testContext } from "../../../__tests__/test-context";
-import { createApp } from "../../../app-factory";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { cronProcessBackgroundJobsRoutes } from "../cron-process-background-jobs";
 import { staffLegacyWorkflowBundleBackfillRoutes } from "../staff-legacy-workflow-bundle-backfill";
@@ -13,23 +16,23 @@ const context = testContext();
 const workflows = createWorkflowsBddApi(context);
 const mocks = createRouteMocks(context);
 const staffOrg = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-const progressPath = "/api/staff/legacy-workflow-bundle-backfill/progress";
-const cronPath = "/api/cron/process-background-jobs";
 const cronSecret = "legacy-workflow-bundle-backfill-test";
-
-function app() {
-  return createApp({
-    signal: context.signal,
-    routes: [
-      ...staffLegacyWorkflowBundleBackfillRoutes,
-      ...cronProcessBackgroundJobsRoutes,
-    ],
-  });
-}
 
 describe("legacy Workflow bundle backfill", () => {
   it("requires a staff session for read-only progress and processes candidates on cron ticks", async () => {
     mockEnv("CRON_SECRET", cronSecret);
+    const client = await setupApp({
+      context,
+      routes: [
+        ...staffLegacyWorkflowBundleBackfillRoutes,
+        ...cronProcessBackgroundJobsRoutes,
+      ],
+      isolatePg: true,
+    });
+    const { progress } = client(staffLegacyWorkflowBundleBackfillContract);
+    const { process: tick } = client(cronProcessBackgroundJobsContract);
+    const session = { headers: { authorization: "Bearer clerk-session" } };
+    const cron = { headers: { authorization: `Bearer ${cronSecret}` } };
     const { actor: member } = await workflows.setupWorkflowOrg();
     const { actor: staff } = await workflows.setupWorkflowOrg({
       orgId: staffOrg,
@@ -47,45 +50,69 @@ describe("legacy Workflow bundle backfill", () => {
       throw new Error("Expected the previously published package");
     }
     storage.objects.delete(missing);
+    storage.clearWrites();
     await workflows.createWorkflow(member, {
       name: `${prefix}--instruction`,
       instruction: "An already canonical converted Workflow.",
     });
+    const canonicalKey = storage.writes.find((write) => {
+      return write.key.startsWith("bundles/v1/");
+    })?.key;
+    if (!canonicalKey) {
+      throw new Error("Expected the canonical package");
+    }
     await workflows.createWorkflow(member, {
       name: prefix,
       instruction: "Outside the migration cohort.",
     });
     storage.clearWrites();
 
-    const client = app();
-    const session = { headers: { authorization: "Bearer clerk-session" } };
-    const cron = { headers: { authorization: `Bearer ${cronSecret}` } };
-    expect((await client.request(progressPath)).status).toBe(401);
-    expect((await client.request(progressPath, cron)).status).toBe(403);
+    expect((await progress({ headers: {} })).status).toBe(401);
+    expect((await progress(cron)).status).toBe(403);
     mocks.clerk.session(member.userId, member.orgId, member.orgRole);
-    expect((await client.request(progressPath, session)).status).toBe(403);
+    expect((await progress(session)).status).toBe(403);
 
     mocks.clerk.session(staff.userId, staff.orgId, staff.orgRole);
-    const beforeTick = await client.request(progressPath, session);
-    expect(beforeTick.status).toBe(200);
+    const beforeTick = await accept(progress(session), [200]);
     expect(beforeTick.headers.get("Cache-Control")).toBe("private, no-store");
-    await expect(beforeTick.json()).resolves.toMatchObject({
+    expect(beforeTick.body).toMatchObject({
       discoveryComplete: false,
       canonical: 0,
       retryable: 0,
       lastActivity: null,
     });
 
-    const ticks = await Promise.all([
-      client.request(cronPath, cron),
-      client.request(cronPath, cron),
-    ]);
-    for (const tick of ticks) {
-      expect(tick.status).toBe(200);
+    const send = context.mocks.s3.send.getMockImplementation();
+    if (!send) {
+      throw new Error("Expected the object storage fixture");
     }
-    const completed = await client.request(progressPath, session);
-    expect(completed.status).toBe(200);
-    await expect(completed.json()).resolves.toMatchObject({
+    const reads: string[] = [];
+    let overlappingTick: unknown;
+    let overlappingProgress: unknown;
+    context.mocks.s3.send.mockImplementation(async (request: unknown) => {
+      if (request instanceof GetObjectCommand) {
+        const key = request.input.Key;
+        if (key === canonicalKey || key === missing) {
+          const firstRead = !reads.includes(key);
+          reads.push(key);
+          if (key === canonicalKey && firstRead) {
+            // Trigger the second cron while the first still owns this R2 read.
+            overlappingTick = await tick(cron);
+            overlappingProgress = await progress(session);
+          }
+        }
+      }
+      return send(request);
+    });
+
+    await accept(tick(cron), [200]);
+    expect(overlappingTick).toMatchObject({ status: 200 });
+    expect(overlappingProgress).toMatchObject({
+      status: 200,
+      body: { running: 1, canonical: 0 },
+    });
+    const completed = await accept(progress(session), [200]);
+    expect(completed.body).toMatchObject({
       discoveryComplete: true,
       pending: 0,
       running: 0,
@@ -96,6 +123,74 @@ describe("legacy Workflow bundle backfill", () => {
       failed: 0,
       lastActivity: expect.any(String),
     });
+    await accept(tick(cron), [200]);
+    expect(reads.sort()).toStrictEqual([canonicalKey, missing].sort());
     expect(storage.writes).toHaveLength(0);
+  });
+
+  it("defers later work when the cron tick runs out of time", async () => {
+    mockEnv("CRON_SECRET", cronSecret);
+    const client = await setupApp({
+      context,
+      routes: [
+        ...staffLegacyWorkflowBundleBackfillRoutes,
+        ...cronProcessBackgroundJobsRoutes,
+      ],
+      isolatePg: true,
+    });
+    const { progress } = client(staffLegacyWorkflowBundleBackfillContract);
+    const { process: tick } = client(cronProcessBackgroundJobsContract);
+    const session = { headers: { authorization: "Bearer clerk-session" } };
+    const cron = { headers: { authorization: `Bearer ${cronSecret}` } };
+    const { actor } = await workflows.setupWorkflowOrg({ orgId: staffOrg });
+    const storage = installWorkflowVolumeS3Fixture(context);
+    await workflows.createWorkflow(actor, {
+      name: "budget-first--instruction",
+      instruction: "First bundle to verify.",
+    });
+    await workflows.createWorkflow(actor, {
+      name: "budget-second--instruction",
+      instruction: "Second bundle to verify.",
+    });
+    const keys = new Set(
+      storage.writes.map((write) => {
+        return write.key;
+      }),
+    );
+    const send = context.mocks.s3.send.getMockImplementation();
+    if (!send) {
+      throw new Error("Expected the object storage fixture");
+    }
+    const budget = new AbortController();
+    context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
+      return milliseconds === 20_000 ? budget.signal : undefined;
+    });
+    let reads = 0;
+    context.mocks.s3.send.mockImplementation((request: unknown) => {
+      if (
+        request instanceof GetObjectCommand &&
+        keys.has(request.input.Key ?? "")
+      ) {
+        reads++;
+        if (reads === 2) {
+          const deadline = new DOMException(
+            "Cron budget expired",
+            "TimeoutError",
+          );
+          budget.abort(deadline);
+          throw deadline;
+        }
+      }
+      return send(request);
+    });
+
+    await expect(tick(cron)).resolves.toMatchObject({
+      status: 200,
+      body: { processed: 1 },
+    });
+    await expect(progress(session)).resolves.toMatchObject({
+      status: 200,
+      body: { canonical: 1, running: 1, retryable: 0, failed: 0 },
+    });
   });
 });

@@ -253,10 +253,10 @@ export const processLegacyWorkflowBundleBackfill$ = command(
   async ({ set }, signal: AbortSignal) => {
     const budget = AbortSignal.timeout(TICK_BUDGET_MS);
     const workSignal = AbortSignal.any([signal, budget]);
+    let processed = 0;
     const outcome = await settleIncludingAbort(async () => {
       await set(discoverWorkflowBundleWork$, workSignal);
-      let processed = 0;
-      for (let index = 0; index < BATCH_SIZE && !workSignal.aborted; index++) {
+      while (processed < BATCH_SIZE && !workSignal.aborted) {
         const claim = await set(claimWorkflowBundleWork$, workSignal);
         if (!claim) {
           break;
@@ -266,19 +266,20 @@ export const processLegacyWorkflowBundleBackfill$ = command(
         });
         signal.throwIfAborted();
         if (!migrated.ok) {
+          // A later item can inherit an exhausted tick. Keep its lease until
+          // expiry so a claimant can retry with a fresh budget.
+          if (budget.aborted && processed > 0) {
+            break;
+          }
           await set(failWorkflowBundleWork$, claim, signal);
         }
         processed++;
       }
-      return processed;
     });
     signal.throwIfAborted();
-    if (outcome.ok) {
-      return outcome.value;
+    if (!outcome.ok && !budget.aborted) {
+      throw outcome.error;
     }
-    if (budget.aborted) {
-      return 0;
-    }
-    throw outcome.error;
+    return processed;
   },
 );
