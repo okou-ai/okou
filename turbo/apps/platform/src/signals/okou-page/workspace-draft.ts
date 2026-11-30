@@ -119,7 +119,6 @@ function createWorkspaceDraftSync(draft: DraftSignals) {
       restoredUserMessage: set(draft.peekRestoredUserMessage$),
       generationTemplate: get(draft.generationTemplate$),
       attachments,
-      voiceClipIds: get(draft.voiceClipIds$),
     });
 
     await set(patchDraft$, payload, signal);
@@ -237,8 +236,7 @@ function createWorkspaceDraftLoad(
       return (
         get(draft.hasLocalInput$) ||
         get(draft.generationTemplate$) !== undefined ||
-        get(draft.attachments$).length > 0 ||
-        get(draft.voiceClipIds$).length > 0
+        get(draft.attachments$).length > 0
       );
     };
     const handoff = get(draft.composerDraftHandoff$);

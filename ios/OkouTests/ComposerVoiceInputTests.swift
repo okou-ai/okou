@@ -720,42 +720,39 @@ extension XCTestCase {
 
 @MainActor
 final class ComposerVoiceRecordingInsertionTests: XCTestCase {
-  func testVoiceRecordingsAggregateIntoOneLeadingSlotAndClearTogether() async throws {
+  func testVoiceRecordingInsertsAtCaretAndRetriesWithoutDuplicating() async throws {
     let fixture = VoiceComposerFixture()
     let root = temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let composer = fixture.composer(root: root, capture: VoiceCaptureFixture())
     defer { composer.close() }
     composer.text = "Before after"
-    let firstRecordingID = UUID()
-    let secondRecordingID = UUID()
-    let firstFileID = UUID().uuidString
-    let secondFileID = UUID().uuidString
-
-    composer.insertVoiceClip(firstFileID, recordingID: firstRecordingID)
-    composer.insertVoiceClip(firstFileID, recordingID: firstRecordingID)
-    composer.insertVoiceClip(secondFileID, recordingID: secondRecordingID)
+    let host = UIHostingController(rootView: MentionComposerHarness(state: composer))
+    let window = try await mountMentionHost(host)
+    defer { unmount(window) }
+    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
+    try await focusMentionInput(input)
+    input.selectedRange = NSRange(location: 7, length: 0)
+    let target = try XCTUnwrap(composer.editor.voiceInsertion())
+    let recordingID = UUID()
+    let fileID = UUID().uuidString
+    composer.insertVoiceClip(fileID, recordingID: recordingID, at: target)
+    composer.insertVoiceClip(fileID, recordingID: recordingID, at: target)
 
     XCTAssertEqual(
       composer.document.parts,
       [
+        .object(["type": .string("text"), "text": .string("Before ")]),
         .object([
-          "type": .string("voice"),
-          "clips": .array([
-            .object(["fileId": .string(firstFileID)]),
-            .object(["fileId": .string(secondFileID)])
-          ])
+          "type": .string("voice"), "clips": .array([.object(["fileId": .string(fileID)])])
         ]),
-        .object(["type": .string("text"), "text": .string("Before after")])
+        .object(["type": .string("text"), "text": .string("after")])
       ])
-    XCTAssertEqual(composer.document.voiceClipIDs, [firstFileID, secondFileID])
-
-    composer.removeVoiceClips()
+    input.undoManager?.undo()
     XCTAssertEqual(
       composer.document.parts,
       [
         .object(["type": .string("text"), "text": .string("Before after")])
       ])
-    XCTAssertTrue(composer.document.voiceClipIDs.isEmpty)
   }
 }

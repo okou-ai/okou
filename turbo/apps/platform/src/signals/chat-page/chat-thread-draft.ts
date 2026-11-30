@@ -43,8 +43,7 @@ export function createThreadDraftLoad(
     return (
       get(draft.hasLocalInput$) ||
       get(draft.generationTemplate$) !== undefined ||
-      get(draft.attachments$).length > 0 ||
-      get(draft.voiceClipIds$).length > 0
+      get(draft.attachments$).length > 0
     );
   });
   const persistencePending$ = state(false);

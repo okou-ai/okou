@@ -540,17 +540,18 @@ final class ComposerDraftStore {
 }
 
 extension ComposerDraftStore {
-  func insertVoiceClip(_ fileID: String, recordingID: UUID) {
+  func insertVoiceClip(
+    _ fileID: String, recordingID: UUID, at target: ComposerEditor.VoiceInsertion?
+  ) {
     guard consumedVoiceID != recordingID else { return }
     consumedVoiceID = recordingID
-    document.appendVoiceClip(fileID)
-    changed()
-  }
-
-  func removeVoiceClips() {
-    guard !closed, !document.voiceClipIDs.isEmpty else { return }
-    voicePlayback.stop()
-    document.removeVoiceClips()
+    let clip = MessageJSON.object([
+      "type": .string("voice"), "clips": .array([.object(["fileId": .string(fileID)])])
+    ])
+    if let target, editor.insertVoiceClip(clip, at: target) { return }
+    // A restored recording or a replaced editor has no live selection to insert into.
+    document.parts.append(clip)
+    resetEditors()
     changed()
   }
 

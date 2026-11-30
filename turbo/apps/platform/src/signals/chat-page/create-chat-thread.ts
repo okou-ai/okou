@@ -726,7 +726,6 @@ function createDraftSync(threadId: string, draft: DraftSignals) {
       restoredUserMessage: set(draft.peekRestoredUserMessage$),
       generationTemplate: get(draft.generationTemplate$),
       attachments: persisted,
-      voiceClipIds: get(draft.voiceClipIds$),
     });
 
     const direction = get(draft.suggestionDirection$);

@@ -15,6 +15,7 @@ struct ChatComposerTextInput: UIViewRepresentable {
   var editorBlockID: UUID?
   var editorOrder = 0
   var isAppendTarget = true
+  var acceptsVoiceClips = true
   var document: Binding<ChatDraftDocument>?
   var searchableRanges: (@MainActor () -> [NSRange])?
   var focusRequested: (@MainActor () -> Void)?
@@ -24,6 +25,7 @@ struct ChatComposerTextInput: UIViewRepresentable {
   var identifier = "message-input"
   var expanded = false
   var mentionSource: ComposerMentionSource?
+  var voicePlayback: VoiceClipPlayback?
   @Environment(\.isEnabled) private var isEnabled
   @Environment(\.workspaceChatPresentation) private var presentation
 
@@ -50,6 +52,7 @@ struct ChatComposerTextInput: UIViewRepresentable {
     let view = container.textView
     context.coordinator.input = self
     view.mentionEditor = editor
+    view.voicePlayback = voicePlayback
     view.mentionSource = mentionSource
     view.workflowSuggestions = editor?.workflows
     view.updateWorkflows = { [weak coordinator = context.coordinator, weak view] textChanged in
@@ -68,6 +71,7 @@ struct ChatComposerTextInput: UIViewRepresentable {
     editor?.register(
       .init(
         view: view, blockID: editorBlockID, order: editorOrder, canAppend: isAppendTarget,
+        acceptsVoiceClips: acceptsVoiceClips,
         isCurrent: { [weak coordinator = context.coordinator] in
           coordinator?.input.isCurrent() == true
         },
@@ -140,6 +144,13 @@ struct ChatComposerTextInput: UIViewRepresentable {
     // The surface reserves expansion space. Keep an empty editor's measured height
     // stable on focus so it does not resize the surface in a second layout update.
     // Drafts and feedback still keep at least two lines, up to six before scrolling.
+    let storage = uiView.textView.textStorage
+    if !expanded, storage.length == 1,
+      let clip = storage.attribute(.attachment, at: 0, effectiveRange: nil)
+        as? ComposerReferenceAttachment, !clip.voiceFileIDs.isEmpty
+    {
+      return CGSize(width: width, height: max(line, height))
+    }
     let hasText = !(uiView.textView.text ?? "").isEmpty
     return CGSize(
       width: width,
@@ -273,6 +284,8 @@ final class ComposerTextView: UITextView {
   var isCurrent: @MainActor () -> Bool = { true }
   var inputReady: (@MainActor () -> Void)?
   weak var mentionEditor: ComposerEditor?
+  weak var voicePlayback: VoiceClipPlayback?
+  var layoutVoiceClips: (() -> Void)?
   /// The workspace chats this input was last rendered with, for keyboard mention activation.
   var mentionSource: ComposerMentionSource?
   private(set) var isSettlingComposition = false
@@ -532,6 +545,7 @@ final class ComposerTextView: UITextView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    layoutVoiceClips?()
     // Long placeholders truncate inside the field instead of running under the controls.
     let fitted = placeholder.sizeThatFits(bounds.size)
     placeholder.frame = CGRect(

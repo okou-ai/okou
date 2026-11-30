@@ -9,7 +9,7 @@ import XCTest
 
 @MainActor
 final class UserMessageVoiceTests: XCTestCase {
-  func testLegacyInterleavedRecordingsAggregateIntoOnePlayerAboveTheBody() async throws {
+  func testTappingOneInlineRecordingPlaysAllOfItsFilesInOrder() async throws {
     let recording = try XCTUnwrap(
       Bundle(for: Self.self).url(forResource: "voice-speech", withExtension: "wav"))
     let directory = CacheTestDirectory(owner: self).url
@@ -48,33 +48,30 @@ final class UserMessageVoiceTests: XCTestCase {
       ) { EmptyView() })
     let window = try await mountNativeHost(host) { window in
       let controls = nativeViews(in: window).compactMap { $0 as? VoiceClipControl }
-      return controls.count == 1 && controls.allSatisfy { $0.duration != nil && !$0.isHidden }
+      return controls.count == 2 && controls.allSatisfy { $0.duration != nil && !$0.isHidden }
     }
     defer { unmount(window) }
     let views = nativeViews(in: window)
-    let inline = UserMessageInlineText(
-      parts: try XCTUnwrap(message.userMessage?.transcriptBodyParts), webURL: http.baseURL
-    ).content
-    XCTAssertFalse(String(inline.characters).contains("\u{fffc}"))
-    XCTAssertTrue(
-      inline.runs.contains { $0.link == URL(string: "https://example.com") })
+    let text = try XCTUnwrap(views.compactMap { $0 as? UITextView }.first?.attributedText)
+    XCTAssertEqual(text.string, "早 \u{fffc} https://example.com \u{fffc} 好")
+    let link = (text.string as NSString).range(of: "https://example.com")
+    XCTAssertEqual(
+      text.attribute(.link, at: link.location, effectiveRange: nil) as? URL,
+      URL(string: "https://example.com"))
     let controls = views.compactMap { $0 as? VoiceClipControl }
-    XCTAssertEqual(controls.count, 1)
-    let clip = try XCTUnwrap(controls.first)
-    XCTAssertEqual(clip.style, .compact)
-    XCTAssertEqual(clip.fileIDs, ["first", "second", "other"])
-    XCTAssertEqual(try XCTUnwrap(clip.duration), 3, accuracy: 0.02)
+    let clip = try XCTUnwrap(controls.first { $0.fileIDs == ["first", "second"] })
+    XCTAssertEqual(try XCTUnwrap(clip.duration), 2, accuracy: 0.01)
     let hit = window.hitTest(
       clip.convert(CGPoint(x: clip.bounds.midX, y: clip.bounds.midY), to: window), with: nil)
     XCTAssertTrue(hit === clip)
-    let ends = ["first", "second", "other"].map { id in
+    let ends = ["first", "second"].map { id in
       expectation(forNotification: AVPlayerItem.didPlayToEndTimeNotification, object: nil) { note in
         let asset = (note.object as? AVPlayerItem)?.asset as? AVURLAsset
         return asset?.url.lastPathComponent == id + ".wav"
       }
     }
     clip.sendActions(for: .touchUpInside)
-    await fulfillment(of: ends, timeout: 10, enforceOrder: true)
+    await fulfillment(of: ends, timeout: 8, enforceOrder: true)
   }
 
   func testRecordingsWithoutWrittenTextUseOnePlayerWithOrWithoutAnUploadedFile() async throws {

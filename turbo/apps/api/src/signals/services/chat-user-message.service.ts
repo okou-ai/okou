@@ -582,38 +582,6 @@ function createInlineTemplateProjection(
   };
 }
 
-function appendInlineText(
-  current: string,
-  text: string,
-  stripLeadingSpaces: boolean,
-): string {
-  return stripLeadingSpaces && (current.length === 0 || current.endsWith(" "))
-    ? current + text.replace(/^ +/u, "")
-    : current + text;
-}
-
-function isIgnoredProjectionPart(
-  part: UserMessagePart,
-): part is
-  | ChatRunReference
-  | Extract<UserMessagePart, { type: "source" | "automation" | "model" }> {
-  return (
-    isChatRunReference(part) ||
-    part.type === "source" ||
-    part.type === "automation" ||
-    part.type === "model"
-  );
-}
-
-function projectLeadingVoice(document: UserMessageDocument) {
-  const voiceClips = document.parts.flatMap((part) => {
-    return part.type === "voice" ? part.clips : [];
-  });
-  return voiceClips.length > 0
-    ? projectAttachment({ type: "voice", clips: voiceClips })
-    : null;
-}
-
 /**
  * Projects one validated business document into the server-owned runtime
  * representations. Inline template markers stay in authoritative `parts`
@@ -664,20 +632,12 @@ export function projectUserMessage(
     feedbackParts = [];
   };
 
-  const leadingVoice = projectLeadingVoice(document);
-  if (leadingVoice) {
-    promptBlocks.push(leadingVoice.prompt);
-    displayBlocks.push(leadingVoice.label);
-    hasTextContent = true;
-  }
-
-  // A dropped retired template or hoisted voice part leaves the spaces that
-  // surrounded it; the next text part skips its leading spaces so the prompt
-  // reads naturally.
-  let droppedInlinePart = false;
+  // A dropped retired template leaves the spaces that surrounded it; the next
+  // text part skips its leading whitespace so the prompt reads naturally.
+  let droppedTemplate = false;
   for (const part of document.parts) {
-    const followsDroppedInlinePart = droppedInlinePart;
-    droppedInlinePart = false;
+    const followsDroppedTemplate = droppedTemplate;
+    droppedTemplate = false;
     if (part.type === "additional_info") {
       if (
         !isPresentationPreferenceContext(part) &&
@@ -685,10 +645,6 @@ export function projectUserMessage(
       ) {
         additionalInfo.push(part.text);
       }
-      continue;
-    }
-    if (part.type === "voice") {
-      droppedInlinePart = true;
       continue;
     }
     if (part.type === "feedback") {
@@ -699,20 +655,15 @@ export function projectUserMessage(
     }
     flushFeedback();
     if (part.type === "text") {
-      inlinePrompt = appendInlineText(
-        inlinePrompt,
-        part.text,
-        followsDroppedInlinePart,
-      );
-      inlineDisplayText = appendInlineText(
-        inlineDisplayText,
-        part.text,
-        followsDroppedInlinePart,
-      );
+      inlinePrompt +=
+        followsDroppedTemplate && inlinePrompt.endsWith(" ")
+          ? part.text.replace(/^ +/u, "")
+          : part.text;
+      inlineDisplayText += part.text;
       hasTextContent ||= part.text.trim().length > 0;
       continue;
     }
-    if (isIgnoredProjectionPart(part)) {
+    if (isChatRunReference(part)) {
       continue;
     }
     if (part.type === "chat_thread") {
@@ -724,11 +675,19 @@ export function projectUserMessage(
       hasTextContent = true;
       continue;
     }
-    if (part.type === "file") {
+    if (part.type === "file" || part.type === "voice") {
       flushInlinePrompt();
       const attachment = projectAttachment(part);
       promptBlocks.push(attachment.prompt);
       displayBlocks.push(attachment.label);
+      hasTextContent ||= part.type === "voice";
+      continue;
+    }
+    if (
+      part.type === "source" ||
+      part.type === "automation" ||
+      part.type === "model"
+    ) {
       continue;
     }
     if (part.type === "project") {
@@ -738,7 +697,7 @@ export function projectUserMessage(
       continue;
     }
     const marker = registerInlineTemplate(part);
-    droppedInlinePart = marker === "";
+    droppedTemplate = marker === "";
     inlinePrompt += marker;
     inlineDisplayText += `[Template: ${part.titleSnapshot}]`;
   }

@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 
 final class ChatUserMessageTests: XCTestCase {
-  func testMixedRecordingsExtractIntoVoiceAttachmentsAndLeaveBodyPartsClean() throws {
+  func testMixedRecordingsKeepTheirPartBoundariesAndUploadedAudioIdentity() throws {
     let document = try storedMessage(
       """
       {"type":"voice","clips":[{"fileId":"a"},{"fileId":"b"}]},
@@ -13,9 +13,8 @@ final class ChatUserMessageTests: XCTestCase {
       """)
     let message = try XCTUnwrap(history([document]).messages.first)
     let parts = try XCTUnwrap(message.userMessage?.transcriptBodyParts)
-    XCTAssertEqual(parts.map(\.type), ["text", "template", "text"])
-    XCTAssertEqual(
-      message.attachments.filter(\.isVoiceRecording).map(\.id), ["a", "b", "c"])
+    XCTAssertEqual(parts.map(\.type), ["voice", "text", "template", "voice", "text"])
+    XCTAssertEqual(parts.compactMap { $0.clips?.map(\.fileId) }, [["a", "b"], ["c"]])
     XCTAssertEqual(
       message.attachments.filter { !$0.isVoiceRecording }.map(\.filename), ["Original.m4a"])
     XCTAssertEqual(message.copyText, " before Slides after")

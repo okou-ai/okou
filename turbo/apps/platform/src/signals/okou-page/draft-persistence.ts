@@ -27,7 +27,6 @@ interface DraftPersistenceSource {
   readonly restoredUserMessage: UserMessageDocument | null;
   readonly generationTemplate: GenerationTemplateRequest | undefined;
   readonly attachments: readonly DraftAttachmentSnapshot[];
-  readonly voiceClipIds: readonly string[];
 }
 
 export function buildDraftPersistencePayload(
@@ -49,15 +48,13 @@ export function buildDraftPersistencePayload(
   const hasFallbackUserMessageDraft =
     content !== null ||
     source.generationTemplate !== undefined ||
-    attachments !== null ||
-    source.voiceClipIds.length > 0;
+    attachments !== null;
 
   let userMessage: UserMessageInputDocument | null = null;
   if (source.editorDocument) {
     const serialized = source.editorDocument.toDraft({
       selectedTemplate: source.generationTemplate,
       attachments: source.attachments,
-      voiceClipIds: source.voiceClipIds,
     });
     if (!serialized && hasFallbackUserMessageDraft) {
       throw new Error("Failed to serialize composer draft");
@@ -69,7 +66,6 @@ export function buildDraftPersistencePayload(
     userMessage = restoredMessageToDraftDocument(
       source.restoredUserMessage,
       source.attachments,
-      source.voiceClipIds,
     );
     if (!userMessage && hasFallbackUserMessageDraft) {
       throw new Error("Failed to serialize restored composer draft");
@@ -79,7 +75,6 @@ export function buildDraftPersistencePayload(
       source.input,
       undefined,
       source.attachments,
-      source.voiceClipIds,
     );
     if (!userMessage) {
       throw new Error("Failed to serialize user-message draft");

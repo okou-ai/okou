@@ -23,9 +23,22 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
     parts.first { ["source", "automation"].contains($0.type) || $0.isForwardedChat }
   }
 
-  public var bodyParts: [Part] {
+  public var bodyParts: [Part] { bodyParts(includingVoice: false) }
+
+  /// In a written message each recording occupies its original position. A voice-only
+  /// message uses a separate player and does not need a whitespace bubble.
+  public var transcriptBodyParts: [Part] {
+    guard parts.contains(where: { $0.type == "voice" && $0.clips?.isEmpty == false }) else {
+      return bodyParts
+    }
+    let body = bodyParts(includingVoice: parts.contains(where: \.hasWrittenText))
+    return body.allSatisfy { $0.type == "text" && !$0.hasWrittenText } ? [] : body
+  }
+
+  private func bodyParts(includingVoice: Bool) -> [Part] {
     let visible = parts.filter {
-      !$0.isForwardedChat
+      if $0.type == "voice" { return includingVoice && $0.clips?.isEmpty == false }
+      return !$0.isForwardedChat
         && ["text", "chat_thread", "project", "template", "feedback"].contains($0.type)
     }
     if annotation?.type == "automation",
@@ -37,16 +50,6 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       return [.init(type: "text", text: brief)]
     }
     return visible
-  }
-
-  /// Voice recordings render in one player outside the bubble. A voice-only
-  /// message omits a whitespace-only body bubble.
-  public var transcriptBodyParts: [Part] {
-    let body = bodyParts
-    guard parts.contains(where: { $0.type == "voice" && $0.clips?.isEmpty == false }) else {
-      return body
-    }
-    return body.allSatisfy { $0.type == "text" && !$0.hasWrittenText } ? [] : body
   }
 
   /// Context annotations and model metadata never become user-authored text.
