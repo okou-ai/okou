@@ -1,0 +1,5 @@
+# R8 9.5.29 can merge the workspace root into a coroutine class and emit bytecode that ART
+# rejects during cold start. Preserve this class boundary and the root composable's bytecode.
+-keep,allowshrinking,allowobfuscation class ai.okou.android.OkouAppKt {
+    void OkouApp(...);
+}
