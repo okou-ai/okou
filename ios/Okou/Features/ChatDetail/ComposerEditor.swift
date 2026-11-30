@@ -49,19 +49,6 @@ final class ComposerEditor {
     return true
   }
 
-  func insertVoiceClip(_ part: MessageJSON, at target: VoiceInsertion) -> Bool {
-    guard let view = voiceInputView(for: target),
-      inputs[ObjectIdentifier(view)]?.acceptsVoiceClips == true
-    else { return false }
-    let insertion = NSMaxRange(target.range)
-    view.replaceCharacters(
-      in: NSRange(location: insertion, length: 0),
-      with: ComposerAttributedDocument.attributed(ChatDraftDocument(parts: [part])),
-      selection: NSRange(location: insertion + 1, length: 0))
-    view.undoManager?.setActionName("Voice recording")
-    return true
-  }
-
   private func voiceInputView(for target: VoiceInsertion) -> ComposerTextView? {
     guard let view = target.view, let input = inputs[ObjectIdentifier(view)],
       input.isCurrent(), view.window != nil, view.isEditable,
@@ -82,7 +69,6 @@ final class ComposerEditor {
     let blockID: UUID?
     let order: Int
     let canAppend: Bool
-    let acceptsVoiceClips: Bool
     let isCurrent: @MainActor () -> Bool
     let searchableRanges: @MainActor () -> [NSRange]?
     let focusRequested: @MainActor () -> Void

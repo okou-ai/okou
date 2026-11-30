@@ -1,4 +1,8 @@
 import {
+  createVoicePlayer,
+  type VoicePlayer,
+} from "../chat-page/voice-player.ts";
+import {
   createComposerTaskChipsSignals,
   type ComposerTaskChipsSignals,
 } from "./composer-task-chips.ts";
@@ -79,7 +83,6 @@ import {
 type ComposerEditorSignals = Pick<
   WorkflowComposerSignals,
   | "editor"
-  | "voiceChips$"
   | "setContainerRef$"
   | "focus$"
   | "hasInput$"
@@ -170,6 +173,9 @@ interface ComposerDraftSignals extends ReturnType<
   readonly uploadAttachment$: Command<Promise<void>, [File, AbortSignal]>;
   readonly restoreAttachments$: DraftSignals["restoreAttachments$"];
   readonly removeAttachment$: Command<void, [ChatAttachment]>;
+  readonly voiceClipIds$: Computed<readonly string[]>;
+  readonly voicePlayer$: Computed<VoicePlayer | null>;
+  readonly clearVoiceClips$: Command<void, []>;
   readonly dragOver$: Computed<boolean>;
   readonly setDragOver$: Command<void, [boolean]>;
   readonly composerFileInput$: Computed<HTMLInputElement | null>;
@@ -382,7 +388,6 @@ function composerEditorSignals(
     singleLineOnMobile: options.singleLineOnMobile,
     forwardComposer: options.forwardComposer,
     editor: composer.editor,
-    voiceChips$: composer.voiceChips$,
     setContainerRef$: composer.setContainerRef$,
     focus$: composer.focus$,
     hasInput$: composer.hasInput$,
@@ -487,6 +492,17 @@ function composerDraftSignals(
   fileInput: ReturnType<typeof createComposerFileInputSignals>,
 ): ComposerDraftSignals {
   const draft = options.signals;
+  const voicePlayer$ = computed((get) => {
+    const clipIds = get(draft.voiceClipIds$);
+    if (clipIds.length === 0) {
+      return null;
+    }
+    return createVoicePlayer(
+      clipIds.map((fileId) => {
+        return { fileId };
+      }),
+    );
+  });
   return {
     load$: options.load$,
     seed$: draft.seed$,
@@ -497,6 +513,9 @@ function composerDraftSignals(
     restoreAttachments$: draft.restoreAttachments$,
     ...createComposerDraftActions(draft, options.save$),
     removeAttachment$: draft.removeAttachment$,
+    voiceClipIds$: draft.voiceClipIds$,
+    voicePlayer$,
+    clearVoiceClips$: draft.clearVoiceClips$,
     dragOver$: draft.dragOver$,
     setDragOver$: draft.setDragOver$,
     ...fileInput,
@@ -520,7 +539,12 @@ function createComposerVoiceInput(
     command(async ({ set }, fileId: string, signal: AbortSignal) => {
       await set(options.draft.load$, signal);
       signal.throwIfAborted();
-      set(workflowComposer.insertVoiceClip$, fileId);
+      set(options.draft.signals.appendVoiceClip$, fileId);
+      detach(
+        set(options.draft.save$, signal),
+        Reason.Daemon,
+        "save draft after voice clip",
+      );
     }),
     workflowComposer.readVoiceContext$,
     options.voiceDraftTarget,
@@ -1049,9 +1073,14 @@ function createSubmitCurrentInput({
         return false;
       }
       const visiblePrompt = submission.prompt.trim();
+      const voiceClipIds = get(draft.voiceClipIds$);
       const attachments = await get(draft.usableAttachments$);
       signal.throwIfAborted();
-      if (visiblePrompt.length === 0 && attachments.length === 0) {
+      if (
+        visiblePrompt.length === 0 &&
+        attachments.length === 0 &&
+        voiceClipIds.length === 0
+      ) {
         return false;
       }
       if (!(await get(draft.attachmentUploadsReady$))) {
@@ -1073,14 +1102,16 @@ function createSubmitCurrentInput({
         callerAdditionalInfo,
         composerAdditionalInfo,
       );
-      const editorDocument = additionalInfo
-        ? createEditorDocumentSnapshot(
-            workflowComposer.editor.schema.nodeFromJSON(
-              submission.editorDocument.toEditorDocument(),
-            ),
-            additionalInfo,
-          )
-        : submission.editorDocument;
+      const editorDocument =
+        additionalInfo || voiceClipIds.length > 0
+          ? createEditorDocumentSnapshot(
+              workflowComposer.editor.schema.nodeFromJSON(
+                submission.editorDocument.toEditorDocument(),
+              ),
+              additionalInfo,
+              voiceClipIds,
+            )
+          : submission.editorDocument;
       const nextSubmission: ComposerSubmission = {
         prompt: visiblePrompt,
         generationTemplate: get(draft.generationTemplate$),

@@ -79,6 +79,14 @@ public struct ChatDraftDocument: Codable, Equatable, Sendable {
       }
   }
   public var hasFeedback: Bool { parts.contains { $0["type"]?.string == "feedback" } }
+  public var voiceClipIDs: [String] {
+    parts.flatMap { part -> [String] in
+      guard part["type"]?.string == "voice", case .array(let clips) = part["clips"] else {
+        return []
+      }
+      return clips.compactMap { $0["fileId"]?.string }
+    }
+  }
   public var hasTextContent: Bool {
     parts.contains { part in
       if part["type"]?.string == "text" {
@@ -112,7 +120,7 @@ public struct ChatDraftDocument: Codable, Equatable, Sendable {
           break
         }
         // These envelopes do not render inside the message body.
-        if ["file", "source", "additional_info", "automation"].contains(type) { continue }
+        if ["file", "voice", "source", "additional_info", "automation"].contains(type) { continue }
         guard type == "text", let text = part["text"]?.string else { break }
         let trimmed =
           leading
@@ -158,5 +166,16 @@ public struct ChatDraftDocument: Codable, Equatable, Sendable {
     if !didInsert, !inserted.isEmpty {
       parts.append(.object(["type": .string("text"), "text": .string(inserted)]))
     }
+  }
+
+  /// Aggregates all recorded clips into one leading `voice` part in recording order.
+  public mutating func appendVoiceClip(_ fileID: String) {
+    let clips = (voiceClipIDs + [fileID]).map { MessageJSON.object(["fileId": .string($0)]) }
+    parts.removeAll { $0["type"]?.string == "voice" }
+    parts.insert(.object(["type": .string("voice"), "clips": .array(clips)]), at: 0)
+  }
+
+  public mutating func removeVoiceClips() {
+    parts.removeAll { $0["type"]?.string == "voice" }
   }
 }

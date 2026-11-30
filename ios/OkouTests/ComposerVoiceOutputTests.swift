@@ -124,8 +124,8 @@ final class ComposerVoiceOutputTests: XCTestCase {
     await voice.finish(asAudio: true)
 
     XCTAssertTrue(composer.document.isSupported)
-    XCTAssertEqual(composer.document.parts.map { $0["type"]?.string }, ["feedback", "voice"])
-    let feedback = try XCTUnwrap(composer.document.parts.first)
+    XCTAssertEqual(composer.document.parts.map { $0["type"]?.string }, ["voice", "feedback"])
+    let feedback = try XCTUnwrap(composer.document.parts.last)
     XCTAssertEqual(feedback["note"], .array([]))
   }
 }
