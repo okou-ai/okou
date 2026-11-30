@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.test.platform.app.InstrumentationRegistry
@@ -229,7 +230,14 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
     }
 
     @Test
-    fun movingPastAnExpandedProjectRevealsTheMovedHeaderAtTheViewportEdge() = withKeyboard {
+    fun movingPastAnExpandedProjectRevealsTheMovedHeaderAtTheViewportEdge() =
+        assertProjectRevealedAfterMove(startAtProject = false)
+
+    @Test
+    fun movingTheFirstVisibleProjectRevealsItAtTheViewportEdge() =
+        assertProjectRevealedAfterMove(startAtProject = true)
+
+    private fun assertProjectRevealedAfterMove(startAtProject: Boolean) = withKeyboard {
         val app = compose.activity.application as ChatListApplication
         val fixture = app.fixture
         val operations = "33333333-3333-4333-8333-333333333333"
@@ -291,6 +299,12 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         compose.waitUntil(10_000) { currentList()?.projectList?.canOrganize == true }
         compose.onNodeWithText("Operations").performSemanticsAction(SemanticsActions.Expand)
         compose.onNodeWithText("Operations chat 16").assertIsDisplayed()
+        val rows = compose.onNodeWithTag("chat_list")
+        if (startAtProject) {
+            rows.performScrollToIndex(1)
+            val firstRow = compose.onNodeWithText("Research").getUnclippedBoundsInRoot()
+            assertEquals(rows.getUnclippedBoundsInRoot().top, firstRow.top)
+        }
         openProjectMenu("Research")
         compose.onNodeWithText("Move Project down").performClick()
         compose.waitUntil(10_000) {
@@ -301,7 +315,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
 
         val research = compose.onNodeWithText("Research").assertIsDisplayed().assertIsFocused()
         val row = research.getUnclippedBoundsInRoot()
-        val list = compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot()
+        val list = rows.getUnclippedBoundsInRoot()
         assertTrue(
             "Moved header should stay near the bottom of the viewport",
             row.top > (list.top + list.bottom) / 2,

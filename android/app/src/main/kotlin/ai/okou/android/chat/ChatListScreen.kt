@@ -596,17 +596,27 @@ internal fun ChatListScreen(
                                                         (if (up) index > 0
                                                         else index < inboxProjects.lastIndex),
                                             ) {
-                                                val rowSize =
+                                                val row =
                                                     listState.layoutInfo.visibleItemsInfo
                                                         .firstOrNull { it.key == key }
-                                                        ?.size
-                                                if (stepProject(project.id, up))
+                                                if (stepProject(project.id, up)) {
+                                                    if (
+                                                        row?.index ==
+                                                            listState.firstVisibleItemIndex
+                                                    ) {
+                                                        // Hold the scroll position by index.
+                                                        listState.requestScrollToItem(
+                                                            row.index,
+                                                            listState.firstVisibleItemScrollOffset,
+                                                        )
+                                                    }
                                                     undoReturnFocus.returningFrom(
                                                         key,
                                                         inputMode.inputMode,
                                                         keyboardOnly = false,
-                                                        revealItemSize = rowSize,
+                                                        revealItemSize = row?.size,
                                                     )
+                                                }
                                             },
                                         )
                                     }
