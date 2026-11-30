@@ -68,6 +68,37 @@ impl NativeRunOutcome {
         matches!(self, Self::ExecutionTimedOut { .. } | Self::UserCancelled)
     }
 
+    /// Apply the run's retirement policy through the client's own close operations.
+    pub(super) async fn retire_child<Client, Error: Display>(
+        &self,
+        client: &mut Client,
+        protocol_stop_confirmed: bool,
+        shutdown: impl AsyncFnOnce(&mut Client) -> Result<(), Error>,
+        terminate: impl AsyncFnOnce(&mut Client) -> Result<(), Error>,
+        masker: &SecretMasker,
+        shutdown_failure_warning: &str,
+    ) -> Result<(), Error> {
+        match self {
+            Self::Completed(result) if result.is_ok() => shutdown(client).await,
+            Self::ExecutionTimedOut { .. } | Self::UserCancelled if protocol_stop_confirmed => {
+                match shutdown(client).await {
+                    Ok(()) => Ok(()),
+                    Err(error) => {
+                        log_warn!(
+                            LOG_TAG,
+                            "{shutdown_failure_warning}: {}",
+                            masker.mask_string(&error.to_string())
+                        );
+                        terminate(client).await
+                    }
+                }
+            }
+            Self::Completed(_) | Self::ExecutionTimedOut { .. } | Self::UserCancelled => {
+                terminate(client).await
+            }
+        }
+    }
+
     pub(super) async fn finalize_active_input_after_shutdown(
         &self,
         active_input: &ActiveInputController,
