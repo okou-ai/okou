@@ -18,6 +18,7 @@ import {
   artifact,
   findArtifactAction,
   getButtonByName,
+  getCatalogMain,
   getCatalogViewport,
   queryButtonByName,
 } from "./artifact-catalog-test-helpers.ts";
@@ -106,10 +107,10 @@ test.each(["Grid view", "List view"])(
       findArtifactAction(document.title),
     ).resolves.toBeInTheDocument();
     if (view === "List view") {
-      click(getButtonByName(view, viewport));
+      click(getButtonByName(view, getCatalogMain()));
     }
     await waitFor(() => {
-      expect(getButtonByName(view, viewport)).toHaveAttribute(
+      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
         "aria-pressed",
         "true",
       );
@@ -251,7 +252,7 @@ test("Library menus toggle a favorite and only the toast action opens Favorites"
   await setupPage({ context, path: "/artifacts", featureSwitches: features });
   await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
   expect(
-    getButtonByName("Created Sort ascending", getCatalogViewport()),
+    getButtonByName("Created Sort ascending", getCatalogMain()),
   ).toBeEnabled();
   const card = screen.getByRole("article", { name: document.title });
   click(getButtonByName("More artifact actions", card));
@@ -267,7 +268,7 @@ test("Library menus toggle a favorite and only the toast action opens Favorites"
     expect(collection("Favorites")).toHaveAttribute("aria-pressed", "true");
   });
   await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
-  expect(getButtonByName("Grid view", getCatalogViewport())).toHaveAttribute(
+  expect(getButtonByName("Grid view", getCatalogMain())).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -345,7 +346,7 @@ test("Favorites keeps own, shared, and unavailable entries in favorite order and
       screen.queryByRole("article", { name: "Unavailable artifact" }),
     ).not.toBeInTheDocument();
   });
-  click(getButtonByName("List view", getCatalogViewport()));
+  click(getButtonByName("List view", getCatalogMain()));
   await expect(screen.findByRole("table")).resolves.toBeInTheDocument();
   expect(
     within(screen.getByRole("table"))

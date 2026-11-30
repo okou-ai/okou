@@ -128,11 +128,11 @@ class ReturnedGuestTests(unittest.TestCase):
     def test_every_original_ownership_clock_byte_and_join_field_is_required(self):
         original = copy.deepcopy(self.witnesses)
         self.witnesses = original
-        report_test.assert_scalar_refusals(self, original[:8], self.validate)
+        report_test.assert_scalar_refusals(self, original[:8], returned.PREFIX, returned.validate)
         self.validate()
 
     def test_all_missing_duplicate_and_out_of_order_phases_are_refused(self):
-        report_test.assert_witness_omission_and_duplication_refused(self)
+        report_test.assert_witness_omission_and_duplication_refused(self, returned.PREFIX, returned.validate)
 
     def test_floating_lease_and_growth_values_are_refused(self):
         for index, path in ((1,("allocated",1)), (2,("accounting","ordinary_growth_bytes")), (4,("accounting","cleanup_growth_bytes"))):

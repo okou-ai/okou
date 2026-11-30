@@ -10,6 +10,34 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.151.2](https://github.com/okou-ai/okou/compare/api-v2.151.1...api-v2.151.2) (2026-11-30)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.4
+    * @okouai/core bumped to 8.892.0
+    * @okouai/db bumped to 2.74.15
+    * @okouai/pi-agent-runtime bumped to 1.52.124
+
+## [2.151.1](https://github.com/okou-ai/okou/compare/api-v2.151.0...api-v2.151.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* separate presentation context from generation intent ([#52082](https://github.com/okou-ai/okou/issues/52082)) ([a7b42e2](https://github.com/okou-ai/okou/commit/a7b42e294f9370dc5b08b52116446734857b18a9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.891.5
+    * @okouai/db bumped to 2.74.14
+    * @okouai/pi-agent-runtime bumped to 1.52.123
+
 ## [2.151.0](https://github.com/okou-ai/okou/compare/api-v2.150.0...api-v2.151.0) (2026-11-30)
 
 

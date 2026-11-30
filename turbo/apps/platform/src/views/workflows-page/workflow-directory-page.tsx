@@ -62,6 +62,7 @@ import {
   useImportSkills,
   WorkflowsHeaderActions,
 } from "./workflow-list-shared.tsx";
+import { PageScrollArea } from "../components/page-scroll-area.tsx";
 
 function WorkflowRow({
   workflow,
@@ -703,56 +704,67 @@ export function WorkflowDirectoryPage() {
       <title>{`${t(($) => {
         return $.workflows.common.workflows;
       })} | ${brandName}`}</title>
-      <main className="flex-1 overflow-auto px-4 pb-safe-or-8 pt-3 [scrollbar-gutter:stable] sm:px-6 md:pt-10">
-        <div className="mx-auto flex max-w-[900px] flex-col gap-5">
-          <header className="flex flex-wrap items-start justify-between gap-3">
-            {/* Title and description share a column so the description wraps
+      <main className="flex min-h-0 flex-1 flex-col">
+        {/* The header and the filter bar stand above the scroll region, so the
+          search and filters stay in reach of a long list without pinning a
+          painted strip over the workspace canvas. */}
+        <div className="shrink-0 px-4 pt-3 sm:px-6 md:pt-10">
+          <div className="mx-auto flex max-w-[900px] flex-col gap-5">
+            <header className="flex flex-wrap items-start justify-between gap-3">
+              {/* Title and description share a column so the description wraps
                 before it reaches the actions; the column wraps above the
                 actions when there is no room for both. */}
-            <div className="hidden min-w-0 flex-[1_1_16rem] flex-col gap-2 md:flex">
-              <h1 className="text-lg font-semibold tracking-tight text-foreground">
-                {t(($) => {
-                  return $.workflows.list.title;
-                })}
-              </h1>
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                {t(($) => {
-                  return $.workflows.list.directoryDescription;
-                })}
-              </p>
-            </div>
-            {/* h-9 actions sit 4px above the 28px title line so both share a
+              <div className="hidden min-w-0 flex-[1_1_16rem] flex-col gap-2 md:flex">
+                <h1 className="text-lg font-semibold tracking-tight text-foreground">
+                  {t(($) => {
+                    return $.workflows.list.title;
+                  })}
+                </h1>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  {t(($) => {
+                    return $.workflows.list.directoryDescription;
+                  })}
+                </p>
+              </div>
+              {/* h-9 actions sit 4px above the 28px title line so both share a
                 vertical center. */}
-            <div className="max-w-full md:-mt-1">
-              <WorkflowsHeaderActions
-                onImportSkills={importSkills}
-                redesigned
-              />
-            </div>
-          </header>
-          <WorkflowFilterBar sortMode={sortMode} />
-          <WorkflowListPanel
-            workflows={filteredWorkflows}
-            loading={loading}
-            emptyTitle={t(($) => {
-              return searching || filtered
-                ? $.workflows.list.noResults
-                : $.workflows.list.noWorkflows;
-            })}
-            emptyDescription={
-              searching || filtered
-                ? t(($) => {
-                    return $.workflows.list.empty.search;
-                  })
-                : t(($) => {
-                    return $.workflows.list.empty.all;
-                  })
-            }
-            emptyAction={<WorkflowEmptyAction onImportSkills={importSkills} />}
-            automationEntriesByWorkflowId={automationEntriesByWorkflowId}
-            displayTimezone={displayTimezone}
-          />
+              <div className="max-w-full md:-mt-1">
+                <WorkflowsHeaderActions
+                  onImportSkills={importSkills}
+                  redesigned
+                />
+              </div>
+            </header>
+            <WorkflowFilterBar sortMode={sortMode} />
+          </div>
         </div>
+        <PageScrollArea className="px-4 pb-safe-or-8 pt-5 sm:px-6">
+          <div className="mx-auto max-w-[900px]">
+            <WorkflowListPanel
+              workflows={filteredWorkflows}
+              loading={loading}
+              emptyTitle={t(($) => {
+                return searching || filtered
+                  ? $.workflows.list.noResults
+                  : $.workflows.list.noWorkflows;
+              })}
+              emptyDescription={
+                searching || filtered
+                  ? t(($) => {
+                      return $.workflows.list.empty.search;
+                    })
+                  : t(($) => {
+                      return $.workflows.list.empty.all;
+                    })
+              }
+              emptyAction={
+                <WorkflowEmptyAction onImportSkills={importSkills} />
+              }
+              automationEntriesByWorkflowId={automationEntriesByWorkflowId}
+              displayTimezone={displayTimezone}
+            />
+          </div>
+        </PageScrollArea>
       </main>
 
       <CreateWorkflowAutomationDialog />

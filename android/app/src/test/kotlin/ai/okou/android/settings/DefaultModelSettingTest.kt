@@ -15,12 +15,15 @@ import ai.okou.android.state.SettingsDestination
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -29,6 +32,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -38,6 +42,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -145,14 +150,13 @@ class DefaultModelSettingTest {
 
                 val effort = compose.onNodeWithContentDescription("Reasoning effort")
                 effort.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-                effort.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-                val medium = compose.onNode(hasText("Medium") and isSelectable())
-                medium.assertIsSelected().performKeyInput { pressKey(Key.Tab) }
-                medium.assertDoesNotExist()
-                effort.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-                compose.onNode(hasText("High") and isSelectable()).performClick()
+                effort.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
                 effort.assertIsFocused()
                 awaitSave(2)
+                assertEquals(
+                    "High",
+                    effort.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+                )
                 assertEquals(JsonPrimitive("priority"), fixture.writes.last()["serviceTier"])
                 assertEquals(
                     JsonPrimitive("high"),
@@ -167,7 +171,10 @@ class DefaultModelSettingTest {
                 gpt.performClick().assertIsSelected()
                 awaitSave(4)
                 fast.assertIsOff()
-                compose.onNodeWithText("High").assertIsDisplayed()
+                assertEquals(
+                    "High",
+                    effort.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+                )
                 auto.performClick().assertIsSelected()
                 awaitSave(5)
                 fast.assertDoesNotExist()
@@ -209,7 +216,7 @@ class DefaultModelSettingTest {
     }
 
     @Test
-    fun catalogChangesReturnFocusWhenTheReasoningFieldDisappears() {
+    fun reasoningEffortKeepsFocusAcrossModelsAndReturnsFocusWhenHidden() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
         try {
@@ -218,21 +225,25 @@ class DefaultModelSettingTest {
                     "gpt",
                     "GPT 6.2 Sol",
                     canSelect = true,
-                    efforts = listOf(ModelEffort.MEDIUM),
+                    efforts = listOf(ModelEffort.MEDIUM, ModelEffort.HIGH),
                     defaultEffort = ModelEffort.MEDIUM,
                     fastMultiplier = null,
                 )
-            val choices = mutableStateOf(listOf(model))
+            val other =
+                model.copy(id = "claude", label = "Claude", defaultEffort = ModelEffort.HIGH)
+            val choices = mutableStateOf(listOf(model, other))
+            val selectedId = mutableStateOf(model.id)
+            val changes = mutableStateListOf<Pair<String, ModelEffort>>()
             compose.setContent {
                 OkouTheme(dark = false) {
                     ModelPickerSheet(
                         title = "Default model",
                         choices = choices.value,
-                        selectedId = model.id,
-                        effort = ModelEffort.MEDIUM,
+                        selectedId = selectedId.value,
+                        effort = changes.lastOrNull { it.first == selectedId.value }?.second,
                         fast = false,
                         select = {},
-                        selectEffort = {},
+                        selectEffort = { changes.add(selectedId.value to it) },
                         selectFast = {},
                         dismiss = {},
                     )
@@ -243,8 +254,32 @@ class DefaultModelSettingTest {
             effort.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             effort.assertIsFocused()
 
-            compose.runOnIdle { choices.value = listOf(model.copy(efforts = emptyList())) }
+            effort.performKeyInput { keyDown(Key.DirectionLeft) }
+            compose.runOnIdle { selectedId.value = other.id }
+            effort.assertIsFocused()
+            assertEquals(
+                "High",
+                effort.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+            )
+            effort.performKeyInput { keyUp(Key.DirectionLeft) }
+
+            compose.runOnIdle {
+                val levels = listOf(ModelEffort.LOW, ModelEffort.MEDIUM, ModelEffort.HIGH)
+                choices.value = listOf(model.copy(efforts = levels), other)
+                selectedId.value = model.id
+            }
+            effort.assertIsFocused()
+            effort.performKeyInput { keyDown(Key.DirectionRight) }
+            gpt.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            gpt.performKeyInput { keyUp(Key.DirectionRight) }
+            compose.runOnIdle { assertEquals(listOf(model.id to ModelEffort.HIGH), changes) }
+
+            effort.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            compose.runOnIdle {
+                choices.value = listOf(model.copy(efforts = listOf(ModelEffort.MEDIUM)))
+            }
             effort.assertDoesNotExist()
+            compose.onNodeWithText("Medium").assertIsDisplayed()
             gpt.assertIsFocused()
 
             compose.runOnIdle { choices.value = listOf(model) }
@@ -257,6 +292,92 @@ class DefaultModelSettingTest {
         } finally {
             instrumentation.resetInTouchMode()
         }
+    }
+
+    @Test
+    fun reasoningEffortPreviewsTheDragAndCommitsEachCompletedChangeOnce() {
+        val model =
+            DefaultModelChoice(
+                "gpt",
+                "GPT 6.2 Sol",
+                canSelect = true,
+                efforts = listOf(ModelEffort.LOW, ModelEffort.MEDIUM, ModelEffort.HIGH),
+                defaultEffort = ModelEffort.LOW,
+                fastMultiplier = null,
+            )
+        val other =
+            model.copy(
+                id = "claude",
+                label = "Claude",
+                efforts = listOf(ModelEffort.LOW, ModelEffort.HIGH, ModelEffort.XHIGH),
+                defaultEffort = ModelEffort.HIGH,
+            )
+        val selectedModel = mutableStateOf(model.id)
+        val selected = mutableStateOf(ModelEffort.LOW)
+        val changes = mutableListOf<ModelEffort>()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                ModelPickerSheet(
+                    title = "Default model",
+                    choices = listOf(model, other),
+                    selectedId = selectedModel.value,
+                    effort = selected.value,
+                    fast = false,
+                    select = {},
+                    selectEffort = {
+                        changes.add(it)
+                        selected.value = it
+                    },
+                    selectFast = {},
+                    dismiss = {},
+                )
+            }
+        }
+        val effort = compose.onNodeWithContentDescription("Reasoning effort")
+        effort.performTouchInput {
+            down(Offset(width * 0.08f, center.y))
+            moveTo(Offset(width * 0.92f, center.y))
+        }
+        assertEquals(
+            "High",
+            effort.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+        )
+        compose.runOnIdle { assertEquals(emptyList<ModelEffort>(), changes) }
+        effort.performTouchInput { up() }
+        compose.runOnIdle { assertEquals(listOf(ModelEffort.HIGH), changes) }
+        effort.performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(listOf(ModelEffort.HIGH, ModelEffort.MEDIUM), changes) }
+
+        effort.performTouchInput {
+            down(center)
+            moveTo(Offset(width * 0.92f, center.y))
+        }
+        assertEquals(
+            "High",
+            effort.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+        )
+        effort.performTouchInput { cancel() }
+        compose.runOnIdle { assertEquals(listOf(ModelEffort.HIGH, ModelEffort.MEDIUM), changes) }
+        assertEquals(
+            "Medium",
+            effort.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+        )
+
+        effort.performTouchInput {
+            down(center)
+            moveTo(Offset(width * 0.08f, center.y))
+        }
+        assertEquals(
+            "Low",
+            effort.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+        )
+        compose.runOnIdle { selectedModel.value = other.id }
+        assertEquals(
+            "High",
+            effort.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+        )
+        effort.performTouchInput { up() }
+        compose.runOnIdle { assertEquals(listOf(ModelEffort.HIGH, ModelEffort.MEDIUM), changes) }
     }
 
     @Test

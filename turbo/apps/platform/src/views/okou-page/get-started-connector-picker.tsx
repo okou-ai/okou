@@ -261,12 +261,7 @@ export function QuestConnectorPicker({
      * that the picker's `pb-6` leaves under its last card.
      */
     <div className="-mx-6" data-testid="quest-connector-picker">
-      <ScrollArea.Root
-        // `group` so the viewport's fade can read the root's own
-        // `data-overflow-y-start`.
-        className="group relative"
-        data-testid="quest-connector-list"
-      >
+      <ScrollArea.Root className="relative" data-testid="quest-connector-list">
         <ScrollArea.Viewport
           data-slot="scroll-area-viewport"
           // Every one-click connector is here, so the list scrolls rather

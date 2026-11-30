@@ -21,6 +21,8 @@ import {
 
 const c = initContract();
 
+export const CHAT_SEND_SCOPES = ["okou:chat:send", "user:org:read"] as const;
+
 export const chatNormalSendBodyShape = {
   prompt: string().min(1),
   threadId: string().optional(),

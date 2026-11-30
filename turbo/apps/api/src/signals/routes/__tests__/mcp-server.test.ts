@@ -15,7 +15,6 @@ const resource = "https://api.mcp.example.test/mcp";
 const issuer = "https://clerk.mcp.example.test";
 const orgScope = "user:org:read";
 const readScope = "okou:chat:read";
-const requiredScopes = `${orgScope} ${readScope}`;
 const defaultScopes =
   "openid email profile user:org:read okou:chat:read okou:project:read okou:subscription:read okou:chat:send okou:chat:manage okou:run:cancel offline_access";
 const modernVersion = "2026-07-28";
@@ -101,7 +100,7 @@ function fixture() {
         sub: userId,
         org_id: orgId,
         client_id: "mcp_test_client",
-        scope: requiredScopes,
+        scope: readScope,
         iat: seconds,
         nbf: seconds - 1,
         exp: seconds + 3600,
@@ -120,7 +119,7 @@ describe("external MCP authentication and transport", () => {
     expect(metadata.body).toMatchObject({
       resource,
       authorization_servers: [issuer],
-      scopes_supported: [...defaultScopes.split(" "), "okou:voice:transcribe"],
+      scopes_supported: defaultScopes.split(" "),
     });
     const unauthenticated = await accept(
       client().request({
@@ -184,49 +183,6 @@ describe("external MCP authentication and transport", () => {
     expect(response.body).toStrictEqual({ error: "invalid_token" });
     expect(response.headers.get("www-authenticate")).toContain(
       `scope="${defaultScopes}"`,
-    );
-  });
-
-  it("denies discovery and manual invocation without the read grant", async () => {
-    const auth = await fixture();
-    const token = auth.token({ scope: `${orgScope} okou:chat:manage` });
-    for (const { method, name, args } of [
-      { method: "tools/list", name: "get_chat_thread_list", args: {} },
-      { method: "tools/call", name: "get_chat_indicators", args: {} },
-      { method: "tools/call", name: "get_chat_thread_list", args: {} },
-      { method: "tools/call", name: "list_projects", args: {} },
-      { method: "tools/call", name: "list_subscriptions", args: {} },
-      { method: "tools/call", name: "list_models", args: {} },
-    ]) {
-      const result = await accept(
-        client().request({
-          extraHeaders: protocolHeaders(token, method, true, name),
-          body: requestBody(method, true, {
-            name,
-            arguments: args,
-          }),
-        }),
-        [403],
-      );
-      expect(result.body).toStrictEqual({ error: "insufficient_scope" });
-    }
-  });
-
-  it("requests organization consent when only the application read scope is granted", async () => {
-    const auth = await fixture();
-    const response = await accept(
-      client().request({
-        extraHeaders: protocolHeaders(
-          auth.token({ scope: readScope }),
-          "tools/list",
-        ),
-        body: requestBody("tools/list"),
-      }),
-      [403],
-    );
-    expect(response.body).toStrictEqual({ error: "insufficient_scope" });
-    expect(response.headers.get("www-authenticate")).toContain(
-      `scope="${requiredScopes}"`,
     );
   });
 

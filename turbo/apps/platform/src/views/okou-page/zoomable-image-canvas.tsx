@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { TransformWrapper } from "react-zoom-pan-pinch";
 import { cn, ZoomableImageViewport } from "@okouai/ui";
@@ -35,6 +35,33 @@ function imageWheelZoomStep(event: WheelEvent, scale: number): number {
   return Math.abs(scale * Math.expm1(exponent));
 }
 
+/**
+ * CSS fits the image to the viewport like `max-*` does, but may also enlarge a
+ * smaller image up to `maxUpscale` times its natural width.
+ */
+const IMAGE_UPSCALE_FIT_WIDTH =
+  "w-[min(100cqw,calc(100cqh*var(--zoomable-image-aspect-ratio)),var(--zoomable-image-max-width))]";
+
+function imageUpscaleStyle(
+  image: HTMLImageElement | null,
+  maxUpscale: number | undefined,
+): CSSProperties | undefined {
+  if (
+    maxUpscale === undefined ||
+    !image ||
+    image.naturalWidth <= 0 ||
+    image.naturalHeight <= 0
+  ) {
+    // Without both variables the fit width is invalid, so the image keeps its
+    // natural size within the viewport bounds.
+    return undefined;
+  }
+  return {
+    "--zoomable-image-aspect-ratio": `${String(image.naturalWidth)} / ${String(image.naturalHeight)}`,
+    "--zoomable-image-max-width": `${String(image.naturalWidth * maxUpscale)}px`,
+  } as CSSProperties;
+}
+
 function isImageWheelZoomActivated(keys: string[]): boolean {
   return keys.includes("Control") || keys.includes("Meta");
 }
@@ -58,6 +85,8 @@ type ZoomableArtifactImageCanvasProps = {
   contentClassName?: string;
   imageClassName?: string;
   imageTestId: string;
+  /** Enlarges an image smaller than the viewport, at most by this factor. */
+  maxUpscale?: number;
   /** A dialog layout change whose committed dimensions need library alignment. */
   expanded?: boolean;
   pendingContent?: ReactNode;
@@ -74,6 +103,7 @@ export function ZoomableArtifactImageCanvas({
   contentClassName,
   imageClassName,
   imageTestId,
+  maxUpscale,
   expanded,
   pendingContent,
   signals,
@@ -158,7 +188,10 @@ export function ZoomableArtifactImageCanvas({
                 )}
               </div>
             ) : null}
-            <div className={cn("absolute inset-0 flex", contentClassName)}>
+            <div
+              className={cn("absolute inset-0 flex", contentClassName)}
+              style={imageUpscaleStyle(decodedImage, maxUpscale)}
+            >
               <ZoomableImageViewport
                 alt={alt}
                 src={src}
@@ -166,7 +199,10 @@ export function ZoomableArtifactImageCanvas({
                 expanded={expanded}
                 imageRef={imageRef}
                 viewportRef={viewportRef}
-                imageClassName={imageClassName}
+                imageClassName={cn(
+                  maxUpscale !== undefined && IMAGE_UPSCALE_FIT_WIDTH,
+                  imageClassName,
+                )}
                 canvasTestId={canvasTestId}
                 imageTestId={imageTestId}
                 overlay={overlay}

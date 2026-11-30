@@ -308,7 +308,8 @@ class NativeRealtimeTest {
                 )
                 .click()
             text("External input")
-            assertTrue(device.pressBack())
+            // The queue can close without the accessibility event awaited by pressBack().
+            assertTrue("Could not inject Back", device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             condition("System Back closes the queue") { !device.hasObject(label(queueTitle)) }
             assertTrue(
                 checkNotNull(

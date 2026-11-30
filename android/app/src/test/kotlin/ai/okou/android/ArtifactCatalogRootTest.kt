@@ -85,6 +85,7 @@ import java.io.IOException
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -3368,8 +3369,88 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithTag("conversation").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
         compose.waitUntilExactlyOneExists(website, 10_000)
-        assertEquals(start, source.getUnclippedBoundsInRoot())
+        assertEquals(start, source.assertIsFocused().getUnclippedBoundsInRoot())
         compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Chat resources")
+    }
+
+    @Test
+    fun websiteDeniedOnSourceReturnKeepsKeyboardPagingAvailable() {
+        val fixture = ArtifactApiFixture(app.fixture, includeCoverlessSite = true)
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        compose.onNodeWithText("Websites").performClick()
+        awaitText(fixture.site.title)
+        compose.onNodeWithText(fixture.site.title).performClick()
+        val source = compose.onNodeWithTag("artifact_source_conversation")
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_source_conversation"), 8_000)
+        source.performClick()
+        val back = compose.onNodeWithContentDescription("Back to artifact preview")
+        back.assertIsDisplayed()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.site.id}")
+                MockResponse().setResponseCode(403)
+            else respond(request)
+        }
+        back.performClick()
+
+        awaitText("You don’t have access to this artifact")
+        source.assertDoesNotExist()
+        compose.onNodeWithText("Open in browser").assertDoesNotExist()
+        compose.onNodeWithContentDescription(fixture.site.title).assertIsFocused()
+        compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionRight) }
+        val next = hasContentDescription(fixture.coverlessSite.title)
+        compose.waitUntilExactlyOneExists(next, 8_000)
+        compose.onNode(next).assertIsFocused()
+    }
+
+    @Test
+    fun hiddenSourceKeepsTheAuthorizedWebsiteAndKeyboardPagingAvailable() {
+        val fixture = ArtifactApiFixture(app.fixture, includeCoverlessSite = true)
+        fixture.install()
+        val remote = app.fixture.rowEventTail()
+        fun setSourceHidden(sequence: Long, hidden: Boolean) {
+            remote.add(
+                sequence to
+                    chatEventWire(
+                        UUID.randomUUID().toString(),
+                        sequence,
+                        kind = "sort_touched",
+                        extra = ",\"hidden\":$hidden",
+                    ),
+            )
+            compose.runOnIdle { ready.chats.refresh() }
+        }
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        compose.onNodeWithText("Websites").performClick()
+        awaitText(fixture.site.title)
+        compose.onNodeWithText(fixture.site.title).performClick()
+        val source = hasTestTag("artifact_source_conversation")
+        compose.waitUntilExactlyOneExists(source, 8_000)
+        compose.onNode(source).performClick()
+        compose.onNodeWithContentDescription("Back to artifact preview").assertIsDisplayed()
+
+        setSourceHidden(24, true)
+        awaitText("Open in browser")
+        compose.onNode(source).assertDoesNotExist()
+        val viewport = compose.onNodeWithContentDescription(fixture.site.title).assertIsFocused()
+        val browser = compose.onNodeWithText("Open in browser")
+        browser.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        setSourceHidden(25, false)
+        compose.waitUntilExactlyOneExists(source, 8_000)
+        browser.assertIsFocused()
+
+        setSourceHidden(26, true)
+        compose.waitUntilDoesNotExist(source, 8_000)
+        browser.assertIsFocused()
+
+        viewport.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitUntilExactlyOneExists(hasContentDescription(fixture.coverlessSite.title), 8_000)
     }
 
     @Test
@@ -3407,10 +3488,13 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(bounds.width.value * 4f / 3f, bounds.height.value, 1f)
         assertNull(websiteView())
         assertTrue(fixture.requestedSiteGrants.isEmpty())
-        compose.onNodeWithText("Open in browser").performClick()
+        val open = compose.onNodeWithText("Open in browser").assertHeightIsAtLeast(48.dp)
+        open.performClick()
         val browser = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW, browser.action)
         assertEquals("https://fixture.okou.app/", browser.dataString)
+        resumeArtifactRoute()
+        open.assertIsFocused()
     }
 
     @Test

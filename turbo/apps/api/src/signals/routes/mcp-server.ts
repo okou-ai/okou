@@ -35,8 +35,6 @@ import { command, computed } from "ccstate";
 import { createAppWithRoutes } from "../../app-factory-core";
 import {
   MCP_DEFAULT_SCOPES,
-  MCP_SUPPORTED_SCOPES,
-  MCP_REQUIRED_SCOPES,
   mcpServerConfig,
 } from "../../lib/mcp-server-config";
 import { VERCEL_PROTECTION_BYPASS_HEADER } from "../../lib/preview-automation-bypass";
@@ -281,22 +279,16 @@ function unavailable() {
   );
 }
 
-function challenge(
-  metadataUrl: string,
-  error?: "invalid_token" | "insufficient_scope",
-): Response {
-  const status = error === "insufficient_scope" ? 403 : 401;
-  const scopes =
-    error === "insufficient_scope" ? MCP_REQUIRED_SCOPES : MCP_DEFAULT_SCOPES;
+function challenge(metadataUrl: string, error?: "invalid_token"): Response {
   const fields = [
     `resource_metadata="${metadataUrl}"`,
-    `scope="${scopes.join(" ")}"`,
+    `scope="${MCP_DEFAULT_SCOPES.join(" ")}"`,
     ...(error ? [`error="${error}"`] : []),
   ];
   return Response.json(
     { error: error ?? "unauthorized" },
     {
-      status,
+      status: 401,
       headers: {
         "WWW-Authenticate": `Bearer ${fields.join(", ")}`,
         "Cache-Control": "no-store",
@@ -314,7 +306,7 @@ const metadata$ = computed(() => {
     {
       resource: config.resource,
       authorization_servers: [config.issuer],
-      scopes_supported: [...MCP_SUPPORTED_SCOPES],
+      scopes_supported: [...MCP_DEFAULT_SCOPES],
       bearer_methods_supported: ["header"],
       resource_name: "Okou MCP",
     },
@@ -347,13 +339,6 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
     return challenge(config.metadataUrl, "invalid_token");
   }
   const principal = verified.value;
-  if (
-    !MCP_REQUIRED_SCOPES.every((scope) => {
-      return principal.scopes.includes(scope);
-    })
-  ) {
-    return challenge(config.metadataUrl, "insufficient_scope");
-  }
   const membership = await settle(
     set(
       getMemberRoleAndUpdateCache$,

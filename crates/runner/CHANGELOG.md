@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.254.16](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.15...runner-rs-v0.254.16) (2026-11-30)
+
+
+### Refactoring
+
+* **runner:** share oversized websocket history filtering ([#52126](https://github.com/okou-ai/okou/issues/52126)) ([f9f9719](https://github.com/okou-ai/okou/commit/f9f9719ca81b6b76d80cc1b48349da2d72e0d3d2))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.254.15](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.14...runner-rs-v0.254.15) (2026-11-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.254.14](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.13...runner-rs-v0.254.14) (2026-11-30)
 
 

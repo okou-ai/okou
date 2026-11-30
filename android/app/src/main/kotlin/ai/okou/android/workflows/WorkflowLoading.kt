@@ -4,11 +4,9 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.chat.ChatSkeletonBlock
-import ai.okou.android.state.WorkflowTab
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -84,19 +82,7 @@ internal fun WorkflowDetailSkeleton(modifier: Modifier) {
             modifier = Modifier.padding(vertical = 4.dp),
         )
         Spacer(Modifier.height(20.dp))
-        val tabsHeight = with(density) { typography.labelLarge.lineHeight.toDp() + 16.dp }
-        Row(
-            Modifier.fillMaxWidth()
-                .heightIn(min = maxOf(48.dp, tabsHeight))
-                .testTag("workflow_loading_tabs"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            repeat(WorkflowTab.entries.size) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    ChatSkeletonBlock(Modifier.fillMaxWidth(.64f).height(12.dp))
-                }
-            }
-        }
+        WorkflowTabsSkeleton()
         HorizontalDivider()
         Spacer(Modifier.height(12.dp))
         WorkflowSkeletonLine(.8f, typography.bodyLarge.lineHeight)

@@ -211,6 +211,7 @@ function createSharedPromptSources(
               catalogQuery.requestedSlugCount,
             prompt_connector_catalog_returned_entries:
               catalogQuery.returnedEntryCount,
+            ...catalogQuery.databaseTiming,
           }
         : { prompt_connector_catalog_query: "none" },
     );

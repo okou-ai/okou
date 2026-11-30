@@ -852,7 +852,7 @@ pub(super) struct RunControls {
     pub(super) prepared_guest_runtime: Option<PreparedGuestRuntime>,
     pub(super) pre_spawn_admission_lease:
         Option<crate::pre_spawn_admission::PreSpawnAdmissionLease>,
-    guest_state_prepared: bool,
+    pub(super) guest_state_prepared: bool,
 }
 
 pub(super) struct PreparedRunInputs {
