@@ -57,6 +57,7 @@ import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeMark
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -847,6 +848,79 @@ class WorkspaceSearchScreenTest {
         skeleton.assertDoesNotExist()
         compose.mainClock.advanceTimeBy(320)
         skeleton.assertIsDisplayed()
+    }
+
+    @Test
+    fun theSkeletonStaysVisibleWhileResolvingChatsForMessageHits() {
+        val search = ChatSearchState(TextFieldValue("Launch"), type = WorkspaceSearchType.Messages)
+        val readClock = TestTimeSource()
+        val hit = SearchMessageHit("chat", 23L, "Launch brief is ready", listOf(0..5))
+        var chats by mutableStateOf(ChatListUiState(confirmedAt = 1))
+        var remote by
+            mutableStateOf(
+                WorkspaceSearchResults(
+                    search.keyword,
+                    SearchRead.Loading,
+                    messagesReadStartedAt = readClock.markNow(),
+                ),
+            )
+        readClock += 260.milliseconds
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceSearchScreen(
+                    state = chats,
+                    search = search,
+                    widthDp = 400,
+                    listWidth = null,
+                    focusOnEntry = false,
+                    onFocused = {},
+                    onClose = {},
+                    onOpen = {},
+                    remote = remote,
+                    resolveMessageChats = { awaitCancellation() },
+                )
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        val skeleton = compose.onNodeWithContentDescription("Searching…")
+        skeleton.assertIsDisplayed()
+
+        compose.runOnIdle {
+            remote =
+                remote.copy(messages = SearchRead.Ready(listOf(hit)), messagesReadStartedAt = null)
+        }
+        compose.mainClock.advanceTimeByFrame()
+        skeleton.assertIsDisplayed()
+
+        compose.runOnIdle {
+            chats =
+                chats.copy(
+                    listPhase = ChatReadPhase.Loading,
+                    listSkeletonStartedAt = readClock.markNow(),
+                )
+        }
+        compose.mainClock.advanceTimeByFrame()
+        skeleton.assertIsDisplayed()
+
+        val date = "2026-11-30T00:00:00Z"
+        val chat =
+            ConfirmedChat(
+                id = hit.threadId,
+                title = "Launch plan",
+                sortAt = date,
+                createdAt = date,
+                updatedAt = date,
+                pinnedAt = null,
+                archived = false,
+                renamedAt = null,
+            )
+        compose.runOnIdle {
+            chats = ChatListUiState(confirmedAt = 2, threadsByRecency = listOf(chat))
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText(hit.content, useUnmergedTree = true).assertIsDisplayed()
+        skeleton.assertDoesNotExist()
     }
 
     @Test

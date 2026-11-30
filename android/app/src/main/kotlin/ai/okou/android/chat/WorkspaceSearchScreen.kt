@@ -16,7 +16,6 @@ import ai.okou.android.artifacts.artifactVisit
 import ai.okou.android.artifacts.label
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
-import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberReadFailureFeedback
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
@@ -589,14 +588,13 @@ private fun SearchResults(
             )
             .maxByOrNull { it.elapsedNow() }
     val showDelayedFeedback =
-        if (activeReadStart != null) rememberContentReadSkeleton(activeReadStart)
-        else
-            key(keyword, type) {
-                rememberContentReadFeedbackAfter(
-                    ContentReadFeedbackDelayMillis.takeIf { pending },
-                    start = reading,
-                )
-            }
+        key(keyword, type) {
+            rememberContentReadFeedbackAfter(
+                ContentReadFeedbackDelayMillis.takeIf { pending },
+                start = reading,
+                startedAt = activeReadStart,
+            )
+        }
     val showSkeleton = showDelayedFeedback && items.isEmpty() && !showEmpty
     val showProgress =
         (items.isNotEmpty() || showEmpty) &&
