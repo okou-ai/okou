@@ -341,6 +341,7 @@ internal fun OkouApp(
             is WorkspaceTarget.Chat -> if (chats == null) WorkspaceTarget.List else requestedTarget
             is WorkspaceTarget.NewChat ->
                 if (composer == null) WorkspaceTarget.List else requestedTarget
+            WorkspaceTarget.ForYou -> if (forYou == null) WorkspaceTarget.List else requestedTarget
             WorkspaceTarget.List -> requestedTarget
         }
     LaunchedEffect(chatArtifacts, target) {
