@@ -429,7 +429,6 @@ function buildUserPresentationTemplatePrompt(
         "- Do not produce slide JSON, read a `tokens.json`, call a layout-id API, or run a template-specific JSON-to-HTML renderer first. None of those exist for this package; the guidance describes a visual language, not a renderer.",
         "- Lay out live rows, columns, and text flow with CSS Grid or Flexbox. Absolute positioning is for backgrounds, fixed chrome, decoration, and intentional overlays.",
         "- Background images from the package are optional visual material. New text, charts, tables, labels, and diagrams stay live HTML or SVG so they reflow and stay legible.",
-        "- Use the slide count the user asks for; if unspecified, default to 8 pages.",
         ...presentationImageInstructions(imageGenerationEnabled),
         PRESENTATION_STATIC_HTML_INSTRUCTION,
         ...presentationDeliveryInstructions(),

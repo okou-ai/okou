@@ -189,8 +189,12 @@ describe("accepted chat input presentation preference snapshots", () => {
       "Template #2 format selected in this message: HTML.",
     );
     expect(execution.prompt).not.toContain("Template #1 format selected");
-    expect(execution.appendSystemPrompt).toContain("Output format: PPTX");
-    expect(execution.appendSystemPrompt).toContain("Output format: HTML");
+    expect(execution.appendSystemPrompt).toContain(
+      "Package output format: PPTX",
+    );
+    expect(execution.appendSystemPrompt).toContain(
+      "Package output format: HTML",
+    );
     await cancelAndCompleteChatRun(actor, run.runId);
   });
 

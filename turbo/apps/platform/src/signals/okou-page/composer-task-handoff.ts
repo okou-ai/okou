@@ -16,7 +16,7 @@ import type {
  */
 export interface ComposerTaskSelection {
   readonly task: ComposerTask | null;
-  readonly presentationSlideCount: PresentationSlideCount;
+  readonly presentationSlideCount: PresentationSlideCount | null;
   readonly visualization: VisualizationPreferences;
   readonly visualizationSubmission?: {
     readonly source: ComposerVisualizationSignals;

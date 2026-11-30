@@ -904,7 +904,7 @@ describe("CHAT-02: generation templates and attachments", () => {
         `Pull the selected package once: okou resource pull ${resourceId}`,
       );
       expect(run.appendSystemPrompt).toContain(
-        `Output format: ${native ? "PPTX" : "HTML"}`,
+        `Package output format: ${native ? "PPTX" : "HTML"}`,
       );
       expect(run.appendSystemPrompt).toContain(
         native
