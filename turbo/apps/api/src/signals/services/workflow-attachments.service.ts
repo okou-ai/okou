@@ -34,9 +34,14 @@ import {
   uploadMultipartS3Part,
 } from "../external/s3";
 import { settle } from "../utils";
-import { backgroundJobDatabaseNow } from "./background-job.service";
+import {
+  BACKGROUND_JOB_LEASE_MS,
+  backgroundJobDatabaseNow,
+} from "./background-job.service";
 import {
   assertWorkflowAttachmentOwner,
+  BACKFILL_ATTACHMENT_CLEANUP_KIND,
+  type WorkflowAttachmentCleanupKind,
   workflowAttachmentCleanupValues,
 } from "./workflow-attachment-cleanup.service";
 
@@ -147,7 +152,7 @@ export const prepareWorkflowAttachmentFiles$ = command(
       readonly userId: string;
       readonly files: readonly WorkflowAttachmentFile[];
       readonly current?: WorkflowAttachments | null;
-      readonly cleanupGraceMs?: number;
+      readonly cleanupKind?: WorkflowAttachmentCleanupKind;
     },
     signal: AbortSignal,
   ): Promise<PreparedWorkflowAttachments> => {
@@ -198,17 +203,16 @@ export const prepareWorkflowAttachmentFiles$ = command(
         workflowId: input.workflowId,
         objectKey,
         uploadId,
+        cleanupKind: input.cleanupKind,
       });
       const registered = await settle(
         set(writeDb$)
           .insert(backgroundJobs)
           .values({
             ...job,
-            ...(input.cleanupGraceMs === undefined
-              ? {}
-              : {
-                  availableAt: sql`${backgroundJobDatabaseNow} + ${input.cleanupGraceMs} * interval '1 millisecond'`,
-                }),
+            ...(job.kind === BACKFILL_ATTACHMENT_CLEANUP_KIND && {
+              availableAt: sql`${backgroundJobDatabaseNow} + ${BACKGROUND_JOB_LEASE_MS} * interval '1 millisecond'`,
+            }),
           }),
         signal,
       );

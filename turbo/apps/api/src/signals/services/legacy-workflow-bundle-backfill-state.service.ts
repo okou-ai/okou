@@ -29,6 +29,7 @@ import {
   backgroundJobDatabaseNow as databaseNow,
 } from "./background-job.service";
 import {
+  BACKFILL_ATTACHMENT_CLEANUP_KIND,
   consumeWorkflowAttachmentCandidateSql,
   restoreWorkflowAttachmentCandidateSql,
 } from "./workflow-attachment-cleanup.service";
@@ -257,7 +258,13 @@ export const completeWorkflowBundleWork$ = command(
     const candidateId = completion.prepared?.cleanupJobId ?? null;
     const consumed = db
       .$with("consumed_attachment_candidate", {})
-      .as(consumeWorkflowAttachmentCandidateSql(candidateId, exists(leased)));
+      .as(
+        consumeWorkflowAttachmentCandidateSql(
+          candidateId,
+          exists(leased),
+          BACKFILL_ATTACHMENT_CLEANUP_KIND,
+        ),
+      );
     const updated = db.$with("updated_legacy_workflow").as(
       db
         .update(workflows)

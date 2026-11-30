@@ -10,7 +10,11 @@ import {
   executeOnboardingRecommendationWork$,
 } from "../services/onboarding-recommendation.service";
 import { cronUnauthorized, hasValidCronSecret$ } from "./cron-auth";
-import { cleanupWorkflowAttachments$ } from "../services/workflow-attachment-cleanup.service";
+import {
+  BACKFILL_ATTACHMENT_CLEANUP_KIND,
+  cleanupWorkflowAttachments$,
+  WORKFLOW_ATTACHMENT_CLEANUP_KIND,
+} from "../services/workflow-attachment-cleanup.service";
 import { deliverMarketingRewardProjections$ } from "../services/marketing-reward-projection.service";
 import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
 import { captureMarketingInvitationAuthority$ } from "../services/marketing-invitation-observation.service";
@@ -56,6 +60,7 @@ const process$ = command(async ({ get, set }, signal: AbortSignal) => {
     recommendations,
     approvals,
     attachments,
+    backfillAttachments,
     rewardEvents,
     rewardProjections,
     invitationObservations,
@@ -65,7 +70,16 @@ const process$ = command(async ({ get, set }, signal: AbortSignal) => {
     set(executeDurableUserExportWork$, {}, workSignal),
     set(executeOnboardingRecommendationWork$, { maxJobs: 1 }, workSignal),
     set(recoverLinkApprovalWorkflows$, workSignal),
-    set(cleanupWorkflowAttachments$, workSignal),
+    set(
+      cleanupWorkflowAttachments$,
+      WORKFLOW_ATTACHMENT_CLEANUP_KIND,
+      workSignal,
+    ),
+    set(
+      cleanupWorkflowAttachments$,
+      BACKFILL_ATTACHMENT_CLEANUP_KIND,
+      workSignal,
+    ),
     set(deliverMarketingRewardEvents$, {}, workSignal),
     set(deliverMarketingRewardProjections$, workSignal),
     set(captureMarketingInvitationAuthority$, {}, workSignal),
@@ -81,6 +95,7 @@ const process$ = command(async ({ get, set }, signal: AbortSignal) => {
         recommendations.processed +
         approvals +
         attachments +
+        backfillAttachments +
         rewardEvents.processed +
         rewardProjections +
         invitationObservations.processed +

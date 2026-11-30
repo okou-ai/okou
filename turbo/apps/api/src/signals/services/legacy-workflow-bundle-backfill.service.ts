@@ -25,7 +25,6 @@ import { command } from "ccstate";
 import { env } from "../../lib/env";
 import { downloadS3BufferWithMaxBytes$ } from "../external/s3";
 import { settleIncludingAbort } from "../utils";
-import { BACKGROUND_JOB_LEASE_MS } from "./background-job.service";
 import { publishContentBundle$ } from "./content-bundle.service";
 import {
   claimWorkflowBundleWork$,
@@ -35,7 +34,10 @@ import {
   readWorkflowForBundleBackfill$,
   type WorkflowBundleClaim,
 } from "./legacy-workflow-bundle-backfill-state.service";
-import { assertWorkflowAttachmentOwner } from "./workflow-attachment-cleanup.service";
+import {
+  assertWorkflowAttachmentOwner,
+  BACKFILL_ATTACHMENT_CLEANUP_KIND,
+} from "./workflow-attachment-cleanup.service";
 import { prepareWorkflowAttachmentFiles$ } from "./workflow-attachments.service";
 
 export const WORKFLOW_BUNDLE_BACKFILL_BATCH_SIZE = 3;
@@ -129,7 +131,7 @@ const reownWorkflowAttachments$ = command(
         orgId: row.orgId,
         workflowId: row.id,
         userId: row.ownerUserId,
-        cleanupGraceMs: BACKGROUND_JOB_LEASE_MS,
+        cleanupKind: BACKFILL_ATTACHMENT_CLEANUP_KIND,
         files: filesToKeep.map((file) => {
           return {
             path: file.path,
