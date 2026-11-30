@@ -73,11 +73,19 @@ def residency_sample_at(template, monotonic_ns):
     return sample
 
 
-def write_report_fixture(root, collector, samples, log_groups, *, stdout_suffix=""):
-    """Serialize synthetic consumer inputs; callers own evidence and log order."""
+def _write_report_data(root, collector, samples):
     (root / "report.json").write_text(json.dumps(collector))
     (root / "samples.jsonl").write_text("\n".join(json.dumps(sample) for sample in samples))
-    lines = [prefix + json.dumps(record) for prefix, records in log_groups for record in records]
+
+
+def _report_log_lines(log_groups):
+    return [prefix + json.dumps(record) for prefix, records in log_groups for record in records]
+
+
+def write_report_fixture(root, collector, samples, log_groups, *, stdout_suffix=""):
+    """Serialize synthetic consumer inputs; callers own evidence and log order."""
+    _write_report_data(root, collector, samples)
+    lines = _report_log_lines(log_groups)
     (root / "stdout.log").write_text("\n".join(lines) + stdout_suffix)
 
 
@@ -91,8 +99,23 @@ def write_paired_report_fixture(test, witness_prefix):
     )
 
 
-def assert_scalar_refusals(test, witnesses, validate):
+def _prepare_witness_checks(test, witness_prefix, validate):
+    """Write the unchanged inputs for a group of real-file witness checks."""
+    _write_report_data(test.root, test.collector, test.samples)
+    event_lines = _report_log_lines([(report.PREFIX, test.events)])
+    stdout_path = test.root / "stdout.log"
+
+    def validate_witnesses():
+        lines = event_lines + _report_log_lines([(witness_prefix, test.witnesses)])
+        stdout_path.write_text("\n".join(lines))
+        return validate(test.root)
+
+    return validate_witnesses
+
+
+def assert_scalar_refusals(test, witnesses, witness_prefix, validate):
     """Corrupt one witness leaf per subtest and restore it after validation."""
+    validate_witnesses = _prepare_witness_checks(test, witness_prefix, validate)
 
     def leaves(value, path=()):
         if isinstance(value, dict):
@@ -115,7 +138,7 @@ def assert_scalar_refusals(test, witnesses, validate):
                 )
                 with test.subTest(index=index, path=path):
                     with test.assertRaises((ValueError, KeyError, TypeError)):
-                        validate()
+                        validate_witnesses()
             finally:
                 node[path[-1]] = value
 
@@ -135,19 +158,20 @@ def assert_indexed_witness_refusals(test, changes):
         test.witnesses = original
 
 
-def assert_witness_omission_and_duplication_refused(test):
+def assert_witness_omission_and_duplication_refused(test, witness_prefix, validate):
     """Check every omission and a duplicate final witness through the reader."""
+    validate_witnesses = _prepare_witness_checks(test, witness_prefix, validate)
     original = test.witnesses
     for index in range(len(original)):
         test.witnesses = original.copy()
         test.witnesses.pop(index)
         with test.assertRaises(ValueError):
-            test.validate()
+            validate_witnesses()
     test.witnesses = original.copy()
-    test.validate()
+    validate_witnesses()
     test.witnesses.append(copy.deepcopy(original[-1]))
     with test.assertRaises(ValueError):
-        test.validate()
+        validate_witnesses()
 
 
 def prepare_snapshot_record(root, artifacts):
