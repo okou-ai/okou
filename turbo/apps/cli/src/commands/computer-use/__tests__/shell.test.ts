@@ -64,6 +64,10 @@ describe("computer-use shell", () => {
       );
       expect(output).toContain("share the authorization link");
       expect(output).toContain("select an Okou Desktop host");
+      expect(output).toContain("Use a Web Chat");
+      expect(output).toContain("okou remote request-access <device-id>");
+      expect(output).toContain("pass the same `--channel-id`");
+      expect(output).not.toContain("Slack");
       expect(output).toContain("Shell Access in Desktop Developer Tools");
       expect(output).toContain("start a new run");
     },

@@ -175,6 +175,25 @@ describe("Desktop Shell command pipeline", () => {
           supportedCapabilities: capabilities,
         });
         const run = await scenario.launchRun(actor);
+        const execution = await scenario.executionInput(actor, run.runId);
+        expect(execution.appendSystemPrompt).toContain(
+          "okou computer-use shell request-access --channel-id <desktop-channel-id>",
+        );
+        const authorization = setupApp({
+          context,
+          routes: desktopShellAuthorizationRoutes,
+        })(desktopShellAuthorizationContract);
+        const requestAccess = {
+          headers: { authorization: `Bearer ${run.token}` },
+          body: { hostId, reason: "Inspect the project in Terminal" },
+        };
+        const needsDeviceAccess = await accept(
+          authorization.create(requestAccess),
+          [409],
+        );
+        expect(needsDeviceAccess.body.error.message).toContain(
+          "okou remote list --json",
+        );
         createRouteMocks(context).clerk.session(
           actor.userId,
           actor.orgId,
@@ -207,12 +226,7 @@ describe("Desktop Shell command pipeline", () => {
           error: { code: "SHELL_AUTHORIZATION_REQUIRED" },
         });
         const request = await accept(
-          setupApp({ context, routes: desktopShellAuthorizationRoutes })(
-            desktopShellAuthorizationContract,
-          ).create({
-            headers: { authorization: `Bearer ${run.token}` },
-            body: { hostId, reason: "Inspect the project in Terminal" },
-          }),
+          authorization.create(requestAccess),
           [200],
         );
         await scenario.cancelRun(actor, run.runId);
@@ -995,10 +1009,29 @@ describe("Desktop Shell command pipeline", () => {
         await expect(
           api.claimNextComputerUseCommand(host.connection, capabilities),
         ).resolves.toMatchObject({ status: "idle" });
+        const hostId = host.hostId.toUpperCase();
+        const authorization = setupApp({
+          context,
+          routes: desktopShellAuthorizationRoutes,
+        })(desktopShellAuthorizationContract);
+        const requested = await accept(
+          authorization.create({
+            headers: { authorization: `Bearer ${initial.token}` },
+            body: { hostId, reason: "Inspect the project in Terminal" },
+          }),
+          [200],
+        );
         const run = await approveAndResume(scenario, actor, initial);
+        expect(run.authorization.id).toBe(requested.body.id);
         const created = await api.requestCreateDesktopShellCommand(
           { bearer: run.token },
-          { kind: "shell.cmd", command: "pwd", waitMs: 1000, realtime: true },
+          {
+            hostId,
+            kind: "shell.cmd",
+            command: "pwd",
+            waitMs: 1000,
+            realtime: true,
+          },
           [200],
         );
         if (!("commandId" in created.body)) {

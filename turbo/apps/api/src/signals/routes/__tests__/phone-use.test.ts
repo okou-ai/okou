@@ -77,6 +77,39 @@ function setPhoneUse(enabled: boolean) {
   );
 }
 
+test("guides a Run without Phone Use write capability after Remote Devices is enabled", async () => {
+  const scenario = createPublicComputerUseScenario(context);
+  const orgId = `org_${randomUUID()}`;
+  const actor = scenario.user({ orgId });
+  await scenario.prepareActor(actor);
+  authenticate(actor.userId, orgId);
+  await setPhoneUse(true);
+
+  const run = await scenario.launchRun(actor);
+  await scenario.run(async () => {
+    authenticate(actor.userId, orgId);
+    const client = api();
+    const request = {
+      headers: { authorization: `Bearer ${run.token}` },
+      body: { id: randomUUID(), action: { kind: "observe" as const } },
+    };
+    const legacy = await accept(client.create(request), [403]);
+    expect(legacy.body.error.message).toContain("Connectors menu");
+
+    await accept(
+      featureApi().update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.RemoteDevices]: true } },
+      }),
+      [200],
+    );
+    const deviceMode = await accept(client.create(request), [403]);
+    expect(deviceMode.body.error.message).toBe(
+      "Start a new Run to use Phone Use with Remote Devices.",
+    );
+  });
+});
+
 test(
   "admits the current Run after device approval and checks the policy again at native claim",
   { timeout: 30_000 },
@@ -132,6 +165,16 @@ test(
       return chat.createThread(actor, {});
     });
     const run = await scenario.launchRun(actor);
+    const execution = await scenario.executionInput(actor, run.runId);
+    expect(execution.appendSystemPrompt).toContain(
+      "Pass the iOS channel ID as `--channel-id`",
+    );
+    expect(execution.appendSystemPrompt).not.toContain(
+      "No phone is authorized for this Run",
+    );
+    expect(execution.appendSystemPrompt).not.toContain(
+      "a host `request-access` request declaring every `--require-permission`",
+    );
     authenticate(actor.userId, orgId, sessionId);
     const agentHeaders = { authorization: `Bearer ${run.token}` };
     const request = {
@@ -823,6 +866,9 @@ test(
     expect(execution.appendSystemPrompt).toContain(
       "This Run captured a Phone Use grant",
     );
+    expect(execution.appendSystemPrompt).toContain(
+      "a host `request-access` request declaring every `--require-permission`",
+    );
     const agentHeaders = { authorization: `Bearer ${run.token}` };
     await scenario.run(async () => {
       // Retrying the same owner selection preserves the Run's captured grant.
@@ -864,6 +910,18 @@ test(
       elementId: "0",
       confirmation: "Send the reviewed message",
     };
+    const mismatch = await scenario.run(() => {
+      return accept(
+        client.create({
+          headers: agentHeaders,
+          body: { id, deviceId: randomUUID(), action },
+        }),
+        [403],
+      );
+    });
+    expect(mismatch.body.error.message).toContain(
+      "does not match the phone authorized for this Run",
+    );
     const submitted = await scenario.run(() => {
       return accept(
         client.create({ headers: agentHeaders, body: { id, action } }),
@@ -904,11 +962,14 @@ test(
     );
     const duplicate = await scenario.run(() => {
       return accept(
-        client.create({ headers: agentHeaders, body: { id, action } }),
+        client.create({
+          headers: agentHeaders,
+          body: { id, deviceId: device.body.id.toUpperCase(), action },
+        }),
         [200],
       );
     });
-    expect(duplicate.body.id).toBe(id);
+    expect(duplicate.body).toMatchObject({ id, deviceId: device.body.id });
     await scenario.run(() => {
       return accept(
         client.create({

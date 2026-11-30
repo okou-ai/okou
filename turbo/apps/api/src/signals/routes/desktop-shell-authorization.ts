@@ -52,16 +52,17 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     await get(shellFeatures$),
   );
   signal.throwIfAborted();
+  const requestedHostId = body.data.hostId?.toLowerCase();
   const target =
     auth.tokenType === "agent"
       ? deviceMode
-        ? (body.data.hostId ?? auth.computerUseHostId)
+        ? (requestedHostId ?? auth.computerUseHostId)
         : auth.computerUseHostId
       : undefined;
   if (
     !deviceMode &&
-    body.data.hostId !== undefined &&
-    body.data.hostId !== target
+    requestedHostId !== undefined &&
+    requestedHostId !== target
   ) {
     return error(
       403,
@@ -93,7 +94,9 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     return error(
       409,
       "CONFLICT",
-      "Shell access requests require the current Web Chat and selected computer; refresh and retry",
+      deviceMode
+        ? "Request Shell access from the current Web Chat. Check that the Desktop channel belongs to a device you can access with okou remote list --json."
+        : "Shell access requests require the current Web Chat and selected computer; refresh and retry",
     );
   }
   const result = await set(readDesktopShellAuthorization$, auth, id, signal);

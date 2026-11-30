@@ -47,11 +47,15 @@ function createAuthorizationHandler(protocol: Protocol, contract: Contract) {
     if (!body.ok) {
       return body.response;
     }
-    if (
-      auth.tokenType !== "agent" ||
-      (await set(remoteDeviceMode$, auth, signal))
-    ) {
+    if (auth.tokenType !== "agent") {
       return unavailable(protocol);
+    }
+    if (await set(remoteDeviceMode$, auth, signal)) {
+      return error(
+        409,
+        "REMOTE_DEVICE_ACCESS_REQUIRED",
+        "Find the device with okou remote list --json and use okou remote request-access with its device ID",
+      );
     }
     const id = await set(
       createHostAuthorization$,
