@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.74.3](https://github.com/okou-ai/okou/compare/android-v0.74.2...android-v0.74.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **android:** align the device authorization waiting state ([#52062](https://github.com/okou-ai/okou/issues/52062)) ([79b993f](https://github.com/okou-ai/okou/commit/79b993f3ad232fb4dc889c02f7e95a103830a0ce))
+* **android:** fit tool directory labels at large text sizes ([#52068](https://github.com/okou-ai/okou/issues/52068)) ([8374725](https://github.com/okou-ai/okou/commit/837472514e8c707cfd7e92abcdca9aff4f3ebe58))
+* **android:** preserve model picker focus across window changes ([#52065](https://github.com/okou-ai/okou/issues/52065)) ([508689d](https://github.com/okou-ai/okou/commit/508689d07bd7089de68dd70398c5f4d26363f7f2))
+
 ## [0.74.2](https://github.com/okou-ai/okou/compare/android-v0.74.1...android-v0.74.2) (2026-11-30)
 
 
