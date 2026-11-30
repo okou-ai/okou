@@ -32,10 +32,10 @@ def validate(directory):
             events, PHASES, "missing duplicate or unordered status-failure phases",
         )
         identity = report.witness_identity(result["cases"][case])
-        clocks = [terminal[3]["monotonic_ns"], *(e["monotonic_ns"] for e in events), terminal[-1]["monotonic_ns"]]
-        if (any(a >= b for a, b in zip(clocks, clocks[1:]))
-                or report.witness_identity_changed(events, identity)):
-            raise ValueError("status failure changed original identity or tail ordering")
+        report.validate_monotonic_tail_witnesses(
+            terminal, events, identity,
+            "status failure changed original identity or tail ordering",
+        )
         blocked, pool, tail, waiting, failed, retried, joined = [e["evidence"] for e in events]
         status_path = blocked.get("status_path")
         status_evidence.claim_status_path(status_path, paths, "status-failure private destination identity changed")
