@@ -19,6 +19,9 @@ export function RemoteFormFooter({
   readonly submitLabel: ReactNode;
   readonly submitDisabled: boolean;
 }) {
+  const actionClassName =
+    separated && !destructive ? REMOTE_PAGE_ACTION : undefined;
+
   return (
     <div
       className={
@@ -30,6 +33,7 @@ export function RemoteFormFooter({
       {onCancel && (
         <Button
           type="button"
+          className={actionClassName}
           variant="outline"
           disabled={cancelDisabled}
           onClick={onCancel}
@@ -39,7 +43,7 @@ export function RemoteFormFooter({
       )}
       <Button
         type="submit"
-        className={separated && !destructive ? REMOTE_PAGE_ACTION : undefined}
+        className={actionClassName}
         variant={destructive ? "destructive" : "default"}
         disabled={submitDisabled}
       >
