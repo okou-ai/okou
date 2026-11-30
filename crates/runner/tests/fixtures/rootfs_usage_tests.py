@@ -75,13 +75,16 @@ class RootfsUsageTests(unittest.TestCase):
         self.assertEqual(sparse.stat().st_size, 128 * 1024 * 1024)
 
     def test_large_tmp_keeps_partial_bytes_and_var_still_gets_observed(self):
+        directory = os.fspath(self.root / "tmp")
+        block = b"x" * 4096
         allocated = []
         for index in range(6000):
-            payload = self.root / "tmp" / str(index)
+            payload = os.path.join(directory, str(index))
             # Every entry needs payload: directory blocks can be zero and
             # traversal order is unspecified.
-            payload.write_bytes(b"x" * 4096)
-            allocated.append(payload.stat().st_blocks * 512)
+            with open(payload, "wb") as handle:
+                handle.write(block)
+            allocated.append(os.stat(payload).st_blocks * 512)
         minimum_allocated = min(allocated)
         self.assertGreater(minimum_allocated, 0)
         (self.root / "var/data").write_bytes(b"history" * 1024)
@@ -150,12 +153,15 @@ class RootfsUsageTests(unittest.TestCase):
         self.assertEqual(missing, {"status": "missing"})
 
     def test_total_entry_budget_bounds_overlapping_observations(self):
+        create_exclusive = os.O_WRONLY | os.O_CREAT | os.O_EXCL
         for location in ("tmp", "var", "usr", "opt", "root"):
             target = self.root / location
             target.mkdir(parents=True, exist_ok=True)
-            # Every name is new; skip touch's attempt to update timestamps first.
+            directory = os.fspath(target)
             for index in range(6000):
-                (target / str(index)).touch(exist_ok=False)
+                path = os.path.join(directory, str(index))
+                fd = os.open(path, create_exclusive, 0o666)
+                os.close(fd)
         output = self.sample()
         counts = [
             int(item.removeprefix("entries="))
