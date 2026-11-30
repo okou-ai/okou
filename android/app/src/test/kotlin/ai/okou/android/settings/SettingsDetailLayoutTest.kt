@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.OkouTheme
+import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
@@ -36,8 +37,8 @@ class SettingsDetailLayoutTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun settingsRowsAndModelAccountsStackAtTheSameWindowAndFontBoundaries() {
-        val width = mutableIntStateOf(359)
+    fun settingsRowsAndModelAccountsStackAtTheCardWidthAndFontBoundaries() {
+        val width = mutableIntStateOf(311)
         val fontScale = mutableFloatStateOf(1.3f)
         val account =
             RecoverySubscriptionsSubscriptionsItem(
@@ -57,7 +58,7 @@ class SettingsDetailLayoutTest {
             val density = Density(LocalDensity.current.density, fontScale.floatValue)
             val windowSize =
                 with(density) {
-                    IntSize(width.intValue.dp.roundToPx(), 800.dp.roundToPx())
+                    IntSize(400.dp.roundToPx(), 800.dp.roundToPx())
                 }
             CompositionLocalProvider(
                 LocalDensity provides density,
@@ -68,19 +69,21 @@ class SettingsDetailLayoutTest {
             ) {
                 OkouTheme(dark = false) {
                     Column(Modifier.width(width.intValue.dp)) {
-                        SettingsRow("Language", leading = {}, value = "English")
-                        SettingsRow(
-                            "Inline override",
-                            leading = {},
-                            value = "Inline",
-                            valueBelowTitle = false,
-                        )
-                        SettingsRow(
-                            "Stacked override",
-                            leading = {},
-                            value = "Below",
-                            valueBelowTitle = true,
-                        )
+                        SettingsGroup {
+                            SettingsRow("Language", leading = {}, value = "English")
+                            SettingsRow(
+                                "Inline override",
+                                leading = {},
+                                value = "Inline",
+                                valueBelowTitle = false,
+                            )
+                            SettingsRow(
+                                "Stacked override",
+                                leading = {},
+                                value = "Below",
+                                valueBelowTitle = true,
+                            )
+                        }
                         ModelAccounts("Test workspace", state, 560.dp, activateAccount = {})
                     }
                 }
@@ -92,7 +95,7 @@ class SettingsDetailLayoutTest {
         assertPlacement("Inline override", "Inline", stacked = false)
         compose.onNodeWithTag("content-empty-illustration").assertDoesNotExist()
 
-        compose.runOnIdle { width.intValue = 360 }
+        compose.runOnIdle { width.intValue = 312 }
         assertPlacement("Language", "English", stacked = false)
         assertPlacement("test@example.com", "Currently in use", stacked = false)
         assertPlacement("Stacked override", "Below", stacked = true)
