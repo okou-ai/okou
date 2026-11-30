@@ -16,6 +16,8 @@ import ai.okou.android.settingsPanelContentPadding
 import ai.okou.android.state.rememberSettingsChoiceFocus
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -347,14 +349,12 @@ internal fun ModelPickerSheet(
                     HorizontalDivider()
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         if (showEffort) {
-                            key(advancedModel.id) {
-                                EffortControl(
-                                    advancedModel,
-                                    effort,
-                                    selectEffort,
-                                    Modifier.onFocusChanged { effortFocused = it.isFocused },
-                                )
-                            }
+                            EffortControl(
+                                advancedModel,
+                                effort,
+                                selectEffort,
+                                Modifier.onFocusChanged { effortFocused = it.isFocused },
+                            )
                         }
                         fastMultiplier?.let { multiplier ->
                             val usage = multiplier.toBigDecimal()
@@ -408,6 +408,8 @@ internal fun ModelPickerSheet(
     }
 }
 
+private data class EffortPreview(val index: Int, val duringDrag: Boolean)
+
 @Composable
 private fun EffortControl(
     model: DefaultModelChoice,
@@ -419,8 +421,8 @@ private fun EffortControl(
     val selectedIndex =
         efforts.indexOf(current).takeIf { it >= 0 }
             ?: efforts.indexOf(model.defaultEffort).coerceAtLeast(0)
-    var preview by remember(efforts) { mutableStateOf<Int?>(null) }
-    val index = preview ?: selectedIndex
+    var preview by remember(model.id, efforts) { mutableStateOf<EffortPreview?>(null) }
+    val index = preview?.index ?: selectedIndex
     val label = stringResource(R.string.settings_model_effort)
     val value = stringResource(efforts[index].title)
     val twoPositions = efforts.size == 2
@@ -447,18 +449,35 @@ private fun EffortControl(
             )
         }
         if (efforts.size > 1) {
+            // Reset gesture state on a model change while keeping native focus and indication.
             val slider =
-                remember(efforts) {
+                remember(model.id, efforts) {
                     SliderState(
+                        value = selectedIndex.toFloat(),
                         steps = efforts.size - 2,
                         trackRange = 0f..efforts.lastIndex.toFloat(),
                     )
                 }
+            val interactionSource = remember { MutableInteractionSource() }
+            val latestCommit by key(slider) { rememberUpdatedState(::commit) }
+            // Material 3 calls its finish handler for both a released and a canceled drag.
+            LaunchedEffect(slider) {
+                interactionSource.interactions.collect { interaction ->
+                    when (interaction) {
+                        is DragInteraction.Stop ->
+                            preview?.takeIf { it.duringDrag }?.let { latestCommit(it.index) }
+                        is DragInteraction.Cancel -> if (preview?.duringDrag == true) preview = null
+                    }
+                }
+            }
             SideEffect { slider.value = index.toFloat() }
             Slider(
                 state = slider,
-                onValueChange = { preview = it.roundToInt() },
-                onValueChangeFinished = { preview?.let(::commit) },
+                interactionSource = interactionSource,
+                onValueChange = { preview = EffortPreview(it.roundToInt(), slider.isDragging) },
+                onValueChangeFinished = {
+                    preview?.takeUnless { it.duringDrag }?.let { commit(it.index) }
+                },
                 modifier =
                     modifier
                         .fillMaxWidth()
