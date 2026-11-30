@@ -1,5 +1,9 @@
 import { artifactPreviewInstructions } from "./artifact-preview-instructions";
 import type { PresentationOutputFormat } from "./presentation-output-format";
+import {
+  presentationSlideCountLabel,
+  type PresentationSlideCount,
+} from "./presentation-slide-count";
 
 const PRESENTATION_IMAGE_BATCH_INSTRUCTION =
   "- Image workflow: use supplied images first; when generated images are needed, write one outside-output TSV row per image (`asset-id<TAB>raw prompt[<TAB>size]`, with optional size chosen per image; omitted size uses the image model default), then `okou generate image-batch start <manifest.tsv> <state-dir>` once → author the deck while it runs → `okou generate image-batch wait <state-dir>` once before verification → read each returned `asset-id<TAB>URL-or-relative-path` from `<state-dir>/results.tsv`; private images are optimized WebP files under `<state-dir>/assets/` (ffmpeg required), so copy them into the output bundle and use relative paths with the original dimensions; never embed authenticated API URLs or expiring signatures; public URL results remain embeddable; with no manifest skip this workflow, keep its state outside the hosted output, let the command own generation settings/concurrency/retry, and never call `okou generate image` directly.";
@@ -12,6 +16,7 @@ const PRESENTATION_FORMAT_INSTRUCTION =
 
 export const PRESENTATION_DELIVERY_INSTRUCTION = [
   PRESENTATION_FORMAT_INSTRUCTION,
+  "- New presentation slide count: use the current message's explicit count or range, then this input's Presentation Generation Defaults; if neither is set, use 8 slides. Auto means choose based on the content. Composer settings and template selections are context, not generation requests: answer questions normally and create a presentation only when the user's message requests one. These defaults do not change existing decks or other artifact types.",
   "- Presentation delivery: use a selected native PPTX package's native authoring and verification workflow, not HTML conversion. Author HTML-only templates as HTML; if a new presentation's resolved output is PPTX, use conversion only when the platform supports it. Report unavailable or failed output instead of silently changing format or style. An existing HTML deck requires an explicit conversion request; a default alone does not request its conversion. Deliver one format unless the user requests multiple formats.",
 ].join("\n");
 
@@ -35,6 +40,19 @@ export function presentationPreferenceSystemPrompt(
   return `${presentationPreferencePrompt(format)} Later inputs in this Run restate it only when it changes.`;
 }
 
+/** A composer's per-input setting, independent of the saved format preference. */
+export function presentationSlideCountPrompt(
+  slideCount: PresentationSlideCount | undefined,
+): string {
+  return [
+    "# Presentation Generation Defaults",
+    slideCount === undefined
+      ? "This input has no slide-count setting; do not inherit a previous input's setting."
+      : `- Slide count: ${presentationSlideCountLabel(slideCount)}`,
+    "This setting applies only when the user's message requests a new presentation; it does not request generation or override an explicit slide count.",
+  ].join("\n");
+}
+
 export function presentationImageInstructions(
   imageGenerationEnabled: boolean,
 ): readonly string[] {
@@ -49,7 +67,6 @@ export function presentationDeliveryInstructions(
 ): readonly string[] {
   if (options.outputFormat === "pptx") {
     return [
-      PRESENTATION_FORMAT_INSTRUCTION,
       "- Author an editable native PPTX directly with the selected package; do not author HTML first or convert an HTML deck.",
       "- Follow the package's PowerPoint export and verification workflow, then render and inspect its slide images before delivery.",
       "- Deliver the final .pptx with this integration's upload-file command. Do not host an HTML deck instead. Deliver one format unless the user requests multiple formats.",
@@ -60,7 +77,6 @@ export function presentationDeliveryInstructions(
     options.hostCommand ??
     "okou host <output-dir> --site <slug> --artifact-kind presentation-html --preview ./generated/previews/cover.png --json";
   return [
-    PRESENTATION_DELIVERY_INSTRUCTION,
     "- If the resolved new-presentation output is PPTX but the selected template is HTML-only, follow the platform's available conversion instructions. Otherwise, follow the HTML preview and hosting steps below.",
     ...artifactPreviewInstructions(),
     `- For HTML delivery, host the finished deck: ${hostCommand}`,

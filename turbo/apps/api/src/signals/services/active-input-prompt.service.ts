@@ -40,7 +40,11 @@ import {
 } from "./canonical-chat-event-read.service";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import type { PresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
-import { presentationPreferencePrompt } from "@okouai/core/presentation-generation-instructions";
+import {
+  presentationPreferencePrompt,
+  presentationSlideCountPrompt,
+} from "@okouai/core/presentation-generation-instructions";
+import type { PresentationSlideCount } from "@okouai/core/presentation-slide-count";
 
 type ChatEventContextType = NonNullable<
   (typeof chatEvents.$inferSelect)["contextType"]
@@ -132,6 +136,8 @@ export const materializeActiveInputSource$ = command(
       readonly runId: string;
       readonly previousPresentationPreference:
         PresentationPreferenceContext | undefined;
+      readonly previousPresentationSlideCount:
+        PresentationSlideCount | undefined;
     },
     signal: AbortSignal,
   ): Promise<string> => {
@@ -166,6 +172,7 @@ export const materializeActiveInputSource$ = command(
         userId: auth.userId,
         runId: auth.runId,
         previousPresentationPreference: auth.previousPresentationPreference,
+        previousPresentationSlideCount: auth.previousPresentationSlideCount,
         featureSwitchContext,
       },
       signal,
@@ -270,6 +277,8 @@ const materializeActiveInputPrompt$ = command(
       readonly runId: string;
       readonly previousPresentationPreference:
         PresentationPreferenceContext | undefined;
+      readonly previousPresentationSlideCount:
+        PresentationSlideCount | undefined;
       readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
@@ -345,6 +354,10 @@ const materializeActiveInputPrompt$ = command(
         projection.presentationPreference,
         args.previousPresentationPreference,
       ),
+      args.event.eventType !== "input.prompt" ||
+      projection.presentationSlideCount === args.previousPresentationSlideCount
+        ? ""
+        : presentationSlideCountPrompt(projection.presentationSlideCount),
       prompt,
     ].filter((part) => {
       return part.length > 0;

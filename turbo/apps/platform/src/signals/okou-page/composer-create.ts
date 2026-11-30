@@ -1,20 +1,10 @@
 import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
+import type { PresentationSlideCount } from "@okouai/core/presentation-slide-count";
 import type { WorkflowComposerSignals } from "./tiptap-workflow-composer.ts";
 import type { ComposerUiSignalGroups } from "./chat-composer.ts";
 
 const COMPOSER_CREATE_MODES = ["presentation", "document", "image"] as const;
-
-export const PRESENTATION_SLIDE_COUNTS = [
-  "auto",
-  "4-8",
-  "8-12",
-  "12-16",
-  "16-20",
-  "20-24",
-] as const;
-
-export type PresentationSlideCount = (typeof PRESENTATION_SLIDE_COUNTS)[number];
 
 export type ComposerCreateMode = (typeof COMPOSER_CREATE_MODES)[number];
 

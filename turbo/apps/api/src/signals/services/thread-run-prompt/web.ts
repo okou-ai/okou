@@ -1,4 +1,7 @@
-import { presentationPreferenceSystemPrompt } from "@okouai/core/presentation-generation-instructions";
+import {
+  presentationPreferenceSystemPrompt,
+  presentationSlideCountPrompt,
+} from "@okouai/core/presentation-generation-instructions";
 import type { BootstrapFeatureSwitchContext } from "../agent-run-context.signals";
 import type { LaunchFramework } from "../launch-framework";
 import { computed, type Computed } from "ccstate";
@@ -53,13 +56,18 @@ export function createWebThreadPrompt(
         ...(framework === "codex" && pickedEvent.chatThreadId
           ? { codexImageUpload: CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT }
           : {}),
-        ...(projection.presentationPreference
-          ? {
-              presentationPreference: presentationPreferenceSystemPrompt(
+        presentationPreference: [
+          projection.presentationPreference
+            ? presentationPreferenceSystemPrompt(
                 projection.presentationPreference.format,
-              ),
-            }
-          : {}),
+              )
+            : "",
+          projection.presentationSlideCount === undefined
+            ? ""
+            : presentationSlideCountPrompt(projection.presentationSlideCount),
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
         integrationContext: buildWebChatAppendSystemPrompt({
           threadId: pickedEvent.chatThreadId,
           incompleteContext: "",

@@ -3612,7 +3612,7 @@ export function buildPresentationRunbookInstructionLines(args: {
   const packageDir = `${resourceDir}/${pkg.slug}`;
   return [
     `Selected presentation template: ${pkg.name} (${pkg.templateId})`,
-    `Output format: ${pkg.outputFormat.toUpperCase()}`,
+    `Package output format: ${pkg.outputFormat.toUpperCase()} (resolved package, not an explicit user choice)`,
     `Color system token: ${colorSystemToken}`,
     "",
     "To produce the presentation:",
@@ -3622,7 +3622,6 @@ export function buildPresentationRunbookInstructionLines(args: {
     `- Before preparing sources, planning slides, or authoring, read ${packageDir}/SKILL.md fully and follow its template, authoring, and verification instructions.`,
     "- Read any workflow SKILL.md it references before starting that workflow. Use the documented entry command and bundled parallel workflow when specified, reusing the local package and saved task state.",
     ...presentationImageInstructions(args.imageGenerationEnabled),
-    "- Use the requested slide count; default to 8.",
     ...(pkg.outputFormat === "html"
       ? [PRESENTATION_STATIC_HTML_INSTRUCTION]
       : []),

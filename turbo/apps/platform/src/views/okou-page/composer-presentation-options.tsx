@@ -7,7 +7,7 @@ import {
 } from "@okouai/ui/components/ui/select";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { PRESENTATION_SLIDE_COUNTS } from "../../signals/okou-page/composer-create.ts";
+import { PRESENTATION_SLIDE_COUNTS } from "@okouai/core/presentation-slide-count";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 
 export function ComposerPresentationOptions({

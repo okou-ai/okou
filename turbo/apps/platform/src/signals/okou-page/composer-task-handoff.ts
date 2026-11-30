@@ -1,5 +1,5 @@
 import { command, state } from "ccstate";
-import type { PresentationSlideCount } from "./composer-create.ts";
+import type { PresentationSlideCount } from "@okouai/core/presentation-slide-count";
 import type { ComposerSignals } from "./composer-signals.ts";
 import type { ComposerTask } from "./composer-task-chips.ts";
 import type {

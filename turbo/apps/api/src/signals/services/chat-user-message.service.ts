@@ -30,6 +30,11 @@ import {
 import { generationTemplateKind } from "@okouai/core/generation-template-kind";
 import { findPresentationRunbookPackage } from "@okouai/core/resource-registry";
 import {
+  PRESENTATION_SLIDE_COUNTS,
+  presentationSlideCountAdditionalInfo,
+  type PresentationSlideCount,
+} from "@okouai/core/presentation-slide-count";
+import {
   isRetiredGenerationTemplate,
   type LiveGenerationTemplate,
 } from "../../lib/generation-template-prompt";
@@ -41,6 +46,7 @@ interface UserMessageProjection {
   readonly templates: readonly LiveGenerationTemplate[];
   readonly hasTextContent: boolean;
   readonly presentationPreference: PresentationPreferenceContext | undefined;
+  readonly presentationSlideCount: PresentationSlideCount | undefined;
 }
 
 interface UserMessageFile {
@@ -543,7 +549,27 @@ function userMessagePromptContext(document: UserMessageDocument) {
       : [];
   // The frozen default is system-side context, never part of the user's text.
   const presentationPreference = readPresentationPreferenceContext(document);
-  return { suggestionContexts, additionalInfo, presentationPreference };
+  let presentationSlideCount: PresentationSlideCount | undefined;
+  for (const part of document.parts) {
+    if (
+      part.type !== "additional_info" ||
+      isPresentationPreferenceContext(part) ||
+      readSuggestionContext(part)
+    ) {
+      continue;
+    }
+    const context = projectPresentationAdditionalInfo(part.text);
+    presentationSlideCount ??= context.slideCount;
+    if (context.additionalInfo.length > 0) {
+      additionalInfo.push(context.additionalInfo);
+    }
+  }
+  return {
+    suggestionContexts,
+    additionalInfo,
+    presentationPreference,
+    presentationSlideCount,
+  };
 }
 
 function createInlineTemplateProjection(
@@ -580,6 +606,30 @@ function createInlineTemplateProjection(
       ? `${marker}\nTemplate #${templates.length} format selected in this message: ${part.template.selection.outputFormat.toUpperCase()}.`
       : marker;
   };
+}
+
+function projectPresentationAdditionalInfo(text: string): {
+  readonly additionalInfo: string;
+  readonly slideCount: PresentationSlideCount | undefined;
+} {
+  const sections = text.split("\n\n");
+  for (const [index, section] of sections.entries()) {
+    const slideCount = PRESENTATION_SLIDE_COUNTS.find((candidate) => {
+      return section === presentationSlideCountAdditionalInfo(candidate);
+    });
+    if (slideCount === undefined) {
+      continue;
+    }
+    return {
+      slideCount,
+      additionalInfo: sections
+        .filter((_part, partIndex) => {
+          return partIndex !== index;
+        })
+        .join("\n\n"),
+    };
+  }
+  return { additionalInfo: text, slideCount: undefined };
 }
 
 function appendInlineText(
@@ -623,8 +673,12 @@ function projectLeadingVoice(document: UserMessageDocument) {
 export function projectUserMessage(
   document: UserMessageDocument,
 ): UserMessageProjection {
-  const { suggestionContexts, additionalInfo, presentationPreference } =
-    userMessagePromptContext(document);
+  const {
+    suggestionContexts,
+    additionalInfo,
+    presentationPreference,
+    presentationSlideCount,
+  } = userMessagePromptContext(document);
   const promptBlocks: string[] = [];
   const displayBlocks: string[] = [];
   let inlinePrompt = "";
@@ -679,12 +733,6 @@ export function projectUserMessage(
     const followsDroppedInlinePart = droppedInlinePart;
     droppedInlinePart = false;
     if (part.type === "additional_info") {
-      if (
-        !isPresentationPreferenceContext(part) &&
-        !readSuggestionContext(part)
-      ) {
-        additionalInfo.push(part.text);
-      }
       continue;
     }
     if (part.type === "voice") {
@@ -752,6 +800,7 @@ export function projectUserMessage(
     templates,
     hasTextContent,
     presentationPreference,
+    presentationSlideCount,
   };
 }
 

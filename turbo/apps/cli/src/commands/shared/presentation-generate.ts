@@ -12,6 +12,7 @@ import {
   type PresentationOutputFormat,
 } from "@okouai/core/presentation-output-format";
 import {
+  PRESENTATION_DELIVERY_INSTRUCTION,
   presentationImageInstructions,
   PRESENTATION_STATIC_HTML_INSTRUCTION,
   presentationDeliveryInstructions,
@@ -34,7 +35,7 @@ type PresentationRunbookPackage = ReturnType<
 interface PresentationOptions {
   format: PresentationOutputFormat;
   prompt?: string;
-  slides: number;
+  slides?: number;
   title?: string;
   siteSlug?: string;
   template?: string;
@@ -107,7 +108,7 @@ export function createPresentationGenerateCommand(): Command {
       "--template <id>",
       "Presentation style id for the requested format (see Templates below). Accepts either 'html-ppt-playful-launch' or 'template:html-ppt-playful-launch'.",
     )
-    .option("--slides <count>", "Slide count: 4-20", parseSlideCount, 8)
+    .option("--slides <count>", "Slide count: 4-20", parseSlideCount)
     .addHelpText("after", ({ command }) => {
       const { format } = command.opts<PresentationOptions>();
       const templates = listPresentationRunbookPackages(format);
@@ -144,6 +145,10 @@ ${formatPresentationTemplateListing(templates)}`;
         if (dispatch.outcome === "handled") return;
         const prompt = dispatch.prompt;
         const outputFormat = options.format;
+        const slideCountInstruction =
+          options.slides === undefined
+            ? "- Slide count parameter: not provided; use the current input's settings and the shared default."
+            : `- Requested slide count: ${options.slides}`;
         const resourceDir =
           outputFormat === "pptx"
             ? "./generated/resources/pptx"
@@ -190,6 +195,8 @@ ${formatPresentationTemplateListing(templates)}`;
               "",
               `Requested output format: ${outputFormat}`,
               FORMAT_PARAMETER_GUIDANCE,
+              slideCountInstruction,
+              PRESENTATION_DELIVERY_INSTRUCTION,
               "",
               ...buildPresentationRunbookInstructionLines({
                 runbookPackage: template,
@@ -217,7 +224,8 @@ ${formatPresentationTemplateListing(templates)}`;
             "## Requested Parameters",
             `- Requested output format: ${outputFormat}`,
             `- ${FORMAT_PARAMETER_GUIDANCE}`,
-            `- Slide count: ${options.slides}`,
+            slideCountInstruction,
+            PRESENTATION_DELIVERY_INSTRUCTION,
             `- Requested deck title: ${options.title ?? "not specified"}`,
             "",
             "## Understand the Task and Source",

@@ -1,7 +1,8 @@
-import type {
-  ComposerCreateMode,
-  PresentationSlideCount,
-} from "./composer-create.ts";
+import {
+  presentationSlideCountAdditionalInfo,
+  type PresentationSlideCount,
+} from "@okouai/core/presentation-slide-count";
+import type { ComposerCreateMode } from "./composer-create.ts";
 import {
   VISUALIZATION_CHARTS,
   VISUALIZATION_OUTPUTS,
@@ -61,18 +62,11 @@ export function buildComposerAdditionalInfo(
   visualization: VisualizationPreferences | undefined,
 ): string | undefined {
   const text = [
-    mode ? `Create ${mode === "image" ? "an" : "a"} ${mode}.` : "",
+    mode && mode !== "presentation"
+      ? `Create ${mode === "image" ? "an" : "a"} ${mode}.`
+      : "",
     mode === "presentation"
-      ? [
-          "# Presentation Generation Defaults",
-          "The user set these for presentations generated in this run:",
-          `- Slide count: ${
-            presentationSlideCount === "auto"
-              ? "Auto (choose the number of slides based on the content)"
-              : presentationSlideCount
-          }`,
-          "Where this run's message asks for a different slide count, the message wins.",
-        ].join("\n")
+      ? presentationSlideCountAdditionalInfo(presentationSlideCount)
       : "",
     visualization
       ? [

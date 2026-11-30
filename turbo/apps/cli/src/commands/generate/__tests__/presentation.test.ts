@@ -55,7 +55,7 @@ describe("okou generate presentation command", () => {
       "The CLI output format is a package-selection parameter, not proof of an explicit user choice",
     );
     expect(stdout).toContain("Do not query or update saved preferences");
-    expect(stdout).toContain("Slide count: 10");
+    expect(stdout).toContain("Requested slide count: 10");
     expect(stdout).toContain(
       "Before choosing a template, planning slides, or launching workers, read the user's request and supplied source text and inspect important charts and images",
     );
@@ -100,6 +100,39 @@ describe("okou generate presentation command", () => {
       "Uploaded and generated files default to only-me. New hosted sites default to only-me. Redeployments keep the site's visibility unless --visibility is supplied.",
     );
   });
+
+  it.each([undefined, "template:html-ppt-schoolhouse"])(
+    "keeps one common policy and current-input slide settings with template %s",
+    async (template) => {
+      const args = [
+        "node",
+        "cli",
+        "presentation",
+        "--prompt",
+        "A launch brief",
+      ];
+      if (template !== undefined) {
+        args.push("--template", template);
+      }
+      await createGenerateCommand().parseAsync(args);
+      let stdout = mockConsoleLog.mock.calls.flat().join("\n");
+      expect(stdout).toContain(
+        "Slide count parameter: not provided; use the current input's settings and the shared default",
+      );
+      expect(stdout.match(/^- New presentation format:/gm)).toHaveLength(1);
+      expect(stdout.match(/^- New presentation slide count:/gm)).toHaveLength(
+        1,
+      );
+      expect(stdout).toContain(
+        "use the current message's explicit count or range, then this input's Presentation Generation Defaults",
+      );
+
+      mockConsoleLog.mockClear();
+      await createGenerateCommand().parseAsync([...args, "--slides", "15"]);
+      stdout = mockConsoleLog.mock.calls.flat().join("\n");
+      expect(stdout).toContain("Requested slide count: 15");
+    },
+  );
 
   it("provides every built-in candidate with its style and pullable package", async () => {
     await createGenerateCommand().parseAsync([

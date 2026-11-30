@@ -57,8 +57,6 @@ async function openChart() {
 }
 
 const presentationInstructions = [
-  "Create a presentation.",
-  "",
   "# Presentation Generation Defaults",
   "The user set these for presentations generated in this run:",
   "- Slide count: 8-12",
@@ -92,6 +90,24 @@ test.each(["html", "pptx"] as const)(
     });
   },
 );
+
+test("A template attached to a question supplies style and slide context without changing the question", async () => {
+  context.mocks.data.userPreferences({ presentationFormat: "pptx" });
+  const submission = captureTemplateSubmission(context);
+  await setupPage({ context, path: "/", featureSwitches: enabledFeatures });
+  await selectPresentation();
+  const prompt = "What prompt did you receive? Do not generate a presentation.";
+  await fill(await findComposerEditor(), prompt);
+  const shelf = screen.getByRole("group", { name: "Presentation templates" });
+  click(button(deck.title, shelf));
+  click(button("Send"));
+
+  expect((await submission.promise).userMessage?.parts).toStrictEqual([
+    { type: "additional_info", text: presentationInstructions },
+    { type: "text", text: prompt },
+    presentationPart(),
+  ]);
+});
 
 test.each(["html", "pptx"] as const)(
   "A restored explicit %s template selection keeps its format when sent",
