@@ -1,17 +1,27 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.ContentReadFeedbackDelayMillis
+import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.rememberContentReadFeedbackAfter
+import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
 import ai.okou.android.state.rememberArtifactImageViewerState
+import android.database.ContentObserver
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -24,7 +34,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
@@ -33,6 +42,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.*
@@ -41,7 +51,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -49,7 +58,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
@@ -65,6 +73,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.BitmapImage
 import coil3.compose.AsyncImagePainter
@@ -81,17 +91,16 @@ import com.github.panpf.zoomimage.compose.zoom.keyZoom
 import com.github.panpf.zoomimage.subsampling.ImageSource
 import com.github.panpf.zoomimage.subsampling.fromByteArray
 import com.github.panpf.zoomimage.subsampling.fromFile
-import com.github.panpf.zoomimage.util.IntSizeCompat
-import com.github.panpf.zoomimage.zoom.ContentScaleCompat
 import com.github.panpf.zoomimage.zoom.GestureType
-import com.github.panpf.zoomimage.zoom.ScalesCalculator
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.text.NumberFormat
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-
-private val ImageViewerFitInset = 16.dp
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ArtifactImageViewer(
@@ -114,6 +123,7 @@ internal fun ArtifactImageViewer(
 ) {
     val zoom = rememberZoomState()
     val viewer = rememberArtifactImageViewerState(zoom.zoomable::viewpoint)
+    val animationScale = rememberImageViewerAnimationScale()
     ImageViewerSurface(
         wide,
         viewer.expanded,
@@ -144,11 +154,34 @@ internal fun ArtifactImageViewer(
             zoom,
             viewer,
             modifier,
+            animationScale,
             saveResult = saveResult,
             shareSnackbar = shareSnackbar,
             sharing = sharing,
         )
     }
+}
+
+@Composable
+internal fun rememberImageViewerAnimationScale(): Float {
+    val resolver = LocalContext.current.applicationContext.contentResolver
+    val setting = Settings.Global.ANIMATOR_DURATION_SCALE
+    fun readScale() = Settings.Global.getFloat(resolver, setting, 1f)
+
+    // A new window can inherit Compose's cached scale after a setting change between windows.
+    var scale by remember(resolver) { mutableFloatStateOf(readScale()) }
+    DisposableEffect(resolver) {
+        val observer =
+            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    scale = readScale()
+                }
+            }
+        resolver.registerContentObserver(Settings.Global.getUriFor(setting), false, observer)
+        scale = readScale()
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
+    return scale
 }
 
 @Composable
@@ -179,7 +212,15 @@ internal fun ImageViewerSurface(
                 DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) {
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-            SideEffect { window?.clearFlags(FLAG_DIM_BEHIND) }
+            val lightSystemBars = !LocalOkouDarkMode.current
+            SideEffect {
+                window?.let {
+                    it.clearFlags(FLAG_DIM_BEHIND)
+                    val bars = WindowCompat.getInsetsController(it, it.decorView)
+                    bars.isAppearanceLightStatusBars = lightSystemBars
+                    bars.isAppearanceLightNavigationBars = lightSystemBars
+                }
+            }
             Box(
                 Modifier.fillMaxSize()
                     .padding(start = overlayStart?.takeUnless { fullWindow } ?: 0.dp)
@@ -202,6 +243,7 @@ internal fun ImageViewerPage(
     zoom: ZoomState?,
     viewer: ArtifactImageViewerState?,
     modifier: Modifier,
+    animationScale: Float,
     localFile: File? = null,
     thumbnail: Bitmap? = null,
     unavailableLocal: Boolean = false,
@@ -287,21 +329,30 @@ internal fun ImageViewerPage(
         when {
             unavailable -> R.string.artifact_image_unavailable
             originalUnavailable ->
-                if (image != null) R.string.artifact_image_original_unavailable else null
+                if (image != null) R.string.artifact_image_original_unavailable
+                else R.string.artifact_image_unavailable
             preview?.problem != null ||
                 preview?.content == ArtifactContent.Unsupported ||
                 decoded is AsyncImagePainter.State.Error && (source != null || model == null) ->
                 R.string.artifact_image_load_failed
             else -> null
         }
+    val waiting = !adjacent && image == null && problem == null
     val loading =
-        rememberContentReadFeedbackAfter(
-            ContentReadFeedbackDelayMillis.takeIf { !adjacent && image == null && problem == null },
-        )
+        if (model == null || localFile != null)
+            rememberContentReadSkeleton(awaitingRead = waiting, readScope = localFile)
+        else rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
+    val skeleton = image == null && problem == null && (loading || adjacent || showEarlySkeleton)
+    val ratio =
+        if (skeleton && data != null) {
+            key(data) { produceState(4f / 3f) { value = viewerImageRatio(data) ?: value }.value }
+        } else 4f / 3f
     ImageViewport(
         hasImage = image != null,
         problem = problem,
-        skeleton = loading || adjacent || showEarlySkeleton,
+        skeleton = skeleton,
+        skeletonRatio = ratio,
+        skeletonAnimationScale = if (adjacent) 0f else animationScale,
         loadingLabel = loading,
         previewOnly = preview?.access?.previewOnly == true,
         saveResult = saveResult,
@@ -319,6 +370,7 @@ internal fun ImageViewerPage(
                     viewport,
                     viewer,
                     pagingActions,
+                    reducedMotion = animationScale == 0f,
                 )
             } else if (image != null) {
                 FittedViewerImage(image, Modifier.fillMaxSize())
@@ -329,8 +381,37 @@ internal fun ImageViewerPage(
 
 @Composable
 private fun FittedViewerImage(image: Painter, modifier: Modifier) {
-    Image(image, null, modifier.padding(ImageViewerFitInset), contentScale = ContentScale.Fit)
+    Image(image, null, modifier, contentScale = ContentScale.Fit)
 }
+
+private suspend fun viewerImageRatio(data: Any): Float? =
+    withContext(Dispatchers.IO) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val orientation =
+            try {
+                when (data) {
+                    is ByteArray -> {
+                        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+                        ExifInterface(ByteArrayInputStream(data))
+                    }
+                    is File -> {
+                        BitmapFactory.decodeFile(data.path, bounds)
+                        ExifInterface(data.path)
+                    }
+                    else -> null
+                }?.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            } catch (_: IOException) {
+                null
+            }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+        if (
+            orientation != null &&
+                orientation in
+                    ExifInterface.ORIENTATION_TRANSPOSE..ExifInterface.ORIENTATION_ROTATE_270
+        )
+            bounds.outHeight.toFloat() / bounds.outWidth
+        else bounds.outWidth.toFloat() / bounds.outHeight
+    }
 
 internal val ArtifactProblem?.isImageUnavailable: Boolean
     get() =
@@ -519,36 +600,13 @@ private suspend fun ZoomableState.restoreViewpoint(point: ArtifactImageViewpoint
     )
 }
 
-private class InsetFitImageScales(private val inset: Int) :
-    ScalesCalculator by ScalesCalculator.Dynamic {
-    override fun calculateWithBase(
-        containerSize: IntSizeCompat,
-        contentSize: IntSizeCompat,
-        contentOriginSize: IntSizeCompat,
-        contentScale: ContentScaleCompat,
-        baseScale: Float,
-        initialScale: Float,
-    ): ScalesCalculator.Result {
-        val fitWidth = (containerSize.width - 2 * inset).coerceAtLeast(1)
-        val fitHeight = (containerSize.height - 2 * inset).coerceAtLeast(1)
-        val fit =
-            minOf(fitWidth / contentSize.width.toFloat(), fitHeight / contentSize.height.toFloat())
-        return ScalesCalculator.Dynamic.calculateWithBase(
-            containerSize,
-            contentSize,
-            contentOriginSize,
-            contentScale,
-            baseScale = fit,
-            initialScale = fit,
-        )
-    }
-}
-
 @Composable
 private fun ImageViewport(
     hasImage: Boolean,
     @StringRes problem: Int?,
     skeleton: Boolean,
+    skeletonRatio: Float,
+    skeletonAnimationScale: Float,
     loadingLabel: Boolean,
     previewOnly: Boolean,
     saveResult: ArtifactSaveResult?,
@@ -565,33 +623,12 @@ private fun ImageViewport(
         if (!hasImage && problem != null) {
             ContentReadFailure(problem, Modifier.fillMaxSize())
         } else if (!hasImage && skeleton) {
-            val skeletonWidth =
-                minOf(
-                    260.dp,
-                    maxWidth * .75f,
-                    maxHeight * .55f,
-                    ((maxHeight - 72.dp).coerceAtLeast(0.dp)) * (4f / 3f),
-                )
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Spacer(
-                    Modifier.width(skeletonWidth)
-                        .height(skeletonWidth * .75f)
-                        .background(
-                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                            RoundedCornerShape(8.dp),
-                        ),
-                )
-                Text(
-                    stringResource(R.string.artifact_image_loading),
-                    if (loadingLabel) Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                    else Modifier.alpha(0f).clearAndSetSemantics {},
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+            val width = minOf(260.dp, maxWidth, maxHeight * skeletonRatio)
+            ImageLoadingSkeleton(
+                Modifier.size(width, width / skeletonRatio),
+                skeletonAnimationScale,
+                loadingLabel,
+            )
         }
         val feedback =
             if (sharing) R.string.artifact_share_preparing
@@ -633,6 +670,50 @@ private fun ImageViewport(
 }
 
 @Composable
+private fun ImageLoadingSkeleton(modifier: Modifier, animationScale: Float, announce: Boolean) {
+    val fade =
+        if (animationScale == 0f) Modifier
+        else {
+            var opacity by remember(animationScale) { mutableFloatStateOf(1f) }
+            LaunchedEffect(animationScale) {
+                val duration =
+                    object : MotionDurationScale {
+                        override val scaleFactor = animationScale
+                    }
+                withContext(duration) {
+                    animate(
+                        initialValue = 1f,
+                        targetValue = .6f,
+                        animationSpec =
+                            infiniteRepeatable(
+                                tween(800, easing = CubicBezierEasing(.2f, 0f, 0f, 1f)),
+                                RepeatMode.Reverse,
+                            ),
+                    ) { value, _ ->
+                        opacity = value
+                    }
+                }
+            }
+            Modifier.graphicsLayer { alpha = opacity }
+        }
+    val accessibility =
+        if (announce) {
+            val label = stringResource(R.string.artifact_image_loading)
+            Modifier.semantics {
+                contentDescription = label
+                liveRegion = LiveRegionMode.Polite
+            }
+        } else Modifier
+    Spacer(
+        modifier
+            .then(fade)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
+            .then(accessibility)
+            .testTag("artifact_image_loading_skeleton"),
+    )
+}
+
+@Composable
 private fun BoxScope.ZoomableArtifactImage(
     image: Painter,
     description: String?,
@@ -640,6 +721,7 @@ private fun BoxScope.ZoomableArtifactImage(
     viewport: IntSize,
     viewer: ArtifactImageViewerState,
     pagingActions: List<CustomAccessibilityAction>,
+    reducedMotion: Boolean,
 ) {
     val zoomIn = stringResource(R.string.artifact_image_zoom_in)
     val zoomOut = stringResource(R.string.artifact_image_zoom_out)
@@ -651,34 +733,29 @@ private fun BoxScope.ZoomableArtifactImage(
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val zoomable = zoom.zoomable
-    val reducedMotion = scope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
     val zoomed = zoomable.isZoomed
     val locale = LocalConfiguration.current.locales[0]
     val percentFormat = remember(locale) { NumberFormat.getPercentInstance(locale) }
     val scaleDescription =
         if (zoomed) percentFormat.format((zoomable.transform.scaleX / zoomable.minScale).toDouble())
         else stringResource(R.string.artifact_image_fitted)
-    val inset = with(LocalDensity.current) { ImageViewerFitInset.roundToPx() }
-    val fitScales = remember(inset) { InsetFitImageScales(inset) }
     val imageDimensions =
         with(image.intrinsicSize) {
             if (isSpecified) IntSize(width.roundToInt(), height.roundToInt()) else IntSize.Zero
         }
     val previousPoint =
-        remember(zoomable, viewport, imageDimensions, fitScales) {
+        remember(zoomable, viewport, imageDimensions) {
             viewer.pendingViewpoint ?: zoomable.viewpoint()
         }
-    var fitApplied by
-        remember(zoomable, viewport, imageDimensions, fitScales) { mutableStateOf(false) }
-    LaunchedEffect(zoomable, viewport, imageDimensions, fitScales) {
+    var fitApplied by remember(zoomable, viewport, imageDimensions) { mutableStateOf(false) }
+    LaunchedEffect(zoomable, viewport, imageDimensions) {
         snapshotFlow {
             zoomable.containerSize == viewport && zoomable.contentSize == imageDimensions
         }
             .first { it }
-        // Limit the fit scale while letting ZoomImage clip and pan within the full viewport.
-        zoomable.setScalesCalculator(fitScales)
-        if (previousPoint == null) fitApplied = zoomable.scale(zoomable.minScale)
+        if (previousPoint == null) zoomable.scale(zoomable.minScale)
         else zoomable.restoreViewpoint(previousPoint)
+        fitApplied = true
         viewer.pendingViewpoint = null
     }
     fun changeScale(target: Float) {

@@ -114,4 +114,6 @@
     <string name="artifact_website_cover_description">웹사이트 커버</string>
     <string name="artifact_preview_expand">미리보기 펼치기</string>
     <string name="artifact_preview_collapse">미리보기 접기</string>
+    <string name="artifact_audio">오디오</string>
+    <string name="artifact_pause">일시중지</string>
 </resources>

@@ -173,7 +173,7 @@ internal fun ChatDraftImageViewer(
                 links = null,
             )
         },
-    ) { index, zoom, viewer, pagingActions, modifier ->
+    ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
         val image = byKey[visit.keys[index]]
         val file = remember(model, image?.key) { image?.let { model.attachmentFile(it.key) } }
         ImageViewerPage(
@@ -183,6 +183,7 @@ internal fun ChatDraftImageViewer(
             zoom,
             viewer,
             modifier,
+            animationScale,
             localFile = file,
             unavailableLocal = image == null,
             pagingActions = pagingActions,

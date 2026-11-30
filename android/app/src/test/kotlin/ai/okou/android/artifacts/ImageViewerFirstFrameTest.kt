@@ -47,6 +47,7 @@ class ImageViewerFirstFrameTest {
                                 zoom = rememberZoomState(),
                                 viewer = remember { ArtifactImageViewerState() },
                                 modifier = Modifier,
+                                animationScale = 1f,
                                 thumbnail = thumbnail,
                             )
                         }
@@ -68,8 +69,8 @@ class ImageViewerFirstFrameTest {
                         (0 until frame.height).filter {
                             frame.getPixel(frame.width / 2, it) == Color.BLUE
                         }
-                    assertEquals((16 until 224).toList(), columns)
-                    assertEquals((28 until 132).toList(), rows)
+                    assertEquals((0 until 240).toList(), columns)
+                    assertEquals((20 until 140).toList(), rows)
                 }
             }
         } finally {

@@ -1,8 +1,11 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPage
+import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.artifacts.ConfirmedArtifactCatalog
 import ai.okou.android.artifacts.ConfirmedWorkflowResources
@@ -92,6 +95,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -131,6 +135,14 @@ internal abstract class ArtifactCatalogRootTestFixture {
         val scenario = compose.activityRule.scenario
         scenario.moveToState(Lifecycle.State.CREATED)
         scenario.moveToState(Lifecycle.State.RESUMED)
+    }
+
+    protected fun awaitPreviewRefreshFailure() {
+        val model = artifactModel
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            model.state.value.preview?.problem == ArtifactProblem.Temporary
+        }
     }
 
     protected fun assertToolbarButtonSize(label: String) {
@@ -2242,7 +2254,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         awaitText(fixture.image.title)
 
         val surface = compose.onNodeWithTag("artifact_preview_surface")
-        val loading = compose.onNodeWithText("Loading image…")
+        val loading = compose.onNodeWithContentDescription("Loading image…")
         val toolbar = compose.onNodeWithTag("artifact_image_toolbar")
         compose.mainClock.autoAdvance = false
         val pendingFrame =
@@ -2255,6 +2267,20 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 assertEquals(toolbar.getUnclippedBoundsInRoot().bottom, pending.top)
                 compose.mainClock.advanceTimeBy(160)
                 loading.assertIsDisplayed()
+                compose.onNodeWithText("Loading image…").assertDoesNotExist()
+                val skeleton = loading.getUnclippedBoundsInRoot()
+                assertEquals(260.dp, skeleton.width)
+                assertEquals(195.dp, skeleton.height)
+                assertEquals(
+                    pending.left.value + pending.right.value,
+                    skeleton.left.value + skeleton.right.value,
+                    1f,
+                )
+                assertEquals(
+                    pending.top.value + pending.bottom.value,
+                    skeleton.top.value + skeleton.bottom.value,
+                    1f,
+                )
                 assertEquals(pending.height, surface.getUnclippedBoundsInRoot().height)
                 compose.mainClock.autoAdvance = true
                 compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
@@ -2370,7 +2396,6 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             awaitText(fixture.image.title)
             compose.onNodeWithText(fixture.image.title).performClick()
             val image = awaitZoomableImage(fixture.image.title)
-            val fitInset = with(compose.density) { 16.dp.roundToPx() }
             fun actions() = image.fetchSemanticsNode().config[SemanticsActions.CustomActions]
             fun blueAt(x: (Int) -> Int): Boolean {
                 val frame = image.captureToImage()
@@ -2383,12 +2408,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             releaseOriginal.countDown()
 
             compose.waitUntil(10_000) {
-                actions().any { it.label == "Fit image" } && blueAt { fitInset / 2 }
+                actions().any { it.label == "Fit image" } && blueAt { 2 }
             }
             image.performKeyInput { pressKey(Key.Zero) }
             compose.waitUntil(5_000) { actions().none { it.label == "Fit image" } }
-            assertTrue(!blueAt { fitInset / 2 })
-            assertTrue(blueAt { fitInset + 4 })
+            assertTrue(blueAt { 2 })
             assertTrue(fixture.requestedDownloads.isEmpty())
         } finally {
             releaseOriginal.countDown()
@@ -2422,7 +2446,8 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         val respond = app.fixture.commandResponse
         app.fixture.commandResponse = { request ->
             if (
-                request.requestUrl?.encodedPath == "/artifact-bytes/image" && originalMissing.get()
+                request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.image.id}" &&
+                    originalMissing.get()
             ) {
                 authorityRead.countDown()
                 releaseAuthority.await()
@@ -2437,14 +2462,17 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithText(fixture.image.title).performClick()
             val actions = compose.onNodeWithContentDescription("Image actions")
             compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
-            compose.waitUntilExactlyOneExists(hasContentDescription(fixture.image.title), 10_000)
+            val thumbnail =
+                hasTestTag("artifact_image_transform") and
+                    hasContentDescription(fixture.image.title)
+            compose.waitUntilExactlyOneExists(thumbnail, 10_000)
 
             releaseOriginal.countDown()
             compose.waitUntilDoesNotExist(hasContentDescription("Image actions"), 10_000)
-            compose.waitUntilDoesNotExist(hasTestTag("artifact_image_transform"), 10_000)
+            compose.waitUntil(10_000) { authorityRead.count == 0L }
+            compose.onNode(thumbnail).assertIsDisplayed()
             releaseAuthority.countDown()
             awaitText("Original image unavailable")
-            assertEquals(0L, authorityRead.count)
             compose.onNodeWithContentDescription(fixture.image.title).assertIsDisplayed()
             actions.assertDoesNotExist()
             compose.onNodeWithText("Image unavailable").assertDoesNotExist()
@@ -2480,7 +2508,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithTag("artifact_image_toolbar").assertIsDisplayed()
             compose.waitUntil(5_000) { compose.runOnIdle { requestedGrant.count == 0L } }
             compose.waitUntilExactlyOneExists(hasContentDescription(fixture.image.title), 5_000)
-            compose.onNodeWithText("Loading image…").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Loading image…").assertDoesNotExist()
             compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
         } finally {
             releaseGrant.countDown()
@@ -2519,7 +2547,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             val row = hasText(fixture.image.title) and hasClickAction()
             compose.waitUntilExactlyOneExists(row, 10_000)
             compose.onNode(row).performClick()
-            awaitText("Loading image…")
+            compose.waitUntilExactlyOneExists(hasContentDescription("Loading image…"), 10_000)
             release.countDown()
             compose.waitUntilExactlyOneExists(hasContentDescription(fixture.image.title), 10_000)
             assertEquals(1, imageReads.get())
@@ -2561,6 +2589,36 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun failedVideoShowsOneStatusWhenTheGrantRefreshAlsoFails() {
+        val api = app.fixture
+        val fixture = ArtifactApiFixture(api, includeVideo = true).apply { install() }
+        val failRefresh = AtomicBoolean()
+        val respond = api.commandResponse
+        api.commandResponse = { request ->
+            if (
+                failRefresh.get() &&
+                    request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.video.id}"
+            )
+                MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+            else respond(request)
+        }
+        openVideoPreview(fixture)
+        compose.onNodeWithText("Play").performClick()
+        compose.runOnIdle {
+            val view = checkNotNull(compose.activity.window.decorView.videoPreview())
+            shadowOf(view).onErrorListener.onError(null, MediaPlayer.MEDIA_ERROR_UNKNOWN, 0)
+        }
+        val failure = "Temporarily unable to load preview"
+        awaitText(failure)
+
+        failRefresh.set(true)
+        resumeArtifactRoute()
+        awaitPreviewRefreshFailure()
+
+        compose.onNodeWithText(failure).assertIsDisplayed()
+    }
+
+    @Test
     fun mediaDoesNotStartWhenThePlayFrameArrivesAfterPause() {
         openVideoPreview()
         val scenario = compose.activityRule.scenario
@@ -2582,9 +2640,128 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         }
     }
 
-    private fun openVideoPreview(): String {
-        val fixture = ArtifactApiFixture(app.fixture, includeVideo = true)
-        fixture.install()
+    @Test
+    fun refreshingTheVideoGrantKeepsItsPositionAndDoesNotStartPlayback() {
+        val server = app.fixture.server
+        val grant = AtomicInteger(1)
+        val fixture = installVideoGrantFixture {
+            server.url("/artifact-bytes/video?grant=${grant.get()}").toString()
+        }
+        openVideoPreview(fixture)
+        compose.onNodeWithText("Play").performClick()
+        val decor = compose.activity.window.decorView
+        val position = 1_500
+        compose.runOnIdle { checkNotNull(decor.videoPreview()).seekTo(position) }
+
+        grant.set(2)
+        resumeArtifactRoute()
+        val refreshedUrl = server.url("/artifact-bytes/video?grant=2").toString()
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                decor.videoPreview()?.let { shadowOf(it).videoURIString } == refreshedUrl
+            }
+        }
+        compose.runOnIdle {
+            val view = checkNotNull(decor.videoPreview())
+            shadowOf(view).onPreparedListener.onPrepared(null)
+            assertEquals(position, view.currentPosition)
+            assertTrue(!view.isPlaying)
+        }
+    }
+
+    @Test
+    fun failedVideoRecoversAfterSuccessfulRefreshWithTheSameUrl() {
+        val url = app.fixture.server.url("/artifact-bytes/video").toString()
+        val grants = AtomicInteger()
+        val releaseGrant = CountDownLatch(1)
+        val fixture = installVideoGrantFixture {
+            if (grants.incrementAndGet() == 2) check(releaseGrant.await(10, TimeUnit.SECONDS))
+            url
+        }
+        try {
+            openVideoPreview(fixture)
+            val surface = compose.onNodeWithTag("artifact_preview_surface")
+            val frame = surface.getUnclippedBoundsInRoot()
+            compose.onNodeWithText("Play").performClick()
+            val decor = compose.activity.window.decorView
+            compose.runOnIdle {
+                val view = checkNotNull(decor.videoPreview())
+                assertEquals(url, shadowOf(view).videoURIString)
+                shadowOf(view).onErrorListener.onError(null, MediaPlayer.MEDIA_ERROR_UNKNOWN, 0)
+            }
+            val failure = "Temporarily unable to load preview"
+            awaitText(failure)
+            assertEquals(1, grants.get())
+
+            resumeArtifactRoute()
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                grants.get() == 2
+            }
+            compose.onNodeWithText(failure).assertIsDisplayed()
+            assertNull(compose.runOnIdle { decor.videoPreview() })
+
+            releaseGrant.countDown()
+            compose.waitUntil(10_000) {
+                compose.runOnIdle {
+                    decor.videoPreview()?.let { shadowOf(it).videoURIString } == url
+                }
+            }
+            val recovered = compose.runOnIdle {
+                val view = checkNotNull(decor.videoPreview())
+                shadowOf(view).onPreparedListener.onPrepared(null)
+                assertTrue(!view.isPlaying)
+                view.seekTo(1_500)
+                view
+            }
+            compose.onNodeWithText(failure).assertDoesNotExist()
+            assertEquals(frame, surface.getUnclippedBoundsInRoot())
+
+            val model = artifactModel
+            val content = model.state.value.preview?.content
+            resumeArtifactRoute()
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                grants.get() == 3 && model.state.value.preview?.content !== content
+            }
+            compose.runOnIdle {
+                assertTrue(decor.videoPreview() === recovered)
+                assertEquals(1_500, recovered.currentPosition)
+                assertTrue(!recovered.isPlaying)
+            }
+        } finally {
+            releaseGrant.countDown()
+        }
+    }
+
+    private fun installVideoGrantFixture(grantUrl: () -> String): ArtifactApiFixture {
+        val fixture = ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() }
+        val respond = app.fixture.commandResponse
+        val reference = "walk000001.mp4"
+        app.fixture.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/artifacts/catalog/${fixture.video.id}" -> {
+                    val response = respond(request)
+                    val body = JSONObject(checkNotNull(response?.getBody()).readUtf8())
+                    body.getJSONObject("file").put("url", "/artifacts/$reference")
+                    jsonResponse(body.toString())
+                }
+                "/api/artifact-references/$reference" -> {
+                    val url = grantUrl()
+                    jsonResponse(
+                        """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"walkthrough.mp4","contentType":"video/mp4","downloadAllowed":true,"target":{"kind":"file","id":"${fixture.video.id}"}}""",
+                    )
+                }
+                else -> respond(request)
+            }
+        }
+        return fixture
+    }
+
+    private fun openVideoPreview(
+        fixture: ArtifactApiFixture =
+            ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() },
+    ): String {
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         compose.onNodeWithContentDescription("Artifacts").performClick()
@@ -2601,6 +2778,45 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             is ViewGroup -> children.firstNotNullOfOrNull { it.videoPreview() }
             else -> null
         }
+
+    @Test
+    fun sentAudioWithAGenericMimeTypeUsesTheAudioTitleAndPlayer() {
+        val api = app.fixture
+        val fixture = ArtifactApiFixture(api).apply { install() }
+        val attachment = "launch-recording"
+        val filename = "Release recording.mp3"
+        api.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    id = "77777777-7777-4777-8777-777777777777",
+                    seq = 17,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"file","fileId":"$attachment","filenameSnapshot":"$filename","contentType":"application/octet-stream"}]}}""",
+                ),
+                historyEventWire(type = "run.completed", payload = "null"),
+            ),
+        )
+        val playback = api.server.url("/artifact-bytes/recording.mp3")
+        val respond = api.commandResponse
+        api.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/web/file-url") {
+                assertEquals(attachment, request.requestUrl?.queryParameter("file_id"))
+                jsonResponse(
+                    """{"url":"$playback","downloadUrl":"$playback","expiresAt":"2099-01-01T00:00:00.000Z","publicUrl":null}""",
+                )
+            } else respond(request)
+        }
+
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithText(fixture.sourceTitle).performClick()
+        awaitText(filename)
+        compose.onNodeWithText(filename).performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_audio_player"), 10_000)
+        compose.onNodeWithText("Audio").assertIsDisplayed()
+    }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -2702,6 +2918,41 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithTag("artifact_source_conversation").assertIsEnabled()
         assertEquals(1, rejectedReferences.get())
     }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
+internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun presentationRefreshShowsFeedbackOnlyWhileTheDocumentIsUsable() {
+        val api = app.fixture
+        val fixture = ArtifactApiFixture(api).apply { install() }
+        val failRefresh = AtomicBoolean()
+        val respond = api.commandResponse
+        api.commandResponse = { request ->
+            if (
+                failRefresh.get() &&
+                    request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.slides.id}"
+            )
+                MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+            else respond(request)
+        }
+        openPresentation(fixture)
+        val view = checkNotNull(websiteView())
+        val address = checkNotNull(loadedWebsiteUrl())
+        compose.runOnIdle { view.webViewClient.onPageCommitVisible(view, address) }
+        failRefresh.set(true)
+        resumeArtifactRoute()
+        awaitPreviewRefreshFailure()
+
+        val refresh = "Temporarily unable to load preview"
+        compose.onNodeWithText(refresh).assertIsDisplayed()
+        assertTrue(websiteView() === view)
+
+        failWebsiteDocument(view, 404)
+        awaitText("Source unavailable")
+        compose.onNodeWithText(refresh).assertDoesNotExist()
+    }
 
     @Test
     fun missingPresentationGrantKeepsTheFrameAndSourceAcrossForegrounding() {
@@ -2733,28 +2984,66 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun missingPresentationDocumentKeepsTheSourceStatusUntilForegroundRefresh() {
-        val fixture = ArtifactApiFixture(app.fixture)
+    fun missingPresentationDocumentRecoversWhenForegroundRefreshReturnsTheSameUrl() {
+        val api = app.fixture
+        val fixture = ArtifactApiFixture(api)
         fixture.install()
-        openPresentation(fixture)
-        val view = checkNotNull(websiteView())
-        val frame = compose.onNodeWithTag("artifact_preview_surface")
-        val frameBounds = frame.getUnclippedBoundsInRoot()
-        failWebsiteDocument(view, 404)
-        awaitText("Source unavailable")
-        compose.mainClock.advanceTimeBy(6_000)
-        assertNull(websiteView())
-        assertEquals(1, fixture.requestedSiteGrants.size)
-        assertEquals(frameBounds, frame.getUnclippedBoundsInRoot())
-        val browser = compose.onNodeWithText("Open in browser")
-        browser.assertIsEnabled()
+        val document = api.server.url("/artifact-bytes/site").toString()
+        val grants = AtomicInteger()
+        val releaseRefresh = CountDownLatch(1)
+        val respond = api.commandResponse
+        api.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/host/sites/fixture/preview") {
+                if (grants.incrementAndGet() > 1) check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                jsonResponse("""{"url":"$document","expiresAt":null}""")
+            } else respond(request)
+        }
+        try {
+            openPresentation(fixture)
+            val view = checkNotNull(websiteView())
+            assertEquals(document, loadedWebsiteUrl())
+            val frame = compose.onNodeWithTag("artifact_preview_surface")
+            val frameBounds = frame.getUnclippedBoundsInRoot()
+            failWebsiteDocument(view, 404)
+            awaitText("Source unavailable")
+            compose.mainClock.advanceTimeBy(6_000)
+            assertNull(websiteView())
+            assertEquals(1, grants.get())
+            val browser = compose.onNodeWithText("Open in browser")
+            browser.assertIsEnabled()
 
-        resumeArtifactRoute()
-        compose.waitUntil(10_000) { loadedWebsiteUrl() != null }
-        assertEquals(2, fixture.requestedSiteGrants.size)
-        compose.onNodeWithText("Source unavailable").assertDoesNotExist()
-        browser.assertIsEnabled()
-        assertEquals(frameBounds, frame.getUnclippedBoundsInRoot())
+            resumeArtifactRoute()
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                grants.get() == 2
+            }
+            compose.onNodeWithText("Source unavailable").assertIsDisplayed()
+            assertNull(websiteView())
+
+            releaseRefresh.countDown()
+            compose.waitUntil(10_000) { loadedWebsiteUrl() == document }
+            compose.onNodeWithText("Source unavailable").assertDoesNotExist()
+            browser.assertIsEnabled()
+            assertEquals(frameBounds, frame.getUnclippedBoundsInRoot())
+
+            val recovered = checkNotNull(websiteView())
+            compose.runOnIdle {
+                recovered.webViewClient.onPageCommitVisible(recovered, document)
+                recovered.webViewClient.onPageFinished(recovered, document)
+                recovered.scrollTo(0, 48)
+            }
+            val model = artifactModel
+            val content = model.state.value.preview?.content
+            resumeArtifactRoute()
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                grants.get() == 3 && model.state.value.preview?.content !== content
+            }
+            assertTrue(websiteView() === recovered)
+            compose.runOnIdle { assertEquals(48, recovered.scrollY) }
+        } finally {
+            releaseRefresh.countDown()
+        }
     }
 
     @Test
@@ -2816,6 +3105,56 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(originalBounds, frame.getUnclippedBoundsInRoot())
         compose.onNodeWithTag("artifact_source_conversation").assertIsEnabled()
         compose.onNodeWithText("Open in browser").assertIsEnabled()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun presentationFrameStaysBlankWhenAnEarlyGrantIsStillLoadingItsDocument() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        awaitText(fixture.slides.title)
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText(fixture.slides.title).performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                artifactModel.state.value.preview?.content is ArtifactContent.HostedPresentation
+            }
+            compose.mainClock.advanceTimeByFrame()
+            checkNotNull(websiteView())
+
+            val loading = compose.onNodeWithTag("artifact_preview_loading")
+            loading.assertDoesNotExist()
+            val preview = compose.onNodeWithTag("artifact_preview")
+            val frame = compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
+            val viewport = preview.getUnclippedBoundsInRoot()
+            val (x, y) =
+                with(compose.density) {
+                    (frame.left - viewport.left).roundToPx() to
+                        (frame.top - viewport.top).roundToPx()
+                }
+            val pixels = preview.captureToImage().toPixelMap()
+            assertEquals(pixels[x - 4, y + 4], pixels[x + 4, y + 4])
+
+            compose.mainClock.advanceTimeBy(280)
+            loading.assertIsDisplayed()
+            val theme = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            assertEquals(
+                theme.surfaceContainerHigh,
+                preview.captureToImage().toPixelMap()[x + 4, y + 4],
+            )
+            assertEquals(
+                frame,
+                compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot(),
+            )
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test

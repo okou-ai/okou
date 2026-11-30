@@ -441,11 +441,13 @@ private fun HistoryMarkdownContent(
     artifactTurnKey: String? = null,
     alignment: TextAlign? = null,
     imageScope: ImageFocusScope,
+    trimImageBreaks: Boolean = false,
 ) {
     val text = content.text
     val inserts =
-        remember(content, artifactTurnKey) {
-            (content.images + content.cards.takeIf { artifactTurnKey != null }.orEmpty()).sortedBy {
+        remember(content, artifactTurnKey, artifacts?.images != null) {
+            val images = content.images.takeIf { artifacts?.images != null }.orEmpty()
+            (images + content.cards.takeIf { artifactTurnKey != null }.orEmpty()).sortedBy {
                 it.start
             }
         }
@@ -457,7 +459,10 @@ private fun HistoryMarkdownContent(
         var start = 0
         var previous: MarkdownInsert? = null
         for (insert in inserts) {
-            val before = text.subSequence(start, insert.start)
+            val before =
+                text.subSequence(start, insert.start).let {
+                    if (trimImageBreaks) it.withoutOuterLineBreaks() else it
+                }
             if (before.isNotBlank()) {
                 if (previous != null) Spacer(Modifier.height(HistoryMarkdownBlockSpacing))
                 ConversationLinkText(
@@ -504,12 +509,20 @@ private fun HistoryMarkdownContent(
             start = insert.end
             previous = insert
         }
-        val after = text.subSequence(start, text.length)
+        val after =
+            text.subSequence(start, text.length).let {
+                if (trimImageBreaks) it.withoutOuterLineBreaks() else it
+            }
         if (after.isNotBlank()) {
             Spacer(Modifier.height(HistoryMarkdownBlockSpacing))
             ConversationLinkText(after, style, "$focusPrefix/$start", links, alignment = alignment)
         }
     }
+}
+
+private fun AnnotatedString.withoutOuterLineBreaks(): AnnotatedString {
+    val start = length - text.trimStart('\n').length
+    return subSequence(start, text.trimEnd('\n').length.coerceAtLeast(start))
 }
 
 @Composable
@@ -1302,10 +1315,61 @@ private class ReplyCopy(val imageLabel: String, val authorizedNames: Map<String,
         toString().takeIf { query == null && !encodedPath.startsWith("/cdn-cgi/image/") }
 }
 
-internal fun renderHistoryMarkdown(source: String, compactLists: Boolean = false): AnnotatedString {
+internal class ArtifactMarkdownDocument
+private constructor(private val content: HistoryMarkdownContent) {
+    val text: AnnotatedString
+        get() = content.text
+
+    val images =
+        content.images.mapNotNull { image ->
+            image.source?.let { source ->
+                image.viewerFocusKey("document", "0") to
+                    ArtifactPreviewEntry(source, image.description)
+            }
+        }
+
+    @Composable
+    fun Content(style: TextStyle, actions: ChatArtifactActions) {
+        val target = actions.restoreKey
+        LaunchedEffect(target, images) {
+            if (target != null && images.none { it.first == target }) actions.restoreReply()
+        }
+        HistoryMarkdownContent(
+            content,
+            style,
+            "document",
+            links = null,
+            modifier = Modifier.fillMaxWidth(),
+            artifacts = actions,
+            imageScope = ImageFocusScope("document", "0", null, null),
+            trimImageBreaks = true,
+        )
+    }
+
+    companion object {
+        fun parse(source: String): ArtifactMarkdownDocument {
+            val images = mutableListOf<MarkdownImage>()
+            val text = renderHistoryMarkdown(source, compactLists = true, images)
+            return ArtifactMarkdownDocument(HistoryMarkdownContent(text, images))
+        }
+    }
+}
+
+internal fun renderHistoryMarkdown(source: String, compactLists: Boolean = false): AnnotatedString =
+    renderHistoryMarkdown(source, compactLists, images = null)
+
+private fun renderHistoryMarkdown(
+    source: String,
+    compactLists: Boolean,
+    images: MutableList<MarkdownImage>?,
+): AnnotatedString {
     val text =
-        renderHistoryMarkdownNode(artifactMarkdownParser.parse(source), styleHeadings = true) {
-            paragraph ->
+        renderHistoryMarkdownNode(
+            artifactMarkdownParser.parse(source),
+            styleHeadings = true,
+            images = images,
+            directImagesOnly = true,
+        ) { paragraph ->
             val item = paragraph.parent as? ListItem
             val list = item?.parent as? ListBlock
             val beforeNewBlock = paragraph.next == null && item?.next == null && list?.next != null
@@ -1320,6 +1384,7 @@ private fun renderHistoryMarkdownNode(
     seenArtifacts: MutableSet<String>? = null,
     interactiveLinks: Boolean = false,
     images: MutableList<MarkdownImage>? = null,
+    directImagesOnly: Boolean = false,
     replyCopy: ReplyCopy? = null,
     imageArtifactCardsOnly: Boolean = false,
     paragraphBreak: (Paragraph) -> String = { if (it.parent is ListItem) "\n" else "\n\n" },
@@ -1474,14 +1539,18 @@ private fun renderHistoryMarkdownNode(
                             replyCopy.target(source, outer)?.let { append(" [$it]") }
                         }
                         copiedImages++
-                    } else if (images != null) {
+                        return
+                    }
+                    if (
+                        images != null && (!directImagesOnly || (outer == null && source != null))
+                    ) {
                         val start = length
                         append(description.ifBlank { "\uFFFC" })
                         images.add(
                             MarkdownImage(start, length, images.size, source, description, outer),
                         )
+                        return
                     }
-                    return
                 }
                 visitChildren(node)
                 append(" [")

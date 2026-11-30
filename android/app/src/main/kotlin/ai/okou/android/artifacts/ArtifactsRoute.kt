@@ -342,42 +342,46 @@ internal fun ArtifactSelectionPreview(
             } else {
                 var expanded by rememberImageViewerExpanded()
                 val position = rememberScrollState()
-                ImageViewerSurface(
-                    wide,
-                    expanded,
-                    { expanded = it },
-                    onBack,
-                    toolbar = { fullWindow, toggle ->
-                        ImageViewerToolbar(
-                            backLabel,
-                            onBack,
-                            wide,
-                            fullWindow,
-                            toggle,
-                            export.enabled,
-                            original?.let { { export.save(it) } },
-                            export.share,
-                            onSource = null,
-                            links = links,
-                            scopeTitle = scopeTitle,
-                            imageActions = false,
-                            wideDetailInset = true,
+                ArtifactDocumentLayers(model, preview, wide, expanded, export.cancelShare) {
+                    documentActions ->
+                    ImageViewerSurface(
+                        wide,
+                        expanded,
+                        { expanded = it },
+                        onBack,
+                        toolbar = { fullWindow, toggle ->
+                            ImageViewerToolbar(
+                                backLabel,
+                                onBack,
+                                wide,
+                                fullWindow,
+                                toggle,
+                                export.enabled,
+                                original?.let { { export.save(it) } },
+                                export.share,
+                                onSource = null,
+                                links = links,
+                                scopeTitle = scopeTitle,
+                                imageActions = false,
+                                wideDetailInset = true,
+                            )
+                        },
+                    ) { modifier ->
+                        ArtifactPreview(
+                            preview,
+                            position,
+                            wide && !expanded,
+                            source,
+                            restoreSourceFocus = page.restoreSource,
+                            onSourceFocusRestored = { page.restoreSource = false },
+                            onSource = openSource,
+                            saveResult = export.result,
+                            sharing = export.sharing,
+                            shareSnackbar = export.snackbar,
+                            modifier = modifier,
+                            documentActions = documentActions,
                         )
-                    },
-                ) { modifier ->
-                    ArtifactPreview(
-                        preview,
-                        position,
-                        wide && !expanded,
-                        source,
-                        restoreSourceFocus = page.restoreSource,
-                        onSourceFocusRestored = { page.restoreSource = false },
-                        onSource = openSource,
-                        saveResult = export.result,
-                        sharing = export.sharing,
-                        shareSnackbar = export.snackbar,
-                        modifier = modifier,
-                    )
+                    }
                 }
             }
         }

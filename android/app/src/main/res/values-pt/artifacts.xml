@@ -114,4 +114,6 @@
     <string name="artifact_website_cover_description">Capa do site</string>
     <string name="artifact_preview_expand">Expandir prévia</string>
     <string name="artifact_preview_collapse">Recolher prévia</string>
+    <string name="artifact_audio">Áudio</string>
+    <string name="artifact_pause">Pausar</string>
 </resources>
