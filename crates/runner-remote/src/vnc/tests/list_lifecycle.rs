@@ -6,6 +6,7 @@ use serde_json::json;
 use std::{
     future::{Future, poll_fn},
     sync::{Arc, OnceLock},
+    time::Duration,
 };
 use tokio::sync::{Semaphore, mpsc};
 use uuid::Uuid;
@@ -30,6 +31,12 @@ pub(in crate::vnc) struct ListObserver {
 }
 
 impl ListObserver {
+    fn subscribe(&self) -> mpsc::UnboundedReceiver<ListEvent> {
+        let (events, progress) = mpsc::unbounded_channel();
+        self.events.set(events).unwrap();
+        progress
+    }
+
     fn emit(&self, event: ListEvent) {
         if let Some(events) = self.events.get() {
             let _ = events.send(event);
@@ -88,8 +95,7 @@ async fn list_during_close(close_capturing: bool) {
         (sibling, sibling_connection),
         (capturing, capturing_connection),
     ] = sessions;
-    let (events, mut progress) = mpsc::unbounded_channel();
-    h.runtime.list_observer.events.set(events).unwrap();
+    let mut progress = h.runtime.list_observer.subscribe();
     let gate = Arc::new(Semaphore::new(0));
     *h.peer.capture_gate.lock().await = Some(Arc::clone(&gate));
     let mut capture = h.run.open().await;
@@ -167,6 +173,12 @@ async fn interrupted_list(cancel_run: bool) {
     let mut capture = h.run.open().await;
     send(&mut capture, &json!({"version":1,"method":"vnc.capture","remaining_ms":60000,"params":{"sessionId":session}}).to_string()).await;
     assert!(matches!(h.peer.event().await, Event::Capture));
+    let deadline_progress = (!cancel_run).then(|| {
+        (
+            h.runtime.list_observer.subscribe(),
+            tokio::time::Instant::now(),
+        )
+    });
     let mut list = h.run.open().await;
     send(&mut list, &json!({"version":1,"method":"vnc.session.list","remaining_ms":if cancel_run { 60000 } else { 2000 },"params":{}}).to_string()).await;
     if cancel_run {
@@ -185,6 +197,16 @@ async fn interrupted_list(cancel_run: bool) {
         }
         None
     } else {
+        let (mut progress, request_started) = deadline_progress.unwrap();
+        let session_id = Uuid::parse_str(&session).unwrap();
+        assert!(matches!(
+            bounded(progress.recv()).await,
+            Some(ListEvent::WaitingForEngine(id)) if id == session_id
+        ));
+        // Keep the 900 ms diagnostic lower bound observable by stopping the
+        // clock advance at 800 ms into the request.
+        let advance = Duration::from_millis(800).saturating_sub(request_started.elapsed());
+        raw_http_test_support::clock::advance_timer_phase(advance).await;
         let listed = read(list).await;
         assert_eq!(listed.result()["outcome"], "failed");
         assert_eq!(listed.result()["reason"], "timed_out");
