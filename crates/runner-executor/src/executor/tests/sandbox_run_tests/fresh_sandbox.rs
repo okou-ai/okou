@@ -464,12 +464,11 @@ async fn fresh_decoded_delivery_pins_before_prefetch_and_retires_only_after_spaw
         let dir = tempfile::tempdir().unwrap();
         let config = test_executor_config(dir.path()).await;
         let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
-        let start_gate = MockLifecycleGate::new();
-        overrides.set_start_process_lifecycle_gate(start_gate.clone());
-        let factory = Arc::new(CreateGateFactory {
-            inner: MockSandboxFactory::with_overrides(Arc::clone(&overrides)),
-            ..CreateGateFactory::new()
-        });
+        let sandbox_start_gate = MockLifecycleGate::new();
+        let agent_start_gate = MockLifecycleGate::new();
+        overrides.set_start_lifecycle_gate(sandbox_start_gate.clone());
+        overrides.set_start_process_lifecycle_gate(agent_start_gate.clone());
+        let factory = MockSandboxFactory::with_overrides(Arc::clone(&overrides));
         let server = httpmock::MockServer::start_async().await;
         let body = storage_archive(b"pinned final file");
         let get = server
@@ -495,14 +494,7 @@ async fn fresh_decoded_delivery_pins_before_prefetch_and_retires_only_after_spaw
         if state == "decoded-only" {
             std::fs::remove_file(&archive).unwrap();
         }
-        let replacement = config
-            .home
-            .storages_dir()
-            .join(runner_host::paths::short_digest("decoded"))
-            .join(format!(
-                "decoded-v2-{}",
-                runner_host::paths::short_digest("v1")
-            ));
+        let replacement = decoded_storage_path(&config.home, "decoded", "v1");
         let mut ctx = minimal_context();
         let mut storage = api_storage("decoded", "/data", "v1", &server.url("/decoded.tar.gz"));
         storage.archive_size = Some(body.len() as u64);
@@ -510,40 +502,38 @@ async fn fresh_decoded_delivery_pins_before_prefetch_and_retires_only_after_spaw
             storages: vec![storage],
             artifacts: Vec::new(),
         });
-        let task = tokio::spawn({
-            let factory = Arc::clone(&factory);
-            async move {
-                let mut telemetry = test_telemetry(&config, &ctx);
-                let result = execute_new_sandbox(
-                    factory.as_ref(),
-                    &ctx,
-                    NewSandboxDispatch {
-                        id: SandboxId::new_v4(),
-                        reuse_result: SandboxReuseResult::PoolMiss,
-                    },
-                    &config,
-                    &default_params(),
-                    &mut telemetry,
-                    CancellationToken::new(),
-                )
-                .await;
-                config.background_fill.wait_idle_for_test().await;
-                config.background_fill.shutdown().await;
-                config.decoded_cache.shutdown().await;
-                (result, telemetry)
-            }
+        let task = tokio::spawn(async move {
+            let mut telemetry = test_telemetry(&config, &ctx);
+            let result = execute_new_sandbox(
+                &factory,
+                &ctx,
+                NewSandboxDispatch {
+                    id: SandboxId::new_v4(),
+                    reuse_result: SandboxReuseResult::PoolMiss,
+                },
+                &config,
+                &default_params(),
+                &mut telemetry,
+                CancellationToken::new(),
+            )
+            .await;
+            config.background_fill.wait_idle_for_test().await;
+            config.background_fill.shutdown().await;
+            config.decoded_cache.shutdown().await;
+            (result, telemetry)
         });
-        tokio::time::timeout(Duration::from_secs(5), factory.entered.notified())
+        sandbox_start_gate
+            .wait_entered(1, Duration::from_secs(5))
             .await
             .unwrap();
-        // Selection has finished, but no Guest exists yet. Later disk eviction
-        // must not invalidate the owned payload or trigger archive delivery.
+        // The Guest waits for cache selection. Afterward eviction must preserve
+        // the owned payload and avoid triggering archive delivery.
         if state == "replacement-evicted" {
             std::fs::rename(&replacement, dir.path().join("evicted")).unwrap();
         }
         get.assert_calls_async(0).await;
-        factory.release.notify_one();
-        start_gate
+        sandbox_start_gate.release_one();
+        agent_start_gate
             .wait_entered(1, Duration::from_secs(5))
             .await
             .unwrap();
@@ -560,7 +550,7 @@ async fn fresh_decoded_delivery_pins_before_prefetch_and_retires_only_after_spaw
         let groups = guest_contracts::storage_files::decode(payload).unwrap();
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].files[0].content, b"pinned final file");
-        start_gate.release_one();
+        agent_start_gate.release_one();
         let (result, telemetry) = tokio::time::timeout(Duration::from_secs(5), task)
             .await
             .unwrap()
@@ -570,6 +560,90 @@ async fn fresh_decoded_delivery_pins_before_prefetch_and_retires_only_after_spaw
         assert_eq!(archive.exists(), state == "replacement-evicted");
         assert_telemetry_action(&telemetry, "storage_cache_decoded", true, None);
         assert_no_telemetry_action(&telemetry, "storage_cache_fresh_delivery_single_request");
+    }
+}
+
+fn decoded_storage_path(
+    home: &runner_host::paths::HomePaths,
+    name: &str,
+    version: &str,
+) -> std::path::PathBuf {
+    home.storages_dir()
+        .join(runner_host::paths::short_digest(name))
+        .join(format!(
+            "decoded-v2-{}",
+            runner_host::paths::short_digest(version)
+        ))
+}
+
+#[tokio::test]
+async fn cold_storage_lookup_failure_settles_factory_before_returning() {
+    for fail_create in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let config = test_executor_config(dir.path()).await;
+        let entry = decoded_storage_path(&config.home, "decoded", "v1");
+        std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        std::fs::write(entry, b"corrupt cache entry").unwrap();
+        let mut ctx = minimal_context();
+        ctx.storage_manifest = Some(StorageManifest {
+            storages: vec![api_storage(
+                "decoded",
+                "/data",
+                "v1",
+                "https://storage.invalid/unused",
+            )],
+            artifacts: Vec::new(),
+        });
+        let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+        let create_gate = MockLifecycleGate::new();
+        overrides.set_create_lifecycle_gate(create_gate.clone());
+        if fail_create {
+            overrides.push_create_result(Err(sandbox_create_error("factory failed")));
+        }
+        let factory = MockSandboxFactory::with_overrides(Arc::clone(&overrides));
+        let mut telemetry = test_telemetry(&config, &ctx);
+        let params = default_params();
+        let result = tokio::time::timeout(RUN_IN_SANDBOX_TEST_TIMEOUT, async {
+            let execution = execute_new_sandbox(
+                &factory,
+                &ctx,
+                NewSandboxDispatch {
+                    id: SandboxId::new_v4(),
+                    reuse_result: SandboxReuseResult::PoolMiss,
+                },
+                &config,
+                &params,
+                &mut telemetry,
+                CancellationToken::new(),
+            );
+            tokio::pin!(execution);
+            tokio::select! {
+                _ = &mut execution => panic!("storage failure escaped before factory creation settled"),
+                entered = create_gate.wait_entered(1, RUN_IN_SANDBOX_TEST_TIMEOUT) => {
+                    entered.unwrap();
+                }
+            }
+            create_gate.release_one();
+            execution.await
+        })
+        .await
+        .expect("factory and storage preparation must settle");
+        let error = result
+            .err()
+            .expect("corrupt decoded cache must fail")
+            .to_string();
+        assert!(error.contains("lookup extracted storage cache"), "{error}");
+        assert_eq!(overrides.destroy_call_count(), u32::from(!fail_create));
+        assert!(overrides.run_control_bind_calls().is_empty());
+        assert!(overrides.start_run_control_ids().is_empty());
+        assert_telemetry_action(
+            &telemetry,
+            "runner_storage_manifest_apply",
+            false,
+            Some(&error),
+        );
+        config.background_fill.shutdown().await;
+        config.decoded_cache.shutdown().await;
     }
 }
 
@@ -1308,8 +1382,17 @@ async fn execute_new_sandbox_does_not_retry_an_unrelated_start_failure() {
 }
 
 #[tokio::test]
-async fn execute_new_sandbox_drains_pending_downloads_on_terminal_prepare_failure() {
-    for fail_create in [true, false] {
+async fn execute_new_sandbox_drains_pending_downloads_on_terminal_preparation() {
+    enum TerminalStage {
+        Create,
+        Start,
+        Cancel,
+    }
+    for terminal in [
+        TerminalStage::Create,
+        TerminalStage::Start,
+        TerminalStage::Cancel,
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let config = test_executor_config(dir.path()).await;
         let registry_path = dir.path().join("proxy-registry.json");
@@ -1317,19 +1400,23 @@ async fn execute_new_sandbox_drains_pending_downloads_on_terminal_prepare_failur
         let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
         let create_gate = MockLifecycleGate::new();
         overrides.set_create_lifecycle_gate(create_gate.clone());
-        let failure = if fail_create {
-            sandbox_create_error("terminal create failure")
-        } else {
-            SandboxError::Start {
-                message: "terminal start failure".into(),
+        let expected_error = match terminal {
+            TerminalStage::Create => {
+                let failure = sandbox_create_error("terminal create failure");
+                let error = format!("sandbox error: {failure}");
+                overrides.push_create_result(Err(failure));
+                error
             }
+            TerminalStage::Start => {
+                let failure = SandboxError::Start {
+                    message: "terminal start failure".into(),
+                };
+                let error = format!("sandbox error: {failure}");
+                overrides.push_start_result(Err(failure));
+                error
+            }
+            TerminalStage::Cancel => RunnerError::Cancelled.to_string(),
         };
-        let expected_error = format!("sandbox error: {failure}");
-        if fail_create {
-            overrides.push_create_result(Err(failure));
-        } else {
-            overrides.push_start_result(Err(failure));
-        }
         let factory = MockSandboxFactory::with_overrides(Arc::clone(&overrides));
         let mut archive_server =
             RawHttpTestServer::spawn(vec![RawHttpAction::WaitForDisconnect]).await;
@@ -1349,6 +1436,7 @@ async fn execute_new_sandbox_drains_pending_downloads_on_terminal_prepare_failur
 
         let params = default_params();
         let mut telemetry = test_telemetry(&config, &ctx);
+        let cancel = CancellationToken::new();
         let result = tokio::time::timeout(RUN_IN_SANDBOX_TEST_TIMEOUT, async {
             let execution = execute_new_sandbox_with_prepared_notifier(
                 &factory,
@@ -1362,7 +1450,7 @@ async fn execute_new_sandbox_drains_pending_downloads_on_terminal_prepare_failur
                 &mut telemetry,
                 NewSandboxHooks {
                     preparation: crate::executor::sandbox_run::FreshPreparation::Initial,
-                    controls: RunControls::new(CancellationToken::new(), None),
+                    controls: RunControls::new(cancel.clone(), None),
                     prepared_run_payload: prepare_run_payload_for_run(&ctx).unwrap(),
                     sandbox_prepared: None,
                 },
@@ -1384,6 +1472,9 @@ async fn execute_new_sandbox_drains_pending_downloads_on_terminal_prepare_failur
                     .acquire(config.pre_spawn_admission.total_tokens(), &probe_cancel),
             );
             assert_future_pending(admission_probe.as_mut());
+            if matches!(terminal, TerminalStage::Cancel) {
+                cancel.cancel();
+            }
             create_gate.release_one();
             let result = execution.await;
             drop(
@@ -1397,10 +1488,13 @@ async fn execute_new_sandbox_drains_pending_downloads_on_terminal_prepare_failur
         .await
         .expect("terminal preparation must retire the pending storage download");
 
-        let error = result.err().expect("preparation must fail");
+        let error = result.err().expect("preparation must stop");
         assert_eq!(error.to_string(), expected_error);
         assert_eq!(overrides.create_configs().len(), 1);
-        assert_eq!(overrides.destroy_call_count(), u32::from(!fail_create));
+        assert_eq!(
+            overrides.destroy_call_count(),
+            u32::from(!matches!(terminal, TerminalStage::Create)),
+        );
         assert!(overrides.start_process_calls().is_empty());
         assert!(overrides.start_agent_process_calls().is_empty());
         archive_server.assert_finished().await;
@@ -1435,13 +1529,15 @@ async fn execute_new_sandbox_drains_pending_downloads_on_terminal_prepare_failur
                 ),
             ]
         );
-        if fail_create {
+        if matches!(terminal, TerminalStage::Start) {
+            assert_proxy_registry_empty(dir.path()).await;
+        } else {
+            assert!(overrides.run_control_bind_calls().is_empty());
+            assert!(overrides.start_run_control_ids().is_empty());
             assert_eq!(
                 tokio::fs::read(&registry_path).await.unwrap(),
                 initial_registry
             );
-        } else {
-            assert_proxy_registry_empty(dir.path()).await;
         }
         config.background_fill.shutdown().await;
         config.decoded_cache.shutdown().await;

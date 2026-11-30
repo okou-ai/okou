@@ -46,7 +46,7 @@ use crate::network_log_manager::NetworkLogSession;
 use crate::proxy;
 use crate::storage_cache::PreparedStorage;
 use crate::storage_fingerprints::{StorageFingerprint, StorageFingerprints};
-use crate::storage_plan::build_storage_plan;
+use crate::storage_plan::{StoragePlan, build_storage_plan};
 use crate::telemetry::JobTelemetry;
 use api_contracts::generated::constants::runners::paths::CANONICAL_WORKING_DIR;
 use runner_provider::ConnectorRuntimeSyncRegistration;
@@ -447,18 +447,33 @@ pub(super) async fn execute_new_sandbox(
     .await
 }
 
-pub(super) async fn prepare_storage(
-    context: &ExecutionContext,
-    previous_storage: Option<&StorageFingerprints>,
-    config: &ExecutorConfig,
-    cancel: &CancellationToken,
-    telemetry: &mut JobTelemetry,
-) -> RunnerResult<Option<PreparedStorage>> {
-    let empty_manifest = runner_types::storage_manifest::StorageManifest::default();
-    let manifest = context.storage_manifest.as_ref().unwrap_or(&empty_manifest);
-    let apply_started = Instant::now();
-    let result: RunnerResult<Option<PreparedStorage>> = async {
-        let mut plan = build_storage_plan(manifest, previous_storage)?;
+struct StoragePreparation {
+    plan: StoragePlan,
+    started: Instant,
+}
+
+impl StoragePreparation {
+    fn new(
+        context: &ExecutionContext,
+        previous_storage: Option<&StorageFingerprints>,
+        telemetry: &mut JobTelemetry,
+    ) -> RunnerResult<Self> {
+        let empty_manifest = runner_types::storage_manifest::StorageManifest::default();
+        let manifest = context.storage_manifest.as_ref().unwrap_or(&empty_manifest);
+        let started = Instant::now();
+        let plan = build_storage_plan(manifest, previous_storage)
+            .map_err(RunnerError::from)
+            .inspect_err(|error| Self::record_failure(started, error, telemetry))?;
+        Ok(Self { plan, started })
+    }
+
+    async fn prepare(
+        self,
+        config: &ExecutorConfig,
+        cancel: &CancellationToken,
+        telemetry: &mut JobTelemetry,
+    ) -> RunnerResult<PreparedStorage> {
+        let Self { mut plan, started } = self;
         let delivery = crate::storage_cache::prepare_fresh_archive_delivery(
             &mut plan,
             &config.home,
@@ -467,19 +482,33 @@ pub(super) async fn prepare_storage(
             telemetry,
             Some(&config.decoded_cache),
         )
-        .await?;
-        Ok(Some(PreparedStorage { plan, delivery }))
+        .await
+        .map_err(RunnerError::from)
+        .inspect_err(|error| Self::record_failure(started, error, telemetry))?;
+        Ok(PreparedStorage { plan, delivery })
     }
-    .await;
-    if let Err(error) = &result {
+
+    fn record_failure(started: Instant, error: &RunnerError, telemetry: &mut JobTelemetry) {
         telemetry.record(
             "runner_storage_manifest_apply",
-            apply_started.elapsed(),
+            started.elapsed(),
             false,
             Some(&error.to_string()),
         );
     }
-    result
+}
+
+pub(super) async fn prepare_storage(
+    context: &ExecutionContext,
+    previous_storage: Option<&StorageFingerprints>,
+    config: &ExecutorConfig,
+    cancel: &CancellationToken,
+    telemetry: &mut JobTelemetry,
+) -> RunnerResult<Option<PreparedStorage>> {
+    StoragePreparation::new(context, previous_storage, telemetry)?
+        .prepare(config, cancel, telemetry)
+        .await
+        .map(Some)
 }
 
 pub(super) async fn cancel_prepared_storage(
@@ -552,18 +581,33 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
     } else {
         prepare_home_image(context, sandbox_id, config, params, telemetry).await
     };
-    let prepared_storage = prepare_storage(
-        context,
-        home_image
-            .as_ref()
-            .and_then(HomeImageLease::previous_storage),
-        config,
-        &controls.cancel,
-        telemetry,
-    )
+    let previous_storage = home_image
+        .as_ref()
+        .and_then(HomeImageLease::previous_storage);
+    let storage: RunnerResult<Option<StoragePreparation>> = async {
+        let storage = StoragePreparation::new(context, previous_storage, telemetry)?;
+        let overlap = preparation == FreshPreparation::Initial
+            && previous_storage.is_none()
+            && !home_image
+                .as_ref()
+                .is_some_and(HomeImageLease::is_cache_hit)
+            && context.storage_manifest.as_ref().is_some_and(|manifest| {
+                !manifest.storages.is_empty()
+                    || manifest
+                        .artifacts
+                        .iter()
+                        .any(|artifact| !artifact.empty.unwrap_or(false))
+            });
+        if overlap {
+            return Ok(Some(storage));
+        }
+        controls.prepared_storage =
+            Some(storage.prepare(config, &controls.cancel, telemetry).await?);
+        Ok(None)
+    }
     .await;
-    match prepared_storage {
-        Ok(prepared_storage) => controls.prepared_storage = prepared_storage,
+    let mut deferred_storage = match storage {
+        Ok(storage) => storage,
         Err(error) => {
             telemetry.record(
                 "runner_fresh_sandbox_prepare",
@@ -573,7 +617,7 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
             );
             return Err(error);
         }
-    }
+    };
     controls.home_history_proof = home_image
         .as_ref()
         .filter(|image| image.is_cache_hit())
@@ -599,8 +643,8 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
                     home_image: home_image.as_mut(),
                     sandbox_prepared,
                     reuse_result,
-                    cancel: &controls.cancel,
-                    hard_cancel: &controls.hard_cancel,
+                    controls: &mut controls,
+                    deferred_storage: deferred_storage.take(),
                     codex_model_catalog_prefetch,
                 },
             )
@@ -937,8 +981,8 @@ struct StartSandboxOptions<'a> {
     home_image: Option<&'a mut HomeImageLease>,
     sandbox_prepared: Option<&'a SandboxPreparedNotifier>,
     reuse_result: SandboxReuseResult,
-    cancel: &'a CancellationToken,
-    hard_cancel: &'a CancellationToken,
+    controls: &'a mut RunControls,
+    deferred_storage: Option<StoragePreparation>,
     codex_model_catalog_prefetch: bool,
 }
 
@@ -1076,6 +1120,25 @@ pub(super) fn final_home_reuse_result(
     }
 }
 
+async fn create_sandbox(
+    factory: &dyn SandboxFactory,
+    config: SandboxConfig,
+    telemetry: &mut JobTelemetry,
+) -> sandbox::Result<Box<dyn Sandbox>> {
+    let started = Instant::now();
+    let result = {
+        let mut observer = FreshSandboxFactoryCreateObserver { telemetry };
+        factory.create_with_observer(config, &mut observer).await
+    };
+    telemetry.record(
+        RUNNER_FRESH_SANDBOX_FACTORY_CREATE,
+        started.elapsed(),
+        result.is_ok(),
+        result.is_err().then_some(SANDBOX_FACTORY_CREATE_FAILED),
+    );
+    result
+}
+
 async fn create_started_sandbox(
     factory: &dyn SandboxFactory,
     context: &ExecutionContext,
@@ -1089,10 +1152,12 @@ async fn create_started_sandbox(
         home_image,
         sandbox_prepared,
         reuse_result,
-        cancel,
-        hard_cancel,
+        controls,
+        deferred_storage,
         codex_model_catalog_prefetch,
     } = options;
+    let cancel = &controls.cancel;
+    let hard_cancel = &controls.hard_cancel;
     let home_drive = match home_image {
         Some(image) => image
             .home_drive_config()
@@ -1122,30 +1187,49 @@ async fn create_started_sandbox(
 
     info!(run_id = %context.run_id, sandbox_id = %sandbox_id, "creating sandbox");
     let t = Instant::now();
-    let factory_create_started = Instant::now();
-    let create_result = {
-        let mut observer = FreshSandboxFactoryCreateObserver { telemetry };
-        factory
-            .create_with_observer(sandbox_config, &mut observer)
-            .await
+    let create_result = if let Some(storage) = deferred_storage {
+        // Both owners must settle before binding the Run or starting Guest work.
+        let (prepared, created) = {
+            let mut phase = telemetry.concurrent_phase();
+            let (factory_telemetry, storage_telemetry) = phase.collectors();
+            tokio::join!(
+                biased;
+                Box::pin(storage.prepare(config, cancel, storage_telemetry)),
+                create_sandbox(factory, sandbox_config, factory_telemetry),
+            )
+        };
+        let storage_failure = match prepared {
+            Ok(prepared) => {
+                controls.prepared_storage = Some(prepared);
+                cancel.is_cancelled().then_some(RunnerError::Cancelled)
+            }
+            Err(error) => Some(error),
+        };
+        if let Some(error) = storage_failure {
+            telemetry.record(
+                "sandbox_create",
+                t.elapsed(),
+                false,
+                Some(&error.to_string()),
+            );
+            let cleanup_completed = match created {
+                Ok(sandbox) => destroy_sandbox_panic_safe(factory, sandbox)
+                    .await
+                    .is_completed(),
+                Err(_) => true,
+            };
+            return Err(SandboxPrepareError::fatal_after_cleanup(
+                error,
+                cleanup_completed,
+            ));
+        }
+        created
+    } else {
+        create_sandbox(factory, sandbox_config, telemetry).await
     };
     let mut sandbox = match create_result {
-        Ok(s) => {
-            telemetry.record(
-                RUNNER_FRESH_SANDBOX_FACTORY_CREATE,
-                factory_create_started.elapsed(),
-                true,
-                None,
-            );
-            s
-        }
+        Ok(sandbox) => sandbox,
         Err(e) => {
-            telemetry.record(
-                RUNNER_FRESH_SANDBOX_FACTORY_CREATE,
-                factory_create_started.elapsed(),
-                false,
-                Some(SANDBOX_FACTORY_CREATE_FAILED),
-            );
             telemetry.record("sandbox_create", t.elapsed(), false, Some(&e.to_string()));
             return Err(SandboxPrepareError::retry_without_home_image(
                 e.into(),
