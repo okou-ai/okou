@@ -49,9 +49,8 @@ class ScreenshotScenario {
     }
 
     @Test
-    fun onceManualAndDebug() = inConversation(
+    fun manualAndDebug() = inConversation(
         listOf(
-            Turn("The one-time scheduled run started.", workflow(), "已汇总今天的上线安排。"),
             Turn("A manual run of this workflow was requested.", workflow(), "已检查官网和邮件素材。"),
             Turn("A one-off Morning Brief was requested from Debug.", workflow(debug = true), "本次简报已生成。"),
         ),
@@ -61,6 +60,19 @@ class ScreenshotScenario {
         ui.text("手动运行已启动。")
         ui.text("已请求调试简报。")
         ScreenshotCapture.capture("02-schedule-modes.png")
+    }
+
+    @Test
+    fun onceAndSourceOnlyLegacy() = inConversation(
+        listOf(
+            Turn("The one-time scheduled run started.", workflow(), "已汇总今天的上线安排。"),
+            Turn("", """{"type":"automation","workflowName":"历史工作流"}""", "已保留历史流程结果。"),
+        ),
+    ) { ui ->
+        ui.text("单次定时触发 · 发布检查流程")
+        ui.text("单次定时任务已启动。")
+        ui.text("工作流触发 · 历史工作流")
+        ScreenshotCapture.capture("06-once-and-legacy.png")
     }
 
     @Test
@@ -130,7 +142,7 @@ class ScreenshotScenario {
         val seq = 1L + index * 3
         val text = """{"type":"text","text":${JsonPrimitive(turn.body)}}"""
         val file = """{"type":"file","fileId":"55555555-1111-4111-8111-555555555555","filenameSnapshot":"发布准备.txt","contentType":"text/plain"}"""
-        val parts = listOfNotNull(text, turn.origin, file.takeIf { turn.attachment })
+        val parts = listOfNotNull(text.takeIf { turn.body.isNotEmpty() }, turn.origin, file.takeIf { turn.attachment })
         listOf(
             historyEventWire(run, seq, type = turn.type,
                 payload = """{"userMessage":{"version":1,"parts":[${parts.joinToString(",")}]}}""",
