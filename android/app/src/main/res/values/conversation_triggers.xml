@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_trigger_named" translatable="false">%1$s · %2$s</string>
+    <string name="conversation_trigger_loop">Loop trigger</string>
+    <string name="conversation_trigger_once">One-time scheduled trigger</string>
+    <string name="conversation_trigger_manual">Manual trigger</string>
+    <string name="conversation_trigger_debug">Debug trigger</string>
+    <string name="conversation_trigger_event">Event trigger</string>
+    <string name="conversation_trigger_workflow">Workflow trigger</string>
+    <string name="conversation_trigger_chat">From chat</string>
+    <string name="conversation_trigger_external">From %1$s</string>
+    <string name="conversation_trigger_external_unknown">External source</string>
+    <string name="conversation_trigger_body_scheduled">Scheduled run started.</string>
+    <string name="conversation_trigger_body_loop">The next run started.</string>
+    <string name="conversation_trigger_body_once">One-time scheduled run started.</string>
+    <string name="conversation_trigger_body_manual">Manual run started.</string>
+    <string name="conversation_trigger_body_debug">Debug brief requested.</string>
+    <string name="conversation_trigger_body_webhook">A signed webhook request was received.</string>
+    <string name="conversation_trigger_body_meet">A Google Meet transcript is ready.</string>
+    <string name="conversation_trigger_body_chat_completed">The source chat’s task completed.</string>
+    <string name="conversation_trigger_body_chat_failed">The source chat’s task failed.</string>
+    <string name="conversation_trigger_body_chat_cancelled">The source chat’s task was cancelled.</string>
+</resources>

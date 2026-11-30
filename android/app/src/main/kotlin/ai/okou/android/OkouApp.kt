@@ -47,6 +47,7 @@ import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.CreateProjectSheet
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.MermaidChatImageSource
+import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.NewConversationWelcome
 import ai.okou.android.chat.ProjectCreatePhase
 import ai.okou.android.chat.ProjectExpansionModel
@@ -71,6 +72,7 @@ import ai.okou.android.chat.rememberConversationReadVisit
 import ai.okou.android.chat.rowActions
 import ai.okou.android.chat.searchCatalog
 import ai.okou.android.chat.searchWorkflowById
+import ai.okou.android.chat.triggerFocusMessage
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorsPage
@@ -88,6 +90,7 @@ import ai.okou.android.state.WorkflowDraftReturn
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
+import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.state.rememberChatConnectorVisit
@@ -106,6 +109,7 @@ import ai.okou.android.state.rememberWorkspaceNavigation
 import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.workflows.WorkflowModel
 import ai.okou.android.workflows.WorkflowReadAnnouncements
+import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowScreen
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -253,6 +257,10 @@ internal fun OkouApp(
             (connectorsOpen || workflowConnectorVisit != null || chatConnectorVisit != null)
     var workflowOrigin by rememberWorkspaceNavigation()
     var workflowRoute by rememberWorkflowsRoute()
+    var workflowChatReturn by
+        remember(chats, workflows) {
+            mutableStateOf<Pair<WorkspaceNavigation, WorkflowsRoute>?>(null)
+        }
     val workflowHistoryReturnFocus =
         remember(workflows, workflowRoute.id, workflowRoute.tab) { DirectoryReturnFocus() }
     val returnInputMode = LocalInputModeManager.current
@@ -472,6 +480,10 @@ internal fun OkouApp(
         remember(chats) {
             mutableStateListOf<ConversationNavigationError>()
         }
+    var unavailableTriggerLinks by
+        remember(chats, workflows) {
+            mutableStateOf(emptySet<ConversationLink>())
+        }
     val listNavigationErrors = remember(chats) { mutableStateListOf<FeedbackReceipt<String>>() }
     val showListNavigationFeedback =
         settings == null &&
@@ -652,7 +664,7 @@ internal fun OkouApp(
     fun openWorkflows(
         id: String? = null,
         tab: WorkflowTab = WorkflowTab.Instructions,
-        resourceRow: String? = null,
+        sourceRow: String? = null,
     ) {
         restoreWorkflowFocus = id == null && workflowEntryFocused
         searchWorkflowId = null
@@ -667,7 +679,7 @@ internal fun OkouApp(
                 mode = WorkflowsMode.Directory,
                 id = id,
                 tab = tab,
-                resourceReturnRow = resourceRow,
+                sourceReturnRow = sourceRow,
             ),
         )
     }
@@ -677,9 +689,15 @@ internal fun OkouApp(
         handoff = null
         workflowConnectionReturn = null
         workflowPageState.removeState("workflow")
-        if (navigation.chatResourcesId != null)
-            workflowRoute.resourceReturnRow?.let { linkFocusKey = it }
-        changeWorkflowRoute(WorkflowsRoute())
+        if (
+            navigation.chatResourcesId != null ||
+                triggerFocusMessage(workflowRoute.sourceReturnRow) != null
+        )
+            workflowRoute.sourceReturnRow?.let { linkFocusKey = it }
+        val previous = workflowChatReturn
+        workflowChatReturn = null
+        if (previous != null) workflowOrigin = previous.first
+        changeWorkflowRoute(previous?.second ?: WorkflowsRoute())
     }
 
     fun leaveWorkflowChat() {
@@ -834,10 +852,38 @@ internal fun OkouApp(
         conversationNavigationErrors.add(ConversationNavigationError(threadId, message))
     }
 
-    fun returnFromUnavailableLink(source: ConversationLinkReturn) {
+    fun returnFromUnavailableLink(source: ConversationLinkReturn, confirmed: Boolean = false) {
         if (linkReturns.lastOrNull() !== source) return
+        val destination = linkPosition?.destination
+        val threadId = (navigation.target as? WorkspaceTarget.Chat)?.id
+        if (
+            confirmed &&
+                triggerFocusMessage(source.source.key) != null &&
+                destination != null &&
+                threadId != null
+        )
+            unavailableTriggerLinks +=
+                ConversationLink.Chat(
+                    threadId,
+                    MessageLinkAnchor(destination.id, destination.isRun),
+                )
         returnFromLink()
         showConversationNavigationError(source.threadId, linkUnavailable)
+    }
+
+    fun canOpenTriggerLink(link: ConversationLink): Boolean {
+        if (link in unavailableTriggerLinks) return false
+        return when (link) {
+            is ConversationLink.Chat ->
+                listState.value.threads.any { it.id == link.threadId && it.hidden != true }
+            is ConversationLink.Workflow -> {
+                val state = workflowInput?.value
+                workflows != null &&
+                    state?.catalogFailure != WorkflowReadFailure.Unavailable &&
+                    state?.catalog?.any { it.id == link.workflowId } != false
+            }
+            is ConversationLink.Web -> true
+        }
     }
 
     fun openMessageLink(
@@ -846,6 +892,17 @@ internal fun OkouApp(
         fromArtifact: Boolean = false,
     ) {
         when (link) {
+            is ConversationLink.Workflow -> {
+                val current = thread ?: return
+                if (!canOpenTriggerLink(link)) {
+                    showConversationNavigationError(current.id, linkUnavailable)
+                    return
+                }
+                linkPosition = ConversationLinkPosition(source = source)
+                linkFocusKey = null
+                workflowChatReturn = (workflowOrigin to workflowRoute).takeIf { chatFromWorkflows }
+                openWorkflows(link.workflowId, WorkflowTab.Automations, source.key)
+            }
             is ConversationLink.Web -> {
                 if (!openConversationWebLink(context, link)) {
                     (target as? WorkspaceTarget.Chat)?.let {
@@ -1392,6 +1449,21 @@ internal fun OkouApp(
     }
 
     if (showWorkflows && workflowInput != null) {
+        val linkedWorkflowId =
+            workflowRoute.id.takeIf { triggerFocusMessage(workflowRoute.sourceReturnRow) != null }
+        if (linkedWorkflowId != null) {
+            val state = workflowInput.value
+            val failure = state.detailFailure.takeIf { state.detail == null }
+            LaunchedEffect(linkedWorkflowId, failure) {
+                if (failure != null) {
+                    if (failure == WorkflowReadFailure.Unavailable)
+                        unavailableTriggerLinks += ConversationLink.Workflow(linkedWorkflowId)
+                    val threadId = (workflowOrigin.target as? WorkspaceTarget.Chat)?.id
+                    closeWorkflows()
+                    if (threadId != null) showConversationNavigationError(threadId, linkUnavailable)
+                }
+            }
+        }
         val creation = stringResource(R.string.workflow_creation_prompt)
         workflowPageState.SaveableStateProvider("workflow") {
             WorkflowScreen(
@@ -1422,8 +1494,7 @@ internal fun OkouApp(
                     )
                 },
                 onClose = ::closeWorkflows,
-                directEntry =
-                    workflowOrigin.search.isOpen || workflowRoute.resourceReturnRow != null,
+                directEntry = workflowOrigin.search.isOpen || workflowRoute.sourceReturnRow != null,
                 onCreate = { focused ->
                     workflowDraft(
                         "$creation\n\n",
@@ -2326,11 +2397,17 @@ internal fun OkouApp(
                                                 findTarget = find?.target,
                                                 linkPosition = linkPosition,
                                                 onLink = ::openMessageLink,
+                                                canOpenTriggerLink = ::canOpenTriggerLink,
                                                 linkFocusKey = linkFocusKey,
                                                 onLinkFocusRestored = { linkFocusKey = null },
                                                 onLinkUnavailable =
                                                     linkedFrom?.let { source ->
-                                                        { returnFromUnavailableLink(source) }
+                                                        { confirmed ->
+                                                            returnFromUnavailableLink(
+                                                                source,
+                                                                confirmed,
+                                                            )
+                                                        }
                                                     },
                                                 searchMessageAnchor =
                                                     navigation.searchMessageAnchor.takeIf {

@@ -7,10 +7,197 @@ import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.WORKFLOW_SHARED
 import ai.okou.android.historyEventWire
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 
 class HistoryProjectionTest {
+    @Test
+    fun scheduledAndManualTriggersKeepVisibleBodyAheadOfTheirBrief() {
+        val cases =
+            listOf(
+                Triple(
+                    "This workflow started on schedule.",
+                    WorkflowTriggerKind.Scheduled,
+                    HistoryTriggerTemplate.Scheduled,
+                ),
+                Triple(
+                    "The next recurring run started.",
+                    WorkflowTriggerKind.Loop,
+                    HistoryTriggerTemplate.Loop,
+                ),
+                Triple(
+                    "The one-time scheduled run started.",
+                    WorkflowTriggerKind.Once,
+                    HistoryTriggerTemplate.Once,
+                ),
+                Triple(
+                    "A manual run of this workflow was requested.",
+                    WorkflowTriggerKind.Manual,
+                    HistoryTriggerTemplate.Manual,
+                ),
+                Triple(
+                    "A one-off Morning Brief was requested from Debug.",
+                    WorkflowTriggerKind.Debug,
+                    HistoryTriggerTemplate.Debug,
+                ),
+            )
+        for ((body, kind, template) in cases) {
+            val message = triggerMessage(automation(), textPart(body))
+            assertEquals(listOf(body), message.blocks.map { it.text })
+            assertEquals(
+                HistoryTrigger(
+                    HistoryTriggerOrigin.Workflow("Release checklist", WORKFLOW_RELEASE, kind),
+                    singleLine = true,
+                    template,
+                ),
+                message.trigger,
+            )
+        }
+    }
+
+    @Test
+    fun serviceAutomationPreservesEventDetailsAndUnknownHistoryUsesItsOwnText() {
+        val bodies =
+            listOf(
+                "A new email arrived with subject \"Release confirmation\".",
+                "GitHub Actions job \"Check\" completed with conclusion \"success\".",
+                "Google Calendar event \"Launch\" was created.",
+                "A new response from Alex was submitted to Google Form \"Release\".",
+                "A Google Meet transcript is ready.",
+                "Notion item \"Timeline\" was created in the configured database.",
+                "A signed webhook request was received.",
+            )
+        for (body in bodies) {
+            val message = triggerMessage(automation(), textPart(body))
+            assertEquals(body, message.blocks.single().text)
+            assertEquals(
+                WorkflowTriggerKind.Event,
+                (message.trigger?.origin as? HistoryTriggerOrigin.Workflow)?.kind,
+            )
+        }
+        val custom =
+            triggerMessage(
+                automation(),
+                textPart("A response to your question is "),
+                textPart(" "),
+                textPart("\"here\"."),
+            )
+        assertEquals("A response to your question is  \"here\".", custom.blocks.single().text)
+        assertEquals(
+            WorkflowTriggerKind.Unknown,
+            (custom.trigger?.origin as? HistoryTriggerOrigin.Workflow)?.kind,
+        )
+        assertNull(custom.trigger?.template)
+    }
+
+    @Test
+    fun legacyTriggerUsesSummaryOnlyWithoutVisibleTextOrReferences() {
+        val fromBrief = triggerMessage(automation("Recorded summary"), textPart("   "))
+        assertEquals(listOf("Recorded summary"), fromBrief.blocks.map { it.text })
+        val mention =
+            """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Prior chat"}"""
+        val fromReference = triggerMessage(automation("Recorded summary"), mention)
+        assertEquals(HistoryBlockKind.Reference, fromReference.blocks.single().kind)
+        assertFalse(checkNotNull(fromReference.trigger).singleLine)
+        val sourceOnly = triggerMessage(automation(brief = null))
+        assertTrue(sourceOnly.blocks.isEmpty())
+        assertTrue(sourceOnly.visibleInConversation())
+    }
+
+    @Test
+    fun watchedRunAndActualForwardReuseTheSameAnchoredSourceWithDifferentBodyLayout() {
+        val originRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        val origin =
+            """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","runId":"$originRun","titleSnapshot":"Release planning"}"""
+        val expectedSource =
+            HistoryTriggerOrigin.Chat(
+                ChatResourceOrigin.Forwarded(CHAT_IN_PROJECT, originRun),
+                "Release planning",
+            )
+        val states =
+            mapOf(
+                "completed" to HistoryTriggerTemplate.ChatCompleted,
+                "failed" to HistoryTriggerTemplate.ChatFailed,
+                "was cancelled" to HistoryTriggerTemplate.ChatCancelled,
+            )
+        for ((state, template) in states) {
+            val body = "A run in the watched chat thread $state."
+            val message = triggerMessage(origin, textPart(body))
+            assertEquals(
+                HistoryTrigger(expectedSource, singleLine = true, template),
+                message.trigger,
+            )
+            assertEquals(body, message.blocks.single().text)
+        }
+        val text = "Review the first item.\nThen update the checklist."
+        val mention =
+            """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Related chat"}"""
+        val file =
+            """{"type":"file","fileId":"file-1","filenameSnapshot":"release.txt","contentType":"text/plain"}"""
+        val forwarded = triggerMessage(origin, textPart(text), mention, file, type = "input.prompt")
+        assertEquals(
+            HistoryTrigger(expectedSource, singleLine = false, template = null),
+            forwarded.trigger,
+        )
+        assertEquals(
+            listOf(HistoryBlockKind.Text, HistoryBlockKind.Reference, HistoryBlockKind.Attachment),
+            forwarded.blocks.map { it.kind },
+        )
+        assertEquals(text, forwarded.blocks.first().text)
+        assertEquals("Related chat", forwarded.blocks[1].title)
+        assertEquals("release.txt", forwarded.blocks.last().attachment?.filename)
+        assertNull(triggerMessage(mention, textPart(text), type = "input.prompt").trigger)
+    }
+
+    @Test
+    fun integrationAndMcpSourcesPreserveTheirMessageAndAvailableLink() {
+        val body = "Line one.\nLine two."
+        val slack =
+            """{"type":"source","kind":"slack","href":"https://app.slack.com/archives/C123/p456"}"""
+        val mcp = """{"type":"source","kind":"mcp","clientName":"Release tools"}"""
+        val integration =
+            checkNotNull(triggerMessage(slack, textPart(body), type = "input.prompt").trigger)
+        assertFalse(integration.singleLine)
+        assertEquals(
+            "https://app.slack.com/archives/C123/p456",
+            (integration.origin.destination() as? ConversationLink.Web)?.url.toString(),
+        )
+        val message = triggerMessage(mcp, textPart(body), type = "input.prompt")
+        val source = checkNotNull(message.trigger).origin as HistoryTriggerOrigin.Integration
+        assertEquals("Release tools", source.source.clientName)
+        assertNull(source.destination())
+        assertEquals(body, message.blocks.single().text)
+    }
+
+    @Test
+    fun sourcesAppearOnlyOnDeliveredAutomationsAndSkippedInputsStayOut() {
+        val payload = userPayload(automation(), textPart("This workflow started on schedule."))
+        val queued = event("queued", 1, "input.automation", run = null, payload = payload)
+        val pending = transcript(queued)
+        assertNull(pending.messages.single().trigger)
+        assertEquals("Release checklist", pending.messages.single().queuedWorkflow?.name)
+        val delivered =
+            event("delivery", 2, "input.automation", payload = payload, revoke = queued.id)
+        val next = transcript(queued, delivered)
+        assertTrue(next.pendingInputIds.isEmpty())
+        assertEquals(HistoryTriggerTemplate.Scheduled, next.messages.single().trigger?.template)
+        val skipped =
+            event("skip", 2, "input.rejected", run = null, payload = payload, revoke = queued.id)
+        assertTrue(transcript(queued, skipped).messages.isEmpty())
+    }
+
+    private fun automation(brief: String? = "Recorded summary"): String =
+        """{"type":"automation","workflowName":"Release checklist","workflowId":"$WORKFLOW_RELEASE","automationBrief":${JsonPrimitive(brief)}}"""
+
+    private fun textPart(text: String) = """{"type":"text","text":${JsonPrimitive(text)}}"""
+
+    private fun userPayload(vararg parts: String) =
+        """{"userMessage":{"version":1,"parts":[${parts.joinToString(",")}]}}"""
+
+    private fun triggerMessage(vararg parts: String, type: String = "input.automation") =
+        transcript(event("trigger", 1, type, payload = userPayload(*parts))).messages.single()
+
     @Test
     fun chatResourcesUseTheFirstLaunchAndOnlyAdmittedWorkflowReferences() {
         val launch =

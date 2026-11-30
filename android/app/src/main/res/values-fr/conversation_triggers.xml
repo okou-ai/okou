@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_trigger_loop">Déclenchement en boucle</string>
+    <string name="conversation_trigger_once">Déclenchement programmé unique</string>
+    <string name="conversation_trigger_manual">Déclenchement manuel</string>
+    <string name="conversation_trigger_debug">Déclenchement de débogage</string>
+    <string name="conversation_trigger_event">Déclenchement par événement</string>
+    <string name="conversation_trigger_workflow">Déclenchement du workflow</string>
+    <string name="conversation_trigger_chat">Depuis la conversation</string>
+    <string name="conversation_trigger_external">Depuis %1$s</string>
+    <string name="conversation_trigger_external_unknown">Source externe</string>
+    <string name="conversation_trigger_body_scheduled">L’exécution programmée a démarré.</string>
+    <string name="conversation_trigger_body_loop">L’exécution suivante a démarré.</string>
+    <string name="conversation_trigger_body_once">L’exécution programmée unique a démarré.</string>
+    <string name="conversation_trigger_body_manual">L’exécution manuelle a démarré.</string>
+    <string name="conversation_trigger_body_debug">Le briefing de débogage a été demandé.</string>
+    <string name="conversation_trigger_body_webhook">Une requête webhook signée a été reçue.</string>
+    <string name="conversation_trigger_body_meet">Une transcription Google Meet est disponible.</string>
+    <string name="conversation_trigger_body_chat_completed">La tâche de la conversation source est terminée.</string>
+    <string name="conversation_trigger_body_chat_failed">La tâche de la conversation source a échoué.</string>
+    <string name="conversation_trigger_body_chat_cancelled">La tâche de la conversation source a été annulée.</string>
+</resources>

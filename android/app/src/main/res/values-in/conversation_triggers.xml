@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_trigger_loop">Pemicu berulang</string>
+    <string name="conversation_trigger_once">Pemicu jadwal sekali jalan</string>
+    <string name="conversation_trigger_manual">Pemicu manual</string>
+    <string name="conversation_trigger_debug">Pemicu debug</string>
+    <string name="conversation_trigger_event">Pemicu peristiwa</string>
+    <string name="conversation_trigger_workflow">Pemicu alur kerja</string>
+    <string name="conversation_trigger_chat">Dari obrolan</string>
+    <string name="conversation_trigger_external">Dari %1$s</string>
+    <string name="conversation_trigger_external_unknown">Sumber eksternal</string>
+    <string name="conversation_trigger_body_scheduled">Proses terjadwal dimulai.</string>
+    <string name="conversation_trigger_body_loop">Proses berikutnya dimulai.</string>
+    <string name="conversation_trigger_body_once">Proses terjadwal sekali jalan dimulai.</string>
+    <string name="conversation_trigger_body_manual">Proses manual dimulai.</string>
+    <string name="conversation_trigger_body_debug">Ringkasan debug diminta.</string>
+    <string name="conversation_trigger_body_webhook">Permintaan webhook bertanda tangan diterima.</string>
+    <string name="conversation_trigger_body_meet">Transkrip Google Meet sudah siap.</string>
+    <string name="conversation_trigger_body_chat_completed">Tugas di obrolan sumber selesai.</string>
+    <string name="conversation_trigger_body_chat_failed">Tugas di obrolan sumber gagal.</string>
+    <string name="conversation_trigger_body_chat_cancelled">Tugas di obrolan sumber dibatalkan.</string>
+</resources>

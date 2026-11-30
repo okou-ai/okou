@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_trigger_loop">循环触发</string>
+    <string name="conversation_trigger_once">单次定时触发</string>
+    <string name="conversation_trigger_manual">手动触发</string>
+    <string name="conversation_trigger_debug">调试触发</string>
+    <string name="conversation_trigger_event">事件触发</string>
+    <string name="conversation_trigger_workflow">工作流触发</string>
+    <string name="conversation_trigger_chat">来自对话</string>
+    <string name="conversation_trigger_external">来自 %1$s</string>
+    <string name="conversation_trigger_external_unknown">外部来源</string>
+    <string name="conversation_trigger_body_scheduled">定时任务已启动。</string>
+    <string name="conversation_trigger_body_loop">新一轮任务已启动。</string>
+    <string name="conversation_trigger_body_once">单次定时任务已启动。</string>
+    <string name="conversation_trigger_body_manual">手动运行已启动。</string>
+    <string name="conversation_trigger_body_debug">已请求调试简报。</string>
+    <string name="conversation_trigger_body_webhook">收到已签名的 Webhook 请求。</string>
+    <string name="conversation_trigger_body_meet">Google Meet 会议文字记录已就绪。</string>
+    <string name="conversation_trigger_body_chat_completed">来源对话的任务已完成。</string>
+    <string name="conversation_trigger_body_chat_failed">来源对话的任务失败。</string>
+    <string name="conversation_trigger_body_chat_cancelled">来源对话的任务已取消。</string>
+</resources>

@@ -8,6 +8,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.HistorySnapshot
@@ -20,7 +21,9 @@ import android.graphics.drawable.AnimatedVectorDrawable
 import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -48,7 +51,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.descendants
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -92,6 +97,76 @@ class ConversationRouteTest {
     private val fixture = ChatListApiFixture()
     private var cache: ChatCacheStore? = null
     private var ownerJob: Job? = null
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun triggerSourceAndSingleLineBubbleShareTheRightEdgeAndRetainTheirFullText() {
+        val title = "Release checklist with a long name that must fit beside the source icons"
+        val body =
+            "A new email arrived with subject \"This full subject remains accessible even when its line is too long\"."
+        val id = scrollEventId(1)
+        val payload =
+            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowId":"$WORKFLOW_RELEASE","workflowName":"$title"},{"type":"text","text":${JsonPrimitive(body)}}]}}"""
+        val event =
+            HistoryEvent.decode(
+                historyEventWire(id, 1, type = "input.automation", payload = payload),
+            )
+        val transcript =
+            projectHistory(HistoryCheckpoint(CHAT_PERSONAL, listOf(event), HistoryCursor(id, 1)))
+        val entry = ConversationMessage(transcript.messages.single())
+        val available = mutableStateOf(true)
+        var opened: ConversationLink? = null
+        compose.setContent {
+            OkouTheme {
+                Box(Modifier.width(364.dp)) {
+                    ConversationMessageRow(
+                        entry,
+                        links =
+                            ConversationLinkActions(
+                                open = { link, _ -> opened = link },
+                                restoreKey = null,
+                                restored = {},
+                                canOpenTrigger = { available.value },
+                            ),
+                    )
+                }
+            }
+        }
+        val sourceTag = "trigger_source_$id"
+        val source = compose.onNodeWithTag(sourceTag)
+        val bubble = compose.onNodeWithTag("message_body_$id")
+        val sourceBounds = source.getUnclippedBoundsInRoot()
+        val bubbleBounds = bubble.getUnclippedBoundsInRoot()
+        assertEquals(sourceBounds.right, bubbleBounds.right)
+        assertEquals(8.dp, bubbleBounds.top - sourceBounds.bottom)
+        val messageBounds = compose.onNodeWithTag("message_$id").getUnclippedBoundsInRoot()
+        val cap = (messageBounds.right - messageBounds.left) * .85f + 1.dp
+        assertTrue(sourceBounds.right - sourceBounds.left <= cap)
+        assertTrue(bubbleBounds.right - bubbleBounds.left <= cap)
+        source.assertTouchHeightIsEqualTo(48.dp)
+        val label = "Event trigger · $title"
+        for (text in listOf(label, body)) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(
+                SemanticsActions.GetTextLayoutResult,
+            ) {
+                it(layouts)
+            }
+            val layout = layouts.single()
+            assertEquals(1, layout.lineCount)
+            assertTrue(layout.isLineEllipsized(0))
+            assertEquals(if (text == label) 14.sp else 16.sp, layout.layoutInput.style.fontSize)
+            assertEquals(if (text == label) 20.sp else 28.sp, layout.layoutInput.style.lineHeight)
+        }
+        source.performClick()
+        compose.runOnIdle {
+            assertEquals(ConversationLink.Workflow(WORKFLOW_RELEASE), opened)
+            available.value = false
+        }
+        compose.onNode(hasTestTag(sourceTag) and hasClickAction()).assertDoesNotExist()
+        compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")

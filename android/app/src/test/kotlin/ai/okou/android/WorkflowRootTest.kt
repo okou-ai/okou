@@ -371,6 +371,36 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
 internal class WorkflowRootTest : WorkflowRootTestFixture() {
 
     @Test
+    fun triggerSourceOpensAutomationDetailsAndReturnsFocusToTheSource() = withHardwareKeyboard {
+        val id = "a2251dc3-8888-4888-8888-888888888888"
+        val payload =
+            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Release checklist","workflowId":"$WORKFLOW_RELEASE"},{"type":"text","text":"This workflow started on schedule."}]}}"""
+        app.fixture.chats.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(historyEventWire(id, 1, type = "input.automation", payload = payload)),
+        )
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_tab_history").performClick()
+        val sourceRun = hasTestTag("workflow_run_$WORKFLOW_SOURCE_RUN") and hasClickAction()
+        compose.waitUntilExactlyOneExists(sourceRun, 10_000)
+        compose.onNode(sourceRun).performClick()
+        val tag = "trigger_source_$id"
+        waitForTag(tag)
+        val source = compose.onNodeWithTag(tag)
+        val position = source.getUnclippedBoundsInRoot()
+        source.pressEnter()
+        waitForTag("workflow_detail_title")
+        compose.onNodeWithTag("workflow_detail_title").assertTextContains("Release checklist")
+        compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
+        back()
+        compose.waitUntilExactlyOneExists(hasTestTag(tag) and isFocused(), 10_000)
+        assertEquals(position, source.getUnclippedBoundsInRoot())
+        compose.onNodeWithText("Scheduled run started.").assertIsDisplayed()
+        back()
+        compose.onNodeWithTag("workflow_tab_history").assertIsSelected()
+    }
+
+    @Test
     fun blankWorkflowNameUsesTheCommandWithoutRenamingOnPurposeSave() {
         val blankTitle = "   "
         val command = "release-review"

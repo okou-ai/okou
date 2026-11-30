@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
@@ -54,6 +55,8 @@ internal sealed interface ConversationLink {
     data class Web(val url: HttpUrl) : ConversationLink
 
     data class Chat(val threadId: String, val anchor: MessageLinkAnchor?) : ConversationLink
+
+    data class Workflow(val workflowId: String) : ConversationLink
 }
 
 internal data class MessageLinkAnchor(val id: String, val isRun: Boolean)
@@ -119,7 +122,38 @@ internal data class ConversationLinkActions(
     val open: (ConversationLink, String) -> Unit,
     val restoreKey: String?,
     val restored: () -> Unit,
+    val canOpenTrigger: (ConversationLink) -> Boolean = { true },
 )
+
+private val whatsappMessage = Regex("https://wa\\.me/[0-9]+")
+private val discordMessage = Regex("https://discord\\.com/channels/(?:[0-9]+|@me)/[0-9]+/[0-9]+")
+
+@Composable
+internal fun ChatResourceOrigin.External.displayName(): String? =
+    when (kind) {
+        "mcp" -> clientName?.takeIf { it.isNotBlank() } ?: "MCP"
+        "slack" -> "Slack"
+        "discord" -> "Discord"
+        "wechat" -> stringResource(R.string.chat_resources_wechat)
+        "feishu" ->
+            if (href?.startsWith("https://applink.larksuite.com/") == true) "Lark"
+            else stringResource(R.string.chat_resources_feishu)
+        "lark" -> "Lark"
+        "teams" -> "Microsoft Teams"
+        "telegram" -> "Telegram"
+        "github" -> "GitHub"
+        "agentphone" ->
+            if (href?.matches(whatsappMessage) == true) "WhatsApp"
+            else stringResource(R.string.chat_resources_messages)
+        else -> null
+    }
+
+internal fun ChatResourceOrigin.External.sourceLink(): ConversationLink.Web? {
+    val target = href ?: return null
+    if (kind == "mcp" || kind == "discord" && !target.matches(discordMessage)) return null
+    val link = conversationLink(target) as? ConversationLink.Web
+    return link?.takeIf { it.url.isHttps }
+}
 
 private const val ChatLinkIcon = "chat-link-icon"
 
