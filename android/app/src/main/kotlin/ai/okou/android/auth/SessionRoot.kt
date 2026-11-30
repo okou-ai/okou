@@ -5,13 +5,13 @@ import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
 import ai.okou.android.OkouApp
 import ai.okou.android.R
+import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
-import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
@@ -48,8 +48,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
@@ -69,7 +70,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -687,66 +687,70 @@ private fun WorkspaceChooser(
     var attemptedTarget by rememberWorkspaceSwitchTarget()
     val pending = workspaceSwitch?.failed == false
     val pendingDescription = stringResource(R.string.auth_switch_workspace_pending)
-    SettingsSheet(
+    val failed = workspaceSwitch?.failed == true && workspaceSwitch.target == attemptedTarget
+    val initialIndex = memberships.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+    val scroll = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+    SettingsChoicePanel(
         stringResource(R.string.auth_switch_workspace),
         dismiss,
-        actions =
-            if (workspaceSwitch?.failed == true && workspaceSwitch.target == attemptedTarget) {
-                {
-                    Text(
-                        stringResource(R.string.auth_switch_workspace_failed),
-                        Modifier.padding(horizontal = 12.dp).semantics {
-                            liveRegion = LiveRegionMode.Polite
+        initialKey = memberships.getOrNull(initialIndex)?.id,
+        isAvailable = { id -> memberships.any { it.id == id } },
+        selectionPending = pending,
+    ) { position ->
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(
+                Modifier.fillMaxWidth().weight(1f, fill = false).selectableGroup(),
+                state = scroll,
+            ) {
+                items(memberships, key = { it.id }) { workspace ->
+                    val current = workspace.id == currentId
+                    val switching = workspaceSwitch?.target == workspace.id && pending
+                    SettingsChoiceRow(
+                        workspace.name,
+                        selected = current,
+                        enabled = !pending,
+                        onClick = {
+                            if (current) dismiss()
+                            else {
+                                attemptedTarget = workspace.id
+                                chooseWorkspace(workspace.id)
+                            }
                         },
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = position(workspace.id),
+                        leading = {
+                            WorkspaceLogo(
+                                workspace.id,
+                                workspace.name,
+                                workspace.uploadedImageUrl,
+                                28.dp,
+                            )
+                        },
+                        selectionIndicator =
+                            if (switching) {
+                                { foreground ->
+                                    CircularProgressIndicator(
+                                        Modifier.size(20.dp).semantics {
+                                            contentDescription = pendingDescription
+                                            liveRegion = LiveRegionMode.Polite
+                                        },
+                                        color = foreground,
+                                        strokeWidth = 2.dp,
+                                    )
+                                }
+                            } else null,
                     )
                 }
-            } else null,
-        dismissible = !pending,
-    ) {
-        val selected = remember { BringIntoViewRequester() }
-        Column(Modifier.fillMaxWidth().selectableGroup()) {
-            memberships.forEach { workspace ->
-                val current = workspace.id == currentId
-                SettingsChoiceRow(
-                    workspace.name,
-                    selected = current,
-                    enabled = !pending,
-                    onClick = {
-                        if (current) dismiss()
-                        else {
-                            attemptedTarget = workspace.id
-                            chooseWorkspace(workspace.id)
-                        }
+            }
+            if (failed) {
+                Text(
+                    stringResource(R.string.auth_switch_workspace_failed),
+                    Modifier.padding(horizontal = 12.dp).semantics {
+                        liveRegion = LiveRegionMode.Polite
                     },
-                    modifier = if (current) Modifier.bringIntoViewRequester(selected) else Modifier,
-                    leading = {
-                        WorkspaceLogo(
-                            workspace.id,
-                            workspace.name,
-                            workspace.uploadedImageUrl,
-                            28.dp,
-                        )
-                    },
-                    trailing = { foreground ->
-                        if (pending && workspaceSwitch.target == workspace.id) {
-                            CircularProgressIndicator(
-                                Modifier.size(20.dp).semantics {
-                                    contentDescription = pendingDescription
-                                    liveRegion = LiveRegionMode.Polite
-                                },
-                                color = foreground,
-                                strokeWidth = 2.dp,
-                            )
-                        }
-                    },
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
-        }
-        LaunchedEffect(currentId) {
-            withFrameNanos {}
-            selected.bringIntoView()
         }
     }
 }
