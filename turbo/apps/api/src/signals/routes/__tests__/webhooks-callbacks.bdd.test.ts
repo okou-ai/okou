@@ -2798,6 +2798,95 @@ describe("webhooks-callbacks.bdd", () => {
     );
   });
 
+  /** A free workspace whose Stripe customer names the given workspace. */
+  async function freeWorkspaceWithCustomer(customerOrgId?: string) {
+    const startMs = Date.parse("2026-06-01T12:00:00.000Z");
+    mockNow(startMs);
+    const member = bdd.user({ orgRole: "org:admin" });
+    const orgId = member.orgId;
+    if (!orgId) {
+      throw new Error("Expected member orgId");
+    }
+    await bdd.completeOnboarding(member);
+    webhooks.configureStripeBillingEnv();
+    mockEnv("ATOM_GRANT_PRICE", ATOM_GRANT_PRICE);
+    const customerId = stripeId("cus_atom_free");
+    context.mocks.stripe.customers.retrieve.mockResolvedValue({
+      id: customerId,
+      metadata: { orgId: customerOrgId ?? orgId },
+    });
+    const startSec = Math.floor(startMs / 1000);
+    const end7Iso = new Date((startSec + 7 * DAY_SECONDS) * 1000).toISOString();
+    const grant = stripeEvent("invoice.paid", {
+      id: stripeId("in_atom_free"),
+      customer: customerId,
+      subtotal: 0,
+      metadata: {
+        purpose: "atom_grant",
+        grantType: "usage_pack_credits",
+        source: "atom_usage_pack_credits",
+        orgId,
+        userId: member.userId,
+        creditsAmount: "6000",
+        creditsExpiresAt: end7Iso,
+      },
+      parent: null,
+      lines: {
+        has_more: false,
+        data: [
+          {
+            id: stripeId("il"),
+            price: { id: ATOM_GRANT_PRICE },
+            quantity: 1,
+            period: { start: startSec, end: startSec + 7 * DAY_SECONDS },
+          },
+        ],
+      },
+    });
+    return {
+      member,
+      grant,
+      end7Iso,
+      before: await billing.readBillingStatus(member),
+      credits: await readUsagePackCredits(member),
+    };
+  }
+
+  it("pf-276 delivers member credits once to a free workspace without changing its plan", async () => {
+    const w = await freeWorkspaceWithCustomer();
+    expect(w.before.tier).toBe("limited-free-1");
+
+    await webhooks.postStripeEvent(w.grant, [200]);
+    await webhooks.postStripeEvent(w.grant, [200]);
+
+    const after = await readUsagePackCredits(w.member);
+    expect(after.bonusCredits).toBe(w.credits.bonusCredits + 6000);
+    expect(after.creditGrants).toContainEqual(
+      expect.objectContaining({
+        grantType: "bonus",
+        amount: 6000,
+        remaining: 6000,
+        expiresAt: w.end7Iso,
+      }),
+    );
+    await expect(billing.readBillingStatus(w.member)).resolves.toStrictEqual(
+      w.before,
+    );
+  });
+
+  it("pf-277 refuses a member grant whose Stripe customer belongs to another workspace", async () => {
+    const w = await freeWorkspaceWithCustomer(`org_${randomUUID()}`);
+
+    await webhooks.postStripeEvent(w.grant, [500]);
+
+    await expect(readUsagePackCredits(w.member)).resolves.toStrictEqual(
+      w.credits,
+    );
+    await expect(billing.readBillingStatus(w.member)).resolves.toStrictEqual(
+      w.before,
+    );
+  });
+
   it("webhooks-callbacks.bdd-068 publishes pro plan and member credits exactly once", async () => {
     const startMs = Date.parse("2026-06-01T12:00:00.000Z");
     mockNow(startMs);

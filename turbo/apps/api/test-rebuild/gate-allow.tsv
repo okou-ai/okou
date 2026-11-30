@@ -151,3 +151,6 @@ chat-callbacks.bdd-026	\[WARN\]\[webhook:complete\] Run failed	When: The failed 
 chat-callbacks.bdd-027	\[WARN\]\[webhook:complete\] Run failed	When: The failed and cancellation-text variants deliberately fail their archived Runs.
 chat-callbacks.bdd-055	\[WARN\]\[webhook:complete\] Run failed	When: Each round deliberately fails its Run with the reason whose presented message is asserted.
 pf-223	\[ERROR\]\[App\] Unhandled request error: Storage dependency offline	When: the case deliberately takes object storage offline to verify favorite reads return 500 instead of reporting the target as unavailable
+pf-277	stripe customer has missing or mismatched org metadata	Given: the invoice's Stripe customer names another workspace
+pf-277	Atom member grant customer does not belong to the invoice workspace	Given: the invoice's Stripe customer names another workspace (refused with a retryable 500)
+pf-279	organization.created billing customer provisioning failed	Given: Stripe rejects the first customer creation at workspace creation

@@ -10,9 +10,11 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { billingPortalRoutes } from "../billing-portal";
 import { billingStatusRoutes } from "../billing-status";
 import { getStartedRoutes } from "../get-started";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { marketingCheckinCampaign } from "./helpers/marketing-reward-consumer";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -102,6 +104,21 @@ function stripePortalSession(): string {
 
 function stripeCustomerId(): string {
   return `cus_${randomUUID().slice(0, 8)}`;
+}
+
+/** Clerk reports the workspace as created; a 503 asks Clerk to redeliver. */
+async function workspaceCreated(
+  admin: { readonly orgId: string; readonly userId: string },
+  status: 200 | 503 = 200,
+) {
+  const webhooks = createWebhookCallbackApi(context);
+  webhooks.configureClerkWebhookSecret();
+  webhooks.verifyNextClerkWebhook({
+    type: "organization.created",
+    data: { id: admin.orgId, created_by: admin.userId, created_at: now() },
+  });
+  await webhooks.requestClerkWebhook("{}", {}, [status]);
+  await flushWaitUntilForTest();
 }
 
 describe("billing customer publication", () => {
@@ -236,5 +253,44 @@ describe("billing customer publication", () => {
     expect(sessionsAfterFailure).toBe(0);
     expect(after).toStrictEqual(before);
     expect(retried.body).toStrictEqual({ url });
+  });
+  it("pf-278 creates the workspace Stripe customer once and the billing portal reuses it", async () => {
+    const { admin, openPortal, readStatus } = setup();
+    const customerId = stripeCustomerId();
+    context.mocks.stripe.customers.create.mockResolvedValueOnce({
+      id: customerId,
+    });
+    existingPortalConfiguration();
+    stripePortalSession();
+
+    await workspaceCreated(admin);
+    await workspaceCreated(admin);
+    await openPortal();
+
+    expect(context.mocks.stripe.customers.create).toHaveBeenCalledTimes(1);
+    expect(
+      context.mocks.stripe.billingPortal.sessions.create,
+    ).toHaveBeenCalledWith(expect.objectContaining({ customer: customerId }));
+    await expect(readStatus()).resolves.toMatchObject({
+      tier: "limited-free-1",
+    });
+  });
+
+  it("pf-279 a Stripe outage at workspace creation asks Clerk to retry and the retry binds the customer", async () => {
+    const { admin, openPortal } = setup();
+    const customerId = stripeCustomerId();
+    context.mocks.stripe.customers.create
+      .mockRejectedValueOnce(new Error("Stripe temporarily unavailable"))
+      .mockResolvedValueOnce({ id: customerId });
+    existingPortalConfiguration();
+    stripePortalSession();
+
+    await workspaceCreated(admin, 503);
+    await workspaceCreated(admin);
+    await openPortal();
+
+    expect(
+      context.mocks.stripe.billingPortal.sessions.create,
+    ).toHaveBeenCalledWith(expect.objectContaining({ customer: customerId }));
   });
 });
