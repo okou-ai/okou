@@ -6,6 +6,7 @@ import ai.okou.android.chat.ComposerTarget
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -162,6 +163,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
 
         val next = "Draft while waiting for confirmation"
         val selection = TextRange(3, 9)
+        input.performClick()
         input.performTextReplacement(next)
         input.performTextInputSelection(selection)
         val editorId = input.assertIsFocused().fetchSemanticsNode().id
