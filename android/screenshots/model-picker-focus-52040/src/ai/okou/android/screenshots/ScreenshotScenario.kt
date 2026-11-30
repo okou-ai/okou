@@ -14,7 +14,6 @@ import ai.okou.android.openChatListSettings
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
 import android.view.KeyEvent
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -41,13 +40,17 @@ class ScreenshotScenario {
     fun settingsKeepsKeyboardFocusWhenTheModelPickerBecomesCentered() {
         withModelFixture { models ->
             device.openChatListSettings(app)
-            clickEnabled(text(app.getString(R.string.settings_default_model)))
+            val entry = app.getString(R.string.settings_default_model)
+            awaitEnabledRow(text(entry))
+            instrumentation.setInTouchMode(false)
+            focusThroughTabOrder(entry)
+            check(device.pressDPadCenter()) { "Could not open Default model with the keyboard" }
             verifyResize(
                 "settings",
-                app.getString(R.string.settings_default_model),
+                entry,
                 selected = modelLabel,
             ) {
-                focusSelectedModel(modelLabel)
+                device.awaitKeyboardFocus(text(modelLabel))
                 check(device.pressDPadDown()) { "Could not inject Down from the selected model" }
                 device.awaitKeyboardFocus(text(target))
             }
@@ -60,12 +63,13 @@ class ScreenshotScenario {
         withModelFixture {
             await(text("Personal chat")).click()
             await(By.pkg(app.packageName).desc(app.getString(R.string.chat_options_title))).click()
-            clickEnabled(text(app.getString(R.string.chat_options_model)))
+            awaitEnabledRow(text(app.getString(R.string.chat_options_model))).click()
             verifyResize(
                 "chat",
                 app.getString(R.string.chat_options_model),
                 selected = app.getString(R.string.settings_auto_model),
             ) {
+                instrumentation.setInTouchMode(false)
                 focusThroughTabOrder(target)
             }
         }
@@ -75,7 +79,6 @@ class ScreenshotScenario {
         try {
             assertChoice(selected, checked = true)
             assertChoice(target, checked = false)
-            instrumentation.setInTouchMode(false)
             moveFocus()
             assertChoice(target, checked = false)
             assertChoice(selected, checked = true)
@@ -152,26 +155,6 @@ class ScreenshotScenario {
         device.awaitKeyboardFocus(selector)
     }
 
-    private fun focusSelectedModel(label: String) {
-        var row: AccessibilityNodeInfo? = null
-        waitFor("an enabled, selected radio row for $label") {
-            val root = instrumentation.uiAutomation.rootInActiveWindow
-            row =
-                root?.findAccessibilityNodeInfosByText(label)?.firstNotNullOfOrNull { node ->
-                    if (node.text?.toString() != label || !node.isVisibleToUser) null
-                    else generateSequence(node) { it.parent }.firstOrNull {
-                        it.isCheckable && it.isChecked && it.isEnabled && it.isFocusable
-                    }
-                }
-            row != null
-        }
-        val selected = checkNotNull(row)
-        check(selected.isFocused || selected.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) {
-            "Could not give input focus to the selected model $label"
-        }
-        device.awaitKeyboardFocus(text(label))
-    }
-
     private fun assertChoice(label: String, checked: Boolean) {
         waitFor("$label checked=$checked") {
             device.findObjects(text(label)).any { node ->
@@ -180,7 +163,7 @@ class ScreenshotScenario {
         }
     }
 
-    private fun clickEnabled(selector: BySelector) {
+    private fun awaitEnabledRow(selector: BySelector): UiObject2 {
         var target: UiObject2? = null
         waitFor("an enabled row matching $selector") {
             target = device.findObjects(selector).firstNotNullOfOrNull { node ->
@@ -188,7 +171,7 @@ class ScreenshotScenario {
             }
             target != null
         }
-        checkNotNull(target).click()
+        return checkNotNull(target)
     }
 
     private fun text(label: String) = By.pkg(app.packageName).text(label)
