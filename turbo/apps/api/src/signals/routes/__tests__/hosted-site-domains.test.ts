@@ -1505,6 +1505,7 @@ test.each(["subdomain", "apex"])(
 );
 
 test("keeps manual DNS setup when only other templates are supported", async () => {
+  mockEnv("HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES", "*");
   const fixture = await scenario();
   domainProvider();
   const domain = (await add(fixture)).domains[0]!;
@@ -1651,6 +1652,7 @@ test("a supported template without a published signing key keeps manual setup av
 test.each(["connect.other.example", "nested.connect.okou.app"])(
   "does not offer a signed template for a target outside its fixed target pattern: %s",
   async (target) => {
+    mockEnv("HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES", "*");
     const fixture = await scenario();
     domainProvider();
     mockEnv("HOSTED_SITE_CUSTOM_DOMAIN_TARGET", target);
