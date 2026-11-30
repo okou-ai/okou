@@ -527,12 +527,13 @@ describe("Agent suggestions", () => {
         feedClient.list({ headers: memberHeaders(actor), query: {} }),
         [200],
       );
-      expect(home.body.items).toHaveLength(10);
+      // #51925 limits the homepage to the five highest-priority cards.
+      expect(home.body.items).toHaveLength(5);
       expect(
         home.body.items.map((item) => {
           return item.priority;
         }),
-      ).toStrictEqual([15, 14, 13, 12, 11, 10, 9, 8, 7, 6]);
+      ).toStrictEqual([15, 14, 13, 12, 11]);
 
       const topInput = inputs[15]!;
       await accept(
@@ -597,7 +598,7 @@ describe("Agent suggestions", () => {
         feedClient.list({ headers: memberHeaders(actor), query: {} }),
         [200],
       );
-      expect(homeAfter.body.items).toHaveLength(10);
+      expect(homeAfter.body.items).toHaveLength(5);
       expect(
         homeAfter.body.items.map((item) => {
           return item.id;

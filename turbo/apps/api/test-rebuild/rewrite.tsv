@@ -2887,7 +2887,7 @@ chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-004	revisit		p
 chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-005	rewritten	291.3	timeout=400	src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
 chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-006	rewritten	281.0	timeout=400	src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
 chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-012	rewritten	445.0	timeout=400	src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
-chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-013	rewritten	379.8	timeout=400	src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
+chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-013	rewritten	379.8	timeout=400; R62: homepage count follows #51925 (6acb0207), which limits the For you feed to the five highest-priority cards (frozen Then said 10)	src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
 chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-014	rewritten	272.9	timeout=400	src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
 chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-015	rewritten	249.9	timeout=400	src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
 chat	src/signals/routes/__tests__/suggestions.test.ts	suggestions-016	rewritten	255.1	timeout=400	src/signals/routes/__tests__/suggestions.test.ts	R47-pass1	a-run
