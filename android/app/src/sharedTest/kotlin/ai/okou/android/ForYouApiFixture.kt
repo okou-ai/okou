@@ -28,6 +28,7 @@ internal class ForYouApiFixture : Closeable {
     val feedback = CopyOnWriteArrayList<JsonObject>()
     val consumes = CopyOnWriteArrayList<JsonObject>()
     @Volatile var beforeCards: () -> Unit = {}
+    @Volatile var presetSource: JsonObject? = null
     @Volatile var failCards = false
     @Volatile var failFeedback = false
     @Volatile var missingSource = false
@@ -53,7 +54,12 @@ internal class ForYouApiFixture : Closeable {
                             available().map { id ->
                                 when (id) {
                                     FIRST_SUGGESTION ->
-                                        suggestion(id, FIRST_SUGGESTION_TITLE, CHAT_PERSONAL)
+                                        suggestion(
+                                            id,
+                                            FIRST_SUGGESTION_TITLE,
+                                            CHAT_PERSONAL,
+                                            presetSource,
+                                        )
                                     NEXT_SUGGESTION -> suggestion(id, NEXT_SUGGESTION_TITLE, null)
                                     else -> automation()
                                 }
@@ -132,7 +138,12 @@ internal class ForYouApiFixture : Closeable {
     override fun close() = composer.close()
 }
 
-private fun suggestion(id: String, title: String, thread: String?): String =
+private fun suggestion(
+    id: String,
+    title: String,
+    thread: String?,
+    presetSource: JsonObject? = null,
+): String =
     """
     {
       "id":"$id","type":"suggestion","priority":1,
@@ -144,7 +155,7 @@ private fun suggestion(id: String, title: String, thread: String?): String =
         "rationale":"Two interviews mentioned first-time setup. Look for recurring problems before prioritizing what to validate next.",
         "options":[
           {"id":"continue","label":"Continue in the original chat","description":"Add this suggestion to the existing draft","threadId":"$CHAT_PERSONAL",
-           "draft":{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Sort the interview notes into next steps."}]},"draftAttachments":null}},
+           "draft":{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Sort the interview notes into next steps."}${presetSource?.let { ",$it" }.orEmpty()}]},"draftAttachments":null}},
           {"id":"new","label":"Start a new chat and send","description":"Organize the interviews and follow-up actions","threadId":null,
            "draft":{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Organize the interview notes."}]},"draftAttachments":null}}
         ],

@@ -45,6 +45,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** Main-thread transaction owner shared by attached workspace presentation controllers. */
 internal class ChatComposerOwner(
@@ -412,13 +414,7 @@ internal class ChatComposerOwner(
                             existingFiles +
                             preset.attachments.map { it.restoredAttachment() })
                         .distinctBy { it.reference?.id ?: it.key }
-                val parts = buildList {
-                    addAll(checkNotNull(suggestion.messageParts()))
-                    if (
-                        keepRemote && remote.text.isNotEmpty() ||
-                            localOwnsDraft && local.text.isNotEmpty()
-                    )
-                        add(textDraftPart("\n\n"))
+                val existingParts = buildList {
                     if (keepRemote) addAll(checkNotNull(original.messageParts()))
                     if (localOwnsDraft) {
                         if (keepRemote && remote.text.isNotEmpty() && local.text.isNotEmpty())
@@ -431,14 +427,27 @@ internal class ChatComposerOwner(
                         )
                     }
                 }
+                val keepCurrentSource = existingParts.any(JsonObject::isMessageSource)
+                val parts = buildList {
+                    for (part in checkNotNull(suggestion.messageParts())) {
+                        // A message can carry one source. Keep the destination draft's source.
+                        if (keepCurrentSource && part.isMessageSource()) {
+                            add(
+                                buildJsonObject {
+                                    put("type", "additional_info")
+                                    put("text", "Suggested action source context: $part")
+                                },
+                            )
+                        } else add(part)
+                    }
+                    if (existingParts.any { it.stringField("type") == "text" })
+                        add(textDraftPart("\n\n"))
+                    addAll(existingParts)
+                }
                     .withDraftFiles(files.mapNotNull { it.reference })
-                val text =
-                    parts
-                        .filter { it.stringField("type") == "text" }
-                        .joinToString("") { it.stringField("text").orEmpty() }
                 val merged =
                     local.copy(
-                        text = text,
+                        text = parts.draftText(),
                         dirty = true,
                         revision = local.revision + 1,
                         source = key,
@@ -494,10 +503,9 @@ internal class ChatComposerOwner(
                 ?: run {
                     val document = parts()
                     val text =
-                        document
-                            .filter { it.stringField("type") == "text" }
-                            .joinToString("") { it.stringField("text").orEmpty() }
-                            .ifBlank { previous.text.ifBlank { title } }
+                        document.draftText().takeUnless(String::isBlankWebDraft)
+                            ?: previous.text.takeUnless(String::isBlankWebDraft)
+                            ?: title
                     val existing = previous.createdThreadId ?: threadId
                     val destination = existing ?: UUID.randomUUID().toString()
                     val eventId = UUID.randomUUID().toString()
@@ -570,6 +578,7 @@ internal class ChatComposerOwner(
                                 dirty = true,
                                 revision = old.revision + 1,
                                 source = target.key,
+                                structuredParts = old.structuredParts?.replaceDraftText(text),
                             )),
             ),
         )
@@ -833,15 +842,11 @@ internal class ChatComposerOwner(
         }
 
     fun restoreDraft(connection: Connection, target: ComposerTarget, key: String) {
-        val journal = mutable.value.journal ?: return
-        val draftKey = mutable.value.draftKey(target)
+        val state = mutable.value
+        val journal = state.journal ?: return
+        val draftKey = state.draftKey(target)
         val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
-        if (
-            !connection.current() ||
-                !key.canRestoreIn(target) ||
-                draft.text.isNotEmpty() ||
-                draft.attachments.isNotEmpty()
-        )
+        if (!connection.current() || !key.canRestoreIn(target) || !state.canRestoreDraft(target))
             return
         val text = journal.retainedDrafts[key] ?: return
         val choices = if (draftKey == "new:") journal.retainedDraftConnectorOverrides[key] else null
@@ -935,7 +940,7 @@ internal class ChatComposerOwner(
                         if (target.threadId != null && indexVersion != null)
                             list.confirmDraftPresence(
                                 target.threadId,
-                                !remote.text.isBlankWebDraft() || remote.attachments.isNotEmpty(),
+                                remote.hasContent,
                                 indexVersion,
                             )
                         readableDrafts += target.key
@@ -980,7 +985,7 @@ internal class ChatComposerOwner(
                                 !local.dirty &&
                                 local.revision == before.revision &&
                                 remote.text.isEmpty() &&
-                                remote.attachments.isEmpty() &&
+                                !remote.hasContent &&
                                 mutable.value.draftKey(opened) == target.key &&
                                 mutable.value.entry(opened).pending == null &&
                                 mutable.value.readingAttachmentSelections.none {
@@ -1210,11 +1215,8 @@ internal class ChatComposerOwner(
         val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
         val uploaded = draft.attachments.filter { it.reference != null }
         val attachments = uploaded.map { checkNotNull(it.reference) }
-        val hasText =
-            !entry.text.isBlankWebDraft() ||
-                draft.structuredParts.orEmpty().any {
-                    it.stringField("type") !in setOf("text", "file")
-                }
+        val hasPlainText = !entry.text.isBlankWebDraft()
+        val hasText = hasPlainText || draft.hasStructuredContent
         val structuredMessage =
             draft.structuredParts?.let {
                 wireMessage(it.replaceDraftText(entry.text).withDraftFiles(attachments))
@@ -1237,9 +1239,7 @@ internal class ChatComposerOwner(
                         }
                 else null,
                 SendRequestVariant1(
-                    prompt =
-                        if (hasText) entry.text.ifBlank { AttachmentOnlyPrompt }
-                        else AttachmentOnlyPrompt,
+                    prompt = if (hasPlainText) entry.text else AttachmentOnlyPrompt,
                     threadId = threadId,
                     clientEventId = eventId,
                     chatThreadSortEventId = UUID.randomUUID().toString(),

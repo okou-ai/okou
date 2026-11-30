@@ -309,13 +309,20 @@ internal constructor(
                     ForYouAction.OpenDirection -> {
                         val suggestion = card as ForYouCard.Suggestion
                         val id = suggestion.content.customOption.threadId
+                        val pending = attempt.pending
                         val chat =
-                            if (attempt.pending != null)
-                                ChatThreadMetadata(
-                                    attempt.pending.threadId,
-                                    state.direction?.chat?.title,
-                                )
-                            else id?.let { source(it, refresh = true) }
+                            when {
+                                pending == null -> id?.let { source(it, refresh = true) }
+                                pending.create != null -> null
+                                else ->
+                                    ChatThreadMetadata(
+                                        pending.threadId,
+                                        state.sourceTitles[pending.threadId]
+                                            ?: chats.uiState.value.threads
+                                                .firstOrNull { it.id == pending.threadId }
+                                                ?.title,
+                                    )
+                            }
                         mutable.update { it.copy(direction = ForYouDirection(card.id, chat)) }
                     }
                     is ForYouAction.SendDirection -> {

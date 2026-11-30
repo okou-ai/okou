@@ -235,6 +235,9 @@ data class ComposerState(
     internal fun attachments(target: ComposerTarget): List<DraftChatAttachment> =
         journal?.drafts?.get(draftKey(target))?.attachments.orEmpty()
 
+    internal fun canRestoreDraft(target: ComposerTarget): Boolean =
+        journal?.drafts?.get(draftKey(target))?.let { it.text.isEmpty() && !it.hasContent } != false
+
     internal fun attachmentSkip(target: ComposerTarget): AttachmentSkip? =
         attachments(target)
             .filter { it.reference == null && it.failure != null }
@@ -292,7 +295,7 @@ data class ComposerState(
             attachments.all { it.reference != null || it.failure != null } &&
             (!entry.text.isBlankWebDraft() ||
                 attachments.any { it.reference != null } ||
-                journal.drafts[draftKey]?.hasContent == true && attachments.isEmpty())
+                journal.drafts[draftKey]?.hasStructuredContent == true)
     }
 }
 

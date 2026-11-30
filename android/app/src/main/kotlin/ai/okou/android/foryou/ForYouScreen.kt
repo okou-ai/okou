@@ -16,8 +16,8 @@ import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.isBlankWebDraft
 import ai.okou.android.rememberContentReadSkeleton
-import ai.okou.android.state.ForYouCardPositions
 import ai.okou.android.state.ForYouFocusReturn
+import ai.okou.android.state.RecentPageState
 import ai.okou.android.state.rememberForYouFocusReturn
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -87,7 +87,7 @@ internal fun ForYouScreen(
     state: ForYouState,
     composer: ChatComposerModel,
     attachmentPicker: ChatAttachmentPicker?,
-    cardPositions: ForYouCardPositions,
+    cardPositions: RecentPageState,
     wide: Boolean,
 ) {
     val card = state.current

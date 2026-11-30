@@ -115,27 +115,13 @@ internal fun rememberForYouFocusReturn(): MutableState<ForYouFocusReturn?> = rem
 }
 
 @Composable
-internal fun rememberForYouCardId(): MutableState<String?> = rememberSaveable {
-    mutableStateOf(null)
-}
-
-@Composable
 internal fun rememberForYouEntryReturn(): MutableState<Boolean> = rememberSaveable {
     mutableStateOf(false)
 }
 
-internal class ForYouCardPositions(private val holder: SaveableStateHolder) {
-    @Composable
-    fun Content(id: String, content: @Composable () -> Unit) {
-        holder.SaveableStateProvider(id, content)
-    }
-}
-
 @Composable
-internal fun rememberForYouCardPositions(): ForYouCardPositions {
-    val holder = rememberSaveableStateHolder()
-    return remember(holder) { ForYouCardPositions(holder) }
-}
+internal fun rememberForYouCardPositions() =
+    rememberRecentPageState(SavedStatePolicy.FOR_YOU_CARD_STATES)
 
 @Composable
 internal fun rememberConnectorsOpen(): MutableState<Boolean> = rememberSaveable {
@@ -1048,6 +1034,9 @@ internal fun rememberWorkflowDiscardConfirmation(
 ): MutableState<Boolean> = rememberSaveable(workflowId, editing) { mutableStateOf(false) }
 
 internal class SavedUiIds(private val state: MutableState<List<String>>, private val limit: Int) {
+    val lastId: String?
+        get() = state.value.lastOrNull()
+
     fun record(id: String): List<String> {
         val next = (state.value - id) + id
         val evicted = next.dropLast(limit)
@@ -1062,10 +1051,13 @@ private fun rememberUiIds(limit: Int): SavedUiIds {
     return remember(state, limit) { SavedUiIds(state, limit) }
 }
 
-internal class ConversationUiState(
+internal class RecentPageState(
     private val holder: SaveableStateHolder,
     private val recent: SavedUiIds,
 ) {
+    val lastId: String?
+        get() = recent.lastId
+
     fun open(id: String) {
         recent.record(id).forEach(holder::removeState)
     }
@@ -1077,10 +1069,14 @@ internal class ConversationUiState(
 }
 
 @Composable
-internal fun rememberConversationUiState(): ConversationUiState {
+internal fun rememberConversationUiState() =
+    rememberRecentPageState(SavedStatePolicy.CONVERSATION_STATES)
+
+@Composable
+private fun rememberRecentPageState(limit: Int): RecentPageState {
     val holder = rememberSaveableStateHolder()
-    val recent = rememberUiIds(SavedStatePolicy.CONVERSATION_STATES)
-    return remember(holder, recent) { ConversationUiState(holder, recent) }
+    val recent = rememberUiIds(limit)
+    return remember(holder, recent) { RecentPageState(holder, recent) }
 }
 
 internal class JournalEditor(

@@ -29,18 +29,23 @@ data class EditableComposerDraft(
 )
 
 internal val EditableComposerDraft.hasContent: Boolean
+    get() = !text.isBlankWebDraft() || attachments.isNotEmpty() || hasStructuredContent
+
+internal val EditableComposerDraft.hasStructuredContent: Boolean
     get() =
-        !text.isBlankWebDraft() ||
-            attachments.isNotEmpty() ||
-            structuredParts.orEmpty().any {
-                it.stringField("type") !in setOf("text", "file")
-            }
+        structuredParts.orEmpty().any {
+            val type = it.stringField("type")
+            type != "text" && type != "file"
+        }
 
 internal data class EditableDraftContent(
     val text: String,
     val attachments: List<ChatAttachmentReference>,
     val structuredParts: List<JsonObject>? = null,
-)
+) {
+    val hasContent: Boolean
+        get() = !text.isBlankWebDraft() || attachments.isNotEmpty() || structuredParts != null
+}
 
 enum class ComposerSync {
     Idle,
@@ -126,11 +131,7 @@ internal fun ComposerDraft.structuredContent(): EditableDraftContent? {
     // A handoff can keep references that the plain editor cannot represent. Ensure they can
     // still be sent through the canonical serializer before installing the draft.
     wireMessage(parts)
-    val text =
-        parts
-            .filter { it.stringField("type") == "text" }
-            .joinToString("") { it.stringField("text").orEmpty() }
-    return EditableDraftContent(text, files, parts)
+    return EditableDraftContent(parts.draftText(), files, parts)
 }
 
 internal fun wireMessage(parts: List<JsonObject>): SendRequestVariant1UserMessage =
@@ -146,21 +147,39 @@ internal fun textDraftPart(text: String) = buildJsonObject {
     put("text", JsonPrimitive(text))
 }
 
+internal fun List<JsonObject>.draftText(): String = buildString {
+    for (part in this@draftText) if (part.stringField("type") == "text")
+        append(checkNotNull(part.stringField("text")))
+}
+
 internal fun List<JsonObject>.replaceDraftText(text: String): List<JsonObject> {
-    if (
-        filter { it.stringField("type") == "text" }
-            .joinToString("") {
-                it.stringField("text").orEmpty()
-            } == text
-    )
-        return this
-    val firstText = indexOfFirst { it.stringField("type") == "text" }
+    val original = draftText()
+    if (original == text) return this
+    val edited = text.takeUnless(String::isBlankWebDraft).orEmpty()
+    val prefix = original.commonPrefixWith(edited).length
+    val suffix = original.drop(prefix).commonSuffixWith(edited.drop(prefix)).length
+    val end = original.length - suffix
+    val insertion = edited.substring(prefix, edited.length - suffix)
+    var inserted = false
+    var offset = 0
+    // Keep every unchanged text span next to its original references. Replace only the edit.
     return buildList {
-        if (firstText == -1 && !text.isBlankWebDraft()) add(textDraftPart(text))
-        this@replaceDraftText.forEachIndexed { index, part ->
-            if (part.stringField("type") != "text") add(part)
-            else if (index == firstText && !text.isBlankWebDraft()) add(textDraftPart(text))
+        for (part in this@replaceDraftText) {
+            if (part.stringField("type") != "text") {
+                add(part)
+                continue
+            }
+            val previous = checkNotNull(part.stringField("text"))
+            val start = offset
+            offset += previous.length
+            val insertHere = !inserted && (prefix < offset || offset == original.length)
+            val before = previous.take((prefix - start).coerceIn(0, previous.length))
+            val after = previous.drop((end - start).coerceIn(0, previous.length))
+            val updated = if (insertHere) before + insertion + after else before + after
+            if (insertHere) inserted = true
+            if (updated.isNotEmpty()) add(if (updated == previous) part else textDraftPart(updated))
         }
+        if (!inserted && insertion.isNotEmpty()) add(0, textDraftPart(insertion))
     }
 }
 
@@ -185,6 +204,14 @@ internal fun ComposerDraft.plainText() =
 
 internal fun JsonObject.stringField(key: String) =
     (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+internal fun JsonObject.isMessageSource(): Boolean =
+    when (stringField("type")) {
+        "source",
+        "automation" -> true
+        "chat_thread" -> stringField("runId") != null
+        else -> false
+    }
 
 // Match Web's ECMAScript String.trim set; Kotlin isBlank differs for BOM and control characters.
 internal fun String.isBlankWebDraft() = all {

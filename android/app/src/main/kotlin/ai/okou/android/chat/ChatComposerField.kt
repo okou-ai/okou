@@ -798,7 +798,7 @@ private fun ComposerFeedback(
         )
         TextButton(
             onClick = { model.restoreDraft(target, key) },
-            enabled = entry.text.isEmpty() && state.attachments(target).isEmpty(),
+            enabled = state.canRestoreDraft(target),
             colors = actionColors,
         ) {
             Text(stringResource(R.string.composer_restore_draft))

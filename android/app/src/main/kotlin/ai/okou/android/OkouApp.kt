@@ -105,7 +105,6 @@ import ai.okou.android.state.rememberConversationLinkPosition
 import ai.okou.android.state.rememberConversationLinkReturns
 import ai.okou.android.state.rememberConversationQueueFlag
 import ai.okou.android.state.rememberConversationUiState
-import ai.okou.android.state.rememberForYouCardId
 import ai.okou.android.state.rememberForYouCardPositions
 import ai.okou.android.state.rememberForYouEntryReturn
 import ai.okou.android.state.rememberSearchWorkflowId
@@ -256,7 +255,6 @@ internal fun OkouApp(
             derivedStateOf { forYouState?.value?.openChat }
         }
     val forYouPositions = rememberForYouCardPositions()
-    var forYouCardId by rememberForYouCardId()
     var restoreForYouEntry by rememberForYouEntryReturn()
     if (forYou != null) {
         LifecycleResumeEffect(forYou) {
@@ -483,11 +481,11 @@ internal fun OkouApp(
             !showWorkflows &&
             !showingConnectors
     DisposableEffect(forYou, forYouVisible) {
-        forYou?.visible(forYouVisible, forYouCardId)
+        forYou?.visible(forYouVisible, forYouPositions.lastId)
         onDispose { if (forYouVisible) forYou?.visible(false) }
     }
     LaunchedEffect(selectedForYouCard) {
-        selectedForYouCard?.let { forYouCardId = it }
+        selectedForYouCard?.let(forYouPositions::open)
     }
     val listPositions =
         ChatListFilter.entries.map { filter -> key(filter) { rememberLazyListState() } }

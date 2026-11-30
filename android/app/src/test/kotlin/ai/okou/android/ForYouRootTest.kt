@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -28,6 +29,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -39,6 +43,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -61,29 +66,37 @@ class ForYouRootApplication : TestOkouApplication() {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ForYouRootTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val application
+        get() = RuntimeEnvironment.getApplication() as ForYouRootApplication
+
     private val feed
-        get() = (compose.activity.application as ForYouRootApplication).feed
+        get() = application.feed
 
     @After
     fun close() {
-        val fixture = feed
-        val jobs = compose.runOnIdle {
-            ViewModelProvider(compose.activity)[SessionModel::class.java]
-                .uiState
-                .value
-                .ready
-                ?.let { ready ->
-                    listOfNotNull(
-                        ready.chats.viewModelScope.coroutineContext[Job],
-                        ready.composer.viewModelScope.coroutineContext[Job],
-                        ready.forYou?.viewModelScope?.coroutineContext?.get(Job),
-                    )
-                }
-                .orEmpty()
-        }
-        fixture.use {
-            compose.activityRule.scenario.close()
-            compose.waitUntil(10_000) { jobs.all { it.isCompleted } }
+        feed.use {
+            try {
+                val jobs =
+                    compose.activityRule.scenario.use {
+                        compose.runOnIdle {
+                            ViewModelProvider(compose.activity)[SessionModel::class.java]
+                                .uiState
+                                .value
+                                .ready
+                                ?.let { ready ->
+                                    listOfNotNull(
+                                        ready.chats.viewModelScope.coroutineContext[Job],
+                                        ready.composer.viewModelScope.coroutineContext[Job],
+                                        ready.forYou?.viewModelScope?.coroutineContext?.get(Job),
+                                    )
+                                }
+                                .orEmpty()
+                        }
+                    }
+                compose.waitUntil(10_000) { jobs.all { it.isCompleted } }
+            } finally {
+                runBlocking { checkNotNull(application.journalStore).close() }
+            }
         }
     }
 
@@ -182,6 +195,10 @@ class ForYouRootTest {
         compose.onNodeWithTag("message_input").assertTextContains(SUGGESTION_NOTE)
         compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
         awaitText(label(R.string.for_you_action_failed))
+        compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor)).performClick()
+        compose.onNodeWithText(action).performScrollTo().performClick()
+        awaitText(label(R.string.for_you_target, "Personal chat"))
+        compose.onNodeWithTag("message_input").assertTextContains(SUGGESTION_NOTE)
         fixture.composer.disconnectSend = false
         compose.onNodeWithText(label(R.string.retry)).performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
@@ -210,15 +227,19 @@ class ForYouRootTest {
     }
 
     @Test
-    fun presetPreparesExistingDraftWithItsReferences() {
+    fun editingAndSendingAPresetKeepsTheDestinationReferencesInPlace() {
         val fixture = feed
         val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+        val presetSource =
+            Json.parseToJsonElement("""{"type":"source","kind":"slack"}""").jsonObject
+        fixture.presetSource = presetSource
         fixture.composer.drafts[path] =
-            kotlinx.serialization.json.Json.parseToJsonElement(
+            Json.parseToJsonElement(
                     """
             {"draftUserMessage":{"version":1,"parts":[
               {"type":"text","text":"My next step"},
-              {"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Project chat"},
+              {"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Project chat","runId":"$HISTORY_RUN"},
+              {"type":"text","text":" after the call"},
               {"type":"file","fileId":"$CHAT_EVENT","filenameSnapshot":"notes.txt","contentType":"text/plain"}
             ]},"draftAttachments":[{"id":"$CHAT_EVENT","filename":"notes.txt","contentType":"text/plain","size":35,"url":"https://static.example.test/notes.txt"}]}
             """
@@ -228,20 +249,50 @@ class ForYouRootTest {
         openFeed()
         compose.onNodeWithText("Continue in the original chat").performScrollTo().performClick()
         awaitText("Personal chat")
-        compose
-            .onNodeWithTag("message_input")
-            .assertTextContains(
-                "Sort the interview notes into next steps.\n\nMy next step",
-            )
+        val input = compose.onNodeWithTag("message_input")
+        val original = "Sort the interview notes into next steps.\n\nMy next step after the call"
+        val firstEdit = original.replace("My next step", "My revised next step")
+        input.assertTextContains(original)
+        input.performTextReplacement(firstEdit)
+        input.performTextReplacement("$firstEdit this week")
         compose.waitUntil(10_000) {
             shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS)
-            fixture.composer.drafts[path].toString().contains("Sort the interview notes")
+            fixture.composer.drafts[path].toString().contains("after the call this week")
+        }
+        fun assertReferencedText(parts: JsonArray) {
+            val suggestionContext =
+                parts
+                    .map { it.jsonObject }
+                    .single {
+                        it.getValue("type").jsonPrimitive.content == "additional_info"
+                    }
+            assertEquals(
+                "Suggested action source context: $presetSource",
+                suggestionContext.getValue("text").jsonPrimitive.content,
+            )
+            assertTrue(
+                parts.none { it.jsonObject.getValue("type").jsonPrimitive.content == "source" },
+            )
+            val tail = parts.takeLast(4).map { it.jsonObject }
+            assertEquals("My revised next step", tail[0].getValue("text").jsonPrimitive.content)
+            assertEquals(CHAT_IN_PROJECT, tail[1].getValue("threadId").jsonPrimitive.content)
+            assertEquals(HISTORY_RUN, tail[1].getValue("runId").jsonPrimitive.content)
+            assertEquals(
+                " after the call this week",
+                tail[2].getValue("text").jsonPrimitive.content,
+            )
+            assertEquals(CHAT_EVENT, tail[3].getValue("fileId").jsonPrimitive.content)
         }
         val merged = checkNotNull(fixture.composer.drafts[path])
-        assertTrue(merged.toString().contains("chat_thread"))
-        assertTrue(merged.toString().contains("notes.txt"))
+        assertReferencedText(
+            merged.getValue("draftUserMessage").jsonObject.getValue("parts").jsonArray,
+        )
         assertEquals(1, fixture.consumes.size)
         assertTrue(fixture.composer.inputs.isEmpty())
+        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
+        compose.waitUntil(10_000) { fixture.composer.inputs.isNotEmpty() }
+        val sent = fixture.composer.inputs.values.single()
+        assertReferencedText(sent.getValue("userMessage").jsonObject.getValue("parts").jsonArray)
     }
 
     private fun openFeed() {
