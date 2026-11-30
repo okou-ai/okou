@@ -1,0 +1,9 @@
+test_file	case_id	evidence	cold_samples_ms	cold_median_ms	cold_max_ms	selected_timeout_ms	failures
+src/signals/routes/__tests__/agentphone-public-journey.test.ts	agentphone.bdd-060	first-sweep	753.8,845.7,742.3	753.8	845.7	1000	0
+src/signals/routes/__tests__/agentphone-public-journey.test.ts	agentphone.bdd-061	first-sweep	926.6,684.1,700.5	700.5	926.6	1000	0
+src/signals/routes/__tests__/agentphone-public-journey.test.ts	agentphone.bdd-062	first-sweep	719.2,848.2,683.7	719.2	848.2	1000	0
+src/signals/routes/__tests__/agentphone-public-journey.test.ts	agentphone.bdd-091	first-sweep	924.7,883.2,967.2	924.7	967.2	1000	0
+src/signals/routes/__tests__/agentphone-public-journey.test.ts	agentphone.bdd-096	prior-revisit	711.1,722.7,746.2	722.7	746.2	800	0
+src/signals/routes/__tests__/agentphone-public-journey.test.ts	agentphone.bdd-142	first-sweep	661.5,634.2,655.3	655.3	661.5	800	0
+src/signals/routes/__tests__/agentphone-public-journey.test.ts	agentphone.bdd-143	first-sweep	667.1,669.2,656.0	667.1	669.2	800	0
+src/signals/routes/__tests__/agentphone-public-journey.test.ts	agentphone.bdd-128	first-sweep	895.0,830.0,952.2	895.0	952.2	1000	0

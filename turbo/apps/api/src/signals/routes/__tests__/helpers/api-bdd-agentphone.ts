@@ -7,6 +7,7 @@ import {
   type PhoneUploadCompleteBody,
   type PhoneUploadInitBody,
 } from "@okouai/api-contracts/contracts/integrations";
+import { integrationsAgentPhoneContract } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { HttpResponse, http } from "msw";
 import { HeadObjectCommand } from "@aws-sdk/client-s3";
@@ -30,6 +31,7 @@ import { integrationsPhoneUploadCompleteRoutes } from "../../integrations-phone-
 import { integrationsPhoneUploadInitRoutes } from "../../integrations-phone-upload-init";
 import { integrationsPhoneDownloadFileRoutes } from "../../integrations-phone-download-file";
 import { logsRoutes } from "../../logs";
+import { integrationsAgentPhoneRoutes } from "../../integrations-agentphone";
 
 const TEST_APP_ROUTES = Object.freeze([
   ...integrationsPhoneDownloadFileRoutes,
@@ -252,9 +254,17 @@ export function createAgentPhoneBddApi(context: TestContext) {
     statuses: readonly (200 | 400 | 401 | 404 | 500)[] = [200],
     webhookId: string | null = `evt-bdd-agentphone-${randomUUID()}`,
   ) {
-    const response = await integrations.requestAgentPhoneWebhook(
-      rawBody,
-      agentPhoneWebhookHeaders(rawBody, webhookId),
+    const client = setupApp({ context, routes: integrationsAgentPhoneRoutes })(
+      integrationsAgentPhoneContract,
+    );
+    const response = await accept(
+      client.webhook({
+        body: rawBody,
+        extraHeaders: {
+          "content-type": "application/json",
+          ...agentPhoneWebhookHeaders(rawBody, webhookId),
+        },
+      }),
       statuses,
     );
     if (response.status === 200) {
@@ -344,7 +354,9 @@ export function createAgentPhoneBddApi(context: TestContext) {
       return reactions;
     },
 
-    captureAgentPhoneSends(): AgentPhoneSendCapture {
+    captureAgentPhoneSends(
+      rejectSend?: (message: AgentPhoneProviderSend) => string | undefined,
+    ): AgentPhoneSendCapture {
       const messages: AgentPhoneProviderSend[] = [];
       const typing: string[] = [];
       server.use(
@@ -370,6 +382,13 @@ export function createAgentPhoneBddApi(context: TestContext) {
             if (!send.toNumber) {
               return HttpResponse.json(
                 { detail: "Provide to_number or recipients" },
+                { status: 422 },
+              );
+            }
+            const rejection = rejectSend?.(send);
+            if (rejection) {
+              return HttpResponse.json(
+                { error: { code: rejection } },
                 { status: 422 },
               );
             }
