@@ -307,6 +307,19 @@ describe("Computer Use command creation", () => {
           hostId: agentHost.hostId,
         });
         clearExternalEffects();
+        await computerUse.requestCreateComputerUseReadCommand(
+          { bearer: agent.bearer },
+          { kind: "apps.list", hostId: sessionHost.hostId },
+          [403],
+        );
+        await computerUse.requestCreateComputerUseReadCommand(
+          sessionActor,
+          { kind: "apps.list", hostId: agentHost.hostId },
+          [403],
+        );
+        expect(
+          channelsPublishedTo(context.mocks, "commandsChanged"),
+        ).toStrictEqual([]);
         const agentCreated = await createCommand("write", {
           bearer: agent.bearer,
         });
