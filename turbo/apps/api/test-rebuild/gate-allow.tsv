@@ -158,3 +158,4 @@ webhooks-agent-firewall-auth.bdd-051	lark token refresh failed	Given: Lark retur
 webhooks-agent-firewall-auth.bdd-062	Rejected forbidden model-provider owner	When: a Run presents model-provider metadata naming a different user; Then: HTTP 403
 pf-286	^\[WARN\]\[webhook:complete\] Run failed \{$	The authenticated sandbox deliberately reports finalization_failed. The scenario asserts the persisted failure reason in the Run and chat, and this is its expected production diagnostic.
 integrations-email-002	^\[ERROR\]\[App\] Unhandled request error: Email workspace initialization is pending \{$	Signed consent arrives before organization initialization. The test reads the rejected response, starts initialization through its webhook and verifies successful replay.
+wallet-074	^\[WARN\]\[api:link-wallet\] Link wallet provider request failed \{$	The simulated Link approval provider returns HTTP 503 before the explicit retry recovers the recorded purchase.
