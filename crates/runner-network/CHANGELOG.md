@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.3](https://github.com/okou-ai/okou/compare/runner-network-v0.7.2...runner-network-v0.7.3) (2026-11-30)
+
+
+### Refactoring
+
+* **runner-network:** borrow state in network log callbacks ([#51994](https://github.com/okou-ai/okou/issues/51994)) ([9d1767f](https://github.com/okou-ai/okou/commit/9d1767f54a33aba07ad6a5fb9788213076f64223))
+
 ## [0.7.2](https://github.com/okou-ai/okou/compare/runner-network-v0.7.1...runner-network-v0.7.2) (2026-11-29)
 
 

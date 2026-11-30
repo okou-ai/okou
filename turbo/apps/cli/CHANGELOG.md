@@ -1,5 +1,12 @@
 # Changelog
 
+## [10.47.5](https://github.com/okou-ai/okou/compare/cli-v10.47.4...cli-v10.47.5) (2026-11-30)
+
+
+### Bug Fixes
+
+* target remote channels and recover device access ([#51984](https://github.com/okou-ai/okou/issues/51984)) ([3a61865](https://github.com/okou-ai/okou/commit/3a6186550bbc788226e2ef50fc7e9a2c32c47866))
+
 ## [10.47.4](https://github.com/okou-ai/okou/compare/cli-v10.47.3...cli-v10.47.4) (2026-11-30)
 
 
