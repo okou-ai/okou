@@ -103,6 +103,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -127,6 +128,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -434,28 +436,56 @@ private fun WorkflowToolbar(
 ) {
     val backModifier = if (backFocus == null) Modifier else Modifier.focusRequester(backFocus)
     Column {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = backModifier.workspaceSearchFocusOutline(CircleShape),
-                enabled = backEnabled,
-            ) {
-                Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
+        Layout(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            content = {
+                IconButton(
+                    onClick = onBack,
+                    modifier = backModifier.workspaceSearchFocusOutline(CircleShape),
+                    enabled = backEnabled,
+                ) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
+                }
+                Text(
+                    title,
+                    Modifier.semantics { heading() },
+                    style =
+                        MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                )
+                action?.invoke()
+            },
+        ) { measurables, constraints ->
+            val width = constraints.maxWidth
+            val gap = 4.dp.roundToPx()
+            val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+            val back = measurables[0].measure(childConstraints)
+            val titleMeasurable = measurables[1]
+            val actionButton = measurables.getOrNull(2)?.measure(childConstraints)
+            val titleStart = back.width + gap
+            val titleWidth = (width - titleStart).coerceAtLeast(0)
+            val inlineWidth =
+                if (actionButton == null) titleWidth else titleWidth - actionButton.width - gap
+            val inline =
+                actionButton == null ||
+                    titleMeasurable.maxIntrinsicWidth(childConstraints.maxHeight) <= inlineWidth
+            val heading =
+                titleMeasurable.measure(
+                    childConstraints.copy(maxWidth = if (inline) inlineWidth else titleWidth),
+                )
+            val rowHeight = maxOf(64.dp.roundToPx(), back.height, heading.height)
+            val topHeight = if (inline) maxOf(rowHeight, actionButton?.height ?: 0) else rowHeight
+            val height = topHeight + if (inline) 0 else actionButton.height
+            layout(width, constraints.constrainHeight(height)) {
+                back.placeRelative(0, (topHeight - back.height) / 2)
+                heading.placeRelative(titleStart, (topHeight - heading.height) / 2)
+                actionButton?.placeRelative(
+                    width - actionButton.width,
+                    if (inline) (topHeight - actionButton.height) / 2 else topHeight,
+                )
             }
-            Text(
-                title,
-                Modifier.weight(1f).semantics { heading() },
-                style =
-                    MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-            )
-            action?.invoke()
         }
         HorizontalDivider()
     }
