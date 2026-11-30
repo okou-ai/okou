@@ -105,7 +105,10 @@ class ForYouRootTest {
                                 .orEmpty()
                         }
                     }
-                compose.waitUntil(10_000) { jobs.all { it.isCompleted } }
+                compose.waitUntil(10_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    jobs.all { it.isCompleted }
+                }
             } finally {
                 runBlocking { checkNotNull(application.journalStore).close() }
             }
