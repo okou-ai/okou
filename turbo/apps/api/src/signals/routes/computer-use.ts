@@ -278,7 +278,7 @@ const shellAuthorizationRequired = Object.freeze({
     error: Object.freeze({
       code: "SHELL_AUTHORIZATION_REQUIRED",
       message:
-        "Shell access requires one-hour approval in this chat. Run okou computer-use shell request-access --reason '<purpose>', passing the same Desktop connection ID using the option shown by request-access --help for a Remote Device. Share the authorization link and end this Run.",
+        "Shell access requires one-hour approval in this chat. Run okou computer-use shell request-access --reason '<purpose>', passing the same --connection-id for a Remote Device. Share the authorization link and end this Run.",
     }),
   }),
 });

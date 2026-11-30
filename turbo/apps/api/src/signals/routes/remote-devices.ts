@@ -1,8 +1,7 @@
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import {
   remoteDevicesContract,
   type RemoteDeviceConnectionKind,
-  type RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
@@ -123,35 +122,6 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-function legacyDirectoryItem({
-  connections,
-  ...device
-}: RemoteDeviceDirectoryItem) {
-  return { ...device, channels: connections };
-}
-
-const legacyList$ = command(async ({ set }, signal: AbortSignal) => {
-  const { body } = await set(list$, signal);
-  signal.throwIfAborted();
-  return {
-    status: 200 as const,
-    body: { devices: body.devices.map(legacyDirectoryItem) },
-  };
-});
-
-const legacyListForRun$ = command(async ({ set }, signal: AbortSignal) => {
-  const result = await set(listForRun$, signal);
-  signal.throwIfAborted();
-  if (result.status !== 200) {
-    return result;
-  }
-  const { chatThreadId, devices } = result.body;
-  return {
-    status: 200 as const,
-    body: { chatThreadId, devices: devices.map(legacyDirectoryItem) },
-  };
-});
-
 const create$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const body = await get(bodyResultOf(remoteDevicesContract.create));
@@ -209,54 +179,46 @@ const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: remoteDeviceView(row) };
 });
 
-const moveParams$ = pathParamsOf(remoteDevicesContract.moveConnection);
-const legacyMoveParams$ = computed((get) => {
-  const { deviceId, kind, channelId } = get(
-    pathParamsOf(remoteDevicesContract.legacyMove),
+const moveConnection$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const { deviceId, kind, connectionId } = get(
+    pathParamsOf(remoteDevicesContract.moveConnection),
   );
-  return { deviceId, kind, connectionId: channelId };
-});
-
-function moveConnection(params$: typeof moveParams$) {
-  return command(async ({ get, set }, signal: AbortSignal) => {
-    const { deviceId, kind, connectionId } = get(params$);
-    const owner = get(organizationAuthContext$);
-    const table = connectionTables[kind];
-    const result = await settle(
-      set(writeDb$)
-        .update(table)
-        .set({ remoteDeviceId: deviceId })
-        .where(
-          and(
-            eq(table.id, connectionId),
-            eq(table.orgId, owner.orgId),
-            eq(table.userId, owner.userId),
-            remoteDeviceDestination(owner, deviceId),
-            kind === "desktop" ? isNull(computerUseHosts.revokedAt) : undefined,
-          ),
-        )
-        .returning({ id: table.id }),
-    );
-    signal.throwIfAborted();
-    if (!result.ok) {
-      if (
-        isForeignKeyViolation(
-          result.error,
-          `${getTableName(table)}_remote_device_owner_fk`,
-        )
-      ) {
-        return missing;
-      }
-      throw result.error;
-    }
-    if (result.value.length === 0) {
+  const owner = get(organizationAuthContext$);
+  const table = connectionTables[kind];
+  const result = await settle(
+    set(writeDb$)
+      .update(table)
+      .set({ remoteDeviceId: deviceId })
+      .where(
+        and(
+          eq(table.id, connectionId),
+          eq(table.orgId, owner.orgId),
+          eq(table.userId, owner.userId),
+          remoteDeviceDestination(owner, deviceId),
+          kind === "desktop" ? isNull(computerUseHosts.revokedAt) : undefined,
+        ),
+      )
+      .returning({ id: table.id }),
+  );
+  signal.throwIfAborted();
+  if (!result.ok) {
+    if (
+      isForeignKeyViolation(
+        result.error,
+        `${getTableName(table)}_remote_device_owner_fk`,
+      )
+    ) {
       return missing;
     }
-    await publishRemoteDevicesChangedSafely(owner);
-    signal.throwIfAborted();
-    return { status: 204 as const, body: undefined };
-  });
-}
+    throw result.error;
+  }
+  if (result.value.length === 0) {
+    return missing;
+  }
+  await publishRemoteDevicesChangedSafely(owner);
+  signal.throwIfAborted();
+  return { status: 204 as const, body: undefined };
+});
 
 const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
@@ -454,14 +416,6 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
     handler: authRoute(runAuth, listForRun$),
   },
   {
-    route: remoteDevicesContract.legacyList,
-    handler: authRoute(ownerAuth, legacyList$),
-  },
-  {
-    route: remoteDevicesContract.legacyListForRun,
-    handler: authRoute(runAuth, legacyListForRun$),
-  },
-  {
     route: remoteDevicesContract.create,
     handler: authRoute(ownerAuth, create$),
   },
@@ -471,11 +425,7 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   },
   {
     route: remoteDevicesContract.moveConnection,
-    handler: authRoute(ownerAuth, moveConnection(moveParams$)),
-  },
-  {
-    route: remoteDevicesContract.legacyMove,
-    handler: authRoute(ownerAuth, moveConnection(legacyMoveParams$)),
+    handler: authRoute(ownerAuth, moveConnection$),
   },
   {
     route: remoteDevicesContract.setAccess,

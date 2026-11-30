@@ -45,11 +45,6 @@ const connection = object({
 });
 const directoryDevice = device.extend({ connections: array(connection) });
 const directory = object({ devices: array(directoryDevice) });
-// Installed iOS clients and pinned CLIs decode this field. Retire the original
-// routes once those clients have aged out (see #52033).
-const legacyDirectory = object({
-  devices: array(device.extend({ channels: array(connection) })),
-});
 const deviceName = string().trim().min(1).max(120);
 const createDevice = object({
   id: uuid(),
@@ -77,21 +72,6 @@ export const remoteDevicesContract = c.router({
     headers: authHeadersSchema,
     responses: { ...errors, 200: directory.extend({ chatThreadId: uuid() }) },
   },
-  legacyList: {
-    method: "GET",
-    path: "/api/remote-devices",
-    headers: authHeadersSchema,
-    responses: { ...errors, 200: legacyDirectory },
-  },
-  legacyListForRun: {
-    method: "GET",
-    path: "/api/run/remote-devices",
-    headers: authHeadersSchema,
-    responses: {
-      ...errors,
-      200: legacyDirectory.extend({ chatThreadId: uuid() }),
-    },
-  },
   create: {
     method: "POST",
     path: "/api/remote-devices",
@@ -113,17 +93,6 @@ export const remoteDevicesContract = c.router({
     pathParams: devicePath.extend({
       kind: remoteDeviceConnectionKindSchema,
       connectionId: uuid(),
-    }),
-    headers: authHeadersSchema,
-    body: c.noBody(),
-    responses: { ...errors, 204: c.noBody() },
-  },
-  legacyMove: {
-    method: "PUT",
-    path: "/api/remote-devices/:deviceId/channels/:kind/:channelId",
-    pathParams: devicePath.extend({
-      kind: remoteDeviceConnectionKindSchema,
-      channelId: uuid(),
     }),
     headers: authHeadersSchema,
     body: c.noBody(),

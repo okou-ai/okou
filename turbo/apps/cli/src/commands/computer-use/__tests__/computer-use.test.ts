@@ -266,7 +266,7 @@ describe("computer-use command visibility", () => {
       "With Remote Devices enabled, start a new Run",
     );
     expect(errorOutput).toContain("okou remote list --json");
-    expect(errorOutput).toContain("okou computer-use list-apps --help");
+    expect(errorOutput).toContain("--connection-id");
     expect(errorOutput).toContain(
       "ask the user to select an Okou Desktop host for this chat or Slack thread",
     );
@@ -566,88 +566,85 @@ describe("computer-use command visibility", () => {
     await expect(readFile(testAppStatePath(), "utf8")).resolves.toBe(appState);
   });
 
-  it.each(["--connection-id", "--channel-id"])(
-    "targets the selected Desktop connection with %s when clicking",
-    async (flag) => {
-      vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-      vi.stubEnv("OKOU_TOKEN", "test-token");
+  it("targets the selected Desktop connection when clicking", async () => {
+    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+    vi.stubEnv("OKOU_TOKEN", "test-token");
 
-      server.use(
-        http.post(
-          "http://localhost:3000/api/computer-use/write-commands",
-          async ({ request }) => {
-            const body = (await request.json()) as Record<string, unknown>;
-            expect(body).toMatchObject({
-              kind: "element.click",
-              hostId: desktopConnectionId,
+    server.use(
+      http.post(
+        "http://localhost:3000/api/computer-use/write-commands",
+        async ({ request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          expect(body).toMatchObject({
+            kind: "element.click",
+            hostId: desktopConnectionId,
+            app: "Slack",
+            snapshotId: "snap_1",
+            x: 680,
+            y: 600,
+            button: "right",
+            clickCount: 2,
+            timeoutMs: 10_000,
+          });
+          return HttpResponse.json({
+            commandId: "cmd_click",
+            status: "queued",
+          });
+        },
+      ),
+      http.get(
+        "http://localhost:3000/api/computer-use/commands/cmd_click",
+        () => {
+          return HttpResponse.json({
+            id: "cmd_click",
+            kind: "element.click",
+            status: "succeeded",
+            hostId: "host_1",
+            hostName: "Desktop",
+            payload: {
               app: "Slack",
               snapshotId: "snap_1",
               x: 680,
               y: 600,
               button: "right",
               clickCount: 2,
-              timeoutMs: 10_000,
-            });
-            return HttpResponse.json({
-              commandId: "cmd_click",
-              status: "queued",
-            });
-          },
-        ),
-        http.get(
-          "http://localhost:3000/api/computer-use/commands/cmd_click",
-          () => {
-            return HttpResponse.json({
-              id: "cmd_click",
-              kind: "element.click",
-              status: "succeeded",
-              hostId: "host_1",
-              hostName: "Desktop",
-              payload: {
-                app: "Slack",
-                snapshotId: "snap_1",
-                x: 680,
-                y: 600,
-                button: "right",
-                clickCount: 2,
-              },
-              result: { action: { summary: "Clicked 680,600" } },
-              timeoutMs: 10_000,
-              createdAt: "2026-05-21T10:00:00.000Z",
-              claimedAt: "2026-05-21T10:00:01.000Z",
-              completedAt: "2026-05-21T10:00:02.000Z",
-            });
-          },
-        ),
-      );
+            },
+            result: { action: { summary: "Clicked 680,600" } },
+            timeoutMs: 10_000,
+            createdAt: "2026-05-21T10:00:00.000Z",
+            claimedAt: "2026-05-21T10:00:01.000Z",
+            completedAt: "2026-05-21T10:00:02.000Z",
+          });
+        },
+      ),
+    );
 
-      await computerUseCommand.parseAsync([
-        "node",
-        "cli",
-        "click",
-        flag,
-        desktopConnectionId,
-        "--app",
-        "Slack",
-        "--snapshot-id",
-        "snap_1",
-        "--x",
-        "680",
-        "--y",
-        "600",
-        "--button",
-        "right",
-        "--click-count",
-        "2",
-        "--timeout",
-        "10",
-      ]);
+    await computerUseCommand.parseAsync([
+      "node",
+      "cli",
+      "click",
+      "--connection-id",
+      desktopConnectionId,
+      "--app",
+      "Slack",
+      "--snapshot-id",
+      "snap_1",
+      "--x",
+      "680",
+      "--y",
+      "600",
+      "--button",
+      "right",
+      "--click-count",
+      "2",
+      "--timeout",
+      "10",
+    ]);
 
-      const output = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(output).toContain('"status": "succeeded"');
-      expect(output).toContain('"summary": "Clicked 680,600"');
-    },
-  );
+    const output = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(output).toContain('"status": "succeeded"');
+    expect(output).toContain('"summary": "Clicked 680,600"');
+  });
 
   it("should send click element indexes", async () => {
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");

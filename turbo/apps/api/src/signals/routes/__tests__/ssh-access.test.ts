@@ -469,36 +469,6 @@ describe("live chat SSH Run inventory", () => {
       [200],
     );
     expect(connections.connections).toStrictEqual([connection]);
-
-    // Installed clients still use the original directory and move endpoints.
-    const legacyMove = (deviceId: string) => {
-      return policy.legacyMove({
-        headers,
-        params: { deviceId, kind: "ssh", channelId: connection.id },
-        body: undefined,
-      });
-    };
-    await accept(legacyMove(foreignId), [404]);
-    await accept(legacyMove(source.id), [204]);
-
-    const { body: legacyDirectory } = await accept(
-      policy.legacyList({ headers }),
-      [200],
-    );
-    expect(legacyDirectory.devices).toMatchObject([
-      { id: source.id, channels: [{ id: connection.id, kind: "ssh" }] },
-      { id: destinationId, channels: [] },
-    ]);
-    const { body: legacyRun } = await accept(
-      policy.legacyListForRun({ headers: f.token() }),
-      [200],
-    );
-    expect(legacyRun).toMatchObject({
-      chatThreadId: f.threadId,
-      devices: [
-        { id: source.id, channels: [{ id: connection.id, kind: "ssh" }] },
-      ],
-    });
   });
 
   it("admits a running SSH client on approval and distinguishes changed configuration from expiry", async () => {

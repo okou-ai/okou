@@ -75,7 +75,7 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
       403,
       "SHELL_CONTEXT_UNSUPPORTED",
       deviceMode
-        ? "Pass the Desktop connection ID from okou remote list --json using the option shown by okou computer-use shell request-access --help"
+        ? "Pass --connection-id with the Desktop connection ID from okou remote list --json"
         : "Select a computer for this chat before starting a new Run",
     );
   }

@@ -25,10 +25,10 @@ export function createComputerUsePrompt(
         event && !automation
           ? [
               "# Computer Use",
-              "Find the Desktop connection with `okou remote list --json`. After confirming device access, pass its connection ID using the option shown by `okou computer-use list-apps --help`.",
+              "Find the Desktop connection with `okou remote list --json`. After confirming device access, pass its ID as `--connection-id` to Computer Use commands.",
               ...(shellEnabled && event.contextType === "web"
                 ? [
-                    "Desktop Shell also needs approval for this Web Chat and computer. Check `okou computer-use shell request-access --help` for the connection option. Supply the same Desktop connection ID to the approval request and every Shell command, and give the reason with `--reason <purpose>`. See `okou computer-use shell --help` for approval and session behavior.",
+                    "Desktop Shell also needs approval for this Web Chat and computer. Use `okou computer-use shell request-access --connection-id <desktop-connection-id> --reason <purpose>` and pass the same connection ID to every Shell command. See `okou computer-use shell --help` for approval and session behavior.",
                   ]
                 : []),
             ].join("\n")
