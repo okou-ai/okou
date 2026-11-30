@@ -101,10 +101,10 @@ import { automaticMcpCatalogFixture } from "./helpers/connector-automatic-catalo
 import { createRouteMocks } from "./helpers/route-test";
 import { useSecretKmsProbe } from "./helpers/secret-kms-probe";
 import {
-  generatedStripeCustomerId,
   generatedStripeSubscriptionId,
   postSubscriptionInvoicePaid,
 } from "./helpers/stripe-billing-webhook";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -530,7 +530,7 @@ function prepareRunEnvironment(
               orgId,
               userId: actor.userId,
               tier: "pro",
-              customerId: generatedStripeCustomerId(),
+              customerId: apiTestStripeCustomerId(orgId),
               subscriptionId: generatedStripeSubscriptionId(),
               currentPeriodEnd: periodEnd,
             }),

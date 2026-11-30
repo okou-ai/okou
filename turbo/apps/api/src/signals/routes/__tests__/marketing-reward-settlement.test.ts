@@ -37,10 +37,10 @@ import {
   settleMarketingRequest,
 } from "./helpers/marketing-reward-consumer";
 import {
-  generatedStripeCustomerId,
   generatedStripeSubscriptionId,
   postSubscriptionInvoicePaid,
 } from "./helpers/stripe-billing-webhook";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const SETTLEMENT_SECRET =
   "marketing-reward-workflow-settlement-1234567890123456";
@@ -280,7 +280,7 @@ describe("Marketing reward settlement", () => {
           orgId,
           userId: admin.userId,
           tier: "team",
-          customerId: generatedStripeCustomerId(),
+          customerId: apiTestStripeCustomerId(orgId),
           subscriptionId: generatedStripeSubscriptionId(),
           currentPeriodEnd: periodEnd,
         }),

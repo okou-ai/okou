@@ -46,7 +46,10 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { array, literal, object, string, type infer as zInfer } from "zod";
 
-import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
+import {
+  apiTestS3PresignedUrl,
+  apiTestStripeCustomerId,
+} from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -90,7 +93,6 @@ import { readExecutionContentBundle } from "./helpers/execution-content-bundle";
 import { memoryArchive } from "./helpers/public-runner-memory";
 import { createRouteMocks } from "./helpers/route-test";
 import {
-  generatedStripeCustomerId,
   generatedStripeSubscriptionId,
   postSubscriptionInvoicePaid,
 } from "./helpers/stripe-billing-webhook";
@@ -664,7 +666,7 @@ async function grantProSubscription(actor: ApiTestUser): Promise<void> {
     orgId: actor.orgId,
     userId: actor.userId,
     tier: "pro",
-    customerId: generatedStripeCustomerId(),
+    customerId: apiTestStripeCustomerId(actor.orgId),
     subscriptionId: generatedStripeSubscriptionId(),
     currentPeriodEnd: periodEnd,
   });

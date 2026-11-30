@@ -60,10 +60,10 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
 import {
-  generatedStripeCustomerId,
   generatedStripeSubscriptionId,
   postSubscriptionInvoicePaid,
 } from "./helpers/stripe-billing-webhook";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -266,7 +266,7 @@ function prepareCatalogRunEnv(options?: {
             orgId,
             userId: actor.userId,
             tier: "pro",
-            customerId: generatedStripeCustomerId(),
+            customerId: apiTestStripeCustomerId(orgId),
             subscriptionId: generatedStripeSubscriptionId(),
             currentPeriodEnd: periodEnd,
           });

@@ -13,10 +13,10 @@ import { createHostBddApi } from "./helpers/api-bdd-host";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 import {
-  generatedStripeCustomerId,
   generatedStripeSubscriptionId,
   postSubscriptionInvoicePaid,
 } from "./helpers/stripe-billing-webhook";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
 const store = createStore();
@@ -63,7 +63,7 @@ async function proOwner(): Promise<ApiTestUser> {
     orgId: owner.orgId ?? "",
     userId: owner.userId,
     tier: "pro",
-    customerId: generatedStripeCustomerId(),
+    customerId: apiTestStripeCustomerId(owner.orgId ?? ""),
     subscriptionId: generatedStripeSubscriptionId(),
     currentPeriodEnd: new Date(now() + 30 * 86_400_000),
   });

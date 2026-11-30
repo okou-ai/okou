@@ -1305,7 +1305,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       );
 
       for (const content of [systemPrompt, activeInput.prompt]) {
-        expect(content).toContain("Output format: PPTX");
+        expect(content).toContain("Package output format: PPTX");
         expect(content).toContain(
           "okou resource pull template:pptx-schoolhouse-runbook",
         );
@@ -1400,7 +1400,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       );
 
       for (const content of [systemPrompt, activeInput.prompt]) {
-        expect(content).toContain("Output format: HTML");
+        expect(content).toContain("Package output format: HTML");
         expect(content).toContain(
           "okou resource pull template:html-ppt-schoolhouse-runbook",
         );

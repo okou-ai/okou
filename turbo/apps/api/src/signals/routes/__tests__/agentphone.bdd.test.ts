@@ -57,10 +57,10 @@ import {
 import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import {
-  generatedStripeCustomerId,
   generatedStripeSubscriptionId,
   postSubscriptionInvoicePaid,
 } from "./helpers/stripe-billing-webhook";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
 
@@ -219,7 +219,7 @@ function createAgentPhoneSuite() {
       orgId: actor.orgId,
       userId: actor.userId,
       tier: "pro",
-      customerId: generatedStripeCustomerId(),
+      customerId: apiTestStripeCustomerId(actor.orgId),
       subscriptionId: generatedStripeSubscriptionId(),
       currentPeriodEnd: new Date(now() + 30 * 24 * 60 * 60 * 1000),
     });

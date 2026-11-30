@@ -224,14 +224,13 @@ describe("POST /api/welcome-chat-threads", () => {
   async function lapsedProWelcome() {
     const member = bdd.user();
     bdd.acceptStorageWrites();
-    await Promise.all([
-      runs.grantProEntitlement(member, {
-        periodEndUnix: Math.floor(now() / 1000) - 90 * 86_400,
-      }),
-      runs.ensurePersonalSubscriptionModel(member, {
-        model: "claude-fable-5-1",
-      }),
-    ]);
+    // The model preference needs the plan entitlement the grant creates.
+    await runs.grantProEntitlement(member, {
+      periodEndUnix: Math.floor(now() / 1000) - 90 * 86_400,
+    });
+    await runs.ensurePersonalSubscriptionModel(member, {
+      model: "claude-fable-5-1",
+    });
     context.mocks.ably.publish.mockRejectedValue(
       new Error("Realtime publish unavailable"),
     );

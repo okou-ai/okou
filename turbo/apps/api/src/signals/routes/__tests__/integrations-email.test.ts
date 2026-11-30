@@ -62,10 +62,10 @@ import { ClerkUserNotFoundTestError } from "./helpers/clerk-users";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 import {
-  generatedStripeCustomerId,
   generatedStripeSubscriptionId,
   postSubscriptionInvoicePaid,
 } from "./helpers/stripe-billing-webhook";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
 
@@ -548,7 +548,7 @@ function createEmailHarness() {
         orgId,
         userId,
         tier: "pro",
-        customerId: generatedStripeCustomerId(),
+        customerId: apiTestStripeCustomerId(orgId),
         subscriptionId: generatedStripeSubscriptionId(),
         currentPeriodEnd: new Date(realWallNow + 30 * 24 * 60 * 60 * 1000),
       }),
@@ -2240,7 +2240,7 @@ describe("Email integration runs", () => {
           orgId,
           userId,
           tier: "pro",
-          customerId: generatedStripeCustomerId(),
+          customerId: apiTestStripeCustomerId(orgId),
           subscriptionId: generatedStripeSubscriptionId(),
           currentPeriodEnd,
         }),

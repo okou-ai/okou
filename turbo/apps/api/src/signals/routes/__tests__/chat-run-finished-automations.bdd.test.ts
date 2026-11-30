@@ -487,14 +487,13 @@ describe("chat-run-finished workflow automations", () => {
         }),
       ),
       runnerReady,
-      owner.run(() => {
-        return runs.grantProEntitlement(actor);
+      // The model preference needs the plan entitlement the grant creates.
+      owner.run(async () => {
+        await runs.grantProEntitlement(actor);
+        if (args.withClaudeSubscription) {
+          await runs.ensurePersonalSubscriptionModel(actor);
+        }
       }),
-      args.withClaudeSubscription
-        ? owner.run(() => {
-            return runs.ensurePersonalSubscriptionModel(actor);
-          })
-        : Promise.resolve(),
     ]);
 
     const watchedThreadId = watchedThread.body.id;

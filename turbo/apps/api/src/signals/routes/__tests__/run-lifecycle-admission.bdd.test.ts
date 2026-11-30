@@ -581,12 +581,11 @@ async function rejectSuspendedEntitlementSend(args: {
   const actor = bdd.user();
   const runs = createRunsApi(context);
   const webhooks = createWebhookCallbackApi(context);
-  const [{ customerId, subscriptionId }] = await Promise.all([
-    runs.grantProEntitlement(actor),
-    runs.ensurePersonalSubscriptionModel(actor, {
-      model: "claude-fable-5-1",
-    }),
-  ]);
+  // The model preference needs the plan entitlement the grant creates.
+  const { customerId, subscriptionId } = await runs.grantProEntitlement(actor);
+  await runs.ensurePersonalSubscriptionModel(actor, {
+    model: "claude-fable-5-1",
+  });
 
   webhooks.configureStripeBillingEnv();
   context.mocks.stripe.customers.retrieve.mockResolvedValue({

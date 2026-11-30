@@ -28,11 +28,11 @@ import { holdDownloadSigning } from "./helpers/hold-download-signing";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import {
-  generatedStripeCustomerId,
   generatedStripeSubscriptionId,
   postSubscriptionInvoicePaid,
   refreshConcurrencyEntitlement,
 } from "./helpers/stripe-billing-webhook";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 function clerkProfile(actor: ApiTestUser) {
   const emailId = `email_${actor.userId}`;
@@ -395,7 +395,7 @@ describe("run-reads.bdd", () => {
           orgId,
           userId: actor.userId,
           tier: "team",
-          customerId: generatedStripeCustomerId(),
+          customerId: apiTestStripeCustomerId(orgId),
           subscriptionId: generatedStripeSubscriptionId(),
           currentPeriodEnd: periodEnd,
         }),
@@ -588,7 +588,7 @@ describe("run-reads.bdd", () => {
           orgId,
           userId: actor.userId,
           tier: "pro",
-          customerId: generatedStripeCustomerId(),
+          customerId: apiTestStripeCustomerId(orgId),
           subscriptionId: generatedStripeSubscriptionId(),
           currentPeriodEnd: periodEnd,
         }),
@@ -745,7 +745,7 @@ describe("run-reads.bdd", () => {
         orgId,
         userId: actor.userId,
         tier: "team",
-        customerId: generatedStripeCustomerId(),
+        customerId: apiTestStripeCustomerId(orgId),
         subscriptionId: generatedStripeSubscriptionId(),
         currentPeriodEnd: periodEnd,
       }),

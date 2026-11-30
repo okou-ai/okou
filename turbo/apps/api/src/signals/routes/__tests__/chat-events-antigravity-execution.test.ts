@@ -31,10 +31,10 @@ import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
 import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
 import {
-  generatedStripeCustomerId,
   generatedStripeSubscriptionId,
   postSubscriptionInvoicePaid,
 } from "./helpers/stripe-billing-webhook";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
 const fixture = createChatEventsFixture(context);
@@ -128,7 +128,7 @@ function prepareAntigravityMember() {
         orgId,
         userId: actor.userId,
         tier: "pro",
-        customerId: generatedStripeCustomerId(),
+        customerId: apiTestStripeCustomerId(orgId),
         subscriptionId: generatedStripeSubscriptionId(),
         currentPeriodEnd: periodEnd,
       }),

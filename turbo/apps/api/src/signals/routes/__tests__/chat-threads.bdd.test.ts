@@ -56,7 +56,6 @@ import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createRouteMocks } from "./helpers/route-test";
 import {
-  generatedStripeCustomerId,
   generatedStripeSubscriptionId,
   postSubscriptionInvoicePaid,
 } from "./helpers/stripe-billing-webhook";
@@ -71,6 +70,7 @@ import {
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { countPublishedTo } from "./helpers/realtime-publications";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -369,7 +369,7 @@ describe("CHAT-01 thread detail, create, and delete cascades", () => {
   it("chat-threads.bdd-011 stores canonical Auto intent for limited-free-1 workspaces", async () => {
     const member = createBddApi(context).user();
     const orgId = member.orgId ?? "";
-    const customerId = generatedStripeCustomerId();
+    const customerId = apiTestStripeCustomerId(orgId);
     const subscriptionId = generatedStripeSubscriptionId();
     await postSubscriptionInvoicePaid(context.signal, {
       orgId,
@@ -876,7 +876,7 @@ async function grantArtifactPlan(actor: ApiTestUser) {
     orgId,
     userId: actor.userId,
     tier: "pro",
-    customerId: generatedStripeCustomerId(),
+    customerId: apiTestStripeCustomerId(orgId),
     subscriptionId: generatedStripeSubscriptionId(),
     currentPeriodEnd: new Date(now() + 30 * 86_400_000),
   });
