@@ -7,14 +7,8 @@ import pathlib
 import report
 import speculative_fault_report as saving
 import status_evidence
-from native_transition_report import (
-    validate_accepted_response,
-    validate_preparation_loss,
-    validate_producer_join,
-    wait_progress,
-    wire,
-)
 from cleanup_report import supplied_policy
+from native_transition_report import validate_interrupted_transition, wire
 from report import exact, validate_batch_phase_clock as clock
 
 PREFIX = "NATIVE_PAUSE_WITNESS "
@@ -48,7 +42,8 @@ def validate(directory):
             terminal, events, tail_start_index=7, tail_end_index=10,
             message="native physical pause phase clocks lost ordering",
         )
-        initial, captured, accepted, lost, progress, joined, ready = [event["evidence"] for event in events[:7]]
+        initial, captured = [event["evidence"] for event in events[:2]]
+        ready = events[6]["evidence"]
         mode = case.rsplit("-", 1)[0]
         baseline = status_evidence.validate_initial_status_receipt(
             initial, policy, identity[0], paths,
@@ -74,13 +69,8 @@ def validate(directory):
             "backend_socket":"/run/vm0/sock/"+identity[0]+"/api.sock",
             "front_socket":"/run/vm0/sock/"+identity[0]+"/pause-proof.sock",
             "original_full_lease_active":True,"allocated":[2,4096,1]}, "capture was substituted for native acceptance")
-        validate_accepted_response(accepted, events[1], events[2], repark=True)
-        validate_preparation_loss(
-            lost, events[2], events[3], observer_unwound=mode == "PauseObserverUnwind",
-        )
-        runner = wait_progress(progress, events[3], events[4])
-        validate_producer_join(
-            joined, events[4], events[5],
+        runner = validate_interrupted_transition(
+            events, repark=True, observer_unwound=mode == "PauseObserverUnwind",
             producer_unwound=mode == "PauseProducerUnwind", request_sha=request_sha,
         )
         exact(ready, {"pause_and_resume_readiness_joined":True,"ordinary_reuse_reopened":False,
