@@ -13,16 +13,16 @@ import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,10 +35,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -87,6 +88,7 @@ internal class ArtifactPreviewVisit(
 
     val imagesOnly: Boolean =
         (cursor == null || query?.filter == ArtifactFilter.Images) && entries.all { it.isImage }
+    val hasPaging = entries.size > 1 || cursor != null
 
     fun beginAppend(): Boolean {
         if (edge != ArtifactPreviewEdge.Idle || receivedPage != null) return false
@@ -121,7 +123,7 @@ internal class ArtifactPreviewVisit(
             edge = ArtifactPreviewEdge.Idle
     }
 
-    fun retry() {
+    fun clearEdgeFailure() {
         if (edge == ArtifactPreviewEdge.Failed) edge = ArtifactPreviewEdge.Idle
     }
 }
@@ -216,6 +218,7 @@ internal fun ArtifactPreviewSequence(
     LaunchedEffect(model, visit, pager) {
         snapshotFlow {
             EdgePosition(
+                model.active,
                 pager.isScrollInProgress,
                 pager.settledPage,
                 visit.entries.size,
@@ -227,12 +230,12 @@ internal fun ArtifactPreviewSequence(
             .collect { edge ->
                 if (edge.status == ArtifactPreviewEdge.Denied) {
                     onBack()
-                } else if (!edge.moving) {
+                } else if (edge.active && !edge.moving) {
                     when {
                         edge.received -> visit.applyAppend()
-                        edge.atEnd &&
-                            edge.cursor != null &&
-                            edge.status == ArtifactPreviewEdge.Idle -> model.loadPreviewEdge(visit)
+                        !edge.atEnd -> visit.clearEdgeFailure()
+                        edge.cursor != null && edge.status == ArtifactPreviewEdge.Idle ->
+                            model.loadPreviewEdge(visit)
                     }
                 }
             }
@@ -339,25 +342,24 @@ internal fun ArtifactPreviewSequence(
                                 localFile = entry.localFile,
                                 thumbnail = thumbnail,
                                 pagingActions = pagingActions,
+                                focusForPaging = active && visit.hasPaging,
                                 saveResult = export.result.takeIf { active },
                                 shareSnackbar = export.snackbar.takeIf { active },
                                 sharing = active && export.sharing,
                             )
                         } else {
                             val label = preview?.item?.title ?: entry.description
-                            val viewportFocus = remember { FocusRequester() }
-                            val canPage = pagingActions.isNotEmpty()
-                            LaunchedEffect(canPage, active) {
-                                if (canPage && active && !page.restoreSource)
-                                    viewportFocus.requestFocus()
-                            }
                             val paging =
-                                if (!canPage) Modifier
-                                else
+                                if (active && visit.hasPaging) {
+                                    val viewportFocus = remember { FocusRequester() }
+                                    LaunchedEffect(viewportFocus) {
+                                        if (!page.restoreSource) viewportFocus.requestFocus()
+                                    }
                                     Modifier.focusRequester(viewportFocus).focusable().semantics {
                                         contentDescription = label
                                         customActions = pagingActions
                                     }
+                                } else Modifier
                             ArtifactPreview(
                                 preview ?: ArtifactPreviewState(entry.source, entry.item),
                                 rememberScrollState(),
@@ -376,8 +378,8 @@ internal fun ArtifactPreviewSequence(
                         }
                         if (active && index == visit.entries.lastIndex) {
                             PreviewEdgeFeedback(
-                                visit,
-                                Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                                visit.edge,
+                                Modifier.align(Alignment.BottomEnd).padding(16.dp),
                             )
                         }
                     }
@@ -390,6 +392,7 @@ internal fun ArtifactPreviewSequence(
 }
 
 private data class EdgePosition(
+    val active: Boolean,
     val moving: Boolean,
     val selected: Int,
     val count: Int,
@@ -402,20 +405,20 @@ private data class EdgePosition(
 }
 
 @Composable
-private fun PreviewEdgeFeedback(visit: ArtifactPreviewVisit, modifier: Modifier) {
-    when (visit.edge) {
-        ArtifactPreviewEdge.Loading -> {
-            val label = stringResource(R.string.artifact_preview_loading)
-            CircularProgressIndicator(
-                modifier.size(24.dp).testTag("artifact_preview_edge_loading").semantics {
-                    contentDescription = label
-                },
-            )
+private fun PreviewEdgeFeedback(edge: ArtifactPreviewEdge, modifier: Modifier) {
+    val label =
+        when (edge) {
+            ArtifactPreviewEdge.Loading -> R.string.artifact_preview_loading_more
+            ArtifactPreviewEdge.Failed -> R.string.artifact_catalog_page_failed
+            else -> return
         }
-        ArtifactPreviewEdge.Failed ->
-            TextButton(onClick = visit::retry, modifier = modifier) {
-                Text(stringResource(R.string.artifact_catalog_page_failed))
-            }
-        else -> Unit
-    }
+    Text(
+        stringResource(label),
+        modifier
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(4.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

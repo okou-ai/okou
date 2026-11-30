@@ -33,10 +33,17 @@ class BuiltInToolsSettingsTest {
         runCurrent()
         assertFalse(settings.state.value.catalog.refreshing)
         assertEquals(true, settings.state.value.enabled(webSearchTool))
+        val firstRead = checkNotNull(settings.state.value.catalog.initialReadStartedAt)
+        settings.hidePage()
+        assertNull(settings.state.value.catalog.initialReadStartedAt)
+        settings.show()
+        runCurrent()
+        assertTrue(checkNotNull(settings.state.value.catalog.initialReadStartedAt) !== firstRead)
 
         catalog.completeExceptionally(ApiFailure.Http(400, null, null, null))
         runCurrent()
         assertTrue(settings.state.value.catalog.initialFailure)
+        assertNull(settings.state.value.catalog.initialReadStartedAt)
         assertNull(settings.state.value.catalog.refreshFailure)
 
         catalog = CompletableDeferred(fixture.families)
@@ -90,14 +97,17 @@ class BuiltInToolsSettingsTest {
         val settings = model(service)
         settings.show()
         runCurrent()
+        val startedAt = checkNotNull(settings.state.value.catalog.initialReadStartedAt)
         advanceTimeBy(1_000L)
         runCurrent()
         assertEquals(listOf(0L, 1_000L), attempts)
         assertNull(settings.state.value.catalog.value)
+        assertTrue(settings.state.value.catalog.initialReadStartedAt === startedAt)
         advanceTimeBy(3_000L)
         runCurrent()
         assertEquals(listOf(0L, 1_000L, 4_000L), attempts)
         assertEquals(fixture.families, settings.state.value.catalog.value)
+        assertNull(settings.state.value.catalog.initialReadStartedAt)
     }
 
     @Test

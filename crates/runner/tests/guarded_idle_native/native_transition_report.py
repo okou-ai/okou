@@ -160,3 +160,23 @@ def validate_producer_join(joined, previous_event, current_event, *, producer_un
         },
         "accepted request producer was not joined before required cleanup",
     )
+
+
+def validate_interrupted_transition(
+    events, *, repark, observer_unwound, producer_unwound, request_sha
+):
+    """Validate acceptance through producer join and return the Runner identity.
+
+    The caller has already checked witness phase order.
+    """
+    capture, acceptance, loss, progress, join = events[1:6]
+    validate_accepted_response(acceptance["evidence"], capture, acceptance, repark=repark)
+    validate_preparation_loss(
+        loss["evidence"], acceptance, loss, observer_unwound=observer_unwound,
+    )
+    runner = wait_progress(progress["evidence"], loss, progress)
+    validate_producer_join(
+        join["evidence"], progress, join,
+        producer_unwound=producer_unwound, request_sha=request_sha,
+    )
+    return runner

@@ -10,7 +10,7 @@ import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
-import ai.okou.android.chat.ChatSkeletonBlock
+import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.hasPendingSearchText
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
@@ -796,11 +796,7 @@ internal fun ConnectorDirectorySkeleton(
     containerColor: Color = Color.Unspecified,
 ) {
     val label = stringResource(R.string.connector_loading)
-    val (titleSlot, supportingSlot) =
-        with(LocalDensity.current) {
-            val type = MaterialTheme.typography
-            type.bodyLarge.lineHeight.toDp() to type.bodyMedium.lineHeight.toDp()
-        }
+    val type = MaterialTheme.typography
     Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
         if (recommended)
             WorkspaceSearchGroupHeading(
@@ -812,14 +808,13 @@ internal fun ConnectorDirectorySkeleton(
                 modifier = Modifier.testTag("connector-directory-skeleton-row"),
                 containerColor = containerColor,
                 supportingContent = {
-                    Box(Modifier.height(supportingSlot), contentAlignment = Alignment.CenterStart) {
-                        ChatSkeletonBlock(Modifier.width(144.dp).height(10.dp))
-                    }
+                    WorkspaceToolDirectorySkeletonLine(
+                        type.bodyMedium.lineHeight,
+                        Modifier.width(144.dp),
+                    )
                 },
             ) {
-                Box(Modifier.height(titleSlot), contentAlignment = Alignment.CenterStart) {
-                    ChatSkeletonBlock(Modifier.width(96.dp).height(14.dp))
-                }
+                WorkspaceToolDirectorySkeletonLine(type.bodyLarge.lineHeight, Modifier.width(96.dp))
             }
         }
     }

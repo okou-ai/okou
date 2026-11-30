@@ -14,8 +14,10 @@ import ai.okou.android.api.generated.UpdateDefaultModelPreferenceModelSettingsPa
 import ai.okou.android.api.generated.UpdateDefaultModelPreferenceServiceTier
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.markContentReadStart
 import ai.okou.android.state.SettingsDestination
 import android.os.SystemClock
+import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -139,6 +141,7 @@ internal data class DefaultModelState(
     val save: DefaultModelSave? = null,
     val options: DefaultModelOptions? = null,
     val catalogUnavailable: Boolean = false,
+    val catalogReadStartedAt: TimeMark? = null,
     val settingsCatalogRefreshFailure: SettingsRefreshFailure? = null,
     val saveFeedback: FeedbackReceipt<DefaultModelNotice>? = null,
 ) {
@@ -304,10 +307,30 @@ internal class DefaultModelSettings(
         if (!catalogVisible || destination != SettingsDestination.Overview)
             clearSettingsCatalogRefreshFailure()
         if (!catalogVisible) {
-            catalogRead?.cancel()
+            val retiring = catalogRead
             catalogRead = null
+            val latest = mutable.value
+            if (latest.catalogReadStartedAt != null)
+                mutable.value = latest.copy(catalogReadStartedAt = null)
+            retiring?.cancel()
         } else if (catalogRead == null) {
-            catalogRead = scope.launch { refreshCatalog() }
+            catalogRead = scope.launch {
+                val startedAt = if (mutable.value.options == null) markContentReadStart() else null
+                if (startedAt != null) {
+                    mutable.value =
+                        mutable.value.copy(
+                            catalogUnavailable = false,
+                            catalogReadStartedAt = startedAt,
+                        )
+                }
+                try {
+                    refreshCatalog()
+                } finally {
+                    val latest = mutable.value
+                    if (startedAt != null && latest.catalogReadStartedAt === startedAt)
+                        mutable.value = latest.copy(catalogReadStartedAt = null)
+                }
+            }
         }
     }
 
@@ -372,6 +395,7 @@ internal class DefaultModelSettings(
                     mutable.value.copy(
                         options = options,
                         catalogUnavailable = false,
+                        catalogReadStartedAt = null,
                         settingsCatalogRefreshFailure = null,
                     )
                 mutable.value.record?.let { publishConfirmed(it) }
@@ -389,6 +413,7 @@ internal class DefaultModelSettings(
                     mutable.value =
                         latest.copy(
                             catalogUnavailable = true,
+                            catalogReadStartedAt = null,
                             settingsCatalogRefreshFailure =
                                 if (
                                     destination == SettingsDestination.Overview &&

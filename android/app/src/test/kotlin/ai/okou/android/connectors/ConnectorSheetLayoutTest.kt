@@ -222,6 +222,15 @@ class ConnectorSheetLayoutTest {
                     val skeleton = compose.onAllNodesWithTag(skeletonTag)[0]
                     skeleton.assertHeightIsEqualTo(72.dp)
                     assertEquals(16.dp, skeleton.getUnclippedBoundsInRoot().left)
+                    val bars =
+                        compose.onAllNodes(
+                            hasTestTag("workspace_tool_skeleton_text") and
+                                hasAnyAncestor(hasTestTag(skeletonTag)),
+                            useUnmergedTree = true,
+                        )
+                    bars.assertCountEquals(6)
+                    bars[0].assertHeightIsEqualTo(14.dp)
+                    bars[1].assertHeightIsEqualTo(14.dp)
                 } finally {
                     discovery.countDown()
                 }
@@ -254,9 +263,20 @@ class ConnectorSheetLayoutTest {
                 connectedRow.assertHeightIsAtLeast(72.dp)
                 connectedRow.performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Add account"), 10_000)
-                val touchBounds =
-                    compose.onNodeWithText("Add account").fetchSemanticsNode().touchBoundsInRoot
+                val addAccount = compose.onNodeWithText("Add account")
+                val touchBounds = addAccount.fetchSemanticsNode().touchBoundsInRoot
                 assertTrue(touchBounds.height >= with(compose.density) { 48.dp.toPx() })
+                val action = addAccount.getUnclippedBoundsInRoot()
+                val accountRow =
+                    compose
+                        .onNodeWithTag("connector-account-$CONNECTOR_CALENDAR_PRIMARY")
+                        .getUnclippedBoundsInRoot()
+                assertEquals(accountRow.left, action.left)
+                assertTrue(action.right < accountRow.right)
+                assertEquals(
+                    accountRow.bottom + 8.dp,
+                    with(compose.density) { touchBounds.top.toDp() },
+                )
                 compose
                     .onNodeWithText("Permissions this service can request")
                     .assertHeightIsAtLeast(56.dp)

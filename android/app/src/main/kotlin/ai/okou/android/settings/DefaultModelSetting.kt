@@ -13,6 +13,7 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.settingsPanelContentPadding
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
+import kotlin.time.TimeMark
 
 @Composable
 internal fun DefaultModelSetting(
@@ -176,6 +178,7 @@ private fun DefaultModelSheet(
         selectFast = model::fast,
         dismiss = dismiss,
         snackbar = snackbar,
+        catalogReadStartedAt = state.catalogReadStartedAt,
         footer = {
             val saving = stringResource(R.string.settings_saving)
             val status = if (state.save != null) saving else ""
@@ -196,6 +199,7 @@ internal fun ModelPickerSheet(
     selectFast: (Boolean) -> Unit,
     dismiss: () -> Unit,
     catalogUnavailable: Boolean = false,
+    catalogReadStartedAt: TimeMark? = null,
     snackbar: SnackbarHostState? = null,
     footerHasAction: Boolean = false,
     footer: @Composable () -> Unit = {},
@@ -277,7 +281,10 @@ internal fun ModelPickerSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 if (choices == null) {
-                    if (!catalogUnavailable) SettingsPlaceholder()
+                    if (!catalogUnavailable)
+                        SettingsPlaceholder(
+                            visible = rememberContentReadSkeleton(catalogReadStartedAt),
+                        )
                     return@body
                 }
                 val initialModel = remember { selected?.takeIf { it.canSelect }?.id }

@@ -996,6 +996,7 @@ internal fun SettingsChoicePanel(
     initialKey: String?,
     isAvailable: (String) -> Boolean,
     snackbar: SnackbarHostState? = null,
+    selectionPending: Boolean = false,
     content: @Composable ((String) -> Modifier) -> Unit,
 ) {
     var focusedKey by rememberSettingsChoiceFocus()
@@ -1004,14 +1005,18 @@ internal fun SettingsChoicePanel(
         title,
         dismiss,
         scroll = SettingsSheetScroll.None,
+        dismissible = !selectionPending,
         snackbar = snackbar,
         manageSnackbarTimeout = false,
     ) {
-        // Reattach focus when resizing replaces the bottom sheet with a dialog or vice versa.
-        val openingKey = remember { focusedKey?.takeIf(isAvailable) ?: initialKey }
-        val focus = remember { FocusRequester() }
-        var positioned by remember { mutableStateOf(false) }
-        var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        // The previous row can regain focus after activation re-enables the choices.
+        val openingKey =
+            remember(selectionPending) {
+                if (selectionPending) null else focusedKey?.takeIf(isAvailable) ?: initialKey
+            }
+        val focus = remember(openingKey) { FocusRequester() }
+        var positioned by remember(openingKey) { mutableStateOf(false) }
+        var coordinates by remember(openingKey) { mutableStateOf<LayoutCoordinates?>(null) }
         LaunchedEffect(coordinates) {
             if (!positioned && coordinates?.isAttached == true) {
                 positioned = true
@@ -1097,6 +1102,7 @@ internal fun SettingsChoiceRow(
     modifier: Modifier = Modifier,
     leading: @Composable () -> Unit = {},
     trailing: @Composable (Color) -> Unit = {},
+    selectionIndicator: (@Composable (Color) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
@@ -1129,7 +1135,8 @@ internal fun SettingsChoiceRow(
         )
         trailing(foreground)
         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-            if (selected)
+            if (selectionIndicator != null) selectionIndicator(foreground)
+            else if (selected)
                 Icon(
                     painterResource(R.drawable.ic_check),
                     contentDescription = null,

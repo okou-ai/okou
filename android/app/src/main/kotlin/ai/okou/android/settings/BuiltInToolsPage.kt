@@ -11,6 +11,7 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.api.generated.imageToolOptions
 import ai.okou.android.api.generated.publicImageToolOptions
+import ai.okou.android.rememberContentReadSkeleton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -71,7 +72,11 @@ internal fun BuiltInToolsPage(
         val locale = LocalConfiguration.current.locales[0].toLanguageTag()
         if (families == null) {
             if (state.catalog.initialFailure) SettingsReadError()
-            else SettingsPlaceholder(stringResource(R.string.settings_data_tools))
+            else
+                SettingsPlaceholder(
+                    stringResource(R.string.settings_data_tools),
+                    visible = rememberContentReadSkeleton(state.catalog.initialReadStartedAt),
+                )
         } else {
             Box(Modifier.fillMaxWidth()) {
                 if (families.isNotEmpty())

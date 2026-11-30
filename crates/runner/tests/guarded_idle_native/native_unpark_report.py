@@ -7,13 +7,7 @@ import report
 import speculative_fault_report as saving
 import status_evidence
 from cleanup_report import supplied_policy
-from native_transition_report import (
-    validate_accepted_response,
-    validate_preparation_loss,
-    validate_producer_join,
-    wait_progress,
-    wire,
-)
+from native_transition_report import validate_interrupted_transition, wire
 from report import exact, validate_batch_phase_clock as clock
 
 PREFIX = "NATIVE_UNPARK_WITNESS "
@@ -47,7 +41,7 @@ def validate(directory):
             terminal, events, tail_start_index=6, tail_end_index=9,
             message="native unpark phase clocks lost ordering",
         )
-        initial, captured, accepted, lost, progress, joined = [event["evidence"] for event in events[:6]]
+        initial, captured = [event["evidence"] for event in events[:2]]
         mode = case.rsplit("-", 1)[0]
         baseline = status_evidence.validate_initial_status_receipt(
             initial, policy, identity[0], paths,
@@ -68,13 +62,8 @@ def validate(directory):
             "backend_socket":"/run/vm0/sock/"+identity[0]+"/api.sock",
             "front_socket":"/run/vm0/sock/"+identity[0]+"/unpark-proof.sock",
             "original_full_lease_active":True,"allocated":[2,4096,1]}, "capture was substituted for native acceptance")
-        validate_accepted_response(accepted, events[1], events[2], repark=False)
-        validate_preparation_loss(
-            lost, events[2], events[3], observer_unwound=mode == "UnparkObserverUnwind",
-        )
-        runner = wait_progress(progress, events[3], events[4])
-        validate_producer_join(
-            joined, events[4], events[5],
+        runner = validate_interrupted_transition(
+            events, repark=False, observer_unwound=mode == "UnparkObserverUnwind",
             producer_unwound=mode == "UnparkProducerUnwind", request_sha=request_sha,
         )
         saving.validate_saving_progress(events[6:],terminal,baseline,policy,identities,runners,2,runner)
