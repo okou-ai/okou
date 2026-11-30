@@ -11,7 +11,6 @@ import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.conversationLink
-import ai.okou.android.rememberContentReadFeedbackAfter
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.state.rememberArtifactPageState
@@ -233,12 +232,7 @@ internal fun ChatArtifactResources(
         )
     val showSkeleton = rememberArtifactCatalogSkeleton(state.takeIf { matchesQuery })
     val historyStale =
-        rememberContentReadFeedbackAfter(
-            history.syncProgressDelayMillis.takeIf {
-                references != null && history.phase == HistoryPhase.Loading
-            },
-            readScope = history.readRound,
-        )
+        references != null && history.phase == HistoryPhase.Loading && history.refreshStartedStale
     val dates = rememberArtifactDates()
     val historySettled = history.transcript != null || history.phase == HistoryPhase.Failed
     val allResourcesEmpty =

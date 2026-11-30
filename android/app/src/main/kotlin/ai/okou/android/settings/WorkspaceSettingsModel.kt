@@ -9,7 +9,7 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.UsagePackCredits
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.contentReadStaleDelayMillis
+import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.state.SettingsDestination
 import androidx.lifecycle.ViewModel
@@ -64,7 +64,7 @@ internal data class SettingsRead<T>(
 
 internal fun SettingsRead<*>.isStale(nowMillis: Long): Boolean {
     val confirmedAt = readAt ?: return false
-    return confirmedAt > nowMillis || contentReadStaleDelayMillis(confirmedAt, nowMillis) == 0L
+    return confirmedAt > nowMillis || contentReadCacheIsStale(confirmedAt, nowMillis)
 }
 
 private val accountsSerializer = ListSerializer(RecoverySubscriptionsSubscriptionsItem.serializer())

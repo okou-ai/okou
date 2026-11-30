@@ -7,7 +7,7 @@ import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
-import ai.okou.android.contentReadStaleDelayMillis
+import ai.okou.android.contentReadCacheIsStale
 import android.graphics.Bitmap
 import android.util.Log
 import android.util.LruCache
@@ -23,7 +23,6 @@ import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -579,22 +578,19 @@ internal constructor(
         if (!catalogVisible || threadId == missingThread) return
         relatedRead?.cancel()
         relatedRead = viewModelScope.launch {
+            val startedAt = wallMillis()
             val base = mutable.value.relatedChats.confirmed ?: restoreRelatedChats(threadId)
             currentCoroutineContext().ensureActive()
+            val confirmedAt = base?.oldestConfirmation
             val state =
                 RelatedChatResourcesState(
                     confirmed = base,
                     checking = true,
+                    syncingStale =
+                        confirmedAt != null && contentReadCacheIsStale(confirmedAt, startedAt),
                     readStart = MemorySnapshotClock.markNow(),
                 )
             mutable.update { it.copy(relatedChats = state) }
-            val progress =
-                base?.oldestConfirmation?.let { confirmedAt ->
-                    launch {
-                        delay(contentReadStaleDelayMillis(confirmedAt, wallMillis()))
-                        mutable.update { it.copy(relatedChats = state.copy(syncingStale = true)) }
-                    }
-                }
             try {
                 val (createdResult, communicatingResult) =
                     coroutineScope {
@@ -637,8 +633,6 @@ internal constructor(
                             RelatedChatResourcesState(failure = RelatedChatReadFailure.AccessLost),
                     )
                 }
-            } finally {
-                progress?.cancel()
             }
         }
     }
@@ -703,7 +697,8 @@ internal constructor(
         workflowRefreshPending = false
     }
 
-    private suspend fun readWorkflows(threadId: String, ids: Set<String>) = coroutineScope {
+    private suspend fun readWorkflows(threadId: String, ids: Set<String>) {
+        val startedAt = wallMillis()
         val previous = mutable.value.workflows
         val baseline = previous.confirmed ?: restoreWorkflows(threadId)
         currentCoroutineContext().ensureActive()
@@ -711,17 +706,12 @@ internal constructor(
             WorkflowResourcesState(
                 confirmed = baseline,
                 checking = true,
+                syncingStale =
+                    baseline != null && contentReadCacheIsStale(baseline.confirmedAt, startedAt),
                 readStart = MemorySnapshotClock.markNow(),
                 confirmedIds = previous.confirmedIds.takeIf { it == ids },
             )
         mutable.update { it.copy(workflows = state) }
-        val progress =
-            baseline?.confirmedAt?.let { confirmedAt ->
-                launch {
-                    delay(contentReadStaleDelayMillis(confirmedAt, wallMillis()))
-                    mutable.update { it.copy(workflows = state.copy(syncingStale = true)) }
-                }
-            }
         val result =
             try {
                 val items = retryArtifactOperation { service.relatedWorkflows(ids) }
@@ -740,8 +730,6 @@ internal constructor(
                         confirmedIds = ids,
                     )
                 else WorkflowResourcesState(confirmed = baseline, failed = true)
-            } finally {
-                progress?.cancelAndJoin()
             }
         currentCoroutineContext().ensureActive()
         val confirmed = result.confirmed
@@ -777,13 +765,14 @@ internal constructor(
             return
         }
         catalogJob?.cancel()
+        val startedAt = wallMillis()
         val initialReadRound =
             if (current.catalog == null) ArtifactCatalogReadRound(MemorySnapshotClock.markNow())
             else null
         mutable.update {
             it.copy(
                 failedRead = null,
-                reading = catalogRead(append, threadId, current.catalog),
+                reading = catalogRead(append, threadId, current.catalog, startedAt),
                 initialReadRound = initialReadRound,
             )
         }
@@ -797,21 +786,13 @@ internal constructor(
                 if (base != null) {
                     catalogs.remember(query, base, 8)
                     mutable.update {
-                        it.copy(catalog = base, reading = catalogRead(append, threadId, base))
+                        it.copy(
+                            catalog = base,
+                            reading = catalogRead(append, threadId, base, startedAt),
+                        )
                     }
                 }
             }
-            val staleProgress =
-                base
-                    ?.takeIf {
-                        threadId != null && mutable.value.reading == ArtifactCatalogRead.Refreshing
-                    }
-                    ?.let { snapshot ->
-                        launch {
-                            delay(contentReadStaleDelayMillis(snapshot.confirmedAt, wallMillis()))
-                            mutable.update { it.copy(reading = ArtifactCatalogRead.SyncingStale) }
-                        }
-                    }
             try {
                 val targetSize = if (append) 0 else base?.page?.items?.size ?: 0
                 val fresh = loadPages(query, cursor, targetSize)
@@ -846,8 +827,6 @@ internal constructor(
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 failCatalog(query, append, problem(error))
-            } finally {
-                staleProgress?.cancel()
             }
         }
     }
@@ -856,12 +835,13 @@ internal constructor(
         append: Boolean,
         threadId: String?,
         catalog: ConfirmedArtifactCatalog?,
+        startedAt: Long,
     ) =
         when {
             append -> ArtifactCatalogRead.More
             threadId != null &&
                 catalog != null &&
-                contentReadStaleDelayMillis(catalog.confirmedAt, wallMillis()) == 0L ->
+                contentReadCacheIsStale(catalog.confirmedAt, startedAt) ->
                 ArtifactCatalogRead.SyncingStale
             else -> ArtifactCatalogRead.Refreshing
         }

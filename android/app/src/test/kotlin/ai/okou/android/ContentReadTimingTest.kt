@@ -12,7 +12,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -104,8 +105,8 @@ class ContentReadTimingTest {
     @Test
     fun cachedContentBecomesStaleAfterTenMinutes() {
         val confirmedAt = 1_000_000L
-        assertEquals(1L, contentReadStaleDelayMillis(confirmedAt, confirmedAt + 600_000L))
-        assertEquals(0L, contentReadStaleDelayMillis(confirmedAt, confirmedAt + 600_001L))
+        assertFalse(contentReadCacheIsStale(confirmedAt, confirmedAt + 600_000L))
+        assertTrue(contentReadCacheIsStale(confirmedAt, confirmedAt + 600_001L))
     }
 
     private fun updateRead(change: () -> Unit) {

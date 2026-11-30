@@ -45,6 +45,7 @@ internal class ConversationRunControls(
     displayedRunId: String?,
     val pending: List<RunControlIntent>,
     val presentation: ConversationContent,
+    val recoveryInProgress: Boolean = false,
 ) {
     val currentRunId = displayedRunId.takeUnless { it in state.settledRuns[threadId].orEmpty() }
     private val stopIntent = pending.lastOrNull {
@@ -95,6 +96,12 @@ internal fun conversationRunControls(
         remember(input, threadId) {
             derivedStateOf { input?.value?.messagesFor(threadId).orEmpty() }
         }
+    val recoveryInProgress by
+        remember(input, threadId) {
+            derivedStateOf {
+                input?.value?.recovering?.keys?.any { it.threadId == threadId } == true
+            }
+        }
     val confirmed = historyState.takeIf { it.thread?.id == threadId }
     val pending = state.pending.filter { it.threadId == threadId }
     val hiddenQueueInputs =
@@ -139,6 +146,7 @@ internal fun conversationRunControls(
         confirmed?.controlRunIds(output)?.lastOrNull(),
         pending,
         presentation,
+        recoveryInProgress,
     )
 }
 
