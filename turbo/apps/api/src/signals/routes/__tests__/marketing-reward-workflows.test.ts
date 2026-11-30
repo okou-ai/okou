@@ -1,3 +1,5 @@
+import { memberRewardReceiptContract } from "@okouai/api-contracts/contracts/member-reward-receipt";
+import { memberRewardReceiptRoutes } from "../member-reward-receipt";
 import { marketingRewardSettlementContract } from "@okouai/api-contracts/contracts/marketing-reward-settlement";
 import { marketingRewardSettlementRoutes } from "../marketing-reward-settlement";
 import { campaignRequest } from "./helpers/marketing-reward-consumer";
@@ -220,6 +222,12 @@ test("continues publishing source facts after the creator has already earned the
   runs.acceptTelemetryIngest();
   const group = await runs.configureRunnerGroup();
   const completion = createPublicAutomationRunApi(context);
+  const secret = "atom-read-only-workflow-receipt-test-123456789";
+  mockEnv("ATOM_REWARD_RECEIPTS_SECRET", secret);
+  const receipts = setupApp({ context, routes: memberRewardReceiptRoutes })(
+    memberRewardReceiptContract,
+  );
+  const headers = { authorization: `Bearer ${secret}` };
   for (let invocation = 0; invocation < 2; invocation += 1) {
     const launched = await invoke(actor, workflowId);
     await completion.complete(actor, launched.runId, group, {});
@@ -232,6 +240,58 @@ test("continues publishing source facts after the creator has already earned the
     });
     if (!fact || fact.type !== "workflow.run-completed") {
       throw new Error("Expected completed owner source");
+    }
+    const receiptBody = {
+      kind: "workflow" as const,
+      environment: fact.environment,
+      orgId: fact.orgId,
+      userId: fact.userId,
+      sourceId: fact.runId,
+    };
+    const beforeReceipt = await accept(
+      receipts.read({ body: receiptBody, headers }),
+      [200],
+    );
+    expect(beforeReceipt.body).toStrictEqual(
+      invocation === 0
+        ? { status: "pending" }
+        : { status: "settled", credits: 0 },
+    );
+    if (invocation === 1) {
+      const first = received.find((event) => {
+        return event.type === "workflow.run-completed";
+      });
+      if (!first || first.type !== "workflow.run-completed") {
+        throw new Error("Missing first completed run");
+      }
+      // The subscriber sees the later run first. Earlier canonical evidence
+      // still identifies the original 1,000-credit reward in the window.
+      expect(
+        (
+          await accept(
+            receipts.read({
+              body: { ...receiptBody, since: first.occurredAt },
+              headers,
+            }),
+            [200],
+          )
+        ).body,
+      ).toStrictEqual({
+        status: "settled",
+        credits: 1000,
+        sourceId: first.runId,
+      });
+      expect(
+        (
+          await accept(
+            receipts.read({
+              body: { ...receiptBody, since: fact.occurredAt },
+              headers,
+            }),
+            [200],
+          )
+        ).body,
+      ).toStrictEqual({ status: "settled", credits: 0, sourceId: fact.runId });
     }
     const intent = campaignRequest({
       version: 1,
@@ -257,6 +317,23 @@ test("continues publishing source facts after the creator has already earned the
       }),
       [200],
     );
+    expect(
+      (await accept(receipts.read({ body: receiptBody, headers }), [200])).body,
+    ).toStrictEqual({
+      status: "settled",
+      credits: invocation === 0 ? 1000 : 0,
+    });
+    expect(
+      (
+        await accept(
+          receipts.read({
+            body: { ...receiptBody, userId: "user_other" },
+            headers,
+          }),
+          [200],
+        )
+      ).body,
+    ).toStrictEqual({ status: "pending" });
     expect(result.body.receipt.status).toBe(
       invocation === 0 ? "granted" : "ineligible",
     );

@@ -1,3 +1,5 @@
+import { memberRewardReceiptContract } from "@okouai/api-contracts/contracts/member-reward-receipt";
+import { memberRewardReceiptRoutes } from "../member-reward-receipt";
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { createPublicConnectorActor } from "./helpers/public-connector-actor";
@@ -6003,11 +6005,12 @@ describe("Atom member credit grants", () => {
     actor: ApiTestUser,
     customerId: string,
     expiresAt: number,
+    invoiceId = `in_atom_member_${randomUUID()}`,
   ) {
     return stripeEvent({
       type: "invoice.paid",
       object: {
-        id: `in_atom_member_${randomUUID()}`,
+        id: invoiceId,
         customer: customerId,
         subtotal: 0,
         metadata: {
@@ -6058,9 +6061,56 @@ describe("Atom member credit grants", () => {
       expect(before.tier).toBe(tier);
       api.configureStripeBillingEnv();
       const expiresAt = epochSeconds(7);
-      const invoice = memberInvoice(actor, customerId, expiresAt);
+      const sourceId = `in_atom_member_${randomUUID()}`;
+      const invoice = memberInvoice(actor, customerId, expiresAt, sourceId);
+      const secret = "read-only-member-credit-evidence-test-123456789";
+      mockEnv("ATOM_REWARD_RECEIPTS_SECRET", secret);
+      const receipts = setupApp({ context, routes: memberRewardReceiptRoutes })(
+        memberRewardReceiptContract,
+      );
+      const receiptBody = {
+        kind: "invoice" as const,
+        environment: "development" as const,
+        orgId: orgOf(actor),
+        userId: actor.userId,
+        sourceId,
+      };
+      const headers = { authorization: `Bearer ${secret}` };
+      await accept(
+        receipts.read({
+          body: receiptBody,
+          headers: { authorization: "Bearer invalid" },
+        }),
+        [401],
+      );
+      await accept(
+        receipts.read({
+          body: { ...receiptBody, environment: "production" },
+          headers,
+        }),
+        [409],
+      );
+      expect(
+        (await accept(receipts.read({ body: receiptBody, headers }), [200]))
+          .body,
+      ).toStrictEqual({ status: "pending" });
       await api.postStripeEvent(invoice, [200]);
       await api.postStripeEvent(invoice, [200]);
+      expect(
+        (await accept(receipts.read({ body: receiptBody, headers }), [200]))
+          .body,
+      ).toStrictEqual({ status: "settled", credits: 6000 });
+      expect(
+        (
+          await accept(
+            receipts.read({
+              body: { ...receiptBody, orgId: "org_other" },
+              headers,
+            }),
+            [200],
+          )
+        ).body,
+      ).toStrictEqual({ status: "pending" });
       const result = await accept(
         setupApp({ context, routes: billingUsagePackCreditsRoutes })(
           billingUsagePackCreditsContract,
