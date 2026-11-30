@@ -175,6 +175,17 @@ describe("Desktop Shell command pipeline", () => {
           supportedCapabilities: capabilities,
         });
         const run = await scenario.launchRun(actor);
+        const legacyRequest =
+          await api.requestCreateComputerUseAuthorizationRequest(
+            { bearer: run.token },
+            [409],
+          );
+        expect(legacyRequest.body).toMatchObject({
+          error: {
+            code: "REMOTE_DEVICE_ACCESS_REQUIRED",
+            message: expect.stringContaining("okou remote request-access"),
+          },
+        });
         const execution = await scenario.executionInput(actor, run.runId);
         expect(execution.appendSystemPrompt).toContain(
           "okou computer-use shell request-access --channel-id <desktop-channel-id>",
@@ -742,7 +753,6 @@ describe("Desktop Shell command pipeline", () => {
         if (requested.status !== 200) {
           throw new Error("Expected request for second chat");
         }
-        await scenario.cancelRun(actor, differentChat.runId);
         context.mocks.ably.publish.mockClear();
         await createChatFilesBddApi(context).updateThreadComputerUseHost(
           actor,
@@ -753,6 +763,17 @@ describe("Desktop Shell command pipeline", () => {
           "desktopShellAuthorizationChanged",
           null,
         );
+        const staleRun = await api.requestDesktopShellAccess(
+          { bearer: differentChat.token },
+          "Need Terminal for the newly selected Desktop",
+          [409],
+        );
+        expect(staleRun.body).toMatchObject({
+          error: {
+            message: expect.stringContaining("start a new Run"),
+          },
+        });
+        await scenario.cancelRun(actor, differentChat.runId);
         const changed = await api.readDesktopShellAccess(
           actor,
           requested.body.id,
