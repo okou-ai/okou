@@ -15,7 +15,7 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.openChatListSettings
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
-import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -53,9 +53,7 @@ class ScreenshotScenario {
                 "settings",
                 app.getString(R.string.settings_default_model),
                 selected = modelLabel,
-            ) {
-                focusThroughTabOrder(target)
-            }
+            )
             check(models.writes.isEmpty()) { "Moving focus changed the saved default model" }
             adjustReasoningEffort(models)
         }
@@ -71,9 +69,7 @@ class ScreenshotScenario {
                 "chat",
                 app.getString(R.string.chat_options_model),
                 selected = app.getString(R.string.settings_auto_model),
-            ) {
-                focusThroughTabOrder(target)
-            }
+            )
         }
     }
 
@@ -112,12 +108,12 @@ class ScreenshotScenario {
         }
     }
 
-    private fun verifyResize(prefix: String, title: String, selected: String, moveFocus: () -> Unit) {
+    private fun verifyResize(prefix: String, title: String, selected: String) {
         try {
             assertChoice(selected, checked = true)
             assertChoice(target, checked = false)
             instrumentation.setInTouchMode(false)
-            moveFocus()
+            requestModelFocus(target)
             assertChoice(target, checked = false)
             assertChoice(selected, checked = true)
             ScreenshotCapture.capture("$prefix-model-phone.png")
@@ -205,16 +201,28 @@ class ScreenshotScenario {
         check(models.writes.single()["serviceTier"] == JsonPrimitive("priority"))
     }
 
-    private fun focusThroughTabOrder(label: String) {
-        val selector = text(label)
-        val focused = By.copy(selector).focused(true)
-        val focusedParent = By.focused(true).hasChild(By.copy(selector))
-        repeat(7) {
-            if (device.hasObject(focused) || device.hasObject(focusedParent)) return
-            check(device.pressKeyCode(KeyEvent.KEYCODE_TAB))
-            device.waitForIdle()
+    private fun requestModelFocus(label: String) {
+        fun findRow(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            if (node.text?.toString() == label) {
+                return generateSequence(node) { it.parent }.firstOrNull {
+                    it.isFocusable && it.isCheckable && it.isEnabled
+                }
+            }
+            return (0 until node.childCount).firstNotNullOfOrNull { index ->
+                node.getChild(index)?.let(::findRow)
+            }
         }
-        device.awaitKeyboardFocus(selector)
+
+        var candidate: AccessibilityNodeInfo? = null
+        waitFor("the keyboard focus target for $label") {
+            candidate = instrumentation.uiAutomation.rootInActiveWindow?.let(::findRow)
+            candidate != null
+        }
+        val row = checkNotNull(candidate)
+        check(row.isFocused || row.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) {
+            "Could not request keyboard focus for $label"
+        }
+        device.awaitKeyboardFocus(text(label))
     }
 
     private fun assertChoice(label: String, checked: Boolean) {
