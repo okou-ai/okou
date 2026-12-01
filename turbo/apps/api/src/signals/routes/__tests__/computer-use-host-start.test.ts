@@ -3,9 +3,13 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockNow, nowDate } from "../../../lib/time";
 import { createBddApi } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
+import { publicChatActor } from "./helpers/public-chat-actor";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
 
 const context = testContext();
@@ -146,4 +150,63 @@ describe("Computer Use host START", () => {
       200, 409,
     ]);
   });
+
+  it(
+    "computer-use-host-start-001 registers normalized metadata only with an organization session",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const api = createComputerUseBddApi(context);
+      const prepared = await publicChatActor(context);
+      const { actor } = prepared;
+      const runs = createRunsApi(context);
+      const input = {
+        installationId: randomUUID(),
+        hostName: "  Release Desktop  ",
+        appVersion: "  0.53.1 ",
+        osVersion: " macOS 15.1  ",
+        supportedCapabilities: [" apps.list ", "apps.list", " app.state "],
+        permissions: { accessibility: true, screenRecording: false },
+      };
+
+      await api.requestStartComputerUseHost(null, [401], input);
+      await api.requestStartComputerUseHost(
+        { ...actor, orgId: null },
+        [401],
+        input,
+      );
+      const host = await api.startComputerUseHost(actor, input);
+      const directory = await api.listComputerUseHosts(actor);
+      expect(directory.hosts).toStrictEqual([
+        expect.objectContaining({
+          id: host.hostId,
+          hostName: "Release Desktop",
+          appVersion: "0.53.1",
+          osVersion: "macOS 15.1",
+          supportedCapabilities: ["apps.list", "app.state"],
+          permissions: expect.objectContaining(input.permissions),
+        }),
+      ]);
+      await api.stopComputerUseHost(host.connection);
+
+      const { token: pat } = await runs.createCliToken(actor);
+      await api.requestStartComputerUseHost({ bearer: pat }, [403], input);
+
+      const sent = await prepared.sendChatRun(actor, {
+        model: prepared.model,
+        prompt: "Check the host registration rules",
+      });
+      const execution = await prepared.executionInput(sent.runId);
+      const sandbox = await api.requestStartComputerUseHost(
+        { bearer: okouTokenFromExecution(execution) },
+        [403],
+        input,
+      );
+      expect(sandbox.body).toMatchObject({
+        error: {
+          code: "FORBIDDEN",
+          message: "This endpoint is not available for sandbox tokens",
+        },
+      });
+    },
+  );
 });
