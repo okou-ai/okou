@@ -924,8 +924,10 @@ export function mockChatLifecycle(
     if (body.prompt === undefined) {
       throw new Error("Expected prompt for a normal chat event send");
     }
-    if (body.suggestionPreset) {
-      threadTitle = body.suggestionPreset.title;
+    const suggestionPreset =
+      "suggestionPreset" in body ? body.suggestionPreset : undefined;
+    if (suggestionPreset) {
+      threadTitle = suggestionPreset.title;
     }
 
     options?.onSendRequest?.({
@@ -934,7 +936,7 @@ export function mockChatLifecycle(
       chatThreadSortEventId: body.chatThreadSortEventId,
       threadId: body.threadId,
       clientThreadId: body.clientThreadId,
-      suggestionPreset: body.suggestionPreset,
+      suggestionPreset,
       userMessage: body.userMessage,
       model: body.model,
       modelSelection: modelSelectionFromBody(body),
