@@ -361,12 +361,13 @@ class ChatConnectorOptionsTest {
     fun projectSendUsesMemberPolicyAndRecoversTheOriginalInputWithoutRewriting() {
         openNewChat()
         val message = "Summarize the Project calendar"
+        val deniedPolicy = "Access for 工作日历, Deny"
         val field = compose.onNodeWithTag("message_input")
         field.performTextReplacement(message)
         openPicker()
         compose.onNodeWithContentDescription(primaryPolicy).performClick()
         compose.onNodeWithText("Deny").performClick()
-        waitPolicy("Access for 工作日历, Deny")
+        waitPolicy(deniedPolicy)
         closeOptions()
         compose.onNodeWithContentDescription("Back").performClick()
 
@@ -375,8 +376,7 @@ class ChatConnectorOptionsTest {
         compose.onNodeWithText("New chat in this Project").performClick()
         waitForComposer()
         field.assertTextContains(message)
-        openPicker()
-        waitPolicy("Access for 工作日历, Deny")
+        openPicker(deniedPolicy)
         closeOptions()
 
         val application = app
@@ -432,10 +432,10 @@ class ChatConnectorOptionsTest {
         compose.waitUntil(10_000) { compose.runOnIdle { composer().uiState.value.journal != null } }
     }
 
-    private fun openPicker() {
+    private fun openPicker(expectedPolicy: String = primaryPolicy) {
         openOverview()
         compose.onNodeWithTag(calendarTag).performClick()
-        waitPolicy(primaryPolicy)
+        waitPolicy(expectedPolicy)
     }
 
     private fun openOverview(waitForRows: Boolean = true) {
