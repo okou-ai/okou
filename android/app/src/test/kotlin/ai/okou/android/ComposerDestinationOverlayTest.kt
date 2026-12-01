@@ -80,8 +80,11 @@ class ComposerDestinationOverlayTest {
         val cardBounds = card.getUnclippedBoundsInRoot()
         val transcriptBounds = transcript.getUnclippedBoundsInRoot()
         compose.runOnIdle { name.value = "A very long destination title ".repeat(8) }
-        val hint = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
-            .assertIsDisplayed().getUnclippedBoundsInRoot()
+        val hint =
+            compose
+                .onNodeWithTag("composer_destination", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
         assertEquals(cardBounds, card.getUnclippedBoundsInRoot())
         assertEquals(transcriptBounds, transcript.getUnclippedBoundsInRoot())
         assertEquals(cardBounds.left, hint.left)
