@@ -26,15 +26,19 @@ const prepareStorage$ = command(async ({ get, set }, signal: AbortSignal) => {
     return bodyResult.response;
   }
 
-  const { runId, ...body } = bodyResult.data;
-  const auth = getSandboxAuthForRun(runId, get(authorization$));
+  const body = bodyResult.data;
+  const auth = getSandboxAuthForRun(body.runId, get(authorization$));
   if (!auth) {
     return unauthorizedRunMismatch;
   }
   return await set(
     prepareMemberMemoryWriteback$,
     {
-      ...body,
+      storageId: body.storageId,
+      files: body.files,
+      baseVersion: body.baseVersion,
+      changes: body.changes,
+      includeMemoryMerge: body.includeMemoryMerge,
       auth,
     },
     signal,
