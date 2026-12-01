@@ -808,10 +808,13 @@ test("get-started-entry-042 A connector chosen in the rewards picker reveals the
   expect(screen.queryByText("Workspace OAuth")).toBeNull();
   release.resolve();
   const dialog = await screen.findByRole("dialog", {
-    name: "Choice connector",
+    name: "Connect Choice connector",
   });
   await expect(
-    within(dialog).findByText("Workspace OAuth"),
-  ).resolves.toBeVisible();
-  expect(within(dialog).getByText("Personal OAuth")).toBeVisible();
+    findFastControl("tab", "Personal OAuth", dialog),
+  ).resolves.toHaveAttribute("aria-selected", "true");
+  click(await findFastControl("tab", "Workspace OAuth", dialog));
+  expect(
+    within(dialog).getByRole("tabpanel", { name: "Workspace OAuth" }),
+  ).toBeVisible();
 });

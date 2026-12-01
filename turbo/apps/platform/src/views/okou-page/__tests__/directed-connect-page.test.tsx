@@ -345,9 +345,10 @@ test("A Stripe credential connects before its originating chat continues", async
   await enter("/connectors/stripe/connect?" + chat.query.toString());
   await action("Connect");
   const dialog = await screen.findByRole("dialog");
-  const field = dialog.querySelector<HTMLInputElement>(
-    'input[type="password"]',
-  );
+  await userEvent.click(getConnectorAction("tab", "API Key", dialog));
+  const field = within(dialog)
+    .getByRole("tabpanel")
+    .querySelector<HTMLInputElement>('input[type="password"]');
   if (!field) {
     throw new Error("Missing Stripe credential field");
   }
