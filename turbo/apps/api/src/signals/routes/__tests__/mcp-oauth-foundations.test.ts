@@ -17,6 +17,7 @@ import { createBddApi } from "./helpers/api-bdd";
 import {
   createConnectorBddApi,
   mockAutomaticMcpOAuthProvider,
+  mockOAuthProviderDns,
 } from "./helpers/api-bdd-connectors";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -75,7 +76,7 @@ describe("MCP OAuth foundations", () => {
       },
       async start(
         resourceMetadataUrl: string,
-        statuses: readonly (200 | 400)[],
+        statuses: readonly (200 | 400 | 502)[],
       ) {
         server.use(
           http.post(provider.endpoint, () => {
@@ -485,13 +486,10 @@ describe("MCP OAuth foundations", () => {
     expect(oauth.provider.tokenBodies).toStrictEqual([]);
   });
 
-  it.each([
-    "https://oauth.example.com",
-    "https://localhost",
-    "https://10.0.0.1",
-    "https://[fd00::1]",
-  ])("follows three metadata redirects from %s", async (origin) => {
+  it("follows three metadata redirects on a public host", async () => {
     const oauth = await automaticOAuthFixture();
+    const origin = "https://oauth.example.com";
+    mockOAuthProviderDns(context, [origin]);
     const metadataSteps: number[] = [];
     server.use(
       http.get("*/redirect/:step", ({ params, request }) => {
@@ -522,8 +520,36 @@ describe("MCP OAuth foundations", () => {
     expect(oauth.provider.tokenBodies).toStrictEqual([]);
   });
 
+  it.each([
+    ["https://localhost", 400, "UNSAFE_URL"],
+    ["https://10.0.0.1", 502, "PROVIDER_UNAVAILABLE"],
+    ["https://[fd00::1]", 502, "PROVIDER_UNAVAILABLE"],
+  ] as const)(
+    "rejects private metadata at %s before fetching it",
+    async (origin, status, code) => {
+      const oauth = await automaticOAuthFixture();
+      let metadataRequests = 0;
+      server.use(
+        http.get("*/private-metadata", () => {
+          metadataRequests += 1;
+          return HttpResponse.json(oauth.resourceMetadata);
+        }),
+      );
+
+      const response = await oauth.start(`${origin}/private-metadata`, [
+        status,
+      ]);
+
+      expect(response.body).toMatchObject({
+        error: { code: CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES[code] },
+      });
+      expect(metadataRequests).toBe(0);
+    },
+  );
+
   it("rejects a fourth metadata redirect", async () => {
     const oauth = await automaticOAuthFixture();
+    mockOAuthProviderDns(context, ["https://oauth.example.com"]);
     const metadataSteps: number[] = [];
     server.use(
       http.get("https://oauth.example.com/redirect/:step", ({ params }) => {
@@ -555,9 +581,12 @@ describe("MCP OAuth foundations", () => {
 
   it("revalidates a metadata redirect target before fetching it", async () => {
     const oauth = await automaticOAuthFixture();
+    mockOAuthProviderDns(context, ["https://oauth.example.com"]);
+    let redirects = 0;
     let downgradedRequests = 0;
     server.use(
       http.get("https://oauth.example.com/redirect", () => {
+        redirects += 1;
         return new HttpResponse(null, {
           status: 302,
           headers: { location: "http://oauth.example.com/metadata" },
@@ -580,6 +609,7 @@ describe("MCP OAuth foundations", () => {
         CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.UNSAFE_URL,
       ),
     );
+    expect(redirects).toBe(1);
     expect(downgradedRequests).toBe(0);
     expect(oauth.provider.tokenBodies).toStrictEqual([]);
   });
@@ -593,6 +623,7 @@ describe("MCP OAuth foundations", () => {
         tokenUsername: "id-token-only-name",
       },
     });
+    mockOAuthProviderDns(context, ["https://metadata.example.com"]);
     const authorizations: (string | null)[] = [];
     server.use(
       http.get("https://oauth.example.com/redirect", ({ request }) => {
@@ -679,6 +710,7 @@ describe("MCP OAuth foundations", () => {
       model: "claude-fable-5-1",
     });
 
+    mockOAuthProviderDns(context, ["https://oauth.example.com"]);
     const tokenRequests: {
       readonly body: string;
       readonly authorization: string | null;
@@ -823,6 +855,7 @@ describe("MCP OAuth foundations", () => {
 
   it("enforces header and response body size limits", async () => {
     const oauth = await automaticOAuthFixture();
+    mockOAuthProviderDns(context, ["https://oauth.example.com"]);
     const emptyMetadata = { ...oauth.resourceMetadata, resource_name: "" };
     const oversizedMetadata = JSON.stringify({
       ...emptyMetadata,

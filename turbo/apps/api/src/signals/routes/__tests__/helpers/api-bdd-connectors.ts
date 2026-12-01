@@ -273,7 +273,10 @@ interface CustomConnectorOAuth2ProviderOptions {
   readonly identityAudience?: string;
 }
 
-function mockOAuthProviderDns(context: TestContext, urls: readonly string[]) {
+export function mockOAuthProviderDns(
+  context: TestContext,
+  urls: readonly string[],
+) {
   const hosts = new Set(
     urls.map((url) => {
       return new URL(url).hostname;
