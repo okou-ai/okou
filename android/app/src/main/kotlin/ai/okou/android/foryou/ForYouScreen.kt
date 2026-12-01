@@ -473,6 +473,7 @@ private fun ForYouDirectionEditor(
             direction.chat.title?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.chat_untitled)
     val closeSize = 48.dp
+    // The floating destination uses this row and the composer's top inset.
     val closeHeight =
         if (compact) maxOf(32.dp, composerDestinationHeadroom() - ChatComposerTopInset)
         else closeSize

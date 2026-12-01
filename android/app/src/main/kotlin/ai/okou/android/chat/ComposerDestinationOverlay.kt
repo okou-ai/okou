@@ -58,11 +58,11 @@ internal data class ComposerDestination(
 
 @Composable
 internal fun composerDestinationHeadroom(): Dp {
-    val type = MaterialTheme.typography
+    val typography = MaterialTheme.typography
     return with(LocalDensity.current) {
         maxOf(
-            type.bodyLarge.lineHeight.toDp(),
-            type.labelLarge.lineHeight.toDp(),
+            typography.bodyLarge.lineHeight.toDp(),
+            typography.labelLarge.lineHeight.toDp(),
             DestinationIconSize,
         ) + DestinationVerticalPadding * 2 + DestinationGap
     }
