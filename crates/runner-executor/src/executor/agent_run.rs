@@ -930,6 +930,7 @@ impl PreparedGuestRuntime {
         sandbox: &dyn Sandbox,
         context: &ExecutionContext,
         restore_guest_state: bool,
+        instruction_check: Option<InstructionCheck>,
         cancellation: PreparationCancellation<'_>,
         telemetry: &mut JobTelemetry,
     ) -> Self {
@@ -937,7 +938,7 @@ impl PreparedGuestRuntime {
             sandbox,
             context,
             restore_guest_state,
-            None,
+            instruction_check,
             cancellation,
             telemetry,
         )
