@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.58](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.57...runner-storage-v0.12.58) (2026-12-01)
+
+
+### Documentation
+
+* **runner-storage:** clarify the compressed r2 template size limit ([#52417](https://github.com/okou-ai/okou/issues/52417)) ([eaffbc3](https://github.com/okou-ai/okou/commit/eaffbc3ca5ad4649c69cbf91104cac3bd7ad64f2))
+* **rust:** correct the r2 multipart upload buffer estimate ([#52419](https://github.com/okou-ai/okou/issues/52419)) ([d8910c8](https://github.com/okou-ai/okou/commit/d8910c89611eb4e49a33a60a685c4ffca00fb164))
+
 ## [0.12.57](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.56...runner-storage-v0.12.57) (2026-12-01)
 
 ## [0.12.56](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.55...runner-storage-v0.12.56) (2026-12-01)

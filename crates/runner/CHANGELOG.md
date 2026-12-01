@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.255.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.0...runner-rs-v0.255.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **runner:** ignore superseded usage flush timers ([#52409](https://github.com/okou-ai/okou/issues/52409)) ([4b559f3](https://github.com/okou-ai/okou/commit/4b559f38251d3d0b27496b23cfff4285cec2e8a8))
+* **runner:** retain snapshots referenced by attached config arguments ([#52433](https://github.com/okou-ai/okou/issues/52433)) ([41558b8](https://github.com/okou-ai/okou/commit/41558b8f43d0f600f6a33d7bf00e1d30c80ba9e1))
+
+
+### Refactoring
+
+* **python:** reuse validated catalog response headers ([#52414](https://github.com/okou-ai/okou/issues/52414)) ([dfe629d](https://github.com/okou-ai/okou/commit/dfe629d60fda616ae3471b05c39da89f557951b8))
+* **python:** share usage webhook json encoding ([#52503](https://github.com/okou-ai/okou/issues/52503)) ([d8c3bdc](https://github.com/okou-ai/okou/commit/d8c3bdc3ea1011f396141b59b16ac86ea87b86ea))
+
+
+### Performance Improvements
+
+* **python:** index firewall authorities before path analysis ([#52430](https://github.com/okou-ai/okou/issues/52430)) ([13acc57](https://github.com/okou-ai/okou/commit/13acc5739cb7b86462405b0d06d5bd32f0d9aad1))
+* **runner:** defer outlook identity lookup to graph batches ([#52426](https://github.com/okou-ai/okou/issues/52426)) ([e389a4c](https://github.com/okou-ai/okou/commit/e389a4cbbc7e317a90610450569625a88db72b5d))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.28...runner-rs-v0.255.0) (2026-12-01)
 
 

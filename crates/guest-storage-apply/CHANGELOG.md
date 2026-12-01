@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.9](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.8...guest-storage-apply-v0.33.9) (2026-12-01)
+
+
+### Bug Fixes
+
+* **guest-storage-apply:** restrict permissions on partial storage files ([#52432](https://github.com/okou-ai/okou/issues/52432)) ([6dff63e](https://github.com/okou-ai/okou/commit/6dff63ea1cd910362b63742940edd67ed58de2a7))
+
 ## [0.33.8](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.7...guest-storage-apply-v0.33.8) (2026-12-01)
 
 ## [0.33.7](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.6...guest-storage-apply-v0.33.7) (2026-12-01)

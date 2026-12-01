@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.1](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.0...guest-control-proto-v0.23.1) (2026-12-01)
+
+
+### Documentation
+
+* **rust:** document zero-budget exec stream truncation frames ([#52422](https://github.com/okou-ai/okou/issues/52422)) ([3e492e3](https://github.com/okou-ai/okou/commit/3e492e3d6ca0982d295fe43afa964f4fbc71cbff))
+
 ## [0.23.0](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.22.123...guest-control-proto-v0.23.0) (2026-12-01)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.1](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.0...guest-control-server-v0.25.1) (2026-12-01)
+
+
+### Performance Improvements
+
+* **guest-control:** skip the empty agent stderr drain ([#52428](https://github.com/okou-ai/okou/issues/52428)) ([1985a3e](https://github.com/okou-ai/okou/commit/1985a3e48f368514dff848ea52439df8d836ee91))
+
 ## [0.25.0](https://github.com/okou-ai/okou/compare/guest-control-server-v0.24.175...guest-control-server-v0.25.0) (2026-12-01)
 
 

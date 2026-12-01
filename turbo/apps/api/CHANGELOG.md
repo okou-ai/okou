@@ -11,6 +11,31 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.158.0](https://github.com/okou-ai/okou/compare/api-v2.157.0...api-v2.158.0) (2026-12-01)
+
+
+### Features
+
+* add pptx delivery actions to chat ([#52334](https://github.com/okou-ai/okou/issues/52334)) ([31abda8](https://github.com/okou-ai/okou/commit/31abda8df3f7e59a3af54675ab0b19534aca8820))
+* **app:** add a gated official google drive picker demo ([#52346](https://github.com/okou-ai/okou/issues/52346)) ([316fb55](https://github.com/okou-ai/okou/commit/316fb5522020ed050feef971b22a061c284e5684))
+
+
+### Refactoring
+
+* consolidate feature switch cleanup and defaults ([#52495](https://github.com/okou-ai/okou/issues/52495)) ([1ddf4ca](https://github.com/okou-ai/okou/commit/1ddf4cae3dea85cb389042ed5bd17281923dd67f))
+* **db:** retire legacy connector account eligibility storage ([#52494](https://github.com/okou-ai/okou/issues/52494)) ([4e45a5b](https://github.com/okou-ai/okou/commit/4e45a5bfae6e8804dcb4ddc1ff2721f798cb5138))
+* retire release 1 run event compatibility bridges ([#52510](https://github.com/okou-ai/okou/issues/52510)) ([869c6fe](https://github.com/okou-ai/okou/commit/869c6fef77ebcc8093fc7a921bc653a4c0037abb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.153.0
+    * @okouai/core bumped to 8.896.0
+    * @okouai/db bumped to 2.77.1
+    * @okouai/pi-agent-runtime bumped to 1.52.136
+
 ## [2.157.0](https://github.com/okou-ai/okou/compare/api-v2.156.0...api-v2.157.0) (2026-12-01)
 
 
