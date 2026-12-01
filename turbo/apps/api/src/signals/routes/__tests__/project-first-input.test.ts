@@ -7,6 +7,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-event-send";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { testContext, accept } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -14,6 +15,7 @@ import { now } from "../../../lib/time";
 import { chatEventsRoutes } from "../chat-events";
 import { projectRoutes } from "../projects";
 import { chatThreadRoutes } from "../chat-threads";
+import { userModelPreferenceRoutes } from "../user-model-preference";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
@@ -131,6 +133,37 @@ test("accepts first inputs outside Projects and in an existing Project", async (
     }),
   ]);
   await expect(projectEvents(actor)).resolves.toHaveLength(1);
+});
+
+test("scopes an explicit first-input model to its new chat", async () => {
+  const { actor } = await preparedActor();
+  const headers = sessionHeaders(actor);
+  const preferences = setupApp({ context, routes: userModelPreferenceRoutes })(
+    userModelPreferenceContract,
+  );
+  await accept(
+    preferences.update({
+      headers,
+      body: { selectedModel: null, serviceTier: null },
+    }),
+    [200],
+  );
+  const { body: prior } = await accept(preferences.get({ headers }), [200]);
+  const request: ProjectFirstInput = {
+    ...submission(),
+    runOptions: { reasoningEffort: "high" },
+  };
+
+  await accept(firstInput(actor, request), [201]);
+
+  await expect(
+    chat.readThreadMetadata(actor, request.clientThreadId),
+  ).resolves.toMatchObject({
+    selectedModel: "claude-fable-5-1",
+    modelSettings: { "claude-fable-5-1": { effort: "high" } },
+  });
+  const { body: current } = await accept(preferences.get({ headers }), [200]);
+  expect(current).toStrictEqual(prior);
 });
 
 test("publishes a named Project and its first chat once across a concurrent retry", async () => {
