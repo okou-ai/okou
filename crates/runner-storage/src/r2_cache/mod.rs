@@ -46,9 +46,12 @@
 //! One eight-minute deadline covers GET retries, response headers and body reads.
 //! Expiry reaches the blocking extractor through its reader; the caller joins it
 //! before removing staging. An exhausted budget is distinct from invalid data.
-//! Memory peak per upload ≈ `(2 + CONCURRENCY + 1) × PART_SIZE` — duplex buffer,
-//! in-flight upload chunks, and the part being read — bounded regardless of
-//! image size. Currently ~112 MiB with `PART_SIZE` = 16 MiB and `CONCURRENCY` = 4.
+//!
+//! The configured payload buffer budget per upload is a 32 MiB duplex pipe
+//! plus up to four 16 MiB part buffers (96 MiB combined). A part being filled
+//! counts toward those four slots. The scheduler starts filling only when a
+//! slot is free, then moves the same buffer into the upload task. Total
+//! process memory also includes compression and SDK overhead.
 //!
 //! Image size limit: `PART_SIZE * 10000 ≈ 160 GiB` (S3 multipart hard limit).
 //! Current images are well under 30 GiB; revisit if `PART_SIZE` decreases.
