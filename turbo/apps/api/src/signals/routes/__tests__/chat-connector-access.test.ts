@@ -101,24 +101,6 @@ describe("Chat connector account configuration", () => {
       }),
       [200],
     );
-    const defaults = await accept(
-      client().accountDefaults({ headers, query: target }),
-      [200],
-    );
-    expect(defaults.body).toStrictEqual([
-      {
-        connectionId: a.id,
-        displayName: "Work",
-        isDefault: true,
-        defaultEnabled: false,
-      },
-      {
-        connectionId: b.id,
-        displayName: "Personal",
-        isDefault: false,
-        defaultEnabled: true,
-      },
-    ]);
     const existing = await accept(
       client().overview({ headers, query: params }),
       [200],
@@ -280,6 +262,11 @@ describe("Chat connector account configuration", () => {
     await setPolicy(account.id, false);
 
     const api = client();
+    const inventory = await accept(
+      api.accountDefaults({ headers, query: target }),
+      [200],
+    );
+    expect(inventory.body).toEqual([]);
     const override = await accept(
       api.setThreadOverride({
         headers,

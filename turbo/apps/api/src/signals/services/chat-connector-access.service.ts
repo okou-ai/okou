@@ -39,23 +39,6 @@ function accountColumns() {
   };
 }
 
-export function connectorAccountAccessDefaults(
-  scope$: Computed<ConnectorAccessOwner>,
-) {
-  return computed(async (get) => {
-    const owner = get(scope$);
-    return await get(db$)
-      // Older clients use this field to derive eligibility for a draft Chat.
-      .select({
-        ...accountColumns(),
-        defaultEnabled: memberConnectorAccountAllowedSql(),
-      })
-      .from(connectors)
-      .where(connectorAccessAccountOwner(owner))
-      .orderBy(asc(connectors.createdAt), asc(connectors.id));
-  });
-}
-
 export function chatConnectorAccess(
   scope$: Computed<
     ChatConnectorAccessOwner | null | Promise<ChatConnectorAccessOwner | null>
