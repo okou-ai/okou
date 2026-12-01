@@ -102,13 +102,13 @@ are erased on drop and Debug output is redacted. The exact username and password
 lengths and bytes are sent only after verified TLS, then erased before waiting for
 SecurityResult. Product configuration may impose a tighter username limit.
 
-The opt-in `X509Authentication::QemuScramSha256` engine profile has **no saved
-Owner/Runner/App method**. It requires verified TLS root and server identity
-before offering credentials, selects only SCRAM-SHA-256 and never a different
-SASL mechanism or non-TLS subtype. `QemuScramCredentials` accepts 1–255
-printable ASCII username bytes excluding comma/equals and 1–1023 printable
-ASCII password bytes (spaces retained, no normalization/truncation); this is
-not the classic eight-byte VNC password. Its owned credentials are redacted and
+`X509Authentication::QemuScramSha256` is the engine profile for the
+[saved QEMU SCRAM login method](#qemu-scram-product-integration). The engine
+verifies the TLS certificate chain and server identity before selecting
+SCRAM-SHA-256 as the sole SASL mechanism.
+`QemuScramCredentials` accepts 1–255 printable non-space ASCII username bytes
+excluding comma and equals, and 1–1023 printable ASCII password bytes.
+It preserves all password bytes. Its owned credentials are redacted and
 erased on drop, although the SASL library's internal derived-key copies are not
 guaranteed erasable. The server-first salt/iteration cost is checked before
 running synchronous PBKDF2 on the blocking pool. The client requires a final
@@ -146,6 +146,26 @@ for its authenticated records. Other profiles start no task. The owned transport
 is fixed at authentication: verified TLS for X509, RSA-AES EAX for full RSA modes,
 or the separately selected supplied raw stream for Apple and RSA `ne`.
 No fallback changes that variant.
+
+## QEMU SCRAM product integration
+
+In the [Owner editor](../../turbo/apps/platform/src/views/okou-page/vnc-fields.tsx),
+select **QEMU SCRAM-SHA-256 (X509SASL)** as the desktop's login method. The
+saved desktop pairs a `qemu_scram_sha256` username/password credential with
+`qemu_x509_sasl` security. Select the server certificate trust (public roots
+or a custom CA). Set **VNC certificate name** to the certificate identity when
+it differs from the saved desktop host. Cloudflare Access connections require
+an explicit name. When the field is omitted, Runner verifies the certificate
+against the saved desktop host.
+
+For an authorized Run, the [private Runner API](../../turbo/apps/api/src/signals/services/runner-vnc.service.ts)
+checks Runner's support for the exact authentication, security and transport
+combination before decrypting the password. The `resolved_transport` handoff
+includes the resolved certificate name, trust and credentials.
+[Runner admission](../runner-remote/src/vnc/authority.rs) validates the pair and
+constructs `X509Authentication::QemuScramSha256`.
+[Session startup](../runner-remote/src/vnc/sessions.rs) passes that profile,
+the server name and the trust roots to `rfb_client::authenticate`.
 
 ## RSA-AES product integration
 
