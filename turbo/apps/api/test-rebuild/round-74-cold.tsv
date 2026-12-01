@@ -51,3 +51,6 @@ src/signals/routes/__tests__/browser-window-recovery-public-run.test.ts	browser-
 src/signals/routes/__tests__/browser-window-recovery-public-run.test.ts	browser-reconcile-008	first-sweep	1126.5,1148.7,1130.4	1130.4	1148.7	-	3
 src/signals/routes/__tests__/firewall-oauth-refresh-public-run.test.ts	pf-289	upstream-first-sweep	852.7,729.8,731.4	731.4	852.7	1000	0
 src/signals/routes/__tests__/firewall-oauth-refresh-public-run.test.ts	pf-290	upstream-first-sweep	725.6,784.7,766.7	766.7	784.7	800	0
+src/signals/routes/__tests__/agentphone-audio-delivery-public-run.test.ts	pf-255	first-sweep	839.6,655.8,778.0	778.0	839.6	-	3
+src/signals/routes/__tests__/agentphone-audio-delivery-public-run.test.ts	pf-260	first-sweep	632.3,675.0,653.5	653.5	675.0	800	0
+src/signals/routes/__tests__/agentphone-audio-delivery-public-run.test.ts	pf-266	first-sweep	667.8,650.4,653.0	653.0	667.8	-	3
