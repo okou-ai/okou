@@ -326,6 +326,7 @@ class WorkspaceSearchModelTest {
             runCurrent()
             assertEquals(SearchRead.Ready(listOf(first), "page-two"), model.results.value.artifacts)
             assertEquals(ArtifactSearchPaging.Loading, model.results.value.artifactPaging)
+            val firstPageStart = checkNotNull(model.results.value.artifactPageStartedAt)
 
             model.update(
                 "release",
@@ -335,6 +336,7 @@ class WorkspaceSearchModelTest {
             advanceTimeBy(3_000)
             runCurrent()
             assertEquals(1, continuationAttempts)
+            assertSame(firstPageStart, model.results.value.artifactPageStartedAt)
 
             model.update(
                 "release",
@@ -345,6 +347,7 @@ class WorkspaceSearchModelTest {
             val loaded = SearchRead.Ready(listOf(first, second), "page-three")
             assertEquals(loaded, model.results.value.artifacts)
             assertEquals(ArtifactSearchPaging.Idle, model.results.value.artifactPaging)
+            assertNull(model.results.value.artifactPageStartedAt)
 
             model.nextArtifacts("release", "page-three")
             runCurrent()
@@ -358,11 +361,13 @@ class WorkspaceSearchModelTest {
             runCurrent()
             assertEquals(loaded, model.results.value.artifacts)
             assertEquals(ArtifactSearchPaging.Failed, model.results.value.artifactPaging)
+            assertNull(model.results.value.artifactPageStartedAt)
 
             model.update("release", WorkspaceSearchType.Artifacts, artifactsAvailable = true)
             runCurrent()
             assertEquals(loaded, model.results.value.artifacts)
             assertEquals(ArtifactSearchPaging.Retrying, model.results.value.artifactPaging)
+            assertNotSame(firstPageStart, checkNotNull(model.results.value.artifactPageStartedAt))
             model.nextArtifacts("release", "page-three")
             runCurrent()
             finishRetry.complete(Unit)

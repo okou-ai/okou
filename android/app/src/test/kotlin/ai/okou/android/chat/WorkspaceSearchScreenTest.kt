@@ -401,6 +401,65 @@ class WorkspaceSearchScreenTest {
     }
 
     @Test
+    fun artifactPaginationUsesItsOriginalDeadlineWhenSearchRemounts() {
+        animationScale.floatValue = 0f
+        val search =
+            ChatSearchState(TextFieldValue("Release"), type = WorkspaceSearchType.Artifacts)
+        val clock = TestTimeSource()
+        val hit = SearchArtifactHit("artifact", "Release brief", ArtifactKind.File)
+        val remote =
+            WorkspaceSearchResults(
+                "Release",
+                artifacts = SearchRead.Ready(listOf(hit), "next"),
+                artifactPaging = ArtifactSearchPaging.Loading,
+                artifactPageStartedAt = clock.markNow(),
+            )
+        var showingSearch by mutableStateOf(true)
+        clock += 160.milliseconds
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            OkouTheme(false) {
+                if (showingSearch) {
+                    WorkspaceSearchScreen(
+                        state = ChatListUiState(confirmedAt = 1),
+                        search = search,
+                        widthDp = 400,
+                        listWidth = null,
+                        focusOnEntry = false,
+                        onFocused = {},
+                        onClose = {},
+                        onOpen = {},
+                        remote = remote,
+                        onOpenArtifact = { _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        val progress = compose.onNodeWithContentDescription("Searching…")
+        val row = compose.onNodeWithText(hit.title)
+        row.assertIsDisplayed()
+        progress.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(128)
+        progress.assertIsDisplayed()
+
+        compose.runOnIdle {
+            showingSearch = false
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeByFrame()
+        row.assertDoesNotExist()
+        compose.runOnIdle {
+            clock += 128.milliseconds
+            showingSearch = true
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeByFrame()
+        row.assertIsDisplayed()
+        progress.assertIsDisplayed()
+    }
+
+    @Test
     fun shortcutsKeepTheKeywordAndMoveFocusToTheDestinationFilter() {
         val search = ChatSearchState(TextFieldValue("Launch"))
         val artifacts =
