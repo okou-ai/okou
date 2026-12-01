@@ -169,6 +169,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val create = app.fixture.created.single()
         assertEquals(CHAT_PROJECT, create.getValue("projectId").jsonPrimitive.content)
         val threadId = create.getValue("clientThreadId").jsonPrimitive.content
+        compose.runOnIdle { chats.refreshList() }
         awaitConversation { chats.uiState.value.threads.any { it.id == threadId } }
         val pending =
             checkNotNull(
