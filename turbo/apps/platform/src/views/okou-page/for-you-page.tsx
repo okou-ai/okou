@@ -98,10 +98,10 @@ const STACK_LAYERS = [
 const STACK_CARD =
   "@container/suggestion col-start-1 row-start-1 flex min-h-0 origin-[50%_85%] touch-pan-y flex-col p-7 shadow-[0_1px_2px_rgb(37_33_33/0.05),0_10px_26px_rgb(37_33_33/0.06)]";
 
-// The skeleton and every card share the room below the cover. A small floor
-// leaves room to read on short screens, where the page can scroll the cover away.
+// Size the deck for a typical suggestion. Short reminders keep the same action
+// position, while taller windows leave spare room on the page outside the cards.
 const STACK_FRAME =
-  "pointer-events-none relative isolate mx-auto -mt-20 mb-12 grid min-h-64 max-h-176 w-full max-w-176 flex-1 grid-rows-[minmax(0,1fr)] sm:-mt-23";
+  "pointer-events-none relative isolate mx-auto -mt-20 mb-12 grid min-h-64 max-h-124 w-full max-w-176 flex-1 grid-rows-[minmax(0,1fr)] sm:-mt-23 @min-[32rem]/for-you:max-h-144";
 
 // Cards size from the deck's own width rather than the viewport: an open
 // chat list can leave a wide window with a narrow deck. They use the For you

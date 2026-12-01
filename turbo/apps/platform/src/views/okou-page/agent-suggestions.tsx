@@ -460,7 +460,7 @@ export function AgentSuggestionCard({
     >
       <ForYouCardBody>
         <SuggestionHeading entry={entry} active={active} />
-        <div className="-mx-4 mt-5 mb-6 flex flex-col gap-3">
+        <div className="-mx-4 mt-5 mb-2 flex flex-col gap-3">
           {item.content.options.map((option, index) => {
             return (
               <Button

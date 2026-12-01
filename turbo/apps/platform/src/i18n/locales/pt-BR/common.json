@@ -4095,8 +4095,9 @@
     },
     "creditExpiry": {
       "acknowledge": "Entendi",
-      "balance": "Seu saldo a expirar é de {{amount}} créditos. Use-o até {{time}}.",
       "dismissFailed": "Não foi possível dispensar o lembrete. Tente novamente.",
+      "expiresAt": "Data de expiração",
+      "expiringCredits": "Créditos a expirar",
       "lastDay": "Os créditos comprados expiram em até 24 horas",
       "week": "Os créditos comprados expiram em até 7 dias"
     },

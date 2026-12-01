@@ -1,4 +1,7 @@
-import type { AutomationDisabledEvent } from "@okouai/api-contracts/contracts/feed";
+import type {
+  AutomationDisabledEvent,
+  PurchasedCreditExpiryEvent,
+} from "@okouai/api-contracts/contracts/feed";
 import { useGet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { CircleCheck } from "lucide-react";
@@ -14,6 +17,9 @@ import { userPreferences$ } from "../../signals/okou-page/settings/user-preferen
 import { ForYouCardAction } from "./for-you-card-action.tsx";
 import { ForYouCardBody } from "./for-you-card-body.tsx";
 import { ForYouCardHeading } from "./for-you-card-heading.tsx";
+
+const CREDIT_DETAIL_ROW =
+  "grid gap-1 py-4 @min-[24rem]/suggestion:py-5 @min-[24rem]/suggestion:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] @min-[24rem]/suggestion:items-baseline @min-[24rem]/suggestion:gap-4";
 
 function formatEventTime(timestamp: string, timeZone: string | undefined) {
   return new Date(timestamp).toLocaleString(resolvedAppLocale(), {
@@ -56,37 +62,11 @@ export function PlatformFeedEvent({
       {content.eventType === "purchased-credit-expiry" ? (
         <>
           <ForYouCardBody>
-            <ForYouCardHeading
+            <CreditExpiryDetails
               id={entry.item.id}
               active={active}
-              title={
-                content.daysBeforeExpiry === 1
-                  ? t(($) => {
-                      return $.feedEvents.creditExpiry.lastDay;
-                    })
-                  : t(($) => {
-                      return $.feedEvents.creditExpiry.week;
-                    })
-              }
-              description={t(
-                ($) => {
-                  return $.feedEvents.creditExpiry.balance;
-                },
-                {
-                  amount: formatAppNumber(content.remainingCredits),
-                  time: formatEventTime(
-                    content.creditExpiresAt,
-                    preferences?.timezone,
-                  ),
-                },
-              )}
-              source={
-                <span className="text-[13px] text-muted-foreground">
-                  {t(($) => {
-                    return $.chat.agentSuggestions.forYou.sources.systemUpdates;
-                  })}
-                </span>
-              }
+              content={content}
+              timeZone={preferences?.timezone}
             />
           </ForYouCardBody>
           <footer className="-mx-4 grid shrink-0 pt-5">
@@ -144,6 +124,68 @@ export function PlatformFeedEvent({
           </p>
         )}
     </article>
+  );
+}
+
+function CreditExpiryDetails({
+  id,
+  active,
+  content,
+  timeZone,
+}: {
+  readonly id: string;
+  readonly active: boolean;
+  readonly content: PurchasedCreditExpiryEvent["content"];
+  readonly timeZone: string | undefined;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex min-h-full flex-col gap-4">
+      <ForYouCardHeading
+        id={id}
+        active={active}
+        title={
+          content.daysBeforeExpiry === 1
+            ? t(($) => {
+                return $.feedEvents.creditExpiry.lastDay;
+              })
+            : t(($) => {
+                return $.feedEvents.creditExpiry.week;
+              })
+        }
+        source={
+          <span className="text-[13px] text-muted-foreground">
+            {t(($) => {
+              return $.chat.agentSuggestions.forYou.sources.systemUpdates;
+            })}
+          </span>
+        }
+      />
+      <dl className="-mx-4 my-auto divide-y divide-border rounded-2xl bg-muted px-4">
+        <div className={CREDIT_DETAIL_ROW}>
+          <dt className="text-sm text-muted-foreground">
+            {t(($) => {
+              return $.feedEvents.creditExpiry.expiringCredits;
+            })}
+          </dt>
+          <dd className="min-w-0 text-3xl font-medium tracking-tight wrap-break-word tabular-nums @min-[24rem]/suggestion:text-end">
+            {formatAppNumber(content.remainingCredits)}
+          </dd>
+        </div>
+        <div className={CREDIT_DETAIL_ROW}>
+          <dt className="text-sm text-muted-foreground">
+            {t(($) => {
+              return $.feedEvents.creditExpiry.expiresAt;
+            })}
+          </dt>
+          <dd className="min-w-0 text-sm font-medium leading-6 wrap-break-word @min-[24rem]/suggestion:text-end @min-[24rem]/suggestion:text-base">
+            <time dateTime={content.creditExpiresAt}>
+              {formatEventTime(content.creditExpiresAt, timeZone)}
+            </time>
+          </dd>
+        </div>
+      </dl>
+    </div>
   );
 }
 

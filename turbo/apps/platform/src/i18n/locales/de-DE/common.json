@@ -4037,8 +4037,9 @@
     },
     "creditExpiry": {
       "acknowledge": "Verstanden",
-      "balance": "Dein verfallendes Guthaben beträgt {{amount}} Credits. Nutze es bis {{time}}.",
       "dismissFailed": "Die Erinnerung konnte nicht geschlossen werden. Versuche es erneut.",
+      "expiresAt": "Gültig bis",
+      "expiringCredits": "Verfallende Credits",
       "lastDay": "Gekaufte Credits verfallen innerhalb von 24 Stunden",
       "week": "Gekaufte Credits verfallen innerhalb von 7 Tagen"
     },

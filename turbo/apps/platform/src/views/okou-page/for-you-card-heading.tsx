@@ -19,8 +19,8 @@ export function ForYouCardHeading({
   const focusTitle = useSet(focusSuggestionTitleOnRef$);
   const illustration = useGet(forYouIllustrations$)[id];
   return (
-    <header className="grid grid-cols-[minmax(0,1fr)_7rem] items-start gap-4 max-[360px]:grid-cols-[minmax(0,1fr)_5.75rem] max-[360px]:gap-2.5 @min-[32rem]/for-you:grid-cols-[minmax(0,1fr)_11rem] @min-[32rem]/for-you:gap-6">
-      <div className="min-w-0">
+    <header className="grid grid-cols-[minmax(0,1fr)_min(6rem,32cqi)] items-start gap-3 @min-[30rem]/suggestion:grid-cols-[minmax(0,1fr)_7.5rem] @min-[30rem]/suggestion:gap-6">
+      <div className="min-w-0 self-center">
         {source && <div className="mb-2.5 flex min-w-0">{source}</div>}
         <h3
           id={`suggestion-title-${id}`}
@@ -36,17 +36,18 @@ export function ForYouCardHeading({
           </p>
         )}
       </div>
-      <div className="relative mx-2.5 self-stretch max-[360px]:mx-2 @min-[32rem]/for-you:mx-3">
-        {/* Decorative artwork follows the copy height without stretching it. */}
+      {/* Reserve the same illustration space even while an image is loading. */}
+      <div className="aspect-square w-full">
         {illustration && (
           <img
             data-slot="for-you-illustration"
-            src={illustration}
+            src={illustration.src}
             alt=""
             draggable={false}
-            width={152}
-            height={136}
-            className="absolute inset-0 m-auto h-full max-h-27 w-full select-none object-contain max-[360px]:max-h-25 @min-[32rem]/for-you:max-h-34"
+            width={120}
+            height={120}
+            className="size-full select-none object-contain"
+            style={{ padding: illustration.inset }}
           />
         )}
       </div>

@@ -4019,8 +4019,9 @@
     },
     "creditExpiry": {
       "acknowledge": "わかりました",
-      "balance": "{{amount}} クレジットが {{time}} に失効します。それまでにご利用ください。",
       "dismissFailed": "リマインダーを閉じられませんでした。もう一度お試しください。",
+      "expiresAt": "有効期限",
+      "expiringCredits": "失効するクレジット",
       "lastDay": "購入したクレジットの有効期限は24時間以内です",
       "week": "購入したクレジットの有効期限は7日以内です"
     },

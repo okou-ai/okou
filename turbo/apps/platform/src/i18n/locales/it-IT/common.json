@@ -4095,8 +4095,9 @@
     },
     "creditExpiry": {
       "acknowledge": "Capito",
-      "balance": "Il saldo in scadenza è di {{amount}} crediti. Utilizzalo entro {{time}}.",
       "dismissFailed": "Impossibile chiudere il promemoria. Riprova.",
+      "expiresAt": "Scadenza",
+      "expiringCredits": "Crediti in scadenza",
       "lastDay": "I crediti acquistati scadono entro 24 ore",
       "week": "I crediti acquistati scadono entro 7 giorni"
     },

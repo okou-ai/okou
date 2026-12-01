@@ -4095,8 +4095,9 @@
     },
     "creditExpiry": {
       "acknowledge": "Compris",
-      "balance": "Le solde qui arrive à expiration est de {{amount}} crédits. Utilisez-le avant le {{time}}.",
       "dismissFailed": "Impossible de fermer ce rappel. Réessayez.",
+      "expiresAt": "Date d’expiration",
+      "expiringCredits": "Crédits arrivant à expiration",
       "lastDay": "Vos crédits achetés expirent dans les 24 prochaines heures",
       "week": "Vos crédits achetés expirent dans les 7 prochains jours"
     },
