@@ -821,3 +821,21 @@ Round 79 reached its batch target. The wider first sweep remains open. The follo
 - **Messaging** · `feishu-branding-connection-005`, `feishu-message-delivery-001`, `feishu-shared-conversation-005`, `feishu-shared-conversation-006`, `integrations-discord-native-012`, `lark-integration-006`.
 - **Connectors and runtime** · `connector-account-default-wakeups-001`, `connector-runtime-wakeups-001`, `mcp-server-reads-014`, `phone-use-010`, `ssh-connections-005`, `user-template-publish-018`, `webhooks-agent-firewall-auth-aws-001`.
 - **Post-freeze cases awaiting qualification** · `pf-258`, `pf-259`, `pf-308`.
+
+### Round 80 public API journeys (in progress, 2 of 50 verified)
+
+The batch starts at `5ac83f2b`. The two newly verified frozen IDs bring the inventory to 3,165 rewrites, 175 follow-ups and 211 skips. Each file passed its gate, format, lint, type and no-CI shuffle checks and was committed and pushed separately.
+
+- `image-io-responses-005` bills cached orchestration input separately on owner reconciliation. The ordinary case measured 194.2 ms at the non-first median and uses the shared default timeout.
+- `user-template-publish-018` replaces a package with a strict subset of its original files. A genuine Run receives the same retained bytes and the retired file is absent from the replacement archive. Three independent no-CI runs peaked at 942.0 ms and qualify at the 1000 ms tier.
+
+`round-80-evidence.tsv` preserves the three holds, with their 1000 ms tier and observed results. The interruption recovery timed out in each independent test. The shared snapshot checks reached the source deletion boundary and the complete journey timed out at 1072 ms. The template selection checks passed before and after sharing, and the independent maximum was 1070.3 ms.
+
+The first continuation has 48 IDs left to reach the Round 80 target. The broader first sweep remains open. These 23 untouched entries from the Round 79 reserve are available for the next continuation, starting with public workflow history, hosted artifacts and messaging.
+
+- **Workflows** · `workflow-automations-064`, `workflows-032`, `workflows-034`.
+- **Artifacts and images** · `artifact-catalog.bdd-021`, `image-io-generate-009`, `image-io-run-lifetime-001`.
+- **Chat** · `chat-events-concurrency-prefetch-001`, `chat-events-pi-codex-credentials-001`.
+- **Messaging** · `feishu-branding-connection-005`, `feishu-message-delivery-001`, `feishu-shared-conversation-005`, `feishu-shared-conversation-006`, `integrations-discord-native-012`, `lark-integration-006`.
+- **Connectors and runtime** · `connector-account-default-wakeups-001`, `connector-runtime-wakeups-001`, `mcp-server-reads-014`, `phone-use-010`, `ssh-connections-005`, `webhooks-agent-firewall-auth-aws-001`.
+- **Post-freeze cases awaiting qualification** · `pf-258`, `pf-259`, `pf-308`.

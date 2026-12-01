@@ -26,6 +26,7 @@ import {
   createAuthDeviceApiActions,
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import {
   userMessageWithTemplate,
@@ -437,5 +438,50 @@ test(
     await expect(
       publicationLifecycle("presentation", "pi"),
     ).resolves.toBeUndefined();
+  },
+);
+
+test(
+  "user-template-publish-018 replaces a package when the retained files have identical bytes",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await guideFixtures("claude-code");
+    const retainedContents = {
+      "SKILL.md": "# Apply the approved slide guidance\n",
+      "design-system.md": "Set heading text in blue.\n",
+    };
+    const keep = Object.entries(retainedContents).map(([path, content]) => {
+      return { path, content };
+    });
+    const removed = {
+      path: "swatches.md",
+      content: "Retired launch palette.\n",
+    };
+    const id = await scene.publish("custom", tarGz([...keep, removed]));
+    const runs = createRunsApi(context);
+    async function consume(prompt: string) {
+      const { execution, receipt } = await scene.dispatch("custom", id, prompt);
+      expect(execution.appendSystemPrompt).toContain("okou host screenshot");
+      expect(execution.appendSystemPrompt).toContain("previewImageUrl");
+      expect(execution.startupInputs.contentBundles.templates).toStrictEqual([
+        expect.objectContaining({ ownerKind: "user-template", templateId: id }),
+      ]);
+      const archive = archived(scene.store, execution);
+      await runs.requestCancelRun(scene.actor, receipt.runId, [200]);
+      await flushWaitUntilForTest();
+      return archive;
+    }
+
+    const original = await consume("Prepare slides for the first release");
+    expect(namesAndGuidance(original)).toStrictEqual({
+      ...retainedContents,
+      [removed.path]: removed.content,
+    });
+    await scene.replace(id, tarGz(keep));
+    const replacement = await consume(
+      "Prepare slides after retiring the swatches",
+    );
+    expect(replacement.sha).not.toBe(original.sha);
+    expect(namesAndGuidance(replacement)).toStrictEqual(retainedContents);
   },
 );
