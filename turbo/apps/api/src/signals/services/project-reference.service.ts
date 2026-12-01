@@ -1,5 +1,5 @@
 import { computed } from "ccstate";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne, or } from "drizzle-orm";
 import type {
   UserMessageDocument,
   UserMessagePart,
@@ -29,25 +29,31 @@ export function canAccessPersonalProjects(auth: AuthContext): boolean {
 export function captureProjectReferences(
   auth: AuthContext,
   document: UserMessageDocument | null | undefined,
-  boundProjectId?: string,
+  project?: { readonly kind: "bound" | "destination"; readonly id: string },
 ) {
   const references = projectReferences(document);
+  // Validate the selected destination in the same read when the document references Projects.
+  const projectId =
+    project && (project.kind === "bound" || references.length > 0)
+      ? project.id.toLowerCase()
+      : undefined;
+  const destinationId = project?.kind === "destination" ? projectId : undefined;
   // PostgreSQL UUID equality ignores case; normalize only the lookup keys.
-  const projectIds = [
-    ...new Set(
-      [
-        ...references.map((reference) => {
-          return reference.projectId;
-        }),
-        ...(boundProjectId ? [boundProjectId] : []),
-      ].map((id) => {
-        return id.toLowerCase();
-      }),
-    ),
-  ];
+  const projectIds = new Set(
+    references.map(({ projectId }) => {
+      return projectId.toLowerCase();
+    }),
+  );
+  if (projectId) {
+    projectIds.add(projectId);
+  }
   return computed(
-    async (get): Promise<readonly ProjectReferenceRow[] | null> => {
-      if (projectIds.length === 0) {
+    async (
+      get,
+    ): Promise<
+      readonly ProjectReferenceRow[] | "destination_unavailable" | null
+    > => {
+      if (projectIds.size === 0) {
         return [];
       }
       if (
@@ -61,12 +67,23 @@ export function captureProjectReferences(
         .from(projects)
         .where(
           and(
-            inArray(projects.id, projectIds),
+            inArray(projects.id, [...projectIds]),
             eq(projects.userId, auth.userId),
             eq(projects.orgId, auth.orgId),
+            destinationId
+              ? or(ne(projects.id, destinationId), eq(projects.archived, false))
+              : undefined,
           ),
         );
-      return rows.length === projectIds.length ? rows : null;
+      if (
+        destinationId &&
+        !rows.some(({ id }) => {
+          return id === destinationId;
+        })
+      ) {
+        return "destination_unavailable";
+      }
+      return rows.length === projectIds.size ? rows : null;
     },
   );
 }

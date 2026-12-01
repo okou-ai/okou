@@ -16,6 +16,7 @@ import { projectRoutes } from "../projects";
 import { chatThreadRoutes } from "../chat-threads";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import type { ApiTestUser } from "./helpers/api-bdd";
+import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import {
   installS3Fixture,
   uploadTemplateFile,
@@ -380,6 +381,57 @@ test("rejects missing, archived and other workspace Projects without creating a 
   }
   await expect(threadCreationEvents(actor)).resolves.toStrictEqual(
     priorThreads,
+  );
+});
+
+test("distinguishes a deleted destination from a deleted message reference", async () => {
+  const { actor, priorThreads } = await preparedActor();
+  const removed = await createProject(actor, "Discarded");
+  const available = await createProject(actor, "Available");
+  await accept(
+    projectClient().delete({
+      headers: sessionHeaders(actor),
+      params: { id: removed.id },
+      body: { eventId: operation() },
+    }),
+    [204],
+  );
+
+  for (const [projectId, errorCode] of [
+    [removed.id, "PROJECT_DESTINATION_UNAVAILABLE"],
+    [available.id, "NOT_FOUND"],
+  ] as const) {
+    const request = submission({ kind: "project", projectId });
+    request.userMessage.parts.push({
+      type: "project",
+      projectId: removed.id,
+      nameSnapshot: removed.name,
+    });
+    const { body } = await accept(firstInput(actor, request), [404]);
+    expect(body.error.code).toBe(errorCode);
+    await chat.requestReadThread(actor, request.clientThreadId, [404]);
+  }
+  await expect(threadCreationEvents(actor)).resolves.toStrictEqual(
+    priorThreads,
+  );
+});
+
+test("requires a member session for first-input submission and replay", async () => {
+  const { actor, priorThreads } = await preparedActor();
+  const { token } = await createAuthOrgBddApi(context).createCliToken(actor);
+  const request = submission({ kind: "outside" });
+  const sendWithCliToken = () => {
+    return chatSendClient().send({
+      headers: { authorization: `Bearer ${token}` },
+      body: request,
+    });
+  };
+  await accept(sendWithCliToken(), [403]);
+  await chat.requestReadThread(actor, request.clientThreadId, [404]);
+  await accept(firstInput(actor, request), [201]);
+  await accept(sendWithCliToken(), [403]);
+  await expect(threadCreationEvents(actor)).resolves.toHaveLength(
+    priorThreads.length + 1,
   );
 });
 

@@ -30,7 +30,10 @@ import {
   startNormalSendBootstrap$,
 } from "../services/chat-events.command";
 import { captureProjectReferences } from "../services/project-reference.service";
-import { readProjectFirstInputReceipt$ } from "../services/project-first-input.service";
+import {
+  projectDestinationUnavailable,
+  readProjectFirstInputReceipt$,
+} from "../services/project-first-input.service";
 import {
   hasEmptySuggestionNote,
   suggestionFeedbacks,
@@ -106,7 +109,16 @@ export const sendValidatedChatEvent$ = command(
     }
     const timing = get(chatEnqueueTiming$);
     const referenceRead = measureChatEnqueue(timing, "references", () => {
-      return get(captureProjectReferences(auth, data.userMessage, projectId));
+      const project =
+        firstInputDestination?.kind === "project"
+          ? {
+              kind: "destination" as const,
+              id: firstInputDestination.projectId,
+            }
+          : projectId
+            ? { kind: "bound" as const, id: projectId }
+            : undefined;
+      return get(captureProjectReferences(auth, data.userMessage, project));
     });
     const bootstrap = set(
       startNormalSendBootstrap$,
@@ -132,6 +144,9 @@ export const sendValidatedChatEvent$ = command(
     const response = (async () => {
       const projectReferences = await referenceRead;
       signal.throwIfAborted();
+      if (projectReferences === "destination_unavailable") {
+        return projectDestinationUnavailable;
+      }
       if (projectReferences === null) {
         return notFound(
           projectId ? "Project not found" : "Project or conversation not found",
