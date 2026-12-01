@@ -3371,11 +3371,6 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             filter.performClick()
             compose.onNodeWithText("Mark all as read").assertIsEnabled().performClick()
         }
-        fun awaitMessage(message: String) {
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
-            }
-        }
         try {
             try {
                 markAll()
@@ -3387,7 +3382,10 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             } finally {
                 releaseWrites.countDown()
             }
-            awaitMessage("Chats marked as read: 1. Failed: 1.")
+            compose.waitUntilExactlyOneExists(
+                hasText("Chats marked as read: 1. Failed: 1."),
+                10_000,
+            )
         } finally {
             releaseRefresh.countDown()
         }
@@ -3399,13 +3397,20 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         list.performScrollToNode(hasText("Personal chat"))
         compose.onNodeWithText("Personal chat").assert(unread)
         compose.onNodeWithText("Research").assert(projectUnreadCount)
-        rejectProject.set(false)
-        markAll()
-        awaitMessage("Marked 2 chats as read.")
-        val feedback = compose.onNodeWithTag("chat_list_feedback").getUnclippedBoundsInRoot()
+        val feedbackNode = compose.onNodeWithTag("chat_list_feedback")
+        val feedback = feedbackNode.getUnclippedBoundsInRoot()
         val newChat = compose.onNodeWithText("New chat").getUnclippedBoundsInRoot()
         assertEquals(8f, (newChat.top - feedback.bottom).value, 1f)
         assertTrue(feedback.bottom - feedback.top >= 48.dp)
+        compose.mainClock.advanceTimeBy(FEEDBACK_TIMEOUT_MILLIS)
+        feedbackNode.assertDoesNotExist()
+        rejectProject.set(false)
+        markAll()
+        compose.waitUntil(10_000) {
+            marked.size == 4 && currentList()?.markingAllRead == false
+        }
+        compose.onNodeWithText("No unread chats").assertIsDisplayed()
+        feedbackNode.assertDoesNotExist()
         compose.onNodeWithTag("chat_filter_heading").assert(hasText("Unread"))
         filter.performClick()
         compose
@@ -3555,6 +3560,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         val app = compose.activity.application as ChatListApplication
         val unread = AtomicBoolean(true)
         val commands = CopyOnWriteArrayList<String>()
+        val releaseRead = CountDownLatch(1)
         val releaseUndo = CountDownLatch(1)
         app.fixture.indicators = {
             if (unread.get())
@@ -3566,8 +3572,9 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         app.fixture.commandResponse = { request ->
             when (request.requestUrl?.encodedPath) {
                 "/api/chat-threads/$CHAT_PERSONAL/mark-read" -> {
-                    unread.set(false)
                     commands.add("read")
+                    check(releaseRead.await(10, TimeUnit.SECONDS))
+                    unread.set(false)
                     jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""")
                 }
                 "/api/chat-threads/$CHAT_PERSONAL/mark-unread" -> {
@@ -3585,14 +3592,19 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         compose.onNodeWithText("Unread").performClick()
         val rowTag = "chat_$CHAT_PERSONAL"
         compose.onNodeWithTag("chat_list").performScrollToNode(hasTestTag(rowTag))
-        compose.onNodeWithTag(rowTag).performTouchInput {
-            swipe(center.copy(x = width * 0.2f), center)
-        }
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Chat marked as read").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithTag(rowTag).assertDoesNotExist()
         val undo = compose.onNodeWithText("Undo")
+        try {
+            compose.onNodeWithTag(rowTag).performTouchInput {
+                swipe(center.copy(x = width * 0.2f), center)
+            }
+            compose.waitUntil(10_000) { commands.size == 1 }
+            compose.onNodeWithTag(rowTag).assertDoesNotExist()
+            undo.assertDoesNotExist()
+        } finally {
+            releaseRead.countDown()
+        }
+        compose.waitUntilExactlyOneExists(hasText("Chat marked as read"), 10_000)
+        compose.onNodeWithTag(rowTag).assertDoesNotExist()
         try {
             undo.performKeyInput { pressKey(Key.Tab) }
             undo.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
@@ -4119,6 +4131,9 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         val failure = hasText("Could not mark chats as read.")
         compose.waitUntilExactlyOneExists(failure, 10_000)
         compose.onNode(undo).assertDoesNotExist()
+        compose
+            .onNodeWithText("Research")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread 1"))
 
         compose.mainClock.advanceTimeBy(FEEDBACK_TIMEOUT_MILLIS)
         compose.onNode(failure).assertDoesNotExist()
@@ -4258,7 +4273,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
 
         filter.performClick()
         compose.onNodeWithText("Mark all as read").performClick()
-        compose.waitUntil(10_000) { currentList()?.markAllReadResults?.isNotEmpty() == true }
+        compose.waitUntil(10_000) { currentList()?.markAllReadFailures?.isNotEmpty() == true }
         val secondError = hasText("Could not mark chats as read.") and listHost
         compose.onNode(firstError).assertIsDisplayed()
         compose.onNode(secondError).assertDoesNotExist()
@@ -4281,6 +4296,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         val fixture = app.fixture
         val readback = CountDownLatch(1)
         val release = CountDownLatch(1)
+        val releaseUnarchive = CountDownLatch(1)
         val events = fixture.rowEventTail {
             if (it == 23L) {
                 readback.countDown()
@@ -4299,6 +4315,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
                     }
                     "/api/chat-threads/$CHAT_PERSONAL/unarchive" -> {
                         commands.add(request)
+                        check(releaseUnarchive.await(10, TimeUnit.SECONDS))
                         events.add(25L to request.rowEvent(25, CHAT_PERSONAL, "unarchived"))
                         MockResponse().setResponseCode(204)
                     }
@@ -4362,7 +4379,12 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             awaitRowActionSettled(CHAT_PERSONAL)
             compose.onNodeWithTag(rowTag).performSemanticsAction(SemanticsActions.OnLongClick)
             compose.onNodeWithText("Unarchive chat").performClick()
-            compose.waitUntil(10_000) { compose.onAllNodes(target).fetchSemanticsNodes().isEmpty() }
+            compose.waitUntil(10_000) { commands.size == 2 }
+            row.assertDoesNotExist()
+            compose.onNodeWithText("Chat unarchived").assertDoesNotExist()
+            releaseUnarchive.countDown()
+            compose.waitUntilExactlyOneExists(hasText("Chat unarchived"), 10_000)
+            compose.onNodeWithText("Undo").assertIsDisplayed()
             compose.onNodeWithContentDescription("Filter").performClick()
             compose.onNodeWithText("Inbox").performClick()
             compose.onNodeWithTag("chat_list").performScrollToNode(target)
@@ -4379,6 +4401,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             )
         } finally {
             release.countDown()
+            releaseUnarchive.countDown()
         }
     }
 
@@ -4857,7 +4880,6 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         move.performKeyInput { pressKey(Key.Enter) }
 
         assertCollapsedProjectMove()
-        assertMoveNoticeIn("chat_list_feedback")
     }
 
     @Test
@@ -4870,7 +4892,6 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         assertCollapsedProjectMove()
         compose.onNodeWithText("Personal chat").assertIsDisplayed()
         compose.onNodeWithText("Hello history").assertIsDisplayed()
-        assertMoveNoticeIn("conversation_feedback")
     }
 
     @Test
@@ -4888,7 +4909,6 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
 
         chooseConversationMove("Move to Research")
 
-        assertMoveNoticeIn("conversation_feedback")
         assertCollapsedProjectMove()
         filterHeading.assert(hasText("Unread"))
         compose.onNodeWithText("Hello history").assertIsDisplayed()
@@ -4908,17 +4928,16 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         assertCollapsedProjectMove()
         compose.onNodeWithText("Personal chat").assertIsDisplayed()
         compose.onNodeWithText("Hello history").assertIsDisplayed()
-        assertMoveNoticeIn("conversation_feedback")
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun compactConversationMoveKeepsTheOriginFocusedAndConfirmsInTheConversation() {
+    fun compactConversationMoveKeepsTheOriginFocusedAndSettlesSilently() {
         prepareKeyboardProjectMove()
         openPersonalConversation()
         chooseConversationMove("Move to Research")
 
-        assertMoveNoticeIn("conversation_feedback")
+        assertMoveSettledSilently()
         compose.onNodeWithTag("chat_list").assertDoesNotExist()
         compose.onNodeWithContentDescription("Chat actions").assertIsFocused()
         compose.onNodeWithText("Hello history").assertIsDisplayed()
@@ -4926,7 +4945,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithTag("chat_list").assertIsDisplayed()
         compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertDoesNotExist()
-        compose.onNodeWithText("Moved to Research").assertDoesNotExist()
+        compose.onNodeWithTag("chat_list_feedback").assertDoesNotExist()
     }
 
     private fun prepareKeyboardProjectMove(includeSecondProject: Boolean = false) {
@@ -4982,10 +5001,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
     }
 
     private fun assertCollapsedProjectMove() {
-        compose.waitUntil(10_000) {
-            currentList()?.threads?.singleOrNull { it.id == CHAT_PERSONAL }?.projectId ==
-                CHAT_PROJECT
-        }
+        assertMoveSettledSilently()
         val destination = hasText("Research") and hasAnyAncestor(hasTestTag("chat_list"))
         compose
             .onNode(destination)
@@ -4995,12 +5011,14 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         compose.onNodeWithText("Project chat").assertDoesNotExist()
     }
 
-    private fun assertMoveNoticeIn(host: String) {
-        val notice = hasText("Moved to Research")
-        val inHost = notice and hasAnyAncestor(hasTestTag(host))
-        compose.waitUntilExactlyOneExists(inHost, 10_000)
-        compose.onNode(inHost).assertIsDisplayed()
-        assertEquals(1, compose.onAllNodes(notice).fetchSemanticsNodes().size)
+    private fun assertMoveSettledSilently() {
+        compose.waitUntil(10_000) {
+            val list = currentList() ?: return@waitUntil false
+            CHAT_PERSONAL !in list.pendingRowActions &&
+                list.confirmedThreads.any { it.id == CHAT_PERSONAL && it.projectId == CHAT_PROJECT }
+        }
+        compose.onNodeWithTag("chat_list_feedback").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_feedback").assertDoesNotExist()
     }
 
     @Test

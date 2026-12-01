@@ -21,11 +21,6 @@
     <string name="chat_mark_all_read">Segna tutto come letto</string>
     <string name="chat_mark_all_read_failed">Impossibile contrassegnare le chat come lette.</string>
     <string name="chat_mark_all_read_partial_failed">Contrassegnate come lette: %1$d. Non riuscite: %2$d.</string>
-    <plurals name="chat_mark_all_read_success">
-        <item quantity="one">%1$d chat segnata come letta.</item>
-        <item quantity="many">%1$d chat segnate come lette.</item>
-        <item quantity="other">%1$d chat segnate come lette.</item>
-    </plurals>
     <string name="chat_filter">Filtra</string>
     <string name="chat_back_to_inbox">Torna alla posta in arrivo</string>
     <string name="chat_more_actions">Altre azioni</string>
@@ -85,8 +80,6 @@
     <string name="chat_move_project_outside">Sposta fuori dai progetti</string>
     <string name="chat_move_project_named">Sposta in %1$s</string>
     <string name="chat_project_outside">Fuori dai progetti</string>
-    <string name="chat_project_moved_named">Spostata in %1$s</string>
-    <string name="chat_project_moved_outside">Spostata fuori dai progetti</string>
     <string name="chat_project_archive">Archivia progetto</string>
     <string name="chat_project_restore">Ripristina progetto</string>
     <string name="chat_project_move_up">Sposta il progetto in alto</string>

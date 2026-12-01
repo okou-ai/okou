@@ -21,10 +21,6 @@
     <string name="chat_mark_all_read">Mark all as read</string>
     <string name="chat_mark_all_read_failed">Could not mark chats as read.</string>
     <string name="chat_mark_all_read_partial_failed">Chats marked as read: %1$d. Failed: %2$d.</string>
-    <plurals name="chat_mark_all_read_success">
-        <item quantity="one">Marked %1$d chat as read.</item>
-        <item quantity="other">Marked %1$d chats as read.</item>
-    </plurals>
     <string name="chat_filter">Filter</string>
     <string name="chat_back_to_inbox">Back to Inbox</string>
     <string name="chat_more_actions">More actions</string>
@@ -85,8 +81,6 @@
     <string name="chat_move_project_outside">Move outside Projects</string>
     <string name="chat_move_project_named">Move to %1$s</string>
     <string name="chat_project_outside">Outside Projects</string>
-    <string name="chat_project_moved_named">Moved to %1$s</string>
-    <string name="chat_project_moved_outside">Moved outside Projects</string>
     <string name="chat_project_archive">Archive Project</string>
     <string name="chat_project_restore">Restore Project</string>
     <string name="chat_project_move_up">Move Project up</string>
