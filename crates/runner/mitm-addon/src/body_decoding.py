@@ -26,7 +26,13 @@ from body_limits import (
 )
 from compressed_input import CompressedInputCursor
 from stream_capture import CapturedStreamBody
-from zlib_decoding import decode_zlib_bounded
+from zlib_decoding import (
+    GZIP_OR_ZLIB_WBITS,
+    GZIP_WBITS,
+    RAW_DEFLATE_WBITS,
+    ZLIB_WRAPPED_WBITS,
+    decode_zlib_bounded,
+)
 
 # Brotli 1.2's output_buffer_limit is a soft allocation threshold, not a hard
 # returned-byte cap. Keep small compressed inputs on tiny chunks as a second
@@ -60,11 +66,11 @@ INCOMPLETE_COMPRESSED_BODY = "incomplete compressed body"
 DECODED_BODY_LIMIT_EXCEEDED = "decoded body limit exceeded"
 COMPRESSED_FRAME_LIMIT_EXCEEDED = "compressed frame limit exceeded"
 _CONTENT_ENCODING_HEADER_LIMIT_EXCEEDED = "content encoding header inspection limit exceeded"
-_STREAM_ZLIB_WBITS_BY_ENCODING = {
-    "gzip": 16 + zlib.MAX_WBITS,
-    "deflate": zlib.MAX_WBITS,
+_ZLIB_WBITS_BY_ENCODING = {
+    "gzip": GZIP_WBITS,
+    "deflate": ZLIB_WRAPPED_WBITS,
 }
-_STREAM_DECODABLE_CONTENT_ENCODINGS = (*_STREAM_ZLIB_WBITS_BY_ENCODING, "br", "identity")
+_STREAM_DECODABLE_CONTENT_ENCODINGS = (*_ZLIB_WBITS_BY_ENCODING, "br", "identity")
 _SUPPORTED_ONE_SHOT_BODY_ENCODINGS = frozenset({"gzip", "deflate", "br", "zstd"})
 
 
@@ -391,7 +397,7 @@ def create_stream_decode_session(
         )
     return _create_zlib_stream_decode_session(
         feed,
-        wbits=_STREAM_ZLIB_WBITS_BY_ENCODING[encoding],
+        wbits=_ZLIB_WBITS_BY_ENCODING[encoding],
         max_decoded_chunk=max_decoded_chunk,
         should_continue=should_continue,
     )
@@ -544,14 +550,14 @@ def decode_response_body_for_network_log_capture(
         # output when a gzip stream ends before its trailer.
         return _decode_single_zlib_stream_for_network_log_capture(
             data,
-            wbits=32 + zlib.MAX_WBITS,
+            wbits=GZIP_OR_ZLIB_WBITS,
             max_output=max_output,
             require_complete=False,
         )
     if encoding == "deflate":
         body = _decode_single_zlib_stream_for_network_log_capture(
             data,
-            wbits=zlib.MAX_WBITS,
+            wbits=ZLIB_WRAPPED_WBITS,
             max_output=max_output,
             require_complete=True,
         )
@@ -559,7 +565,7 @@ def decode_response_body_for_network_log_capture(
             return body
         return _decode_single_zlib_stream_for_network_log_capture(
             data,
-            wbits=-zlib.MAX_WBITS,
+            wbits=RAW_DEFLATE_WBITS,
             max_output=max_output,
             require_complete=True,
         )
@@ -579,7 +585,7 @@ def _decompress_zlib_best_effort_bounded(
     if max_output <= 0:
         return b""
 
-    wbits = 16 + zlib.MAX_WBITS if encoding == "gzip" else zlib.MAX_WBITS
+    wbits = _ZLIB_WBITS_BY_ENCODING[encoding]
     input_cursor = CompressedInputCursor(data)
     out = bytearray()
     # A full-input zlib call exposes no partial output when that member raises.
@@ -676,7 +682,7 @@ def _decompress_zlib_json_usage_body(
     if max_output <= 0:
         return b"", DECODED_BODY_LIMIT_EXCEEDED if data else None
 
-    wbits = 16 + zlib.MAX_WBITS if encoding == "gzip" else zlib.MAX_WBITS
+    wbits = _ZLIB_WBITS_BY_ENCODING[encoding]
     result = decode_zlib_bounded(data, wbits=wbits, max_output=max_output, max_members=max_members)
     if result.status == "complete":
         return result.body, None

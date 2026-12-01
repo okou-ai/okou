@@ -683,3 +683,15 @@ The comparable outstanding pool went from 444 to 408. The separate pool above 10
 The Stripe retest queue recorded 2 existing IDs and 2 accepted execution rows. Their local tiers were 600 ms (1), 800 ms (1). The detailed queue retains 129 pending execution rows across 9 files, including 67 rows at their original 400 ms tier.
 
 Main was synchronized at `dfab10be`. The synchronized Runner and guest-control updates introduced no API files or post-freeze API IDs. The earlier PDF cross-Run replay gap remains open. The Feishu DM file send `integrations-feishu-message-025` passed all three narrowed functional samples. The peak was 1038.5 ms, so it remains on the over-budget list with the immediate artifact-list gap. Timer-dependent Telegram multi-part sends remain deferred. Every accepted test file passed its gate and one shuffle. The five whole-pool shuffles are due when the first sweep finishes. The file-size and Knip cleanup entries remain open.
+
+### Round 73 public API journeys and Stripe retests
+
+The opening selection was 53 primary candidates and 47 reserves. At T+40, 24 first-sweep IDs were recorded (14 rewritten and 10 held), with seven Calendar/workflow cases in active verification. The round prioritized shared-fixture journeys after that checkpoint.
+
+The first sweep handled 50 of the targeted 50 IDs and rewrote 30. Accepted first-sweep Run tiers were 800 ms (12), 1000 ms (21). The round also revisited 0 older cases, with accepted tiers of none accepted. The frozen ledger has 2,969 rewritten, 178 revisit and 404 skipped.
+
+The comparable outstanding pool went from 408 to 380. The separate pool above 1000 ms went from 24 to 34. Newly measured over-budget IDs are discord-conversation-parity-006 discord-conversation-parity-007 feishu-message-delivery-004 feishu-message-delivery-005 feishu-message-delivery-012 teams-route-ownership-002 webhooks-google-calendar-009 webhooks-google-forms-015 webhooks-google-forms-017 webhooks-google-forms-019. `round-73-cold.tsv` contains the independent samples for the round.
+
+The Stripe retest queue recorded 0 existing IDs and 0 accepted execution rows. Their local tiers were none accepted. The detailed queue retains 129 pending execution rows across 9 files, including 67 rows at their original 400 ms tier.
+
+Main was synchronized at `9b4a61b5`. Comparison with the preceding sealed main introduced no API files or post-freeze API IDs. Upstream commits were 9b4a61b5 test(runner): use the fixed charged-window fixture digest (#52193) and b5d70afa refactor(runner): share http zlib wrapper modes (#52191). The earlier PDF cross-Run replay gap remains open. The earlier Feishu 025 delivery, mail unsubscribe HTTPS, Teams and Chat read-cursor and shared attachment/video evidence remains in the frozen ledger. Timer-dependent Telegram multi-part sends remain deferred. Every accepted test file passed its gate and one shuffle. The five whole-pool shuffles are due when the first sweep finishes. The file-size and Knip cleanup entries remain open.
