@@ -41,7 +41,7 @@ final class SSHAuthorizationTests: XCTestCase {
         decide: { _ in }, refresh: {}
       )
       .environment(\.dynamicTypeSize, size))
-    return host.sizeThatFits(in: CGSize(width: 340, height: .greatestFiniteMagnitude)).height
+    return host.sizeThatFits(in: CGSize(width: 340, height: CGFloat.greatestFiniteMagnitude)).height
   }
 
   func testApprovalContinuesOnTheServerAndRevocationClosesOnlyThisHost() async throws {
