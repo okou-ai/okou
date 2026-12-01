@@ -1190,6 +1190,14 @@ fn app_server_server_request_scenario_waits_for_client_response() -> std::io::Re
     assert_eq!(server_request["id"], "codex-mock-server-request-1");
     assert_eq!(server_request["method"], "experimental/server-request");
 
+    let pending_state = server.request(3, "mock/state", json!({}))?;
+    assert_eq!(
+        pending_state["id"], 3,
+        "expected the mock/state response before the thread/start result"
+    );
+    assert_eq!(pending_state["result"]["hasPendingResponse"], true);
+    assert_eq!(pending_state["result"]["serverRequestResponses"], json!([]));
+
     server.send(&json!({
         "id": "codex-mock-server-request-1",
         "error": {
@@ -1202,7 +1210,8 @@ fn app_server_server_request_scenario_waits_for_client_response() -> std::io::Re
     assert_eq!(response["id"], 2);
     assert!(response["result"]["thread"]["id"].as_str().is_some());
 
-    let state = server.request(3, "mock/state", json!({}))?;
+    let state = server.request(4, "mock/state", json!({}))?;
+    assert_eq!(state["id"], 4);
     assert_eq!(state["result"]["hasPendingResponse"], false);
     assert_eq!(
         state["result"]["serverRequestResponses"][0]["error"]["code"],
