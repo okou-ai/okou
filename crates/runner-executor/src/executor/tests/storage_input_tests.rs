@@ -980,6 +980,8 @@ async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root()
     }
 
     let memory_mount = "/home/user/.codex/memories";
+    let workflow_mount = "/home/user/.codex/skills/copy--wf-source";
+    let workflow_skill = b"---\nname: copy--wf-source\n---\n\nWorkflow instructions.\n";
     for (present, start) in [
         (true, HomeStart::Fresh),
         (false, HomeStart::Fresh),
@@ -1011,6 +1013,17 @@ async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root()
                 empty: None,
                 missing_root_policy: Some(ArtifactEntryMissingRootPolicy::PreserveParentVersion),
             });
+        current
+            .storage_manifest
+            .as_mut()
+            .unwrap()
+            .storages
+            .push(api_storage(
+                WORKFLOW_STORAGE_NAME,
+                workflow_mount,
+                "canonical-version",
+                "https://unreachable.invalid/workflow",
+            ));
         let fingerprints = current.storage_fingerprints();
         seed_home_image_cache_with_fingerprints(&home, &paths, session, 16, &fingerprints).await;
 
@@ -1019,6 +1032,9 @@ async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root()
         let target = guest_path(root, "/home/user/.codex/AGENTS.md");
         fs::create_dir_all(target.parent().unwrap()).unwrap();
         fs::write(&target, b"local instructions").unwrap();
+        let workflow = guest_path(root, workflow_mount);
+        fs::create_dir_all(&workflow).unwrap();
+        fs::write(workflow.join("SKILL.md"), workflow_skill).unwrap();
         let memory = guest_path(root, memory_mount);
         if present {
             fs::create_dir(&memory).unwrap();
@@ -1144,6 +1160,7 @@ async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root()
         };
         assert_eq!(fs::read(memory.join("MEMORY.md")).unwrap(), expected);
         assert_eq!(fs::read(&target).unwrap(), b"local instructions");
+        assert_eq!(fs::read(workflow.join("SKILL.md")).unwrap(), workflow_skill);
         config.background_fill.shutdown().await;
         config.decoded_cache.shutdown().await;
     }

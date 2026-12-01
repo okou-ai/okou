@@ -20,7 +20,7 @@ use crate::storage_cache::decoded::CachedFiles;
 use crate::storage_cache::{populate_cache_with_fresh_delivery, prepare_fresh_archive_delivery};
 use crate::storage_plan::build_storage_plan;
 use guest_contracts::runtime_paths::STORAGE_MANIFEST_PATH;
-use runner_types::storage_manifest::{StorageManifest, WORKFLOW_STORAGE_NAME};
+use runner_types::storage_manifest::StorageManifest;
 
 mod memory;
 
@@ -514,40 +514,6 @@ async fn oversized_artifact_manifest_compacts_urls_and_preserves_identity() {
     assert!(batch.storages.is_empty());
     assert_eq!(batch.artifacts, expected);
     assert_binary_calls(&sandbox, 3);
-    fixture.shutdown().await;
-}
-
-#[tokio::test]
-async fn packed_decoded_batches_apply_workflow_documents_before_the_next_batch() {
-    let mut fixture = DeliveryFixture::with_archive(
-        2,
-        2,
-        35_000,
-        archive_with_content("SKILL.md", b"---\nname: source\n---\n\nInstruction.\n"),
-    )
-    .await;
-    let shared = fixture.root.path().join("guest/copy--wf-source");
-    std::fs::create_dir_all(&shared).unwrap();
-    let alias = fixture.root.path().join("guest/regular");
-    std::os::unix::fs::symlink(&shared, &alias).unwrap();
-    fixture.manifest.storages[0].mount_path = shared.to_str().unwrap().into();
-    fixture.manifest.storages[1].mount_path = alias.to_str().unwrap().into();
-    let sandbox = MockSandbox::new("packed-workflow-document");
-    let (mut manifest, files) = fixture.prepare(&sandbox).await;
-    manifest.storages[0].vas_storage_name = Some(WORKFLOW_STORAGE_NAME.into());
-    apply_with_telemetry(&fixture, &sandbox, manifest, &files)
-        .await
-        .unwrap();
-    let calls = sandbox.storage_manifest_calls();
-    assert_eq!(calls.len(), 1);
-    let call = calls.first().unwrap();
-    assert!(guest_storage_apply::run_storage_files_bytes(
-        &call.manifest_json
-    ));
-    assert_eq!(
-        std::fs::read_to_string(shared.join("SKILL.md")).unwrap(),
-        "---\nname: source\n---\n\nInstruction.\n"
-    );
     fixture.shutdown().await;
 }
 
