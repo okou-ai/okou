@@ -43,8 +43,10 @@ function delivery(
   runId: string,
   fileId: string,
   seqId: number,
-  completedActions: PresentationDeliveryAction[] = [],
-  sourceEventId?: string,
+  previous?: {
+    readonly completedActions: PresentationDeliveryAction[];
+    readonly sourceEventId: string;
+  },
 ) {
   const content = presentationDeliveryContentSchema.parse({
     version: 1,
@@ -53,8 +55,8 @@ function delivery(
       fileId,
       filename: "deck.pptx",
       url: `https://app.okou.ai/artifacts/${fileId}.pptx`,
-      completedActions,
-      sourceEventId,
+      completedActions: previous?.completedActions ?? [],
+      sourceEventId: previous?.sourceEventId,
     },
   });
   return {
@@ -111,7 +113,7 @@ test.each([3, 4])(
       buttons.map((button) => {
         return button.textContent;
       }),
-    ).toEqual(labels);
+    ).toStrictEqual(labels);
     await userEvent.click(await findButton(labels[1]));
     expect(document.querySelector(".tiptap")).toHaveTextContent(firstFileId);
     expect(document.querySelector(".tiptap")).toHaveTextContent(
@@ -166,14 +168,10 @@ test("moves remaining actions to the newly published version", async () => {
         text: editedAnswer,
       }),
       completedEvent({ id: "done2", seqId: 7, runId: secondRunId }),
-      delivery(
-        secondDeliveryId,
-        secondRunId,
-        secondFileId,
-        8,
-        ["notes"],
-        firstDeliveryId,
-      ),
+      delivery(secondDeliveryId, secondRunId, secondFileId, 8, {
+        completedActions: ["notes"],
+        sourceEventId: firstDeliveryId,
+      }),
     ],
   });
   await setupPage({ context, path: RUN_PATH });
@@ -182,5 +180,6 @@ test("moves remaining actions to the newly published version", async () => {
   const animationButton = await findButton(labels[0]);
   expect(turn).toContainElement(animationButton);
   expect(queryButton(labels[1])).toBeNull();
-  expect(await findButton(labels[2])).toBeVisible();
+  const videoButton = await findButton(labels[2]);
+  expect(videoButton).toBeVisible();
 });

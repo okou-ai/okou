@@ -1,4 +1,3 @@
-import type { ServerInferRequest } from "@okouai/api-contracts/contracts/trpc-contract";
 import { chatThreadDraftSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { randomUUID } from "node:crypto";
 import {
@@ -62,7 +61,10 @@ import {
   type UploadPrepareResponse,
 } from "@okouai/api-contracts/contracts/uploads";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
-import type { AppRouter } from "@okouai/api-contracts/contracts/trpc-contract";
+import type {
+  AppRouter,
+  ServerInferRequest,
+} from "@okouai/api-contracts/contracts/trpc-contract";
 import { setupAppWithRoutes } from "../../../../__tests__/test-app";
 import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { accept, type TestContext } from "../../../../__tests__/test-context";

@@ -12,12 +12,14 @@ import {
   messageArtifactDetailSchema,
   messageArtifactDriveStatusSchema,
 } from "./message-artifact";
-import { parseArtifactReference } from "../validators/artifact-references";
+import { artifactUrlSchema } from "../validators/artifact-references";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
 export {
   artifactReferencePath,
+  artifactReferenceSchema,
+  artifactUrlSchema,
   parseArtifactReference,
 } from "../validators/artifact-references";
 
@@ -32,11 +34,6 @@ export function artifactShareReferencePath(
     filename.toLowerCase().match(/\.[a-z0-9]{1,12}$/u)?.[0] ?? "";
   return `/artifacts/${hash}${extension}`;
 }
-
-export const artifactReferenceSchema = string().refine((value) => {
-  return parseArtifactReference(value) !== null;
-}, "Expected a hostless artifact reference");
-export const artifactUrlSchema = union([zUrl(), artifactReferenceSchema]);
 
 const c = initContract();
 export const artifactReferencesContract = c.router({

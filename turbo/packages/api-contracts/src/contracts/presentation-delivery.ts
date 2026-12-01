@@ -8,7 +8,7 @@ import {
   uuid,
   type infer as zInfer,
 } from "zod";
-import { artifactUrlSchema } from "./artifact-references";
+import { artifactUrlSchema } from "../validators/artifact-references";
 
 export const PRESENTATION_DELIVERY_ACTIONS = [
   "animation",

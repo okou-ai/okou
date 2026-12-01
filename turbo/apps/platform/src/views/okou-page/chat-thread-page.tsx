@@ -4072,6 +4072,39 @@ function RecommendedFollowupList({
   );
 }
 
+function RunPresentationDeliveryActions({
+  thread,
+  runId,
+}: {
+  readonly thread: ChatPanelSignals;
+  readonly runId?: string;
+}) {
+  const deliveriesByRun = useGet(thread.presentationDeliveriesByRun$);
+  const sharingPhase = useGet(thread.sharing.phase$);
+  const switches = useLastResolved(featureSwitches$);
+  if (
+    !switches?.[FeatureSwitchKey.PresentationDeliveryActions] ||
+    !runId ||
+    sharingPhase !== "idle"
+  ) {
+    return null;
+  }
+  const deliveries = deliveriesByRun.get(runId);
+  return deliveries?.map((delivery) => {
+    return (
+      <PresentationDeliveryActions
+        key={delivery.eventId}
+        thread={thread}
+        delivery={delivery}
+        showFilename={
+          deliveries.length > 1 ||
+          delivery.presentation.completedActions.includes("video")
+        }
+      />
+    );
+  });
+}
+
 function PresentationDeliveryActions({
   thread,
   delivery,
@@ -8276,8 +8309,6 @@ function PagedAssistantGroup({
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const switches = useLastResolved(featureSwitches$);
   const nameLine = switches?.[FeatureSwitchKey.ChatReplyNameLine] === true;
-  const deliveriesByRun = useGet(thread.presentationDeliveriesByRun$);
-  const sharingPhase = useGet(thread.sharing.phase$);
   const hasRenderableEvent = group.events.some((event) => {
     return isRenderableAssistantEvent(event);
   });
@@ -8287,12 +8318,6 @@ function PagedAssistantGroup({
 
   const groupElementId = `chat-event-group-${group.beginEventId}`;
   const runId = firstRunIdForEvents(group.events);
-  const presentationDeliveries =
-    switches?.[FeatureSwitchKey.PresentationDeliveryActions] &&
-    sharingPhase === "idle" &&
-    runId
-      ? deliveriesByRun.get(runId)
-      : undefined;
   const fullContent = group.events
     .filter((event) => {
       return (
@@ -8368,19 +8393,7 @@ function PagedAssistantGroup({
               thread={thread}
             />
           )}
-          {presentationDeliveries?.map((delivery) => {
-            return (
-              <PresentationDeliveryActions
-                key={delivery.eventId}
-                thread={thread}
-                delivery={delivery}
-                showFilename={
-                  presentationDeliveries.length > 1 ||
-                  delivery.presentation.completedActions.includes("video")
-                }
-              />
-            );
-          })}
+          <RunPresentationDeliveryActions thread={thread} runId={runId} />
         </div>
       </div>
       {!usesRunWorkPresentation ? (

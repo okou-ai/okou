@@ -237,6 +237,22 @@ test("leaves an unavailable upload absent and permits completion after the objec
   ).toMatchObject([{ title: "report.txt", kind: "file" }]);
 });
 
+async function setPresentationDeliverySwitch(
+  actor: ReturnType<typeof bdd.user>,
+  enabled: boolean,
+) {
+  if (!actor.orgId) {
+    throw new Error("Expected a workspace for the PowerPoint experiment");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { ...actor, orgId: actor.orgId },
+    {
+      [FeatureSwitchKey.PresentationDeliveryActions]: enabled,
+    },
+  );
+}
+
 test.each([false, true])(
   "records one PowerPoint receipt with the switch set to %s",
   async (enabled) => {
@@ -245,9 +261,7 @@ test.each([false, true])(
       contentType:
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     });
-    await updateFeatureSwitchesForUser(context, upload.actor, {
-      [FeatureSwitchKey.PresentationDeliveryActions]: enabled,
-    });
+    await setPresentationDeliverySwitch(upload.actor, enabled);
     await fixture.completeChatRunOk(upload.run.runId, upload.sandboxHeaders);
     await flushWaitUntilForTest();
     const complete = () => {
@@ -258,6 +272,9 @@ test.each([false, true])(
       );
     };
     const file = await complete();
+    if (file.status !== 200) {
+      throw new Error("Expected the PowerPoint upload to complete");
+    }
     await complete();
 
     const page = await chat.listThreadEvents(upload.actor, upload.run.threadId);
@@ -271,7 +288,7 @@ test.each([false, true])(
       const receipt = parsePresentationDelivery(event.content);
       return receipt ? [receipt] : [];
     });
-    expect(presentations).toEqual(
+    expect(presentations).toStrictEqual(
       enabled
         ? [
             {
@@ -292,9 +309,7 @@ test("records notes on a new deck and exports a video from that exact version", 
   const initial = await executionUpload({ filename: "deck.pptx", contentType });
   const { actor } = initial;
   const { threadId } = initial.run;
-  await updateFeatureSwitchesForUser(context, actor, {
-    [FeatureSwitchKey.PresentationDeliveryActions]: true,
-  });
+  await setPresentationDeliverySwitch(actor, true);
   await chat.completeUploadWithBearer(
     initial.bearer,
     { id: initial.prepared.id, presentationOutput: { kind: "deck" } },
@@ -367,7 +382,7 @@ test("records notes on a new deck and exports a video from that exact version", 
     [200],
   );
   const converted = await receipt(videoRun.runId);
-  expect(converted.delivery).toEqual({
+  expect(converted.delivery).toStrictEqual({
     ...edited.delivery,
     completedActions: ["notes", "video"],
     sourceEventId: edited.eventId,

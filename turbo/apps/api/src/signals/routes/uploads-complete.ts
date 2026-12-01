@@ -1,4 +1,5 @@
 import { command } from "ccstate";
+import type { LinkLayout } from "@okouai/api-contracts/contracts/link-layout";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 
 import { badRequestMessage } from "../../lib/error";
@@ -18,6 +19,79 @@ import { rejectSuspendedOrg$ } from "../services/org-suspension.service";
 import type { RouteEntry } from "../route-entry";
 
 const completeBody$ = bodyResultOf(uploadsContract.complete);
+
+const completePublicFile$ = command(
+  async (
+    { set },
+    file: {
+      readonly id: string;
+      readonly orgId: string | null | undefined;
+      readonly userId: string;
+      readonly runId: string | undefined;
+      readonly filename: string;
+      readonly contentType: string;
+      readonly layout: LinkLayout;
+      readonly key: string;
+      readonly url: string;
+      readonly size: number;
+    },
+    signal: AbortSignal,
+  ) => {
+    const {
+      id,
+      orgId,
+      userId,
+      runId,
+      filename,
+      contentType,
+      layout,
+      key,
+      url,
+      size,
+    } = file;
+    await set(
+      registerLegacyArtifactFile$,
+      { key, filename, contentType, layout },
+      signal,
+    );
+    if (!orgId) {
+      return;
+    }
+
+    await set(writeDb$)
+      .insert(files)
+      .values({
+        id,
+        orgId,
+        ownerUserId: userId,
+        storageKey: key,
+        filename,
+        contentType,
+        sizeBytes: size,
+        origin: runId ? "agent" : "user",
+      })
+      .onConflictDoUpdate({
+        target: files.id,
+        set: { contentType, sizeBytes: size },
+      });
+    signal.throwIfAborted();
+    if (runId) {
+      await set(
+        upsertFileArtifact$,
+        {
+          fileId: id,
+          orgId,
+          userId,
+          filename,
+          contentType,
+          sourceUrl: url,
+          runId,
+        },
+        signal,
+      );
+    }
+  },
+);
 
 const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(authContext$);
@@ -83,75 +157,41 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   } else {
     await set(
-      registerLegacyArtifactFile$,
+      completePublicFile$,
       {
-        key: s3Object.key,
-        filename,
+        ...s3Object,
+        id,
         contentType,
-        layout: s3Object.layout,
+        runId,
+        orgId: auth.orgId,
+        userId: auth.userId,
       },
       signal,
     );
-    if (auth.orgId) {
-      await set(writeDb$)
-        .insert(files)
-        .values({
-          id,
-          orgId: auth.orgId,
-          ownerUserId: auth.userId,
-          storageKey: s3Object.key,
-          filename,
-          contentType,
-          sizeBytes: size,
-          origin: runId ? "agent" : "user",
-        })
-        .onConflictDoUpdate({
-          target: files.id,
-          set: {
-            contentType,
-            sizeBytes: size,
-          },
-        });
-      signal.throwIfAborted();
-      if (runId) {
-        await set(
-          upsertFileArtifact$,
-          {
-            fileId: id,
-            orgId: auth.orgId,
-            userId: auth.userId,
-            filename,
-            contentType,
-            sourceUrl: url,
-            runId,
-          },
-          signal,
-        );
-      }
-    }
   }
   signal.throwIfAborted();
-  if (body.data.presentationOutput && runId && auth.orgId) {
-    const recorded = await set(
+  const output = body.data.presentationOutput;
+  if (
+    output &&
+    runId &&
+    auth.orgId &&
+    !(await set(
       recordPresentationDelivery$,
       {
-        output: body.data.presentationOutput,
+        ...s3Object,
+        output,
         runId,
         userId: auth.userId,
         orgId: auth.orgId,
         fileId: id,
-        filename,
         contentType,
-        size,
-        url,
       },
       signal,
+    ))
+  ) {
+    return badRequestMessage(
+      "Expected a PowerPoint delivery or a result tied to an available PowerPoint in this chat",
     );
-    if (!recorded) {
-      return badRequestMessage(
-        "Expected a PowerPoint delivery or a result tied to an available PowerPoint in this chat",
-      );
-    }
   }
 
   return {
