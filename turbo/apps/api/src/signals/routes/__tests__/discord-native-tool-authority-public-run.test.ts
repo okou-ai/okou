@@ -178,7 +178,7 @@ test(
         run.headers,
         [200],
       );
-      expect(receipt.body).toEqual({ success: true, status: "failed" });
+      expect(receipt.body).toStrictEqual({ success: true, status: "failed" });
     }
     await flushWaitUntilForTest();
     const chat = createChatFilesBddApi(context);
@@ -191,7 +191,7 @@ test(
         );
       }),
     ).toHaveLength(1);
-    expect(run.provider.sentMessages).toEqual([
+    expect(run.provider.sentMessages).toStrictEqual([
       expect.objectContaining({
         channel_id: run.message.id,
         content: expect.stringContaining(

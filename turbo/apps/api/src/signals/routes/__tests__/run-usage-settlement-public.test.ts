@@ -133,18 +133,18 @@ test(
     );
     const settledAt = new Date(now() + 60_000);
     mockNow(settledAt);
-    const events = [modelOutput(1_000), modelOutput(2_000), modelOutput(7_000)];
+    const events = [modelOutput(1000), modelOutput(2000), modelOutput(7000)];
     const [ended, first, second] = await Promise.all([
       complete(scene, 1),
       report(scene, events),
       report(scene, events),
     ]);
-    expect(ended.body).toEqual({ success: true, status: "completed" });
-    expect(first.body).toEqual({ success: true });
-    expect(second.body).toEqual({ success: true });
+    expect(ended.body).toStrictEqual({ success: true, status: "completed" });
+    expect(first.body).toStrictEqual({ success: true });
+    expect(second.body).toStrictEqual({ success: true });
     await flushWaitUntilForTest();
     const beforeReplay = await usage(scene);
-    expect(beforeReplay.body.runs).toEqual([
+    expect(beforeReplay.body.runs).toStrictEqual([
       {
         runId: scene.run.runId,
         usage: expect.objectContaining({
@@ -161,8 +161,8 @@ test(
         }),
       },
     ]);
-    expect((await report(scene, events)).body).toEqual({ success: true });
-    expect((await usage(scene)).body).toEqual(beforeReplay.body);
+    expect((await report(scene, events)).body).toStrictEqual({ success: true });
+    expect((await usage(scene)).body).toStrictEqual(beforeReplay.body);
   },
 );
 

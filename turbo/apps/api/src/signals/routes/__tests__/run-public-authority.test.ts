@@ -102,7 +102,7 @@ test(
       ),
     ];
     for (const response of denied) {
-      expect(response.body).toEqual({
+      expect(response.body).toStrictEqual({
         error: {
           code: "FORBIDDEN",
           message: "This endpoint is not available for sandbox tokens",
@@ -140,7 +140,7 @@ test(
       body,
       [403],
     );
-    expect(sandboxDenied.body).toEqual({
+    expect(sandboxDenied.body).toStrictEqual({
       error: {
         code: "FORBIDDEN",
         message: "This endpoint is not available for sandbox tokens",
@@ -196,7 +196,7 @@ test(
       client.bootstrap({ headers: session(peer), params: { id: run.runId } }),
       [404],
     );
-    expect(runnerRequests).toEqual([]);
+    expect(runnerRequests).toStrictEqual([]);
     const grant = await accept(
       client.bootstrap({
         headers: session(assigned.actor),
@@ -204,13 +204,13 @@ test(
       }),
       [200],
     );
-    expect(grant.body).toEqual({
+    expect(grant.body).toStrictEqual({
       ticket,
       expiresAt,
       wssUrl: `wss://${hostname}${runnerPath}/sandbox/runs/${run.runId}`,
     });
     expect(grant.headers.get("cache-control")).toBe("no-store");
-    expect(runnerRequests).toEqual([
+    expect(runnerRequests).toStrictEqual([
       {
         authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
         generation: String(envelope.heartbeatGeneration),

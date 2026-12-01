@@ -28,7 +28,10 @@ const currentText = "Check the deployment window again.";
 const viewAndSend = (1n << 10n) | (1n << 11n) | (1n << 38n);
 const readHistory = 1n << 16n;
 
-async function queuedDiscordInput(source: "public" | "private" = "public") {
+async function queuedDiscordInput(
+  source: "public" | "private" = "public",
+  includePriorHistory = true,
+) {
   const linked = await setupConnectedDiscordActor(context);
   const provider = mockDiscordProvider(linked);
   mockDiscordApplication(1 << 18);
@@ -60,12 +63,14 @@ async function queuedDiscordInput(source: "public" | "private" = "public") {
     channelId: thread.id,
     content: `<@${linked.botUserId}> ${currentText}`,
   });
-  const prior = discordMessageForTest(linked, {
-    id: String(BigInt(queued.id) - 1n),
-    channelId: thread.id,
-    content: priorText,
-  });
-  provider.messages.set(prior.id, prior);
+  if (includePriorHistory) {
+    const prior = discordMessageForTest(linked, {
+      id: String(BigInt(queued.id) - 1n),
+      channelId: thread.id,
+      content: priorText,
+    });
+    provider.messages.set(prior.id, prior);
+  }
   const receipt = await postDiscordMessage(context, queued);
   expect(receipt.body.outcome).toBe("accepted");
   await flushWaitUntilForTest();
@@ -113,10 +118,12 @@ test(
   "internal-callbacks-discord-033 revokes active input when the member leaves the workspace",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const scene = await queuedDiscordInput();
+    const scene = await queuedDiscordInput("public", false);
     mockDiscordMemberships(context, []);
-    expect(await scene.readInput()).toStrictEqual({ input: null });
-    mockDiscordMemberships(context, [scene.linked]);
+    const lostAccess = await scene.readInput().finally(() => {
+      mockDiscordMemberships(context, [scene.linked]);
+    });
+    expect(lostAccess).toStrictEqual({ input: null });
     await scene.acknowledge();
     await scene.finish();
   },
@@ -128,7 +135,7 @@ test(
   async () => {
     const scene = await queuedDiscordInput();
     scene.provider.deniedMembers.add(scene.linked.discordUserId);
-    expect(await scene.readInput()).toStrictEqual({ input: null });
+    await expect(scene.readInput()).resolves.toStrictEqual({ input: null });
     scene.provider.deniedMembers.delete(scene.linked.discordUserId);
     await scene.acknowledge();
     await scene.finish();
@@ -144,14 +151,14 @@ test(
       `https://discord.com/api/v10/channels/${scene.thread.id}/thread-members/${scene.linked.discordUserId}`,
       () => {
         return HttpResponse.json(
-          { message: "Unknown member", code: 10007 },
+          { message: "Unknown member", code: 10_007 },
           { status: 404 },
         );
       },
     );
     const baseline = server.listHandlers();
     server.use(membership);
-    expect(await scene.readInput()).toStrictEqual({ input: null });
+    await expect(scene.readInput()).resolves.toStrictEqual({ input: null });
     server.resetHandlers(...baseline);
     await scene.acknowledge();
     await scene.finish();

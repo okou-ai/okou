@@ -63,7 +63,7 @@ async function start(
       }),
       [200],
     );
-    expect(disabled.body.defaultEnabled).toBe(false);
+    expect(disabled.body).toMatchObject({ defaultEnabled: false });
   }
   const run = await owner.sendChatRun(actor, {
     prompt: "Check the available tools",
@@ -165,7 +165,7 @@ test(
       }),
       [200],
     );
-    expect(current.body.grants).toEqual([]);
+    expect(current.body.grants).toStrictEqual([]);
     const saved = await accept(
       permissions.apply({
         headers: session(scene.actor),
@@ -177,7 +177,7 @@ test(
       }),
       [200],
     );
-    expect(saved.body.grants).toEqual([
+    expect(saved.body.grants).toStrictEqual([
       { permission, action: "deny", expiresAt: null },
     ]);
     await finish(scene);

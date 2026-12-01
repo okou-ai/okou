@@ -1471,7 +1471,7 @@ describe("legacy subscription migration", () => {
       "At least one member must have a paid usage pack",
     );
     const state = await accept(client.get({ headers }), [200]);
-    expect(state.body.configuration?.memberUsagePacks).toEqual([
+    expect(state.body.configuration?.memberUsagePacks).toStrictEqual([
       { memberId: legacy.owner.userId, usagePackUsd: 20 },
     ]);
   });

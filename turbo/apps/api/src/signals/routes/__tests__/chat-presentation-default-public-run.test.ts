@@ -111,8 +111,8 @@ test(
       document.parts.filter((part) => {
         return part.type === "text";
       }),
-    ).toEqual([{ type: "text", text: prompt }]);
-    expect(readPresentationPreferenceContext(document)).toEqual({
+    ).toStrictEqual([{ type: "text", text: prompt }]);
+    expect(readPresentationPreferenceContext(document)).toStrictEqual({
       format: "pptx",
     });
     const execution = await scene.owner.executionInput(run.runId);
@@ -145,7 +145,7 @@ test(
       expect(document.parts).toContainEqual(
         expect.objectContaining({ type: "template", template }),
       );
-      expect(readPresentationPreferenceContext(document)).toEqual({
+      expect(readPresentationPreferenceContext(document)).toStrictEqual({
         format: "pptx",
       });
       const execution = await scene.owner.executionInput(run.runId);
@@ -174,7 +174,7 @@ test(
       readPresentationPreferenceContext(
         await scene.input(launched.threadId, launched.runId),
       ),
-    ).toEqual({ format: "html" });
+    ).toStrictEqual({ format: "html" });
     expect(dispatched.appendSystemPrompt).toContain(html);
     await finish(dispatched);
   },
@@ -202,7 +202,7 @@ test(
       readPresentationPreferenceContext(
         await scene.input(later.threadId, later.runId),
       ),
-    ).toEqual({ format: "pptx" });
+    ).toStrictEqual({ format: "pptx" });
     expect(laterExecution.appendSystemPrompt).toContain(pptx);
     await finish(laterExecution);
   },
@@ -230,13 +230,13 @@ test(
       throw new Error("Expected the second prompt to steer the active Run");
     }
     expect(input.prompt).toContain(html);
-    expect(
-      await runs.declareSteeredInput(
+    await expect(
+      runs.declareSteeredInput(
         execution.sandboxToken,
         first.runId,
         input.eventId,
       ),
-    ).toMatchObject({ outcome: "steered" });
+    ).resolves.toMatchObject({ outcome: "steered" });
     await finish(execution, true);
     const next = await scene.owner.sendChatRun(scene.actor, {
       threadId: first.threadId,
@@ -281,7 +281,7 @@ test(
       },
     });
     const document = await scene.input(run.threadId, run.runId);
-    expect(readPresentationPreferenceContext(document)).toEqual({
+    expect(readPresentationPreferenceContext(document)).toStrictEqual({
       format: "pptx",
     });
     expect(document.parts).toContainEqual({
