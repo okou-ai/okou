@@ -1,6 +1,8 @@
 import {
   feedContract,
+  type AutomationDisabledEvent,
   type PlatformEvent,
+  isPurchasedCreditExpiryEvent,
 } from "@okouai/api-contracts/contracts/feed";
 import {
   workflowAutomationsContract,
@@ -21,7 +23,7 @@ import {
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 const context = testContext();
-function pausedEvent(): PlatformEvent {
+function pausedEvent(): AutomationDisabledEvent {
   const time = "2026-11-05T03:00:00Z";
   return {
     id: crypto.randomUUID(),
@@ -45,7 +47,7 @@ function pausedEvent(): PlatformEvent {
   };
 }
 
-function pathTo({ content }: PlatformEvent) {
+function pathTo({ content }: AutomationDisabledEvent) {
   return (
     "/workflows/" +
     content.workflowId +
@@ -58,7 +60,12 @@ function pathTo({ content }: PlatformEvent) {
 
 function showEvent(item: PlatformEvent) {
   context.mocks.api(feedContract.list, ({ respond }) => {
-    return respond(200, { items: [item] });
+    return respond(
+      200,
+      isPurchasedCreditExpiryEvent(item)
+        ? { items: [], creditExpiryReminders: [{ position: 0, item }] }
+        : { items: [item] },
+    );
   });
   return setupPage({
     context,
@@ -66,7 +73,10 @@ function showEvent(item: PlatformEvent) {
   });
 }
 
-function workflow(item: PlatformEvent, lifecycle?: "active" | "retired") {
+function workflow(
+  item: AutomationDisabledEvent,
+  lifecycle?: "active" | "retired",
+) {
   const automation: WorkflowAutomationSummary = {
     id: item.content.automationId,
     ownerUserId: "user_default",
@@ -294,4 +304,30 @@ test("platform-feed-events-003 a pending retry resolves to the original disabled
   expect(location.pathname).toBe(
     "/workflows/" + item.content.workflowId + "/automations",
   );
+});
+
+test("shows the purchased balance and deadline and dismisses the credit reminder", async () => {
+  const item: PlatformEvent = {
+    ...pausedEvent(),
+    content: {
+      eventType: "purchased-credit-expiry",
+      daysBeforeExpiry: 1,
+      remainingCredits: 1250,
+      creditExpiresAt: "2026-11-06T03:00:00Z",
+    },
+  };
+  context.mocks.data.userPreferences({ timezone: "Asia/Shanghai" });
+  context.mocks.api(feedContract.dismiss, ({ params, respond }) => {
+    return params.id === item.id
+      ? respond(204)
+      : respond(404, { error: { code: "NOT_FOUND", message: "Missing" } });
+  });
+  await showEvent(item);
+  const card = await screen.findByRole("article", {
+    name: "Purchased credits expire within 24 hours",
+  });
+  expect(card).toHaveTextContent(/1,250.*Nov 6, 2026.*11:00 AM/);
+  expect(queryFastControl("button", "Enable", card)).toBeNull();
+  click(await findFastControl("button", "Dismiss", card));
+  await screen.findByText("All caught up");
 });

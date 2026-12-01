@@ -39,4 +39,7 @@
     <string name="for_you_empty_detail">有新的建议或自动化事项时，会出现在这里。</string>
     <string name="for_you_draft_option">把建议加入已有聊天的草稿</string>
     <string name="for_you_new_option">新建聊天并发送</string>
+    <string name="for_you_credit_expiry_week">已购积分将在 7 天内到期</string>
+    <string name="for_you_credit_expiry_last_day">已购积分将在 24 小时内到期</string>
+    <string name="for_you_credit_expiry_balance">你有 %1$s 积分将在 %2$s 到期。</string>
 </resources>

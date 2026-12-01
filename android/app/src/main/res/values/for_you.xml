@@ -39,4 +39,7 @@
     <string name="for_you_empty_detail">New suggestions and automation updates will appear here.</string>
     <string name="for_you_draft_option">Prepare a draft in the existing chat</string>
     <string name="for_you_new_option">Send to a new chat</string>
+    <string name="for_you_credit_expiry_week">Purchased credits expire within 7 days</string>
+    <string name="for_you_credit_expiry_last_day">Purchased credits expire within 24 hours</string>
+    <string name="for_you_credit_expiry_balance">Your expiring balance is %1$s. Use it by %2$s.</string>
 </resources>

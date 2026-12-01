@@ -4080,6 +4080,12 @@
       "viewAutomation": "Visualizza automazione",
       "workspaceFallback": "Area di lavoro originale"
     },
+    "creditExpiry": {
+      "balance": "Il saldo in scadenza è di {{amount}} crediti. Utilizzalo entro {{time}}.",
+      "dismissFailed": "Impossibile chiudere il promemoria. Riprova.",
+      "lastDay": "I crediti acquistati scadono entro 24 ore",
+      "week": "I crediti acquistati scadono entro 7 giorni"
+    },
     "retry": "Riprova"
   },
   "friendReferrals": {

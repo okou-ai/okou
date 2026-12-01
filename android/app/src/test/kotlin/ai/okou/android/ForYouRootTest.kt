@@ -171,6 +171,21 @@ class ForYouRootTest {
     }
 
     @Test
+    fun purchasedCreditReminderKeepsItsDeckPositionAndCanBeDismissed() {
+        feed.showCreditReminder = true
+        openFeed()
+        compose.onNodeWithContentDescription(label(R.string.for_you_next)).performClick()
+        awaitText(label(R.string.for_you_credit_expiry_last_day))
+        compose.onNodeWithText(label(R.string.for_you_enable)).assertDoesNotExist()
+        compose.waitUntil(10_000) { EXPIRING_CREDITS in feed.reads }
+        compose
+            .onNodeWithText(label(R.string.for_you_dismiss_reminder))
+            .performScrollTo()
+            .performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+    }
+
+    @Test
     fun reopeningForYouUsesThePendingReadDeadline() {
         application.releaseSummary.countDown()
         val fixture = feed

@@ -433,6 +433,19 @@ export const cronConnectorOauthStateCleanupContract = c.router({
 });
 
 export const cronCleanupSuggestionsContract = c.router({
+  creditExpiry: {
+    method: "GET",
+    path: "/api/cron/purchased-credit-expiry-reminders",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        published: number().int().nonnegative(),
+        retired: number().int().nonnegative(),
+      }),
+      401: apiErrorSchema,
+    },
+    summary: "Deliver purchased credit expiry reminders to For you",
+  },
   cleanup: {
     method: "GET",
     path: "/api/cron/cleanup-suggestions",

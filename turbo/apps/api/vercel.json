@@ -77,6 +77,10 @@
       "schedule": "15 * * * *"
     },
     {
+      "path": "/api/cron/purchased-credit-expiry-reminders",
+      "schedule": "7 * * * *"
+    },
+    {
       "path": "/api/cron/cleanup-suggestions",
       "schedule": "0 * * * *"
     },

@@ -4004,6 +4004,12 @@
       "viewAutomation": "自動化を表示",
       "workspaceFallback": "元のワークスペース"
     },
+    "creditExpiry": {
+      "balance": "{{amount}} クレジットが {{time}} に失効します。それまでにご利用ください。",
+      "dismissFailed": "リマインダーを閉じられませんでした。もう一度お試しください。",
+      "lastDay": "購入したクレジットの有効期限は24時間以内です",
+      "week": "購入したクレジットの有効期限は7日以内です"
+    },
     "retry": "再試行"
   },
   "friendReferrals": {

@@ -4004,6 +4004,12 @@
       "viewAutomation": "Lihat otomatisasi",
       "workspaceFallback": "Ruang kerja asal"
     },
+    "creditExpiry": {
+      "balance": "Saldo yang akan kedaluwarsa sebesar {{amount}} kredit. Gunakan sebelum {{time}}.",
+      "dismissFailed": "Pengingat tidak dapat ditutup. Coba lagi.",
+      "lastDay": "Kredit yang dibeli akan kedaluwarsa dalam 24 jam",
+      "week": "Kredit yang dibeli akan kedaluwarsa dalam 7 hari"
+    },
     "retry": "Coba lagi"
   },
   "friendReferrals": {

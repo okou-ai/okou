@@ -1,8 +1,9 @@
+import type { AutomationDisabledEvent } from "@okouai/api-contracts/contracts/feed";
 import { useGet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { Button } from "@okouai/ui";
-import { resolvedAppLocale } from "../../i18n/format.ts";
+import { formatAppNumber, resolvedAppLocale } from "../../i18n/format.ts";
 import type { createPlatformEventEntry } from "../../signals/okou-page/platform-feed-events.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -11,8 +12,8 @@ import { Link } from "../router/link.tsx";
 import { userPreferences$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { ForYouCardHeading } from "./for-you-card-heading.tsx";
 
-function formatPauseTime(disabledAt: string, timeZone: string | undefined) {
-  return new Date(disabledAt).toLocaleString(resolvedAppLocale(), {
+function formatEventTime(timestamp: string, timeZone: string | undefined) {
+  return new Date(timestamp).toLocaleString(resolvedAppLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -42,8 +43,106 @@ export function PlatformFeedEvent({
       aria-labelledby={`suggestion-title-${entry.item.id}`}
       className="flex flex-1 flex-col"
     >
+      {content.eventType === "purchased-credit-expiry" ? (
+        <ForYouCardHeading
+          id={entry.item.id}
+          active={active}
+          title={
+            content.daysBeforeExpiry === 1
+              ? t(($) => {
+                  return $.feedEvents.creditExpiry.lastDay;
+                })
+              : t(($) => {
+                  return $.feedEvents.creditExpiry.week;
+                })
+          }
+          description={t(
+            ($) => {
+              return $.feedEvents.creditExpiry.balance;
+            },
+            {
+              amount: formatAppNumber(content.remainingCredits),
+              time: formatEventTime(
+                content.creditExpiresAt,
+                preferences?.timezone,
+              ),
+            },
+          )}
+          source={t(($) => {
+            return $.feedEvents.automationDisabled.systemSource;
+          })}
+        />
+      ) : (
+        <PausedAutomationDetails
+          id={entry.item.id}
+          active={active}
+          content={content}
+          timeZone={preferences?.timezone}
+        />
+      )}
+      <footer className="mt-auto flex items-center justify-between gap-3 border-t border-border pt-4">
+        <div className="flex flex-wrap items-center gap-2">
+          {content.eventType === "automation-disabled" && (
+            <Button
+              variant="default"
+              disabled={busy}
+              pending={activation.state === "loading"}
+              onClick={() => {
+                detach(
+                  enable(content.automationId, signal),
+                  Reason.DomCallback,
+                );
+              }}
+            >
+              {t(($) => {
+                return $.feedEvents.automationDisabled.enable;
+              })}
+            </Button>
+          )}
+          <Button
+            variant="quiet"
+            disabled={busy}
+            pending={dismissal.state === "loading"}
+            onClick={() => {
+              detach(dismiss(signal), Reason.DomCallback);
+            }}
+          >
+            {t(($) => {
+              return $.chat.agentSuggestions.dismiss;
+            })}
+          </Button>
+        </div>
+      </footer>
+      {!busy &&
+        (activation.state === "hasError" || dismissal.state === "hasError") && (
+          <p role="alert" className="mt-3 text-sm text-destructive">
+            {t(($) => {
+              return content.eventType === "purchased-credit-expiry"
+                ? $.feedEvents.creditExpiry.dismissFailed
+                : $.feedEvents.automationDisabled.actionFailed;
+            })}
+          </p>
+        )}
+    </article>
+  );
+}
+
+function PausedAutomationDetails({
+  id,
+  active,
+  content,
+  timeZone,
+}: {
+  readonly id: string;
+  readonly active: boolean;
+  readonly content: AutomationDisabledEvent["content"];
+  readonly timeZone: string | undefined;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
       <ForYouCardHeading
-        id={entry.item.id}
+        id={id}
         active={active}
         title={t(($) => {
           return $.feedEvents.automationDisabled.title;
@@ -100,47 +199,11 @@ export function PlatformFeedEvent({
               return $.feedEvents.automationDisabled.disabledAt;
             },
             {
-              time: formatPauseTime(content.disabledAt, preferences?.timezone),
+              time: formatEventTime(content.disabledAt, timeZone),
             },
           )}
         </time>
       </div>
-      <footer className="mt-auto flex items-center justify-between gap-3 border-t border-border pt-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="default"
-            disabled={busy}
-            pending={activation.state === "loading"}
-            onClick={() => {
-              detach(enable(signal), Reason.DomCallback);
-            }}
-          >
-            {t(($) => {
-              return $.feedEvents.automationDisabled.enable;
-            })}
-          </Button>
-          <Button
-            variant="quiet"
-            disabled={busy}
-            pending={dismissal.state === "loading"}
-            onClick={() => {
-              detach(dismiss(signal), Reason.DomCallback);
-            }}
-          >
-            {t(($) => {
-              return $.chat.agentSuggestions.dismiss;
-            })}
-          </Button>
-        </div>
-      </footer>
-      {!busy &&
-        (activation.state === "hasError" || dismissal.state === "hasError") && (
-          <p role="alert" className="mt-3 text-sm text-destructive">
-            {t(($) => {
-              return $.feedEvents.automationDisabled.actionFailed;
-            })}
-          </p>
-        )}
-    </article>
+    </>
   );
 }

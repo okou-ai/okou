@@ -4080,6 +4080,12 @@
       "viewAutomation": "Ver automação",
       "workspaceFallback": "Espaço de trabalho original"
     },
+    "creditExpiry": {
+      "balance": "Seu saldo a expirar é de {{amount}} créditos. Use-o até {{time}}.",
+      "dismissFailed": "Não foi possível dispensar o lembrete. Tente novamente.",
+      "lastDay": "Os créditos comprados expiram em até 24 horas",
+      "week": "Os créditos comprados expiram em até 7 dias"
+    },
     "retry": "Tentar novamente"
   },
   "friendReferrals": {

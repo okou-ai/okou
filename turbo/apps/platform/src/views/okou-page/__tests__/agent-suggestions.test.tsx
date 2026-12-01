@@ -1107,7 +1107,9 @@ function prefetchReadSummary(firstItem: SuggestionCard | null) {
   bootstrap.type = "application/json";
   bootstrap.dataset.okouApiBootstrap = "";
   bootstrap.dataset.method = feedContract.summary.method;
-  bootstrap.dataset.path = encodeURIComponent(feedContract.summary.path);
+  bootstrap.dataset.path = encodeURIComponent(
+    `${feedContract.summary.path}?creditExpiry=1`,
+  );
   bootstrap.dataset.contentType = "application/json";
   bootstrap.textContent = JSON.stringify({
     unreadCount: 0,

@@ -30,10 +30,17 @@ public struct ForYouAutomation: Decodable, Equatable, Sendable {
   public let disabledAt: String?
 }
 
+public struct ForYouCreditExpiry: Decodable, Equatable, Sendable {
+  public let daysBeforeExpiry: Int
+  public let remainingCredits: Int
+  public let creditExpiresAt: Date
+}
+
 public struct ForYouCard: Decodable, Equatable, Sendable, Identifiable {
   public enum Content: Equatable, Sendable {
     case suggestion(ForYouSuggestion)
     case automation(ForYouAutomation)
+    case creditExpiry(ForYouCreditExpiry)
     case unsupported
   }
   public let id: String
@@ -56,9 +63,15 @@ public struct ForYouCard: Decodable, Equatable, Sendable, Identifiable {
       snapshot =
         try values.decodeIfPresent(String.self, forKey: .consumeToken) == nil
         ? nil : MessageJSON(from: decoder)
-    case "event"
-    where try values.decode(EventType.self, forKey: .content).eventType == "automation-disabled":
-      content = .automation(try values.decode(ForYouAutomation.self, forKey: .content))
+    case "event":
+      switch try values.decode(EventType.self, forKey: .content).eventType {
+      case "automation-disabled":
+        content = .automation(try values.decode(ForYouAutomation.self, forKey: .content))
+      case "purchased-credit-expiry":
+        content = .creditExpiry(try values.decode(ForYouCreditExpiry.self, forKey: .content))
+      default:
+        content = .unsupported
+      }
       snapshot = nil
     default:
       content = .unsupported
@@ -131,15 +144,31 @@ public struct ForYouFeed: Sendable {
   private let client: APIClient
   public init(client: APIClient) { self.client = client }
 
+  private let eventQuery = [URLQueryItem(name: "creditExpiry", value: "1")]
+
   public func cards() async throws -> [ForYouCard] {
-    struct Page: Decodable { let items: [ForYouCard] }
-    let page: Page = try await client.request("/api/feed/items")
-    return page.items.filter { $0.content != .unsupported }
+    struct Reminder: Decodable {
+      let position: Int
+      let item: ForYouCard
+    }
+    struct Page: Decodable {
+      let items: [ForYouCard]
+      let creditExpiryReminders: [Reminder]?
+    }
+    let page: Page = try await client.request("/api/feed/items", query: eventQuery)
+    var cards = page.items
+    for reminder in page.creditExpiryReminders ?? [] {
+      guard (0...cards.count).contains(reminder.position) else {
+        throw APIClientError.incompatibleData
+      }
+      cards.insert(reminder.item, at: reminder.position)
+    }
+    return cards.filter { $0.content != .unsupported }
   }
 
   public func hasUnread() async throws -> Bool {
     struct Summary: Decodable { let hasUnread: Bool }
-    let summary: Summary = try await client.request("/api/feed/summary")
+    let summary: Summary = try await client.request("/api/feed/summary", query: eventQuery)
     return summary.hasUnread
   }
 
@@ -188,6 +217,10 @@ public struct ForYouFeed: Sendable {
           "/api/workflow-automations/\(event.automationId)/enable", method: "POST")
       }
     }
+    try await dismissEvent(cardID)
+  }
+
+  public func dismissEvent(_ cardID: String) async throws {
     do {
       try await client.data("/api/feed/items/\(cardID)/dismiss", method: "POST")
     } catch APIClientError.http(404, _, _, _) { return }

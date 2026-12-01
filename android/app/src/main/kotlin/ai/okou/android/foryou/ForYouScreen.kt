@@ -14,6 +14,7 @@ import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.chatTime
 import ai.okou.android.chat.isBlankWebDraft
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.state.ForYouFocusReturn
@@ -61,6 +62,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -80,6 +82,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
+import java.text.DateFormat
+import java.text.NumberFormat
+import java.util.Date
 
 @Composable
 internal fun ForYouScreen(
@@ -242,6 +247,11 @@ private fun ForYouCardBody(
     val title =
         when (card) {
             is ForYouCard.Suggestion -> card.content.title
+            is ForYouCard.CreditExpiry ->
+                stringResource(
+                    if (card.content.daysBeforeExpiry == 1) R.string.for_you_credit_expiry_last_day
+                    else R.string.for_you_credit_expiry_week,
+                )
             is ForYouCard.Automation ->
                 stringResource(R.string.for_you_automation_paused, card.content.automationName)
         }
@@ -301,6 +311,18 @@ private fun ForYouCardBody(
                         },
                     )
                 }
+            }
+            is ForYouCard.CreditExpiry -> {
+                val locale = LocalConfiguration.current.locales[0]
+                val balance =
+                    NumberFormat.getIntegerInstance(locale).format(card.content.remainingCredits)
+                val deadline =
+                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
+                        .format(Date(chatTime(card.content.creditExpiresAt)))
+                ForYouParagraph(
+                    stringResource(R.string.for_you_credit_expiry_balance, balance, deadline),
+                )
+                DismissEventButton(model, state, card.id)
             }
             is ForYouCard.Automation -> AutomationActions(model, state, card)
         }
@@ -427,17 +449,19 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
         ForYouParagraph(stringResource(R.string.for_you_automation_recovery))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(
-            onClick = { model.act(card.id, ForYouAction.Automation(true)) },
+            onClick = { model.act(card.id, ForYouAction.EnableAutomation) },
             enabled = !state.busy,
         ) {
             Text(stringResource(R.string.for_you_enable))
         }
-        TextButton(
-            onClick = { model.act(card.id, ForYouAction.Automation(false)) },
-            enabled = !state.busy,
-        ) {
-            Text(stringResource(R.string.for_you_dismiss_reminder))
-        }
+        DismissEventButton(model, state, card.id)
+    }
+}
+
+@Composable
+private fun DismissEventButton(model: ForYouModel, state: ForYouState, cardId: String) {
+    TextButton(onClick = { model.act(cardId, ForYouAction.DismissEvent) }, enabled = !state.busy) {
+        Text(stringResource(R.string.for_you_dismiss_reminder))
     }
 }
 

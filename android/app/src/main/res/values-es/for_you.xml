@@ -47,4 +47,7 @@
         <item quantity="many">En pausa tras %d fallos consecutivos.</item>
         <item quantity="other">En pausa tras %d fallos consecutivos.</item>
     </plurals>
+    <string name="for_you_credit_expiry_week">Tus créditos comprados caducan en los próximos 7 días</string>
+    <string name="for_you_credit_expiry_last_day">Tus créditos comprados caducan en las próximas 24 horas</string>
+    <string name="for_you_credit_expiry_balance">Tu saldo a punto de caducar es de %1$s créditos. Úsalo antes de %2$s.</string>
 </resources>

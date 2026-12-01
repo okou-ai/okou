@@ -13551,11 +13551,20 @@ data class ForYouSummary(
 
 typealias ForYouCardSnapshot = Map<String, JsonElement>
 
+typealias ForYouCreditExpirySnapshot = Map<String, JsonElement>
+
 typealias ForYouReceiptSnapshot = Map<String, JsonElement>
+
+@Serializable
+data class ForYouCardsCreditExpiryRemindersItem(
+    val `position`: Long,
+    val `item`: Map<String, JsonElement>,
+)
 
 @Serializable
 data class ForYouCards(
     val `items`: List<Map<String, JsonElement>>,
+    val `creditExpiryReminders`: List<ForYouCardsCreditExpiryRemindersItem>? = null,
     val `receipts`: List<Map<String, JsonElement>>? = null,
 )
 
@@ -17519,14 +17528,30 @@ data class WorkflowsQuery(
 )
 
 @Serializable
+enum class ForYouSummaryQueryCreditExpiry {
+    @SerialName("1") VALUE_1,
+}
+
+@Serializable
+data class ForYouSummaryQuery(
+    val `creditExpiry`: ForYouSummaryQueryCreditExpiry? = null,
+)
+
+@Serializable
 enum class ForYouCardsQueryType {
     @SerialName("suggestion") SUGGESTION,
     @SerialName("event") EVENT,
 }
 
 @Serializable
+enum class ForYouCardsQueryCreditExpiry {
+    @SerialName("1") VALUE_1,
+}
+
+@Serializable
 data class ForYouCardsQuery(
     val `type`: ForYouCardsQueryType? = null,
+    val `creditExpiry`: ForYouCardsQueryCreditExpiry? = null,
     val `cursor`: String? = null,
 )
 

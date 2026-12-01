@@ -1,5 +1,11 @@
-import { command } from "ccstate";
-import { feedContract } from "@okouai/api-contracts/contracts/feed";
+import { command, computed } from "ccstate";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import {
+  feedContract,
+  isPurchasedCreditExpiryEvent,
+} from "@okouai/api-contracts/contracts/feed";
 import {
   readActiveFeedCards$,
   readSuggestionManagement$,
@@ -27,12 +33,30 @@ import {
   markFeedItemRead$,
 } from "../services/feed-sources.service";
 
+const memberFeatures$ = createUserFeatureSwitchContext(
+  organizationAuthContext$,
+);
+const creditExpiryEnabled$ = computed(async (get) => {
+  return isFeatureEnabled(
+    FeatureSwitchKey.PurchasedCreditExpiryReminders,
+    await get(memberFeatures$),
+  );
+});
+
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const owner = await set(suggestionAccess$, signal);
-  return "status" in owner
-    ? owner
-    : await set(readFeedItems$, owner, get(queryOf(feedContract.list)), signal);
+  if ("status" in owner) {
+    return owner;
+  }
+  const query = get(queryOf(feedContract.list));
+  const includeCreditExpiry =
+    get(organizationAuthContext$).tokenType === "session" &&
+    query.type !== "suggestion" &&
+    query.creditExpiry === "1" &&
+    (await get(creditExpiryEnabled$));
+  signal.throwIfAborted();
+  return await set(readFeedItems$, owner, query, includeCreditExpiry, signal);
 });
 const create$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = await set(suggestionAccess$, signal);
@@ -156,17 +180,29 @@ export const feedRoutes: readonly RouteEntry[] = [
         if ("status" in owner) {
           return owner;
         }
+        const includeCreditExpiry =
+          get(queryOf(feedContract.summary)).creditExpiry === "1" &&
+          (await get(creditExpiryEnabled$));
+        signal.throwIfAborted();
         const [unreadCount, page] = await Promise.all([
-          get(feedUnreadCount$),
-          set(readActiveFeedCards$, owner, { firstOnly: true }, signal),
+          set(feedUnreadCount$, includeCreditExpiry, signal),
+          set(
+            readActiveFeedCards$,
+            owner,
+            { firstOnly: true, includeCreditExpiry },
+            signal,
+          ),
         ]);
         signal.throwIfAborted();
+        const first = page.items[0];
         return {
           status: 200 as const,
           body: {
             unreadCount,
             hasUnread: unreadCount > 0,
-            firstItem: page.items[0] ?? null,
+            ...(first && isPurchasedCreditExpiryEvent(first)
+              ? { firstItem: null, firstCreditExpiryReminder: first }
+              : { firstItem: first ?? null }),
           },
         };
       }),

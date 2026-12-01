@@ -4004,6 +4004,12 @@
       "viewAutomation": "查看自動化",
       "workspaceFallback": "原工作區"
     },
+    "creditExpiry": {
+      "balance": "你有 {{amount}} 點數將在 {{time}} 到期。",
+      "dismissFailed": "無法關閉提醒，請再試一次。",
+      "lastDay": "已購點數將在 24 小時內到期",
+      "week": "已購點數將在 7 天內到期"
+    },
     "retry": "重試"
   },
   "friendReferrals": {

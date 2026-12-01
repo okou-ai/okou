@@ -21,7 +21,7 @@ const PREVIEW_API_ORIGIN_PATTERN =
 const APP_ASSET_PATH_PREFIX = "/okou-app/assets/";
 const APP_API_PREFETCH_PATHS = [
   "/api/feature-switches",
-  "/api/feed/summary",
+  "/api/feed/summary?creditExpiry=1",
   "/api/user-preferences",
   "/api/onboarding/status",
   "/api/org",

@@ -4080,6 +4080,12 @@
       "viewAutomation": "Voir l’automatisation",
       "workspaceFallback": "Espace de travail d’origine"
     },
+    "creditExpiry": {
+      "balance": "Le solde qui arrive à expiration est de {{amount}} crédits. Utilisez-le avant le {{time}}.",
+      "dismissFailed": "Impossible de fermer ce rappel. Réessayez.",
+      "lastDay": "Vos crédits achetés expirent dans les 24 prochaines heures",
+      "week": "Vos crédits achetés expirent dans les 7 prochains jours"
+    },
     "retry": "Réessayer"
   },
   "friendReferrals": {

@@ -4022,6 +4022,12 @@
       "viewAutomation": "Automatisierung anzeigen",
       "workspaceFallback": "Ursprünglicher Arbeitsbereich"
     },
+    "creditExpiry": {
+      "balance": "Dein verfallendes Guthaben beträgt {{amount}} Credits. Nutze es bis {{time}}.",
+      "dismissFailed": "Die Erinnerung konnte nicht geschlossen werden. Versuche es erneut.",
+      "lastDay": "Gekaufte Credits verfallen innerhalb von 24 Stunden",
+      "week": "Gekaufte Credits verfallen innerhalb von 7 Tagen"
+    },
     "retry": "Erneut versuchen"
   },
   "friendReferrals": {

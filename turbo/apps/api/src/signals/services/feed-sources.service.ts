@@ -1,5 +1,5 @@
 import { command, computed } from "ccstate";
-import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { feedPreferences } from "@okouai/db/schema/feed-preference";
 import { feedItems } from "@okouai/db/schema/feed-item";
 import {
@@ -9,6 +9,7 @@ import {
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { db$, writeDb$ } from "../external/db";
 import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
+import { activeFeedEvent } from "./purchased-credit-expiry-feed.service";
 import { liveSuggestion } from "./agent-suggestions-lifecycle";
 import { nowDate } from "../../lib/time";
 import { notFound } from "../../lib/error";
@@ -21,12 +22,6 @@ function feedOwner(owner: Owner) {
   return and(
     eq(feedItems.orgId, owner.orgId),
     eq(feedItems.userId, owner.userId),
-  );
-}
-function activePlatformEvent() {
-  return and(
-    eq(feedItems.type, "event"),
-    sql`${feedItems.state}->>'status' = 'active'`,
   );
 }
 export const readFeedSources$ = computed(async (get): Promise<FeedSources> => {
@@ -86,44 +81,52 @@ export const updateFeedSources$ = command(
   },
 );
 
-export const feedUnreadCount$ = computed(async (get) => {
-  const owner = get(organizationAuthContext$);
-  const sources = await get(readFeedSources$);
-  if (!sources.suggestions && !sources.systemUpdates) {
-    return 0;
-  }
-  // Read receipts and source preferences apply after the visible page is selected.
-  const db = get(db$);
-  const visible = db
-    .select({
-      type: feedItems.type,
-      readAt: feedItems.readAt,
-    })
-    .from(feedItems)
-    .where(
+export const feedUnreadCount$ = command(
+  async ({ get }, includeCreditExpiry: boolean, signal: AbortSignal) => {
+    const owner = get(organizationAuthContext$);
+    const sources = await get(readFeedSources$);
+    signal.throwIfAborted();
+    if (!sources.suggestions && !sources.systemUpdates) {
+      return 0;
+    }
+    // Read receipts and source preferences apply after the visible page is selected.
+    const db = get(db$);
+    const visible = db
+      .select({
+        type: feedItems.type,
+        readAt: feedItems.readAt,
+      })
+      .from(feedItems)
+      .where(
+        and(
+          feedOwner(owner),
+          or(
+            liveSuggestion(nowDate()),
+            activeFeedEvent(nowDate(), includeCreditExpiry),
+          ),
+        ),
+      )
+      .orderBy(
+        sql`${desc(feedItems.priority)} NULLS LAST`,
+        asc(feedItems.createdAt),
+        asc(feedItems.id),
+      )
+      .limit(FEED_PAGE_SIZE)
+      .as("visible_feed_items");
+    return await db.$count(
+      visible,
       and(
-        feedOwner(owner),
-        or(liveSuggestion(nowDate()), activePlatformEvent()),
+        isNull(visible.readAt),
+        or(
+          sources.suggestions ? eq(visible.type, "suggestion") : undefined,
+          sources.systemUpdates
+            ? inArray(visible.type, ["event", "purchased-credit-expiry"])
+            : undefined,
+        ),
       ),
-    )
-    .orderBy(
-      sql`${desc(feedItems.priority)} NULLS LAST`,
-      asc(feedItems.createdAt),
-      asc(feedItems.id),
-    )
-    .limit(FEED_PAGE_SIZE)
-    .as("visible_feed_items");
-  return await db.$count(
-    visible,
-    and(
-      isNull(visible.readAt),
-      or(
-        sources.suggestions ? eq(visible.type, "suggestion") : undefined,
-        sources.systemUpdates ? eq(visible.type, "event") : undefined,
-      ),
-    ),
-  );
-});
+    );
+  },
+);
 
 export const markFeedItemRead$ = command(
   async ({ set }, owner: Owner, id: string, signal: AbortSignal) => {
@@ -135,7 +138,7 @@ export const markFeedItemRead$ = command(
         and(
           feedOwner(owner),
           eq(feedItems.id, id),
-          or(liveSuggestion(nowDate()), activePlatformEvent()),
+          or(liveSuggestion(nowDate()), activeFeedEvent(nowDate(), true)),
         ),
       )
       .returning({ readAt: feedItems.readAt });

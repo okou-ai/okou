@@ -62,6 +62,14 @@ export const cronCleanupSandboxesContract: ClientDescriptor<
 export const cronCleanupSuggestionsContract: ClientDescriptor<
   typeof OriginalCronCleanupSuggestionsContract
 > = {
+  creditExpiry: {
+    method: "GET",
+    path: "/api/cron/purchased-credit-expiry-reminders",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
   cleanup: {
     method: "GET",
     path: "/api/cron/cleanup-suggestions",
