@@ -192,6 +192,7 @@
 //! primitive once under home pressure, within their final fenced helper exec.
 
 pub mod active_input;
+pub mod activity_snapshot;
 mod artifact;
 pub mod cli;
 mod codex_auth;

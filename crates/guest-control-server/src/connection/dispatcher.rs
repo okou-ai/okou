@@ -2,7 +2,9 @@
 //!
 //! Transport, cancellation scope and reconnect/session policy remain in the parent.
 
-use std::io;
+use std::fs::File;
+use std::io::{self, Read};
+use std::path::{Component, Path};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -13,8 +15,9 @@ use guest_control_proto::{
     MSG_FILE_WRITE_STATUS, MSG_FILE_WRITE_STATUS_RESULT, MSG_GUEST_DNS_READINESS,
     MSG_GUEST_STATE_RESTORE, MSG_GUEST_STORAGE_MANIFEST, MSG_HOME_DRIVE_MOUNT, MSG_MEMORY_SNAPSHOT,
     MSG_MEMORY_SNAPSHOT_RESULT, MSG_OPERATIONS_QUIESCED, MSG_OPERATIONS_RESUMED,
-    MSG_QUIESCE_OPERATIONS, MSG_RESUME_OPERATIONS, MSG_WRITE_FILE, MSG_WRITE_FILES,
-    MSG_WRITE_PRIVATE_FILES,
+    MSG_QUIESCE_OPERATIONS, MSG_RESUME_OPERATIONS, MSG_RUN_ACTIVITY_SNAPSHOT,
+    MSG_RUN_ACTIVITY_SNAPSHOT_RESULT, MSG_WRITE_FILE, MSG_WRITE_FILES, MSG_WRITE_PRIVATE_FILES,
+    RUN_ACTIVITY_SNAPSHOT_MAX_JSON_BYTES,
 };
 
 use super::ConnectionPrograms;
@@ -293,10 +296,55 @@ impl ConnectionDispatcher {
             MSG_RESUME_OPERATIONS => self.handle_resume_operations(msg)?,
             MSG_MEMORY_SNAPSHOT => self.handle_memory_snapshot(msg)?,
             MSG_FILE_WRITE_STATUS => self.handle_file_write_status(msg)?,
+            MSG_RUN_ACTIVITY_SNAPSHOT => self.handle_run_activity_snapshot(msg)?,
             _ => return self.handle_basic_message(msg),
         }
 
         Ok(DispatchOutcome::Continue)
+    }
+
+    fn handle_run_activity_snapshot(&self, msg: BorrowedRawMessage<'_>) -> io::Result<()> {
+        if !require_non_zero_sequence(msg.seq, "run activity snapshot", &self.writer)? {
+            return Ok(());
+        }
+        let decoded = match guest_control_proto::decode_run_activity_snapshot_request(msg.payload) {
+            Ok(decoded) => decoded,
+            Err(error) => {
+                send_error_response(msg.seq, &error.to_string(), &self.writer)?;
+                return Ok(());
+            }
+        };
+        if let Err(error) = guest_contracts::runtime_paths::validate_run_id(decoded.run_id) {
+            send_error_response(msg.seq, &error.to_string(), &self.writer)?;
+            return Ok(());
+        }
+        // Read-only control query: does not acquire operation guard or alter
+        // the quiesce fence, and never creates/chmods guest runtime directories.
+        let snapshot_path =
+            guest_contracts::runtime_paths::activity_snapshot_file(decoded.runtime_dir);
+        let json_bytes = match read_activity_snapshot_readonly(&snapshot_path) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => br#"{"revision":"empty","entries":[]}"#.to_vec(),
+            Err(error) => {
+                send_error_response(
+                    msg.seq,
+                    &format!("failed to read run activity snapshot: {error}"),
+                    &self.writer,
+                )?;
+                return Ok(());
+            }
+        };
+        let payload = match guest_control_proto::encode_run_activity_snapshot_result(&json_bytes) {
+            Ok(payload) => payload,
+            Err(error) => {
+                send_error_response(msg.seq, &error.to_string(), &self.writer)?;
+                return Ok(());
+            }
+        };
+        let response =
+            guest_control_proto::encode(MSG_RUN_ACTIVITY_SNAPSHOT_RESULT, msg.seq, &payload)
+                .map_err(to_io_error)?;
+        self.writer.write_frame(&response)
     }
 
     fn handle_file_write_status(&self, msg: BorrowedRawMessage<'_>) -> io::Result<()> {
@@ -823,6 +871,187 @@ impl ConnectionDispatcher {
                 }
                 Ok(DispatchOutcome::Shutdown)
             }
+        }
+    }
+}
+
+/// Pure read-only bounded file reader that never creates or chmods directories
+/// and refuses symlinks and parent-directory traversal.
+fn read_activity_snapshot_readonly(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    if !path.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "activity snapshot path must be absolute",
+        ));
+    }
+    #[cfg(unix)]
+    let file = {
+        use std::ffi::CString;
+        use std::os::fd::OwnedFd;
+        use std::os::unix::ffi::OsStrExt;
+
+        let parent = path.parent().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "snapshot path has no parent")
+        })?;
+        let file_name = path.file_name().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "snapshot path has no filename")
+        })?;
+        let root_c = CString::new("/").map_err(io::Error::other)?;
+        let mut dir_fd: OwnedFd = nix::fcntl::open(
+            root_c.as_c_str(),
+            nix::fcntl::OFlag::from_bits_retain(
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+            ),
+            nix::sys::stat::Mode::empty(),
+        )
+        .map_err(io::Error::from)?;
+
+        for component in parent.components() {
+            match component {
+                Component::RootDir | Component::CurDir => {}
+                Component::ParentDir | Component::Prefix(_) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "snapshot path contains disallowed component",
+                    ));
+                }
+                Component::Normal(name) => {
+                    let name_c = CString::new(name.as_bytes()).map_err(|_| {
+                        io::Error::new(io::ErrorKind::InvalidInput, "path component contains NUL")
+                    })?;
+                    match nix::fcntl::openat(
+                        &dir_fd,
+                        name_c.as_c_str(),
+                        nix::fcntl::OFlag::from_bits_retain(
+                            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                        ),
+                        nix::sys::stat::Mode::empty(),
+                    ) {
+                        Ok(next_fd) => dir_fd = next_fd,
+                        Err(nix::errno::Errno::ENOENT) => return Ok(None),
+                        Err(nix::errno::Errno::ELOOP) => {
+                            return Err(io::Error::new(
+                                io::ErrorKind::PermissionDenied,
+                                "snapshot parent contains symlink",
+                            ));
+                        }
+                        Err(error) => return Err(io::Error::from(error)),
+                    }
+                }
+            }
+        }
+
+        let file_name_c = CString::new(file_name.as_bytes()).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "snapshot filename contains NUL",
+            )
+        })?;
+        let fd = match nix::fcntl::openat(
+            &dir_fd,
+            file_name_c.as_c_str(),
+            nix::fcntl::OFlag::from_bits_retain(
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
+            ),
+            nix::sys::stat::Mode::empty(),
+        ) {
+            Ok(fd) => fd,
+            Err(nix::errno::Errno::ENOENT) => return Ok(None),
+            Err(nix::errno::Errno::ELOOP) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "snapshot file is a symlink",
+                ));
+            }
+            Err(error) => return Err(io::Error::from(error)),
+        };
+        let file = File::from(fd);
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "snapshot path is not a regular file",
+            ));
+        }
+        if metadata.len() > RUN_ACTIVITY_SNAPSHOT_MAX_JSON_BYTES as u64 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "activity snapshot exceeds byte limit",
+            ));
+        }
+        file
+    };
+    #[cfg(not(unix))]
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+
+    let limit = (RUN_ACTIVITY_SNAPSHOT_MAX_JSON_BYTES as u64).saturating_add(1);
+    let mut bytes = Vec::with_capacity(4096);
+    file.take(limit).read_to_end(&mut bytes)?;
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    if bytes.len() > RUN_ACTIVITY_SNAPSHOT_MAX_JSON_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "activity snapshot exceeds byte limit",
+        ));
+    }
+    if std::str::from_utf8(&bytes).is_err() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "activity snapshot is not valid UTF-8",
+        ));
+    }
+    Ok(Some(bytes))
+}
+
+#[cfg(test)]
+mod activity_snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn readonly_reader_handles_missing_valid_symlink_and_oversized() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir
+            .path()
+            .join("missing-run")
+            .join("activity-snapshot.json");
+        assert_eq!(read_activity_snapshot_readonly(&missing).unwrap(), None);
+        // Must not create missing parent directories.
+        assert!(!dir.path().join("missing-run").exists());
+
+        let snapshot = dir.path().join("activity-snapshot.json");
+        std::fs::write(&snapshot, br#"{"revision":"r1","entries":[]}"#).unwrap();
+        assert_eq!(
+            read_activity_snapshot_readonly(&snapshot).unwrap(),
+            Some(br#"{"revision":"r1","entries":[]}"#.to_vec())
+        );
+
+        let oversized = dir.path().join("oversized.json");
+        std::fs::write(
+            &oversized,
+            vec![b'x'; RUN_ACTIVITY_SNAPSHOT_MAX_JSON_BYTES + 1],
+        )
+        .unwrap();
+        assert_eq!(
+            read_activity_snapshot_readonly(&oversized)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link.json");
+            std::os::unix::fs::symlink(&snapshot, &link).unwrap();
+            assert_eq!(
+                read_activity_snapshot_readonly(&link).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
         }
     }
 }

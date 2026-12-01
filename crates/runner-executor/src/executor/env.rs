@@ -770,6 +770,23 @@ pub(super) fn build_env_json_with_host_env(
         normalized_cli_agent_type(&context.cli_agent_type).into(),
     );
 
+    if let Some(debug_run) = context.debug_run {
+        env.insert(
+            guest_contracts::env::CANONICAL_DEBUG_RUN_ENV.into(),
+            if debug_run { "1" } else { "0" }.into(),
+        );
+    }
+
+    if let Some(heartbeat) = &context.integration_heartbeat {
+        let encoded = serde_json::to_string(heartbeat).map_err(|error| {
+            RunnerError::Internal(format!("serialize integration heartbeat config: {error}"))
+        })?;
+        env.insert(
+            guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV.into(),
+            encoded,
+        );
+    }
+
     // Standalone local submissions retain their explicit native resume input.
     if let Some(session_id) = &context.local_resume_session_id {
         let session_id =

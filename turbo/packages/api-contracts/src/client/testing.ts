@@ -386,6 +386,8 @@ import {
 } from "./integrations-email";
 import { integrationsGithubContract as OriginalIntegrationsGithubContract } from "../contracts/integrations-github";
 import { integrationsGithubContract } from "./integrations-github";
+import { integrationsHeartbeatContract as OriginalIntegrationsHeartbeatContract } from "../contracts/integrations-heartbeat";
+import { integrationsHeartbeatContract } from "./integrations-heartbeat";
 import { integrationsSlackReadContract as OriginalIntegrationsSlackReadContract } from "../contracts/integrations-slack-read";
 import { integrationsSlackReadContract } from "./integrations-slack-read";
 import { integrationsSlackContract as OriginalIntegrationsSlackContract } from "../contracts/integrations-slack";
@@ -1079,6 +1081,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [integrationsEmailContract, OriginalIntegrationsEmailContract],
   [integrationsEmailUploadContract, OriginalIntegrationsEmailUploadContract],
   [integrationsGithubContract, OriginalIntegrationsGithubContract],
+  [integrationsHeartbeatContract, OriginalIntegrationsHeartbeatContract],
   [integrationsSlackReadContract, OriginalIntegrationsSlackReadContract],
   [integrationsSlackContract, OriginalIntegrationsSlackContract],
   [integrationsTelegramContract, OriginalIntegrationsTelegramContract],

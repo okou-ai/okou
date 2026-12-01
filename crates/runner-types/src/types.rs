@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
 
-use api_contracts::generated::types::runners::runs::CodexRuntimeConfig;
+use api_contracts::generated::types::runners::runs::{
+    CodexRuntimeConfig, IntegrationHeartbeatConfig,
+};
 use api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason;
 use sandbox::SandboxId;
 use serde::{Deserialize, Serialize};
@@ -118,6 +120,13 @@ pub struct ExecutionContext {
     pub user_timezone: Option<String>,
     #[serde(default)]
     pub capture_network_bodies: Option<bool>,
+    /// Static per-run debug-streaming flag captured by the API at launch.
+    /// `None` preserves Release 1 rollback compatibility with an older API.
+    #[serde(default)]
+    pub debug_run: Option<bool>,
+    /// Static external channel typing heartbeat configuration derived at launch.
+    #[serde(default)]
+    pub integration_heartbeat: Option<IntegrationHeartbeatConfig>,
     #[serde(default)]
     pub firewalls: Option<Vec<FirewallEntry>>,
     #[serde(default)]

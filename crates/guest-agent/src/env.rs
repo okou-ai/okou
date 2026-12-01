@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use api_contracts::generated::{
     constants::runners::paths::{CANONICAL_CLAUDE_CONFIG_DIR, CANONICAL_CODEX_HOME_DIR},
-    types::runners::storage::ArtifactEntryMissingRootPolicy,
+    types::runners::{runs::IntegrationHeartbeatConfig, storage::ArtifactEntryMissingRootPolicy},
 };
 use guest_contracts::env::{CliAgentTypeSelection, CliFramework};
 
@@ -221,6 +221,8 @@ pub struct GuestConfigRaw {
     pub sandbox_startup_path: String,
     pub resume_session_id: String,
     pub api_start_time: String,
+    pub debug_run: String,
+    pub integration_heartbeat: String,
     pub agent_execution_timeout_secs: String,
     pub use_mock_claude: String,
     /// Optional canonical mock Claude executable override.
@@ -294,6 +296,10 @@ impl GuestConfigRaw {
             ),
             resume_session_id: env_or_empty(guest_contracts::env::CANONICAL_RESUME_SESSION_ID_ENV),
             api_start_time: env_or_empty(guest_contracts::env::CANONICAL_API_START_TIME_ENV),
+            debug_run: env_or_empty(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV),
+            integration_heartbeat: env_or_empty(
+                guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV,
+            ),
             agent_execution_timeout_secs: env_or_empty(
                 guest_contracts::env::CANONICAL_AGENT_EXECUTION_TIMEOUT_SECS_ENV,
             ),
@@ -379,6 +385,14 @@ pub struct GuestConfig {
     /// as a string; timing telemetry ignores empty, non-numeric, implausible,
     /// or seconds-shaped values.
     pub api_start_time: String,
+    /// Static per-run debug flag parsed from [`guest_contracts::env::CANONICAL_DEBUG_RUN_ENV`].
+    /// `Some(true)` (`"1"`) streams all events, `Some(false)` (`"0"`) applies the
+    /// non-debug whitelist, and `None` (unset) preserves Release 1 rollback
+    /// compatibility with an older API.
+    pub debug_run: Option<bool>,
+    /// Static external-channel typing heartbeat schedule parsed from
+    /// [`guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV`].
+    pub integration_heartbeat: Option<IntegrationHeartbeatConfig>,
     /// Optional CLI execution budget materialized from the runner-owned
     /// second-based value in
     /// [`guest_contracts::env::CANONICAL_AGENT_EXECUTION_TIMEOUT_SECS_ENV`].
@@ -578,6 +592,8 @@ impl GuestConfig {
             },
             resume_session_id: raw.resume_session_id,
             api_start_time: raw.api_start_time,
+            debug_run: parse_debug_run_value(&raw.debug_run),
+            integration_heartbeat: parse_integration_heartbeat_value(&raw.integration_heartbeat),
             agent_execution_timeout: optional_positive_duration_secs(
                 AGENT_EXECUTION_TIMEOUT_DIAGNOSTIC,
                 non_empty(&raw.agent_execution_timeout_secs),
@@ -677,6 +693,48 @@ fn parse_feature_flags_value(raw: &str) -> Result<HashMap<String, bool>, serde_j
         return Ok(HashMap::new());
     }
     serde_json::from_str(raw)
+}
+
+fn parse_debug_run_value(raw: &str) -> Option<bool> {
+    match raw {
+        "" => None,
+        "1" => Some(true),
+        "0" => Some(false),
+        other => {
+            log_warn!(
+                LOG_TAG,
+                "Invalid {}={other:?}; treating as unset for fail-open compatibility",
+                guest_contracts::env::CANONICAL_DEBUG_RUN_ENV
+            );
+            None
+        }
+    }
+}
+
+fn parse_integration_heartbeat_value(raw: &str) -> Option<IntegrationHeartbeatConfig> {
+    if raw.is_empty() {
+        return None;
+    }
+    match serde_json::from_str::<IntegrationHeartbeatConfig>(raw) {
+        Ok(config) if (3..=10).contains(&config.interval_seconds) => Some(config),
+        Ok(config) => {
+            log_warn!(
+                LOG_TAG,
+                "Ignoring {} with out-of-range intervalSeconds={}",
+                guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV,
+                config.interval_seconds
+            );
+            None
+        }
+        Err(error) => {
+            log_warn!(
+                LOG_TAG,
+                "Ignoring invalid {}: {error}",
+                guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV
+            );
+            None
+        }
+    }
 }
 
 #[derive(Clone, Copy)]

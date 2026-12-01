@@ -50,6 +50,19 @@ pub const CANONICAL_RESUME_SESSION_ID_ENV: &str = "OKOU_RESUME_SESSION_ID";
 /// The runner emits an empty string when the timestamp is unavailable.
 pub const CANONICAL_API_START_TIME_ENV: &str = "OKOU_API_START_TIME";
 
+/// Static per-run debug-streaming flag forwarded from the API's launch context.
+///
+/// The runner emits `"1"` when `debugRun` is `true`, `"0"` when `debugRun` is
+/// `false`, and omits the variable when the API omitted `debugRun` (allowing
+/// Release 1 rollback compatibility with an older API).
+pub const CANONICAL_DEBUG_RUN_ENV: &str = "OKOU_DEBUG_RUN";
+
+/// Optional JSON-encoded external channel typing heartbeat configuration
+/// (`{"type":"telegram"|"agentphone"|"wechat"|"discord","intervalSeconds":N}`).
+///
+/// Omitted when the run does not require an external channel typing heartbeat.
+pub const CANONICAL_INTEGRATION_HEARTBEAT_ENV: &str = "OKOU_INTEGRATION_HEARTBEAT";
+
 /// Maximum agent execution duration in seconds, written by the runner.
 ///
 /// The runner owns this fixed lifecycle budget. Guest-agent uses it to stop

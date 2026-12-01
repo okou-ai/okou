@@ -27,6 +27,7 @@ pub struct GuestPaths {
     finalization_error_file: String,
     final_session_history_identity_file: String,
     failure_diagnostic_file: String,
+    activity_snapshot_file: String,
     claude_append_system_prompt_file: String,
     pi_launch_payload_file: String,
     system_log_file: String,
@@ -54,6 +55,9 @@ impl GuestPaths {
             ),
             failure_diagnostic_file: path_to_string(
                 guest_contracts::runtime_paths::failure_diagnostic_file(&runtime_dir),
+            ),
+            activity_snapshot_file: path_to_string(
+                guest_contracts::runtime_paths::activity_snapshot_file(&runtime_dir),
             ),
             claude_append_system_prompt_file: path_to_string(
                 guest_contracts::runtime_paths::claude_append_system_prompt_file(&runtime_dir),
@@ -172,6 +176,11 @@ impl GuestPaths {
     /// [failure_diagnostic_file]: guest_contracts::runtime_paths::failure_diagnostic_file
     pub fn failure_diagnostic_file(&self) -> &str {
         &self.failure_diagnostic_file
+    }
+
+    /// Return the run-root `activity-snapshot.json` path.
+    pub fn activity_snapshot_file(&self) -> &str {
+        &self.activity_snapshot_file
     }
 
     /// Return the private run-root `claude-append-system-prompt` path.

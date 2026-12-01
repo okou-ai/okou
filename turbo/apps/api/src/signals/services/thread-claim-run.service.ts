@@ -20,6 +20,7 @@ import { performance } from "node:perf_hooks";
 import {
   agentRunConnectorDiagnosticRegistrationPayloadSchema,
   DEFAULT_PROFILE,
+  type IntegrationHeartbeatConfig,
 } from "@okouai/api-contracts/contracts/runners";
 import {
   autoRunBillingProvider,
@@ -1289,6 +1290,10 @@ export function createThreadClaimRunObjects(
           codexServiceTier: model.codexServiceTier,
           reasoningEffort: model.reasoningEffort,
           triggerSource,
+          integrationHeartbeat: deriveIntegrationHeartbeat(
+            triggerSource,
+            delivery,
+          ),
           agentRunMetadata: { autonomyBudget: autonomy.autonomyBudget },
           ...(isFeatureEnabled(FeatureSwitchKey.RealAgentInPreview, features)
             ? { realAgentInPreview: true }
@@ -1908,6 +1913,7 @@ export function createThreadClaimRunObjects(
           facts: {
             integration,
             captureNetworkBodies: args.captureNetworkBodies === true,
+            integrationHeartbeat: args.integrationHeartbeat,
             modelProvider,
             modelProviderPermissions: runtime.providerPermissions,
             connectorEnvironment: connector.environment,
@@ -3467,10 +3473,35 @@ interface ThreadRunCommand {
   readonly captureNetworkBodies?: boolean;
   readonly apiStartTime: number;
   readonly triggerSource: TriggerSource;
+  readonly integrationHeartbeat?: IntegrationHeartbeatConfig | null;
   readonly chatThreadId: string;
   readonly codexServiceTier?: CodexServiceTier;
   readonly reasoningEffort?: ReasoningEffort | null;
   readonly agentRunMetadata: AgentRunMetadata;
+}
+
+function deriveIntegrationHeartbeat(
+  triggerSource: TriggerSource,
+  delivery: QueuedLaunchMaterial["delivery"],
+): IntegrationHeartbeatConfig | null {
+  if (triggerSource === "telegram" && delivery.telegramDelivery !== undefined) {
+    return { type: "telegram", intervalSeconds: 4 };
+  }
+  if (
+    triggerSource === "agentphone" &&
+    delivery.agentphoneDelivery !== undefined &&
+    (delivery.agentphoneDelivery.channel === "imessage" ||
+      delivery.agentphoneDelivery.channel === "whatsapp")
+  ) {
+    return { type: "agentphone", intervalSeconds: 4 };
+  }
+  if (triggerSource === "wechat" && delivery.wechatDelivery !== undefined) {
+    return { type: "wechat", intervalSeconds: 5 };
+  }
+  if (triggerSource === "discord" && delivery.discordDelivery !== undefined) {
+    return { type: "discord", intervalSeconds: 6 };
+  }
+  return null;
 }
 
 // --- Thread-private implementation: launch input ---
@@ -3481,6 +3512,7 @@ interface ThreadRunnerFacts {
     AdmittedExecutionFacts,
     | "integration"
     | "captureNetworkBodies"
+    | "integrationHeartbeat"
     | "modelProvider"
     | "modelProviderPermissions"
     | "connectorEnvironment"
@@ -3504,6 +3536,10 @@ function prepareRunnerLaunch(input: {
   const { args } = input;
   const facts = {
     ...args.facts,
+    debugRun: isFeatureEnabled(
+      FeatureSwitchKey.OkouDebug,
+      args.featureSwitchContext,
+    ),
     nativeContinuation: args.nativeContinuation,
     okouToken: input.okouToken,
     disabledPaidTools: input.disabledPaidTools,
@@ -3586,6 +3622,7 @@ interface ThreadRunArgs {
   readonly realAgentInPreview?: boolean;
   readonly captureNetworkBodies?: boolean;
   readonly triggerSource: TriggerSource;
+  readonly integrationHeartbeat: IntegrationHeartbeatConfig | null;
   readonly apiStartTime: number;
   readonly chatThreadId: string;
   readonly threadContinuation: ChatThreadContinuation;
@@ -3611,6 +3648,7 @@ function buildThreadRunArgs(
     realAgentInPreview: command.realAgentInPreview,
     captureNetworkBodies: command.captureNetworkBodies,
     triggerSource: command.triggerSource,
+    integrationHeartbeat: command.integrationHeartbeat ?? null,
     appendSystemPrompt: prompt.appendedSystemPrompt,
     apiStartTime: command.apiStartTime,
     chatThreadId: command.chatThreadId,
@@ -4005,6 +4043,7 @@ function pendingLaunchActivePublication(
       orgId: args.commit.createArgs.orgId,
       userId: args.commit.createArgs.userId,
       chatThreadId: args.commit.createArgs.chatThreadId,
+      debugRun: args.commit.launch.facts.debugRun,
       // Pending timeout starts at publication, after all admission waits.
       // Reuse the liveness clock used by Runner claim, not creation metadata.
       lastHeartbeatAt: sql`CASE WHEN ${barrier} >= 0 THEN ${nowDateSql()} ELSE NULL END`,

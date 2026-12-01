@@ -1,4 +1,5 @@
 import { runDataRouterRequestContract } from "../contracts/data-router";
+import { integrationsHeartbeatContract } from "../contracts/integrations-heartbeat";
 import { runnerRealtimeTokenContract } from "../contracts/realtime";
 import { runnersRunStartupContract } from "../contracts/runner-startup";
 import {
@@ -83,6 +84,11 @@ const runtimeServiceRouteBindings = [
     id: "webhooks.run.heartbeat",
     owner: "guest-agent",
     route: runWebhookContract.heartbeat,
+  },
+  {
+    id: "integrations.heartbeat",
+    owner: "guest-agent",
+    route: integrationsHeartbeatContract.send,
   },
   {
     id: "webhooks.run.sessionOutput",

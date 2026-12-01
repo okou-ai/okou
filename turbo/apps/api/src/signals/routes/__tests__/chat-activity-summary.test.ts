@@ -68,14 +68,23 @@ function request(
 async function summarize(actor: ApiTestUser, run: TestRun) {
   return (await accept(request(actor, run), [200])).body;
 }
-async function fixture(prompt = "Prepare a launch checklist") {
+async function fixture(
+  prompt = "Prepare a launch checklist",
+  options?: {
+    readonly activityReply?: NonNullable<
+      Parameters<typeof runs.configureRunnerGroup>[0]
+    >["activityReply"];
+  },
+) {
   const actor = bdd.user();
   callbacks.acceptChatObjectStorage();
   callbacks.disableVapid();
   runs.acceptStorageDownloads();
   runs.acceptTelemetryIngest();
   mockOptionalEnv("GCP_LLM_PROJECT_ID", undefined);
-  const group = await runs.configureRunnerGroup();
+  const group = await runs.configureRunnerGroup({
+    activityReply: options?.activityReply,
+  });
   await runs.grantProEntitlement(actor);
   await runs.ensurePersonalSubscriptionModel(actor);
   // The activity suite needs a live Runner execution, not a Pi API-first turn.
@@ -846,5 +855,86 @@ describe("thread activity summary", () => {
     );
     await flushWaitUntilForTest();
     expect((await runs.readRunQueue(f.actor)).body.concurrency.active).toBe(0);
+  });
+
+  it("pulls live activity from Runner ingress with service auth and caches within cooldown", async () => {
+    let runnerPulls = 0;
+    const f = await fixture("Summarize live runner activity", {
+      activityReply: ({ request: req }) => {
+        runnerPulls += 1;
+        expect(req.headers.get("authorization")).toMatch(/^Bearer vm0_official_/);
+        expect(req.headers.get("x-okou-runner-heartbeat-generation")).toBe("1");
+        return HttpResponse.json({
+          revision: "rev-runner-1",
+          entries: [
+            {
+              sequence: 1,
+              index: 0,
+              kind: "tool",
+              name: "bash",
+              callId: "call-1",
+              excerpt: "inspecting live sandbox files",
+            },
+          ],
+        });
+      },
+    });
+    const inputs = provider((input) => {
+      return `Working on ${input.activity[0]?.excerpt ?? "nothing"}`;
+    });
+
+    const first = await summarize(f.actor, f.run);
+    expect(runnerPulls).toBe(1);
+    expect(inputs).toHaveLength(1);
+    expect(first).toMatchObject({
+      status: "available",
+      messages: [
+        {
+          id: "Working on inspecting live sandbox files",
+          text: "Working on inspecting live sandbox files",
+        },
+      ],
+    });
+
+    // Polling again within the 15s cooldown serves the cached summary without
+    // hitting Runner or Vertex.
+    const second = await summarize(f.actor, f.run);
+    expect(runnerPulls).toBe(1);
+    expect(inputs).toHaveLength(1);
+    expect(second).toStrictEqual(first);
+  });
+
+  it("degrades gracefully without calling Vertex when Runner activity endpoint returns 503 or invalid JSON", async () => {
+    const f503 = await fixture("Degrade cleanly on Runner 503", {
+      activityReply: () => {
+        return new HttpResponse(null, { status: 503 });
+      },
+    });
+    const inputs503 = provider(() => {
+      return "Should not be called";
+    });
+    const degraded503 = await summarize(f503.actor, f503.run);
+    expect(degraded503).toStrictEqual({
+      runId: f503.run.runId,
+      messages: [],
+      status: "unavailable",
+    });
+    expect(inputs503).toHaveLength(0);
+
+    const fInvalid = await fixture("Degrade cleanly on invalid Runner JSON", {
+      activityReply: () => {
+        return HttpResponse.json({ revision: "", entries: "not-an-array" });
+      },
+    });
+    const inputsInvalid = provider(() => {
+      return "Should not be called";
+    });
+    const degradedInvalid = await summarize(fInvalid.actor, fInvalid.run);
+    expect(degradedInvalid).toStrictEqual({
+      runId: fInvalid.run.runId,
+      messages: [],
+      status: "unavailable",
+    });
+    expect(inputsInvalid).toHaveLength(0);
   });
 });

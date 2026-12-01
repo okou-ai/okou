@@ -128,6 +128,12 @@ pub const MSG_GUEST_AGENT_INSTRUCTIONS: u8 = 0x26;
 /// Guest-to-host bounded instruction-helper terminal result.
 pub const MSG_GUEST_AGENT_INSTRUCTIONS_RESULT: u8 = 0x27;
 
+/// Host-to-guest read-only query for a run's bounded local activity snapshot.
+pub const MSG_RUN_ACTIVITY_SNAPSHOT: u8 = 0x28;
+
+/// Guest-to-host bounded JSON activity snapshot response.
+pub const MSG_RUN_ACTIVITY_SNAPSHOT_RESULT: u8 = 0x29;
+
 /// Guest-to-host protocol error response.
 pub const MSG_ERROR: u8 = 0xFF;
 
