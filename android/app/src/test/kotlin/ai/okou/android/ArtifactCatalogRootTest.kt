@@ -366,6 +366,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
     @Config(qualifiers = "en-rUS-w1180dp-h520dp")
     fun closingAWidePreviewRestoresTheOpeningRowAndViewport() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val originalQualifiers = RuntimeEnvironment.getQualifiers()
         instrumentation.setInTouchMode(false)
         try {
             compose.activityRule.scenario.recreate()
@@ -405,9 +406,12 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             }
             list.performScrollToNode(hasText("Launch reference 12"))
             opened.assertDoesNotExist()
+            RuntimeEnvironment.setQualifiers("en-rUS-w1180dp-h300dp")
+            compose.activityRule.scenario.recreate()
             compose.onNodeWithContentDescription("Back to artifacts").performClick()
             opened.assertIsDisplayed().assertIsFocused()
         } finally {
+            RuntimeEnvironment.setQualifiers(originalQualifiers)
             instrumentation.resetInTouchMode()
         }
     }

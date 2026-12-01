@@ -124,6 +124,10 @@ internal fun Modifier.restoreDirectoryFocus(
         if (!scrolled) {
             LaunchedEffect(request, position, rowIndex) {
                 position.scrollToItem(rowIndex, scrollOffset = -rowOffset)
+                // A shorter window can place the saved offset outside the viewport.
+                if (position.layoutInfo.visibleItemsInfo.none { it.key == request.rowKey }) {
+                    position.scrollToItem(rowIndex)
+                }
                 scrolled = true
             }
             return this
