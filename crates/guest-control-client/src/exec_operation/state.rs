@@ -3,10 +3,8 @@ use std::io;
 use std::sync::Arc;
 use std::time::Instant;
 
-use guest_control_proto::{
-    ExecControlNonce, ExecControlStatus, ExecOutputPolicy, ExecProcessRole, ExecTermination,
-};
-use sandbox::{ProcessOutputChunk, ProcessOutputReceiver};
+use guest_control_proto::{ExecControlNonce, ExecOutputPolicy, ExecProcessRole, ExecTermination};
+use sandbox::{ProcessControlGuestStatus, ProcessOutputChunk, ProcessOutputReceiver};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::{
@@ -21,7 +19,6 @@ use super::diagnostics::{
 use super::frame::remove_pending_exec_control;
 use super::types::{
     ExecControlOutcome, ExecOperationResult, ExecOutputEvent, SupervisedExecStartTiming,
-    exec_control_status_error,
 };
 use super::{
     DEFAULT_EXEC_STREAM_CAPACITY, EXEC_OPERATION_CLOSE_ACTIVE_LOG_LIMIT, MAX_EXEC_STREAM_CAPACITY,
@@ -146,10 +143,7 @@ impl Operations {
         pending: PendingExecControl,
     ) -> io::Result<()> {
         let Some(operation) = self.get_mut(target_route_id) else {
-            return Err(exec_control_status_error(
-                ExecControlStatus::Inactive,
-                "exec operation is not active",
-            ));
+            return Err(ProcessControlGuestStatus::Inactive.into_io_error(""));
         };
         operation.validate_control_nonce(pending.control_nonce)?;
         let request_seq = request_route_id.wire_seq();
@@ -307,24 +301,15 @@ impl ExecOperation {
             ExecOperationLifecycle::SupervisedStarted {
                 control_nonce: Some(_),
                 ..
-            } => Err(exec_control_status_error(
-                ExecControlStatus::NonceMismatch,
-                "exec operation nonce mismatch",
-            )),
+            } => Err(ProcessControlGuestStatus::NonceMismatch.into_io_error("")),
             ExecOperationLifecycle::SupervisedStarted {
                 control_nonce: None,
                 ..
-            } => Err(exec_control_status_error(
-                ExecControlStatus::Unsupported,
-                "exec control is not supported by this operation",
-            )),
+            } => Err(ProcessControlGuestStatus::Unsupported.into_io_error("")),
             ExecOperationLifecycle::OneShot
             | ExecOperationLifecycle::SupervisedAwaitingStart { .. }
             | ExecOperationLifecycle::SupervisedAwaitingAgentReady { .. } => {
-                Err(exec_control_status_error(
-                    ExecControlStatus::Inactive,
-                    "exec operation is not active",
-                ))
+                Err(ProcessControlGuestStatus::Inactive.into_io_error(""))
             }
         }
     }

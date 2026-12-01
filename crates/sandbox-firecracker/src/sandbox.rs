@@ -21,11 +21,11 @@ use sandbox::{
     CopyFileOptions, CopyFileResult, DEFAULT_PROCESS_START_TIMEOUT, ExecRequest, ExecResult,
     GuestAgentProcessHandle, GuestAgentStartTiming, GuestProcessCancelHandle,
     GuestProcessControlHandle, GuestProcessHandle, GuestProcessWaiter, GuestStateRestoreRequest,
-    GuestStateRestoreTimezone, ProcessControlAck, ProcessControlFailureKind,
-    ProcessControlGuestStatus, ProcessControlOutcome, ProcessControlWriteState, ProcessExit,
-    ProcessOutputMode, Sandbox, SandboxConfig, SandboxError, SandboxFinalExecParkHandoff,
-    SandboxFinalExecParkHandoffPoint, SandboxFinalExecParkObserver, SandboxFinalExecParkOutcome,
-    SandboxFinalExecParkStage, SandboxFinalExecParkSubstage, SandboxFinalExecParkSubstageOutcome,
+    GuestStateRestoreTimezone, ProcessControlFailureKind, ProcessControlGuestStatus,
+    ProcessControlOutcome, ProcessControlWriteState, ProcessExit, ProcessOutputMode, Sandbox,
+    SandboxConfig, SandboxError, SandboxFinalExecParkHandoff, SandboxFinalExecParkHandoffPoint,
+    SandboxFinalExecParkObserver, SandboxFinalExecParkOutcome, SandboxFinalExecParkStage,
+    SandboxFinalExecParkSubstage, SandboxFinalExecParkSubstageOutcome,
     SandboxFinalExecParkTransitionOutcome, SandboxIdleAdmission, SandboxIdleTransition,
     SandboxInvalidStateContext, SandboxOperation, SandboxOperationReason,
     SandboxParkNonReusableReason, SandboxParkOutcome, SandboxStartObserver, SandboxStartOutcome,
@@ -1137,43 +1137,6 @@ impl FirecrackerSandbox {
         io::Error::other(error)
     }
 
-    fn process_control_guest_status(
-        status: guest_control_proto::ExecControlStatus,
-    ) -> io::Result<ProcessControlGuestStatus> {
-        let status = match status {
-            guest_control_proto::ExecControlStatus::Inactive => ProcessControlGuestStatus::Inactive,
-            guest_control_proto::ExecControlStatus::NonceMismatch => {
-                ProcessControlGuestStatus::NonceMismatch
-            }
-            guest_control_proto::ExecControlStatus::Unsupported => {
-                ProcessControlGuestStatus::Unsupported
-            }
-            guest_control_proto::ExecControlStatus::Rejected => ProcessControlGuestStatus::Rejected,
-            guest_control_proto::ExecControlStatus::SinkUnavailable => {
-                ProcessControlGuestStatus::SinkUnavailable
-            }
-            guest_control_proto::ExecControlStatus::SinkTimeout => {
-                ProcessControlGuestStatus::SinkTimeout
-            }
-            guest_control_proto::ExecControlStatus::QueueFull => {
-                ProcessControlGuestStatus::QueueFull
-            }
-            guest_control_proto::ExecControlStatus::SinkError => {
-                ProcessControlGuestStatus::SinkError
-            }
-            guest_control_proto::ExecControlStatus::SinkClosed => {
-                ProcessControlGuestStatus::SinkClosed
-            }
-            guest_control_proto::ExecControlStatus::Delivered => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "delivered exec-control status used a guest-status outcome",
-                ));
-            }
-        };
-        Ok(status)
-    }
-
     fn process_control_write_state(write_started: &AtomicBool) -> ProcessControlWriteState {
         if write_started.load(Ordering::Acquire) {
             ProcessControlWriteState::PossiblyWritten
@@ -1247,27 +1210,14 @@ impl FirecrackerSandbox {
         };
 
         let outcome = match outcome {
-            ControlOutcome::Returned(Ok(guest_control_client::ExecControlOutcome::Delivered(
-                ack,
-            ))) => ProcessControlOutcome::Delivered(ProcessControlAck {
-                message_id: ack.message_id,
-            }),
-            ControlOutcome::Returned(Ok(
-                guest_control_client::ExecControlOutcome::GuestStatus(status),
-            )) => match Self::process_control_guest_status(status.status) {
-                Ok(guest_status) => ProcessControlOutcome::GuestStatus {
-                    status: guest_status,
-                    diagnostic: status.diagnostic,
-                },
-                Err(error) => Self::process_control_failure(
-                    ProcessControlFailureKind::Operation,
-                    &write_started,
-                    error,
-                ),
-            },
-            ControlOutcome::Returned(Ok(guest_control_client::ExecControlOutcome::GuestError(
-                message,
-            ))) => ProcessControlOutcome::GuestError(message),
+            ControlOutcome::Returned(Ok(reply)) => ProcessControlOutcome::try_from(reply)
+                .unwrap_or_else(|error| {
+                    Self::process_control_failure(
+                        ProcessControlFailureKind::Operation,
+                        &write_started,
+                        error,
+                    )
+                }),
             ControlOutcome::Returned(Err(error)) => {
                 if Self::current_state_from(&state) == SandboxState::Crashed {
                     Self::process_control_failure(
