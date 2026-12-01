@@ -134,14 +134,6 @@ impl Readiness {
                     .map(|entry| PathBuf::from(&entry.mount_path)),
             )
             .chain(manifest.cleanup_paths.iter().map(PathBuf::from))
-            // Conservatively cover each cleanup directory without interpreting
-            // managed filenames, preservation, repair or deletion semantics.
-            .chain(
-                manifest
-                    .instruction_cleanups
-                    .iter()
-                    .map(|entry| PathBuf::from(&entry.mount_path)),
-            )
         {
             let logical_target = normalize_path(&target);
             if !target.is_absolute() || logical_target != target || overlaps(&target, runtime) {

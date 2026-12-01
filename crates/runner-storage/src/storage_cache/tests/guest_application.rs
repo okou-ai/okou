@@ -865,7 +865,6 @@ async fn assert_ready_input_lifecycle(split: bool, inline: bool) {
             assert_eq!(tail.files.len(), 3);
             assert_eq!(tail.manifest.storages.len(), 3);
             assert!(tail.manifest.cleanup_paths.is_empty());
-            assert!(tail.manifest.instruction_cleanups.is_empty());
             assert!(tail.manifest.archive_readiness.is_none());
             assert!(input.initial.files.is_empty());
         } else {

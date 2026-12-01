@@ -129,7 +129,7 @@ use std::path::Path;
 use std::time::Duration;
 
 mod cleanup;
-pub(crate) use cleanup::CleanupPhase;
+pub(crate) use cleanup::CleanupObservation;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct DownloadTaskTelemetry {

@@ -40,7 +40,6 @@ pub(super) fn apply(
             storages,
             artifacts,
             cleanup_paths: Vec::new(),
-            instruction_cleanups: Vec::new(),
             archive_readiness: None,
         };
         run_manifest_with_files_in_runtime(
@@ -56,7 +55,6 @@ pub(super) fn apply(
 fn batch_sizes(manifest: &Manifest, files: &[StorageFiles<&[u8]>]) -> Option<Vec<usize>> {
     if manifest.archive_readiness.is_some()
         || !manifest.cleanup_paths.is_empty()
-        || !manifest.instruction_cleanups.is_empty()
         || files.len() != manifest.storages.len() + manifest.artifacts.len()
     {
         return None;

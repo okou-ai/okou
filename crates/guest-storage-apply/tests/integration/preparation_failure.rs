@@ -1,4 +1,4 @@
-use crate::binary_logging::BinaryLoggingFixture;
+use crate::binary_logging::{BinaryLoggingFixture, assert_stale_cleanup};
 use crate::process::CommandExecution;
 use crate::support::create_tar_gz;
 use cli_test_support::directory_permissions::DirectoryPermissions;
@@ -12,7 +12,7 @@ use std::os::unix::process::CommandExt;
 
 #[test]
 fn input_permission_failures_exit_nonzero_without_removing_existing_inputs() {
-    for phase in ["stale-cleanup", "instruction-cleanup", "write"] {
+    for phase in ["stale-cleanup", "write"] {
         let fixture = BinaryLoggingFixture::new("storage-permission-failure").unwrap();
         let home = fixture.dir.path().join("data");
         let archive = fixture.dir.path().join("data.tar.gz");
@@ -30,8 +30,7 @@ fn input_permission_failures_exit_nonzero_without_removing_existing_inputs() {
             json!({"mountPath": home, "archiveUrl": format!("file://{}", archive.display())});
         let manifest = serde_json::to_vec(&json!({
             "storageMounts": if phase == "write" { vec![entry] } else { vec![] },
-            "cleanupPaths": if phase == "stale-cleanup" { vec![home.clone()] } else { vec![] },
-            "instructionCleanups": if phase == "instruction-cleanup" { vec![json!({"mountPath": home})] } else { vec![] }
+            "cleanupPaths": if phase == "stale-cleanup" { vec![home.clone()] } else { vec![] }
         }))
         .unwrap();
         let mut command = fixture.command();
@@ -63,6 +62,15 @@ fn input_permission_failures_exit_nonzero_without_removing_existing_inputs() {
             b"alternate instructions",
             "{phase}"
         );
+        if phase == "stale-cleanup" {
+            let ops = fixture.ops_entries().unwrap();
+            assert_stale_cleanup(&ops, false, "requested_1");
+            let total = ops
+                .iter()
+                .find(|op| op["action_type"] == "guest_storage_apply_cleanup")
+                .expect("missing cleanup total");
+            assert_eq!(total["success"], false);
+        }
     }
 }
 

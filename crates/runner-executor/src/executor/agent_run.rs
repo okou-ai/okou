@@ -1413,12 +1413,6 @@ fn record_storage_plan_state(
             "computed cleanup paths for stale file removal"
         );
     }
-    if plan.instruction_cleanup_count() > 0 {
-        info!(
-            count = plan.instruction_cleanup_count(),
-            "computed instruction cleanup entries for stale file removal"
-        );
-    }
 }
 
 async fn populate_storage_plan(
