@@ -191,11 +191,29 @@ async function complete(execution: RunnerExecutionInput, answer?: string) {
 const voiceMemoConflict =
   "An audio attachment on an iMessage number is sent as a voice memo, which can't be combined with text or other attachments. Send the audio with an empty body, then send the text as a separate message.";
 
-async function phoneUploadFromRun(filename: string, contentType: string) {
-  const journey = await phoneJourney();
+async function phoneUploadFromRun(
+  filename: string,
+  contentType: string,
+  iMessageHandle?: string,
+) {
+  const journey = await phoneJourney({ handle: iMessageHandle });
   const { phone, owner, capture, handle } = journey;
-  await owner.run(() => {
-    return phone.linkViaWebhookConnectPrompt(owner.actor, handle, capture);
+  await owner.run(async () => {
+    if (!iMessageHandle) {
+      await phone.linkViaWebhookConnectPrompt(owner.actor, handle, capture);
+      return;
+    }
+    const { body } = await integrations.requestCreateAgentPhoneLinkCode(
+      owner.actor,
+      [200],
+    );
+    await journey.direct(body.code);
+    await expect(
+      integrations.getAgentPhoneLinkStatus(owner.actor),
+    ).resolves.toMatchObject({
+      linked: true,
+      phoneHandle: iMessageHandle,
+    });
   });
   const { runId } = await owner.sendChatRun(owner.actor, {
     prompt: "Send the meeting notes to my connected phone",
@@ -214,6 +232,104 @@ async function phoneUploadFromRun(filename: string, contentType: string) {
   storage.addArtifactObject({ uploadId: body.uploadId, filename, size });
   return { ...journey, token, uploadId: body.uploadId };
 }
+
+test(
+  "pf-255 delivers a voice memo and its unchanged caption separately to the same iMessage account",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const handle = `voice-${randomUUID()}@example.test`;
+    const { phone, token, uploadId } = await phoneUploadFromRun(
+      "briefing.m4a",
+      "audio/mp4",
+      handle,
+    );
+    const audioId = `apmsg_${randomUUID()}`;
+    const captionId = `apmsg_${randomUUID()}`;
+    const caption = "  The original briefing caption.  ";
+    const requests: unknown[] = [];
+    server.use(
+      http.post(
+        "https://api.agentphone.test/v1/messages",
+        async ({ request }) => {
+          requests.push(await request.json());
+          return HttpResponse.json({
+            id: requests.length === 1 ? audioId : captionId,
+            channel: "imessage",
+          });
+        },
+      ),
+    );
+    const { body } = await phone.requestPhoneUploadCompleteWithToken(
+      token,
+      { uploadId, caption, agentphoneAgentId: AGENTPHONE_BDD_AGENT_ID },
+      [200],
+    );
+    expect(body).toMatchObject({
+      messageId: audioId,
+      captionMessageId: captionId,
+      toNumber: handle,
+    });
+    expect(requests).toStrictEqual([
+      expect.objectContaining({
+        to_number: handle,
+        body: "",
+        media_url: expect.any(String),
+      }),
+      { agent_id: AGENTPHONE_BDD_AGENT_ID, to_number: handle, body: caption },
+    ]);
+    const download = await phone.downloadPhoneFileRaw(token, audioId);
+    expect(download.status).toBe(302);
+    expect(download.headers.get("x-file-name")).toBe("briefing.m4a");
+  },
+);
+
+test(
+  "pf-266 retains the delivered voice memo receipt when the separate caption is rejected",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const handle = `voice-${randomUUID()}@example.test`;
+    const { phone, token, uploadId } = await phoneUploadFromRun(
+      "recap.m4a",
+      "audio/mp4",
+      handle,
+    );
+    const audioId = `apmsg_${randomUUID()}`;
+    const caption = "Meeting recap";
+    const requests: unknown[] = [];
+    server.use(
+      http.post(
+        "https://api.agentphone.test/v1/messages",
+        async ({ request }) => {
+          requests.push(await request.json());
+          return requests.length === 1
+            ? HttpResponse.json({ id: audioId, channel: "imessage" })
+            : HttpResponse.json(
+                { detail: "Caption rejected" },
+                { status: 422 },
+              );
+        },
+      ),
+    );
+    const { body } = await phone.requestPhoneUploadCompleteWithToken(
+      token,
+      { uploadId, caption, agentphoneAgentId: AGENTPHONE_BDD_AGENT_ID },
+      [400],
+    );
+    expect(body).toMatchObject({
+      delivery: "failed",
+      acceptedMessages: [{ id: audioId }],
+      error: { message: expect.stringContaining("Do not resend the audio.") },
+    });
+    expect(requests).toStrictEqual([
+      expect.objectContaining({
+        to_number: handle,
+        body: "",
+        media_url: expect.any(String),
+      }),
+      { agent_id: AGENTPHONE_BDD_AGENT_ID, to_number: handle, body: caption },
+    ]);
+  },
+);
 
 test(
   "pf-258 stops the replacement voice memo after the member disconnects their phone",
