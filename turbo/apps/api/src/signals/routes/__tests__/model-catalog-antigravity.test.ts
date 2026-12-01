@@ -1,11 +1,19 @@
 import { randomUUID } from "node:crypto";
 
+import {
+  chatThreadMetadataContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { modelCatalogContract } from "@okouai/api-contracts/contracts/model-catalog";
+import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { chatThreadCreateRoutes } from "../chat-threads-create";
+import { chatThreadGetRoutes } from "../chat-threads-get";
 import { modelCatalogRoutes } from "../model-catalog";
+import { runModelsRoutes } from "../run-models";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -66,5 +74,54 @@ describe("Antigravity model catalog", () => {
         }),
       ]);
     }
+  });
+
+  it("pf-324 lists only runnable models and rejects direct Google thread creation without a subscription", async () => {
+    const userId = `user_${randomUUID()}`;
+    const orgId = `org_${randomUUID()}`;
+    createRouteMocks(context).clerk.session(userId, orgId, "org:member");
+    const headers = { authorization: "Bearer clerk-session" };
+    const app = setupApp({
+      context,
+      routes: [
+        ...chatThreadCreateRoutes,
+        ...chatThreadGetRoutes,
+        ...runModelsRoutes,
+      ],
+    });
+    const attempts = PILOT_MODELS.map((model) => {
+      return { model, clientThreadId: randomUUID() };
+    });
+    const [available, ...rejections] = await Promise.all([
+      accept(app(runModelsMainContract).list({ headers }), [200]),
+      ...attempts.map((body) => {
+        return accept(
+          app(chatThreadsContract).create({ headers, body }),
+          [400],
+        );
+      }),
+    ]);
+    expect(
+      available.body.models.map(({ model }) => {
+        return model;
+      }),
+    ).toStrictEqual(["auto"]);
+    for (const rejected of rejections) {
+      expect(rejected.body.error.message).toBe(
+        "This model requires a connected personal Google AI subscription.",
+      );
+    }
+    await Promise.all(
+      attempts.map(async ({ clientThreadId }) => {
+        const missing = await accept(
+          app(chatThreadMetadataContract).get({
+            headers,
+            params: { id: clientThreadId },
+          }),
+          [404],
+        );
+        expect(missing.body.error.code).toBe("NOT_FOUND");
+      }),
+    );
   });
 });
