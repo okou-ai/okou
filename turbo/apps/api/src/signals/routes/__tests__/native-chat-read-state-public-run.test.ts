@@ -490,3 +490,66 @@ test(
     });
   },
 );
+
+test(
+  "chat-callbacks.bdd-076 gives each iOS device a badge from its own acknowledged notification set",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const apns = await createApnsFixture(context);
+    const { member } = await readState();
+    const owner = await member();
+    const phone = await registerIosPush(context, owner.actor);
+    const tablet = await registerIosPush(context, owner.actor, {
+      deviceToken: "cd".repeat(32),
+    });
+    const original = await owner.start("Review the deployment plan");
+    const another = await owner.start("Review the service health report");
+    await original.finish();
+    await expect(reconcile(owner, phone, [], 1)).resolves.toMatchObject({
+      unreadCount: 1,
+      badgeCount: 0,
+    });
+    await expect(
+      chat.listUnreadChatThreadIds(owner.actor),
+    ).resolves.toStrictEqual([original.threadId]);
+
+    function expectBadge(
+      from: number,
+      token: string,
+      badge: number,
+      hasAlert = false,
+    ) {
+      const request = apns.requests
+        .slice(from)
+        .filter(({ headers }) => {
+          return headers[":path"] === `/3/device/${token}`;
+        })
+        .at(-1);
+      expect(request?.payload).toMatchObject({
+        aps: { badge, ...(hasAlert ? { alert: expect.anything() } : {}) },
+      });
+      if (!hasAlert) {
+        expect(request?.payload).not.toHaveProperty("aps.alert");
+      }
+    }
+    const beforeUnread = apns.requests.length;
+    await chat.markThreadUnread(owner.actor, original.threadId);
+    await flushWaitUntilForTest();
+    expectBadge(beforeUnread, phone.deviceToken, 0);
+    expectBadge(beforeUnread, tablet.deviceToken, 1);
+
+    const beforeCompletion = apns.requests.length;
+    await another.finish();
+    expectBadge(beforeCompletion, phone.deviceToken, 1, true);
+    expectBadge(beforeCompletion, tablet.deviceToken, 2, true);
+
+    const beforeRead = apns.requests.length;
+    await chat.markThreadRead(owner.actor, another.threadId);
+    await flushWaitUntilForTest();
+    expectBadge(beforeRead, phone.deviceToken, 0);
+    expectBadge(beforeRead, tablet.deviceToken, 1);
+    await expect(
+      chat.listUnreadChatThreadIds(owner.actor),
+    ).resolves.toStrictEqual([original.threadId]);
+  },
+);
