@@ -177,5 +177,15 @@ test.each([
     const restored = await accept(picker.getConfig({ headers }), [200]);
     expect(restored.body).toStrictEqual(browserConfig);
     expect(restored.headers.get("cache-control")).toBe("no-store");
+
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.GoogleDrivePicker]: false,
+    });
+    mockOptionalEnv(name, undefined);
+    const hidden = await accept(picker.getConfig({ headers }), [404]);
+    expect(hidden.body).toStrictEqual({
+      error: { code: "NOT_FOUND", message: "Not found" },
+    });
+    expect(hidden.headers.get("cache-control")).toBe("no-store");
   },
 );
