@@ -491,7 +491,8 @@ internal constructor(
                 syncDraft = openDestination,
             )
         }
-        // An already-journaled preset from an older build still needs its feed receipt.
+        // An older Android journal entry still needs its separate feed receipt.
+        // Remove when the client floor excludes the old writer and #52306 handles pending entries.
         val legacyPreset =
             attempt.suggestionPreset == null && (attempt.pending != null || attempt.receipt != null)
         if (threadId != null || legacyPreset)

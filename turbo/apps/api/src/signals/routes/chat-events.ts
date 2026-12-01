@@ -80,38 +80,6 @@ const replaySuggestionPreset$ = command(
   },
 );
 
-const prepareSuggestionPreset$ = command(
-  async (
-    { get, set },
-    data: ChatEventSendBody,
-    preset: SuggestionPresetSelection,
-    signal: AbortSignal,
-  ) => {
-    if (get(organizationAuthContext$).tokenType !== "session") {
-      return resourceUnavailable("Only members can start a suggestion preset");
-    }
-    const { clientThreadId, clientEventId, threadId, revokesEventId } = data;
-    if (
-      !clientThreadId ||
-      !clientEventId ||
-      threadId !== undefined ||
-      revokesEventId !== undefined
-    ) {
-      return badRequestMessage(
-        "A suggestion preset requires a new chat and an input identity",
-      );
-    }
-    const attempt = {
-      preset,
-      threadId: clientThreadId,
-      eventId: clientEventId,
-    };
-    const replay = await set(replaySuggestionPreset$, attempt, signal);
-    signal.throwIfAborted();
-    return replay ?? attempt;
-  },
-);
-
 const prepareSuggestionSend$ = command(
   async (
     { get, set },
@@ -176,13 +144,6 @@ export const sendValidatedChatEvent$ = command(
     }
     const preset =
       "suggestionPreset" in data ? data.suggestionPreset : undefined;
-    const presetAttempt = preset
-      ? await set(prepareSuggestionPreset$, data, preset, signal)
-      : undefined;
-    signal.throwIfAborted();
-    if (presetAttempt && "status" in presetAttempt) {
-      return presetAttempt;
-    }
     const timing = get(chatEnqueueTiming$);
     const referenceRead = measureChatEnqueue(timing, "references", () => {
       const project =
@@ -255,17 +216,6 @@ export const sendValidatedChatEvent$ = command(
         },
         signal,
       );
-      if (presetAttempt) {
-        if (result.status === 201) {
-          waitUntil(publishAgentSuggestionsChangedSafely(auth));
-        } else if (result.status === 409) {
-          // Both deliveries can miss the receipt before the winning write commits.
-          return (
-            (await set(replaySuggestionPreset$, presetAttempt, signal)) ??
-            result
-          );
-        }
-      }
       if (suggestion && result.status === 201) {
         await set(
           recordAcceptedSuggestionFollowup$,
@@ -284,6 +234,49 @@ export const sendValidatedChatEvent$ = command(
     return await (attachments
       ? response.finally(attachments.finish)
       : response);
+  },
+);
+
+const sendSuggestionPreset$ = command(
+  async (
+    { get, set },
+    data: ChatEventSendBody,
+    preset: SuggestionPresetSelection,
+    signal: AbortSignal,
+  ) => {
+    const auth = get(organizationAuthContext$);
+    if (auth.tokenType !== "session") {
+      return resourceUnavailable("Only members can start a suggestion preset");
+    }
+    const { clientThreadId, clientEventId, threadId, revokesEventId } = data;
+    if (
+      !clientThreadId ||
+      !clientEventId ||
+      threadId !== undefined ||
+      revokesEventId !== undefined
+    ) {
+      return badRequestMessage(
+        "A suggestion preset requires a new chat and an input identity",
+      );
+    }
+    const attempt = {
+      preset,
+      threadId: clientThreadId,
+      eventId: clientEventId,
+    };
+    const accepted = await set(replaySuggestionPreset$, attempt, signal);
+    signal.throwIfAborted();
+    if (accepted) {
+      return accepted;
+    }
+    const result = await set(sendValidatedChatEvent$, { data }, signal);
+    if (result.status === 201) {
+      waitUntil(publishAgentSuggestionsChangedSafely(auth));
+    } else if (result.status === 409) {
+      // Both deliveries can miss the receipt before the winning write commits.
+      return (await set(replaySuggestionPreset$, attempt, signal)) ?? result;
+    }
+    return result;
   },
 );
 
@@ -357,6 +350,14 @@ const sendChatEventInner$ = command(
     );
     if ("destination" in body.data) {
       return await set(sendProjectFirstInput$, body.data, signal);
+    }
+    if ("suggestionPreset" in body.data && body.data.suggestionPreset) {
+      return await set(
+        sendSuggestionPreset$,
+        body.data,
+        body.data.suggestionPreset,
+        signal,
+      );
     }
     return await set(sendValidatedChatEvent$, { data: body.data }, signal);
   },

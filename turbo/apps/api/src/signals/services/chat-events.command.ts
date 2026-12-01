@@ -2212,7 +2212,9 @@ function normalSendPublicationQuery(
             chatThreads,
             created.values,
             project?.gate ??
-              (prepared.plan.suggestionSelection ? suggestionSelected : sql`true`),
+              (prepared.plan.suggestionSelection
+                ? suggestionSelected
+                : sql`true`),
             sql`DO NOTHING`,
           )
         : undefined,
