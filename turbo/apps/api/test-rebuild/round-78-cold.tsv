@@ -7,3 +7,8 @@ src/signals/routes/__tests__/chat-events-antigravity-execution.test.ts	pf-273	fi
 src/signals/routes/__tests__/github-file-delivery-public-run.test.ts	integrations-github-files-005	first-sweep-original-shape	764.3,1096.5,833.7	833.7	1096.5	check-failures	1
 src/signals/routes/__tests__/github-file-delivery-public-run.test.ts	integrations-github-files-005	first-accepted	783.9,737.0,804.7	783.9	804.7	1000	0
 src/signals/routes/__tests__/chat-attachment-reference-public-run.test.ts	chat-events-attachment-lookups-001	first-accepted	988.7,832.7,721.5	832.7	988.7	1000	0
+src/signals/routes/__tests__/data-router-accounting-public-run.test.ts	data-router-005 (1/2)	first-overlimit-held	1016.4,1083.6,970.6	1016.4	1083.6	check-failures	1
+src/signals/routes/__tests__/data-router-accounting-public-run.test.ts	data-router-005 (2/2)	first-overlimit-held	950.3,969.3,914.9	950.3	969.3	1000	0
+src/signals/routes/__tests__/data-router-accounting-public-run.test.ts	data-router-005 (1/2)	first-overlimit-held	383.3,360.9,434.6	383.3	434.6	check-failures	3
+src/signals/routes/__tests__/data-router-accounting-public-run.test.ts	data-router-005 (2/2)	first-overlimit-held	948.4,923.7,896.6	923.7	948.4	1000	0
+src/signals/routes/__tests__/data-router-accounting-public-run.test.ts	data-router-001	first-accepted	800.2,778.5,776.7	778.5	800.2	1000	0
