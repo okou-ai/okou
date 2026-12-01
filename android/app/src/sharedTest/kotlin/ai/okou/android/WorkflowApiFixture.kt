@@ -40,6 +40,9 @@ internal class WorkflowApiFixture(
     @Volatile var githubAppInstalled: Boolean? = null
     @Volatile var githubAccountConnected = false
     @Volatile var calendarId: String? = null
+    @Volatile var calendarEvent = "created"
+    @Volatile var calendarEnabled = false
+    @Volatile var calendarConnected = false
     @Volatile var calendarWarning: WorkflowAutomationVariant11Warning? = null
     @Volatile var beforeCatalog: () -> Unit = {}
     @Volatile var beforeReleaseDetailRead: () -> Unit = {}
@@ -115,7 +118,8 @@ internal class WorkflowApiFixture(
                 val connectors = buildList {
                     if (gmailConnected.get()) add(connector("gmail", "Gmail"))
                     if (githubAccountConnected) add(connector("github", "GitHub"))
-                    if (calendarId != null) add(connector("google-calendar", "Google Calendar"))
+                    if (calendarConnected || calendarId != null)
+                        add(connector("google-calendar", "Google Calendar"))
                 }
                 jsonResponse(
                     """{"builtinConnectors":[${connectors.joinToString()}],"customConnectors":[]}""",
@@ -208,15 +212,26 @@ internal class WorkflowApiFixture(
                 sharedAutomation = confirmed
                 jsonResponse(confirmed.response())
             }
-            "/api/workflow-automations/calendar-created" -> {
+            "/api/workflows/$WORKFLOW_RELEASE/automations" -> {
+                if (request.method != "POST") return null
                 val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
-                val savedId =
+                calendarEvent =
                     body
-                        .getValue("eventConfig")
-                        .jsonObject
-                        .getValue("calendarId")
+                        .getValue("eventType")
                         .jsonPrimitive
                         .content
+                        .removePrefix(
+                            "google-calendar-event-",
+                        )
+                calendarEnabled = body.getValue("enabled").jsonPrimitive.boolean
+                val savedId = calendarIdFromRequest(body)
+                calendarId = savedId
+                jsonResponse(calendar(savedId)).setResponseCode(201)
+            }
+            "/api/workflow-automations/calendar-$calendarEvent" -> {
+                if (request.method != "PATCH") return null
+                val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                val savedId = calendarIdFromRequest(body)
                 calendarId = savedId
                 jsonResponse(calendar(savedId))
             }
@@ -360,10 +375,14 @@ internal class WorkflowApiFixture(
     private fun github() =
         """{"id":"github","ownerUserId":"user-a","enabled":${githubEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/release","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
 
+    private fun calendarIdFromRequest(body: JsonObject) =
+        body.getValue("eventConfig").jsonObject.getValue("calendarId").jsonPrimitive.content
+
     private fun calendar(id: String): String {
+        val event = calendarEvent
         val warning =
             calendarWarning?.let { """, "warning":${Json.encodeToString(it)}""" }.orEmpty()
-        return """{"id":"calendar-created","ownerUserId":"user-a","enabled":false,"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"google-calendar-event-created","eventConfig":{"provider":"google-calendar","event":"event_created","calendarId":${Json.encodeToString(id)}},"schedule":null,"scheduleSummary":null$warning}"""
+        return """{"id":"calendar-$event","ownerUserId":"user-a","enabled":$calendarEnabled,"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"google-calendar-event-$event","eventConfig":{"provider":"google-calendar","event":"event_$event","calendarId":${Json.encodeToString(id)}},"schedule":null,"scheduleSummary":null$warning}"""
     }
 
     private fun releaseRules() =

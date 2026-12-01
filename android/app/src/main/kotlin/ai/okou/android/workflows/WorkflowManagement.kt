@@ -724,7 +724,7 @@ private fun WorkflowRuleFields(
             }
         }
         if (mode == TriggerMode.Event) {
-            val sources = listOf(EditableTrigger.Calendar, EditableTrigger.Gmail)
+            val sources = EditableTrigger.entries.filter { it != EditableTrigger.Schedule }
             WorkflowChoice(
                 R.string.workflow_event_source,
                 sources.map { stringResource(it.eventLabel) },
@@ -734,6 +734,8 @@ private fun WorkflowRuleFields(
                 editFields { it.copy(trigger = sources[chosen]) }
             }
         }
+    } else if (fields.trigger.source == RuleSource.Calendar) {
+        WorkflowSecondary(stringResource(fields.trigger.eventLabel))
     }
     when (fields.trigger) {
         EditableTrigger.Schedule -> WorkflowScheduleFields(fields, enabled, ::editFields)
@@ -745,7 +747,9 @@ private fun WorkflowRuleFields(
                 inputGuard,
                 fieldFocus,
             )
-        EditableTrigger.Calendar ->
+        EditableTrigger.Calendar,
+        EditableTrigger.CalendarUpdated,
+        EditableTrigger.CalendarCancelled ->
             WorkflowField(
                 R.string.workflow_calendar_id,
                 editing.calendarId,
@@ -900,6 +904,8 @@ private val EditableTrigger.eventLabel: Int
             EditableTrigger.Schedule -> error("Schedule has no event source")
             EditableTrigger.Gmail -> R.string.workflow_source_gmail
             EditableTrigger.Calendar -> R.string.workflow_source_calendar
+            EditableTrigger.CalendarUpdated -> R.string.workflow_event_updated
+            EditableTrigger.CalendarCancelled -> R.string.workflow_event_cancelled
         }
 
 private data class WorkflowValidation(

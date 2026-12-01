@@ -10,6 +10,18 @@ import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant11Eve
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant11EventConfigProvider
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant11EventType
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant11Kind
+import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant12
+import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant12EventConfig
+import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant12EventConfigEvent
+import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant12EventConfigProvider
+import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant12EventType
+import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant12Kind
+import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant13
+import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant13EventConfig
+import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant13EventConfigEvent
+import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant13EventConfigProvider
+import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant13EventType
+import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant13Kind
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant1ScheduleVariant1
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant1ScheduleVariant1Type
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant3
@@ -34,6 +46,12 @@ import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4
 import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant1
 import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant1Event
 import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant1Provider
+import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant2
+import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant2Event
+import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant2Provider
+import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant3
+import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant3Event
+import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant3Provider
 import ai.okou.android.api.generated.UpdateWorkflowRequest
 import ai.okou.android.api.generated.WorkflowAutomation
 import ai.okou.android.api.generated.WorkflowAutomationVariant1
@@ -205,7 +223,7 @@ internal sealed interface WorkflowEdit {
                 when {
                     original.trigger != value.trigger -> true
                     value.trigger == EditableTrigger.Schedule -> !original.sameSchedule(value)
-                    value.trigger == EditableTrigger.Calendar ->
+                    value.trigger.source == RuleSource.Calendar ->
                         original.trimmedCalendarId != value.trimmedCalendarId
                     else -> original.subject != value.subject
                 }
@@ -293,8 +311,10 @@ internal fun WorkflowDetail.editableInstructions() =
 
 internal enum class EditableTrigger(val source: RuleSource) {
     Schedule(RuleSource.Schedule),
-    Gmail(RuleSource.Gmail),
     Calendar(RuleSource.Calendar),
+    CalendarUpdated(RuleSource.Calendar),
+    CalendarCancelled(RuleSource.Calendar),
+    Gmail(RuleSource.Gmail),
 }
 
 internal enum class RuleFrequency {
@@ -332,7 +352,9 @@ internal data class RuleFields(
                             RuleFrequency.Monthly -> monthDay != null && monthDay in 1..31
                         }
                 EditableTrigger.Gmail -> subject.isNotBlank()
-                EditableTrigger.Calendar ->
+                EditableTrigger.Calendar,
+                EditableTrigger.CalendarUpdated,
+                EditableTrigger.CalendarCancelled ->
                     trimmedCalendarId.length in 1..WORKFLOW_CALENDAR_ID_LIMIT
             }
 
@@ -398,6 +420,29 @@ internal data class RuleFields(
                     ),
                     enabled = false,
                 )
+            EditableTrigger.CalendarUpdated ->
+                CreateWorkflowAutomationRequestVariant12(
+                    CreateWorkflowAutomationRequestVariant12Kind.EVENT,
+                    CreateWorkflowAutomationRequestVariant12EventType.GOOGLE_CALENDAR_EVENT_UPDATED,
+                    CreateWorkflowAutomationRequestVariant12EventConfig(
+                        CreateWorkflowAutomationRequestVariant12EventConfigProvider.GOOGLE_CALENDAR,
+                        CreateWorkflowAutomationRequestVariant12EventConfigEvent.EVENT_UPDATED,
+                        trimmedCalendarId,
+                    ),
+                    enabled = false,
+                )
+            EditableTrigger.CalendarCancelled ->
+                CreateWorkflowAutomationRequestVariant13(
+                    CreateWorkflowAutomationRequestVariant13Kind.EVENT,
+                    CreateWorkflowAutomationRequestVariant13EventType
+                        .GOOGLE_CALENDAR_EVENT_CANCELLED,
+                    CreateWorkflowAutomationRequestVariant13EventConfig(
+                        CreateWorkflowAutomationRequestVariant13EventConfigProvider.GOOGLE_CALENDAR,
+                        CreateWorkflowAutomationRequestVariant13EventConfigEvent.EVENT_CANCELLED,
+                        trimmedCalendarId,
+                    ),
+                    enabled = false,
+                )
         }
 
     fun updateRequest(): UpdateWorkflowAutomationRequest =
@@ -431,6 +476,26 @@ internal data class RuleFields(
                             .GOOGLE_CALENDAR,
                         UpdateWorkflowAutomationRequestVariant4EventConfigVariant1Event
                             .EVENT_CREATED,
+                        trimmedCalendarId,
+                    ),
+                )
+            EditableTrigger.CalendarUpdated ->
+                UpdateWorkflowAutomationRequestVariant4(
+                    UpdateWorkflowAutomationRequestVariant4EventConfigVariant2(
+                        UpdateWorkflowAutomationRequestVariant4EventConfigVariant2Provider
+                            .GOOGLE_CALENDAR,
+                        UpdateWorkflowAutomationRequestVariant4EventConfigVariant2Event
+                            .EVENT_UPDATED,
+                        trimmedCalendarId,
+                    ),
+                )
+            EditableTrigger.CalendarCancelled ->
+                UpdateWorkflowAutomationRequestVariant4(
+                    UpdateWorkflowAutomationRequestVariant4EventConfigVariant3(
+                        UpdateWorkflowAutomationRequestVariant4EventConfigVariant3Provider
+                            .GOOGLE_CALENDAR,
+                        UpdateWorkflowAutomationRequestVariant4EventConfigVariant3Event
+                            .EVENT_CANCELLED,
                         trimmedCalendarId,
                     ),
                 )
@@ -512,6 +577,18 @@ internal fun WorkflowAutomation.editableRule(timezone: String): WorkflowEdit.Rul
             is WorkflowAutomationVariant11 ->
                 RuleFields(
                     trigger = EditableTrigger.Calendar,
+                    timezone = timezone,
+                    calendarId = eventConfig.calendarId,
+                )
+            is WorkflowAutomationVariant12 ->
+                RuleFields(
+                    trigger = EditableTrigger.CalendarUpdated,
+                    timezone = timezone,
+                    calendarId = eventConfig.calendarId,
+                )
+            is WorkflowAutomationVariant13 ->
+                RuleFields(
+                    trigger = EditableTrigger.CalendarCancelled,
                     timezone = timezone,
                     calendarId = eventConfig.calendarId,
                 )
