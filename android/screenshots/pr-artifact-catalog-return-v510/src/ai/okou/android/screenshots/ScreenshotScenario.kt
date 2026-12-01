@@ -53,10 +53,11 @@ class ScreenshotScenario {
 
         tap(row)
         node(By.textContains("Positioning: help teams move ongoing work forward"))
-        assertTrue(node(closePreview).visibleBounds.height() >= 48)
+        val backIcon = node(closePreview).visibleBounds
         ScreenshotCapture.capture("document-preview-phone-light.png")
 
-        tap(closePreview)
+        // Tap outside the glyph, 22 dp from its center in each axis at 160 dpi.
+        assertTrue(device.click(backIcon.centerX() + 22, backIcon.centerY() + 22))
         node(By.copy(editor).text("launch"))
         assertEquals(openingBounds, node(row).visibleBounds)
     }
@@ -68,13 +69,18 @@ class ScreenshotScenario {
         setQuery("launch")
         val firstResult = node(By.text(fixture.summary.title)).visibleBounds
         val row = By.text("Launch reference 8")
+        fun openingRowIsInFrame(): Boolean =
+            device.findObject(scoped(row))?.visibleBounds?.let {
+                it.top >= firstResult.top && it.bottom <= device.displayHeight - 120
+            } == true
         var scrolls = 0
-        while (!device.hasObject(scoped(row)) && scrolls < 3) {
+        while (!openingRowIsInFrame() && scrolls < 3) {
             val x = firstResult.centerX()
             assertTrue(device.swipe(x, device.displayHeight - 90, x, firstResult.bottom + 30, 35))
             device.waitForIdle()
             scrolls++
         }
+        assertTrue("The opening row is fully visible", openingRowIsInFrame())
         val openingBounds = node(row).visibleBounds
         tap(row)
         node(closePreview)
