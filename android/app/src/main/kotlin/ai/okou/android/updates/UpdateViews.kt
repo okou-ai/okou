@@ -19,6 +19,8 @@ import ai.okou.android.state.rememberUpdateWorkspaceState
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +59,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +74,12 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -97,6 +106,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.NumberFormat
+import kotlinx.coroutines.launch
 
 internal data class UpdateToolbarAction(
     val label: String,
@@ -410,10 +420,14 @@ private fun UpdateSheet(
                 )
                 Spacer(Modifier.height(headingGap))
             }
+            val pageKeys = if (centered) Modifier else Modifier.updateSheetPageKeys(scroll)
             Column(Modifier.fillMaxWidth()) {
                 if (!scrollHeading) heading()
                 Column(
-                    Modifier.fillMaxWidth().weight(1f, fill = false).keyboardReadingScroll(scroll),
+                    Modifier.fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .then(pageKeys)
+                        .keyboardReadingScroll(scroll),
                 ) {
                     if (scrollHeading) heading()
                     UpdateCopy(
@@ -467,6 +481,25 @@ private fun UpdateSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Modifier.updateSheetPageKeys(scroll: ScrollState): Modifier {
+    val scope = rememberCoroutineScope()
+    return onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown || event.isCtrlPressed)
+            return@onPreviewKeyEvent false
+        val page = scroll.viewportSize.toFloat()
+        val distance =
+            when (event.key) {
+                Key.PageUp -> -page
+                Key.PageDown -> page
+                else -> return@onPreviewKeyEvent false
+            }
+        // The built-in Page keys send unused scroll to the draggable sheet at the content edge.
+        scope.launch { scroll.scroll(MutatePriority.UserInput) { scrollBy(distance) } }
+        true
     }
 }
 

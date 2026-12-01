@@ -504,7 +504,10 @@ const startupInputsSchema = object({
     missingRootPolicy: artifactMissingRootPolicySchema.optional(),
   })
     .refine((memory) => {
-      return memory.archiveUrl !== undefined || memory.empty === true;
+      return (
+        memory.empty === true ||
+        (memory.archiveUrl !== undefined && memory.archiveSize !== undefined)
+      );
     })
     .nullable(),
   contentBundles: executionContentBundlesSchema,

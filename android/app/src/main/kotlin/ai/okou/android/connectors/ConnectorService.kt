@@ -169,6 +169,7 @@ internal sealed interface ConnectorAuthorization {
         val connectionId: String,
         val externalCodeSessionId: String? = null,
         val fromBrowser: Boolean = false,
+        val fromMethodForm: Boolean = false,
     ) : ConnectorAuthorization
 
     data class Browser(val url: HttpUrl, val attemptId: String) : ConnectorAuthorization

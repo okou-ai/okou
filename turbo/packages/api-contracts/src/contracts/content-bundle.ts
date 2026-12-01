@@ -35,7 +35,7 @@ const contentBundleDownloadSchema = object({
 /** Immutable packages selected and authorized for execution. */
 export const executionContentBundlesSchema = object({
   format: literal("tar-gzip-v1"),
-  instructions: contentBundleDownloadSchema.optional(),
+  instructions: contentBundleDownloadSchema,
   // Omit entirely until a selected template has an immutable owner reference.
   templates: array(
     object({

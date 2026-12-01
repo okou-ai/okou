@@ -215,10 +215,9 @@ fn cleanup_instruction_files_removes_only_known_instruction_files() {
     )
     .unwrap();
 
-    cleanup_instruction_files(&[InstructionCleanup::new(
-        mount.to_string_lossy().into(),
-        None,
-    )])
+    cleanup_instruction_files(&[InstructionCleanupEntry {
+        mount_path: mount.to_string_lossy().into(),
+    }])
     .unwrap();
 
     assert!(!mount.join("AGENTS.md").exists());
@@ -243,10 +242,9 @@ fn cleanup_instruction_files_removes_instruction_symlink_without_following_it() 
     fs::write(&linked_target, "outside").unwrap();
     std::os::unix::fs::symlink(&linked_target, mount.join("AGENTS.md")).unwrap();
 
-    cleanup_instruction_files(&[InstructionCleanup::new(
-        mount.to_string_lossy().into(),
-        Some("AGENTS.md".into()),
-    )])
+    cleanup_instruction_files(&[InstructionCleanupEntry {
+        mount_path: mount.to_string_lossy().into(),
+    }])
     .unwrap();
 
     assert!(mount.join("AGENTS.md").symlink_metadata().is_err());
@@ -263,10 +261,9 @@ fn cleanup_instruction_files_does_not_follow_home_symlink() {
     fs::write(outside_home.join("AGENTS.md"), "outside").unwrap();
     std::os::unix::fs::symlink(&outside_home, &mount).unwrap();
 
-    cleanup_instruction_files(&[InstructionCleanup::new(
-        mount.to_string_lossy().into(),
-        None,
-    )])
+    cleanup_instruction_files(&[InstructionCleanupEntry {
+        mount_path: mount.to_string_lossy().into(),
+    }])
     .unwrap_err();
 
     assert_eq!(

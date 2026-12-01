@@ -225,14 +225,16 @@ internal fun SettingsRow(
                         ),
                 )
             }
-            if (valueBelowTitle && value != null) {
+            if (valueBelowTitle && (value != null || reserveValueSpace)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    valueLeading?.invoke()
+                    if (value != null) valueLeading?.invoke()
                     Text(
-                        value,
+                        value.orEmpty(),
+                        modifier =
+                            if (value == null) Modifier.clearAndSetSemantics {} else Modifier,
                         color = muted,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = valueMaxLines,
@@ -241,22 +243,24 @@ internal fun SettingsRow(
                 }
             }
         }
-        if (!valueBelowTitle && value != null) {
+        if (!valueBelowTitle && (value != null || reserveValueSpace)) {
             Row(
                 modifier = if (reserveValueSpace) Modifier.weight(0.8f) else Modifier,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
             ) {
-                valueLeading?.invoke()
-                Text(
-                    value,
-                    Modifier.widthIn(max = valueMaxWidth),
-                    color = muted,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.End,
-                    maxLines = valueMaxLines,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (value != null) {
+                    valueLeading?.invoke()
+                    Text(
+                        value,
+                        Modifier.widthIn(max = valueMaxWidth),
+                        color = muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.End,
+                        maxLines = valueMaxLines,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         if (showChevron)
@@ -1093,9 +1097,16 @@ internal fun SettingsRadioRow(
             .fillMaxWidth()
             .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
             .clip(shape)
-            .updateFocusOutline(shape, foreground)
+            .updateFocusOutline(shape, foreground, keyboardOnly = true)
             .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
-            .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .selectable(
+                selected,
+                interactionSource = null,
+                indication = settingsRowRipple,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1164,7 +1175,7 @@ internal fun SettingsChoiceRow(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clip(shape)
-            .updateFocusOutline(shape, foreground)
+            .updateFocusOutline(shape, foreground, keyboardOnly = true)
             .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
             .selectable(
                 selected,

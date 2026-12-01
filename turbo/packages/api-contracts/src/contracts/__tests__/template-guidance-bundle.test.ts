@@ -13,10 +13,17 @@ const template = {
   archiveBytes: 40 * 1024 * 1024,
 };
 
+const instructions = {
+  sha256: "b".repeat(64),
+  archiveBytes: 128,
+  downloadUrl: "https://example.test/instructions",
+};
+
 describe("template guidance execution and retained context", () => {
   it("accepts template bundles while leaving optional fields absent when no template is selected", () => {
     const withoutTemplates = executionContentBundlesSchema.parse({
       format: "tar-gzip-v1",
+      instructions,
       skills: [],
     });
     expect(withoutTemplates).not.toHaveProperty("templates");
@@ -67,6 +74,7 @@ describe("template guidance execution and retained context", () => {
     expect(
       executionContentBundlesSchema.parse({
         format: "tar-gzip-v1",
+        instructions,
         skills: [],
         templates: [{ ...reference, writeback: true, mountPath: "/home/user" }],
       }).templates,
@@ -78,6 +86,7 @@ describe("template guidance execution and retained context", () => {
       expect(
         executionContentBundlesSchema.safeParse({
           format: "tar-gzip-v1",
+          instructions,
           skills: [],
           templates: [{ ...template, downloadUrl }],
         }).success,

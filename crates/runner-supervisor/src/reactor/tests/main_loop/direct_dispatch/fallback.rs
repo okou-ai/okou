@@ -47,7 +47,7 @@ async fn preferred_dispatch_retries_after_cross_process_home_publication() {
     wait_status_mode(&env._temp_dir.path().join("status.json"), "running", WAIT).await;
 
     let run_id = RunId::new_v4();
-    let mut preferred = envelope(identity, run_id);
+    let mut preferred = envelope(&env, identity, run_id);
     preferred["executionContext"]["reuseKey"] = json!(key);
     preferred["preferredHomeCheckout"] = json!({
         "predecessorRunId": predecessor,
@@ -75,7 +75,7 @@ async fn preferred_dispatch_retries_after_cross_process_home_publication() {
         // Neither case should see a previously parked VM for this key.
         let other_publication = stage_home(&publisher, &paths, other_key, predecessor).await;
         let other_id = RunId::new_v4();
-        let mut other = envelope(identity, other_id);
+        let mut other = envelope(&env, identity, other_id);
         other["executionContext"]["reuseKey"] = json!(other_key);
         if expired {
             other["preferredHomeCheckout"] = json!({
@@ -131,7 +131,7 @@ async fn preferred_dispatch_retries_after_cross_process_home_publication() {
     env.drain();
     wait_status_mode(&env._temp_dir.path().join("status.json"), "draining", WAIT).await;
     let draining_run = RunId::new_v4();
-    let mut draining = envelope(identity, draining_run);
+    let mut draining = envelope(&env, identity, draining_run);
     draining["executionContext"]["reuseKey"] = json!(draining_key);
     draining["preferredHomeCheckout"] = json!({
         "predecessorRunId": predecessor,
@@ -361,7 +361,7 @@ async fn assert_fallback(available: Available) {
             .await;
     }
     let run_id = RunId::new_v4();
-    let mut body = envelope(identity, run_id);
+    let mut body = envelope(&env, identity, run_id);
     body["executionContext"]["reuseKey"] = json!(key);
     body["executionContext"]["nativeContinuation"] = json!({
         "sessionId": RunId::new_v4(), "generationRunId": source, "recoveryPrompt": null

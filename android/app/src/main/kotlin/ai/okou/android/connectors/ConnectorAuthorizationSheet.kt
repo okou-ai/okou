@@ -196,6 +196,22 @@ internal fun ConnectorAuthorizationSheet(
         detail.data?.methods.orEmpty().filter { account == null || it.id == account.authMethod }
     var selectedId by remember(service, account?.id) { mutableStateOf<String?>(null) }
     val method = methods.firstOrNull { it.id == selectedId } ?: methods.firstOrNull()
+    val methodReceipt = step is ConnectorAuthorization.Receipt && step.fromMethodForm
+    val showMethodForm = step == null || methodReceipt
+    val methodSubmitLabel =
+        when (method?.grantKind) {
+            null -> null
+            ConnectorDetailConnectorAuthMethodsItemGrantKind.NONE,
+            ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL -> actionLabel
+            else -> R.string.connector_continue_provider
+        }
+    val directSubmission =
+        when (method?.grantKind) {
+            ConnectorDetailConnectorAuthMethodsItemGrantKind.NONE,
+            ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL,
+            ConnectorDetailConnectorAuthMethodsItemGrantKind.AUTOMATIC -> true
+            else -> false
+        }
     val chosenOptions = remember(method?.id) { mutableStateMapOf<String, String>() }
     val options =
         method
@@ -207,7 +223,7 @@ internal fun ConnectorAuthorizationSheet(
             }
             .toMap()
     val fields =
-        if (step == null) {
+        if (showMethodForm) {
             val fieldIds = method?.manualFields.orEmpty().map { it.id }
             remember(method?.id, fieldIds) { fieldIds.associateWith { TextFieldState() } }
         } else emptyMap()
@@ -235,6 +251,7 @@ internal fun ConnectorAuthorizationSheet(
         !canDismiss &&
             (browserVerification ||
                 externalCodeSessionId != null ||
+                step == null && directSubmission ||
                 step is ConnectorAuthorization.Receipt)
     val awaitingExternalReceipt = action?.awaitingExternalReceipt == true
     val submitLabel =
@@ -259,12 +276,7 @@ internal fun ConnectorAuthorizationSheet(
                 else R.string.connector_verify_authorization
             is ConnectorAuthorization.DeviceVerification -> R.string.connector_verify_authorization
             null ->
-                when (method?.grantKind) {
-                    null -> null
-                    ConnectorDetailConnectorAuthMethodsItemGrantKind.NONE,
-                    ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL -> actionLabel
-                    else -> R.string.connector_continue_provider
-                }
+                if (checkingAuthorization) R.string.connector_checking_code else methodSubmitLabel
         }
     val canSubmit =
         when (step) {
@@ -321,6 +333,12 @@ internal fun ConnectorAuthorizationSheet(
                 cancelEnabled = canDismiss,
                 confirmLayoutLabels =
                     when {
+                        showMethodForm && (directSubmission || methodReceipt) ->
+                            listOfNotNull(
+                                methodSubmitLabel?.let { stringResource(it) },
+                                stringResource(R.string.connector_checking_code),
+                                stringResource(R.string.connector_verify_authorization),
+                            )
                         externalCodeSessionId != null ->
                             listOf(
                                 stringResource(R.string.connector_submit_code),
@@ -351,7 +369,7 @@ internal fun ConnectorAuthorizationSheet(
         ConnectorAuthorizationAccount(accountLabel)
         if (step is ConnectorAuthorization.Browser || browserReceipt)
             Text(stringResource(R.string.connector_return_browser), style = connectorBodyType())
-        when (step) {
+        when (val displayedStep = step.takeUnless { methodReceipt }) {
             null ->
                 if (method == null) {
                     when {
@@ -388,7 +406,7 @@ internal fun ConnectorAuthorizationSheet(
                 Text(stringResource(R.string.connector_device_code), style = connectorBodyType())
                 SelectionContainer {
                     Text(
-                        step.code,
+                        displayedStep.code,
                         style =
                             MaterialTheme.typography.titleLarge.copy(
                                 fontFamily = FontFamily.Monospace,

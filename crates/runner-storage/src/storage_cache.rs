@@ -42,11 +42,10 @@
 //!
 //! Entries above `CACHE_MAX_SIZE`, entries without a content key, and
 //! reuse/repair actions pass through untouched.
-//! For a post-spawn background fill, if the probe says an entry is cache-eligible
-//! but the full response exceeds `CACHE_MAX_SIZE`, the cache rejects publication
-//! and reports a background-fill failure. The original URL has already been handed
-//! to the guest; this failure does not revoke it or retroactively fail storage
-//! application.
+//! A post-spawn background fill downloads only entries with a known,
+//! cache-eligible archive size. A response that exceeds `CACHE_MAX_SIZE`
+//! fails the fill before it can publish. The guest still owns the original
+//! download URL and its storage application result.
 //!
 //! Runtime contract: `file://` URLs produced here identify runner-owned
 //! archives staged under `GUEST_STAGE_DIR` or attached to the apply request.
@@ -149,7 +148,6 @@ const GUEST_STAGE_BATCH_MAX_BYTES: usize = 15 * 1024 * 1024;
 /// Guest stage directory for `file://` archives.
 const GUEST_STAGE_DIR: &str = guest_contracts::storage_files::STAGED_ARCHIVE_DIR;
 
-const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
 const STORAGE_CACHE_STAGE_TOTAL: &str = "storage_cache_stage_total";
 const STORAGE_CACHE_STAGE_BATCH_WRITE: &str = "storage_cache_stage_batch_write";
 const STORAGE_CACHE_STAGE_FAILED: &str = "storage-cache-stage-failed";
@@ -2759,46 +2757,9 @@ async fn fetch_cache_target(
     archive_size: Option<u64>,
     http: &Client,
 ) -> RunnerResult<CacheFetchOutcome> {
-    let size = match archive_size {
-        Some(size) => size,
-        None => {
-            // Legacy queued contexts do not carry encoded size. Preserve the
-            // existing bounded range probe for those entries.
-            match probe_size(http, &target.archive_url).await {
-                Ok(SizeProbe::Known(n)) => n,
-                Ok(SizeProbe::Unknown(reason)) => {
-                    let reason = reason.as_str();
-                    warn!(
-                        name = %target.name,
-                        version = %target.version,
-                        reason,
-                        "storage_cache: probe returned no usable size header, passthrough"
-                    );
-                    return Ok(CacheFetchOutcome::Unavailable);
-                }
-                Err(e) => {
-                    let reason = e.to_string();
-                    warn!(
-                        name = %target.name,
-                        version = %target.version,
-                        error = %reason,
-                        "storage_cache: probe failed, passthrough"
-                    );
-                    return Ok(CacheFetchOutcome::Unavailable);
-                }
-            }
-        }
-    };
-    if size > CACHE_MAX_SIZE {
-        info!(
-            name = %target.name,
-            version = %target.version,
-            size,
-            r2_key = crate::r2_download::key_from_url(&target.archive_url).as_deref(),
-            "storage_cache: entry over size limit, passthrough"
-        );
+    let Some(size) = archive_size else {
         return Ok(CacheFetchOutcome::Skipped);
-    }
+    };
 
     let body = download_tarball(http, &target.archive_url, Some(size), CACHE_MAX_SIZE).await;
     let bytes = match body {
@@ -3085,47 +3046,9 @@ fn read_cache_entry_body(
     )
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum SizeProbe {
-    Known(u64),
-    Unknown(SizeProbeUnknown),
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum SizeProbeUnknown {
-    MissingSizeHeader,
-    InvalidSizeHeader,
-    MissingContentRange,
-    UnknownSize,
-    InvalidContentRange,
-}
-
-impl SizeProbeUnknown {
-    fn as_str(&self) -> &'static str {
-        match self {
-            Self::MissingSizeHeader => "missing-size-header",
-            Self::InvalidSizeHeader => "invalid-size-header",
-            Self::MissingContentRange => "missing-content-range",
-            Self::UnknownSize => "unknown-size",
-            Self::InvalidContentRange => "invalid-content-range",
-        }
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum ProbeContentRange {
-    Known(u64),
-    UnknownSize,
-    Invalid,
-}
-
 #[derive(Debug)]
 enum CacheHttpError {
     Status {
-        phase: &'static str,
-        status: reqwest::StatusCode,
-    },
-    UnexpectedStatus {
         phase: &'static str,
         status: reqwest::StatusCode,
     },
@@ -3138,10 +3061,6 @@ enum CacheHttpError {
 impl CacheHttpError {
     fn status(phase: &'static str, status: reqwest::StatusCode) -> Self {
         Self::Status { phase, status }
-    }
-
-    fn unexpected_status(phase: &'static str, status: reqwest::StatusCode) -> Self {
-        Self::UnexpectedStatus { phase, status }
     }
 
     fn from_reqwest(phase: &'static str, error: reqwest::Error) -> Self {
@@ -3159,9 +3078,6 @@ impl fmt::Display for CacheHttpError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Status { phase, status } => write!(f, "{phase}: HTTP status {status}"),
-            Self::UnexpectedStatus { phase, status } => {
-                write!(f, "{phase}: unexpected status {status}")
-            }
             Self::Transport { phase, detail, .. } => write!(f, "{phase}: {detail}"),
         }
     }
@@ -3194,119 +3110,8 @@ impl fmt::Display for CacheDownloadError {
     }
 }
 
-async fn probe_size(http: &Client, url: &str) -> Result<SizeProbe, CacheHttpError> {
-    use reqwest::{StatusCode, header};
-    let resp = http
-        .get(url)
-        .header(header::RANGE, "bytes=0-0")
-        .timeout(HEAD_TIMEOUT)
-        .send()
-        .await
-        .map_err(|e| CacheHttpError::from_reqwest("probe GET", e))?;
-
-    let status = resp.status();
-    if status == StatusCode::PARTIAL_CONTENT {
-        // 206: parse total from `Content-Range: bytes 0-0/<total>`.
-        let total = match resp.headers().get(header::CONTENT_RANGE) {
-            Some(value) => match value.to_str() {
-                Ok(value) => match parse_probe_content_range_total(value) {
-                    ProbeContentRange::Known(total) => SizeProbe::Known(total),
-                    ProbeContentRange::UnknownSize => {
-                        SizeProbe::Unknown(SizeProbeUnknown::UnknownSize)
-                    }
-                    ProbeContentRange::Invalid => {
-                        SizeProbe::Unknown(SizeProbeUnknown::InvalidContentRange)
-                    }
-                },
-                Err(_) => SizeProbe::Unknown(SizeProbeUnknown::InvalidContentRange),
-            },
-            None => SizeProbe::Unknown(SizeProbeUnknown::MissingContentRange),
-        };
-        // Do not drain the body here. Some origins ignore Range while still
-        // returning large bodies, and probe safety matters more than reusing
-        // this connection.
-        return Ok(total);
-    }
-    if status == StatusCode::OK {
-        // 200: server ignored Range. Fall back to Content-Length.
-        let total = match resp.headers().get(header::CONTENT_LENGTH) {
-            Some(value) => match value.to_str().ok().and_then(parse_ascii_decimal_u64) {
-                Some(0) => SizeProbe::Unknown(SizeProbeUnknown::InvalidSizeHeader),
-                Some(total) => SizeProbe::Known(total),
-                None => SizeProbe::Unknown(SizeProbeUnknown::InvalidSizeHeader),
-            },
-            None => SizeProbe::Unknown(SizeProbeUnknown::MissingSizeHeader),
-        };
-        // Drop the response after headers instead of buffering an ignored
-        // Range response into memory.
-        return Ok(total);
-    }
-    // 4xx / 5xx / 416 / anything else — treat as probe failure.
-    if status.is_success() {
-        Err(CacheHttpError::unexpected_status("probe GET", status))
-    } else {
-        Err(CacheHttpError::status("probe GET", status))
-    }
-}
-
 fn reqwest_error(e: reqwest::Error) -> String {
     e.without_url().to_string()
-}
-
-/// Parse the total size from the response to our `Range: bytes=0-0` probe.
-fn parse_probe_content_range_total(value: &str) -> ProbeContentRange {
-    let mut parts = value.split_whitespace();
-    let Some(unit) = parts.next() else {
-        return ProbeContentRange::Invalid;
-    };
-    let Some(range_and_total) = parts.next() else {
-        return ProbeContentRange::Invalid;
-    };
-    if parts.next().is_some() || !unit.eq_ignore_ascii_case("bytes") {
-        return ProbeContentRange::Invalid;
-    }
-
-    let mut range_total_parts = range_and_total.split('/');
-    let Some(range) = range_total_parts.next() else {
-        return ProbeContentRange::Invalid;
-    };
-    let Some(total) = range_total_parts.next() else {
-        return ProbeContentRange::Invalid;
-    };
-    if range_total_parts.next().is_some() {
-        return ProbeContentRange::Invalid;
-    }
-
-    let Some((start, end)) = range.split_once('-') else {
-        return ProbeContentRange::Invalid;
-    };
-    let Some(start) = parse_ascii_decimal_u64(start) else {
-        return ProbeContentRange::Invalid;
-    };
-    let Some(end) = parse_ascii_decimal_u64(end) else {
-        return ProbeContentRange::Invalid;
-    };
-    if start != 0 || end != 0 {
-        return ProbeContentRange::Invalid;
-    }
-
-    if total == "*" {
-        return ProbeContentRange::UnknownSize;
-    }
-    let Some(total) = parse_ascii_decimal_u64(total) else {
-        return ProbeContentRange::Invalid;
-    };
-    if total <= end {
-        return ProbeContentRange::Invalid;
-    }
-    ProbeContentRange::Known(total)
-}
-
-fn parse_ascii_decimal_u64(value: &str) -> Option<u64> {
-    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    value.parse::<u64>().ok()
 }
 
 async fn download_tarball(

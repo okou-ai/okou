@@ -19,7 +19,7 @@ mod phase_diagnostics;
 mod rejected_observation;
 
 use async_trait::async_trait;
-use httpmock::Method::{GET, HEAD};
+use httpmock::Method::GET;
 use httpmock::prelude::*;
 use sandbox::{SandboxError, SandboxOperation, SandboxOperationReason};
 use sandbox_mock::{MockLifecycleGate, MockSandbox};
@@ -918,13 +918,6 @@ async fn wait_cached_archive(home: &HomePaths, name: &str, version: &str) -> Vec
     fs::read(&path)
         .await
         .unwrap_or_else(|e| panic!("failed to read cached archive {}: {e}", path.display()))
-}
-
-fn partial_content_response(total: usize) -> Vec<u8> {
-    format!(
-            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/{total}\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx"
-        )
-        .into_bytes()
 }
 
 fn background_fill_group(
@@ -2927,18 +2920,16 @@ async fn miss_passthrough_defers_cache_fill_until_started() {
     let body = tarball_bytes();
     let expected_body = body.clone();
     let (allow_tx, allow_rx) = tokio::sync::oneshot::channel();
-    let mut server = RawHttpTestServer::spawn(vec![
-        RawHttpAction::WaitThenRespond {
-            release: allow_rx,
-            response: partial_content_response(body.len()),
-        },
-        RawHttpAction::Respond(http_response("200 OK", &body)),
-    ])
+    let mut server = RawHttpTestServer::spawn(vec![RawHttpAction::WaitThenRespond {
+        release: allow_rx,
+        response: http_response("200 OK", &body),
+    }])
     .await;
     let original = format!("{}/archive.tar.gz", server.url());
     let name = "background-miss";
     let version = "v1";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
+    let mut manifest =
+        fresh_storage_plan_with_archive_size(original.clone(), name, version, body.len() as u64);
 
     let deferred = populate_cache(&mut manifest, &sandbox, &home, &mut telemetry)
         .await
@@ -3037,11 +3028,8 @@ async fn background_fill_reports_filled_outcome_batch() {
     let temp = tempfile::tempdir().unwrap();
     let home = home_at(&temp);
     let body = tarball_bytes();
-    let (archive_url, archive_server) = raw_http_sequence_url(vec![
-        partial_content_response(body.len()),
-        http_response("200 OK", &body),
-    ])
-    .await;
+    let (archive_url, archive_server) =
+        raw_http_sequence_url(vec![http_response("200 OK", &body)]).await;
     let telemetry_server = RawHttpTestServer::spawn(vec![RawHttpAction::Respond(json_response(
         "200 OK",
         r#"{"success":true}"#,
@@ -3052,7 +3040,8 @@ async fn background_fill_reports_filled_outcome_batch() {
     let mut telemetry = new_telemetry_for_api_url(&telemetry_api_url);
     let name = "background-report";
     let version = "v1";
-    let mut plan = fresh_storage_plan(archive_url, name, version);
+    let mut plan =
+        fresh_storage_plan_with_archive_size(archive_url, name, version, body.len() as u64);
     let coordinator = StorageCacheBackgroundFillCoordinator::new().unwrap();
 
     select_background_fill(&mut plan, &sandbox, &home, &mut telemetry)
@@ -4307,10 +4296,11 @@ async fn background_fill_preserves_failed_outcome() {
     let home = home_at(&temp);
     let sandbox = MockSandbox::new("test");
     let mut telemetry = new_telemetry();
-    let mut plan = fresh_storage_plan(
+    let mut plan = fresh_storage_plan_with_archive_size(
         "http://127.0.0.1:9/archive.tar.gz".to_string(),
         "background-failed",
         "v1",
+        128,
     );
 
     let records = select_background_fill(&mut plan, &sandbox, &home, &mut telemetry)
@@ -4647,16 +4637,6 @@ async fn miss_path_downloads_and_populates_cache() {
     let server = MockServer::start_async().await;
     let body = tarball_bytes();
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/archive.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(b"x");
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -4669,7 +4649,8 @@ async fn miss_path_downloads_and_populates_cache() {
     let original = server.url("/archive.tar.gz");
     let name = "seed-skill-bar";
     let version = "v2";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
+    let mut manifest =
+        fresh_storage_plan_with_archive_size(original.clone(), name, version, body.len() as u64);
 
     let deferred = select_background_fill(&mut manifest, &sandbox, &home, &mut telemetry).await;
 
@@ -4679,7 +4660,6 @@ async fn miss_path_downloads_and_populates_cache() {
 
     let records = deferred.run().await;
 
-    probe.assert_async().await;
     get.assert_async().await;
     assert_background_op(&records, STORAGE_CACHE_BACKGROUND_FILL_FILLED, true);
     assert_background_op(
@@ -4727,16 +4707,6 @@ async fn cold_artifact_fill_warms_decoded_cache_for_the_next_plan() {
     let mut telemetry = new_telemetry();
     let server = MockServer::start_async().await;
     let body = tarball_bytes();
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/artifact.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(b"x");
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -4748,7 +4718,14 @@ async fn cold_artifact_fill_warms_decoded_cache_for_the_next_plan() {
     let source = server.url("/artifact.tar.gz");
     let name = "cold-artifact";
     let version = "v1";
-    let mut first = fresh_artifact_plan(source.clone(), name, version);
+    let mut artifact = artifact_entry(
+        format!("/mnt/artifact-{name}"),
+        source.clone(),
+        name,
+        version,
+    );
+    artifact.archive_size = Some(body.len() as u64);
+    let mut first = plan_from_entries(Vec::new(), vec![artifact], None);
 
     let deferred = populate_cache_with_fresh_delivery(
         &mut first,
@@ -4763,7 +4740,6 @@ async fn cold_artifact_fill_warms_decoded_cache_for_the_next_plan() {
     .expect("cold artifact should schedule a background fill");
     let records = deferred.run().await;
     assert_background_op(&records, STORAGE_CACHE_BACKGROUND_FILL_FILLED, true);
-    probe.assert_calls_async(1).await;
     get.assert_calls_async(1).await;
     assert!(cache.get_ready(name, version).await.unwrap().is_some());
 
@@ -4795,7 +4771,7 @@ async fn cold_artifact_fill_warms_decoded_cache_for_the_next_plan() {
 }
 
 #[tokio::test]
-async fn known_archive_size_downloads_without_range_probe() {
+async fn known_archive_size_downloads_and_records_telemetry() {
     let temp = tempfile::tempdir().unwrap();
     let home = home_at(&temp);
     let sandbox = MockSandbox::new("test");
@@ -4803,16 +4779,6 @@ async fn known_archive_size_downloads_without_range_probe() {
     let server = MockServer::start_async().await;
     let body = tarball_bytes();
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/known-size.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(b"x");
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -4841,7 +4807,6 @@ async fn known_archive_size_downloads_without_range_probe() {
         .await
         .unwrap();
 
-    probe.assert_calls_async(0).await;
     get.assert_async().await;
     assert_background_op(&records, STORAGE_CACHE_BACKGROUND_FILL_FILLED, true);
     assert_eq!(
@@ -4851,57 +4816,15 @@ async fn known_archive_size_downloads_without_range_probe() {
 }
 
 #[tokio::test]
-async fn probe_http_error_preserves_original_url() {
-    let temp = tempfile::tempdir().unwrap();
-    let home = home_at(&temp);
-    let sandbox = MockSandbox::new("test");
-    let mut telemetry = new_telemetry();
-    let server = MockServer::start_async().await;
-    let body = tarball_bytes();
-
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/forbidden.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(403);
-        })
-        .await;
-    let full = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/forbidden.tar.gz")
-                .header_missing("range");
-            then.status(200).body(body.clone());
-        })
-        .await;
-
-    let original = server.url("/forbidden.tar.gz");
-    let name = "probe-client-error";
-    let version = "v1";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
-
-    let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
-        .await
-        .unwrap();
-
-    probe.assert_calls_async(1).await;
-    full.assert_calls_async(0).await;
-    assert_eq!(storage_archive_url(&manifest, 0), Some(original.as_str()));
-    assert!(sandbox.write_file_calls().is_empty());
-    assert_background_op(&records, STORAGE_CACHE_BACKGROUND_FILL_UNAVAILABLE, true);
-}
-
-#[tokio::test]
-async fn probe_invalid_url_is_sanitized() {
+async fn download_invalid_url_preserves_passthrough() {
     let temp = tempfile::tempdir().unwrap();
     let home = home_at(&temp);
     let sandbox = MockSandbox::new("test");
     let mut telemetry = new_telemetry();
     let original = "not-a-url".to_string();
-    let name = "probe-builder-error";
+    let name = "download-builder-error";
     let version = "v1";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
+    let mut manifest = fresh_storage_plan_with_archive_size(original.clone(), name, version, 128);
 
     let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
         .await
@@ -4921,16 +4844,6 @@ async fn full_download_http_error_is_sanitized() {
     let server = MockServer::start_async().await;
     let body = tarball_bytes();
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/download-forbidden.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(b"x");
-        })
-        .await;
     let full = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -4946,13 +4859,13 @@ async fn full_download_http_error_is_sanitized() {
     );
     let name = "download-client-error";
     let version = "v1";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
+    let mut manifest =
+        fresh_storage_plan_with_archive_size(original.clone(), name, version, body.len() as u64);
 
     let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
         .await
         .unwrap();
 
-    probe.assert_async().await;
     full.assert_calls_async(1).await;
     assert_eq!(storage_archive_url(&manifest, 0), Some(original.as_str()));
     assert!(sandbox.write_file_calls().is_empty());
@@ -4984,16 +4897,6 @@ async fn cold_fill_later_warm_batch_stage_failure_records_telemetry() {
     let server = MockServer::start_async().await;
     let body = tarball_bytes();
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/archive.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(b"x");
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -5006,13 +4909,13 @@ async fn cold_fill_later_warm_batch_stage_failure_records_telemetry() {
     let original = server.url("/archive.tar.gz");
     let name = "later-warm-stage-fail";
     let version = "v1";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
+    let mut manifest =
+        fresh_storage_plan_with_archive_size(original.clone(), name, version, body.len() as u64);
 
     let err = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
         .await
         .unwrap_err();
 
-    probe.assert_async().await;
     get.assert_async().await;
     assert!(err.to_string().contains("batch write failed"), "got: {err}");
     assert_eq!(storage_archive_url(&manifest, 0), Some(original.as_str()));
@@ -5030,54 +4933,6 @@ async fn cold_fill_later_warm_batch_stage_failure_records_telemetry() {
         STORAGE_CACHE_STAGE_FAILED,
     );
     assert_op_error(&ops, STORAGE_CACHE_STAGE_TOTAL, STORAGE_CACHE_STAGE_FAILED);
-}
-
-#[tokio::test]
-async fn legacy_over_size_entry_probes_then_passthrough() {
-    let temp = tempfile::tempdir().unwrap();
-    let home = home_at(&temp);
-    let sandbox = MockSandbox::new("test");
-    let mut telemetry = new_telemetry();
-    let server = MockServer::start_async().await;
-
-    let too_big = CACHE_MAX_SIZE + 1;
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/legacy-big.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{too_big}"))
-                .body(b"x");
-        })
-        .await;
-    let unexpected_full_get = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/legacy-big.tar.gz")
-                .header_missing("range");
-            then.status(200);
-        })
-        .await;
-
-    let original = server.url("/legacy-big.tar.gz");
-    let name = "legacy-user-volume";
-    let version = "v9";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
-
-    let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
-        .await
-        .unwrap();
-
-    probe.assert_async().await;
-    unexpected_full_get.assert_calls_async(0).await;
-    assert_eq!(storage_archive_url(&manifest, 0), Some(original.as_str()));
-    assert!(!home.storage_cache_dir(name, version).exists());
-
-    let ops = telemetry.pending_ops_snapshot();
-    assert_no_op(&ops, STORAGE_CACHE_STAGE_TOTAL);
-    assert_no_op(&ops, STORAGE_CACHE_STAGE_BATCH_WRITE);
-    assert_background_op(&records, STORAGE_CACHE_BACKGROUND_FILL_SKIPPED, true);
 }
 
 #[tokio::test]
@@ -5129,7 +4984,7 @@ async fn known_over_size_entry_is_passthrough_without_http() {
 }
 
 #[tokio::test]
-async fn full_download_over_probe_limit_fails_closed() {
+async fn full_download_over_cache_limit_fails_closed() {
     let temp = tempfile::tempdir().unwrap();
     let home = home_at(&temp);
     let sandbox = MockSandbox::new("test");
@@ -5137,16 +4992,6 @@ async fn full_download_over_probe_limit_fails_closed() {
     let mut telemetry = new_telemetry();
     let server = MockServer::start_async().await;
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/lying-body.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{CACHE_MAX_SIZE}"))
-                .body(b"x");
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -5160,13 +5005,13 @@ async fn full_download_over_probe_limit_fails_closed() {
     let original = server.url("/lying-body.tar.gz");
     let name = "lying-body";
     let version = "v1";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
+    let mut manifest =
+        fresh_storage_plan_with_archive_size(original.clone(), name, version, CACHE_MAX_SIZE);
 
     let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
         .await
         .unwrap();
 
-    probe.assert_async().await;
     get.assert_async().await;
     assert_background_op(&records, STORAGE_CACHE_BACKGROUND_FILL_FAILED, false);
     assert_eq!(
@@ -5194,16 +5039,6 @@ async fn empty_full_download_is_passthrough_without_cache_write() {
     let mut telemetry = new_telemetry();
     let server = MockServer::start_async().await;
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/empty-body.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", "bytes 0-0/1")
-                .body(b"x");
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -5216,13 +5051,12 @@ async fn empty_full_download_is_passthrough_without_cache_write() {
     let original = server.url("/empty-body.tar.gz");
     let name = "empty-body";
     let version = "v1";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
+    let mut manifest = fresh_storage_plan_with_archive_size(original.clone(), name, version, 1);
 
     let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
         .await
         .unwrap();
 
-    probe.assert_async().await;
     get.assert_async().await;
     assert_eq!(storage_archive_url(&manifest, 0), Some(original.as_str()));
     assert!(
@@ -5244,16 +5078,6 @@ async fn non_tar_full_download_is_cached_as_opaque_bytes() {
     let server = MockServer::start_async().await;
     let body = b"not a valid tar.gz".to_vec();
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/invalid-body.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(b"x");
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -5266,13 +5090,13 @@ async fn non_tar_full_download_is_cached_as_opaque_bytes() {
     let original = server.url("/invalid-body.tar.gz");
     let name = "invalid-body";
     let version = "v1";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
+    let mut manifest =
+        fresh_storage_plan_with_archive_size(original.clone(), name, version, body.len() as u64);
 
     let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
         .await
         .unwrap();
 
-    probe.assert_async().await;
     get.assert_async().await;
     assert_eq!(
         storage_archive_url(&manifest, 0),
@@ -5299,16 +5123,6 @@ async fn known_size_mismatch_is_passthrough_without_cache_write() {
     let body = tarball_bytes();
     let expected_size = body.len() as u64 + 1;
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/short-body.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{expected_size}"))
-                .body(b"x");
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -5337,7 +5151,6 @@ async fn known_size_mismatch_is_passthrough_without_cache_write() {
         .await
         .unwrap();
 
-    probe.assert_calls_async(0).await;
     get.assert_async().await;
     assert_eq!(storage_archive_url(&manifest, 0), Some(original.as_str()));
     assert!(
@@ -5359,16 +5172,6 @@ async fn longer_full_download_within_limit_is_passthrough_without_cache_write() 
     let server = MockServer::start_async().await;
     let body = tarball_bytes();
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/long-body.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", "bytes 0-0/1")
-                .body(b"x");
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -5381,13 +5184,12 @@ async fn longer_full_download_within_limit_is_passthrough_without_cache_write() 
     let original = server.url("/long-body.tar.gz");
     let name = "long-body";
     let version = "v1";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
+    let mut manifest = fresh_storage_plan_with_archive_size(original.clone(), name, version, 1);
 
     let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
         .await
         .unwrap();
 
-    probe.assert_async().await;
     get.assert_async().await;
     assert_eq!(storage_archive_url(&manifest, 0), Some(original.as_str()));
     assert!(
@@ -5521,16 +5323,6 @@ async fn oversized_disk_hit_is_evicted_and_revalidated() {
     let archive = std::fs::File::create(cache_dir.join("archive.tar.gz")).unwrap();
     archive.set_len(CACHE_MAX_SIZE + 1).unwrap();
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/revalidated.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(b"x");
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -5541,13 +5333,12 @@ async fn oversized_disk_hit_is_evicted_and_revalidated() {
         .await;
 
     let url = server.url("/revalidated.tar.gz");
-    let mut manifest = fresh_storage_plan(url, name, version);
+    let mut manifest = fresh_storage_plan_with_archive_size(url, name, version, body.len() as u64);
 
     let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
         .await
         .unwrap();
 
-    probe.assert_async().await;
     get.assert_async().await;
     assert_eq!(
         std::fs::read(home.storage_cache_dir(name, version).join("archive.tar.gz")).unwrap(),
@@ -5577,16 +5368,6 @@ async fn empty_disk_hit_is_evicted_and_revalidated() {
     std::fs::create_dir_all(&cache_dir).unwrap();
     std::fs::write(cache_dir.join("archive.tar.gz"), b"").unwrap();
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/empty-revalidated.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(b"x");
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -5597,13 +5378,12 @@ async fn empty_disk_hit_is_evicted_and_revalidated() {
         .await;
 
     let url = server.url("/empty-revalidated.tar.gz");
-    let mut manifest = fresh_storage_plan(url, name, version);
+    let mut manifest = fresh_storage_plan_with_archive_size(url, name, version, body.len() as u64);
 
     let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
         .await
         .unwrap();
 
-    probe.assert_async().await;
     get.assert_async().await;
     assert_eq!(
         std::fs::read(home.storage_cache_dir(name, version).join("archive.tar.gz")).unwrap(),
@@ -5633,16 +5413,6 @@ async fn non_tar_disk_hit_is_staged_without_revalidation() {
     std::fs::create_dir_all(&cache_dir).unwrap();
     std::fs::write(cache_dir.join("archive.tar.gz"), &body).unwrap();
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/should-not-revalidate.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(b"x");
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -5659,7 +5429,6 @@ async fn non_tar_disk_hit_is_staged_without_revalidation() {
         .await
         .unwrap();
 
-    probe.assert_calls_async(0).await;
     get.assert_calls_async(0).await;
     assert_eq!(
         std::fs::read(home.storage_cache_dir(name, version).join("archive.tar.gz")).unwrap(),
@@ -5713,218 +5482,6 @@ async fn artifacts_are_cached_too() {
         STORAGE_CACHE_ARTIFACT_ARCHIVE_HIT,
         true,
     );
-}
-
-#[tokio::test]
-async fn probe_200_ignored_range_uses_content_length_without_reading_body() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
-    let advertised_size = CACHE_MAX_SIZE + 1;
-
-    let server_task = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await?;
-        let mut request = [0u8; 1024];
-        let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut request).await?;
-        socket
-            .write_all(
-                format!("HTTP/1.1 200 OK\r\nContent-Length: {advertised_size}\r\n\r\n").as_bytes(),
-            )
-            .await?;
-        let _ = release_rx.await;
-        Ok::<(), std::io::Error>(())
-    });
-
-    let http = Client::builder().build().unwrap();
-    let result = tokio::time::timeout(
-        HEAD_TIMEOUT + Duration::from_secs(1),
-        probe_size(&http, &format!("http://{addr}/range-ignored.tar.gz")),
-    )
-    .await
-    .expect("probe must return after headers without waiting for the body")
-    .unwrap();
-
-    let _ = release_tx.send(());
-    join_raw_http_task(server_task, "ignored range probe server")
-        .await
-        .unwrap();
-    assert_eq!(result, SizeProbe::Known(advertised_size));
-}
-
-#[tokio::test]
-async fn probe_200_rejects_malformed_content_length() {
-    let response = b"HTTP/1.1 200 OK\r\nContent-Length: +7\r\n\r\n".to_vec();
-    let (url, handle) = raw_http_url(response).await;
-
-    let http = Client::builder().build().unwrap();
-    let result = probe_size(&http, &url).await;
-
-    handle.assert_finished().await;
-    match result {
-        Ok(SizeProbe::Unknown(SizeProbeUnknown::InvalidSizeHeader)) => {}
-        Err(err) => assert!(err.to_string().contains("probe GET"), "got: {err}"),
-        other => panic!("malformed Content-Length must not become a known size: {other:?}"),
-    }
-}
-
-#[tokio::test]
-async fn probe_200_malformed_content_length_is_passthrough() {
-    let temp = tempfile::tempdir().unwrap();
-    let home = home_at(&temp);
-    let sandbox = MockSandbox::new("test");
-    let mut telemetry = new_telemetry();
-    let response = b"HTTP/1.1 200 OK\r\nContent-Length: +7\r\n\r\n".to_vec();
-    let (original, handle) = raw_http_url(response).await;
-    let name = "malformed-length";
-    let version = "v1";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
-
-    let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
-        .await
-        .unwrap();
-
-    handle.assert_finished().await;
-    assert_eq!(storage_archive_url(&manifest, 0), Some(original.as_str()));
-    assert!(
-        !home
-            .storage_cache_dir(name, version)
-            .join("archive.tar.gz")
-            .exists()
-    );
-    assert!(sandbox.write_file_calls().is_empty());
-    assert_background_op(&records, STORAGE_CACHE_BACKGROUND_FILL_UNAVAILABLE, true);
-}
-
-#[tokio::test]
-async fn probe_200_zero_content_length_is_passthrough() {
-    let temp = tempfile::tempdir().unwrap();
-    let home = home_at(&temp);
-    let sandbox = MockSandbox::new("test");
-    let mut telemetry = new_telemetry();
-    let server = MockServer::start_async().await;
-
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/zero-length.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(200).header("content-length", "0");
-        })
-        .await;
-    let full = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/zero-length.tar.gz")
-                .header_missing("range");
-            then.status(200).body(tarball_bytes());
-        })
-        .await;
-
-    let original = server.url("/zero-length.tar.gz");
-    let name = "zero-length";
-    let version = "v1";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
-
-    let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
-        .await
-        .unwrap();
-
-    probe.assert_async().await;
-    full.assert_calls_async(0).await;
-    assert_eq!(storage_archive_url(&manifest, 0), Some(original.as_str()));
-    assert!(
-        !home
-            .storage_cache_dir(name, version)
-            .join("archive.tar.gz")
-            .exists()
-    );
-    assert_background_op(&records, STORAGE_CACHE_BACKGROUND_FILL_UNAVAILABLE, true);
-}
-
-#[tokio::test]
-async fn probe_non_ok_success_status_is_passthrough() {
-    let temp = tempfile::tempdir().unwrap();
-    let home = home_at(&temp);
-    let sandbox = MockSandbox::new("test");
-    let mut telemetry = new_telemetry();
-    let server = MockServer::start_async().await;
-
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/no-content.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(204).header("content-length", "0");
-        })
-        .await;
-    let full = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/no-content.tar.gz")
-                .header_missing("range");
-            then.status(200).body(tarball_bytes());
-        })
-        .await;
-
-    let original = server.url("/no-content.tar.gz");
-    let name = "no-content";
-    let version = "v1";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
-
-    let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
-        .await
-        .unwrap();
-
-    probe.assert_async().await;
-    full.assert_calls_async(0).await;
-    assert_eq!(storage_archive_url(&manifest, 0), Some(original.as_str()));
-    assert!(
-        !home
-            .storage_cache_dir(name, version)
-            .join("archive.tar.gz")
-            .exists()
-    );
-    assert_background_op(&records, STORAGE_CACHE_BACKGROUND_FILL_UNAVAILABLE, true);
-}
-
-#[tokio::test]
-async fn probe_206_uses_content_range_without_reading_body() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
-    let total_size = CACHE_MAX_SIZE;
-
-    let server_task = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await?;
-        let mut request = [0u8; 1024];
-        let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut request).await?;
-        socket
-                .write_all(
-                    format!(
-                        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/{total_size}\r\nContent-Length: {}\r\n\r\n",
-                        CACHE_MAX_SIZE + 1
-                    )
-                    .as_bytes(),
-                )
-                .await?;
-        let _ = release_rx.await;
-        Ok::<(), std::io::Error>(())
-    });
-
-    let http = Client::builder().build().unwrap();
-    let result = tokio::time::timeout(
-        HEAD_TIMEOUT + Duration::from_secs(1),
-        probe_size(&http, &format!("http://{addr}/partial.tar.gz")),
-    )
-    .await
-    .expect("probe must return after Content-Range without waiting for the body")
-    .unwrap();
-
-    let _ = release_tx.send(());
-    join_raw_http_task(server_task, "partial content probe server")
-        .await
-        .unwrap();
-    assert_eq!(result, SizeProbe::Known(total_size));
 }
 
 #[test]
@@ -6216,36 +5773,18 @@ async fn multi_group_background_fill_precedes_later_warm_staging() {
 
     let ready_body = tarball_bytes();
     let cold_body = tarball_bytes();
+    let ready_size = ready_body.len() as u64;
+    let cold_size = cold_body.len() as u64;
     let ready_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let ready_addr = ready_listener.local_addr().unwrap();
     let cold_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let cold_addr = cold_listener.local_addr().unwrap();
     let (allow_ready_tx, allow_ready_rx) = tokio::sync::oneshot::channel::<()>();
-    let (cold_probe_seen_tx, cold_probe_seen_rx) = tokio::sync::oneshot::channel::<()>();
-    let (release_cold_probe_tx, release_cold_probe_rx) = tokio::sync::oneshot::channel::<()>();
+    let (cold_get_seen_tx, cold_get_seen_rx) = tokio::sync::oneshot::channel::<()>();
+    let (release_cold_get_tx, release_cold_get_rx) = tokio::sync::oneshot::channel::<()>();
     let (cold_full_seen_tx, cold_full_seen_rx) = tokio::sync::oneshot::channel::<()>();
 
     let ready_server_task = tokio::spawn(async move {
-        let (mut probe_socket, _) = ready_listener.accept().await?;
-        let probe_request = read_http_request(&mut probe_socket).await?;
-        assert!(
-            probe_request
-                .to_ascii_lowercase()
-                .contains("range: bytes=0-0"),
-            "expected range probe, got {probe_request:?}"
-        );
-        let _ = allow_ready_rx.await;
-        probe_socket
-                .write_all(
-                    format!(
-                        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/{}\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx",
-                        ready_body.len()
-                    )
-                    .as_bytes(),
-                )
-                .await?;
-        drop(probe_socket);
-
         let (mut full_socket, _) = ready_listener.accept().await?;
         let full_request = read_http_request(&mut full_socket).await?;
         assert!(
@@ -6254,6 +5793,7 @@ async fn multi_group_background_fill_precedes_later_warm_staging() {
                 .contains("range: bytes=0-0"),
             "expected full download, got {full_request:?}"
         );
+        let _ = allow_ready_rx.await;
         full_socket
             .write_all(&http_response("200 OK", &ready_body))
             .await?;
@@ -6261,27 +5801,6 @@ async fn multi_group_background_fill_precedes_later_warm_staging() {
     });
 
     let cold_server_task = tokio::spawn(async move {
-        let (mut probe_socket, _) = cold_listener.accept().await?;
-        let probe_request = read_http_request(&mut probe_socket).await?;
-        assert!(
-            probe_request
-                .to_ascii_lowercase()
-                .contains("range: bytes=0-0"),
-            "expected range probe, got {probe_request:?}"
-        );
-        let _ = cold_probe_seen_tx.send(());
-        let _ = release_cold_probe_rx.await;
-        probe_socket
-                .write_all(
-                    format!(
-                        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/{}\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx",
-                        cold_body.len()
-                    )
-                    .as_bytes(),
-                )
-                .await?;
-        drop(probe_socket);
-
         let (mut full_socket, _) = cold_listener.accept().await?;
         let full_request = read_http_request(&mut full_socket).await?;
         assert!(
@@ -6290,6 +5809,8 @@ async fn multi_group_background_fill_precedes_later_warm_staging() {
                 .contains("range: bytes=0-0"),
             "expected full download, got {full_request:?}"
         );
+        let _ = cold_get_seen_tx.send(());
+        let _ = release_cold_get_rx.await;
         full_socket
             .write_all(&http_response("200 OK", &cold_body))
             .await?;
@@ -6303,17 +5824,19 @@ async fn multi_group_background_fill_precedes_later_warm_staging() {
         tokio::spawn(async move {
             let mut manifest = plan_from_entries(
                 vec![
-                    storage_entry(
+                    storage_entry_with_archive_size(
                         "/mnt/ready".into(),
                         format!("http://{ready_addr}/ready.tar.gz"),
                         ready_name,
                         version,
+                        Some(ready_size),
                     ),
-                    storage_entry(
+                    storage_entry_with_archive_size(
                         "/mnt/cold".into(),
                         format!("http://{cold_addr}/cold.tar.gz"),
                         cold_name,
                         version,
+                        Some(cold_size),
                     ),
                 ],
                 Vec::new(),
@@ -6331,12 +5854,12 @@ async fn multi_group_background_fill_precedes_later_warm_staging() {
         })
     };
 
-    tokio::time::timeout(Duration::from_secs(5), cold_probe_seen_rx)
+    tokio::time::timeout(Duration::from_secs(5), cold_get_seen_rx)
         .await
-        .expect("cold worker should start the probe")
+        .expect("cold worker should start the GET")
         .unwrap();
     allow_ready_tx.send(()).unwrap();
-    release_cold_probe_tx.send(()).unwrap();
+    release_cold_get_tx.send(()).unwrap();
     tokio::time::timeout(Duration::from_secs(5), cold_full_seen_rx)
         .await
         .expect("both background fills should finish before later warm staging")
@@ -6420,7 +5943,7 @@ async fn duplicate_same_key_targets_share_one_guest_path_write() {
 }
 
 #[tokio::test]
-async fn duplicate_conflicting_archive_sizes_fall_back_to_probe() {
+async fn duplicate_conflicting_archive_sizes_stay_passthrough() {
     let temp = tempfile::tempdir().unwrap();
     let home = home_at(&temp);
     let sandbox = MockSandbox::new("test");
@@ -6428,32 +5951,12 @@ async fn duplicate_conflicting_archive_sizes_fall_back_to_probe() {
     let server = MockServer::start_async().await;
     let body = tarball_bytes();
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/duplicate-a.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(b"x");
-        })
-        .await;
     let full = server
         .mock_async(|when, then| {
             when.method(GET)
                 .path("/duplicate-a.tar.gz")
                 .header_missing("range");
             then.status(200).body(body.clone());
-        })
-        .await;
-    let unused_probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/duplicate-b.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(b"x");
         })
         .await;
     let unused_full = server
@@ -6492,23 +5995,14 @@ async fn duplicate_conflicting_archive_sizes_fall_back_to_probe() {
         .await
         .unwrap();
 
-    probe.assert_async().await;
-    full.assert_async().await;
-    unused_probe.assert_calls_async(0).await;
+    full.assert_calls_async(0).await;
     unused_full.assert_calls_async(0).await;
-    assert_eq!(
-        sandbox.write_file_calls().len(),
-        1,
-        "duplicate same-key cold miss should stage one guest archive"
-    );
-
-    let expected = format!("file://{}", guest_archive_path(name, version));
-    assert_eq!(storage_archive_url(&manifest, 0), Some(expected.as_str()));
-    assert_eq!(storage_archive_url(&manifest, 1), Some(expected.as_str()));
-
-    assert_background_op_count(&records, STORAGE_CACHE_BACKGROUND_FILL_FILLED, 1);
-    let ops = telemetry.pending_ops_snapshot();
-    assert_op_count(&ops, "storage_cache_hit", 2);
+    assert!(sandbox.write_file_calls().is_empty());
+    let original_a = server.url("/duplicate-a.tar.gz");
+    let original_b = server.url("/duplicate-b.tar.gz");
+    assert_eq!(storage_archive_url(&manifest, 0), Some(original_a.as_str()));
+    assert_eq!(storage_archive_url(&manifest, 1), Some(original_b.as_str()));
+    assert_background_op(&records, STORAGE_CACHE_BACKGROUND_FILL_SKIPPED, true);
 }
 
 #[tokio::test]
@@ -6520,16 +6014,6 @@ async fn duplicate_equal_and_missing_archive_sizes_share_known_size() {
     let server = MockServer::start_async().await;
     let body = tarball_bytes();
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/duplicate-known-a.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(b"x");
-        })
-        .await;
     let full = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -6574,7 +6058,6 @@ async fn duplicate_equal_and_missing_archive_sizes_share_known_size() {
         .await
         .unwrap();
 
-    probe.assert_calls_async(0).await;
     full.assert_async().await;
     assert_eq!(
         sandbox.write_file_calls().len(),
@@ -6737,16 +6220,6 @@ async fn concurrent_populate_for_same_key_downloads_once() {
     let server = MockServer::start_async().await;
     let body = tarball_bytes();
 
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/concurrent.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(b"x");
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET)
@@ -6759,8 +6232,10 @@ async fn concurrent_populate_for_same_key_downloads_once() {
     let url = server.url("/concurrent.tar.gz");
     let name = "race-skill";
     let version = "v1";
-    let mut manifest_a = fresh_storage_plan(url.clone(), name, version);
-    let mut manifest_b = fresh_storage_plan(url.clone(), name, version);
+    let mut manifest_a =
+        fresh_storage_plan_with_archive_size(url.clone(), name, version, body.len() as u64);
+    let mut manifest_b =
+        fresh_storage_plan_with_archive_size(url.clone(), name, version, body.len() as u64);
 
     let deferred_a =
         select_background_fill(&mut manifest_a, &sandbox_a, &home, &mut telemetry_a).await;
@@ -6801,236 +6276,4 @@ async fn concurrent_populate_for_same_key_downloads_once() {
     assert_eq!(storage_archive_url(&manifest_b, 0), Some(expected.as_str()));
 
     get.assert_calls_async(1).await;
-    probe.assert_calls_async(1).await;
-}
-
-#[tokio::test]
-async fn r2_style_head_rejected_probe_via_get_range_succeeds() {
-    // Regression for #10842. R2 GET-presigned URLs 403 on HEAD (SigV4
-    // binds the signature to the HTTP method). The probe must use
-    // GET + Range: bytes=0-0 and parse Content-Range — never HEAD.
-    let temp = tempfile::tempdir().unwrap();
-    let home = home_at(&temp);
-    let sandbox = MockSandbox::new("test");
-    let mut telemetry = new_telemetry();
-    let server = MockServer::start_async().await;
-    let body = tarball_bytes();
-
-    let head_forbidden = server
-        .mock_async(|when, then| {
-            when.method(HEAD).path("/r2.tar.gz");
-            then.status(403);
-        })
-        .await;
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/r2.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(b"x");
-        })
-        .await;
-    let full = server
-        .mock_async(|when, then| {
-            when.method(GET).path("/r2.tar.gz").header_missing("range");
-            then.status(200).body(body.clone());
-        })
-        .await;
-
-    let url = server.url("/r2.tar.gz");
-    let name = "r2-skill";
-    let version = "v1";
-    let mut manifest = fresh_storage_plan(url, name, version);
-
-    let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
-        .await
-        .unwrap();
-
-    head_forbidden.assert_calls_async(0).await;
-    probe.assert_async().await;
-    full.assert_async().await;
-
-    assert_eq!(
-        storage_archive_url(&manifest, 0),
-        Some(format!("file://{}", guest_archive_path(name, version)).as_str())
-    );
-    assert_background_op(&records, STORAGE_CACHE_BACKGROUND_FILL_FILLED, true);
-}
-
-#[tokio::test]
-async fn probe_206_without_content_range_is_passthrough() {
-    // Server returns 206 but omits Content-Range entirely. Probe can't
-    // extract a total, so the entry must stay passthrough.
-    let temp = tempfile::tempdir().unwrap();
-    let home = home_at(&temp);
-    let sandbox = MockSandbox::new("test");
-    let mut telemetry = new_telemetry();
-    let server = MockServer::start_async().await;
-
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/nosize.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206).body(b"x");
-        })
-        .await;
-    let full = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/nosize.tar.gz")
-                .header_missing("range");
-            then.status(200).body(tarball_bytes());
-        })
-        .await;
-
-    let original = server.url("/nosize.tar.gz");
-    let name = "nosize";
-    let version = "v1";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
-
-    let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
-        .await
-        .unwrap();
-
-    probe.assert_async().await;
-    full.assert_calls_async(0).await;
-    assert_eq!(storage_archive_url(&manifest, 0), Some(original.as_str()));
-    assert!(
-        !home
-            .storage_cache_dir(name, version)
-            .join("archive.tar.gz")
-            .exists()
-    );
-    assert_background_op(&records, STORAGE_CACHE_BACKGROUND_FILL_UNAVAILABLE, true);
-}
-
-#[tokio::test]
-async fn probe_wildcard_content_range_is_passthrough() {
-    let temp = tempfile::tempdir().unwrap();
-    let home = home_at(&temp);
-    let sandbox = MockSandbox::new("test");
-    let mut telemetry = new_telemetry();
-    let server = MockServer::start_async().await;
-    let body = tarball_bytes();
-
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/wildcard.tar.gz")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", "bytes 0-0/*")
-                .body(b"x");
-        })
-        .await;
-    let full = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/wildcard.tar.gz")
-                .header_missing("range");
-            then.status(200).body(body.clone());
-        })
-        .await;
-
-    let original = server.url("/wildcard.tar.gz");
-    let name = "wildcard";
-    let version = "v1";
-    let mut manifest = fresh_storage_plan(original.clone(), name, version);
-
-    let records = populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
-        .await
-        .unwrap();
-
-    probe.assert_async().await;
-    full.assert_calls_async(0).await;
-    assert_eq!(storage_archive_url(&manifest, 0), Some(original.as_str()));
-    assert!(
-        !home
-            .storage_cache_dir(name, version)
-            .join("archive.tar.gz")
-            .exists()
-    );
-    assert_background_op(&records, STORAGE_CACHE_BACKGROUND_FILL_UNAVAILABLE, true);
-}
-
-#[tokio::test]
-async fn probe_malformed_content_range_is_passthrough() {
-    let cases = [
-        ("bogus-no-slash", "no-slash"),
-        ("bogus/7", "bogus-slash"),
-        ("bytes */7", "wildcard-range"),
-        ("bytes 1-0/7", "reversed-range"),
-        ("bytes 0-1/7", "wrong-range"),
-        ("items 0-0/7", "wrong-unit"),
-        ("bytes 0-0/0", "empty-total"),
-        ("bytes -0/7", "empty-start"),
-        ("bytes 0-/7", "empty-end"),
-        ("bytes 0-0/", "empty-size"),
-        ("bytes 0-0/7/8", "extra-slash"),
-        ("bytes 0-0/7 extra", "extra-token"),
-        ("bytes 0-0/18446744073709551616", "overflow-total"),
-        ("bytes +0-0/7", "plus-start"),
-        ("bytes 0-+0/7", "plus-end"),
-        ("bytes 0-0/+7", "plus-total"),
-    ];
-
-    for (content_range, slug) in cases {
-        let temp = tempfile::tempdir().unwrap();
-        let home = home_at(&temp);
-        let sandbox = MockSandbox::new("test");
-        let mut telemetry = new_telemetry();
-        let server = MockServer::start_async().await;
-        let path = format!("/{slug}.tar.gz");
-        let probe_path = path.clone();
-        let full_path = path.clone();
-        let probe_content_range = content_range.to_string();
-
-        let probe = server
-            .mock_async(move |when, then| {
-                when.method(GET)
-                    .path(probe_path.as_str())
-                    .header("range", "bytes=0-0");
-                then.status(206)
-                    .header("content-range", probe_content_range)
-                    .body(b"x");
-            })
-            .await;
-        let full = server
-            .mock_async(move |when, then| {
-                when.method(GET)
-                    .path(full_path.as_str())
-                    .header_missing("range");
-                then.status(200).body(tarball_bytes());
-            })
-            .await;
-
-        let original = server.url(path.as_str());
-        let name = format!("garbage-{slug}");
-        let version = "v1";
-        let mut manifest = fresh_storage_plan(original.clone(), name.as_str(), version);
-
-        let records =
-            populate_cache_through_background(&mut manifest, &sandbox, &home, &mut telemetry)
-                .await
-                .unwrap();
-
-        probe.assert_async().await;
-        full.assert_calls_async(0).await;
-        assert_eq!(
-            storage_archive_url(&manifest, 0),
-            Some(original.as_str()),
-            "{content_range} must stay passthrough"
-        );
-        assert!(
-            !home
-                .storage_cache_dir(name.as_str(), version)
-                .join("archive.tar.gz")
-                .exists(),
-            "{content_range} must not write a cache archive"
-        );
-        assert_background_op(&records, STORAGE_CACHE_BACKGROUND_FILL_UNAVAILABLE, true);
-    }
 }

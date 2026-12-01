@@ -132,18 +132,16 @@ fn storage_manifest_preserves_complete_wire_without_input_sized_projection()
             instruction_cleanups: vec![
                 InstructionCleanupEntry {
                     mount_path: "/data".into(),
-                    target_filename: Some("AGENTS.md".into()),
                 },
                 InstructionCleanupEntry {
                     mount_path: "/optional".into(),
-                    target_filename: None,
                 },
             ],
         },
         concat!(
             r#"{"storageMounts":[{"name":"read\"only","versionId":"version\\one","mountPath":"/data/引号\"\\\n","archiveUrl":"https://example.test/archive?key=\"\\","cached":true,"writeback":false},"#,
             r#"{"name":"writeback","storageId":"storage-id","versionId":"version-id","mountPath":"/artifact","archiveUrl":"https://example.test/artifact","cached":true,"empty":true,"missingRootPolicy":"preserveParentVersion","writeback":true},"#,
-            r#"{"mountPath":"/optional","cached":false,"writeback":true}],"cleanupPaths":["/stale\n路径"],"instructionCleanups":[{"mountPath":"/data","targetFilename":"AGENTS.md"},{"mountPath":"/optional"}]}"#,
+            r#"{"mountPath":"/optional","cached":false,"writeback":true}],"cleanupPaths":["/stale\n路径"],"instructionCleanups":[{"mountPath":"/data"},{"mountPath":"/optional"}]}"#,
         ),
     )?;
 

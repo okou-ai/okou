@@ -59,7 +59,7 @@ pub struct StoragePlan {
     storages: Vec<StoragePlanEntry>,
     artifacts: Vec<ArtifactPlanEntry>,
     cleanup_paths: Vec<String>,
-    instruction_cleanups: Vec<InstructionCleanup>,
+    instruction_cleanups: Vec<wire::InstructionCleanupEntry>,
     reused_entries: usize,
     decoded_prepared: bool,
     decoded_mount_conflicts: OnceLock<HashSet<usize>>,
@@ -176,12 +176,6 @@ impl ArchiveSource {
             Self::GuestStaged(_) => None,
         }
     }
-}
-
-#[derive(Debug, Clone)]
-struct InstructionCleanup {
-    mount_path: String,
-    target_filename: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -780,14 +774,7 @@ impl StoragePlan {
                 .map(ArtifactPlanEntry::into_guest_entry)
                 .collect(),
             cleanup_paths: self.cleanup_paths,
-            instruction_cleanups: self
-                .instruction_cleanups
-                .into_iter()
-                .map(|entry| wire::InstructionCleanupEntry {
-                    mount_path: entry.mount_path,
-                    target_filename: entry.target_filename,
-                })
-                .collect(),
+            instruction_cleanups: self.instruction_cleanups,
         }
     }
 
@@ -820,7 +807,7 @@ fn record_removed_storages<'a>(
     previous: &StorageFingerprints,
     current_paths: impl IntoIterator<Item = &'a str>,
     cleanup_paths: &mut Vec<String>,
-    instruction_cleanups: &mut Vec<InstructionCleanup>,
+    instruction_cleanups: &mut Vec<wire::InstructionCleanupEntry>,
 ) {
     let current_paths = current_paths.into_iter().collect::<HashSet<_>>();
     for (path, fingerprint) in &previous.storages {
@@ -828,9 +815,8 @@ fn record_removed_storages<'a>(
             continue;
         }
         if is_tainted_framework_home(path, fingerprint) {
-            instruction_cleanups.push(InstructionCleanup {
+            instruction_cleanups.push(wire::InstructionCleanupEntry {
                 mount_path: path.clone(),
-                target_filename: None,
             });
         } else {
             cleanup_paths.push(path.clone());

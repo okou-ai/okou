@@ -912,6 +912,7 @@ class ConnectorModel(
                             externalCodeSessionId = previous.sessionId,
                         )
                     is ConnectorAuthorization.Receipt -> previous
+                    null -> ConnectorAuthorization.Receipt(receipt, fromMethodForm = true)
                     else -> ConnectorAuthorization.Receipt(receipt)
                 }
             it.copy(authorization = authorization)
