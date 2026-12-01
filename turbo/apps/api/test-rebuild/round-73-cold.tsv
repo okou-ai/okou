@@ -53,3 +53,6 @@ src/signals/routes/__tests__/workflow-forms-delivery-public-run.test.ts	webhooks
 src/signals/routes/__tests__/workflow-forms-delivery-public-run.test.ts	webhooks-google-forms-019	first-sweep	1023.5,1038.3,1055.8	1038.3	1055.8	-	0
 src/signals/routes/__tests__/workflow-forms-delivery-public-run.test.ts	webhooks-google-forms-017	first-sweep	1088.4,1103.5,1074.2	1088.4	1103.5	-	3
 src/signals/routes/__tests__/workflow-forms-delivery-public-run.test.ts	webhooks-google-forms-010	first-sweep	807.5,806.3,785.9	806.3	807.5	-	3
+src/signals/routes/__tests__/connector-directory-public-run.test.ts	connector-accounts-005	first-sweep	658.5,537.4,570.1	570.1	658.5	800	0
+src/signals/routes/__tests__/connector-directory-public-run.test.ts	connected-connectors-004	first-sweep	726.0,681.2,686.0	686.0	726.0	800	0
+src/signals/routes/__tests__/connector-directory-public-run.test.ts	connector-check-020	first-sweep	875.3,870.0,865.9	870.0	875.3	1000	0
