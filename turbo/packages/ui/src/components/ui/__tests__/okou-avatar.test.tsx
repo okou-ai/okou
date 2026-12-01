@@ -94,6 +94,18 @@ describe("OkouAvatar", () => {
     expect(headPose(container)).not.toBeNull();
   });
 
+  it("draws the same framed figure without a background when requested", () => {
+    mockReducedMotion(false);
+    const { container } = render(
+      <OkouAvatar size={28} mood="happy" motion="static" background={false} />,
+    );
+
+    const avatar = container.querySelector("svg[data-okou-avatar]");
+    expect(avatar).toHaveAttribute("width", "28");
+    expect(avatar?.querySelector("image")).not.toBeInTheDocument();
+    expect(headPose(container)).not.toBeNull();
+  });
+
   it("is named when it stands for Okou on its own", () => {
     mockReducedMotion(false);
     render(<OkouAvatar size={32} motion="static" label="Okou" />);

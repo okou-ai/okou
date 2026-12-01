@@ -13,6 +13,7 @@ export enum FeatureSwitchKey {
   PresentationDeliveryActions = "presentationDeliveryActions",
   PresentationOutputFormat = "presentationOutputFormat",
   ChatThreadFork = "chatThreadFork",
+  ChatResponseFeedback = "chatResponseFeedback",
   HideEmptyForYou = "hideEmptyForYou",
   ChatListAllFilter = "chatListAllFilter",
   ProjectArchive = "projectArchive",

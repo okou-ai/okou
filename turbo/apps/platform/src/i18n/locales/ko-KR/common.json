@@ -2527,6 +2527,28 @@
       "showMore": "더 보기",
       "title": "아티팩트 및 채팅"
     },
+    "responseFeedback": {
+      "commentLabel": "추가 의견(선택 사항)",
+      "commentPlaceholder": "기대했던 결과를 알려 주세요(선택 사항)",
+      "description": "이유를 선택하거나 의견을 남겨 주세요. 아무것도 입력하지 않고 바로 제출해도 됩니다.",
+      "dislike": "답변에 싫어요 표시",
+      "like": "답변에 좋아요 표시",
+      "reasons": {
+        "formatting": "서식이 보기 불편함",
+        "inaccurate": "결과가 부정확함",
+        "incomplete": "내용이 불완전함",
+        "instructions": "지시 사항을 따르지 않음",
+        "other": "기타",
+        "slow": "너무 느리거나 멈춤"
+      },
+      "reasonsLabel": "이유(선택 사항)",
+      "removeDislike": "싫어요 취소",
+      "removeLike": "좋아요 취소",
+      "submit": "피드백 제출",
+      "submitFailed": "피드백을 제출하지 못했습니다. 다시 시도해 주세요.",
+      "thanks": "피드백을 보내 주셔서 감사합니다",
+      "title": "어떤 점이 아쉬웠나요?"
+    },
     "run": {
       "collapseWorkHistory": "작업 기록 접기",
       "creditUsage": "크레딧 사용량",

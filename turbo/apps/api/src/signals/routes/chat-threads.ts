@@ -54,6 +54,7 @@ import { chatThreadRenameRoutes } from "./chat-threads-rename";
 import { chatThreadUnpinRoutes } from "./chat-threads-unpin";
 import { chatThreadArchiveRoutes } from "./chat-threads-archive";
 import { chatThreadMuteRoutes } from "./chat-threads-mute";
+import { chatResponseFeedbackRoutes } from "./chat-response-feedback";
 
 const chatThreadIdSchema = uuid();
 const catchUpChatEventsBody$ = bodyResultOf(chatThreadEventsContract.catchUp);
@@ -471,6 +472,7 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
   ...chatInputStatusRoutes,
   ...chatThreadArchiveRoutes,
   ...chatThreadMuteRoutes,
+  ...chatResponseFeedbackRoutes,
   ...chatThreadsArtifactsSyncRoutes,
   ...chatThreadComputerUseHostRoutes,
   ...chatThreadConnectorSelectionRoutes,

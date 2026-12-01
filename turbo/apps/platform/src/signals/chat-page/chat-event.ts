@@ -146,6 +146,8 @@ export interface ChatEventGroup {
   events: EnrichedChatEvent[];
   /** Only the last eligible assistant group in a run shows its usage chip. */
   showRunUsage?: boolean;
+  /** Feedback belongs to the last message action group of a persisted run. */
+  responseFeedbackRunId?: string;
 }
 
 // ---------------------------------------------------------------------------

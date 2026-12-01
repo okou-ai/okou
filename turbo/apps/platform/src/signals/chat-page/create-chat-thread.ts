@@ -37,6 +37,7 @@ import {
 import { createVoicePlayer } from "./voice-player.ts";
 import { i18n } from "../../i18n/index.ts";
 import { createChatResourceSignals } from "./chat-resources.ts";
+import { createChatResponseFeedbackSignals } from "./chat-response-feedback.ts";
 import { createThreadMailSignals } from "./thread-mail.ts";
 import { createThreadArtifactCatalogs } from "../artifacts-page/create-artifact-catalog-signals.ts";
 import { createChatRelationSignals } from "./chat-relations.ts";
@@ -4043,6 +4044,7 @@ export function createChatPanelSignals(
     ...container,
     composer,
     feedback,
+    responseFeedback: createChatResponseFeedbackSignals(threadId),
     sharing,
     presentationDeliveriesByRun$: messagePipeline.presentationDeliveriesByRun$,
     pin: createChatThreadPinSignals(threadId, threadMeta$),

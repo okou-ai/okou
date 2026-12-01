@@ -4110,6 +4110,13 @@
       "when": 1796127141122,
       "tag": "1665_retire_legacy_connector_account_eligibility",
       "breakpoints": true
+    },
+    {
+      "idx": 1666,
+      "version": "7",
+      "when": 1796137243663,
+      "tag": "1666_chat_response_feedback",
+      "breakpoints": true
     }
   ]
 }
