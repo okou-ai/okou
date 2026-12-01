@@ -34,7 +34,10 @@ class ScreenshotScenario {
     @Test
     fun wideDismissesTheReminderOnly() = verifyAutomationActions(wide = true)
 
-    private fun verifyAutomationActions(wide: Boolean) {
+    @Test
+    fun narrowAutomationActionsWrap() = verifyAutomationActions(wide = false, narrow = true)
+
+    private fun verifyAutomationActions(wide: Boolean, narrow: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as TestOkouApplication
         val device = UiDevice.getInstance(instrumentation)
@@ -60,13 +63,19 @@ class ScreenshotScenario {
         fun find(selector: BySelector) =
             checkNotNull(device.wait(Until.findObject(selector), 8_000)) { "Missing $selector" }
 
-        val name = if (wide) "wide" else "phone"
+        val name =
+            when {
+                wide -> "wide"
+                narrow -> "narrow"
+                else -> "phone"
+            }
         val next = By.pkg(app.packageName).desc(app.getString(R.string.for_you_next))
         val enable = text(app.getString(R.string.for_you_enable))
         val dismiss = text(app.getString(R.string.for_you_dismiss_reminder))
         ForYouApiFixture().use { fixture ->
             try {
                 if (wide) device.executeShellCommand("wm size 2400x1700")
+                if (narrow) device.executeShellCommand("wm size 682x1920")
                 app.chatService = fixture.composer.service
                 app.composerService = fixture.composer.service
                 app.forYouService = object : ForYouService by fixture.service {
@@ -87,6 +96,7 @@ class ScreenshotScenario {
                         scenario.onActivity {
                             val width = it.resources.configuration.screenWidthDp
                             check((width >= 840) == wide) { "Unexpected window width $width dp" }
+                            if (narrow) check(width in 255..265) { "Unexpected narrow width $width dp" }
                         }
                         device.awaitChatList(app)
                         find(text(app.getString(R.string.for_you))).click()
@@ -96,10 +106,12 @@ class ScreenshotScenario {
                         find(text(app.getString(R.string.for_you_automation_paused, "Interview summary")))
                         val primary = find(By.copy(enable).enabled(true))
                         val secondary = find(By.copy(dismiss).enabled(true))
-                        check(primary.visibleBounds.left < secondary.visibleBounds.left)
+                        if (narrow) {
+                            check(primary.visibleBounds.bottom < secondary.visibleBounds.top)
+                        } else check(primary.visibleBounds.left < secondary.visibleBounds.left)
                         ScreenshotCapture.capture("for-you-paused-automation-$name.png")
 
-                        if (wide) {
+                        if (wide || narrow) {
                             secondary.click()
                         } else {
                             val primaryBounds = primary.visibleBounds
@@ -115,7 +127,7 @@ class ScreenshotScenario {
                         }
                         find(text(NEXT_SUGGESTION_TITLE))
                         check(dismissed == listOf(PAUSED_AUTOMATION))
-                        check(enabled == if (wide) emptyList<String>() else listOf(PAUSED_AUTOMATION))
+                        check(enabled == if (wide || narrow) emptyList<String>() else listOf(PAUSED_AUTOMATION))
                     } catch (failure: Throwable) {
                         runCatching { ScreenshotCapture.capture("automation-$name-diagnostic.png") }
                         throw failure
@@ -129,7 +141,7 @@ class ScreenshotScenario {
                 app.forYouService = oldFeed
                 app.restoreApiPreferences(oldPrefs)
                 auth.state.value = oldAuth
-                if (wide) device.executeShellCommand("wm size $oldSize")
+                if (wide || narrow) device.executeShellCommand("wm size $oldSize")
             }
         }
     }

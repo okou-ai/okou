@@ -584,7 +584,8 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
     )
     if (event.recoveryScheduled)
         ForYouParagraph(stringResource(R.string.for_you_automation_recovery))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val actionSpacing = Arrangement.spacedBy(8.dp)
+    FlowRow(horizontalArrangement = actionSpacing, verticalArrangement = actionSpacing) {
         Button(
             onClick = { model.act(card.id, ForYouAction.EnableAutomation) },
             enabled = !state.busy,
