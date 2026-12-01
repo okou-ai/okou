@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -329,6 +330,39 @@ class ColdStartEntryRootTest {
         compose
             .onNodeWithContentDescription(app.getString(R.string.chat_search_loading))
             .assertDoesNotExist()
+        query.assertTextContains("quarterly")
+    }
+
+    @Test
+    @Config(application = UncachedWorkspaceApplication::class)
+    fun searchStopsWaitingForTheChatListWhenWorkspacePreparationFails() {
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        val query = compose.onNodeWithTag("chat_search_query")
+        query.performTextReplacement("quarterly")
+        val searching = app.getString(R.string.chat_search_loading)
+        val loadingChats = app.getString(R.string.chat_loading)
+        compose.waitUntilExactlyOneExists(hasContentDescription(searching), 10_000)
+
+        compose.runOnIdle {
+            app.authorizationResponse.completeExceptionally(
+                ApiFailure.Http(400, "BAD_REQUEST", null, null),
+            )
+        }
+        val workspaceFailure = app.getString(R.string.auth_unavailable)
+        compose.waitUntilExactlyOneExists(hasText(workspaceFailure), 10_000)
+        compose.onNodeWithContentDescription(searching).assertDoesNotExist()
+        compose.onNodeWithContentDescription(loadingChats).assertDoesNotExist()
+        compose
+            .onNodeWithText(app.getString(R.string.chat_list_first_load_failed))
+            .assertIsDisplayed()
+
+        compose
+            .onNodeWithTag("search_type_Chats")
+            .performScrollTo()
+            .performClick()
+            .assertIsSelected()
+        compose.onNodeWithContentDescription(loadingChats).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.chat_search_chats_failed)).assertIsDisplayed()
         query.assertTextContains("quarterly")
     }
 
