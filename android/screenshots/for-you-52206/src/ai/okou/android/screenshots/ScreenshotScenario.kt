@@ -37,29 +37,116 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ScreenshotScenario {
     @Test
-    fun forYouSendTarget() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val app = instrumentation.targetContext.applicationContext as TestOkouApplication
+    fun matchingDestinations() = captureScenario("matching") {
+        device.executeShellCommand("cmd uimode night no")
+        launch()
+        openDirection("Personal chat")
+        val viewport = device.displayWidth to device.displayHeight
+        var keyboardInset = 0
+        waitForActivity {
+            keyboardInset = imeBottom(it)
+            keyboardInset > 0
+        }
+        checkEditorBelowClose()
+        ScreenshotCapture.capture("with-source.png")
+
+        editor().text = SUGGESTION_NOTE
+        awaitNote()
+        dismissKeyboard()
+        button(R.string.for_you_hide_editor).click()
+        openDirection("Personal chat")
+        awaitNote()
+        dismissKeyboard()
+        button(R.string.for_you_hide_editor).click()
+        button(R.string.for_you_next).click()
+        text(NEXT_SUGGESTION_TITLE)
+        openDirection(label(R.string.composer_new))
+        check((device.displayWidth to device.displayHeight) == viewport)
+        waitForActivity { imeBottom(it) == keyboardInset }
+        ScreenshotCapture.capture("without-source.png")
+        dismissKeyboard()
+    }
+
+    @Test
+    fun darkThemeAtLargeFontScale() = captureScenario("dark-large") {
+        device.executeShellCommand("cmd uimode night yes")
+        device.executeShellCommand("settings put system font_scale 2.0")
+        launch()
+        waitForActivity { it.resources.configuration.fontScale == 2f && isDark(it) }
+        openDirection("Personal chat", mayScroll = true)
+        checkEditorBelowClose()
+        ScreenshotCapture.capture("dark-large.png")
+        dismissKeyboard()
+        checkEditorBelowClose()
+    }
+
+    @Test
+    fun shortWindowWithKeyboard() = captureScenario("short") {
+        device.executeShellCommand("cmd uimode night yes")
+        device.executeShellCommand("settings put system font_scale 1.0")
+        val width = device.displayWidth
+        val height = (470 * density).toInt()
+        device.executeShellCommand("wm size ${width}x$height")
+        launch()
+        waitForActivity {
+            val configuration = it.resources.configuration
+            configuration.fontScale == 1f && configuration.screenHeightDp < 480 && isDark(it)
+        }
+        openDirection("Personal chat", mayScroll = true)
+        checkEditorBelowClose()
+        ScreenshotCapture.capture("short.png")
+        dismissKeyboard()
+        checkEditorBelowClose()
+    }
+
+    private fun captureScenario(name: String, block: NativeCapture.() -> Unit) {
+        NativeCapture().use {
+            try {
+                it.block()
+            } catch (failure: Throwable) {
+                runCatching { ScreenshotCapture.capture("$name-diagnostic.png") }
+                throw failure
+            }
+        }
+    }
+
+    private class NativeCapture : AutoCloseable {
+        private val instrumentation = InstrumentationRegistry.getInstrumentation()
+        private val app = instrumentation.targetContext.applicationContext as TestOkouApplication
         val device = UiDevice.getInstance(instrumentation)
-        val auth = app.authentication as TestAuthentication
-        val oldAuth = auth.state.value
-        val oldChat = app.chatService
-        val oldComposer = app.composerService
-        val oldFeed = app.forYouService
-        val oldPrefs = app.snapshotApiPreferences()
-        val size = device.executeShellCommand("wm size").substringAfter("Override size:", "").trim()
-        val font = device.executeShellCommand("settings get system font_scale").trim()
-        val night = device.executeShellCommand("cmd uimode night").substringAfterLast(":").trim()
-        val fixture = ForYouApiFixture()
-        app.chatService = fixture.composer.service
-        app.composerService = fixture.composer.service
-        app.forYouService = fixture.service
-        var scenario: ActivityScenario<MainActivity>? = null
-        fun label(id: Int, vararg args: Any) = app.getString(id, *args)
-        fun node(selector: BySelector) =
+        val density get() = app.resources.displayMetrics.density
+        private val auth = app.authentication as TestAuthentication
+        private val oldAuth = auth.state.value
+        private val oldChat = app.chatService
+        private val oldComposer = app.composerService
+        private val oldFeed = app.forYouService
+        private val oldPrefs = app.snapshotApiPreferences()
+        private val size = device.executeShellCommand("wm size").substringAfter("Override size:", "").trim()
+        private val font = device.executeShellCommand("settings get system font_scale").trim()
+        private val night = device.executeShellCommand("cmd uimode night").substringAfterLast(":").trim()
+        private val fixture = ForYouApiFixture()
+        private var scenario: ActivityScenario<MainActivity>? = null
+
+        fun launch() {
+            app.chatService = fixture.composer.service
+            app.composerService = fixture.composer.service
+            app.forYouService = fixture.service
+            auth.state.value = testAuthenticationState(user = "for-you-target-${UUID.randomUUID()}")
+            scenario = ActivityScenario.launch(MainActivity::class.java)
+            device.awaitChatList(app)
+            text(label(R.string.for_you)).click()
+            text(FIRST_SUGGESTION_TITLE)
+        }
+
+        fun label(id: Int) = app.getString(id)
+        private fun node(selector: BySelector) =
             checkNotNull(device.wait(Until.findObject(selector), 10_000)) { "Missing $selector" }
         fun text(value: String) = node(By.pkg(app.packageName).text(value))
         fun button(id: Int) = node(By.pkg(app.packageName).desc(label(id)))
+        fun editor() = node(By.pkg(app.packageName).clazz("android.widget.EditText").enabled(true))
+        private fun ready(activity: MainActivity) =
+            ViewModelProvider(activity)[SessionModel::class.java].uiState.value.ready
+
         fun waitForActivity(test: (MainActivity) -> Boolean) {
             check(
                 device.wait(
@@ -74,16 +161,25 @@ class ScreenshotScenario {
                 ),
             )
         }
-        fun ime(visible: Boolean) = waitForActivity { activity ->
+
+        private fun ime(visible: Boolean) = waitForActivity { activity ->
             val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
             (insets?.isVisible(WindowInsetsCompat.Type.ime()) == true) == visible
         }
+
+        fun dismissKeyboard() {
+            device.pressBack()
+            ime(false)
+        }
+
         fun imeBottom(activity: MainActivity) =
             ViewCompat.getRootWindowInsets(activity.window.decorView)
                 ?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
-        fun editor() = node(By.pkg(app.packageName).clazz("android.widget.EditText").enabled(true))
-        fun ready(activity: MainActivity) =
-            ViewModelProvider(activity)[SessionModel::class.java].uiState.value.ready
+
+        fun isDark(activity: MainActivity) =
+            activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES
+
         fun awaitNote() = waitForActivity { activity ->
             val workspace = ready(activity) ?: return@waitForActivity false
             val direction = workspace.forYou?.state?.value?.direction
@@ -91,32 +187,10 @@ class ScreenshotScenario {
                 workspace.composer.uiState.value
                     .entry(ComposerTarget(suggestionId = direction.cardId)).text == SUGGESTION_NOTE
         }
-        fun openForYou() {
-            auth.state.value = testAuthenticationState(user = "for-you-target-${UUID.randomUUID()}")
-            scenario = ActivityScenario.launch(MainActivity::class.java)
-            device.awaitChatList(app)
-            text(label(R.string.for_you)).click()
-            text(FIRST_SUGGESTION_TITLE)
-        }
-        fun closeActivity() {
-            val active = scenario ?: return
-            var jobs: List<Job> = emptyList()
-            active.onActivity { activity ->
-                jobs = ready(activity)?.let {
-                    listOfNotNull(
-                        it.forYou?.viewModelScope?.coroutineContext?.get(Job),
-                        it.composer.viewModelScope.coroutineContext[Job],
-                        it.chats.viewModelScope.coroutineContext[Job],
-                    )
-                }.orEmpty()
-            }
-            active.close()
-            scenario = null
-            runBlocking { withTimeout(10_000) { jobs.forEach { it.join() } } }
-        }
-        fun openDirection(name: String) {
+
+        fun openDirection(name: String, mayScroll: Boolean = false) {
             val action = By.pkg(app.packageName).text(label(R.string.for_you_write))
-            if (!device.hasObject(action)) {
+            if (mayScroll && device.wait(Until.findObject(action), 1_000) == null) {
                 val card = node(By.pkg(app.packageName).scrollable(true))
                 repeat(5) {
                     if (!device.hasObject(action)) card.scroll(Direction.DOWN, .7f)
@@ -130,78 +204,27 @@ class ScreenshotScenario {
             editor().click()
             ime(true)
         }
-        fun isDark(activity: MainActivity) =
-            activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-                Configuration.UI_MODE_NIGHT_YES
+
         fun checkEditorBelowClose() {
-            check(button(R.string.for_you_hide_editor).visibleBounds.bottom <=
-                editor().visibleBounds.top)
+            val close = button(R.string.for_you_hide_editor).visibleBounds
+            val input = editor().visibleBounds
+            check(close.bottom <= input.top && input.height() > 0)
         }
-        try {
-            device.executeShellCommand("cmd uimode night no")
-            openForYou()
-            openDirection("Personal chat")
-            val viewport = device.displayWidth to device.displayHeight
-            var keyboardInset = 0
-            waitForActivity {
-                keyboardInset = imeBottom(it)
-                keyboardInset > 0
-            }
-            checkEditorBelowClose()
-            ScreenshotCapture.capture("with-source.png")
 
-            editor().text = SUGGESTION_NOTE
-            awaitNote()
-            device.pressBack()
-            ime(false)
-            button(R.string.for_you_hide_editor).click()
-            openDirection("Personal chat")
-            awaitNote()
-            device.pressBack()
-            ime(false)
-            button(R.string.for_you_hide_editor).click()
-            button(R.string.for_you_next).click()
-            text(NEXT_SUGGESTION_TITLE)
-            val newChat = label(R.string.composer_new)
-            openDirection(newChat)
-            check((device.displayWidth to device.displayHeight) == viewport)
-            waitForActivity { imeBottom(it) == keyboardInset }
-            ScreenshotCapture.capture("without-source.png")
-            device.pressBack()
-            ime(false)
-            closeActivity()
-
-            device.executeShellCommand("cmd uimode night yes")
-            device.executeShellCommand("settings put system font_scale 2.0")
-            openForYou()
-            waitForActivity { it.resources.configuration.fontScale == 2f && isDark(it) }
-            openDirection("Personal chat")
-            checkEditorBelowClose()
-            ScreenshotCapture.capture("dark-large.png")
-            device.pressBack()
-            ime(false)
-            closeActivity()
-
-            device.executeShellCommand("settings put system font_scale 1.0")
-            val width = viewport.first
-            val height = (470 * app.resources.displayMetrics.density).toInt()
-            device.executeShellCommand("wm size ${width}x$height")
-            openForYou()
-            waitForActivity {
-                val config = it.resources.configuration
-                config.fontScale == 1f && config.screenHeightDp < 480 && isDark(it)
-            }
-            openDirection("Personal chat")
-            checkEditorBelowClose()
-            ScreenshotCapture.capture("short.png")
-            device.pressBack()
-            ime(false)
-        } catch (failure: Throwable) {
-            runCatching { ScreenshotCapture.capture("diagnostic.png") }
-            throw failure
-        } finally {
+        override fun close() {
             try {
-                closeActivity()
+                var jobs: List<Job> = emptyList()
+                scenario?.onActivity { activity ->
+                    jobs = ready(activity)?.let {
+                        listOfNotNull(
+                            it.forYou?.viewModelScope?.coroutineContext?.get(Job),
+                            it.composer.viewModelScope.coroutineContext[Job],
+                            it.chats.viewModelScope.coroutineContext[Job],
+                        )
+                    }.orEmpty()
+                }
+                scenario?.close()
+                runBlocking { withTimeout(10_000) { jobs.forEach { it.join() } } }
             } finally {
                 fixture.close()
                 app.chatService = oldChat
