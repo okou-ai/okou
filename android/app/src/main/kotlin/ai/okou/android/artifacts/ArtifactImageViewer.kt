@@ -490,7 +490,7 @@ internal fun ImageViewerToolbar(
                 R.drawable.ic_arrow_back,
                 backLabel,
                 onBack,
-                modifier = startupBackFocus?.rememberModifier() ?: Modifier,
+                modifier = startupBackFocus?.run { Modifier.restoreOnMount() } ?: Modifier,
             )
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -577,8 +577,8 @@ private fun ImageViewerButton(
     @DrawableRes icon: Int,
     @StringRes label: Int,
     onClick: () -> Unit,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
     modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     IconButton(onClick = onClick, modifier = modifier) {
         Icon(

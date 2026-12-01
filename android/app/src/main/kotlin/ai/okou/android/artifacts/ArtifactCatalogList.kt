@@ -406,8 +406,13 @@ internal fun ArtifactToolbar(
     @StringRes back: Int,
     onBack: () -> Unit,
     horizontalPadding: Dp = 12.dp,
-    backModifier: Modifier = Modifier,
+    backFocus: FocusRequester? = null,
+    startupBackFocus: ArtifactPreviewBackFocus? = null,
 ) {
+    val backModifier =
+        startupBackFocus?.run { Modifier.restoreOnMount() }
+            ?: backFocus?.let { Modifier.focusRequester(it) }
+            ?: Modifier
     val minimum = with(LocalDensity.current) { maxOf(64.dp, 28.sp.toDp() + 16.dp) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = minimum).padding(horizontal = horizontalPadding),

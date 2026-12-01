@@ -259,7 +259,7 @@ internal fun ArtifactsRoute(
                         scopeTitle,
                         backLabel,
                         ::back,
-                        backModifier = startupBackFocus?.rememberModifier() ?: Modifier,
+                        startupBackFocus = startupBackFocus,
                     )
                     if (previewRecovery != null) {
                         Box(Modifier.padding(horizontal = 16.dp)) { previewRecovery() }
@@ -466,14 +466,14 @@ internal class ArtifactPreviewBackFocus {
     private var focused = false
 
     @Composable
-    fun rememberModifier(): Modifier {
+    fun Modifier.restoreOnMount(): Modifier {
         // Capture the outgoing button's focus before its Compose node detaches.
         val restore = remember { focused }
         val requester = remember { FocusRequester() }
         LaunchedEffect(requester) {
             if (restore) requester.requestFocus()
         }
-        return Modifier.focusRequester(requester).onFocusChanged { focused = it.isFocused }
+        return focusRequester(requester).onFocusChanged { focused = it.isFocused }
     }
 }
 
