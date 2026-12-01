@@ -17,3 +17,8 @@ src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-024	first-sourc
 src/signals/routes/__tests__/runtime-credit-exhaustion-public-run.test.ts	runtime-credit-balance-001	first-accepted	889.8,877.1,882.4	882.4	889.8	1000	0
 src/signals/routes/__tests__/runtime-credit-exhaustion-public-run.test.ts	runtime-credit-balance-002	first-accepted	879.4,904.4,897.9	897.9	904.4	1000	0
 src/signals/routes/__tests__/usage-pack-debt-public-run.test.ts	usage-pack-subscription-lifecycle-026	first-accepted	786.6,790.1,801.3	790.1	801.3	1000	0
+src/signals/routes/__tests__/connector-skill-refresh-public-run.test.ts	connector-skill-bundles-001	first-overlimit-held	958.7,910.3,878.1	910.3	958.7	1000	0
+src/signals/routes/__tests__/connector-skill-refresh-public-run.test.ts	connector-skill-bundles-001	first-overlimit-held	972.5,1002.2,937.5	972.5	1002.2	split-or-slow-setup	0
+src/signals/routes/__tests__/connector-skill-refresh-public-run.test.ts	connector-skill-bundles-002 (1/3)	first-overlimit-held	1073.3,1399.6,1074.0	1074.0	1399.6	check-failures	1
+src/signals/routes/__tests__/connector-skill-refresh-public-run.test.ts	connector-skill-bundles-002 (2/3)	first-overlimit-held	888.7,962.1,896.5	896.5	962.1	1000	0
+src/signals/routes/__tests__/connector-skill-refresh-public-run.test.ts	connector-skill-bundles-002 (3/3)	first-overlimit-held	803.7,806.8,863.9	806.8	863.9	1000	0
