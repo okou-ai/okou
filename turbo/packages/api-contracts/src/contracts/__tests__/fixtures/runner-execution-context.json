@@ -85,7 +85,8 @@
     "memory": {
       "storageId": "fixture-storage-id",
       "versionId": "fixture-artifact-version",
-      "archiveUrl": "https://storage.fixture.invalid/artifacts.tar.gz"
+      "archiveUrl": "https://storage.fixture.invalid/artifacts.tar.gz",
+      "archiveSize": 512
     },
     "contentBundles": {
       "format": "tar-gzip-v1",

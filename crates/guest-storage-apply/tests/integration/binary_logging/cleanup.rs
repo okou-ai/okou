@@ -29,7 +29,7 @@ fn binary_attributes_cleanup_without_changing_preservation_and_restoration() {
              "archiveUrl": format!("file://{}", archive.display())}
         ],
         "cleanupPaths": [root],
-        "instructionCleanups": [{"mountPath": instructions, "targetFilename": "CLAUDE.md"}]
+        "instructionCleanups": [{"mountPath": instructions}]
     }))
     .unwrap();
 

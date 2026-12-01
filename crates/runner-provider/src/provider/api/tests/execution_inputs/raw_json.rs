@@ -90,16 +90,13 @@ fn raw_publication_preserves_missing_and_null_semantics() {
     context.remove("startupInputs");
     let rest = serde_json::to_string(&context).unwrap();
     reject(&rest, "Invalid startup inputs");
-    for package in [
-        "null".to_owned(),
-        r#"{"memory":null,"contentBundles":{"format":"tar-gzip-v1","skills":[],"instructions":null}}"#.to_owned(),
-        r#"{"memory":null,"contentBundles":{"format":"tar-gzip-v1","skills":null}}"#.to_owned(),
-        r#"{"memory":null,"contentBundles":{"format":"tar-gzip-v1","skills":[],"templates":null}}"#.to_owned(),
-    ] {
-        reject(
-            &format!(r#"{{"startupInputs":{package},{}"#, &rest[1..]),
-            "Invalid startup inputs",
-        );
+    let mut body = fixture.clone();
+    body["startupInputs"] = Value::Null;
+    reject(&body.to_string(), "Invalid startup inputs");
+    for key in ["instructions", "skills", "templates"] {
+        let mut body = fixture.clone();
+        body["startupInputs"]["contentBundles"][key] = Value::Null;
+        reject(&body.to_string(), "Invalid startup inputs");
     }
     for key in [
         "apiStartTime",

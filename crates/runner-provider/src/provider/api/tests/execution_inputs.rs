@@ -103,6 +103,7 @@ fn complete_publication_preserves_canonical_execution_inputs() {
 fn complete_publication_rejects_invalid_bundles_and_conflicting_mounts() {
     for kind in [
         "missing",
+        "missing-instructions",
         "format",
         "null",
         "hash",
@@ -111,6 +112,8 @@ fn complete_publication_rejects_invalid_bundles_and_conflicting_mounts() {
         "mount",
         "duplicate",
         "memory-archive",
+        "memory-size",
+        "memory-zero-size",
     ] {
         let mut body: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();
         match kind {
@@ -119,6 +122,12 @@ fn complete_publication_rejects_invalid_bundles_and_conflicting_mounts() {
             }
             "format" => {
                 body["startupInputs"]["contentBundles"]["format"] = serde_json::json!("invalid")
+            }
+            "missing-instructions" => {
+                body["startupInputs"]["contentBundles"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("instructions");
             }
             "null" => body["startupInputs"]["contentBundles"]["instructions"] = Value::Null,
             "hash" => {
@@ -143,6 +152,15 @@ fn complete_publication_rejects_invalid_bundles_and_conflicting_mounts() {
                     .as_object_mut()
                     .unwrap()
                     .remove("archiveUrl");
+            }
+            "memory-size" => {
+                body["startupInputs"]["memory"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("archiveSize");
+            }
+            "memory-zero-size" => {
+                body["startupInputs"]["memory"]["archiveSize"] = serde_json::json!(0);
             }
             "duplicate" => {
                 let duplicate = body["startupInputs"]["contentBundles"]["skills"][0].clone();

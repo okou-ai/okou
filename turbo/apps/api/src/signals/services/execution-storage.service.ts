@@ -54,7 +54,7 @@ export interface ExecutionMemoryMount {
 interface ExecutionMemoryArchive {
   readonly entry:
     | { readonly empty: true }
-    | { readonly archiveUrl: string; readonly archiveSize?: number };
+    | { readonly archiveUrl: string; readonly archiveSize: number };
   readonly cacheWrites: readonly StoragePresignedUrlCacheWrite[];
 }
 
@@ -82,6 +82,9 @@ export const prepareExecutionMemoryArchive$ = command(
     if (isEmpty) {
       return { entry: { empty: true }, cacheWrites: [] };
     }
+    if (!Number.isSafeInteger(archiveSize) || archiveSize <= 0) {
+      throw new Error("Nonempty Memory archive size is invalid");
+    }
     const request = readOnlyStorageSigningRequest({
       bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
       objectKey: `${s3Key}/archive.tar.gz`,
@@ -101,7 +104,7 @@ export const prepareExecutionMemoryArchive$ = command(
     return {
       entry: {
         archiveUrl,
-        ...(archiveSize > 0 ? { archiveSize } : {}),
+        archiveSize,
       },
       cacheWrites: signed.freshValues,
     };

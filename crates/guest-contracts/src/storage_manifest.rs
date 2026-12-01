@@ -404,14 +404,11 @@ impl<'a> BorrowedStorageMountEntry<'a> {
 }
 
 /// Instruction-specific cleanup operation.
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstructionCleanupEntry {
     /// Guest filesystem path containing the instruction content.
     pub mount_path: String,
-    /// Specific instruction filename, or `None` for all managed instructions.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target_filename: Option<String>,
 }
 
 fn is_false(value: &bool) -> bool {

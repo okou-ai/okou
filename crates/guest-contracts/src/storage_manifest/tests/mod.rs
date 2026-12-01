@@ -88,7 +88,6 @@ fn canonical_manifest_preserves_wire_shape() {
         cleanup_paths: vec!["/data".into()],
         instruction_cleanups: vec![InstructionCleanupEntry {
             mount_path: "/home/user/.codex".into(),
-            target_filename: Some("AGENTS.md".into()),
         }],
     };
 
@@ -117,8 +116,7 @@ fn canonical_manifest_preserves_wire_shape() {
             ],
             "cleanupPaths": ["/data"],
             "instructionCleanups": [{
-                "mountPath": "/home/user/.codex",
-                "targetFilename": "AGENTS.md"
+                "mountPath": "/home/user/.codex"
             }]
         })
     );

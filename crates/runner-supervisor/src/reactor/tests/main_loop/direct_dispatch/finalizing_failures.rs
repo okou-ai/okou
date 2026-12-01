@@ -37,7 +37,7 @@ async fn dropped_reactor_recovers_supplied_finalizing_result_without_dispatch() 
         } => {}
     }
     let run_id = RunId::new_v4();
-    let mut supplied = envelope(identity, run_id);
+    let mut supplied = envelope(&env, identity, run_id);
     supplied["executionContext"]["reuseKey"] = json!(reuse_key);
     supplied["executionContext"]["nativeContinuation"] = json!({
         "sessionId": RunId::new_v4(), "generationRunId": source, "recoveryPrompt": null
@@ -126,7 +126,7 @@ async fn cancelled_finalizing_handoff_flushes_outcome_without_executor() {
     .await;
 
     let run_id = RunId::new_v4();
-    let mut supplied = envelope(identity, run_id);
+    let mut supplied = envelope(&env, identity, run_id);
     supplied["executionContext"]["reuseKey"] = json!(reuse_key);
     supplied["executionContext"]["nativeContinuation"] = json!({
         "sessionId": RunId::new_v4(), "generationRunId": predecessor_run_id,
@@ -243,7 +243,7 @@ async fn assert_finalizing_activation_failure_retains_lease_until_completion(dir
     .await;
 
     let run_id = RunId::new_v4();
-    let mut supplied = envelope(identity, run_id);
+    let mut supplied = envelope(&env, identity, run_id);
     supplied["executionContext"]["reuseKey"] = json!(reuse_key);
     supplied["executionContext"]["nativeContinuation"] = json!({
         "sessionId": RunId::new_v4(), "generationRunId": predecessor_run_id,

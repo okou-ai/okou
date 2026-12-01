@@ -89,7 +89,20 @@ async fn dispatch_rejects_untrusted_routing_auth_and_bounded_body_without_custod
     let valid = json!({
         "runnerId": id.runner_id(), "heartbeatGeneration": id.heartbeat_generation(),
         "profile": "vm0/default", "notAfter": dispatch::now_ms() + 60_000,
-        "executionContext": {"runId": run_id, "sandboxToken": "run-token", "firewallToken": "firewall-token", "prompt": "hello", "cliAgentType": "", "platformEnvironment": {}, "connectorRuntimeTargets": [], "startupInputs": {"memory": null, "contentBundles":{"format":"tar-gzip-v1","skills":[]}}}
+        "executionContext": {"runId": run_id, "sandboxToken": "run-token", "firewallToken": "firewall-token", "prompt": "hello", "cliAgentType": "", "platformEnvironment": {}, "connectorRuntimeTargets": [],
+            "startupInputs": {
+                "memory": null,
+                "contentBundles": {
+                    "format": "tar-gzip-v1",
+                    "skills": [],
+                    "instructions": {
+                        "sha256": "a".repeat(64),
+                        "archiveBytes": 128,
+                        "downloadUrl": "https://storage.example/instructions.tar.gz"
+                    }
+                }
+            }
+        }
     });
     let base = dispatch_request(id, run_id, &valid.to_string());
     for (bad, status) in [
@@ -226,7 +239,20 @@ async fn expired_http_replay_is_unknown_and_new_runs_still_enter_intake() {
     let mut input = serde_json::json!({
         "runnerId": id.runner_id(), "heartbeatGeneration": id.heartbeat_generation(),
         "profile": "vm0/default", "notAfter": deadline,
-        "executionContext": {"runId":run_id,"prompt":"hello","sandboxToken":"run-token","firewallToken":"firewall-token","cliAgentType":"","platformEnvironment":{},"connectorRuntimeTargets":[],"startupInputs": {"memory": null, "contentBundles":{"format":"tar-gzip-v1","skills":[]}}}
+        "executionContext": {"runId":run_id,"prompt":"hello","sandboxToken":"run-token","firewallToken":"firewall-token","cliAgentType":"","platformEnvironment":{},"connectorRuntimeTargets":[],
+            "startupInputs": {
+                "memory": null,
+                "contentBundles": {
+                    "format": "tar-gzip-v1",
+                    "skills": [],
+                    "instructions": {
+                        "sha256": "a".repeat(64),
+                        "archiveBytes": 128,
+                        "downloadUrl": "https://storage.example/instructions.tar.gz"
+                    }
+                }
+            }
+        }
     });
     let original = dispatch_request(id, run_id, &input.to_string());
     let compressed = gzip_bytes(input.to_string().as_bytes());

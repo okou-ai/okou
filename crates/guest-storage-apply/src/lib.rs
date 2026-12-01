@@ -373,7 +373,7 @@ fn run_manifest_with_files_in_runtime(
         Ok(()) => {
             let (observation, result) = telemetry::CleanupPhase::Instructions
                 .measure(instruction_cleanups.len(), || {
-                    instructions::cleanup_instruction_files(&instruction_cleanups)
+                    instructions::cleanup_instruction_files(instruction_cleanups)
                 });
             (Some(observation), result)
         }

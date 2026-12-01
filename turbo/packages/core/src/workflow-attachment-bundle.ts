@@ -164,13 +164,6 @@ export async function prepareWorkflowAttachmentBundle(
   }
 }
 
-/** Bounded legacy reader used by migration; malformed sources never become empty. */
-export function readLegacyWorkflowAttachments(
-  archive: Buffer,
-): readonly WorkflowAttachmentFile[] {
-  return readArchiveFiles(archive, true);
-}
-
 export function verifyWorkflowAttachmentBundle(
   archive: Buffer,
   descriptor: Extract<WorkflowAttachments, { kind: "bundle" }>,
@@ -180,7 +173,7 @@ export function verifyWorkflowAttachmentBundle(
     workflowAttachmentHash(archive) !== descriptor.archiveSha256
   )
     throw new Error("Workflow attachment archive integrity mismatch");
-  const files = readArchiveFiles(archive, false);
+  const files = readArchiveFiles(archive);
   const metadata = workflowAttachmentMetadata(files);
   if (
     workflowAttachmentHash(JSON.stringify(metadata)) !==
@@ -191,14 +184,10 @@ export function verifyWorkflowAttachmentBundle(
   return files;
 }
 
-function readArchiveFiles(
-  archive: Buffer,
-  legacy: boolean,
-): readonly WorkflowAttachmentFile[] {
+function readArchiveFiles(archive: Buffer): readonly WorkflowAttachmentFile[] {
   const bytes = gunzipSync(archive, { maxOutputLength: 32 * 1024 * 1024 });
   const files: WorkflowAttachmentFile[] = [];
   const paths = new Set<string>();
-  const materialized = new Map<string, Buffer>();
   let failure: unknown;
   const parser = new Parser({
     strict: true,
@@ -209,7 +198,7 @@ function readArchiveFiles(
       }
       const path = workflowAttachmentPath(entry.path);
       if (
-        (paths.has(path) && !legacy) ||
+        paths.has(path) ||
         !["File", "OldFile", "ContiguousFile"].includes(entry.type)
       ) {
         failure = new Error("Ambiguous or nonregular Workflow archive entry");
@@ -223,21 +212,11 @@ function readArchiveFiles(
       });
       entry.on("end", () => {
         const content = Buffer.concat(chunks);
-        const previous = materialized.get(path);
-        // The legacy encoder archives its final filesystem once per raw input
-        // path. Supported aliases/duplicates therefore repeat identical bytes.
-        if (previous !== undefined && !previous.equals(content)) {
-          failure = new Error("Ambiguous duplicate Workflow archive entry");
-        } else if (previous === undefined) {
-          materialized.set(path, content);
-          if (path !== "SKILL.md") {
-            files.push({
-              path,
-              content,
-              ...(!legacy && entry.mode === 0o755 ? { mode: 0o755 } : {}),
-            });
-          }
-        }
+        files.push({
+          path,
+          content,
+          ...(entry.mode === 0o755 ? { mode: 0o755 } : {}),
+        });
       });
     },
   });
@@ -246,9 +225,7 @@ function readArchiveFiles(
   });
   parser.end(bytes);
   if (failure) throw failure;
-  if (legacy && !paths.has("SKILL.md"))
-    throw new Error("Legacy Workflow archive is missing SKILL.md");
-  if (!legacy && paths.has("SKILL.md"))
+  if (paths.has("SKILL.md"))
     throw new Error("Attachment-only archive contains SKILL.md");
   return normalizeWorkflowAttachmentFiles(files);
 }

@@ -17,22 +17,22 @@ use crate::executor::tests::support::{
 };
 use crate::storage_fingerprints::{StorageFingerprint, StorageFingerprints};
 use crate::test_fixtures::raw_http::{RawHttpAction, RawHttpTestServer, http_response};
-use runner_types::storage_manifest::StorageManifest;
+use runner_types::storage_manifest::{StorageEntry, StorageManifest};
 use runner_types::types::{HomeReuseResult, SandboxReuseResult, SandboxStartupPath};
 
-async fn spawn_storage_archive_server(body: &[u8]) -> RawHttpTestServer {
-    let probe_response = format!(
-        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/{}\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx",
-        body.len()
-    )
-    .into_bytes();
-    let full_response = http_response("200 OK", body);
-
-    RawHttpTestServer::spawn(vec![
-        RawHttpAction::Respond(probe_response),
-        RawHttpAction::Respond(full_response),
-    ])
-    .await
+async fn storage_archive_fixture(
+    name: &str,
+    mount_path: &str,
+) -> (StorageEntry, RawHttpTestServer) {
+    let archive = extracted_archive();
+    let server = RawHttpTestServer::spawn(vec![RawHttpAction::Respond(http_response(
+        "200 OK", &archive,
+    ))])
+    .await;
+    let archive_url = format!("{}/archive.tar.gz", server.url());
+    let mut storage = api_storage(name, mount_path, "v1", &archive_url);
+    storage.archive_size = Some(archive.len() as u64);
+    (storage, server)
 }
 
 fn extracted_archive() -> Vec<u8> {
@@ -438,9 +438,8 @@ async fn run_in_sandbox_starts_deferred_cache_fill_after_agent_spawn() {
     overrides.set_start_process_lifecycle_gate(start_process_gate.clone());
     let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
     let mut ctx = minimal_context();
-    let mut archive_server = spawn_storage_archive_server(&extracted_archive()).await;
-    let archive_url = format!("{}/archive.tar.gz", archive_server.url());
-    let storage = api_storage("instructions", "/home/user/.codex", "v1", &archive_url);
+    let (storage, mut archive_server) =
+        storage_archive_fixture("instructions", "/home/user/.codex").await;
     ctx.storage_manifest = Some(StorageManifest {
         storages: vec![storage],
         artifacts: vec![],
@@ -500,9 +499,11 @@ async fn run_in_sandbox_starts_deferred_cache_fill_after_agent_spawn() {
             .unwrap();
     }
 
-    archive_server
+    let request = archive_server
         .next_request("deferred cache fill archive request after spawn")
         .await;
+    assert!(request.starts_with("GET /archive.tar.gz "));
+    assert!(!request.to_ascii_lowercase().contains("\r\nrange:"));
     archive_server.assert_finished().await;
     // Waiting for the ready entry observes completion, not an arbitrary delay.
     let files = tokio::time::timeout(RUN_IN_SANDBOX_TEST_TIMEOUT, async {
@@ -572,15 +573,10 @@ async fn run_in_sandbox_drops_deferred_cache_fill_when_agent_spawn_fails() {
     });
     let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
     let mut ctx = minimal_context();
-    let mut archive_server = spawn_storage_archive_server(b"cache-archive").await;
-    let archive_url = format!("{}/archive.tar.gz", archive_server.url());
+    let (storage, mut archive_server) =
+        storage_archive_fixture("instructions", "/home/user/.codex").await;
     ctx.storage_manifest = Some(StorageManifest {
-        storages: vec![api_storage(
-            "instructions",
-            "/home/user/.codex",
-            "v1",
-            &archive_url,
-        )],
+        storages: vec![storage],
         artifacts: vec![],
     });
     let mut telemetry = test_telemetry(&config, &ctx);
@@ -629,15 +625,10 @@ async fn run_in_sandbox_drops_deferred_cache_fill_when_guest_storage_apply_fails
     let sandbox = sandbox_mock::MockSandbox::new("test");
     sandbox.push_exec_result(Err(sandbox_exec_error("vsock exec failed")));
     let mut ctx = minimal_context();
-    let mut archive_server = spawn_storage_archive_server(b"cache-archive").await;
-    let archive_url = format!("{}/archive.tar.gz", archive_server.url());
+    let (storage, mut archive_server) =
+        storage_archive_fixture("instructions", "/home/user/.codex").await;
     ctx.storage_manifest = Some(StorageManifest {
-        storages: vec![api_storage(
-            "instructions",
-            "/home/user/.codex",
-            "v1",
-            &archive_url,
-        )],
+        storages: vec![storage],
         artifacts: vec![],
     });
     let mut telemetry = test_telemetry(&config, &ctx);
@@ -744,9 +735,7 @@ async fn run_in_sandbox_records_storage_manifest_guest_storage_apply_failure_tim
         overrides.push_storage_manifest_result(guest_result);
         let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
         let mut ctx = minimal_context();
-        let archive_server = spawn_storage_archive_server(&extracted_archive()).await;
-        let archive_url = format!("{}/archive.tar.gz", archive_server.url());
-        let storage = api_storage("ordinary", "/data", "v1", &archive_url);
+        let (storage, archive_server) = storage_archive_fixture("ordinary", "/data").await;
         ctx.storage_manifest = Some(StorageManifest {
             storages: vec![storage],
             artifacts: vec![],
