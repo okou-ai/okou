@@ -51,6 +51,7 @@ function createArtifactCatalogRowDeletionScope() {
           readonly open: boolean;
           readonly trigger: Element | undefined;
           readonly selectingDelete: boolean;
+          readonly verifyOwnership: boolean;
         },
         signal: AbortSignal,
       ) => {
@@ -73,6 +74,9 @@ function createArtifactCatalogRowDeletionScope() {
         set(confirmationActive$, false);
         set(activeRow$, { artifactId, trigger });
         const session = get(session$)!;
+        if (change.verifyOwnership) {
+          set(session.initialize$, sessionSignal);
+        }
         sessionSignal.addEventListener(
           "abort",
           () => {
@@ -89,7 +93,7 @@ function createArtifactCatalogRowDeletionScope() {
         const row = get(activeRow$);
         const session = get(session$);
         if (row?.artifactId === artifact.id && session) {
-          // The owner-scoped list supplies the confirmation; DELETE checks access.
+          // The authorized row supplies the confirmation; DELETE rechecks access.
           set(confirmationActive$, true);
           set(session.requestFromSummary$, artifact, row.trigger, signal);
         }
