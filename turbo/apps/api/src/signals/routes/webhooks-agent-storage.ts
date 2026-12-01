@@ -34,7 +34,11 @@ const prepareStorage$ = command(async ({ get, set }, signal: AbortSignal) => {
   return await set(
     prepareMemberMemoryWriteback$,
     {
-      ...body,
+      storageId: body.storageId,
+      files: body.files,
+      baseVersion: body.baseVersion,
+      changes: body.changes,
+      includeMemoryMerge: body.includeMemoryMerge,
       auth,
     },
     signal,

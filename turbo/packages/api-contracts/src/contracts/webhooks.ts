@@ -948,7 +948,6 @@ export const webhookStoragesPrepareContract = c.router({
        */
       storageId: uuid(),
       files: storageManifestFilesSchema,
-      parentVersionId: string().optional(),
       /** Request immutable inputs to recover a Memory commit conflict. */
       includeMemoryMerge: boolean().optional(),
       baseVersion: string().optional(),

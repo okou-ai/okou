@@ -267,7 +267,6 @@ async fn dedup_snapshot_posts_file_payloads_before_validation_failure_blocks_com
                 "runId": "run-id",
                 "storageId": SNAPSHOT_STORAGE_ID,
                 "files": expected_files,
-                "parentVersionId": "parent-v1",
             }));
         then.status(200).json_body(serde_json::json!({
             "versionId": "v-existing",
@@ -397,7 +396,6 @@ async fn snapshot_uploads_archive_manifest_and_commits_new_version() -> Result<(
                 "runId": "run-upload",
                 "storageId": SNAPSHOT_STORAGE_ID,
                 "files": expected_files,
-                "parentVersionId": "parent-v1",
             }));
         then.status(200).json_body(serde_json::json!({
             "versionId": "v-uploaded",
@@ -538,7 +536,6 @@ async fn snapshot_archive_upload_failure_skips_manifest_and_commit() -> Result<(
                 "runId": "run-failed-archive-upload",
                 "storageId": SNAPSHOT_STORAGE_ID,
                 "files": expected_files,
-                "parentVersionId": "parent-v1",
             }));
         then.status(200).json_body(serde_json::json!({
             "versionId": "v-failed-archive-upload",
@@ -667,7 +664,6 @@ async fn check_snapshot_manifest_upload(
                 "runId": "run-manifest-upload",
                 "storageId": SNAPSHOT_STORAGE_ID,
                 "files": expected_files,
-                "parentVersionId": "parent-v1",
             }));
         then.status(200).json_body(serde_json::json!({
             "versionId": "v-manifest-upload",
@@ -803,7 +799,6 @@ async fn uploaded_snapshot_fails_when_commit_reports_failure() -> Result<(), Age
                 "runId": "run-upload-failed-commit",
                 "storageId": SNAPSHOT_STORAGE_ID,
                 "files": expected_files,
-                "parentVersionId": "parent-v1",
             }));
         then.status(200).json_body(serde_json::json!({
             "versionId": "v-uploaded-failed-commit",
@@ -908,7 +903,6 @@ async fn dedup_snapshot_fails_when_commit_response_is_malformed() -> Result<(), 
                 "runId": "run-dedup-malformed-commit",
                 "storageId": SNAPSHOT_STORAGE_ID,
                 "files": expected_files,
-                "parentVersionId": "parent-v1",
             }));
         then.status(200).json_body(serde_json::json!({
             "versionId": "v-dedup-malformed-commit",
@@ -982,7 +976,6 @@ async fn dedup_snapshot_records_commit_http_failure() -> Result<(), AgentError> 
                 "runId": "run-dedup-http-failed-commit",
                 "storageId": SNAPSHOT_STORAGE_ID,
                 "files": expected_files,
-                "parentVersionId": "parent-v1",
             }));
         then.status(200).json_body(serde_json::json!({
             "versionId": "v-dedup-http-failed-commit",
@@ -1052,7 +1045,6 @@ async fn snapshot_requires_upload_urls_for_new_version() -> Result<(), AgentErro
                 "runId": "run-missing-uploads",
                 "storageId": SNAPSHOT_STORAGE_ID,
                 "files": expected_files,
-                "parentVersionId": "parent-v1",
             }));
         then.status(200).json_body(serde_json::json!({
             "versionId": "v-missing-uploads",

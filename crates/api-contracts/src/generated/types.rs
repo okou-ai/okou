@@ -3713,9 +3713,6 @@ pub mod webhooks {
                     pub storage_id: String,
                     /// Content-addressed file list included in the upload.
                     pub files: Vec<super::FileEntryWithHash>,
-                    /// Optional parent version used when preparing an incremental upload.
-                    #[serde(default, skip_serializing_if = "Option::is_none")]
-                    pub parent_version_id: Option<String>,
                     /// Request immutable inputs for recovering a Memory publication conflict.
                     #[serde(default, skip_serializing_if = "Option::is_none")]
                     pub include_memory_merge: Option<bool>,

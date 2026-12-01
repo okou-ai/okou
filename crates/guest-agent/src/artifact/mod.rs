@@ -286,7 +286,6 @@ async fn prepare_snapshot_step(
             run_id: request.run_id,
             storage_id: request.storage_id,
             files: request.files.as_ref(),
-            parent_version_id: request.parent_version_id,
             include_memory_merge: false,
         },
     )

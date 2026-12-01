@@ -651,7 +651,6 @@ describe("chat-events-bootstrap-prefetch", () => {
           body: {
             runId: initialRun.runId,
             storageId: initialMemory.storageId,
-            parentVersionId: initialMemory.versionId,
             files: built.entries,
           },
         }),

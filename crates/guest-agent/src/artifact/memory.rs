@@ -80,7 +80,6 @@ async fn merge_context(
             run_id: request.run_id,
             storage_id: request.storage_id,
             files: &request.files,
-            parent_version_id: request.parent_version_id,
             include_memory_merge: true,
         },
     )

@@ -3246,7 +3246,6 @@ describe("webhooks-callbacks.bdd", () => {
             body: {
               runId: firstRun.runId,
               storageId: firstMemory.storageId,
-              parentVersionId: firstMemory.versionId,
               files: [sampleFile],
             },
           }),
@@ -3323,7 +3322,6 @@ describe("webhooks-callbacks.bdd", () => {
           body: {
             runId: firstRun.runId,
             storageId: memory.storageId,
-            parentVersionId: memory.versionId,
             files: [htmlFile],
           },
         }),
@@ -3383,7 +3381,6 @@ describe("webhooks-callbacks.bdd", () => {
               body: {
                 runId: firstRun.runId,
                 storageId: memory.storageId,
-                parentVersionId: prepared.body.versionId,
                 files: [htmlFile],
               },
             }),
@@ -3408,7 +3405,6 @@ describe("webhooks-callbacks.bdd", () => {
               body: {
                 runId: firstRun.runId,
                 storageId: memory.storageId,
-                parentVersionId: prepared.body.versionId,
                 files: [
                   {
                     path: "oversized-part-1.bin",
@@ -3528,7 +3524,6 @@ describe("webhooks-callbacks.bdd", () => {
           body: {
             runId: launched.runId,
             storageId: memory.storageId,
-            parentVersionId: memory.versionId,
             files: [storageTextFile("tiny.txt", "a")],
           },
         }),
@@ -3569,7 +3564,6 @@ describe("webhooks-callbacks.bdd", () => {
           body: {
             runId: firstRun.runId,
             storageId: initialMemory.storageId,
-            parentVersionId: initialMemory.versionId,
             files: [stagedFile],
           },
         }),

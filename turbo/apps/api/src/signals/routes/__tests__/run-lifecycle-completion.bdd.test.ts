@@ -1251,7 +1251,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           body: {
             runId: launched.runId,
             storageId: memory.storageId,
-            parentVersionId: memory.versionId,
             files,
           },
         }),

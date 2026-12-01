@@ -129,7 +129,6 @@ test(
         body: {
           runId: owned.run.runId,
           storageId: foreign.memory.storageId,
-          parentVersionId: foreign.memory.versionId,
           files: [],
           includeMemoryMerge: true,
         },

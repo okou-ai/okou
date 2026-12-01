@@ -647,7 +647,6 @@ describe("chat-events-pi-lifecycle", () => {
         {
           runId: writer.runId,
           storageId: memory.storageId,
-          parentVersionId: memory.versionId,
           files: built.entries,
         },
         exec.sandboxHeaders,

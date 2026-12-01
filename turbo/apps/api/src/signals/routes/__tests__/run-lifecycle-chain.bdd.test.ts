@@ -1252,7 +1252,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
           body: {
             runId: launched.runId,
             storageId: memory.storageId,
-            parentVersionId: memory.versionId,
             files: [candidateFile],
           },
         }),
@@ -1386,7 +1385,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
           body: {
             runId: first.runId,
             storageId: initialMemory.storageId,
-            parentVersionId: initialMemory.versionId,
             files: [memoryFile],
           },
         }),
@@ -1540,7 +1538,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
           body: {
             runId: first.runId,
             storageId: initialMemory.storageId,
-            parentVersionId: initialMemory.versionId,
             files: [],
           },
         }),
@@ -1583,7 +1580,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
           body: {
             runId: first.runId,
             storageId: initialMemory.storageId,
-            parentVersionId: initialMemory.versionId,
             baseVersion: initialMemory.versionId,
             changes: {
               added: ["artifact.txt"],
