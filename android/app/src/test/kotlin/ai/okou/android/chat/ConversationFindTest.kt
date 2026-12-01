@@ -1,13 +1,45 @@
 package ai.okou.android.chat
 
 import ai.okou.android.historyEventWire
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationFindTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun returningToTheSameQueryInOneSnapshotRestoresResults() = runTest {
+        val event = HistoryEvent.decode(historyEventWire())
+        val rows = listOf(event)
+        val transcript =
+            projectHistory(
+                HistoryCheckpoint(event.threadId, rows, HistoryCursor(event.id, event.seqId)),
+            )
+        val visit = ConversationFindVisit(transcript, rows, false, false)
+        visit.commitQuery("Native history")
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        backgroundScope.launch(dispatcher) { visit.search(dispatcher) }
+        runCurrent()
+        assertEquals(event.id, visit.results?.single()?.id)
+
+        Snapshot.withMutableSnapshot {
+            visit.commitQuery("missing")
+            visit.commitQuery("Native history")
+        }
+        assertNull(visit.results)
+        runCurrent()
+
+        assertEquals(event.id, visit.results?.single()?.id)
+    }
+
     @Test
     fun largeMatchesRetainOnlyExcerptsAndPreserveMarkdownTargets() = runTest {
         val older = HistoryEvent.decode(historyEventWire(seq = 1))

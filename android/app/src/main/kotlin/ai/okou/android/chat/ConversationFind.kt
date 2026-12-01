@@ -70,6 +70,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -107,8 +108,11 @@ internal class ConversationFindVisit(
     var results by mutableStateOf<List<FindResult>?>(null)
         private set
 
-    var keyword by mutableStateOf("")
-        private set
+    private class Query(val keyword: String)
+
+    private var query by mutableStateOf(Query(""))
+    val keyword: String
+        get() = query.keyword
 
     var target by mutableStateOf<ConversationFindTarget?>(null)
         private set
@@ -128,37 +132,38 @@ internal class ConversationFindVisit(
         inputFocused = focused
     }
 
-    suspend fun search() {
+    suspend fun search(dispatcher: CoroutineDispatcher = Dispatchers.Default) {
         val textCache = ConversationFindTextCache()
-        snapshotFlow { keyword }
+        snapshotFlow { query }
             .combine(imageNames ?: flowOf(emptyMap())) { query, names -> query to names }
-            .collectLatest { (query, names) ->
+            .collectLatest { (request, names) ->
+                if (request !== query) return@collectLatest
                 if (resultImageNames.orEmpty().any { (source, name) -> names[source] != name }) {
                     results = null
                 }
-                if (results != null && (query.isEmpty() || resultImageNames == names)) {
+                if (results != null && (request.keyword.isEmpty() || resultImageNames == names)) {
                     return@collectLatest
                 }
                 val matches =
-                    withContext(Dispatchers.Default) {
+                    withContext(dispatcher) {
                         conversationFindResults(
                             messages,
                             rows,
                             pendingInputIds,
                             artifactCards,
                             names,
-                            query,
+                            request.keyword,
                             textCache,
                         )
                     }
                 if (input.composition != null) {
                     snapshotFlow {
                         input.composition == null ||
-                            normalizeFindText(input.text.toString()) == query
+                            normalizeFindText(input.text.toString()) == request.keyword
                     }
                         .first { it }
                 }
-                if (keyword == query) {
+                if (request === query) {
                     resultImageNames = names
                     results = matches
                 }
@@ -169,7 +174,8 @@ internal class ConversationFindVisit(
         val normalized = normalizeFindText(value)
         if (normalized == keyword) return
         results = null
-        keyword = normalized
+        // Snapshot observation may conflate intermediate edits, including A → B → A.
+        query = Query(normalized)
         focusedResult = null
         returnFocus.cancel()
         position.requestScrollToItem(0)
