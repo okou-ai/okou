@@ -26,3 +26,4 @@ src/signals/routes/__tests__/browser-public-run.test.ts	browser-expiry-001	r79-r
 src/signals/routes/__tests__/browser-public-run.test.ts	browser-admission-001	r79-revisit-accepted	663.1,648.0,745.7	663.1	745.7	800	0
 src/signals/routes/__tests__/browser-public-run.test.ts	browser-reuse-009	r79-revisit-accepted	716.3,737.1,748.3	737.1	748.3	800	0
 src/signals/routes/__tests__/browser-public-run.test.ts	browser-reuse-001	r79-held: cold probe hit 1000 ms with two genuine Runs opening sibling windows; original revisit retained	-	-	-	1000	1
+src/signals/routes/__tests__/webhooks-github-workflow.test.ts	webhooks-github-workflow-003	r79-revisit-accepted	810.4,725.6,697.8	725.6	810.4	1000	0

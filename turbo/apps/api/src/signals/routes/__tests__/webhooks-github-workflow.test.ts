@@ -29,7 +29,10 @@ import { array, literal, object, string } from "zod";
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
-import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { createApp } from "../../../app-factory";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
@@ -703,6 +706,90 @@ describe("POST /api/webhooks/github for workflow automations", () => {
       readActiveRunsAndThreadEvents,
     };
   }
+
+  it(
+    "webhooks-github-workflow-003 dispatches a merged PR when all configured filters match",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const fixture = await setupGithubAutomationMember();
+      const automation = await accept(
+        workflowAutomationsApi.create({
+          headers: SESSION_HEADERS,
+          params: { workflowId: fixture.workflowId },
+          body: {
+            kind: "event",
+            eventType: "github-pull-request",
+            eventConfig: {
+              provider: "github",
+              event: "pull_request",
+              repository: "OKOU-AI/OKOU",
+              action: "closed",
+              merged: true,
+              filters: {
+                baseBranches: ["main"],
+                authors: ["PR-AUTHOR"],
+                pullRequestNumbers: ["42"],
+                labels: ["TRIAGE"],
+              },
+            },
+          },
+        }),
+        [201],
+      );
+
+      const mergeCommit = "fd781578fd781578fd781578fd781578fd781578";
+      const delivery = await fixture.deliverGithubEvent({
+        event: "pull_request",
+        payload: {
+          action: "closed",
+          pull_request: {
+            number: 42,
+            title: "Document the release procedure",
+            html_url: "https://github.com/okou-ai/okou/pull/42",
+            draft: false,
+            merged: true,
+            merge_commit_sha: mergeCommit,
+            merged_at: "2026-06-01T12:00:00Z",
+            merged_by: { id: 23, login: "maintainer", type: "User" },
+            user: { id: 17, login: "pr-author", type: "User" },
+            base: { ref: "main" },
+            head: { ref: "docs/release-procedure", sha: "c1b4123" },
+            labels: [{ id: 82, name: "triage" }],
+          },
+          repository: { id: 5001, full_name: "okou-ai/okou" },
+          installation: { id: fixture.installationId },
+          sender: { id: 23, login: "maintainer", type: "User" },
+        },
+      });
+      expect(delivery.response.status).toBe(200);
+      expect(delivery.response.body).toBe("OK");
+      await flushWaitUntilForTest();
+
+      const { activeRuns, events } =
+        await fixture.readActiveRunsAndThreadEvents(
+          automation.body.chatThreadId,
+        );
+      expect(activeRuns).toHaveLength(1);
+      const input = events.find((event) => {
+        return event.eventType === "input.automation";
+      });
+      expect(visibleMessageText(input?.userMessage?.parts ?? [])).toContain(
+        'GitHub pull request #42 was merged into "main".',
+      );
+      const run = activeRuns[0];
+      if (!run) {
+        throw new Error("Expected the matching GitHub event to start a Run");
+      }
+      const execution = fixture.runner.acceptedByRunId.get(run.id);
+      expect(execution?.prompt).toContain(
+        `Summary: GitHub pull request #42 was merged into "main" (GitHub webhook delivery ${delivery.deliveryId}).`,
+      );
+      expect(execution?.prompt).toContain('"merged": true');
+      expect(execution?.prompt).toContain(`"mergeCommitSha": "${mergeCommit}"`);
+      expect(execution?.platformEnvironment.OKOU_TOKEN).toBeTruthy();
+      expect(execution?.appendSystemPrompt).toContain("Your name is Okou.");
+    },
+  );
 
   it(
     "webhooks-github-workflow-006 dispatches pull request review submitted automations without an API feature gate",
