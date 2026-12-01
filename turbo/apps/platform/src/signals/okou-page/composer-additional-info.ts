@@ -57,22 +57,30 @@ export function parseComposerVisualizationPreferences(
 
 export function buildComposerAdditionalInfo(
   mode: ComposerCreateMode | null,
-  presentationSlideCount: PresentationSlideCount,
+  presentationSlideCount: PresentationSlideCount | null,
   visualization: VisualizationPreferences | undefined,
 ): string | undefined {
   const text = [
-    mode ? `Create ${mode === "image" ? "an" : "a"} ${mode}.` : "",
+    mode && mode !== "presentation"
+      ? `Create ${mode === "image" ? "an" : "a"} ${mode}.`
+      : "",
+    // Mode is context, not a command: a question asked with a template
+    // selected is answered, while a topic-only brief still becomes a deck.
     mode === "presentation"
       ? [
-          "# Presentation Generation Defaults",
-          "The user set these for presentations generated in this run:",
-          `- Slide count: ${
-            presentationSlideCount === "auto"
-              ? "Auto (choose the number of slides based on the content)"
-              : presentationSlideCount
-          }`,
-          "Where this run's message asks for a different slide count, the message wins.",
-        ].join("\n")
+          "Presentation mode: produce new content as a presentation; handle questions and revision requests as asked.",
+          presentationSlideCount === null
+            ? ""
+            : `Slide count: ${
+                presentationSlideCount === "auto"
+                  ? "Auto (choose the number of slides based on the content)"
+                  : presentationSlideCount
+              }`,
+        ]
+          .filter((part) => {
+            return part.length > 0;
+          })
+          .join("\n")
       : "",
     visualization
       ? [

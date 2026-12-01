@@ -8087,7 +8087,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
           "Follow its task routing and load only the selected route and supporting files needed for the task",
           "For static web artifacts, Okou provides `okou host <dir> --site <slug> [--spa]` to publish a directory containing `index.html` to a public URL that users can open. For HTML presentations, include `--artifact-kind presentation-html`",
           "For apps or services that require a long-running backend, database, worker, external service, or framework-specific runtime",
-          "for HTML presentations, include `--artifact-kind presentation-html`; run `okou host --help`",
           "okou connector status <slug>",
           "when the user wants to add their own custom connector",
           "okou connector custom -h",
@@ -9523,6 +9522,7 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
       describe("completion failure reasons", () => {
         const terminalFailureReasons = [
           "unknown",
+          "finalization_failed",
           "guest_memory_oom_killed",
           "provider_bad_request",
           "provider_image_too_large",
@@ -9567,7 +9567,8 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
             args.expectedFailureReason ?? args.failureReason;
           const error =
             args.legacyError ??
-            (args.failureReason === "unknown"
+            (args.failureReason === "unknown" ||
+            args.failureReason === "finalization_failed"
               ? undefined
               : `provider failure for ${run.runId}`);
           const completed = await webhooks.requestAgentComplete(

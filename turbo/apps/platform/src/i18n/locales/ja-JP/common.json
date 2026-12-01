@@ -3037,7 +3037,6 @@
       "loading": "アカウントを読み込み中…",
       "loadMore": "さらに読み込む",
       "managerTitle": "{{connector}} のアカウントを管理",
-      "namePresetCustom": "カスタム",
       "namePresets": {
         "company": "会社",
         "customer": "顧客",
@@ -3046,8 +3045,7 @@
         "secondary": "サブ",
         "work": "仕事"
       },
-      "namePromptCustomHint": "空欄のまま保存すると名前なしで保存されます。",
-      "namePromptDescription": "この手順をスキップして、後でアカウントに名前を付けることもできます。",
+      "namePromptDescription": "任意です。名前はいつでも変更できます。",
       "namePromptTitle": "{{connector}} アカウントに名前を付ける",
       "noAccounts": "アカウントなし",
       "noAccountsFound": "アカウントが見つかりません",
@@ -5733,6 +5731,7 @@
         "resetTimeUnavailable": "リセット時間は利用不可",
         "usage": "{{provider}}の使用量",
         "usageRemaining": "{{provider}} {{window}} 残り",
+        "usageUnavailable": "使用状況を取得できません",
         "weeklyLimit": "週間上限"
       },
       "switchAccount": "アカウントを切り替える",

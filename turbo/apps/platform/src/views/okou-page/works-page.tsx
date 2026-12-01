@@ -103,6 +103,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
 import { connectDiscordFromWorks$ } from "../../signals/okou-page/discord-connect-signals.ts";
+import { PageScrollArea } from "../components/page-scroll-area.tsx";
 
 const slackIconImg = settingsIconAssetUrl("slack");
 const teamsIconImg = settingsIconAssetUrl("teams");
@@ -1549,33 +1550,37 @@ export function WorksPage() {
         </div>
       </header>
 
-      <main className="flex-1 overflow-auto px-4 sm:px-6 pt-3 pb-safe-or-8">
-        <div
-          className={
-            (features?.[FeatureSwitchKey.WorksChannelCards] ??
-            worksChannelCardsDefault)
-              ? "mx-auto grid max-w-[900px] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
-              : "mx-auto max-w-[900px] flex flex-col gap-4"
-          }
-        >
-          <SlackCard displayName={assistantName} />
-          <TeamsCard displayName={assistantName} />
-          <DiscordCard />
-          <GithubCard />
-          {features?.[FeatureSwitchKey.FeishuIntegration] ? (
-            <FeishuCard />
-          ) : null}
-          {larkEnabled ? <FeishuCard platform="lark" /> : null}
-          <TelegramCard />
-          <AgentPhoneCard />
-          {features?.[FeatureSwitchKey.EmailIntegration] ? <EmailCard /> : null}
-          {features?.[FeatureSwitchKey.WhatsappIntegration] ? (
-            <WhatsappCard />
-          ) : null}
-          {features?.[FeatureSwitchKey.WechatIntegration] ? (
-            <WechatCard />
-          ) : null}
-        </div>
+      <main className="flex min-h-0 flex-1 flex-col">
+        <PageScrollArea className="px-4 pt-3 pb-safe-or-8 sm:px-6">
+          <div
+            className={
+              (features?.[FeatureSwitchKey.WorksChannelCards] ??
+              worksChannelCardsDefault)
+                ? "mx-auto grid max-w-[900px] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+                : "mx-auto max-w-[900px] flex flex-col gap-4"
+            }
+          >
+            <SlackCard displayName={assistantName} />
+            <TeamsCard displayName={assistantName} />
+            <DiscordCard />
+            <GithubCard />
+            {features?.[FeatureSwitchKey.FeishuIntegration] ? (
+              <FeishuCard />
+            ) : null}
+            {larkEnabled ? <FeishuCard platform="lark" /> : null}
+            <TelegramCard />
+            <AgentPhoneCard />
+            {features?.[FeatureSwitchKey.EmailIntegration] ? (
+              <EmailCard />
+            ) : null}
+            {features?.[FeatureSwitchKey.WhatsappIntegration] ? (
+              <WhatsappCard />
+            ) : null}
+            {features?.[FeatureSwitchKey.WechatIntegration] ? (
+              <WechatCard />
+            ) : null}
+          </div>
+        </PageScrollArea>
       </main>
     </div>
   );

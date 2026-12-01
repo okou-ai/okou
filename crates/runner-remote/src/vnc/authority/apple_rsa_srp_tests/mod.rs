@@ -24,27 +24,7 @@ fn response() -> Value {
 fn parse(value: Value, supports_ssh: bool) -> Result<Credential, Failure> {
     let response: ResolveResponse =
         serde_json::from_value(value).map_err(|_| Failure::InvalidCredential)?;
-    let ResolveResponse::ResolvedAppleRsaSrp {
-        host,
-        port,
-        generation,
-        transport,
-        authentication,
-        security,
-    } = response
-    else {
-        panic!("expected Apple RSA/SRP outcome");
-    };
-    apple_rsa_srp_credential(
-        chrono::Utc::now(),
-        host,
-        port,
-        generation,
-        transport,
-        authentication,
-        security,
-        supports_ssh,
-    )
+    apple_credential(chrono::Utc::now(), response, supports_ssh)
 }
 
 #[test]
@@ -62,6 +42,10 @@ fn exact_ssh_loopback_and_rsa_username_bound_fail_closed() {
     ipv6["host"] = json!("::1");
     assert!(parse(ipv6, true).is_ok());
     assert!(matches!(parse(response(), false), Err(Failure::Authority)));
+
+    let mut mismatched = response();
+    mismatched["outcome"] = json!("resolved_apple_vnc_password");
+    assert!(matches!(parse(mismatched, true), Err(Failure::Authority)));
 
     for (pointer, value) in [
         ("/host", json!("localhost")),

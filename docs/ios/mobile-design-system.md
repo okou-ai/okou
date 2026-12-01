@@ -543,7 +543,8 @@ Textual Markdown uses `OkouMarkdownStyle` for links, code surfaces, headings, qu
   open with `ChatCardHeader`, as the web's `AssistantErrorCard`: a 16 pt glyph in
   `muted-foreground` on the title's first line (no tile behind it), the title in callout medium,
   every detail line in subheadline `muted-foreground`. Callers never restyle the details, so a
-  card uses at most three sizes.
+  card uses at most three sizes. A paused run uses the same surface and single-line header
+  (`circle-pause`, "Run paused — resume anytime.").
 - **Card actions** use `ChatCardButtonStyle`: the web's small outline button (`gray-400`
   hairline on the background fill, 8 pt corner, the pressed state laid over the fill),
   `.primary` for the card's single committing action, `.detail` for a bare text action. A
@@ -564,17 +565,24 @@ Textual Markdown uses `OkouMarkdownStyle` for links, code surfaces, headings, qu
   web's card shows the live page) and a PDF or deck under 25 MB draws its first page with
   Quick Look. A file the user attached uses the same tile and card. A link in the text to
   a hosted site, published page or chat file gets its card after the passage that names
-  it, once per message; the text keeps the link.
+  it, once per message; the text keeps the link. Deliverables produced only in collapsed
+  work steps surface below the final answer (before its actions): a single deliverable uses
+  the same `MessageArtifactCard`; two or more show a compact horizontal rail of
+  `ChatCardHeader` cards with a "View all" sheet (`NavigationStack`, inset grouped `List`,
+  `okouGroupedBackground()`, `okouSheetBackground()`, `OkouCloseToolbarItem`).
 - **Message actions** under the last answer of a turn are the web's: copy and share
   (`copy`, `share-2`), 16 pt glyphs in `gray-600` (the web's muted-foreground at 60 %), 32 pt
   apart (`messageActionPitch`), the first glyph on the answer's text edge. Copy turns into a
-  check in place.
+  check in place. When credit usage is available for that run, the usage chip (`coins` +
+  tabular digits) sits inline to the right of the actions.
 - **"Keep going" follow-ups** copy the web: a run-section label in the native serif
   italic (`Font.okou(_:design: .serif)`, the face the web's `ui-serif` resolves to)
   at 50 % `muted-foreground`, a 1 pt rule in `divider` at 40 %, and quick-reply cards
   in the neutral `state-hover` layer (`state-pressed` while pressed) with
-  `muted-foreground` text at 80 %, card radius, at most two lines. The timestamp is
-  the web's chat timestamp ("Sep 8, 6:33 PM").
+  `muted-foreground` text at 80 %, chat radius (`OkouRadius.chat`), at most two lines.
+  Compact widths use a horizontal rail; regular widths (iPad) stack rows vertically inside
+  the centered 760 pt transcript column. The timestamp is the web's chat timestamp
+  ("Sep 8, 6:33 PM").
 
 ### Identity
 

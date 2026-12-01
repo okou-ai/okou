@@ -26,7 +26,10 @@ import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { EllipsisVertical, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { subscriptionUsageWindows } from "../../../../lib/subscription-usage-windows.ts";
+import {
+  formatSubscriptionPlan,
+  subscriptionUsageWindows,
+} from "../../../../lib/subscription-usage-windows.ts";
 import {
   antigravitySignInEnabled$,
   openAntigravitySignIn$,
@@ -877,14 +880,4 @@ function CodexResetDialogController() {
       onConfirm={handleConfirmReset}
     />
   );
-}
-
-function formatSubscriptionPlan(
-  provider: ModelProviderResponse,
-): string | null {
-  const plan = provider.planType?.trim();
-  if (!plan) {
-    return null;
-  }
-  return plan.charAt(0).toUpperCase() + plan.slice(1);
 }

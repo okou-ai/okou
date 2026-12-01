@@ -228,7 +228,7 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
         ),
         assistant("terminal", json!([{"type":"text","text":input}]), false),
     ];
-    let failed = [assistant(
+    let failed = vec![assistant(
         "failed",
         json!([{"type":"text","text":input}]),
         true,
@@ -238,18 +238,18 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
         .as_object_mut()
         .unwrap()
         .remove("errorMessage");
-    let failed_terminal = [failed_terminal];
     for (messages, failed) in [
-        (messages.as_slice(), false),
-        (failed.as_slice(), true),
-        (failed_terminal.as_slice(), true),
+        (messages, false),
+        (failed, true),
+        (vec![failed_terminal], true),
     ] {
+        let has_error_message = failed && messages[0]["message"].get("errorMessage").is_some();
         let PiDelivery {
             result,
             config,
             delivered,
             log,
-        } = deliver_pi_rpc(messages, &[SECRET]).await?;
+        } = deliver_pi_rpc(messages, &[SECRET], &[]).await?;
         assert!(result.control_error.is_none(), "{:?}", result.control_error);
         assert_eq!(result.exit_code, if failed { 1 } else { 0 });
         let terminal = delivered.last().ok_or("missing terminal")?;
@@ -286,7 +286,7 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
                 failure.diagnostic.failure_detail_source,
                 Some(guest_contracts::diagnostics::FailureDetailSource::PiResult)
             );
-            if messages[0]["message"].get("errorMessage").is_some() {
+            if has_error_message {
                 assert_eq!(terminal["result"], "API Error: Overloaded");
             } else {
                 assert!(
@@ -369,7 +369,7 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
 #[tokio::test]
 async fn pi_rpc_skips_irreducible_events_and_delivers_later_output()
 -> Result<(), Box<dyn std::error::Error>> {
-    let messages = [
+    let messages = vec![
         assistant(
             "large",
             json!([{"type":"text","text":"x".repeat(LIMIT)}]),
@@ -381,7 +381,7 @@ async fn pi_rpc_skips_irreducible_events_and_delivers_later_output()
             false,
         ),
     ];
-    let delivery = deliver_pi_rpc_with_skips(&messages, &["message"], &[2]).await?;
+    let delivery = deliver_pi_rpc(messages, &["message"], &[2]).await?;
     assert_eq!(delivery.result.exit_code, common::CLEAN_EXIT);
     assert!(delivery.result.control_error.is_none());
     assert_eq!(
@@ -470,11 +470,12 @@ fn borrowed_session_record_preserves_canonical_bytes() -> Result<(), serde_json:
 fn write_delivery_records(
     rpc: &mut impl Write,
     session: &mut impl Write,
-    messages: &[Value],
+    messages: Vec<Value>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    for (index, event) in messages.iter().enumerate() {
+    for (index, event) in messages.into_iter().enumerate() {
         let fields = event.as_object().ok_or("RPC fixture must be an object")?;
-        let message = serde_json::value::to_raw_value(&event["message"])?;
+        let message =
+            serde_json::value::to_raw_value(fields.get("message").unwrap_or(&Value::Null))?;
         serde_json::to_writer(
             &mut *rpc,
             &MessageRecord {
@@ -508,7 +509,6 @@ fn streamed_session_records_preserve_every_canonical_line() -> Result<(), Box<dy
         })).collect::<Vec<_>>();
         let mut rpc = b"existing-rpc-header\n".to_vec();
         let mut session = b"existing-session-header\n".to_vec();
-        write_delivery_records(&mut rpc, &mut session, &events)?;
         let mut expected_rpc = String::from("existing-rpc-header\n");
         let mut expected_session = String::from("existing-session-header\n");
         for (index, event) in events.iter().enumerate() {
@@ -519,6 +519,7 @@ fn streamed_session_records_preserve_every_canonical_line() -> Result<(), Box<dy
             expected_session.push_str(&original.to_string());
             expected_session.push('\n');
         }
+        write_delivery_records(&mut rpc, &mut session, events)?;
         assert_eq!(rpc, expected_rpc.as_bytes());
         assert_eq!(session, expected_session.as_bytes());
     }
@@ -529,14 +530,7 @@ fn streamed_session_records_preserve_every_canonical_line() -> Result<(), Box<dy
 static DELIVERY_FIXTURE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn deliver_pi_rpc(
-    messages: &[Value],
-    secrets: &[&str],
-) -> Result<PiDelivery, Box<dyn std::error::Error>> {
-    deliver_pi_rpc_with_skips(messages, secrets, &[]).await
-}
-
-async fn deliver_pi_rpc_with_skips(
-    messages: &[Value],
+    messages: Vec<Value>,
     secrets: &[&str],
     skipped: &[u32],
 ) -> Result<PiDelivery, Box<dyn std::error::Error>> {
@@ -561,6 +555,23 @@ async fn deliver_pi_rpc_with_skips(
         &json!({"type":"session","version":3,"id":session_id,"timestamp":"2026-09-11T00:00:00Z","cwd":"/home/user/workspace"}),
     )?);
     session.write_all(b"\n")?;
+    let mut sequence = 1u32;
+    let ends = messages
+        .iter()
+        .map(|event| {
+            sequence +=
+                if event.pointer("/message/role").and_then(Value::as_str) == Some("assistant") {
+                    event
+                        .pointer("/message/content")
+                        .and_then(Value::as_array)
+                        .map_or(0, Vec::len) as u32
+                } else {
+                    1
+                };
+            sequence
+        })
+        .collect::<Vec<_>>();
+    // Both canonical streams own these bytes after each event is written.
     write_delivery_records(&mut original, &mut session, messages)?;
     let original = String::from_utf8(original.into_inner()?)?;
     assert!(original.lines().all(
@@ -636,22 +647,6 @@ async fn deliver_pi_rpc_with_skips(
     let _system_log = common::SystemLogOverrideGuard::set(runtime.paths.system_log_file());
     common::ensure_canonical_workspace_for_test()?;
     let masker = SecretMasker::from_config(&runtime.config);
-    let mut sequence = 1u32;
-    let ends = messages
-        .iter()
-        .map(|event| {
-            sequence +=
-                if event.pointer("/message/role").and_then(Value::as_str) == Some("assistant") {
-                    event
-                        .pointer("/message/content")
-                        .and_then(Value::as_array)
-                        .map_or(0, Vec::len) as u32
-                } else {
-                    1
-                };
-            sequence
-        })
-        .collect::<Vec<_>>();
     let mut request_bodies = Vec::new();
     let serving = async {
         use tokio::io::AsyncWriteExt;

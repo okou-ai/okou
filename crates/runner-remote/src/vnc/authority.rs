@@ -301,151 +301,125 @@ fn apple_endpoint(
     Ok((port, transport, native))
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The exact protocol handoff includes endpoint, creation identity, and authentication fields."
-)]
-fn apple_vnc_password_credential(
+fn apple_credential(
     created_at: chrono::DateTime<chrono::Utc>,
-    host: String,
-    port: u64,
-    generation: i64,
-    transport: ResolveResponseResolvedTransportTransport,
-    authentication: ResolveResponseResolvedTransportAuthentication,
-    security: ResolveResponseResolvedTransportSecurity,
+    response: ResolveResponse,
     supports_ssh: bool,
 ) -> Result<Credential, Failure> {
-    let (port, transport, native) =
-        apple_endpoint(&host, port, generation, transport, supports_ssh)?;
-    let password = match (authentication, security) {
-        (
-            ResolveResponseResolvedTransportAuthentication::VncPassword { password },
-            ResolveResponseResolvedTransportSecurity::AppleVncPassword,
-        ) => VncPassword::new_zeroizing(password.into_zeroizing())
-            .map_err(|_| Failure::InvalidCredential)?,
+    use ResolveResponse as Reply;
+    use ResolveResponseResolvedTransportAuthentication as Method;
+    use ResolveResponseResolvedTransportSecurity as Security;
+
+    enum AppleProfile {
+        Password,
+        Dh,
+        Srp,
+        RsaSrp,
+    }
+
+    let (profile, host, port, generation, transport, method, security) = match response {
+        Reply::ResolvedAppleVncPassword {
+            host,
+            port,
+            generation,
+            transport,
+            authentication,
+            security,
+        } => (
+            AppleProfile::Password,
+            host,
+            port,
+            generation,
+            transport,
+            authentication,
+            security,
+        ),
+        Reply::ResolvedAppleDh {
+            host,
+            port,
+            generation,
+            transport,
+            authentication,
+            security,
+        } => (
+            AppleProfile::Dh,
+            host,
+            port,
+            generation,
+            transport,
+            authentication,
+            security,
+        ),
+        Reply::ResolvedAppleSrp {
+            host,
+            port,
+            generation,
+            transport,
+            authentication,
+            security,
+        } => (
+            AppleProfile::Srp,
+            host,
+            port,
+            generation,
+            transport,
+            authentication,
+            security,
+        ),
+        Reply::ResolvedAppleRsaSrp {
+            host,
+            port,
+            generation,
+            transport,
+            authentication,
+            security,
+        } => (
+            AppleProfile::RsaSrp,
+            host,
+            port,
+            generation,
+            transport,
+            authentication,
+            security,
+        ),
         _ => return Err(Failure::Authority),
     };
-    Ok(Credential {
-        created_at,
-        host,
-        port,
-        generation,
-        transport,
-        authentication: Authentication::AppleVncPassword(password),
-        native,
-    })
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The exact protocol handoff includes endpoint, creation identity, and authentication fields."
-)]
-fn apple_dh_credential(
-    created_at: chrono::DateTime<chrono::Utc>,
-    host: String,
-    port: u64,
-    generation: i64,
-    transport: ResolveResponseResolvedTransportTransport,
-    authentication: ResolveResponseResolvedTransportAuthentication,
-    security: ResolveResponseResolvedTransportSecurity,
-    supports_ssh: bool,
-) -> Result<Credential, Failure> {
     let (port, transport, native) =
         apple_endpoint(&host, port, generation, transport, supports_ssh)?;
-    let credentials = match (authentication, security) {
+    // The response outcome, inner security and authentication are decoded independently.
+    let authentication = match (profile, security, method) {
+        (AppleProfile::Password, Security::AppleVncPassword, Method::VncPassword { password }) => {
+            VncPassword::new_zeroizing(password.into_zeroizing())
+                .map(Authentication::AppleVncPassword)
+        }
         (
-            ResolveResponseResolvedTransportAuthentication::AppleDhUsernamePassword {
-                username,
-                password,
-            },
-            ResolveResponseResolvedTransportSecurity::AppleDh,
+            AppleProfile::Dh,
+            Security::AppleDh,
+            Method::AppleDhUsernamePassword { username, password },
         ) => AppleDhCredentials::new_zeroizing(username, password.into_zeroizing())
-            .map_err(|_| Failure::InvalidCredential)?,
-        _ => return Err(Failure::Authority),
-    };
-    Ok(Credential {
-        created_at,
-        host,
-        port,
-        generation,
-        transport,
-        authentication: Authentication::AppleDh(credentials),
-        native,
-    })
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The exact protocol handoff includes endpoint, creation identity, and authentication fields."
-)]
-fn apple_srp_credential(
-    created_at: chrono::DateTime<chrono::Utc>,
-    host: String,
-    port: u64,
-    generation: i64,
-    transport: ResolveResponseResolvedTransportTransport,
-    authentication: ResolveResponseResolvedTransportAuthentication,
-    security: ResolveResponseResolvedTransportSecurity,
-    supports_ssh: bool,
-) -> Result<Credential, Failure> {
-    let (port, transport, native) =
-        apple_endpoint(&host, port, generation, transport, supports_ssh)?;
-    let credentials = match (authentication, security) {
+            .map(Authentication::AppleDh),
         (
-            ResolveResponseResolvedTransportAuthentication::AppleSrpUsernamePassword {
-                username,
-                password,
-            },
-            ResolveResponseResolvedTransportSecurity::AppleSrp,
+            AppleProfile::Srp,
+            Security::AppleSrp,
+            Method::AppleSrpUsernamePassword { username, password },
         ) => AppleSrpCredentials::new_zeroizing(username, password.into_zeroizing())
-            .map_err(|_| Failure::InvalidCredential)?,
-        _ => return Err(Failure::Authority),
-    };
-    Ok(Credential {
-        created_at,
-        host,
-        port,
-        generation,
-        transport,
-        authentication: Authentication::AppleSrp(credentials),
-        native,
-    })
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The exact protocol handoff includes endpoint, creation identity, and authentication fields."
-)]
-fn apple_rsa_srp_credential(
-    created_at: chrono::DateTime<chrono::Utc>,
-    host: String,
-    port: u64,
-    generation: i64,
-    transport: ResolveResponseResolvedTransportTransport,
-    authentication: ResolveResponseResolvedTransportAuthentication,
-    security: ResolveResponseResolvedTransportSecurity,
-    supports_ssh: bool,
-) -> Result<Credential, Failure> {
-    let (port, transport, native) =
-        apple_endpoint(&host, port, generation, transport, supports_ssh)?;
-    let credentials = match (authentication, security) {
+            .map(Authentication::AppleSrp),
         (
-            ResolveResponseResolvedTransportAuthentication::AppleRsaSrpUsernamePassword {
-                username,
-                password,
-            },
-            ResolveResponseResolvedTransportSecurity::AppleRsaSrp,
+            AppleProfile::RsaSrp,
+            Security::AppleRsaSrp,
+            Method::AppleRsaSrpUsernamePassword { username, password },
         ) => AppleRsaSrpCredentials::new_zeroizing(username, password.into_zeroizing())
-            .map_err(|_| Failure::InvalidCredential)?,
+            .map(Authentication::AppleRsaSrp),
         _ => return Err(Failure::Authority),
-    };
+    }
+    .map_err(|_| Failure::InvalidCredential)?;
     Ok(Credential {
         created_at,
         host,
         port,
         generation,
         transport,
-        authentication: Authentication::AppleRsaSrp(credentials),
+        authentication,
         native,
     })
 }
@@ -827,82 +801,13 @@ impl Authority {
                     )
                     .map(|credential| (credential, device_policy));
                 }
-                ResolveResponse::ResolvedAppleVncPassword {
-                    host,
-                    port,
-                    generation,
-                    transport,
-                    authentication,
-                    security,
-                } => {
-                    return apple_vnc_password_credential(
+                apple @ (ResolveResponse::ResolvedAppleVncPassword { .. }
+                | ResolveResponse::ResolvedAppleDh { .. }
+                | ResolveResponse::ResolvedAppleSrp { .. }
+                | ResolveResponse::ResolvedAppleRsaSrp { .. }) => {
+                    return apple_credential(
                         created_at.ok_or(Failure::Authority)?,
-                        host,
-                        port,
-                        generation,
-                        transport,
-                        authentication,
-                        security,
-                        supports_ssh,
-                    )
-                    .map(|credential| (credential, device_policy));
-                }
-                ResolveResponse::ResolvedAppleDh {
-                    host,
-                    port,
-                    generation,
-                    transport,
-                    authentication,
-                    security,
-                } => {
-                    return apple_dh_credential(
-                        created_at.ok_or(Failure::Authority)?,
-                        host,
-                        port,
-                        generation,
-                        transport,
-                        authentication,
-                        security,
-                        supports_ssh,
-                    )
-                    .map(|credential| (credential, device_policy));
-                }
-                ResolveResponse::ResolvedAppleSrp {
-                    host,
-                    port,
-                    generation,
-                    transport,
-                    authentication,
-                    security,
-                } => {
-                    return apple_srp_credential(
-                        created_at.ok_or(Failure::Authority)?,
-                        host,
-                        port,
-                        generation,
-                        transport,
-                        authentication,
-                        security,
-                        supports_ssh,
-                    )
-                    .map(|credential| (credential, device_policy));
-                }
-                ResolveResponse::ResolvedAppleRsaSrp {
-                    host,
-                    port,
-                    generation,
-                    transport,
-                    authentication,
-                    security,
-                } => {
-                    return apple_rsa_srp_credential(
-                        created_at.ok_or(Failure::Authority)?,
-                        host,
-                        port,
-                        generation,
-                        transport,
-                        authentication,
-                        security,
+                        apple,
                         supports_ssh,
                     )
                     .map(|credential| (credential, device_policy));

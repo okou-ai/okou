@@ -4,6 +4,7 @@ import ai.okou.android.state.rememberSettingsChoiceFocus
 import ai.okou.android.state.rememberSettingsFlag
 import ai.okou.android.updates.updateFocusOutline
 import android.os.Build
+import android.view.WindowManager.LayoutParams.MATCH_PARENT
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.compose.BackHandler
@@ -77,6 +78,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -194,9 +196,7 @@ internal fun SettingsRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val muted = colors.onSurfaceVariant
-    val action =
-        if (onClick == null) Modifier
-        else Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    val action = if (onClick == null) Modifier else Modifier.settingsRowClickable(enabled, onClick)
     Row(
         modifier
             .fillMaxWidth()
@@ -286,6 +286,7 @@ internal fun SettingsSwitchRow(
             Modifier.updateFocusOutline(
                     RoundedCornerShape(12.dp),
                     MaterialTheme.colorScheme.onSurface,
+                    keyboardOnly = true,
                 )
                 .toggleable(
                     checked,
@@ -432,6 +433,16 @@ internal fun SettingsModal(
                     decorFitsSystemWindows = !fitContentInsets,
                 ),
         ) {
+            if (!fullScreen) {
+                val window = (LocalView.current.parent as DialogWindowProvider).window
+                SideEffect {
+                    // Keep window measurement independent of panel height and its animations.
+                    // Dialog still centers the measured panel and handles presses outside it.
+                    if (window.attributes.height != MATCH_PARENT) {
+                        window.setLayout(MATCH_PARENT, MATCH_PARENT)
+                    }
+                }
+            }
             Surface(
                 if (fullScreen) Modifier.fillMaxSize()
                 else Modifier.padding(horizontal = 24.dp).widthIn(max = 460.dp).fillMaxWidth(),
@@ -1119,7 +1130,20 @@ internal fun SettingsRadioRow(
     }
 }
 
-private val settingsChoiceRipple = ripple(enableFocusIndication = false)
+private val settingsRowRipple = ripple(enableFocusIndication = false)
+
+@Composable
+internal fun Modifier.settingsRowClickable(enabled: Boolean, onClick: () -> Unit): Modifier {
+    val shape = RoundedCornerShape(12.dp)
+    return updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
+        .clickable(
+            interactionSource = null,
+            indication = settingsRowRipple,
+            enabled = enabled,
+            role = Role.Button,
+            onClick = onClick,
+        )
+}
 
 @Composable
 internal fun SettingsChoiceRow(
@@ -1145,7 +1169,7 @@ internal fun SettingsChoiceRow(
             .selectable(
                 selected,
                 interactionSource = null,
-                indication = settingsChoiceRipple,
+                indication = settingsRowRipple,
                 enabled = enabled,
                 role = Role.RadioButton,
                 onClick = onClick,

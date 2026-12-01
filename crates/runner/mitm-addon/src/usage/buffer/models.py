@@ -123,7 +123,7 @@ class _DeliveringFlush:
     trigger: UsageFlushTrigger
     flush_generation: int
     remaining_batch_count: int
-    retryable_batches: list[_PendingBatch] = field(default_factory=list)
+    retryable_batch_ids: set[int] = field(default_factory=set)
 
 
 @dataclass(frozen=True)

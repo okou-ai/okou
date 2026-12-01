@@ -2737,6 +2737,7 @@ const startNormalSendAttachmentPreparation$ = command(
       { ...args, attachmentRecords },
       signal,
     );
+    args.enqueueTiming?.observeContextDependency("authorization", authorize);
     waitUntil(authorize);
     if (!attachmentRecords) {
       return { authorize, attachments: undefined };
@@ -2806,13 +2807,25 @@ const startNormalSendReads$ = command(
         requireVisibleThread: args.requireVisibleThread,
         presentationIds,
         userTemplateIds,
+        observeGlobalModelCatalogTiming:
+          args.enqueueTiming?.recordModelCatalogTiming,
       },
     );
     const { context } = graph;
     const existingThread =
       body.threadId === undefined ? undefined : get(graph.existingThread$);
     waitUntil(settle(get(context.modelFacts$)));
-    waitUntil(settle(get(context.memberMetadata$)));
+    const memberMetadata = get(context.memberMetadata$);
+    waitUntil(settle(memberMetadata));
+    args.enqueueTiming?.observeContextDependency(
+      "chat_member_snapshot",
+      existingThread ?? memberMetadata,
+    );
+    // modelFacts has already started this shared model catalog read.
+    args.enqueueTiming?.observeContextDependency(
+      "model_catalog",
+      get(graph.globalModelCatalog$),
+    );
     waitUntil(settle(get(context.executionPackageSources$)));
     waitUntil(
       settle(
@@ -2936,6 +2949,7 @@ const prepareNormalSendContext$ = command(
     } = bootstrap;
     const args = request;
     const models = settle(set(prepareNormalSendModels$, context, signal));
+    args.enqueueTiming?.observeContextDependency("model_inputs", models);
     waitUntil(models);
     const existing = await existingThread;
     signal.throwIfAborted();

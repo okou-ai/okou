@@ -139,6 +139,7 @@ internal fun ChatComposerField(
     onFollowupInserted: () -> Unit = {},
     beforeSend: () -> Unit = {},
     sendAvailable: Boolean = true,
+    workspacePreparing: Boolean = false,
     connectorOptions: ChatConnectorOptions? = null,
     manageConnectors: (ConnectorAccountTarget?) -> Unit = {},
     defaultModel: DefaultModelSettings? = null,
@@ -150,6 +151,12 @@ internal fun ChatComposerField(
     attachmentImages: InlineArtifactImages? = null,
     stopPlacement: ConversationStopPlacement? = null,
     appBarHeight: Dp = 64.dp,
+    inputLabel: Int = R.string.composer_message,
+    focusOnOpen: Boolean = false,
+    editAvailable: Boolean = true,
+    submitInPlace: ((AttachmentSkip?) -> Unit)? = null,
+    newChatProject: String? = null,
+    editorKey: Any = target.key,
 ) {
     val state by model.uiState.collectAsStateWithLifecycle()
     val connectorSave = connectorOptions?.let { options ->
@@ -165,7 +172,7 @@ internal fun ChatComposerField(
     val entry = state.entry(target)
     val attachments = state.attachments(target)
     val draftKey = state.draftKey(target)
-    val input = rememberJournalEditor(state.journal?.let { entry.text }, target.key)
+    val input = rememberJournalEditor(state.journal?.let { entry.text }, editorKey)
     val window = currentWindowSizeDp()
     val shortWindow = isShortWindowHeight(window.height)
     val listPaneWidth = workspaceListPaneWidth(window.width, window.height)
@@ -179,8 +186,12 @@ internal fun ChatComposerField(
         }
     val colors = MaterialTheme.colorScheme
     val cardShape = RoundedCornerShape(20.dp)
-    val label = stringResource(R.string.composer_message)
+    val label = stringResource(inputLabel)
     val sendLabel = stringResource(R.string.composer_send)
+    val destination = newChatProject.takeIf { entry.createdThreadId == null }
+    val editorDescription =
+        destination?.let { stringResource(R.string.composer_project_destination, label, it) }
+            ?: label
     val connectorStatus = connectorSave?.let { stringResource(it.message()) }
     val textStyle =
         MaterialTheme.typography.bodyLarge.copy(
@@ -197,10 +208,11 @@ internal fun ChatComposerField(
     var inputFocused by remember { mutableStateOf(false) }
     val restoreFocusOnResize = remember(shortWindow) { inputFocused }
     val currentShortWindow by rememberUpdatedState(shortWindow)
-    val editorFocus = remember(target.key) { FocusRequester() }
-    val sendFocus = remember(target.key) { FocusRequester() }
-    val attachmentOptionsFocus = remember(target.key) { FocusRequester() }
+    val editorFocus = remember(editorKey) { FocusRequester() }
+    val sendFocus = remember(editorKey) { FocusRequester() }
+    val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
     val latestInput by rememberUpdatedState(input)
+    var inputBeforeOptions by remember(target.key) { mutableStateOf<TextFieldValue?>(null) }
     val hasDraft = state.journal != null
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
@@ -290,7 +302,8 @@ internal fun ChatComposerField(
         if (!canRequestSend(current) || current.attachmentSkip(target) != skip) return false
         focus.clearFocus()
         beforeSend()
-        model.send(target, defaultModel?.state?.value?.options, skip)
+        if (submitInPlace == null) model.send(target, defaultModel?.state?.value?.options, skip)
+        else submitInPlace(skip)
         return true
     }
     fun dismissAttachmentConfirmation() {
@@ -361,10 +374,17 @@ internal fun ChatComposerField(
         editorFocus.requestFocus()
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(target.key, focusOnOpen, hasDraft) {
+        if (focusOnOpen && hasDraft && editAvailable) {
+            withFrameNanos {}
+            editorFocus.requestFocus()
+            keyboard?.show()
+        }
+    }
     DisposableEffect(model, target, lifecycle) {
         fun open() {
             model.open(target)
-            model.observe(target)
+            if (submitInPlace == null) model.observe(target)
         }
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) open()
@@ -391,10 +411,20 @@ internal fun ChatComposerField(
         val textSpace = maxHeight - cardVerticalPadding * 2
         val availableTextHeight =
             minOf(maximumTextHeight, textSpace).coerceAtLeast(minimumTextHeight)
-        ComposerScroll(keepEditorAnchored = { inputFocused && textSpace >= minimumTextHeight }) {
-            ComposerFeedback(model, target, state, entry)
+        ComposerScroll(
+            destination,
+            keepEditorAnchored = { inputFocused && textSpace >= minimumTextHeight },
+        ) { cardAnchor ->
+            ComposerFeedback(
+                model,
+                target,
+                state,
+                entry,
+                showDeliveryFeedback = submitInPlace == null,
+            )
             Column(
                 Modifier.fillMaxWidth()
+                    .then(cardAnchor)
                     .onGloballyPositioned {
                         val position = it.positionInWindow()
                         val x = position.x.roundToInt()
@@ -453,7 +483,8 @@ internal fun ChatComposerField(
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     if (
-                        connectorOptions != null ||
+                        workspacePreparing ||
+                            connectorOptions != null ||
                             defaultModel != null ||
                             attachmentPicker != null ||
                             workflowCatalog != null
@@ -471,6 +502,18 @@ internal fun ChatComposerField(
                             conversationSnackbar = conversationSnackbar,
                             onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
                             buttonFocus = attachmentOptionsFocus,
+                            workspacePreparing = workspacePreparing,
+                            onOpen = {
+                                inputBeforeOptions = latestInput.value.takeIf { inputFocused }
+                            },
+                            onRestoreEditor = {
+                                val previous = inputBeforeOptions
+                                val editor = latestInput
+                                if (previous != null && previous.text == editor.value.text) {
+                                    editor.edit(editor.value.copy(selection = previous.selection))
+                                }
+                                inputBeforeOptions = null
+                            },
                             attachmentPickerActive = attachmentPicker?.active == true,
                             selectWorkflow =
                                 workflowCatalog?.let { { item -> chooseWorkflow(item, null) } },
@@ -560,8 +603,8 @@ internal fun ChatComposerField(
                                         true
                                     }
                                     .testTag("message_input")
-                                    .semantics { contentDescription = label },
-                            enabled = state.journal != null,
+                                    .semantics { contentDescription = editorDescription },
+                            enabled = state.journal != null && editAvailable,
                             textStyle = textStyle,
                             cursorBrush = SolidColor(colors.onSurface),
                             singleLine = shortWindow,
@@ -720,7 +763,11 @@ internal fun composerHorizontalInset(window: IntSize) =
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ComposerScroll(keepEditorAnchored: () -> Boolean, content: @Composable () -> Unit) {
+private fun ComposerScroll(
+    destination: String?,
+    keepEditorAnchored: () -> Boolean,
+    content: @Composable (Modifier) -> Unit,
+) {
     val scroll = rememberScrollState()
     val anchor = rememberUpdatedState(keepEditorAnchored)
     val defaultSpec = LocalBringIntoViewSpec.current
@@ -739,9 +786,13 @@ private fun ComposerScroll(keepEditorAnchored: () -> Boolean, content: @Composab
                 }
             }
         }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides composerSpec) {
-        Column(Modifier.verticalScroll(scroll, reverseScrolling = true)) {
-            CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec, content = content)
+    ComposerDestinationOverlay(destination) { cardAnchor ->
+        CompositionLocalProvider(LocalBringIntoViewSpec provides composerSpec) {
+            Column(Modifier.verticalScroll(scroll, reverseScrolling = true)) {
+                CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
+                    content(cardAnchor)
+                }
+            }
         }
     }
 }
@@ -752,6 +803,7 @@ private fun ComposerFeedback(
     target: ComposerTarget,
     state: ComposerState,
     entry: ComposerEntry,
+    showDeliveryFeedback: Boolean,
 ) {
     val actionColors =
         ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)
@@ -776,12 +828,13 @@ private fun ComposerFeedback(
         )
         TextButton(
             onClick = { model.restoreDraft(target, key) },
-            enabled = entry.text.isEmpty() && state.attachments(target).isEmpty(),
+            enabled = state.canRestoreDraft(target),
             colors = actionColors,
         ) {
             Text(stringResource(R.string.composer_restore_draft))
         }
     }
+    if (!showDeliveryFeedback) return
     val busy = target.key in state.busy
     val connectorSetupFailed = state.connectorSetupFailed(target.key)
     if (connectorSetupFailed) {

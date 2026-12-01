@@ -92,6 +92,7 @@ data class ReadyWorkspace(
     val connectors: ConnectorModel? = null,
     val search: WorkspaceSearchModel,
     internal val namePresentation: WorkspaceNamePresentation,
+    val forYou: ai.okou.android.foryou.ForYouModel? = null,
 ) {
     // Cached refresh results can outlive the workflow destination and the Activity.
     internal val workflowReadAnnouncements = workflows?.let { WorkflowReadAnnouncements() }
@@ -100,12 +101,16 @@ data class ReadyWorkspace(
 sealed interface OpeningWorkspace {
     val identity: WorkspaceIdentity
 
-    data class CheckingAccess(override val identity: WorkspaceIdentity) : OpeningWorkspace
+    data class CheckingAccess(
+        override val identity: WorkspaceIdentity,
+        val draftComposer: ChatComposerModel? = null,
+    ) : OpeningWorkspace
 
     data class Cached(
         override val identity: WorkspaceIdentity,
         val chats: ChatListModel,
         val projectExpansion: ProjectExpansionModel,
+        val draftComposer: ChatComposerModel,
     ) : OpeningWorkspace
 
     data class Authorized(
@@ -331,6 +336,22 @@ class SessionModel(
         val cachedMembership = initialIdentity?.let {
             authentication.cachedWorkspaceMembership(session)
         }
+        val draftComposer =
+            initialIdentity
+                ?.takeIf { checkingFrom == null && selection == null }
+                ?.let { identity ->
+                    val store = presentation ?: ViewModelStore().also { presentation = it }
+                    store.workspaceModel("startup-draft") {
+                        ChatComposerModel(
+                            null,
+                            composerJournal,
+                            identity,
+                            { current(ticket, snapshot) },
+                            {},
+                            {},
+                        )
+                    }
+                }
         publishSessionState(
             checkingFrom?.copy(checkingWorkspace = true)
                 ?: SessionUiState(
@@ -342,7 +363,7 @@ class SessionModel(
                         initialIdentity
                             ?.takeIf { selection == null }
                             ?.let {
-                                OpeningWorkspace.CheckingAccess(it)
+                                OpeningWorkspace.CheckingAccess(it, draftComposer)
                             },
                 ),
         )
@@ -398,8 +419,7 @@ class SessionModel(
                     ) {
                         val gate = CompletableDeferred<Unit>(currentCoroutineContext()[Job])
                         val owner = createWorkspace(preparedIdentity, ticket, snapshot, gate)
-                        val store = ViewModelStore()
-                        presentation = store
+                        val store = checkNotNull(presentation)
                         val cached =
                             OpeningWorkspace.Cached(
                                 preparedIdentity,
@@ -407,6 +427,7 @@ class SessionModel(
                                 store.workspaceModel {
                                     ProjectExpansionModel(projectExpansionStore, preparedIdentity)
                                 },
+                                checkNotNull(draftComposer),
                             )
                         cached.chats.restoreStartupCache(checkNotNull(preparation))
                         preparation = null
@@ -877,6 +898,18 @@ class SessionModel(
                     )
                 }
             }
+        val forYou =
+            owner.forYou?.let { service ->
+                store.workspaceModel {
+                    ai.okou.android.foryou.ForYouModel(
+                        service,
+                        opened.chats,
+                        opened.composer,
+                        { current(ticket, snapshot) },
+                        { workspaceFailure(ticket, snapshot, it) },
+                    )
+                }
+            }
         mutable.value =
             mutable.value.copy(
                 stage = SessionStage.Ready,
@@ -898,6 +931,7 @@ class SessionModel(
                         connectors = connectors,
                         search = opened.search,
                         namePresentation = opened.namePresentation,
+                        forYou = forYou,
                     ),
                 working = false,
                 cachedPreferences = null,

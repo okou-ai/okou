@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.33.20](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.19...runner-remote-v0.33.20) (2026-12-01)
+
+## [0.33.19](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.18...runner-remote-v0.33.19) (2026-12-01)
+
+
+### Refactoring
+
+* **runner-remote:** unify apple vnc credential assembly ([#52172](https://github.com/okou-ai/okou/issues/52172)) ([8858647](https://github.com/okou-ai/okou/commit/88586479ad58905efea6b164ecd084d2d1886bc8))
+
+## [0.33.18](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.17...runner-remote-v0.33.18) (2026-11-30)
+
 ## [0.33.17](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.16...runner-remote-v0.33.17) (2026-11-30)
 
 ## [0.33.16](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.15...runner-remote-v0.33.16) (2026-11-30)

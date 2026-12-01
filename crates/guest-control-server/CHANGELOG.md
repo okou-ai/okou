@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.24.170](https://github.com/okou-ai/okou/compare/guest-control-server-v0.24.169...guest-control-server-v0.24.170) (2026-12-01)
+
+## [0.24.169](https://github.com/okou-ai/okou/compare/guest-control-server-v0.24.168...guest-control-server-v0.24.169) (2026-12-01)
+
+
+### Refactoring
+
+* **guest-control:** centralize worker terminal frame publication ([#52186](https://github.com/okou-ai/okou/issues/52186)) ([a726f07](https://github.com/okou-ai/okou/commit/a726f07409b26697c660a865ca82e3c97a8dc3df))
+
+## [0.24.168](https://github.com/okou-ai/okou/compare/guest-control-server-v0.24.167...guest-control-server-v0.24.168) (2026-11-30)
+
 ## [0.24.167](https://github.com/okou-ai/okou/compare/guest-control-server-v0.24.166...guest-control-server-v0.24.167) (2026-11-29)
 
 

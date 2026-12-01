@@ -303,6 +303,12 @@ internal interface CanonicalApi {
         @Header("Authorization") token: String,
     ): Response<WorkspaceWorkflowAutomations>
 
+    @GET("/api/workflow-automations/{id}")
+    suspend fun `workflowAutomation`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<WorkflowAutomation>
+
     @POST("/api/workflows/{workflowId}/automations")
     suspend fun `createWorkflowAutomation`(
         @Header("Authorization") token: String,
@@ -432,6 +438,47 @@ internal interface CanonicalApi {
     suspend fun `suggestionFeedSources`(
         @Header("Authorization") token: String,
     ): Response<SuggestionFeedSources>
+
+    @GET("/api/feed/summary")
+    suspend fun `forYouSummary`(@Header("Authorization") token: String): Response<ForYouSummary>
+
+    @GET("/api/feed/items")
+    suspend fun `forYouCardsWire`(
+        @Header("Authorization") token: String,
+        @QueryMap parameters: Map<String, String>,
+    ): Response<ForYouCards>
+
+    @POST("/api/feed/items/{id}/read")
+    suspend fun `markForYouRead`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<ForYouRead>
+
+    @POST("/api/feed/items/{id}/suggestion/consume")
+    suspend fun `forYouConsume`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: ForYouConsumeRequest,
+    ): Response<ForYouConsumedCard>
+
+    @POST("/api/feed/items/{id}/suggestion/feedback")
+    suspend fun `forYouFeedback`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: ForYouFeedbackRequest,
+    ): Response<ForYouFeedbackResult>
+
+    @POST("/api/feed/items/{id}/dismiss")
+    suspend fun `dismissForYouEvent`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<Unit>
+
+    @GET("/api/chat-threads/{id}/metadata")
+    suspend fun `chatThreadMetadata`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<ChatThreadMetadata>
 
     @GET("/api/me/3rd-party-subscriptions")
     suspend fun `recoverySubscriptions`(
@@ -694,6 +741,13 @@ internal interface CanonicalApi {
         @Path("id") `pathId`: String,
         @Body body: RenameProjectRequest,
     ): Response<ProjectRecord>
+
+    @POST("/api/projects/{id}/reorder")
+    suspend fun `reorderProject`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: ReorderProjectRequest,
+    ): Response<Unit>
 
     @PUT("/api/chat-threads/{id}/project")
     suspend fun `moveThreadToProject`(
@@ -1261,6 +1315,37 @@ internal fun WorkflowsQuery.toQueryParameters(): Map<String, String> {
             .count { it } == 1,
     ) {
         "Invalid WorkflowsQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
+}
+
+internal suspend fun CanonicalApi.`forYouCards`(
+    token: String,
+    query: ForYouCardsQuery,
+): Response<ForYouCards> = `forYouCardsWire`(token, query.toQueryParameters())
+
+internal fun ForYouCardsQuery.toQueryParameters(): Map<String, String> {
+    val value = Json.encodeToJsonElement(ForYouCardsQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all { it in setOf("type", "cursor") } &&
+                    (!value.containsKey("type") ||
+                        value["type"].let { field ->
+                            (field is JsonPrimitive &&
+                                field.isString &&
+                                field.content in setOf("suggestion", "event"))
+                        }) &&
+                    (!value.containsKey("cursor") ||
+                        value["cursor"].let { field ->
+                            (field is JsonPrimitive &&
+                                field.isString &&
+                                field.content.length >= 1 &&
+                                field.content.length <= 256)
+                        })),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid ForYouCardsQuery"
     }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }

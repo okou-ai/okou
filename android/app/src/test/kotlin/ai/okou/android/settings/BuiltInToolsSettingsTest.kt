@@ -454,7 +454,7 @@ class BuiltInToolsSettingsTest {
     }
 
     @Test
-    fun aNewerToolChoiceFollowsAnAmbiguousWriteWithoutReadingBack() = runTest {
+    fun aNewerToolChoiceFollowsAnUndocumentedConflictWithoutReadingBack() = runTest {
         val fixture = ToolFixture()
         val loseResponse = CompletableDeferred<Unit>()
         val writes = mutableListOf<Boolean>()
@@ -465,7 +465,7 @@ class BuiltInToolsSettingsTest {
                     if (!enabled) {
                         fixture.setEnabled(id, enabled)
                         loseResponse.await()
-                        throw ApiFailure.Http(503, null, null, null)
+                        throw ApiFailure.Http(409, null, null, null)
                     }
                     return fixture.setEnabled(id, enabled)
                 }

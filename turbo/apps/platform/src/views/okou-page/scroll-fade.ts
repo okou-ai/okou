@@ -36,17 +36,24 @@ export const SCROLL_FADE_Y_END = [
  * Conditional rather than unconditional like `SCROLL_FADE_Y_END`, whose
  * consumers always overflow: at rest the first row starts exactly at the edge,
  * and fading it there would state a hidden row that does not exist. Base UI's
- * `ScrollArea.Root` already publishes the answer as `data-overflow-y-start`, so
- * this reads it off the ancestor instead of measuring the box a second time --
- * the root has to carry `group` for the variant to see it.
+ * `ScrollArea.Viewport` already publishes the answer as its own
+ * `data-overflow-y-start`, so this reads it off the element it masks instead
+ * of measuring the box a second time. It needs no `group` on the root: a
+ * page-wide scroller holds content that uses the unnamed `group-hover`, and an
+ * unnamed `group` around all of it would light up every such child whenever
+ * the pointer is anywhere on the page.
+ *
+ * `PageScrollArea` takes it for every workspace page whose header stays in
+ * place, so content fades as it passes under the header instead of the header
+ * painting a backdrop over the canvas.
  *
  * The 20px matches the end fade, and is spelled literally because Tailwind
  * scans for class names rather than resolving constants. The two are one
  * decision; change them together.
  */
 export const SCROLL_FADE_Y_START_WHEN_OVERFLOWING = [
-  "group-data-[overflow-y-start]:[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
-  "group-data-[overflow-y-start]:[mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
+  "data-[overflow-y-start]:[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
+  "data-[overflow-y-start]:[mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
 ].join(" ");
 
 /**
@@ -71,8 +78,7 @@ export const SCROLL_FADE_X_WHEN_OVERFLOWING = [
  * Both vertical edges, each drawn only while the scroller has content past it:
  * for a short list in a popover that can sit at rest, mid-scroll, or at the
  * end. Reads Base UI's `data-overflow-y-start` / `data-overflow-y-end` off the
- * `ScrollArea.Root`, which has to carry `group`, as
- * `SCROLL_FADE_Y_START_WHEN_OVERFLOWING` does. The stacked variant is more
+ * `ScrollArea.Root`, which has to carry `group`. The stacked variant is more
  * specific than either single one, so it wins while both edges overflow.
  *
  * The 20px matches the other vertical fades; change them together.

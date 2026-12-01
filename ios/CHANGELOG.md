@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.76.1](https://github.com/okou-ai/okou/compare/ios-v0.76.0...ios-v0.76.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* preserve run finalization failure reasons ([#52127](https://github.com/okou-ai/okou/issues/52127)) ([918eace](https://github.com/okou-ai/okou/commit/918eace2223209bc6a6858504127967302879b62))
+
+## [0.76.0](https://github.com/okou-ai/okou/compare/ios-v0.75.1...ios-v0.76.0) (2026-11-30)
+
+
+### Features
+
+* **ios:** align chat message information architecture and native layouts ([#52031](https://github.com/okou-ai/okou/issues/52031)) ([35cf227](https://github.com/okou-ai/okou/commit/35cf22764bb2e57f52f7d00f8b27f83647cb1c5b))
+
+## [0.75.1](https://github.com/okou-ai/okou/compare/ios-v0.75.0...ios-v0.75.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ios:** preserve sources in for you draft handoffs ([#52078](https://github.com/okou-ai/okou/issues/52078)) ([8f07e2a](https://github.com/okou-ai/okou/commit/8f07e2a6aa63c402d7cfd7438cf2c2b7394c4dfd))
+* **ios:** upload chat attachment parts concurrently and retry transient failures ([#52073](https://github.com/okou-ai/okou/issues/52073)) ([61dd9a8](https://github.com/okou-ai/okou/commit/61dd9a878452e587a37a9467337159977f712fc3))
+
 ## [0.75.0](https://github.com/okou-ai/okou/compare/ios-v0.74.4...ios-v0.75.0) (2026-11-30)
 
 

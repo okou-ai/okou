@@ -3055,7 +3055,6 @@
       "loading": "खाते लोड हो रहे हैं…",
       "loadMore": "और लोड करें",
       "managerTitle": "{{connector}} खाते प्रबंधित करें",
-      "namePresetCustom": "कस्टम",
       "namePresets": {
         "company": "कंपनी",
         "customer": "ग्राहक",
@@ -3064,8 +3063,7 @@
         "secondary": "द्वितीयक",
         "work": "कार्य"
       },
-      "namePromptCustomHint": "बिना नाम के सहेजने के लिए खाली छोड़ें।",
-      "namePromptDescription": "आप इसे छोड़ सकते हैं और खाते को बाद में नाम दे सकते हैं।",
+      "namePromptDescription": "वैकल्पिक। आप इसका नाम कभी भी बदल सकते हैं।",
       "namePromptTitle": "अपने {{connector}} खाते को नाम दें",
       "noAccounts": "कोई खाता नहीं",
       "noAccountsFound": "कोई खाता नहीं मिला",
@@ -5756,6 +5754,7 @@
         "resetTimeUnavailable": "रीसेट समय अनुपलब्ध",
         "usage": "{{provider}} उपयोग",
         "usageRemaining": "{{provider}} {{window}} शेष",
+        "usageUnavailable": "उपयोग की जानकारी उपलब्ध नहीं है",
         "weeklyLimit": "साप्ताहिक सीमा"
       },
       "switchAccount": "खाता स्थानांतरित करें",

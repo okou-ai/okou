@@ -85,6 +85,11 @@
     <string name="chat_project_outside">Di luar proyek</string>
     <string name="chat_project_moved_named">Dipindahkan ke %1$s</string>
     <string name="chat_project_moved_outside">Dipindahkan ke luar proyek</string>
+    <string name="chat_project_archive">Arsipkan proyek</string>
+    <string name="chat_project_restore">Pulihkan proyek</string>
+    <string name="chat_project_move_up">Pindahkan proyek ke atas</string>
+    <string name="chat_project_move_down">Pindahkan proyek ke bawah</string>
+    <string name="chat_project_organization_failed">Proyek tidak dapat diperbarui.</string>
     <string name="chat_project_delete">Hapus proyek</string>
     <string name="chat_project_delete_title">Hapus proyek?</string>
     <string name="chat_project_delete_description">Chat di “%1$s” akan dipindahkan ke luar proyek. Tugas yang sedang berjalan akan dilanjutkan.</string>

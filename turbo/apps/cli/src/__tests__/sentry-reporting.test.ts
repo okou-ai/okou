@@ -6,6 +6,7 @@ import { http, HttpResponse } from "msw";
 import {
   afterAll,
   afterEach,
+  aroundEach,
   beforeAll,
   beforeEach,
   expect,
@@ -100,10 +101,14 @@ beforeEach(() => {
   );
 });
 
+aroundEach(async (runTest) => {
+  await Sentry.withIsolationScope(() => {
+    return Sentry.withScope(runTest);
+  });
+});
+
 afterEach(async () => {
   await Sentry.flush(2000);
-  Sentry.getCurrentScope().clear();
-  Sentry.getIsolationScope().clear();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });

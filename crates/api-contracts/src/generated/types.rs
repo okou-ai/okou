@@ -3496,6 +3496,9 @@ pub mod webhooks {
                 /// The run failed without a classified cause.
                 #[serde(rename = "unknown")]
                 Unknown,
+                /// Required run output failed to persist.
+                #[serde(rename = "finalization_failed")]
+                FinalizationFailed,
                 /// Session history exceeded its size limit.
                 #[serde(rename = "session_history_limit")]
                 SessionHistoryLimit,

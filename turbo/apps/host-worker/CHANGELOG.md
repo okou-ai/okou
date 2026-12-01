@@ -1,5 +1,70 @@
 # Changelog
 
+## [1.10.60](https://github.com/okou-ai/okou/compare/host-worker-v1.10.59...host-worker-v1.10.60) (2026-12-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.149.1
+    * @okouai/core bumped to 8.892.3
+    * @okouai/ui bumped to 1.22.71
+
+## [1.10.59](https://github.com/okou-ai/okou/compare/host-worker-v1.10.58...host-worker-v1.10.59) (2026-12-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.149.0
+    * @okouai/core bumped to 8.892.2
+    * @okouai/ui bumped to 1.22.70
+
+## [1.10.58](https://github.com/okou-ai/okou/compare/host-worker-v1.10.57...host-worker-v1.10.58) (2026-11-30)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.5
+    * @okouai/core bumped to 8.892.1
+    * @okouai/ui bumped to 1.22.69
+
+## [1.10.57](https://github.com/okou-ai/okou/compare/host-worker-v1.10.56...host-worker-v1.10.57) (2026-11-30)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.4
+    * @okouai/core bumped to 8.892.0
+    * @okouai/ui bumped to 1.22.68
+
+## [1.10.56](https://github.com/okou-ai/okou/compare/host-worker-v1.10.55...host-worker-v1.10.56) (2026-11-30)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.891.5
+    * @okouai/ui bumped to 1.22.67
+
+## [1.10.55](https://github.com/okou-ai/okou/compare/host-worker-v1.10.54...host-worker-v1.10.55) (2026-11-30)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.3
+    * @okouai/core bumped to 8.891.4
+    * @okouai/ui bumped to 1.22.66
+
 ## [1.10.54](https://github.com/okou-ai/okou/compare/host-worker-v1.10.53...host-worker-v1.10.54) (2026-11-30)
 
 

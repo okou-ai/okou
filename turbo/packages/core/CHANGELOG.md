@@ -1,5 +1,77 @@
 # Changelog
 
+## [8.892.3](https://github.com/okou-ai/okou/compare/core-v8.892.2...core-v8.892.3) (2026-12-01)
+
+
+### Performance Improvements
+
+* retire legacy workflow bundle compatibility ([#52168](https://github.com/okou-ai/okou/issues/52168)) ([9649aa2](https://github.com/okou-ai/okou/commit/9649aa26baf363f575e45ab98c81a891ea7cbdec))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.149.1
+
+## [8.892.2](https://github.com/okou-ai/okou/compare/core-v8.892.1...core-v8.892.2) (2026-12-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.149.0
+
+## [8.892.1](https://github.com/okou-ai/okou/compare/core-v8.892.0...core-v8.892.1) (2026-11-30)
+
+
+### Refactoring
+
+* **artifacts:** consolidate favorites under the library switch ([#52119](https://github.com/okou-ai/okou/issues/52119)) ([72c7375](https://github.com/okou-ai/okou/commit/72c73751a150668be57e7b1910183e1f1ddfe6b1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.5
+
+## [8.892.0](https://github.com/okou-ai/okou/compare/core-v8.891.5...core-v8.892.0) (2026-11-30)
+
+
+### Features
+
+* **core:** enable approved tiktok oauth for all workspaces ([#52120](https://github.com/okou-ai/okou/issues/52120)) ([e86bf51](https://github.com/okou-ai/okou/commit/e86bf51ad58dd403c394bbd7ec5a4999007729fd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.4
+
+## [8.891.5](https://github.com/okou-ai/okou/compare/core-v8.891.4...core-v8.891.5) (2026-11-30)
+
+
+### Bug Fixes
+
+* separate presentation context from generation intent ([#52082](https://github.com/okou-ai/okou/issues/52082)) ([a7b42e2](https://github.com/okou-ai/okou/commit/a7b42e294f9370dc5b08b52116446734857b18a9))
+
+## [8.891.4](https://github.com/okou-ai/okou/compare/core-v8.891.3...core-v8.891.4) (2026-11-30)
+
+
+### Performance Improvements
+
+* **api:** backfill legacy workflow bundles from cron ([#52059](https://github.com/okou-ai/okou/issues/52059)) ([c15dc68](https://github.com/okou-ai/okou/commit/c15dc6802f4eda806f212b52cc8c094157da9838))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.148.3
+
 ## [8.891.3](https://github.com/okou-ai/okou/compare/core-v8.891.2...core-v8.891.3) (2026-11-30)
 
 

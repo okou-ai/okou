@@ -22,6 +22,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +41,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Badge
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -73,6 +75,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -89,6 +92,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -121,6 +125,9 @@ internal val ChatListMotionEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private val projectPlacement = tween<IntOffset>(ProjectMotionMillis, easing = ChatListMotionEasing)
 private val projectChildFade = tween<Float>(ProjectMotionMillis, easing = ChatListMotionEasing)
 private val immediatePlacement = snap<IntOffset>()
+internal const val ForYouRowKey = "for-you"
+
+internal data class ForYouEntry(val unread: Long, val selected: Boolean, val open: () -> Unit)
 
 @Composable
 internal fun chatRowShapes(): ListItemShapes =
@@ -143,6 +150,8 @@ internal fun ChatListScreen(
     onMoveFocusFinished: (ProjectMoveFocus) -> Unit,
     renameThread: (String, Boolean) -> Unit,
     renameProject: (String, Boolean) -> Unit,
+    setProjectArchived: (String, Boolean) -> Boolean,
+    stepProject: (String, Boolean) -> Boolean,
     renamingProjectId: String?,
     renameFocus: WorkspaceRenameTarget?,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
@@ -157,12 +166,16 @@ internal fun ChatListScreen(
     wide: Boolean,
     newChatEnabled: Boolean,
     chatActionsEnabled: Boolean,
+    cachedRowsOpen: Boolean,
     startupSyncPending: Boolean,
     startupPending: Boolean,
     startupRecovery: @Composable (() -> Unit)?,
     dismissProjectRenameRejection: (ProjectRenameRejection) -> Unit,
+    forYou: ForYouEntry? = null,
     feedback: @Composable () -> Unit,
 ) {
+    val inboxForYou = forYou.takeIf { state.filter == ChatListFilter.Inbox }
+    val forYouOffset = if (inboxForYou == null) 0 else 1
     val draftIds by
         remember(composer, state.draftThreadIds) {
             derivedStateOf(structuralEqualityPolicy()) {
@@ -194,24 +207,41 @@ internal fun ChatListScreen(
     }
     val unreadAt = state.displayUnreadAt
     val pendingByProject =
-        remember(state.threads, state.filter, provisionalChats) {
+        remember(state.threads, state.projects, state.filter, provisionalChats) {
             if (state.filter != ChatListFilter.Inbox || provisionalChats.isEmpty()) emptyMap()
             else {
                 val confirmedIds = state.threads.mapTo(hashSetOf()) { it.id }
-                provisionalChats.filterNot { it.threadId in confirmedIds }.groupBy { it.projectId }
+                val archivedIds =
+                    state.projects.filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
+                provisionalChats
+                    .filterNot {
+                        it.threadId in confirmedIds || it.projectId in archivedIds
+                    }
+                    .groupBy { it.projectId }
             }
         }
     val indicators = state.indicators?.threads.orEmpty()
     val unreadChatIds = remember(unreadAt, state.readIntents) { state.unreadChatIds() }
+    val projectUnreadChatIds =
+        remember(
+            unreadAt,
+            unreadChatIds,
+            state.threads,
+            state.projects,
+            state.projectList.archivingProjectId,
+        ) {
+            state.projectUnreadChatIds(unreadChatIds)
+        }
     val groups =
         rememberChatListGroups(
             state.threads,
             state.projects,
             state.filter,
-            unreadChatIds,
+            projectUnreadChatIds,
             pendingByProject.keys,
         )
     val knownProjects = remember(state.projects) { state.projects.mapTo(hashSetOf()) { it.id } }
+    val inboxProjects = remember(state.projects) { state.projects.filter { it.archived != true } }
     val renameRejection =
         state.projectRenameRejection?.takeUnless { it.projectId == renamingProjectId }
     val projectNoticeIds =
@@ -255,14 +285,18 @@ internal fun ChatListScreen(
             )
         }
     val collapsedActivity =
-        remember(sections, indicators, unreadChatIds) {
+        remember(sections, indicators, projectUnreadChatIds) {
             buildMap {
                 for (section in sections) {
                     if (section.collapsed) {
                         val group = section.group
                         put(
                             checkNotNull(group.project).id,
-                            collapsedProjectActivity(group.threads, indicators, unreadChatIds),
+                            collapsedProjectActivity(
+                                group.threads,
+                                indicators,
+                                projectUnreadChatIds,
+                            ),
                         )
                     }
                 }
@@ -373,7 +407,7 @@ internal fun ChatListScreen(
         feedback = feedback,
     ) { viewportHeight, bottomSpace, inlineControls ->
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
-            sections.findScrollAnchor(key, offset, projectNoticeIds)
+            sections.findScrollAnchor(key, offset, projectNoticeIds, leadingRows = forYouOffset)
         }
         if (moveFocus != null) {
             val pending = state.pendingRowActions[moveFocus.threadId] == ChatRowAction.MoveProject
@@ -381,9 +415,11 @@ internal fun ChatListScreen(
                 if (moveFocusSection?.collapsed == true) {
                     val key = projectRowKey(moveFocus.projectId)
                     if (listState.layoutInfo.visibleItemsInfo.none { it.key == key }) {
-                        sections.findScrollAnchor(key, 0, projectNoticeIds)?.let {
-                            listState.requestScrollToItem(it.index)
-                        }
+                        sections
+                            .findScrollAnchor(key, 0, projectNoticeIds, leadingRows = forYouOffset)
+                            ?.let {
+                                listState.requestScrollToItem(it.index)
+                            }
                     }
                 } else if (moveFocusSection != null || !pending) {
                     onMoveFocusFinished(moveFocus)
@@ -397,6 +433,7 @@ internal fun ChatListScreen(
                         renameFocusKey,
                         0,
                         projectNoticeIds,
+                        leadingRows = forYouOffset,
                         allowCollapsedChat = false,
                     )
                 if (anchor == null) onRenameFocusFinished(renameFocus)
@@ -434,20 +471,38 @@ internal fun ChatListScreen(
         }
         val undoFocus = undoReturnFocus.pending
         val inputMode = LocalInputModeManager.current
+        fun finishUndoFocus(request: DirectoryReturnFocus.Request) {
+            if (
+                undoReturnFocus.isCurrent(request, inputMode.inputMode) &&
+                    inputMode.inputMode == InputMode.Keyboard
+            ) {
+                val visible =
+                    chatActionsEnabled &&
+                        listState.layoutInfo.visibleItemsInfo.any { it.key == request.rowKey }
+                if (!visible || !undoRowFocus.requestFocus()) listFocus.requestFocus()
+            }
+            undoReturnFocus.finish(request)
+        }
         val restoreUndoFocus =
             if (undoFocus == null) Modifier
-            else
-                Modifier.onGloballyPositioned {
-                    if (undoReturnFocus.isCurrent(undoFocus, inputMode.inputMode)) {
-                        val visible =
-                            chatActionsEnabled &&
-                                listState.layoutInfo.visibleItemsInfo.any {
-                                    it.key == undoFocus.rowKey
-                                }
-                        if (!visible || !undoRowFocus.requestFocus()) listFocus.requestFocus()
+            else {
+                val size = undoFocus.revealItemSize
+                val anchor =
+                    if (chatActionsEnabled && size != null)
+                        sections.findScrollAnchor(undoFocus.rowKey, 0, projectNoticeIds)
+                    else null
+                if (anchor == null || size == null) {
+                    Modifier.onGloballyPositioned { finishUndoFocus(undoFocus) }
+                } else {
+                    LaunchedEffect(undoFocus, anchor) {
+                        if (undoReturnFocus.isCurrent(undoFocus, inputMode.inputMode)) {
+                            listState.revealMovedProject(undoFocus.rowKey, anchor.index, size)
+                        }
+                        finishUndoFocus(undoFocus)
                     }
-                    undoReturnFocus.finish(undoFocus)
+                    Modifier
                 }
+            }
         LazyColumn(
             Modifier.widthIn(max = 720.dp)
                 .fillMaxSize()
@@ -473,6 +528,19 @@ internal fun ChatListScreen(
                 ),
             state = listState,
         ) {
+            if (inboxForYou != null) {
+                item(key = ForYouRowKey) {
+                    ForYouRow(
+                        inboxForYou,
+                        Modifier.padding(top = 4.dp)
+                            .then(
+                                if (undoFocus?.rowKey == ForYouRowKey)
+                                    Modifier.focusRequester(undoRowFocus)
+                                else Modifier,
+                            ),
+                    )
+                }
+            }
             item(key = "list_header") {
                 ChatListHeader(
                     resultViewportHeight =
@@ -480,7 +548,8 @@ internal fun ChatListScreen(
                         else 0.dp,
                     controls = {
                         if (inlineControls != null) inlineControls()
-                        else if (state.filter == ChatListFilter.Inbox) Spacer(Modifier.height(4.dp))
+                        else if (state.filter == ChatListFilter.Inbox && inboxForYou == null)
+                            Spacer(Modifier.height(4.dp))
                         startupRecovery?.invoke()
                         if (state.filter != ChatListFilter.Inbox) {
                             ChatListFilterHeading(state.filter) {
@@ -530,13 +599,84 @@ internal fun ChatListScreen(
                     val pending = section.provisionalChats
                     if (project != null) {
                         val deleting = state.projectList.isDeleting(project.id)
-                        item(key = projectRowKey(project.id)) {
+                        val key = projectRowKey(project.id)
+                        item(key = key) {
+                            val canOrganize =
+                                chatActionsEnabled && state.projectList.canOrganize && !deleting
+                            val archived = project.archived == true
+                            val organizationActions = buildList {
+                                if (state.filter == ChatListFilter.Inbox && chatActionsEnabled) {
+                                    val index = inboxProjects.indexOfFirst { it.id == project.id }
+                                    for (up in listOf(true, false)) {
+                                        add(
+                                            WorkspaceMenuItem(
+                                                stringResource(
+                                                    if (up) R.string.chat_project_move_up
+                                                    else R.string.chat_project_move_down,
+                                                ),
+                                                if (up) R.drawable.ic_arrow_upward
+                                                else R.drawable.ic_arrow_downward,
+                                                enabled =
+                                                    canOrganize &&
+                                                        index >= 0 &&
+                                                        (if (up) index > 0
+                                                        else index < inboxProjects.lastIndex),
+                                            ) {
+                                                val row =
+                                                    listState.layoutInfo.visibleItemsInfo
+                                                        .firstOrNull { it.key == key }
+                                                if (stepProject(project.id, up)) {
+                                                    if (
+                                                        row?.index ==
+                                                            listState.firstVisibleItemIndex
+                                                    ) {
+                                                        // Hold the scroll position by index.
+                                                        listState.requestScrollToItem(
+                                                            row.index,
+                                                            listState.firstVisibleItemScrollOffset,
+                                                        )
+                                                    }
+                                                    undoReturnFocus.returningFrom(
+                                                        key,
+                                                        inputMode.inputMode,
+                                                        keyboardOnly = false,
+                                                        revealItemSize = row?.size,
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                                if (chatActionsEnabled) {
+                                    add(
+                                        WorkspaceMenuItem(
+                                            stringResource(
+                                                if (archived) R.string.chat_project_restore
+                                                else R.string.chat_project_archive,
+                                            ),
+                                            if (archived) R.drawable.ic_unarchive
+                                            else R.drawable.ic_archive,
+                                            enabled = canOrganize,
+                                        ) {
+                                            if (setProjectArchived(project.id, !archived))
+                                                undoReturnFocus.returningFrom(
+                                                    key,
+                                                    inputMode.inputMode,
+                                                )
+                                        },
+                                    )
+                                }
+                            }
                             ProjectRow(
                                 project.name,
                                 modifier = Modifier.animateItem(null, placement, null),
+                                archived = archived,
+                                organizationActions = organizationActions,
+                                organizationFocus =
+                                    undoRowFocus.takeIf { undoFocus?.rowKey == key },
                                 activity = collapsedActivity[project.id],
                                 runningFrame = runningFrame,
-                                row = section.firstRow,
+                                row = section.firstRow + forYouOffset,
                                 toggle = { projectExpansion?.toggle(project.id) },
                                 newChat = if (newChatEnabled) ({ newChat(project.id) }) else null,
                                 rename = { restore -> renameProject(project.id, restore) },
@@ -660,14 +800,15 @@ internal fun ChatListScreen(
                                     hasDraft = thread != null && id in draftIds,
                                     isSelected = id == selectedChatId,
                                     runningFrame = runningFrame,
-                                    row = section.firstChatRow + index,
+                                    row = section.firstChatRow + index + forYouOffset,
                                     actions =
                                         thread
                                             ?.takeIf { chatActionsEnabled }
                                             ?.let { state.rowActions(it, group, threadIndex) }
                                             .orEmpty(),
                                     pendingAction = state.pendingRowActions[id],
-                                    enabled = chatActionsEnabled,
+                                    enabled =
+                                        chatActionsEnabled || cachedRowsOpen && thread != null,
                                     deleteDialogOpen = deletingId == id,
                                     undoFocus = undoRowFocus.takeIf { id == undoFocus?.rowKey },
                                     rename = { restore -> renameThread(id, restore) },
@@ -787,6 +928,29 @@ private fun ChatListFilter.emptyMessage(): Int =
 
 private data class ChatListScrollAnchor(val index: Int, val offset: Int)
 
+private suspend fun LazyListState.revealMovedProject(key: String, index: Int, previousSize: Int) {
+    val layout = layoutInfo
+    val item = layout.visibleItemsInfo.firstOrNull { it.key == key && it.index == index }
+    val start = layout.viewportStartOffset
+    val end =
+        maxOf(
+            start + (item?.size ?: previousSize),
+            layout.viewportEndOffset - layout.afterContentPadding,
+        )
+    if (item == null) {
+        val offset = if (index < firstVisibleItemIndex) -start else previousSize - end
+        scrollToItem(index, offset)
+    } else {
+        val delta =
+            when {
+                item.offset < start -> item.offset - start
+                item.offset + item.size > end -> item.offset + item.size - end
+                else -> 0
+            }
+        if (delta != 0) scrollBy(delta.toFloat())
+    }
+}
+
 private class ChatListProjectIds(var ids: Set<String>?)
 
 @Composable
@@ -835,8 +999,9 @@ private fun List<ChatListSection>.findScrollAnchor(
     offset: Int,
     projectNoticeIds: Set<String>,
     allowCollapsedChat: Boolean = true,
+    leadingRows: Int = 0,
 ): ChatListScrollAnchor? {
-    var row = 1 // The stable list header occupies the first lazy item.
+    var row = 1 + leadingRows // The stable list header occupies the first lazy item.
     for (section in this) {
         val project = section.group.project
         val header = row
@@ -865,6 +1030,60 @@ private fun List<ChatListSection>.findScrollAnchor(
         }
     }
     return null
+}
+
+@Composable
+private fun ForYouRow(entry: ForYouEntry, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val itemColors = ListItemDefaults.colors()
+    val foreground =
+        if (entry.selected) itemColors.selectedContentColor else itemColors.contentColor
+    val locale = LocalConfiguration.current.locales[0]
+    val count =
+        remember(locale, entry.unread) {
+            NumberFormat.getIntegerInstance(locale).format(entry.unread)
+        }
+    val unread =
+        if (entry.unread > 0)
+            pluralStringResource(
+                R.plurals.for_you_unread,
+                entry.unread.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                count,
+            )
+        else null
+    WithButtonFocusOutline(foreground, inset = ChatListRowFocusInset) {
+        ListItem(
+            selected = entry.selected,
+            onClick = entry.open,
+            shapes = chatRowShapes(),
+            colors = itemColors,
+            modifier =
+                modifier.fillMaxWidth().testTag("for_you_entry").semantics {
+                    role = Role.Button
+                    if (unread != null) stateDescription = unread
+                },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painterResource(R.drawable.ic_volunteer_activism),
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(ChatListLeadingIconSize),
+                )
+                Spacer(Modifier.width(ChatListLeadingIconGap))
+                Text(stringResource(R.string.for_you), Modifier.weight(1f))
+                if (entry.unread > 0) {
+                    Badge(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary,
+                        modifier = Modifier.clearAndSetSemantics {}.testTag("for_you_unread"),
+                    ) {
+                        Text(count, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun Modifier.projectChildIndent(color: Color): Modifier = drawBehind {
@@ -962,6 +1181,9 @@ private fun projectRowKey(id: String) = "group_$id"
 private fun ProjectRow(
     name: String,
     modifier: Modifier,
+    archived: Boolean,
+    organizationActions: List<WorkspaceMenuItem>,
+    organizationFocus: FocusRequester?,
     activity: ProjectActivity?,
     runningFrame: LongState,
     row: Int,
@@ -1004,7 +1226,7 @@ private fun ProjectRow(
     var rowFocused by remember { mutableStateOf(false) }
     var restoreMenuFocus by remember { mutableStateOf(false) }
     val openMenu: (() -> Unit)? =
-        if (newChat == null && !canRename && !canDelete) null
+        if (newChat == null && !canRename && !canDelete && organizationActions.isEmpty()) null
         else
             ({
                 restoreMenuFocus = rowFocused
@@ -1027,6 +1249,10 @@ private fun ProjectRow(
                 modifier =
                     Modifier.fillMaxWidth()
                         .contextMenuInput(openMenu)
+                        .then(
+                            if (organizationFocus == null) Modifier
+                            else Modifier.focusRequester(organizationFocus),
+                        )
                         .focusRequester(rowFocus)
                         .focusProperties { canFocus = true }
                         .onFocusChanged { rowFocused = it.isFocused }
@@ -1071,6 +1297,13 @@ private fun ProjectRow(
                                 if (status == ChatRowStatus.Unread) FontWeight.SemiBold
                                 else FontWeight.Normal,
                         )
+                        if (archived) {
+                            Text(
+                                stringResource(R.string.chat_archived),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
                         Icon(
                             painterResource(
                                 if (collapsed) R.drawable.ic_chevron_right
@@ -1109,6 +1342,17 @@ private fun ProjectRow(
                         restoreMenuFocus = false
                     },
                 )
+                for (action in organizationActions) {
+                    add(
+                        action.copy(
+                            onClick = {
+                                restoreMenuFocus = false
+                                menuOpen = false
+                                action.onClick()
+                            },
+                        ),
+                    )
+                }
                 add(
                     WorkspaceMenuItem(
                         stringResource(R.string.chat_project_delete),

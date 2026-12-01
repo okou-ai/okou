@@ -72,6 +72,8 @@
     <string name="composer_new_project">Chat baru di Proyek ini</string>
     <string name="composer_message">Pesan</string>
     <string name="composer_send">Kirim</string>
+    <string name="composer_send_to">Kirim ke</string>
+    <string name="composer_project_destination">%1$s. Kirim ke %2$s</string>
     <string name="composer_local_failed">Perubahan draf tidak dapat disimpan di perangkat ini.</string>
     <string name="composer_unconfirmed">Pengiriman pesan belum terkonfirmasi.</string>
     <string name="composer_sending">Mengirim…</string>

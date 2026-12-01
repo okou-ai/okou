@@ -64,6 +64,15 @@ export interface BuiltinConnectorCredentialConnection {
   readonly tokenExpiresAt: Date | null;
 }
 
+type ConnectorRefreshPublication = Pick<
+  BuiltinConnectorCredentialConnection,
+  | "connectorId"
+  | "connectorSlug"
+  | "runtimeMethod"
+  | "stateRevision"
+  | "storageVersion"
+>;
+
 export type BuiltinConnectorCredentialConnectionResult =
   | { readonly kind: "missing" }
   | { readonly kind: "unavailable" }
@@ -264,6 +273,7 @@ export function builtinConnectorCredentialRuntimeValueRef(
 export function builtinConnectorCredentialValuesReadPlan(args: {
   readonly connection: BuiltinConnectorCredentialConnection;
   readonly featureSwitchContext?: FeatureSwitchContext;
+  readonly connectorUpdatedAt?: string;
   readonly valueRefs: readonly string[];
 }) {
   const refs = args.valueRefs.map(builtinConnectorStoredValueRef);
@@ -276,6 +286,12 @@ export function builtinConnectorCredentialValuesReadPlan(args: {
   if (secretNames.length === 0 && variableNames.length === 0) {
     return null;
   }
+  const readGroup = {
+    access: args.connection.access,
+    ...(args.connectorUpdatedAt === undefined
+      ? {}
+      : { connectorUpdatedAt: args.connectorUpdatedAt }),
+  };
   return {
     secretColumns: {
       kind: sql`'secret'`.mapWith(pgTextDecoder).as("kind"),
@@ -288,10 +304,10 @@ export function builtinConnectorCredentialValuesReadPlan(args: {
       value: variables.value,
     },
     secretCondition: builtinConnectorCredentialSecretReadCondition({
-      groups: [{ access: args.connection.access, names: secretNames }],
+      groups: [{ ...readGroup, names: secretNames }],
     }),
     variableCondition: builtinConnectorCredentialVariableReadCondition({
-      groups: [{ access: args.connection.access, names: variableNames }],
+      groups: [{ ...readGroup, names: variableNames }],
     }),
   };
 }
@@ -345,7 +361,7 @@ function refreshTokenExpiresAt(
 async function prepareConnectorRefreshOutputs(
   args: {
     readonly access: BuiltinConnectorRefreshTokenAccess;
-    readonly connection: BuiltinConnectorCredentialConnection;
+    readonly featureSwitchContext?: FeatureSwitchContext;
     readonly outputs: Readonly<Record<string, string | undefined>>;
   },
   signal: AbortSignal,
@@ -365,7 +381,10 @@ async function prepareConnectorRefreshOutputs(
         ? {
             kind: "secret",
             name: target.name,
-            encryptedValue: await encryptStoredSecretValue(value),
+            encryptedValue: await encryptStoredSecretValue(
+              value,
+              args.featureSwitchContext,
+            ),
           }
         : { kind: "variable", name: target.name, value },
     );
@@ -374,8 +393,8 @@ async function prepareConnectorRefreshOutputs(
   return prepared;
 }
 
-function connectorOwnershipCondition(args: {
-  readonly connection: BuiltinConnectorCredentialConnection;
+function connectorRefreshRevisionCondition(args: {
+  readonly connection: ConnectorRefreshPublication;
   readonly orgId: string;
   readonly userId: string;
 }) {
@@ -384,6 +403,9 @@ function connectorOwnershipCondition(args: {
     eq(connectors.orgId, args.orgId),
     eq(connectors.userId, args.userId),
     eq(connectors.connectorSlug, args.connection.connectorSlug),
+    eq(connectors.authMethod, args.connection.runtimeMethod.authMethodId),
+    eq(connectors.storageVersion, args.connection.storageVersion),
+    eq(sql`${connectors.updatedAt}::text`, args.connection.stateRevision),
   );
 }
 
@@ -406,7 +428,7 @@ type ConnectorRefreshStorageFailure =
 
 /** Plan only after all encryption, retaining logical failures before folding aliases. */
 function planConnectorRefreshStorage(args: {
-  readonly connection: BuiltinConnectorCredentialConnection;
+  readonly connection: ConnectorRefreshPublication;
   readonly orgId: string;
   readonly userId: string;
   readonly prepared: readonly PreparedConnectorRefreshOutput[];
@@ -585,16 +607,13 @@ function connectorRefreshAssertionError(
   return errors.get(native.message);
 }
 
-/**
- * Plainly writes refreshed tokens for the owned account. Concurrent refreshes
- * are last-writer-wins; a lost rotation surfaces as a reconnect.
- */
-const persistConnectorRefresh$ = command(
+export const persistConnectorRefresh$ = command(
   async (
     { set },
     args: {
-      readonly connection: BuiltinConnectorCredentialConnection;
+      readonly connection: ConnectorRefreshPublication;
       readonly defaultExpiresInMs?: number;
+      readonly featureSwitchContext?: FeatureSwitchContext;
       readonly orgId: string;
       readonly outputs: Readonly<Record<string, string | undefined>>;
       readonly scopes?: readonly string[];
@@ -616,7 +635,13 @@ const persistConnectorRefresh$ = command(
     );
     // Encryption may call KMS, so it completes before storage planning and publication.
     const prepared = await prepareConnectorRefreshOutputs(
-      { access, connection: args.connection, outputs: args.outputs },
+      {
+        access,
+        outputs: args.outputs,
+        ...(args.featureSwitchContext === undefined
+          ? {}
+          : { featureSwitchContext: args.featureSwitchContext }),
+      },
       signal,
     );
     const { groups, failure } = planConnectorRefreshStorage({
@@ -637,7 +662,7 @@ const persistConnectorRefresh$ = command(
         reconnectReason: null,
         updatedAt: sql`clock_timestamp()`,
       })
-      .where(connectorOwnershipCondition(args))
+      .where(connectorRefreshRevisionCondition(args))
       .returning({
         id: connectors.id,
         orgId: connectors.orgId,
@@ -696,31 +721,32 @@ const persistConnectorRefresh$ = command(
   },
 );
 
-const markConnectorCredentialNeedsReconnectAfterRefreshFailure$ = command(
-  async (
-    { set },
-    args: {
-      readonly connection: BuiltinConnectorCredentialConnection;
-      readonly orgId: string;
-      readonly reconnectReason: ConnectorCredentialReconnectReason | null;
-      readonly userId: string;
+export const markConnectorCredentialNeedsReconnectAfterRefreshFailure$ =
+  command(
+    async (
+      { set },
+      args: {
+        readonly connection: ConnectorRefreshPublication;
+        readonly orgId: string;
+        readonly reconnectReason: ConnectorCredentialReconnectReason | null;
+        readonly userId: string;
+      },
+      signal: AbortSignal,
+    ): Promise<boolean> => {
+      signal.throwIfAborted();
+      const [row] = await set(writeDb$)
+        .update(connectors)
+        .set({
+          needsReconnect: true,
+          reconnectReason: args.reconnectReason,
+          updatedAt: sql`clock_timestamp()`,
+        })
+        .where(connectorRefreshRevisionCondition(args))
+        .returning({ id: connectors.id });
+      signal.throwIfAborted();
+      return row !== undefined;
     },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    signal.throwIfAborted();
-    const [row] = await set(writeDb$)
-      .update(connectors)
-      .set({
-        needsReconnect: true,
-        reconnectReason: args.reconnectReason,
-        updatedAt: sql`clock_timestamp()`,
-      })
-      .where(connectorOwnershipCondition(args))
-      .returning({ id: connectors.id });
-    signal.throwIfAborted();
-    return row !== undefined;
-  },
-);
+  );
 
 function terminalOAuthRefreshFailure(
   error: unknown,
@@ -780,7 +806,7 @@ const connectorCredentialRefreshFailure$ = command(
       kind !== "invalid-output" &&
       args.persist?.markNeedsReconnectOnFailure === true
     ) {
-      await set(
+      const updated = await set(
         markConnectorCredentialNeedsReconnectAfterRefreshFailure$,
         {
           connection: args.connection,
@@ -790,6 +816,9 @@ const connectorCredentialRefreshFailure$ = command(
         },
         signal,
       );
+      if (!updated) {
+        return { kind: "connection-changed" };
+      }
     }
     return { kind };
   },
@@ -807,6 +836,9 @@ const loadConnectorRefreshInputs$ = command(
       {
         connection: args.connection,
         valueRefs: Object.values(access.inputs),
+        ...(args.persist
+          ? { connectorUpdatedAt: args.connection.stateRevision }
+          : {}),
         ...(args.featureSwitchContext === undefined
           ? {}
           : { featureSwitchContext: args.featureSwitchContext }),

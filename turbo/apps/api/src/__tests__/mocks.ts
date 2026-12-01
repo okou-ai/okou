@@ -1579,6 +1579,10 @@ export function getApiTestMocks(): ApiTestMocks {
   return apiTestMocks;
 }
 
+export function apiTestStripeCustomerId(orgId: string): string {
+  return `cus_bdd_${orgId}`;
+}
+
 export function apiTestS3PresignedUrl(command: unknown): string {
   const candidate = command as {
     readonly constructor?: { readonly name?: string };
@@ -1728,7 +1732,14 @@ export function resetApiTestMocks(): void {
   apiTestMocks.stripe.creditNotes.create.mockReset();
   apiTestMocks.stripe.creditNotes.retrieve.mockReset();
   apiTestMocks.stripe.customers.retrieve.mockReset();
-  apiTestMocks.stripe.customers.create.mockReset();
+  apiTestMocks.stripe.customers.create
+    .mockReset()
+    .mockImplementation((params) => {
+      const { metadata } = object({
+        metadata: object({ orgId: string() }),
+      }).parse(params);
+      return Promise.resolve({ id: apiTestStripeCustomerId(metadata.orgId) });
+    });
   apiTestMocks.stripe.customers.update.mockReset();
   apiTestMocks.stripe.paymentMethods.retrieve.mockReset();
   apiTestMocks.stripe.subscriptions.create.mockReset();

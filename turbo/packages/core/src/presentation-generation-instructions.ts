@@ -12,6 +12,7 @@ const PRESENTATION_FORMAT_INSTRUCTION =
 
 export const PRESENTATION_DELIVERY_INSTRUCTION = [
   PRESENTATION_FORMAT_INSTRUCTION,
+  "- Presentation slide count: use the user's requested count or range; otherwise use 8 slides. Auto means choose based on the content.",
   "- Presentation delivery: use a selected native PPTX package's native authoring and verification workflow, not HTML conversion. Author HTML-only templates as HTML; if a new presentation's resolved output is PPTX, use conversion only when the platform supports it. Report unavailable or failed output instead of silently changing format or style. An existing HTML deck requires an explicit conversion request; a default alone does not request its conversion. Deliver one format unless the user requests multiple formats.",
 ].join("\n");
 
@@ -49,7 +50,6 @@ export function presentationDeliveryInstructions(
 ): readonly string[] {
   if (options.outputFormat === "pptx") {
     return [
-      PRESENTATION_FORMAT_INSTRUCTION,
       "- Author an editable native PPTX directly with the selected package; do not author HTML first or convert an HTML deck.",
       "- Follow the package's PowerPoint export and verification workflow, then render and inspect its slide images before delivery.",
       "- Deliver the final .pptx with this integration's upload-file command. Do not host an HTML deck instead. Deliver one format unless the user requests multiple formats.",
@@ -60,7 +60,6 @@ export function presentationDeliveryInstructions(
     options.hostCommand ??
     "okou host <output-dir> --site <slug> --artifact-kind presentation-html --preview ./generated/previews/cover.png --json";
   return [
-    PRESENTATION_DELIVERY_INSTRUCTION,
     "- If the resolved new-presentation output is PPTX but the selected template is HTML-only, follow the platform's available conversion instructions. Otherwise, follow the HTML preview and hosting steps below.",
     ...artifactPreviewInstructions(),
     `- For HTML delivery, host the finished deck: ${hostCommand}`,

@@ -2,6 +2,7 @@
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { command } from "ccstate";
 import {
+  CHAT_SEND_SCOPES,
   chatEventsContract,
   type ChatEventSendBody,
 } from "@okouai/api-contracts/contracts/chat-event-send";
@@ -85,9 +86,14 @@ export const sendValidatedChatEvent$ = command(
   ) => {
     signal.throwIfAborted();
     const auth = get(organizationAuthContext$);
-    const scope =
-      typeof data.prompt === "string" ? "okou:chat:send" : "okou:run:cancel";
-    if (auth.tokenType === "oauth" && !auth.scopes.includes(scope)) {
+    const requiredScopes =
+      typeof data.prompt === "string" ? CHAT_SEND_SCOPES : ["okou:run:cancel"];
+    if (
+      auth.tokenType === "oauth" &&
+      !requiredScopes.every((scope) => {
+        return auth.scopes.includes(scope);
+      })
+    ) {
       return resourceUnavailable("Insufficient scope");
     }
     const timing = get(chatEnqueueTiming$);

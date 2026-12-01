@@ -20,9 +20,9 @@ struct ConversationCollectionRow: Equatable, Identifiable {
     case share(ChatShareGroup, topSpacing: CGFloat)
     case message(
       ChatMessage, showsAvatar: Bool, topSpacing: CGFloat, pendingRetry: Bool?, isSending: Bool,
-      isWorkHistory: Bool = false, showsActions: Bool = false)
-    case work(
-      ChatWorkSection, expanded: Bool, showsAvatar: Bool, topSpacing: CGFloat, failed: Bool = false)
+      isWorkHistory: Bool = false, showsActions: Bool = false,
+      collapsedWorkSources: [String] = [])
+    case work(ChatWorkSection, expanded: Bool, showsAvatar: Bool, topSpacing: CGFloat)
     case footer(ChatExecutionState, showsAvatar: Bool)
     case failure(
       ChatMessage, AssistantFailureState, showsAvatar: Bool, topSpacing: CGFloat,
@@ -33,14 +33,20 @@ struct ConversationCollectionRow: Equatable, Identifiable {
 
   static let messageHorizontalInset: CGFloat = 20
   static let assistantLeadingInset: CGFloat = 6
+  /// Comfortable reading measure on iPad and wide split views; compact phones span full width.
+  static let readableWidth: CGFloat = 760
+
+  static func contentWidth(for viewportWidth: CGFloat) -> CGFloat {
+    min(viewportWidth, readableWidth)
+  }
 
   var id: String {
     switch content {
     case .share(let group, _): group.id
     case .dateDivider(let id, _): "date:\(id)"
     case .earlier: "conversation-earlier"
-    case .message(let message, _, _, _, _, _, _): message.id
-    case .work(let section, _, _, _, _): section.id
+    case .message(let message, _, _, _, _, _, _, _): message.id
+    case .work(let section, _, _, _): section.id
     case .footer: "conversation-bottom"
     case .failure(let message, _, _, _, _): message.id
     case .finished: "conversation-finished"
@@ -49,7 +55,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
   }
 
   var message: ChatMessage? {
-    if case .message(let message, _, _, _, _, _, _) = content { return message }
+    if case .message(let message, _, _, _, _, _, _, _) = content { return message }
     if case .failure(let message, _, _, _, _) = content { return message }
     if case .share(let group, _) = content { return group.messages.first }
     return nil
@@ -64,7 +70,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
 
   var readingContentTopSpacing: CGFloat? {
     switch content {
-    case .message(_, _, let spacing, _, _, _, _), .work(_, _, _, let spacing, _),
+    case .message(_, _, let spacing, _, _, _, _, _), .work(_, _, _, let spacing),
       .failure(_, _, _, let spacing, _), .share(_, let spacing):
       spacing
     case .usage(_, let answer): answer == nil ? 0 : OkouSpace.sm
@@ -78,7 +84,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
     switch content {
     case .share(let group, _) where group.messages.first?.role == .assistant:
       OkouAvatarSize.message + OkouSpace.sm
-    case .message(let message, true, _, _, _, _, _) where message.role == .assistant:
+    case .message(let message, true, _, _, _, _, _, _) where message.role == .assistant:
       OkouAvatarSize.message + OkouSpace.sm
     default: 0
     }

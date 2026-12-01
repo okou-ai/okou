@@ -3055,7 +3055,6 @@
       "loading": "Konten werden geladen…",
       "loadMore": "Mehr laden",
       "managerTitle": "{{connector}}-Konten verwalten",
-      "namePresetCustom": "Benutzerdefiniert",
       "namePresets": {
         "company": "Unternehmen",
         "customer": "Kunde",
@@ -3064,8 +3063,7 @@
         "secondary": "Sekundär",
         "work": "Arbeit"
       },
-      "namePromptCustomHint": "Leer lassen, um ohne Namen zu speichern.",
-      "namePromptDescription": "Sie können diesen Schritt überspringen und das Konto später benennen.",
+      "namePromptDescription": "Optional. Sie können es jederzeit umbenennen.",
       "namePromptTitle": "{{connector}}-Konto benennen",
       "noAccounts": "Keine Konten",
       "noAccountsFound": "Keine Konten gefunden",
@@ -5756,6 +5754,7 @@
         "resetTimeUnavailable": "Rücksetzzeit nicht verfügbar",
         "usage": "{{provider}} Nutzung",
         "usageRemaining": "{{provider}} {{window}} übrig",
+        "usageUnavailable": "Nutzungsdaten nicht verfügbar",
         "weeklyLimit": "Wochenlimit"
       },
       "switchAccount": "Konto wechseln",

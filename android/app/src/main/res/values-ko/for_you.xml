@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="for_you">추천</string>
+    <string name="for_you_directions">무엇을 하고 싶으세요?</string>
+    <string name="for_you_write">직접 방향 작성</string>
+    <string name="for_you_hide_editor">편집기 닫기</string>
+    <string name="for_you_target">%1$s에 보내기</string>
+    <string name="for_you_feedback">피드백</string>
+    <string name="for_you_feedback_title">이 제안이 도움이 되었나요?</string>
+    <string name="for_you_feedback_done">이미 완료했어요</string>
+    <string name="for_you_feedback_not_planned">할 계획이 없어요</string>
+    <string name="for_you_feedback_dismiss">이 제안 닫기</string>
+    <string name="for_you_automation_paused">%1$s이(가) 일시 중지되었어요</string>
+    <string name="for_you_automation_recovery">Okou가 자동으로 다시 활성화를 시도해요.</string>
+    <string name="for_you_enable">다시 활성화</string>
+    <string name="for_you_dismiss_reminder">이 알림 닫기</string>
+    <string name="for_you_previous">이전 카드</string>
+    <string name="for_you_next">다음 카드</string>
+    <string name="for_you_position_description">카드 %2$d개 중 %1$d번째</string>
+    <string name="for_you_empty">현재 새로운 내용이 없어요</string>
+    <string name="for_you_read_failed">추천 내용을 불러오지 못했어요</string>
+    <string name="for_you_chat_failed">이 채팅을 열지 못했어요</string>
+    <string name="for_you_action_failed">작업을 완료하지 못했어요</string>
+    <string name="for_you_pending_action">결과를 확인하려면 이전 작업을 다시 시도하세요</string>
+    <string name="for_you_draft_ready">초안을 준비했어요</string>
+    <string name="for_you_feedback_saved">피드백을 저장했어요</string>
+    <string name="for_you_automation_enabled">자동화를 활성화했어요</string>
+    <string name="for_you_reminder_dismissed">알림을 닫았어요</string>
+    <string name="for_you_empty_detail">새로운 제안과 자동화 알림이 여기에 표시돼요.</string>
+    <string name="for_you_source">출처 보기</string>
+    <string name="for_you_source_named">출처 보기 · %1$s</string>
+    <string name="for_you_note">어떤 생각을 하고 계신가요?</string>
+    <string name="for_you_later">나중에</string>
+    <string name="for_you_feedback_less">비슷한 제안 줄이기</string>
+    <string name="for_you_sent">메시지를 보냈습니다</string>
+    <string name="for_you_loading">제안 불러오는 중</string>
+    <string name="for_you_position">%1$d / %2$d</string>
+    <string name="for_you_draft_option">기존 채팅에 초안 준비</string>
+    <string name="for_you_new_option">새 채팅으로 보내기</string>
+    <plurals name="for_you_unread"><item quantity="other">읽지 않은 카드 %s개</item></plurals>
+    <plurals name="for_you_automation_failures"><item quantity="other">%d회 연속으로 실패하여 일시 중지되었어요.</item></plurals>
+</resources>

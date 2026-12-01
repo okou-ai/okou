@@ -201,6 +201,22 @@ if mode == "cancel":
     read_msg()
     sys.exit(0)
 
+if mode == "quota":
+    # Antigravity reports an exhausted subscription quota as assistant text.
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": "\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 68h12m36s.\n",
+            },
+        },
+    )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    read_msg()
+    sys.exit(0)
+
 if mode == "steer":
     send_update(
         session,

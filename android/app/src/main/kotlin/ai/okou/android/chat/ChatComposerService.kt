@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreatedThread
 import ai.okou.android.api.generated.SendRequestVariant1
+import kotlinx.serialization.json.JsonObject
 
 data class InputObservation(
     val threadId: String,
@@ -25,6 +26,10 @@ interface ChatComposerService {
     suspend fun composerDraft(target: ServerDraftTarget): ComposerDraft
 
     suspend fun saveComposerDraft(target: ServerDraftTarget, text: String)
+
+    suspend fun saveComposerDocument(target: ServerDraftTarget, document: JsonObject) {
+        throw UnsupportedOperationException("Structured composer drafts are unavailable")
+    }
 
     suspend fun createThread(request: CreateThreadRequest): CreatedThread
 

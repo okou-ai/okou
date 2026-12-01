@@ -4,7 +4,7 @@ import { env } from "../../lib/env";
 import { monotonicNow, now } from "../../lib/time";
 import type { AuthTokenType } from "../../types/auth";
 import { recordApiOperationTimings } from "../external/sandbox-op-log";
-import { safeSync, settleIncludingAbort } from "../utils";
+import { observeFulfillment, safeSync, settleIncludingAbort } from "../utils";
 
 type EnqueueStage =
   | "route_prelude"
@@ -20,6 +20,8 @@ type EnqueueStage =
   | "publication";
 
 type TimingRecord = Parameters<typeof recordApiOperationTimings>[0][number];
+type ContextDependency =
+  "chat_member_snapshot" | "authorization" | "model_catalog" | "model_inputs";
 
 /** One HTTP request owns these observations, including sends that create no Run. */
 export class ChatEnqueueTimingCollector {
@@ -33,6 +35,10 @@ export class ChatEnqueueTimingCollector {
   private threadKind: "new" | "existing" | undefined;
   private outcome: "accepted" | "replayed" = "accepted";
   private attachmentDetails: Record<string, unknown> = {};
+  private readonly modelCatalogTiming: Record<string, string | number> = {};
+  private readonly dependencyReadyAt: Partial<
+    Record<ContextDependency, number>
+  > = {};
 
   constructor(private readonly requestReceivedAt: number) {
     const startedAt = now();
@@ -52,6 +58,34 @@ export class ChatEnqueueTimingCollector {
 
   setOutcome(outcome: typeof this.outcome): void {
     this.outcome = outcome;
+  }
+
+  observeContextDependency(
+    dependency: ContextDependency,
+    result: Promise<unknown>,
+  ): void {
+    // Observe the producer without wrapping the promise consumed by the send.
+    observeFulfillment(result, () => {
+      this.dependencyReadyAt[dependency] = monotonicNow();
+    });
+  }
+
+  readonly recordModelCatalogTiming = (
+    dimensions: Readonly<Record<string, string | number>>,
+  ): void => {
+    Object.assign(this.modelCatalogTiming, dimensions);
+  };
+
+  private contextReadyDimensions(
+    startedAt: number,
+  ): Record<string, string | number> {
+    const dimensions = { ...this.modelCatalogTiming };
+    for (const [dependency, readyAt] of Object.entries(
+      this.dependencyReadyAt,
+    )) {
+      dimensions[`context_${dependency}_ready_offset_ms`] = readyAt - startedAt;
+    }
+    return dimensions;
   }
 
   setAttachmentDetails(details: {
@@ -93,6 +127,7 @@ export class ChatEnqueueTimingCollector {
     observation?: {
       readonly finishedAt?: number;
       readonly spanKind?: "parent" | "nested";
+      readonly dimensions?: Record<string, string | number>;
     },
   ): void {
     safeSync(() => {
@@ -105,6 +140,7 @@ export class ChatEnqueueTimingCollector {
           dimensions: {
             span_kind: observation?.spanKind ?? "nested",
             ...(stage === "attachments" ? this.attachmentDetails : {}),
+            ...observation?.dimensions,
           },
         });
       }
@@ -131,7 +167,14 @@ export class ChatEnqueueTimingCollector {
       success = true;
       return value;
     })().finally(() => {
-      this.record(stage, monotonicNow() - startedAt, success);
+      this.record(
+        stage,
+        monotonicNow() - startedAt,
+        success,
+        stage === "context_ready"
+          ? { dimensions: this.contextReadyDimensions(startedAt) }
+          : undefined,
+      );
     });
   }
 

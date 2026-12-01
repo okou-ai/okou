@@ -50,7 +50,8 @@ import UIKit
   }
 
   func measuredBubbleSize(width: CGFloat) -> CGSize {
-    let maxWidth = (width - 40) * 0.85
+    let contentWidth = ConversationCollectionRow.contentWidth(for: width)
+    let maxWidth = (contentWidth - 40) * 0.85
     let measured = NSAttributedString(string: originalText.string, attributes: [.font: targetFont])
       .boundingRect(
         with: CGSize(width: maxWidth - 28, height: .greatestFiniteMagnitude),
@@ -68,8 +69,10 @@ import UIKit
       target = destination.convert(destination.bounds, to: window)
     } else if let collection, let messageFrame {
       let size = measuredBubbleSize(width: collection.bounds.width)
+      let contentWidth = ConversationCollectionRow.contentWidth(for: collection.bounds.width)
+      let trailingEdge = (collection.bounds.width + contentWidth) / 2
       let rect = CGRect(
-        x: collection.bounds.width - 20 - size.width,
+        x: trailingEdge - 20 - size.width,
         y: messageFrame.minY, width: size.width, height: size.height)
       target = collection.convert(rect, to: window)
     } else {

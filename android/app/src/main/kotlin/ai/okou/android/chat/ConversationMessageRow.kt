@@ -115,7 +115,6 @@ internal fun ConversationMessageRow(
     },
 ) {
     val message = entry.message
-    val colors = MaterialTheme.colorScheme
     val codeActions = code?.copy(beforeDiagramResize = beforeDiagramResize)
     when {
         message.role == HistoryRole.User ->
@@ -124,60 +123,14 @@ internal fun ConversationMessageRow(
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 val attachments = message.blocks.mapNotNull { it.attachment }
-                Box(modifier = Modifier.fillMaxWidth(.85f).wrapContentWidth(Alignment.End)) {
-                    val delivery = entry.preview?.pendingDelivery
-                    val status = delivery?.let { stringResource(it.label()) }
-                    val returnKey = artifactActions?.restoreKey
-                    val missingAttachment =
-                        attachmentFocusMessage(returnKey) == message.id &&
-                            attachments.withIndex().none { (index, attachment) ->
-                                attachment.matchesAttachmentFocus(returnKey, message.id, index)
-                            }
-                    val messageFocus = remember { FocusRequester() }
-                    Surface(
-                        modifier =
-                            (if (attachments.isEmpty()) Modifier
-                                else Modifier.widthIn(max = 292.dp))
-                                .then(
-                                    if (status == null) Modifier
-                                    else Modifier.semantics { stateDescription = status },
-                                )
-                                .then(
-                                    if (missingAttachment)
-                                        Modifier.focusRequester(messageFocus)
-                                            .focusable()
-                                            .onGloballyPositioned {
-                                                if (messageFocus.requestFocus())
-                                                    artifactActions?.restored?.invoke()
-                                            }
-                                    else Modifier,
-                                ),
-                        shape = RoundedCornerShape(16.dp),
-                        color = colors.surfaceVariant,
-                        contentColor = colors.onSurface,
-                    ) {
-                        Column(
-                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            if (message.blocks.any { it.kind != HistoryBlockKind.Attachment })
-                                MessageBody(message, findHighlight = findHighlight)
-                            if (attachments.isNotEmpty())
-                                ChatMessageAttachments(
-                                    message.id,
-                                    attachments,
-                                    artifactActions,
-                                    entry.preview?.attachmentFiles.orEmpty(),
-                                )
-                            MessageStatus(message)
-                        }
-                    }
-                    if (delivery != null) {
-                        DeliveryIndicator(
-                            delivery,
-                            Modifier.align(Alignment.CenterStart).offset(x = (-24).dp),
-                        )
-                    }
+                Column(
+                    Modifier.fillMaxWidth(.85f),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    message.trigger?.let { ConversationTriggerSource(message.id, it.origin, links) }
+                    if (message.trigger != null && message.blocks.isEmpty()) return@Column
+                    OutgoingMessageBubble(entry, attachments, artifactActions, findHighlight)
                 }
             }
         message.hasReplyBody() ->
@@ -260,6 +213,69 @@ internal fun ConversationMessageRow(
                     }
                 }
             }
+    }
+}
+
+@Composable
+private fun OutgoingMessageBubble(
+    entry: ConversationMessage,
+    attachments: List<ChatAttachmentReference>,
+    artifactActions: ChatArtifactActions?,
+    findHighlight: ConversationFindHighlight?,
+) {
+    val message = entry.message
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.wrapContentWidth(Alignment.End)) {
+        val delivery = entry.preview?.pendingDelivery
+        val status = delivery?.let { stringResource(it.label()) }
+        val returnKey = artifactActions?.restoreKey
+        val missingAttachment =
+            attachmentFocusMessage(returnKey) == message.id &&
+                attachments.withIndex().none { (index, attachment) ->
+                    attachment.matchesAttachmentFocus(returnKey, message.id, index)
+                }
+        val messageFocus = remember { FocusRequester() }
+        Surface(
+            modifier =
+                (if (attachments.isEmpty()) Modifier else Modifier.widthIn(max = 292.dp))
+                    .testTag("message_body_${message.id}")
+                    .then(
+                        if (status == null) Modifier
+                        else Modifier.semantics { stateDescription = status },
+                    )
+                    .then(
+                        if (missingAttachment)
+                            Modifier.focusRequester(messageFocus).focusable().onGloballyPositioned {
+                                if (messageFocus.requestFocus()) artifactActions?.restored?.invoke()
+                            }
+                        else Modifier,
+                    ),
+            shape = RoundedCornerShape(16.dp),
+            color = colors.surfaceVariant,
+            contentColor = colors.onSurface,
+        ) {
+            Column(
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (message.blocks.any { it.kind != HistoryBlockKind.Attachment })
+                    MessageBody(message, findHighlight = findHighlight)
+                if (attachments.isNotEmpty())
+                    ChatMessageAttachments(
+                        message.id,
+                        attachments,
+                        artifactActions,
+                        entry.preview?.attachmentFiles.orEmpty(),
+                    )
+                MessageStatus(message)
+            }
+        }
+        if (delivery != null) {
+            DeliveryIndicator(
+                delivery,
+                Modifier.align(Alignment.CenterStart).offset(x = (-24).dp),
+            )
+        }
     }
 }
 
@@ -653,6 +669,13 @@ private fun MessageBody(
                                             restoreCodeReply,
                                         )
                                     },
+                            )
+                        else if (message.trigger?.singleLine == true)
+                            ConversationTriggerBody(
+                                block.text,
+                                message.trigger.template,
+                                style,
+                                foreground,
                             )
                         else Text(block.text, style = style, color = foreground)
                 }

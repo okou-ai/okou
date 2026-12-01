@@ -94,7 +94,7 @@ use super::reload::{SystemdReloadPolicy, SystemdReloadRequirement, coordinate_sy
 use super::signal::{ServiceSignalOutcome, signal_service_main, signal_service_main_bounded};
 use super::{
     RunnerServiceUnit, ServiceFuture, acquire_service_lock, read_unit_config_path,
-    selected_config_base_dir, selected_config_live_instance,
+    require_selected_live_instance,
 };
 use runner_host::service::{
     CleanupUnitActiveState, SystemdUnitEnablement, cleanup_unit_active_state_bounded,
@@ -888,21 +888,25 @@ async fn capture_drain_acknowledgement_target(
     home: &HomePaths,
     ops: &mut impl ServiceDrainOps,
 ) -> RunnerResult<DrainAcknowledgementTarget> {
-    let config_path = ops.read_unit_config_path(unit).await?.ok_or_else(|| {
-        RunnerError::Internal(format!(
-            "{} does not select a runner --config path — cannot observe drain acknowledgement",
-            unit.unit_name()
-        ))
-    })?;
-    let instance = selected_config_live_instance(unit, &config_path, home)
-        .await?
-        .ok_or_else(|| {
+    let instance = require_selected_live_instance(
+        unit,
+        home,
+        ops.read_unit_config_path(unit).await?,
+        || {
+            RunnerError::Internal(format!(
+                "{} does not select a runner --config path — cannot observe drain acknowledgement",
+                unit.unit_name()
+            ))
+        },
+        |config_path| {
             RunnerError::Internal(format!(
                 "cannot resolve a live runner instance for {} from selected config {} — cannot observe drain acknowledgement",
                 unit.unit_name(),
                 config_path.display()
             ))
-        })?;
+        },
+    )
+    .await?;
     let status = read_drain_status(&instance.base_dir)
         .await
         .map_err(|error| {
@@ -1299,21 +1303,26 @@ async fn resume_with_ops(
     // is still Running can race with the pending SIGUSR1: SIGUSR2 is a no-op
     // in Running, but removing the restart override would let a later Draining
     // runner regain restart behavior.
-    let config_path = ops.read_unit_config_path(unit).await?.ok_or_else(|| {
-        RunnerError::Internal(format!(
-            "{} does not select a runner --config path — cannot resume",
-            unit.unit_name()
-        ))
-    })?;
-    let base_dir = selected_config_base_dir(unit, &config_path, home)
-        .await?
-        .ok_or_else(|| {
+    let base_dir = require_selected_live_instance(
+        unit,
+        home,
+        ops.read_unit_config_path(unit).await?,
+        || {
+            RunnerError::Internal(format!(
+                "{} does not select a runner --config path — cannot resume",
+                unit.unit_name()
+            ))
+        },
+        |config_path| {
             RunnerError::Internal(format!(
                 "cannot resolve a live runner instance for {} from selected config {} — cannot resume",
                 unit.unit_name(),
                 config_path.display()
             ))
-        })?;
+        },
+    )
+    .await?
+    .base_dir;
     let status = read_runner_status(&base_dir).await.map_err(|error| {
         RunnerError::Internal(format!(
             "cannot read status.json for {} during resume preflight: {error}",

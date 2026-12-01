@@ -1,5 +1,65 @@
 # Changelog
 
+## [0.254.19](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.18...runner-rs-v0.254.19) (2026-12-01)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.254.18](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.17...runner-rs-v0.254.18) (2026-12-01)
+
+
+### Refactoring
+
+* **runner:** centralize catalog result publication ([#52167](https://github.com/okou-ai/okou/issues/52167)) ([c3d877f](https://github.com/okou-ai/okou/commit/c3d877fe58fb227971919e91e91590c6ee1d5871))
+* **runner:** own retryable usage batch identity in delivery state ([#52182](https://github.com/okou-ai/okou/issues/52182)) ([822d7d2](https://github.com/okou-ai/okou/commit/822d7d2946f3a7b55bad60d5fe64e23a37305ab0))
+* **runner:** share guarded idle monotonic tail checks ([#52175](https://github.com/okou-ai/okou/issues/52175)) ([e386933](https://github.com/okou-ai/okou/commit/e386933a56123608c6445f72f1e0cf838edc5fb4))
+* **runner:** share http zlib wrapper modes ([#52191](https://github.com/okou-ai/okou/issues/52191)) ([b5d70af](https://github.com/okou-ai/okou/commit/b5d70afa951b3e5c2520810ae4ee70df4ccc5731))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.254.17](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.16...runner-rs-v0.254.17) (2026-11-30)
+
+
+### Refactoring
+
+* **runner:** make websocket inference admission explicit ([#52144](https://github.com/okou-ai/okou/issues/52144)) ([f35926b](https://github.com/okou-ai/okou/commit/f35926b4b8b79340e7ad809687869a1722f20fdf))
+* **runner:** share required service instance lookup ([#52135](https://github.com/okou-ai/okou/issues/52135)) ([646b6dc](https://github.com/okou-ai/okou/commit/646b6dcf056711a68ab5cf695f2f4ccb041d1f4b))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.254.16](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.15...runner-rs-v0.254.16) (2026-11-30)
+
+
+### Refactoring
+
+* **runner:** share oversized websocket history filtering ([#52126](https://github.com/okou-ai/okou/issues/52126)) ([f9f9719](https://github.com/okou-ai/okou/commit/f9f9719ca81b6b76d80cc1b48349da2d72e0d3d2))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.254.15](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.14...runner-rs-v0.254.15) (2026-11-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.254.14](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.13...runner-rs-v0.254.14) (2026-11-30)
+
+
+### Refactoring
+
+* **runner:** own managed json slicing in the preset document ([#52081](https://github.com/okou-ai/okou/issues/52081)) ([281393b](https://github.com/okou-ai/okou/commit/281393bf70996fb02be6c035ccd442c08f35151a))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.254.13](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.12...runner-rs-v0.254.13) (2026-11-30)
 
 

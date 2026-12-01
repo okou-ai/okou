@@ -1,14 +1,6 @@
 import { publishContentBundle$ } from "./content-bundle.service";
 import { synthesizeWorkflowSkillMd } from "@okouai/core/skill-document";
-import {
-  contentBundleKey,
-  type ContentBundleFile,
-} from "@okouai/core/content-bundle";
-import {
-  isMigratedWorkflowAttachment,
-  readMigratedWorkflowAttachments,
-} from "@okouai/core/single-agent-migration";
-import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
+import type { ContentBundleFile } from "@okouai/core/content-bundle";
 import { command, computed } from "ccstate";
 import {
   prepareWorkflowAttachmentBundle,
@@ -60,7 +52,6 @@ export function workflowAttachmentFiles(input: {
   readonly orgId: string;
   readonly workflowId: string;
   readonly attachments: WorkflowAttachments | null;
-  readonly contentBundle?: ContentBundle | null;
 }) {
   return computed(async (get) => {
     if (input.attachments === null) {
@@ -69,37 +60,6 @@ export function workflowAttachmentFiles(input: {
     const descriptor = workflowAttachmentsSchema.parse(input.attachments);
     if (descriptor.kind === "empty") {
       return [];
-    }
-    // Serve the copy's files from its immutable package while the source
-    // Workflow owns the upload.
-    // https://github.com/okou-ai/okou/issues/46783
-    if (
-      isMigratedWorkflowAttachment({
-        ...input,
-        objectKey: descriptor.objectKey,
-      })
-    ) {
-      if (!input.contentBundle) {
-        throw new Error("Copied Workflow has no immutable content");
-      }
-      const archive = await get(
-        downloadS3Buffer(
-          env("R2_USER_STORAGES_BUCKET_NAME"),
-          contentBundleKey(input.contentBundle.sha256),
-        ),
-      );
-      const files = readMigratedWorkflowAttachments(
-        archive,
-        input.contentBundle,
-        descriptor,
-      );
-      return files.map((file) => {
-        return {
-          path: file.path,
-          content: file.content.toString("utf8"),
-          size: file.content.length,
-        };
-      });
     }
     assertWorkflowAttachmentOwner(
       input.orgId,
@@ -263,7 +223,7 @@ export const prepareWorkflowAttachments$ = command(
   },
 );
 
-/** Shadow complete bundle: the legacy attachment descriptor remains independently valid. */
+/** Publish the execution package from the current document and owned attachments. */
 export const publishWorkflowContentBundle$ = command(
   async (
     { set },
@@ -274,7 +234,6 @@ export const publishWorkflowContentBundle$ = command(
       readonly description: string | null;
       readonly instruction: string | null;
       readonly attachments: WorkflowAttachments;
-      readonly contentBundle?: ContentBundle | null;
       readonly files?: readonly {
         readonly path: string;
         readonly content: string;
@@ -294,31 +253,6 @@ export const publishWorkflowContentBundle$ = command(
       );
     } else if (input.attachments.kind === "empty") {
       files = [];
-    } else if (
-      isMigratedWorkflowAttachment({
-        ...input,
-        objectKey: input.attachments.objectKey,
-      })
-    ) {
-      // Republish inherited files with their original bytes and executable modes.
-      // https://github.com/okou-ai/okou/issues/46783
-      if (!input.contentBundle) {
-        throw new Error("Copied Workflow has no immutable content");
-      }
-      const archive = await set(
-        downloadS3BufferWithMaxBytes$,
-        {
-          bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
-          key: contentBundleKey(input.contentBundle.sha256),
-          maxBytes: input.contentBundle.archiveBytes,
-        },
-        signal,
-      );
-      files = readMigratedWorkflowAttachments(
-        archive,
-        input.contentBundle,
-        input.attachments,
-      );
     } else {
       assertWorkflowAttachmentOwner(
         input.orgId,

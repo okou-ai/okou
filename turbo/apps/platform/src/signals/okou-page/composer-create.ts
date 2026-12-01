@@ -6,6 +6,7 @@ import type { ComposerUiSignalGroups } from "./chat-composer.ts";
 const COMPOSER_CREATE_MODES = ["presentation", "document", "image"] as const;
 
 export const PRESENTATION_SLIDE_COUNTS = [
+  "8",
   "auto",
   "4-8",
   "8-12",
@@ -39,12 +40,14 @@ export function composerCreatePlaceholder(mode: ComposerCreateMode): string {
 }
 
 function createPresentationSlideCountSignals() {
-  const internalPresentationSlideCount$ = state<PresentationSlideCount>("8-12");
+  const internalPresentationSlideCount$ = state<PresentationSlideCount | null>(
+    null,
+  );
   const presentationSlideCount$ = computed((get) => {
     return get(internalPresentationSlideCount$);
   });
   const setPresentationSlideCount$ = command(
-    ({ set }, slideCount: PresentationSlideCount) => {
+    ({ set }, slideCount: PresentationSlideCount | null) => {
       set(internalPresentationSlideCount$, slideCount);
     },
   );
@@ -68,7 +71,7 @@ export function createComposerCreateSignals(
       set(composer.closeSuggestionMenu$);
       set(ui.model.setModelPickerOpen$, false);
       if (mode !== "presentation") {
-        set(setPresentationSlideCount$, "8-12");
+        set(setPresentationSlideCount$, null);
       }
       if (focus) {
         set(composer.focus$);

@@ -200,6 +200,103 @@ fn rpc_error_classification_maps_auth_and_rate_limit() {
     );
 }
 
+const QUOTA_NOTICE: &str = "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 68h12m36s.\n";
+
+fn agent_text(text: &str) -> AcpNotification {
+    session_update(json!({
+        "sessionUpdate": "agent_message_chunk",
+        "content": {"type": "text", "text": text},
+    }))
+}
+
+#[test]
+fn final_quota_notice_finishes_settled_prompts_as_usage_limit() {
+    let masker = crate::masker::SecretMasker::from_raw("");
+    let mut projector = EventProjector::new(MODEL, None, &masker);
+    projector.begin_session(SESSION_ID.into());
+
+    assert!(
+        projector
+            .project_notification(&agent_text(QUOTA_NOTICE))
+            .unwrap()
+            .is_empty()
+    );
+    let flushed = projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+    assert_eq!(flushed.len(), 1);
+    assert_eq!(flushed[0]["message"]["content"][0]["text"], QUOTA_NOTICE);
+
+    let (events, diagnostic) = projector.finish_settled();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["type"], "result");
+    assert_eq!(events[0]["subtype"], "error");
+    assert_eq!(events[0]["is_error"], true);
+    assert_eq!(
+        events[0]["result"],
+        "Google reported an Antigravity usage limit"
+    );
+    assert_eq!(events[0]["failureReason"], json!(FailureReason::UsageLimit));
+    let diagnostic = diagnostic.expect("quota notice must fail the Run");
+    assert_eq!(diagnostic.failure_reason, Some(FailureReason::UsageLimit));
+    assert_eq!(
+        diagnostic.source,
+        guest_contracts::diagnostics::FailureDetailSource::AntigravityResult
+    );
+}
+
+#[test]
+fn quota_notice_only_counts_as_the_complete_final_output() {
+    let masker = crate::masker::SecretMasker::from_raw("");
+    let finishes_as_usage_limit = |updates: Vec<AcpNotification>| {
+        let mut projector = EventProjector::new(MODEL, None, &masker);
+        projector.begin_session(SESSION_ID.into());
+        for update in &updates {
+            projector.project_notification(update).unwrap();
+        }
+        projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        let (events, diagnostic) = projector.finish_settled();
+        assert_eq!(events.last().unwrap()["is_error"], diagnostic.is_some());
+        diagnostic.is_some_and(|d| d.failure_reason == Some(FailureReason::UsageLimit))
+    };
+    let notice = |reset: &str| {
+        format!(
+            "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in {reset}."
+        )
+    };
+
+    for reset in ["68h12m36s", "12m36s", "36s", "1h0m0s"] {
+        assert!(
+            finishes_as_usage_limit(vec![agent_text(&notice(reset))]),
+            "{reset}"
+        );
+    }
+    assert!(!finishes_as_usage_limit(vec![agent_text(&format!(
+        "Antigravity printed: {}",
+        QUOTA_NOTICE.trim()
+    ))]));
+    // A later tool call or answer means the notice did not end the Run.
+    assert!(!finishes_as_usage_limit(vec![
+        agent_text(QUOTA_NOTICE),
+        session_update(json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-after-notice",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "true"},
+            "status": "in_progress",
+        })),
+    ]));
+    assert!(!finishes_as_usage_limit(vec![
+        agent_text(QUOTA_NOTICE),
+        session_update(json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-after-notice",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "true"},
+            "status": "in_progress",
+        })),
+        agent_text("Recovered answer"),
+    ]));
+}
+
 #[tokio::test]
 async fn stdout_eof_before_process_exit_preserves_nonzero_exit_code() {
     let mut client = super::acp::AntigravityAcpClient::spawn(super::acp::AntigravityAcpConfig {

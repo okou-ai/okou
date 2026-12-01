@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_trigger_loop">Attivazione ciclica</string>
+    <string name="conversation_trigger_once">Attivazione programmata una tantum</string>
+    <string name="conversation_trigger_manual">Attivazione manuale</string>
+    <string name="conversation_trigger_debug">Attivazione di debug</string>
+    <string name="conversation_trigger_event">Attivazione da evento</string>
+    <string name="conversation_trigger_workflow">Attivazione del flusso di lavoro</string>
+    <string name="conversation_trigger_chat">Dalla chat</string>
+    <string name="conversation_trigger_external">Da %1$s</string>
+    <string name="conversation_trigger_external_unknown">Origine esterna</string>
+    <string name="conversation_trigger_body_scheduled">Esecuzione programmata avviata.</string>
+    <string name="conversation_trigger_body_loop">Esecuzione successiva avviata.</string>
+    <string name="conversation_trigger_body_once">Esecuzione programmata una tantum avviata.</string>
+    <string name="conversation_trigger_body_manual">Esecuzione manuale avviata.</string>
+    <string name="conversation_trigger_body_debug">Riepilogo di debug richiesto.</string>
+    <string name="conversation_trigger_body_webhook">È stata ricevuta una richiesta webhook firmata.</string>
+    <string name="conversation_trigger_body_meet">È disponibile una trascrizione di Google Meet.</string>
+    <string name="conversation_trigger_body_chat_completed">L’attività della chat di origine è terminata.</string>
+    <string name="conversation_trigger_body_chat_failed">L’attività della chat di origine non è riuscita.</string>
+    <string name="conversation_trigger_body_chat_cancelled">L’attività della chat di origine è stata annullata.</string>
+</resources>

@@ -1301,6 +1301,7 @@ private class ReplyCopy(val imageLabel: String, val authorizedNames: Map<String,
             return when (val link = conversationLink(outer)) {
                 is ConversationLink.Chat -> webLink(outer)
                 is ConversationLink.Web -> link.url.stableTarget()
+                is ConversationLink.Workflow,
                 null -> null
             }
         }

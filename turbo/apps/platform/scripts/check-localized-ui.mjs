@@ -103,6 +103,18 @@ function isUserVisibleFunctionName(value) {
 function getInternalAllowedLiterals() {
   return [
     [
+      "src/signals/okou-page/account-menu-subscriptions.ts\u0000ChatGPT",
+      "subscription provider product name",
+    ],
+    [
+      "src/signals/okou-page/account-menu-subscriptions.ts\u0000Claude",
+      "subscription provider product name",
+    ],
+    [
+      "src/signals/okou-page/account-menu-subscriptions.ts\u0000Google AI",
+      "subscription provider product name",
+    ],
+    [
       'src/signals/okou-page/chat-feedback.ts\u0000a file "{…}" (file ID: {…})',
       "locale-neutral serialized agent prompt metadata",
     ],

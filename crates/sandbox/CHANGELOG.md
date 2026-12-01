@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.28.71](https://github.com/okou-ai/okou/compare/sandbox-v0.28.70...sandbox-v0.28.71) (2026-12-01)
+
+
+### Refactoring
+
+* **guest-control:** unify process-control outcome adaptation ([#52207](https://github.com/okou-ai/okou/issues/52207)) ([90488c8](https://github.com/okou-ai/okou/commit/90488c8d026585ea489e337e62358a246e315490))
+
+## [0.28.70](https://github.com/okou-ai/okou/compare/sandbox-v0.28.69...sandbox-v0.28.70) (2026-11-30)
+
 ## [0.28.69](https://github.com/okou-ai/okou/compare/sandbox-v0.28.68...sandbox-v0.28.69) (2026-11-28)
 
 

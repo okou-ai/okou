@@ -3108,7 +3108,6 @@
       "loading": "Carregando contas…",
       "loadMore": "Carregar mais",
       "managerTitle": "Gerenciar contas do {{connector}}",
-      "namePresetCustom": "Personalizado",
       "namePresets": {
         "company": "Empresa",
         "customer": "Cliente",
@@ -3117,8 +3116,7 @@
         "secondary": "Secundária",
         "work": "Trabalho"
       },
-      "namePromptCustomHint": "Deixe em branco para salvar sem nome.",
-      "namePromptDescription": "Você pode pular esta etapa e nomear a conta mais tarde.",
+      "namePromptDescription": "Opcional. Você pode renomeá-la a qualquer momento.",
       "namePromptTitle": "Nomeie sua conta do {{connector}}",
       "noAccounts": "Nenhuma conta",
       "noAccountsFound": "Nenhuma conta encontrada",
@@ -5825,6 +5823,7 @@
         "resetTimeUnavailable": "Horário de redefinição indisponível",
         "usage": "Uso de {{provider}}",
         "usageRemaining": "{{provider}}: {{window}} restante",
+        "usageUnavailable": "Uso indisponível",
         "weeklyLimit": "Limite semanal"
       },
       "switchAccount": "Trocar de conta",

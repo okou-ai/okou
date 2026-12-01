@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.115.11](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.10...guest-agent-v0.115.11) (2026-12-01)
+
+## [0.115.10](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.9...guest-agent-v0.115.10) (2026-12-01)
+
+## [0.115.9](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.8...guest-agent-v0.115.9) (2026-11-30)
+
+
+### Bug Fixes
+
+* **guest-agent:** classify antigravity quota notice as usage limit ([#52129](https://github.com/okou-ai/okou/issues/52129)) ([b4d7a66](https://github.com/okou-ai/okou/commit/b4d7a6625c7bb7535f00080e7f0001937840ad11))
+
 ## [0.115.8](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.7...guest-agent-v0.115.8) (2026-11-30)
 
 

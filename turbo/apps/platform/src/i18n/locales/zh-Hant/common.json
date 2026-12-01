@@ -3037,7 +3037,6 @@
       "loading": "正在載入帳號…",
       "loadMore": "載入更多",
       "managerTitle": "管理{{connector}}帳號",
-      "namePresetCustom": "自訂",
       "namePresets": {
         "company": "公司",
         "customer": "客戶",
@@ -3046,8 +3045,7 @@
         "secondary": "次要",
         "work": "工作"
       },
-      "namePromptCustomHint": "留空則不設定名稱直接儲存。",
-      "namePromptDescription": "可以跳過，稍後再命名。",
+      "namePromptDescription": "可選，之後可隨時修改。",
       "namePromptTitle": "給你的{{connector}}帳號起個名字",
       "noAccounts": "暫無帳號",
       "noAccountsFound": "沒有找到帳號",
@@ -5733,6 +5731,7 @@
         "resetTimeUnavailable": "重置時間不可用",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩餘用量",
+        "usageUnavailable": "暫無用量資料",
         "weeklyLimit": "每週額度"
       },
       "switchAccount": "切換帳號",

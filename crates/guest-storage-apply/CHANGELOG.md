@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.33.3](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.2...guest-storage-apply-v0.33.3) (2026-12-01)
+
+
+### Performance Improvements
+
+* retire legacy workflow bundle compatibility ([#52168](https://github.com/okou-ai/okou/issues/52168)) ([9649aa2](https://github.com/okou-ai/okou/commit/9649aa26baf363f575e45ab98c81a891ea7cbdec))
+
+## [0.33.2](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.1...guest-storage-apply-v0.33.2) (2026-11-30)
+
 ## [0.33.1](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.0...guest-storage-apply-v0.33.1) (2026-11-30)
 
 

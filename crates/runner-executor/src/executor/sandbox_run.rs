@@ -447,13 +447,23 @@ pub(super) async fn execute_new_sandbox(
     .await
 }
 
-struct StoragePreparation {
+pub(super) struct StoragePreparation {
     plan: StoragePlan,
     started: Instant,
 }
 
 impl StoragePreparation {
-    fn new(
+    pub(super) fn has_archive_inputs(context: &ExecutionContext) -> bool {
+        context.storage_manifest.as_ref().is_some_and(|manifest| {
+            !manifest.storages.is_empty()
+                || manifest
+                    .artifacts
+                    .iter()
+                    .any(|artifact| !artifact.empty.unwrap_or(false))
+        })
+    }
+
+    pub(super) fn new(
         context: &ExecutionContext,
         previous_storage: Option<&StorageFingerprints>,
         telemetry: &mut JobTelemetry,
@@ -467,7 +477,7 @@ impl StoragePreparation {
         Ok(Self { plan, started })
     }
 
-    async fn prepare(
+    pub(super) async fn prepare(
         self,
         config: &ExecutorConfig,
         cancel: &CancellationToken,
@@ -591,13 +601,7 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
             && !home_image
                 .as_ref()
                 .is_some_and(HomeImageLease::is_cache_hit)
-            && context.storage_manifest.as_ref().is_some_and(|manifest| {
-                !manifest.storages.is_empty()
-                    || manifest
-                        .artifacts
-                        .iter()
-                        .any(|artifact| !artifact.empty.unwrap_or(false))
-            });
+            && StoragePreparation::has_archive_inputs(context);
         if overlap {
             return Ok(Some(storage));
         }
@@ -905,6 +909,24 @@ impl PreparationRetirement {
 }
 
 impl PreparedSandboxRun {
+    async fn retire_after_storage_preparation_failure(
+        self,
+        factory: &dyn SandboxFactory,
+        context: &ExecutionContext,
+        config: &ExecutorConfig,
+        telemetry: &mut JobTelemetry,
+    ) -> bool {
+        self.retire_after_preparation_failure(factory, context, config, telemetry, false, |error| {
+            warn!(
+                run_id = %context.run_id,
+                error = %error,
+                "failed to unregister sandbox from proxy after storage preparation stopped activation"
+            );
+        })
+        .await
+        .is_completed()
+    }
+
     pub(super) async fn retire_after_preparation_failure(
         self,
         factory: &dyn SandboxFactory,
@@ -984,6 +1006,11 @@ struct StartSandboxOptions<'a> {
     controls: &'a mut RunControls,
     deferred_storage: Option<StoragePreparation>,
     codex_model_catalog_prefetch: bool,
+}
+
+pub(super) struct FreshSandboxConfig<'a> {
+    pub(super) sandbox: SandboxConfig,
+    pub(super) profile_name: &'a str,
 }
 
 impl SandboxPrepareError {
@@ -1158,7 +1185,6 @@ async fn create_started_sandbox(
         codex_model_catalog_prefetch,
     } = options;
     let cancel = &controls.cancel;
-    let hard_cancel = &controls.hard_cancel;
     let home_drive = match home_image {
         Some(image) => image
             .home_drive_config()
@@ -1176,51 +1202,246 @@ async fn create_started_sandbox(
             true,
         ));
     }
-    let sandbox_config = SandboxConfig {
-        id: sandbox_id,
-        resources: sandbox::ResourceLimits {
-            cpu_count: params.vcpu,
-            memory_mb: params.memory_mb,
+    let sandbox_config = FreshSandboxConfig {
+        sandbox: SandboxConfig {
+            id: sandbox_id,
+            resources: sandbox::ResourceLimits {
+                cpu_count: params.vcpu,
+                memory_mb: params.memory_mb,
+            },
+            device_rate_limits: params.device_rate_limits.clone(),
+            home_drive,
         },
-        device_rate_limits: params.device_rate_limits.clone(),
-        home_drive,
+        profile_name: &params.profile_name,
     };
 
-    info!(run_id = %context.run_id, sandbox_id = %sandbox_id, "creating sandbox");
-    let (create_result, factory_elapsed) = if let Some(storage) = deferred_storage {
-        // Both owners must settle before binding the Run or starting Guest work.
-        let (prepared, (created, factory_elapsed)) = {
-            let mut phase = telemetry.concurrent_phase();
-            let (factory_telemetry, storage_telemetry) = phase.collectors();
-            tokio::join!(
-                biased;
-                Box::pin(storage.prepare(config, cancel, storage_telemetry)),
-                create_sandbox(factory, sandbox_config, factory_telemetry),
+    let (prepared, home_mounted) = match deferred_storage {
+        Some(storage) => {
+            start_cold_sandbox_with_storage(
+                factory,
+                context,
+                config,
+                sandbox_config,
+                controls,
+                telemetry,
+                async |cancel, telemetry| storage.prepare(config, cancel, telemetry).await,
+            )
+            .await?
+        }
+        None => {
+            activate_fresh_sandbox(factory, context, config, sandbox_config, None, telemetry)
+                .await?
+        }
+    };
+    let PreparedSandboxRun {
+        sandbox,
+        source_ip,
+        network_log_session,
+        ..
+    } = prepared;
+    let cancel = &controls.cancel;
+    let hard_cancel = &controls.hard_cancel;
+
+    let (mut error, unregister_warning, prepared_guest_runtime) = 'prepare: {
+        let prepared_guest_runtime = if codex_model_catalog_prefetch {
+            PreparedGuestRuntime::prepare_early(
+                sandbox.as_ref(),
+                context,
+                params.restore_guest_state,
+                reuse_result,
+                None,
+                PreparationCancellation::new(cancel, hard_cancel),
+                telemetry,
+            )
+            .await
+        } else {
+            Some(
+                PreparedGuestRuntime::prepare_without_codex_model_catalog_prefetch(
+                    sandbox.as_ref(),
+                    context,
+                    params.restore_guest_state,
+                    PreparationCancellation::new(cancel, hard_cancel),
+                    telemetry,
+                )
+                .await,
             )
         };
-        let storage_failure = match prepared {
-            Ok(prepared) => {
-                controls.prepared_storage = Some(prepared);
-                cancel.is_cancelled().then_some(RunnerError::Cancelled)
+        let prepared_guest_runtime = match prepared_guest_runtime {
+            Some(PreparedGuestRuntime::SandboxUnusable(error)) => {
+                break 'prepare (
+                    SandboxPrepareError::without_codex_model_catalog_prefetch(error, false),
+                    "failed to unregister sandbox from proxy after unsafe Codex prefetch start failure",
+                    None,
+                );
             }
-            Err(error) => Some(error),
+            prepared_guest_runtime => prepared_guest_runtime,
         };
-        if let Some(error) = storage_failure {
-            let cleanup_completed = match created {
-                Ok(sandbox) => destroy_sandbox_panic_safe(factory, sandbox)
-                    .await
-                    .is_completed(),
-                Err(_) => true,
+
+        // An intervening Guest request can fail after startup mounted Home.
+        // Keep the existing preparation retry boundary for those failures.
+        let guest_operation_failed = match &prepared_guest_runtime {
+            Some(PreparedGuestRuntime::Failed(RunnerError::Sandbox(_))) => true,
+            Some(PreparedGuestRuntime::Ready(prefetch, _)) => prefetch.start_failed(),
+            _ => false,
+        };
+        if !home_mounted || (guest_operation_failed && !cancel.is_cancelled()) {
+            let mount_started = Instant::now();
+            let mount_result = ensure_home_drive_mounted(sandbox.as_ref(), context.run_id).await;
+            let mount_duration = mount_started.elapsed();
+            let guest_duration = match mount_result {
+                Ok(guest_duration) => guest_duration,
+                Err(e) => {
+                    telemetry.record(
+                        HOME_DRIVE_MOUNT,
+                        mount_duration,
+                        false,
+                        Some(&e.error.to_string()),
+                    );
+                    record_home_drive_mount_guest_exec(telemetry, e.guest_duration, false);
+                    break 'prepare (
+                        SandboxPrepareError::retry_without_home_image(e.error.into(), false),
+                        "failed to unregister sandbox from proxy after home mount failure",
+                        prepared_guest_runtime,
+                    );
+                }
             };
-            return Err(SandboxPrepareError::fatal_after_cleanup(
-                error,
-                cleanup_completed,
-            ));
+            telemetry.record(HOME_DRIVE_MOUNT, mount_duration, true, None);
+            record_home_drive_mount_guest_exec(telemetry, guest_duration, true);
         }
-        (created, factory_elapsed)
-    } else {
-        create_sandbox(factory, sandbox_config, telemetry).await
+        if let Some(notifier) = sandbox_prepared
+            && let Err(error) = notifier.notify(context.run_id, sandbox_id).await
+        {
+            break 'prepare (
+                SandboxPrepareError::fatal_after_cleanup(error, false),
+                "failed to unregister sandbox from proxy after ownership publication failure",
+                prepared_guest_runtime,
+            );
+        }
+
+        return Ok(PreparedSandboxRun {
+            sandbox,
+            source_ip,
+            network_log_session,
+            prepared_guest_runtime,
+        });
     };
+
+    error.cleanup_completed = PreparedSandboxRun {
+        sandbox,
+        source_ip,
+        network_log_session,
+        prepared_guest_runtime,
+    }
+    .retire_after_preparation_failure(
+        factory,
+        context,
+        config,
+        telemetry,
+        false,
+        |unregister_error| {
+            warn!(
+                run_id = %context.run_id,
+                error = %unregister_error,
+                "{unregister_warning}"
+            );
+        },
+    )
+    .await
+    .is_completed();
+    Err(error)
+}
+
+// The Cold path owns both operations until they settle. Only activation can
+// run ahead of Storage; Guest runtime preparation and publication still need
+// both results.
+pub(super) async fn start_cold_sandbox_with_storage(
+    factory: &dyn SandboxFactory,
+    context: &ExecutionContext,
+    config: &ExecutorConfig,
+    sandbox_config: FreshSandboxConfig<'_>,
+    controls: &mut RunControls,
+    telemetry: &mut JobTelemetry,
+    prepare_storage: impl AsyncFnOnce(
+        &CancellationToken,
+        &mut JobTelemetry,
+    ) -> RunnerResult<PreparedStorage>,
+) -> Result<(PreparedSandboxRun, bool), SandboxPrepareError> {
+    let cancel = &controls.cancel;
+    let activation_cancel = cancel.child_token();
+    let (storage, activated) = {
+        let mut phase = telemetry.concurrent_phase();
+        let (activation_telemetry, storage_telemetry) = phase.collectors();
+        tokio::join!(
+            biased;
+            async {
+                let storage = Box::pin(prepare_storage(cancel, storage_telemetry)).await;
+                if storage.is_err() {
+                    activation_cancel.cancel();
+                }
+                storage
+            },
+            activate_fresh_sandbox(
+                factory,
+                context,
+                config,
+                sandbox_config,
+                Some(&activation_cancel),
+                activation_telemetry,
+            ),
+        )
+    };
+
+    let failure = match storage {
+        Ok(prepared) => {
+            controls.prepared_storage = Some(prepared);
+            cancel.is_cancelled().then_some(RunnerError::Cancelled)
+        }
+        Err(error) => Some(error),
+    };
+    if let Some(error) = failure {
+        let cleanup_completed = match activated {
+            Ok((prepared, _)) => {
+                prepared
+                    .retire_after_storage_preparation_failure(factory, context, config, telemetry)
+                    .await
+            }
+            Err(error) => error.cleanup_completed,
+        };
+        return Err(SandboxPrepareError::fatal_after_cleanup(
+            error,
+            cleanup_completed,
+        ));
+    }
+    activated
+}
+
+async fn activate_fresh_sandbox(
+    factory: &dyn SandboxFactory,
+    context: &ExecutionContext,
+    config: &ExecutorConfig,
+    sandbox_config: FreshSandboxConfig<'_>,
+    activation_cancel: Option<&CancellationToken>,
+    telemetry: &mut JobTelemetry,
+) -> Result<(PreparedSandboxRun, bool), SandboxPrepareError> {
+    let FreshSandboxConfig {
+        sandbox: sandbox_config,
+        profile_name,
+    } = sandbox_config;
+    let sandbox_id = sandbox_config.id;
+    info!(run_id = %context.run_id, sandbox_id = %sandbox_id, "creating sandbox");
+    let (create_result, factory_elapsed) = create_sandbox(factory, sandbox_config, telemetry).await;
+    if activation_cancel.is_some_and(CancellationToken::is_cancelled) {
+        let cleanup_completed = match create_result {
+            Ok(sandbox) => destroy_sandbox_panic_safe(factory, sandbox)
+                .await
+                .is_completed(),
+            Err(_) => true,
+        };
+        return Err(SandboxPrepareError::fatal_after_cleanup(
+            RunnerError::Cancelled,
+            cleanup_completed,
+        ));
+    }
     let mut sandbox = match create_result {
         Ok(sandbox) => sandbox,
         Err(e) => {
@@ -1237,7 +1458,6 @@ async fn create_started_sandbox(
         }
     };
 
-    // Count sandbox work on either side of the Storage join.
     let activation_started = Instant::now();
     let sandbox_create_elapsed = || factory_elapsed + activation_started.elapsed();
     if let Err(error) = sandbox.bind_run_control(&context.run_id.to_string()) {
@@ -1265,7 +1485,7 @@ async fn create_started_sandbox(
             log_proxy_register_success(
                 context.run_id,
                 sandbox_id,
-                &params.profile_name,
+                profile_name,
                 proxy_register_elapsed,
             );
             session
@@ -1281,7 +1501,7 @@ async fn create_started_sandbox(
             log_proxy_register_failure(
                 context.run_id,
                 sandbox_id,
-                &params.profile_name,
+                profile_name,
                 proxy_register_elapsed,
                 &e.to_string(),
             );
@@ -1310,6 +1530,20 @@ async fn create_started_sandbox(
             None
         }
     };
+    if activation_cancel.is_some_and(CancellationToken::is_cancelled) {
+        let cleanup_completed = PreparedSandboxRun {
+            sandbox,
+            source_ip,
+            network_log_session,
+            prepared_guest_runtime: None,
+        }
+        .retire_after_storage_preparation_failure(factory, context, config, telemetry)
+        .await;
+        return Err(SandboxPrepareError::fatal_after_cleanup(
+            RunnerError::Cancelled,
+            cleanup_completed,
+        ));
+    }
     let sandbox_start_started = Instant::now();
     let start_result = {
         let mut observer = FreshSandboxStartObserver { telemetry };
@@ -1387,116 +1621,15 @@ async fn create_started_sandbox(
         None,
     );
     telemetry.record("sandbox_create", sandbox_create_elapsed(), true, None);
-
-    let (mut error, unregister_warning, prepared_guest_runtime) = 'prepare: {
-        let prepared_guest_runtime = if codex_model_catalog_prefetch {
-            PreparedGuestRuntime::prepare_early(
-                sandbox.as_ref(),
-                context,
-                params.restore_guest_state,
-                reuse_result,
-                None,
-                PreparationCancellation::new(cancel, hard_cancel),
-                telemetry,
-            )
-            .await
-        } else {
-            Some(
-                PreparedGuestRuntime::prepare_without_codex_model_catalog_prefetch(
-                    sandbox.as_ref(),
-                    context,
-                    params.restore_guest_state,
-                    PreparationCancellation::new(cancel, hard_cancel),
-                    telemetry,
-                )
-                .await,
-            )
-        };
-        let prepared_guest_runtime = match prepared_guest_runtime {
-            Some(PreparedGuestRuntime::SandboxUnusable(error)) => {
-                break 'prepare (
-                    SandboxPrepareError::without_codex_model_catalog_prefetch(error, false),
-                    "failed to unregister sandbox from proxy after unsafe Codex prefetch start failure",
-                    None,
-                );
-            }
-            prepared_guest_runtime => prepared_guest_runtime,
-        };
-
-        // An intervening Guest request can fail after startup mounted Home.
-        // Keep the existing preparation retry boundary for those failures.
-        let guest_operation_failed = match &prepared_guest_runtime {
-            Some(PreparedGuestRuntime::Failed(RunnerError::Sandbox(_))) => true,
-            Some(PreparedGuestRuntime::Ready(prefetch, _)) => prefetch.start_failed(),
-            _ => false,
-        };
-        if !matches!(start_result, Ok(SandboxStartOutcome::HomeMounted))
-            || (guest_operation_failed && !cancel.is_cancelled())
-        {
-            let mount_started = Instant::now();
-            let mount_result = ensure_home_drive_mounted(sandbox.as_ref(), context.run_id).await;
-            let mount_duration = mount_started.elapsed();
-            let guest_duration = match mount_result {
-                Ok(guest_duration) => guest_duration,
-                Err(e) => {
-                    telemetry.record(
-                        HOME_DRIVE_MOUNT,
-                        mount_duration,
-                        false,
-                        Some(&e.error.to_string()),
-                    );
-                    record_home_drive_mount_guest_exec(telemetry, e.guest_duration, false);
-                    break 'prepare (
-                        SandboxPrepareError::retry_without_home_image(e.error.into(), false),
-                        "failed to unregister sandbox from proxy after home mount failure",
-                        prepared_guest_runtime,
-                    );
-                }
-            };
-            telemetry.record(HOME_DRIVE_MOUNT, mount_duration, true, None);
-            record_home_drive_mount_guest_exec(telemetry, guest_duration, true);
-        }
-        if let Some(notifier) = sandbox_prepared
-            && let Err(error) = notifier.notify(context.run_id, sandbox_id).await
-        {
-            break 'prepare (
-                SandboxPrepareError::fatal_after_cleanup(error, false),
-                "failed to unregister sandbox from proxy after ownership publication failure",
-                prepared_guest_runtime,
-            );
-        }
-
-        return Ok(PreparedSandboxRun {
+    Ok((
+        PreparedSandboxRun {
             sandbox,
             source_ip,
             network_log_session,
-            prepared_guest_runtime,
-        });
-    };
-
-    error.cleanup_completed = PreparedSandboxRun {
-        sandbox,
-        source_ip,
-        network_log_session,
-        prepared_guest_runtime,
-    }
-    .retire_after_preparation_failure(
-        factory,
-        context,
-        config,
-        telemetry,
-        false,
-        |unregister_error| {
-            warn!(
-                run_id = %context.run_id,
-                error = %unregister_error,
-                "{unregister_warning}"
-            );
+            prepared_guest_runtime: None,
         },
-    )
-    .await
-    .is_completed();
-    Err(error)
+        matches!(start_result, Ok(SandboxStartOutcome::HomeMounted)),
+    ))
 }
 
 fn record_home_drive_mount_guest_exec(

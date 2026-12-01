@@ -72,6 +72,8 @@
     <string name="composer_new_project">Nouvelle discussion dans ce Projet</string>
     <string name="composer_message">Message</string>
     <string name="composer_send">Envoyer</string>
+    <string name="composer_send_to">Envoyer à</string>
+    <string name="composer_project_destination">%1$s. Envoyer à %2$s</string>
     <string name="composer_local_failed">Les modifications du brouillon ne peuvent pas être enregistrées sur cet appareil.</string>
     <string name="composer_unconfirmed">La remise du message est non confirmée.</string>
     <string name="composer_sending">Envoi en cours…</string>

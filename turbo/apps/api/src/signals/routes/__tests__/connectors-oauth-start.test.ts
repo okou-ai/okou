@@ -1900,84 +1900,68 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     },
   );
 
-  it("uses the direct Okou App callback for Notion and reuses its exact redirect URI", async () => {
-    const tokenBodies: unknown[] = [];
-    server.use(
-      http.post(NOTION_OAUTH_TOKEN_URL, async ({ request }) => {
-        tokenBodies.push(await request.json());
-        return HttpResponse.json({
-          access_token: "notion-test-token",
-          refresh_token: "notion-refresh-token",
-          expires_in: 3600,
-          owner: {
-            user: {
-              id: "notion-user-123",
-              name: "Notion Test User",
-              person: { email: "notion@example.test" },
+  it.each([
+    {
+      label: "an explicit App target",
+      targetOptions: { callbackTarget: "app" as const },
+    },
+    { label: "an omitted target", targetOptions: {} },
+  ])(
+    "uses and reuses the direct Notion App callback with $label",
+    async ({ targetOptions }) => {
+      const tokenBodies: unknown[] = [];
+      server.use(
+        http.post(NOTION_OAUTH_TOKEN_URL, async ({ request }) => {
+          tokenBodies.push(await request.json());
+          return HttpResponse.json({
+            access_token: "notion-test-token",
+            refresh_token: "notion-refresh-token",
+            expires_in: 3600,
+            owner: {
+              user: {
+                id: "notion-user-123",
+                name: "Notion Test User",
+                person: { email: "notion@example.test" },
+              },
             },
-          },
-        });
-      }),
-    );
-    mockEnv("APP_URL", "https://app.okou.ai");
-    mockAuthenticatedSession();
+          });
+        }),
+      );
+      mockEnv("APP_URL", "https://app.okou.ai");
+      mockAuthenticatedSession();
 
-    const response = await requestOauthStart("notion", {
-      callbackTarget: "app",
-      headers: authHeaders(),
-      origin: API_ORIGIN,
-    });
+      const response = await requestOauthStart("notion", {
+        ...targetOptions,
+        headers: authHeaders(),
+        origin: API_ORIGIN,
+      });
 
-    expect(response.status).toBe(200);
-    const authorizationUrl = await authorizationUrlFromResponse(response);
-    expect(`${authorizationUrl.origin}${authorizationUrl.pathname}`).toBe(
-      "https://api.notion.com/v1/oauth/authorize",
-    );
-    expect(authorizationUrl.searchParams.get("client_id")).toBe(
-      "notion-test-client-id",
-    );
-    const redirectUri = authorizationUrl.searchParams.get("redirect_uri");
-    expect(redirectUri).toBe("https://app.okou.ai/connectors/notion/callback");
-    const state = expectOauthState(authorizationUrl);
+      expect(response.status).toBe(200);
+      const authorizationUrl = await authorizationUrlFromResponse(response);
+      expect(`${authorizationUrl.origin}${authorizationUrl.pathname}`).toBe(
+        "https://api.notion.com/v1/oauth/authorize",
+      );
+      expect(authorizationUrl.searchParams.get("client_id")).toBe(
+        "notion-test-client-id",
+      );
+      const redirectUri = authorizationUrl.searchParams.get("redirect_uri");
+      expect(redirectUri).toBe(
+        "https://app.okou.ai/connectors/notion/callback",
+      );
+      const state = expectOauthState(authorizationUrl);
 
-    const app = createApp({ signal: context.signal, routes: TEST_APP_ROUTES });
-    const callback = await app.request(
-      `${API_ORIGIN}/api/connectors/notion/callback?${new URLSearchParams({
-        code: "notion-authorization-code",
-        state,
-      })}`,
-      { headers: { "x-okou-web-origin": "https://okou.ai" } },
-    );
-
-    expect(callback.status).toBe(307);
-    const callbackLocation = new URL(callback.headers.get("location") ?? "");
-    expect(callbackLocation.origin).toBe("https://app.okou.ai");
-    expect(callbackLocation.pathname).toBe("/connector/success");
-    expect(tokenBodies).toStrictEqual([
-      {
-        grant_type: "authorization_code",
-        code: "notion-authorization-code",
-        redirect_uri: redirectUri,
-      },
-    ]);
-  });
-
-  it("keeps an omitted Notion callback target on the existing Web callback", async () => {
-    mockAuthenticatedSession();
-
-    const response = await requestOauthStart("notion", {
-      headers: authHeaders(),
-      origin: API_ORIGIN,
-    });
-
-    expect(response.status).toBe(200);
-    const authorizationUrl = await authorizationUrlFromResponse(response);
-    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(
-      `${WEB_ORIGIN}/api/connectors/notion/callback`,
-    );
-    expectOauthState(authorizationUrl);
-    await rejectProviderAuthorization(authorizationUrl);
-  });
+      const callbackLocation = await completeAppOauthCallback("notion", state);
+      expect(callbackLocation.origin).toBe("https://app.okou.ai");
+      expect(callbackLocation.pathname).toBe("/connector/success");
+      expect(tokenBodies).toStrictEqual([
+        {
+          grant_type: "authorization_code",
+          code: "notion-authorization-code",
+          redirect_uri: redirectUri,
+        },
+      ]);
+    },
+  );
 
   it.each(LAUNCH_GATED_DIRECT_OKOU_CASES)(
     "uses the direct Okou App callback for $label and reuses its exact redirect URI",

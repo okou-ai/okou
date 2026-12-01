@@ -78,7 +78,7 @@ function workspaceFrameClassName(workspace: boolean): string {
     "flex flex-1 min-h-0",
     // The shell's sheet owns the margin and hairline; this frame paints the
     // workspace canvas inside it, so it takes the sheet's corners.
-    workspace && "min-w-0 flex-col [anchor-name:--workspace-canvas]",
+    workspace && "min-w-0 flex-col",
     workspace && SHEET_PANE_CORNERS,
     // Positions the divider without a stacking context; fixed surfaces inside
     // still compete in #root.

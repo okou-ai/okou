@@ -3053,7 +3053,6 @@
       "loading": "Loading accounts…",
       "loadMore": "Load more",
       "managerTitle": "Manage {{connector}} accounts",
-      "namePresetCustom": "Custom",
       "namePresets": {
         "company": "Company",
         "customer": "Customer",
@@ -3062,8 +3061,7 @@
         "secondary": "Secondary",
         "work": "Work"
       },
-      "namePromptCustomHint": "Leave blank to save without a name.",
-      "namePromptDescription": "You can skip this and name the account later.",
+      "namePromptDescription": "Optional. You can rename it anytime.",
       "namePromptTitle": "Name your {{connector}} account",
       "noAccounts": "No accounts",
       "noAccountsFound": "No accounts found",
@@ -5754,6 +5752,7 @@
         "resetTimeUnavailable": "Reset time unavailable",
         "usage": "{{provider}} usage",
         "usageRemaining": "{{provider}} {{window}} remaining",
+        "usageUnavailable": "Usage unavailable",
         "weeklyLimit": "Weekly limit"
       },
       "switchAccount": "Switch account",

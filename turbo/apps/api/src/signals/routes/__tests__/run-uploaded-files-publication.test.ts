@@ -1,9 +1,11 @@
+import { HeadObjectCommand } from "@aws-sdk/client-s3";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createDeferredPromise } from "../../utils";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -74,6 +76,7 @@ async function executionUpload(options: { readonly stage?: boolean } = {}) {
     bearer,
     sandboxHeaders,
     prepared: prepared.body,
+    storageKey: object.key,
     stage,
   };
 }
@@ -87,7 +90,33 @@ test("keeps one file identity and captured owner across concurrent replay and me
       [200],
     );
   };
+
+  // Both first completions must reach object storage before either can publish.
+  const bothHeads = createDeferredPromise<void>(context.signal);
+  const send = context.mocks.s3.send.getMockImplementation()!;
+  let headCount = 0;
+  context.mocks.s3.send.mockImplementation(async (command) => {
+    if (
+      command instanceof HeadObjectCommand &&
+      command.input.Key === upload.storageKey
+    ) {
+      headCount += 1;
+      if (headCount === 2) {
+        bothHeads.resolve(undefined);
+      }
+      await bothHeads.promise;
+    }
+    return await send(command);
+  });
   const [first, replay] = await Promise.all([complete(), complete()]);
+  context.mocks.s3.send.mockImplementation(send);
+  expect(first.body).toStrictEqual({
+    id: upload.prepared.id,
+    filename: "report.txt",
+    contentType: "text/plain",
+    size: 7,
+    url: upload.prepared.url,
+  });
   expect(replay.body).toStrictEqual(first.body);
   const originalCatalog = await chat.listArtifactCatalog(upload.actor, {
     chatThreadId: upload.run.threadId,
@@ -104,6 +133,7 @@ test("keeps one file identity and captured owner across concurrent replay and me
     throw new Error("Expected an uploaded file artifact");
   }
   expect(originalDetail.file).toMatchObject({
+    id: upload.prepared.id,
     filename: "report.txt",
     size: 7,
     contentType: "text/plain",

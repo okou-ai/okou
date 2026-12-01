@@ -1,5 +1,59 @@
 # Changelog
 
+## [0.76.1](https://github.com/okou-ai/okou/compare/android-v0.76.0...android-v0.76.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **android:** open cached chats during workspace startup ([#52163](https://github.com/okou-ai/okou/issues/52163)) ([b332cd7](https://github.com/okou-ai/okou/commit/b332cd717b1403b8af86881b2b6fcb3dbeccdab0))
+
+## [0.76.0](https://github.com/okou-ai/okou/compare/android-v0.75.1...android-v0.76.0) (2026-12-01)
+
+
+### Features
+
+* **android:** add the native for you feed ([#52037](https://github.com/okou-ai/okou/issues/52037)) ([80cc2c1](https://github.com/okou-ai/okou/commit/80cc2c11010e4159f42c88d6d7d79c49fad260f1))
+* **android:** archive, restore and reorder projects in the chat list ([#52140](https://github.com/okou-ai/okou/issues/52140)) ([212df6a](https://github.com/okou-ai/okou/commit/212df6a1cce8be6f493bc7b5b61b16cba4bb9c6a))
+
+
+### Bug Fixes
+
+* **android:** scope artifact painters to image requests ([#52158](https://github.com/okou-ai/okou/issues/52158)) ([fec5d63](https://github.com/okou-ai/okou/commit/fec5d6378b028ab3746c50b41c5129b5a00c5695))
+* **android:** scope the artifact pager to its preview visit ([#52159](https://github.com/okou-ai/okou/issues/52159)) ([65f6404](https://github.com/okou-ai/okou/commit/65f640426a95e7597a6d22eb14d77919b31373a2))
+* **android:** show the send destination for new project chats ([#52156](https://github.com/okou-ai/okou/issues/52156)) ([aa1cf9f](https://github.com/okou-ai/okou/commit/aa1cf9f3282ddb03a36af853cddc0bbb4c2b0875))
+
+## [0.75.1](https://github.com/okou-ai/okou/compare/android-v0.75.0...android-v0.75.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* preserve run finalization failure reasons ([#52127](https://github.com/okou-ai/okou/issues/52127)) ([918eace](https://github.com/okou-ai/okou/commit/918eace2223209bc6a6858504127967302879b62))
+
+## [0.75.0](https://github.com/okou-ai/okou/compare/android-v0.74.3...android-v0.75.0) (2026-11-30)
+
+
+### Features
+
+* **android:** add a reasoning effort slider across model pickers ([#52087](https://github.com/okou-ai/okou/issues/52087)) ([be24d64](https://github.com/okou-ai/okou/commit/be24d6490411d92d359681e42624cd69f46d1019))
+* **android:** show trigger origins in conversation messages ([#52064](https://github.com/okou-ai/okou/issues/52064)) ([e5b40c8](https://github.com/okou-ai/okou/commit/e5b40c8657dd2b080b96cd370df1104a2e0eba87))
+
+
+### Bug Fixes
+
+* **android:** classify settings write conflicts by endpoint evidence ([#52100](https://github.com/okou-ai/okou/issues/52100)) ([7dbdf0c](https://github.com/okou-ai/okou/commit/7dbdf0c903690a30970b9932ee69cb62172c4401))
+* **android:** group connector browser authorization actions in the footer ([#52101](https://github.com/okou-ai/okou/issues/52101)) ([3074656](https://github.com/okou-ai/okou/commit/30746566b29865944206021d1e4f4b400cb4cd10))
+* **android:** restart workspace search feedback for a new scope ([#52071](https://github.com/okou-ai/okou/issues/52071)) ([8ed3299](https://github.com/okou-ai/okou/commit/8ed32992305f47ccab73c0a0ce3f48acf38e5b33))
+* **android:** restore artifact preview focus after external navigation ([#52069](https://github.com/okou-ai/okou/issues/52069)) ([b10cda8](https://github.com/okou-ai/okou/commit/b10cda818d97cd5b440e933463e99973ce9b79a3))
+
+## [0.74.3](https://github.com/okou-ai/okou/compare/android-v0.74.2...android-v0.74.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **android:** align the device authorization waiting state ([#52062](https://github.com/okou-ai/okou/issues/52062)) ([79b993f](https://github.com/okou-ai/okou/commit/79b993f3ad232fb4dc889c02f7e95a103830a0ce))
+* **android:** fit tool directory labels at large text sizes ([#52068](https://github.com/okou-ai/okou/issues/52068)) ([8374725](https://github.com/okou-ai/okou/commit/837472514e8c707cfd7e92abcdca9aff4f3ebe58))
+* **android:** preserve model picker focus across window changes ([#52065](https://github.com/okou-ai/okou/issues/52065)) ([508689d](https://github.com/okou-ai/okou/commit/508689d07bd7089de68dd70398c5f4d26363f7f2))
+
 ## [0.74.2](https://github.com/okou-ai/okou/compare/android-v0.74.1...android-v0.74.2) (2026-11-30)
 
 

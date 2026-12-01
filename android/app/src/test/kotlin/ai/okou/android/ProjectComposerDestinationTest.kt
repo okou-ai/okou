@@ -1,0 +1,202 @@
+package ai.okou.android
+
+import ai.okou.android.auth.OpeningWorkspace
+import ai.okou.android.auth.SessionModel
+import ai.okou.android.chat.ComposerTarget
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.lifecycle.ViewModelProvider
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+private const val SecondProject = "44444444-4444-4444-8444-555555555555"
+private const val LongProjectName =
+    "Research notes for the winter customer interviews and the international launch next spring"
+
+class ProjectComposerRootApplication : ComposerRootApplication() {
+    override fun onCreate() {
+        super.onCreate()
+        fixture.chats.projects = {
+            jsonResponse(
+                """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"},{"id":"$SecondProject","name":"$LongProjectName","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":null,"latestSeqId":0}""",
+            )
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w400dp-h800dp",
+    application = ProjectComposerRootApplication::class,
+)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
+    private val hint
+        get() = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
+
+    private val input
+        get() = compose.onNodeWithTag("message_input")
+
+    private val card
+        get() = compose.onNodeWithTag("chat_input_card")
+
+    private fun openProjectDraft(name: String) {
+        compose.waitUntilExactlyOneExists(hasText(name), 10_000)
+        compose.onNodeWithText(name).performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithText("New chat in this Project").assertIsDisplayed().performClick()
+    }
+
+    private fun assertDestination(name: String) {
+        input.assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.ContentDescription,
+                listOf("Message. Send to $name"),
+            ),
+        )
+        val targetBounds = hint.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val cardBounds = card.getUnclippedBoundsInRoot()
+        assertEquals(cardBounds.left, targetBounds.left)
+        assertEquals(6f, (cardBounds.top - targetBounds.bottom).value, 1f)
+        assertTrue(targetBounds.right <= cardBounds.right)
+    }
+
+    @Test
+    fun projectEntryPointsRelabelTheSharedDraftWithoutChangingTheLayout() {
+        val app = compose.activity.application as ProjectComposerRootApplication
+        app.contextGate.countDown()
+        compose.onNodeWithText("New chat").performClick()
+        captureOwners()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        val draft = "Shared workspace draft"
+        input.performTextReplacement(draft)
+        val welcome = compose.onNodeWithText(app.getString(R.string.conversation_welcome))
+        val welcomeBounds = welcome.getUnclippedBoundsInRoot()
+        val cardBounds = card.getUnclippedBoundsInRoot()
+        hint.assertDoesNotExist()
+        val back = compose.onNodeWithContentDescription("Back")
+
+        back.performClick()
+        openProjectDraft("Research")
+        assertDestination("Research")
+        input.assertTextContains(draft)
+        assertEquals(welcomeBounds, welcome.getUnclippedBoundsInRoot())
+        assertEquals(cardBounds, card.getUnclippedBoundsInRoot())
+
+        back.performClick()
+        openProjectDraft(LongProjectName)
+        assertDestination(LongProjectName)
+        input.assertTextContains(draft)
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose
+            .onNode(
+                hasText(LongProjectName) and hasAnyAncestor(hasTestTag("composer_destination")),
+                useUnmergedTree = true,
+            )
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        assertTrue(layouts.single().isLineEllipsized(0))
+
+        input.performTextReplacement("Draft edited in the second Project")
+        back.performClick()
+        openProjectDraft("Research")
+        assertDestination("Research")
+        input.assertTextContains("Draft edited in the second Project")
+        back.performClick()
+        compose.onNodeWithText("Research").performClick()
+        compose.onNodeWithText("Project chat").performClick()
+        compose.onNodeWithText("Research").assertIsDisplayed()
+        input.assertIsDisplayed()
+        hint.assertDoesNotExist()
+    }
+
+    @Test
+    fun aFirstSendWithListReadbackAlreadyAvailableKeepsFocusAndSelection() {
+        val app = compose.activity.application as ProjectComposerRootApplication
+        // List publication can proceed while every authoritative input receipt is held.
+        app.fixture.beforeInputStatusReturn = { app.sendGate.await() }
+        app.fixture.beforeHistoryReturn = { threadId ->
+            if (
+                app.fixture.created.any {
+                    it.getValue("clientThreadId").jsonPrimitive.content == threadId
+                }
+            )
+                app.sendGate.await()
+        }
+        app.fixture.chats.historyCatchUp = {
+            jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+        }
+        app.contextGate.countDown()
+        openProjectDraft("Research")
+        captureOwners()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        val chats = compose.runOnIdle {
+            val state = ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value
+            checkNotNull(
+                state.ready?.chats ?: (state.opening as? OpeningWorkspace.Authorized)?.chats,
+            )
+        }
+        val first = "First message in the selected Project"
+        input.performTextInput(first)
+        compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
+        awaitConversation { app.fixture.inputs.size == 1 }
+        val create = app.fixture.created.single()
+        assertEquals(CHAT_PROJECT, create.getValue("projectId").jsonPrimitive.content)
+        val threadId = create.getValue("clientThreadId").jsonPrimitive.content
+        awaitConversation { chats.uiState.value.threads.any { it.id == threadId } }
+        val pending =
+            checkNotNull(
+                editor?.uiState?.value?.entry(ComposerTarget(projectId = CHAT_PROJECT))?.pending,
+            )
+        messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
+        assertDestination("Research")
+
+        val next = "Draft while waiting for confirmation"
+        val selection = TextRange(3, 9)
+        input.performClick()
+        input.performTextReplacement(next)
+        input.performTextInputSelection(selection)
+        val editorId = input.assertIsFocused().fetchSemanticsNode().id
+        val pendingCard = card.getUnclippedBoundsInRoot()
+        val viewport = compose.onNodeWithTag("conversation").getUnclippedBoundsInRoot()
+
+        app.sendGate.countDown()
+        compose.waitUntilExactlyOneExists(hasText("New conversation"), 10_000)
+        input.assertIsFocused().assertTextContains(next)
+        val activeEditor = input.fetchSemanticsNode()
+        assertEquals(listOf("Message"), activeEditor.config[SemanticsProperties.ContentDescription])
+        assertEquals(editorId, activeEditor.id)
+        assertEquals(selection, activeEditor.config[SemanticsProperties.TextSelectionRange])
+        assertEquals(pendingCard, card.getUnclippedBoundsInRoot())
+        assertEquals(viewport, compose.onNodeWithTag("conversation").getUnclippedBoundsInRoot())
+        compose.waitUntilDoesNotExist(hasTestTag("composer_destination"), 10_000)
+        hint.assertDoesNotExist()
+        compose.onNodeWithText("Research").assertIsDisplayed()
+    }
+}

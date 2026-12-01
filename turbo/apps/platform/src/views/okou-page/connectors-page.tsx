@@ -125,7 +125,7 @@ import {
   RemoteControlPanel,
 } from "./connectors-remote-panels.tsx";
 import { ConnectorDirectorySearch } from "./connector-directory-search.tsx";
-import { WorkspaceCanvasBackdrop } from "./workspace-inset.tsx";
+import { PageScrollArea } from "../components/page-scroll-area.tsx";
 
 const ALL_CONNECTORS_FILTER_VALUE = "__all__";
 
@@ -294,32 +294,17 @@ function ConnectorsScopeSegment() {
  */
 function ConnectorsDirectoryToolbar() {
   return (
-    // The controls outlive the header: the title scrolls away and the scope and
-    // the search stay reachable. The negative margins hand back the page's own
-    // top padding and column gap so nothing moves until the page is scrolled,
-    // and the strip under the controls dissolves what passes beneath them
-    // rather than clipping it on a line.
-    // z-30 keeps the toolbar above complete card stacking contexts at the page
-    // level. Each card owns the ordering of its actions within its isolate host.
-    // The padding the strip carries is the clearance the segment gets once the
-    // strip is latched, so it is the page's 24px rather than the 12px the
-    // controls keep between themselves -- a gap equal to the one inside the
-    // group reads as a crop against the viewport edge.
-    // The strip repaints the workspace canvas, fill and gradient both, rather
-    // than a flat colour: under a gradient palette the canvas is `--card` plus
-    // two corner gradients, so any flat strip -- `background` or the canvas
-    // fill alone -- stood out as a block the width of the 900px column,
-    // hard-edged against the gradient on both sides.
-    <div className="sticky top-0 z-30 -mb-6 -mt-6">
-      <div className="relative isolate flex flex-col gap-3 pt-6">
-        <WorkspaceCanvasBackdrop />
+    // The controls stay reachable by standing above the scroll region rather
+    // than being pinned inside it: nothing scrolls beneath them, so they paint
+    // nothing over the workspace canvas, and the region below fades whatever
+    // leaves its top edge. The 24px above the segment is the top-edge
+    // clearance; below `md` the header hides and this padding owns all of it.
+    <div className="shrink-0 px-4 pt-6 sm:px-6">
+      <div className="mx-auto flex w-full max-w-[900px] flex-col gap-3">
         <div className="min-w-0 overflow-x-auto">
           <ConnectorsScopeSegment />
         </div>
         <DirectoryControlsPresence />
-      </div>
-      <div aria-hidden="true" className="relative isolate h-6">
-        <WorkspaceCanvasBackdrop className="[-webkit-mask-image:linear-gradient(to_bottom,#000,transparent)] [mask-image:linear-gradient(to_bottom,#000,transparent)]" />
       </div>
     </div>
   );
@@ -1287,22 +1272,19 @@ export function ConnectorsPage() {
 
 function ConnectorsDirectoryPage({ covered }: { readonly covered: boolean }) {
   return (
-    <div
-      data-testid="connectors-scroll-viewport"
-      className="flex flex-1 flex-col min-h-0 overflow-auto [scrollbar-gutter:stable]"
-    >
+    <div className="flex min-h-0 flex-1 flex-col">
       <ConnectorCatalogHeader />
 
-      <main
-        data-testid="connectors-scroll-content"
-        className="flex-1 px-4 sm:px-6 pt-6 pb-safe-or-16"
-      >
-        <div className="relative mx-auto w-full max-w-[900px]">
-          <div className="min-w-0 flex w-full max-w-[900px] flex-col gap-6">
-            <ConnectorsDirectoryToolbar />
+      <main className="flex min-h-0 flex-1 flex-col">
+        <ConnectorsDirectoryToolbar />
+        <PageScrollArea
+          testId="connectors-scroll-viewport"
+          className="px-4 pt-6 pb-safe-or-16 sm:px-6"
+        >
+          <div className="mx-auto flex w-full min-w-0 max-w-[900px] flex-col gap-6">
             <ConnectorsCurrentScopeContent covered={covered} />
           </div>
-        </div>
+        </PageScrollArea>
       </main>
 
       <BuiltinConnectorAccountDialogs />

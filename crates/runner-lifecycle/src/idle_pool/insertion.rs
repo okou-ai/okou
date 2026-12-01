@@ -49,18 +49,9 @@ impl IdlePoolIncoming {
     /// Exclusive caller-owned provider boundary; call before taking pool locks.
     pub fn capture_backing(&mut self) -> Result<(), MemoryOperationError> {
         let entry = self.entry.as_mut().ok_or(MemoryOperationError::Consumed)?;
-        entry.retirement_backing = None;
-        let backing = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            let process = entry
-                .resources
-                .sandbox
-                .backing_process()
-                .ok_or(MemoryOperationError::MissingBacking)?;
-            Ok(CapturedBacking::capture(process))
-        }))
-        .unwrap_or(Err(MemoryOperationError::ProducerLost))?;
-        entry.retirement_backing = Some(backing);
-        Ok(())
+        entry
+            .resources
+            .refresh_retirement_backing(&mut entry.retirement_backing)
     }
 
     pub fn sandbox_id(&self) -> Option<SandboxId> {

@@ -59,7 +59,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -223,6 +225,96 @@ internal abstract class WorkflowRootTestFixture {
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp")
+    fun largeDetailTabsKeepEqualWidthsAndRevealTheKeyboardSelection() {
+        val originalScale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            withHardwareKeyboard {
+                val detailRead = CountDownLatch(1)
+                app.fixture.beforeReleaseDetailRead = { detailRead.await() }
+                val pendingTabHeight =
+                    try {
+                        app.gate.countDown()
+                        compose.onNodeWithContentDescription("Workflows").performClick()
+                        val row = "workflow_row_$WORKFLOW_RELEASE"
+                        waitForTag(row)
+                        compose.onNodeWithTag(row).performClick()
+                        waitForTag("workflow_loading_tabs")
+                        compose
+                            .onNodeWithTag("workflow_loading_tabs")
+                            .getUnclippedBoundsInRoot()
+                            .height
+                    } finally {
+                        detailRead.countDown()
+                    }
+                waitForTag("workflow_detail_title")
+                val instructions = compose.onNodeWithTag("workflow_tab_instructions")
+                val automations = compose.onNodeWithTag("workflow_tab_automations")
+                val history = compose.onNodeWithTag("workflow_tab_history")
+
+                fun verifyTab(tab: SemanticsNodeInteraction, label: String) {
+                    tab.assertIsSelected().assertIsFocused().assertIsDisplayed()
+                    val text = compose.onNodeWithText(label, useUnmergedTree = true)
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                        it(layouts)
+                    }
+                    assertEquals(label, 1, layouts.single().lineCount)
+                    val fullWidth =
+                        with(compose.density) { text.getUnclippedBoundsInRoot().width.toPx() }
+                    assertEquals(label, fullWidth, text.fetchSemanticsNode().boundsInRoot.width, 1f)
+                }
+
+                instructions.performSemanticsAction(SemanticsActions.RequestFocus)
+                verifyTab(instructions, "Instructions")
+                val instructionBounds = instructions.getUnclippedBoundsInRoot()
+                assertEquals(pendingTabHeight, instructionBounds.height)
+                instructions.performKeyInput { pressKey(Key.DirectionRight) }
+                verifyTab(automations, "Automations")
+                automations.performKeyInput { pressKey(Key.MoveEnd) }
+                verifyTab(history, "Run history")
+
+                for (tab in listOf(automations, history)) {
+                    val bounds = tab.getUnclippedBoundsInRoot()
+                    assertEquals(instructionBounds.width, bounds.width)
+                    assertTrue(bounds.height >= 48.dp)
+                }
+                history.performKeyInput { pressKey(Key.MoveHome) }
+                verifyTab(instructions, "Instructions")
+                compose.onNodeWithTag("workflow_use").assertIsDisplayed().assertIsEnabled()
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+
+    @Test
+    fun pinnedDetailTabsRestoreTheReadingPositionWhenReturningToInstructions() {
+        val body = (1..35).joinToString("\n") { "Check release item $it." }
+        app.fixture.instruction = body
+        openWorkflowDetail()
+        val use = compose.onNodeWithTag("workflow_use")
+        val useBounds = use.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val instructions = compose.onNodeWithTag("workflow_tab_instructions")
+        val tabTop = instructions.getUnclippedBoundsInRoot().top
+        val text = compose.onNodeWithText(body)
+
+        compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() }
+        instructions.assertIsDisplayed()
+        assertTrue(instructions.getUnclippedBoundsInRoot().top < tabTop)
+        val readingTop = text.getUnclippedBoundsInRoot().top
+        assertTrue(readingTop < instructions.getUnclippedBoundsInRoot().bottom)
+        assertEquals(useBounds, use.getUnclippedBoundsInRoot())
+
+        compose.onNodeWithTag("workflow_tab_automations").performClick().assertIsSelected()
+        compose.onNodeWithText("Trigger rules").assertIsDisplayed()
+        instructions.performClick().assertIsSelected()
+        assertEquals(readingTop, text.getUnclippedBoundsInRoot().top)
+        assertEquals(useBounds, use.getUnclippedBoundsInRoot())
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w900dp-h720dp")
     fun wideDirectoryKeepsTheFullTitleAndNewActionAtLargeTextSize() {
@@ -391,6 +483,74 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
             RuntimeEnvironment.setQualifiers(originalQualifiers)
             RuntimeEnvironment.setFontScale(originalScale)
         }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w412dp-h840dp",
+    application = WorkflowRootApplication::class,
+)
+internal class WorkflowTriggerRootTest : WorkflowRootTestFixture() {
+
+    @Test
+    fun triggerSourceOpensAutomationDetailsAndReturnsFocusToTheSource() = withHardwareKeyboard {
+        val id = "a2251dc3-8888-4888-8888-888888888888"
+        val payload =
+            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Release checklist","workflowId":"$WORKFLOW_RELEASE"},{"type":"text","text":"This workflow started on schedule."}]}}"""
+        app.fixture.chats.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(historyEventWire(id, 1, type = "input.automation", payload = payload)),
+        )
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_tab_history").performClick()
+        val sourceRun = hasTestTag("workflow_run_$WORKFLOW_SOURCE_RUN") and hasClickAction()
+        compose.waitUntilExactlyOneExists(sourceRun, 10_000)
+        compose.onNode(sourceRun).performClick()
+        val tag = "trigger_source_$id"
+        waitForTag(tag)
+        val source = compose.onNodeWithTag(tag)
+        val position = source.getUnclippedBoundsInRoot()
+        source.pressEnter()
+        waitForTag("workflow_detail_title")
+        compose.onNodeWithTag("workflow_detail_title").assertTextContains("Release checklist")
+        compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
+        compose.activityRule.scenario.recreate()
+        waitForTag("workflow_detail_title")
+        compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
+        back()
+        compose.waitUntilExactlyOneExists(hasTestTag(tag) and isFocused(), 10_000)
+        assertEquals(position, source.getUnclippedBoundsInRoot())
+        compose.onNodeWithText("Scheduled run started.").assertIsDisplayed()
+        back()
+        compose.onNodeWithTag("workflow_tab_history").assertIsSelected()
+    }
+
+    @Test
+    fun triggerCanOpenAWorkflowCreatedSinceTheCatalogWasRead() {
+        val id = "a2251dc3-9999-4999-8999-999999999999"
+        val payload =
+            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Release checklist","workflowId":"$WORKFLOW_RELEASE"},{"type":"text","text":"This workflow started on schedule."}]}}"""
+        app.fixture.chats.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(historyEventWire(id, 1, type = "input.automation", payload = payload)),
+        )
+        app.fixture.releaseInCatalog = false
+        app.gate.countDown()
+        compose.onNodeWithContentDescription("Workflows").performClick()
+        waitForTag("workflow_row_$WORKFLOW_SHARED")
+        back()
+
+        app.fixture.releaseInCatalog = true
+        waitFor("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        val source = hasTestTag("trigger_source_$id") and hasClickAction()
+        compose.waitUntilExactlyOneExists(source, 10_000)
+        compose.onNode(source).performClick()
+        waitForTag("workflow_detail_title")
+        compose.onNodeWithTag("workflow_detail_title").assertTextContains("Release checklist")
+        compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
     }
 }
 

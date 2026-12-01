@@ -127,16 +127,22 @@ internal fun ArtifactPreview(
     val titleFocus = remember { FocusRequester() }
     val browserFocus = remember { FocusRequester() }
     var restoreBrowserFocus by rememberArtifactBrowserFocusReturn()
+    var browserReturned by remember { mutableStateOf(false) }
     var browserUnavailable by remember { mutableStateOf(false) }
+    val browserUrl = preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
     LaunchedEffect(source?.id, restoreSourceFocus) {
         if (source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
             onSourceFocusRestored()
         }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (active && restoreBrowserFocus && preview?.info?.browserUrl != null) {
-            restoreBrowserFocus = false
-            browserFocus.requestFocus()
+    if (browserUrl != null || restoreBrowserFocus) {
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browserReturned = restoreBrowserFocus }
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { browserReturned = false }
+        LaunchedEffect(active, browserUrl, browserReturned) {
+            if (active && browserUrl != null && browserReturned && browserFocus.requestFocus()) {
+                browserReturned = false
+                restoreBrowserFocus = false
+            }
         }
     }
     // Keep a saved offset until the page has a reading range again.
@@ -208,8 +214,6 @@ internal fun ArtifactPreview(
                     }
                 }
             }
-            val browserUrl =
-                preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
             if (browserUrl != null) {
                 ArtifactAction(
                     R.string.artifact_open_website,
@@ -218,6 +222,7 @@ internal fun ArtifactPreview(
                         Modifier.focusRequester(browserFocus).focusProperties { canFocus = active },
                 ) {
                     if (!active) return@ArtifactAction
+                    browserReturned = false
                     restoreBrowserFocus = true
                     browserUnavailable =
                         try {

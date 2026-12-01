@@ -337,7 +337,11 @@ async fn run_antigravity_acp(
                                     continue;
                                 }
                                 active_input.close_terminal();
-                                let terminal = projector.finish_success();
+                                let (terminal, failure) = projector.finish_settled();
+                                if let Some(diagnostic) = failure {
+                                    return finish_failure_result(terminal, diagnostic, &mut sink)
+                                        .await;
+                                }
                                 let jsonl_result = sink.emit_terminal_events(terminal).await?;
                                 return Ok(acp_execution_result(
                                     0,
@@ -553,6 +557,14 @@ async fn finish_rpc_error_result(
     sink: &mut EventSink<'_, '_>,
 ) -> Result<CliExecutionResult, NativeRunError> {
     let (events, diagnostic) = projector.finish_rpc_error(&rpc_error);
+    finish_failure_result(events, diagnostic, sink).await
+}
+
+async fn finish_failure_result(
+    events: Vec<Value>,
+    diagnostic: CliFailureDiagnostic,
+    sink: &mut EventSink<'_, '_>,
+) -> Result<CliExecutionResult, NativeRunError> {
     sink.ingestor.replace_failure_diagnostic(diagnostic.clone());
     let jsonl_result = sink.emit_terminal_events(events).await?;
     Ok(acp_execution_result(

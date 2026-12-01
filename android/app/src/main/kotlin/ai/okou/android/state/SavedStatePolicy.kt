@@ -7,6 +7,7 @@ import android.os.Parcel
 internal object SavedStatePolicy {
     const val ACTIVITY_BYTES = 50_000
     const val CONVERSATION_STATES = 32
+    const val FOR_YOU_CARD_STATES = 5
 
     fun verify(state: Bundle) {
         val parcel = Parcel.obtain()

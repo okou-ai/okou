@@ -15,6 +15,7 @@ import { waitUntil } from "../context/wait-until";
 import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import { settle, tapError } from "../utils";
+import { getOrCreateStripeCustomer$ } from "../services/billing-customer.service";
 import { ensureOrgLimitedFreeBootstrap$ } from "../services/org-limited-free-bootstrap.service";
 import { isNull } from "drizzle-orm";
 import {
@@ -110,14 +111,16 @@ function organizationMembershipIdentity(data: unknown):
     : undefined;
 }
 
-function organizationCreatedIdentity(data: unknown):
+function organizationCreatedIdentity(
+  data: unknown,
+  orgId: string,
+):
   | {
       readonly orgId: string;
       readonly userId: string;
       readonly createdAt: Date;
     }
   | undefined {
-  const orgId = eventDataId(data);
   const userId =
     stringPropertyOf(data, "createdBy") ??
     stringPropertyOf(data, "created_by") ??
@@ -130,7 +133,7 @@ function organizationCreatedIdentity(data: unknown):
       ? undefined
       : new Date(createdAtMilliseconds);
 
-  return orgId && userId && createdAt && Number.isFinite(createdAt.getTime())
+  return userId && createdAt && Number.isFinite(createdAt.getTime())
     ? { orgId, userId, createdAt }
     : undefined;
 }
@@ -365,39 +368,61 @@ const handleOrganizationDeletedWebhook$ = command(
 
 const handleOrganizationCreatedWebhook$ = command(
   async ({ set }, data: unknown, signal: AbortSignal): Promise<Response> => {
-    const identity = organizationCreatedIdentity(data);
-    if (!identity) {
-      L.error(
-        "organization.created event missing org/creator user ID or creation time",
-        { data },
-      );
+    const orgId = eventDataId(data);
+    if (!orgId) {
+      L.error("organization.created event missing org ID");
       return new Response("OK", { status: 200 });
     }
 
-    const creator = { orgId: identity.orgId, ownerUserId: identity.userId };
-    await set(ensureOrgLimitedFreeBootstrap$, creator, signal);
-    signal.throwIfAborted();
-    // Preserve the authoritative creator even when a directory read cached the name first.
-    await set(writeDb$)
-      .insert(orgCache)
-      .values({
+    const identity = organizationCreatedIdentity(data, orgId);
+    if (identity) {
+      const creator = { orgId: identity.orgId, ownerUserId: identity.userId };
+      await set(ensureOrgLimitedFreeBootstrap$, creator, signal);
+      signal.throwIfAborted();
+      // Preserve the authoritative creator even when a directory read cached the name first.
+      await set(writeDb$)
+        .insert(orgCache)
+        .values({
+          orgId: identity.orgId,
+          name: stringPropertyOf(data, "name") ?? "",
+          createdBy: identity.userId,
+          cachedAt: nowDate(),
+        })
+        .onConflictDoUpdate({
+          target: orgCache.orgId,
+          set: { createdBy: identity.userId },
+          setWhere: isNull(orgCache.createdBy),
+        });
+      signal.throwIfAborted();
+      enqueueWelcomeThreadDelivery({
+        trigger: "organization.created",
         orgId: identity.orgId,
-        name: stringPropertyOf(data, "name") ?? "",
-        createdBy: identity.userId,
-        cachedAt: nowDate(),
-      })
-      .onConflictDoUpdate({
-        target: orgCache.orgId,
-        set: { createdBy: identity.userId },
-        setWhere: isNull(orgCache.createdBy),
+        userId: identity.userId,
+        task: set(deliverWelcomeChatThread$, identity, signal),
       });
+    } else {
+      L.warn("organization.created event missing creator or creation time", {
+        orgId,
+      });
+    }
+
+    // Clerk delivers this webhook after signup. A non-success response makes
+    // provisioning retryable even when Stripe or the local binding is unavailable.
+    const customer = await settle(
+      set(getOrCreateStripeCustomer$, { orgId }, signal),
+      signal,
+    );
     signal.throwIfAborted();
-    enqueueWelcomeThreadDelivery({
-      trigger: "organization.created",
-      orgId: identity.orgId,
-      userId: identity.userId,
-      task: set(deliverWelcomeChatThread$, identity, signal),
-    });
+    if (!customer.ok) {
+      L.error("organization.created billing customer provisioning failed", {
+        orgId,
+        error: customer.error,
+      });
+      return jsonError(
+        "Workspace billing customer could not be provisioned",
+        503,
+      );
+    }
     return new Response("OK", { status: 200 });
   },
 );

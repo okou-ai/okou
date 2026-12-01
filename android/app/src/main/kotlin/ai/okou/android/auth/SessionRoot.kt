@@ -142,7 +142,10 @@ internal fun SessionRoot(
                         } else null
                     OkouApp(
                         ready?.chats ?: opened?.chats,
-                        ready?.composer ?: opened?.composer,
+                        ready?.composer
+                            ?: opened?.composer
+                            ?: cached?.draftComposer
+                            ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer,
                         ready?.controls,
                         workflows = ready?.workflows,
                         workflowReadAnnouncements = ready?.workflowReadAnnouncements,
@@ -187,6 +190,7 @@ internal fun SessionRoot(
                         chatArtifacts = ready?.chatArtifacts,
                         connectors = ready?.connectors,
                         workspaceSearch = ready?.search ?: opened?.search,
+                        forYou = ready?.forYou,
                         workspaceAvatar = {
                             WorkspaceAvatar(
                                 identity.workspaceId,

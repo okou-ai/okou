@@ -1,12 +1,10 @@
 """Request body decoding policy for connector billing inspection."""
 
-import zlib
-
 from mitmproxy import http
 
 import content_encoding
 from body_limits import REQUEST_BODY_BILLING_INSPECTION_LIMIT
-from zlib_decoding import decode_zlib_bounded
+from zlib_decoding import GZIP_WBITS, RAW_DEFLATE_WBITS, ZLIB_WRAPPED_WBITS, decode_zlib_bounded
 
 
 def _decode_gzip_request_body_for_billing(data: bytes, max_output: int) -> bytes | None:
@@ -15,7 +13,7 @@ def _decode_gzip_request_body_for_billing(data: bytes, max_output: int) -> bytes
         return None
     result = decode_zlib_bounded(
         data,
-        wbits=16 + zlib.MAX_WBITS,
+        wbits=GZIP_WBITS,
         max_output=max_output,
     )
     return result.body if result.status == "complete" else None
@@ -25,7 +23,7 @@ def _decode_deflate_request_body_for_billing(data: bytes, max_output: int) -> by
     """Decode one zlib-wrapped or raw deflate stream under one output cap."""
     if not data or max_output < 0:
         return None
-    for wbits in (zlib.MAX_WBITS, -zlib.MAX_WBITS):
+    for wbits in (ZLIB_WRAPPED_WBITS, RAW_DEFLATE_WBITS):
         result = decode_zlib_bounded(
             data,
             wbits=wbits,

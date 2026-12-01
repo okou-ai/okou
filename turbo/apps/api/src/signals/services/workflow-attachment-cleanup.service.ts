@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { isMigratedWorkflowAttachment } from "@okouai/core/single-agent-migration";
 import { command } from "ccstate";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { object as zObject, uuid as zUuid, string as zString } from "zod";
@@ -18,7 +17,7 @@ import {
   transitionBackgroundJob$,
 } from "./background-job-command.service";
 
-export const WORKFLOW_ATTACHMENT_CLEANUP_KIND = "workflow-attachment-cleanup";
+const WORKFLOW_ATTACHMENT_CLEANUP_KIND = "workflow-attachment-cleanup";
 const MAX_CLEANUP_FAILURES = 5;
 
 const cleanupInputSchema = zObject({
@@ -75,13 +74,6 @@ export function retireWorkflowAttachmentSql(
   admitted: SQL,
 ): SQL {
   if (attachments?.kind !== "bundle") {
-    return sql`SELECT NULL WHERE false`;
-  }
-  // Updating a copy must leave the source Workflow's upload intact.
-  // https://github.com/okou-ai/okou/issues/46783
-  if (
-    isMigratedWorkflowAttachment({ ...owner, objectKey: attachments.objectKey })
-  ) {
     return sql`SELECT NULL WHERE false`;
   }
   const job = workflowAttachmentCleanupValues({

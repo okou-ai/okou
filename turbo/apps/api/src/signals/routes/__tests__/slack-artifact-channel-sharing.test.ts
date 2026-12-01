@@ -517,7 +517,6 @@ test.each(["file", "site"] as const)(
       { ...viewer.user, orgId: viewer.user.orgId },
       {
         [FeatureSwitchKey.ArtifactLibrary]: true,
-        [FeatureSwitchKey.Star]: true,
       },
     );
     const prompts: ReturnType<typeof promptActions>[] = [];

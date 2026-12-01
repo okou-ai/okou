@@ -569,13 +569,25 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
 
     @Test
     fun incompleteReceiptKeepsTheConfirmedAccountInDetailAndDirectory() =
-        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+        withModel(
+            CONNECTOR_CALENDAR,
+            configure = { it.inspectionReplyGate = CountDownLatch(1) },
+        ) { fixture, model ->
             val target = CONNECTOR_CALENDAR_SECONDARY
             val before = model.await { state ->
                 state.connected.data?.get(CONNECTOR_CALENDAR)?.accounts?.any {
                     it.id == target && it.status == ConnectorAccountStatus.UpdatePermissions
                 } == true
             }
+            assertEquals(
+                ConnectorAccountStatus.Unknown,
+                before.accountsFor("slack").single().status,
+            )
+            requireNotNull(fixture.inspectionReplyGate).countDown()
+            model.await {
+                it.accountsFor("slack").singleOrNull()?.status == ConnectorAccountStatus.Reauthorize
+            }
+
             suspend fun openAttempt() {
                 model.startAuthorization(target, "oauth", emptyMap())
                 model.await {
@@ -596,7 +608,10 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             }
             assertNull(incomplete.action?.result)
             assertEquals(before.accounts.data, incomplete.accounts.data)
-            assertEquals(before.connected.data, incomplete.connected.data)
+            assertEquals(
+                before.connected.data?.get(CONNECTOR_CALENDAR)?.accounts,
+                incomplete.connected.data?.get(CONNECTOR_CALENDAR)?.accounts,
+            )
 
             fixture.expiredExactAccountId = null
             openAttempt()

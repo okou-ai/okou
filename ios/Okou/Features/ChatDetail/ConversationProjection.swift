@@ -12,8 +12,11 @@ final class ConversationProjection {
   private struct Input {
     var history: ChatHistory?
     var interruptEvents: [String: String] = [:]
+    var revokeEvents: [String: String] = [:]
 
-    var presentedHistory: ChatHistory? { history?.interrupting(Set(interruptEvents.keys)) }
+    var presentedHistory: ChatHistory? {
+      history?.stopping(runs: Set(interruptEvents.keys), queued: Set(revokeEvents.keys))
+    }
     var pending: [ConversationStore.PendingMessage] = []
     var expanded: Set<String> = []
     var closed = false
@@ -105,13 +108,24 @@ final class ConversationProjection {
     update {
       $0.history = history
       let persisted = Set((history?.persistedEventIDs ?? []).map { $0.lowercased() })
+      let queued = Set(history?.queuedEventIDs ?? [])
       $0.interruptEvents = $0.interruptEvents.filter { !persisted.contains($0.value) }
+      $0.revokeEvents = $0.revokeEvents.filter {
+        !persisted.contains($0.value) && queued.contains($0.key)
+      }
       $0.expanded.formIntersection((history?.workSections ?? []).map(\.id))
     }
   }
 
   func interruptRuns(_ events: [String: String]) {
-    update { $0.interruptEvents.merge(events) { _, newest in newest } }
+    stopWork(runs: events, queued: [:])
+  }
+
+  func stopWork(runs: [String: String], queued: [String: String]) {
+    update {
+      $0.interruptEvents.merge(runs) { _, newest in newest }
+      $0.revokeEvents.merge(queued) { _, newest in newest }
+    }
   }
 
   func replacePending(_ pending: [ConversationStore.PendingMessage]) {
@@ -157,15 +171,29 @@ final class ConversationProjection {
     messages: [ChatMessage], history: ChatHistory?, expanded: Set<String>
   ) -> [ConversationItem] {
     let sections = history?.workSections ?? []
+    var retiredFailures = history?.retiredFailureIDs ?? []
+    var usageAnchors = history?.runUsageAnchors ?? [:]
+    if let history, messages.count > history.messages.count {
+      let tail = history.messages.reversed().prefix { $0.role == .system }
+      retiredFailures.formUnion(tail.map(\.id))
+      if let answer = history.messages.dropLast(tail.count).last, answer.role == .assistant,
+        let runID = answer.runID, let anchor = usageAnchors[runID], retiredFailures.contains(anchor)
+      {
+        usageAnchors[runID] = answer.id
+      }
+    }
+    let byID = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let headers = Dictionary(
       uniqueKeysWithValues: sections.map { ($0.hiddenMessageIDs.first ?? $0.anchorMessageID, $0) })
     let hiddenSections = Dictionary(
       uniqueKeysWithValues: sections.flatMap { section in
         section.hiddenMessageIDs.map { ($0, section) }
       })
+    let collapsedSourcesByAnchor = collapsedSources(
+      sections: sections, expanded: expanded, byID: byID)
     var items: [ConversationItem] = []
-    let usageAnchors = history?.runUsageAnchors ?? [:]
     for message in messages {
+      if retiredFailures.contains(message.id) { continue }
       if let section = headers[message.id] {
         items.append(.work(section, expanded: expanded.contains(section.id)))
       }
@@ -173,7 +201,9 @@ final class ConversationProjection {
         if section.isCollapsible && !expanded.contains(section.id) { continue }
         items.append(.message(message, isWorkHistory: true))
       } else {
-        items.append(.message(message))
+        items.append(
+          .message(
+            message, collapsedWorkSources: collapsedSourcesByAnchor[message.id] ?? []))
       }
       if let runID = message.runID, usageAnchors[runID] == message.id,
         history?.usageEventIDs[runID] != nil
@@ -182,5 +212,21 @@ final class ConversationProjection {
       }
     }
     return items
+  }
+
+  private static func collapsedSources(
+    sections: [ChatWorkSection], expanded: Set<String>, byID: [String: ChatMessage]
+  ) -> [String: [String]] {
+    var result: [String: [String]] = [:]
+    for section in sections where section.isCollapsible && !expanded.contains(section.id) {
+      let sources = section.hiddenMessageIDs.compactMap { id -> String? in
+        guard let message = byID[id], message.role == .assistant, !message.text.isEmpty else {
+          return nil
+        }
+        return message.text
+      }
+      if !sources.isEmpty { result[section.anchorMessageID] = sources }
+    }
+    return result
   }
 }

@@ -18,6 +18,7 @@ import {
   artifact,
   findArtifactAction,
   getButtonByName,
+  getCatalogMain,
   getCatalogViewport,
   queryButtonByName,
 } from "./artifact-catalog-test-helpers.ts";
@@ -28,7 +29,6 @@ const SHARED_ID = "a0000000-0000-4000-a000-000000000002";
 const UNAVAILABLE_ID = "a0000000-0000-4000-a000-000000000003";
 const features = Object.freeze({
   [FeatureSwitchKey.ArtifactLibrary]: true,
-  [FeatureSwitchKey.Star]: true,
 });
 
 function menuItem(name: string, menu: HTMLElement): HTMLElement {
@@ -107,10 +107,10 @@ test.each(["Grid view", "List view"])(
       findArtifactAction(document.title),
     ).resolves.toBeInTheDocument();
     if (view === "List view") {
-      click(getButtonByName(view, viewport));
+      click(getButtonByName(view, getCatalogMain()));
     }
     await waitFor(() => {
-      expect(getButtonByName(view, viewport)).toHaveAttribute(
+      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
         "aria-pressed",
         "true",
       );
@@ -252,7 +252,7 @@ test("Library menus toggle a favorite and only the toast action opens Favorites"
   await setupPage({ context, path: "/artifacts", featureSwitches: features });
   await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
   expect(
-    getButtonByName("Created Sort ascending", getCatalogViewport()),
+    getButtonByName("Created Sort ascending", getCatalogMain()),
   ).toBeEnabled();
   const card = screen.getByRole("article", { name: document.title });
   click(getButtonByName("More artifact actions", card));
@@ -268,7 +268,7 @@ test("Library menus toggle a favorite and only the toast action opens Favorites"
     expect(collection("Favorites")).toHaveAttribute("aria-pressed", "true");
   });
   await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
-  expect(getButtonByName("Grid view", getCatalogViewport())).toHaveAttribute(
+  expect(getButtonByName("Grid view", getCatalogMain())).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -346,7 +346,7 @@ test("Favorites keeps own, shared, and unavailable entries in favorite order and
       screen.queryByRole("article", { name: "Unavailable artifact" }),
     ).not.toBeInTheDocument();
   });
-  click(getButtonByName("List view", getCatalogViewport()));
+  click(getButtonByName("List view", getCatalogMain()));
   await expect(screen.findByRole("table")).resolves.toBeInTheDocument();
   expect(
     within(screen.getByRole("table"))
@@ -453,44 +453,9 @@ async function openExistingArtifactPage(
   expect(screen.queryByText("Favorites")).not.toBeInTheDocument();
 }
 
-test.each(["Grid view", "List view"])(
-  "The existing library keeps search and deletion without direct stars in %s when Star is disabled",
-  async (view) => {
-    await openExistingArtifactPage({
-      [FeatureSwitchKey.ArtifactLibrary]: true,
-      [FeatureSwitchKey.Star]: false,
-    });
-    expect(
-      screen.getByRole("searchbox", { name: "Search artifacts" }),
-    ).toBeInTheDocument();
-    const viewport = getCatalogViewport();
-    if (view === "List view") {
-      click(getButtonByName(view, viewport));
-    }
-    await waitFor(() => {
-      expect(getButtonByName(view, viewport)).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
-    });
-    expect(queryButtonByName("Add to favorites", viewport)).toBeUndefined();
-    expect(
-      queryButtonByName("Remove from favorites", viewport),
-    ).toBeUndefined();
-    click(getButtonByName("More artifact actions", viewport));
-    const menu = await screen.findByRole("menu");
-    expect(
-      queryAllByRoleFast("menuitem", menu).map((item) => {
-        return item.textContent?.trim();
-      }),
-    ).toStrictEqual(["Delete"]);
-  },
-);
-
 test("The existing gallery stays usable when Artifact Library is disabled", async () => {
   await openExistingArtifactPage({
     [FeatureSwitchKey.ArtifactLibrary]: false,
-    [FeatureSwitchKey.Star]: true,
   });
   expect(queryButtonByName("More artifact actions")).toBeUndefined();
   expect(queryButtonByName("Add to favorites")).toBeUndefined();

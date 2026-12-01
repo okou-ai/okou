@@ -287,6 +287,7 @@ internal fun OkouFormActions(
     confirmMinWidth: Dp = 0.dp,
     keepConfirmFocusWhilePending: Boolean = false,
     useMaterialButtonDefaults: Boolean = false,
+    secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     FlowRow(
         Modifier.fillMaxWidth().then(modifier),
@@ -300,6 +301,7 @@ internal fun OkouFormActions(
             treatment = OkouActionTreatment.Text,
             useMaterialButtonDefaults = useMaterialButtonDefaults,
         )
+        secondaryAction?.invoke()
         if (confirmLabel != null) {
             OkouActionButton(
                 confirmLabel,

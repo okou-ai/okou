@@ -47,11 +47,7 @@ export function ComposerPresentationOptions({
     <Select
       items={items}
       value={slideCount}
-      onValueChange={(value, details) => {
-        if (value === null) {
-          details.cancel();
-          return;
-        }
+      onValueChange={(value) => {
         setSlideCount(value);
       }}
     >
@@ -61,7 +57,14 @@ export function ComposerPresentationOptions({
         })}
         className="h-8 w-auto shrink-0 gap-1 border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3"
       >
-        <SelectValue />
+        <SelectValue
+          placeholder={t(
+            ($) => {
+              return $.chat.composer.create.slideCountRange;
+            },
+            { range: "8" },
+          )}
+        />
       </SelectTrigger>
       <SelectContent side="top" align="start">
         {items.map((item) => {

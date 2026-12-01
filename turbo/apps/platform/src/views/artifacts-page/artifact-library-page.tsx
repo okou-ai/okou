@@ -91,6 +91,7 @@ import {
   ArtifactCatalogRowDeleteDialog,
 } from "./artifact-catalog-row-actions.tsx";
 import { ArtifactCatalogSidebar } from "./artifact-catalog-sidebar.tsx";
+import { PageScrollArea } from "../components/page-scroll-area.tsx";
 
 const LIBRARY_GRID_CLASS_NAME =
   "grid grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] gap-x-5 gap-y-6";
@@ -650,7 +651,9 @@ function ArtifactLibraryToolbar({
   const collection = useGet(artifactLibraryCollection$);
   const setCategory = useSet(setArtifactCatalogCategory$);
   return (
-    <div className="sticky top-0 z-10 space-y-5 bg-background pb-4 pt-1">
+    // The toolbar stands above the scroll region instead of being pinned inside
+    // it, so it paints no fill of its own over the workspace canvas.
+    <div className="shrink-0 space-y-5 px-4 pt-6 md:px-8 md:pt-8">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="basis-full pb-1 text-xl font-semibold tracking-tight @3xl:basis-auto @3xl:flex-1 @3xl:pb-0">
           {t(($) => {
@@ -1179,13 +1182,7 @@ export function ArtifactLibraryPage({
       widthKey="artifacts"
       sidebar={<ArtifactCatalogSidebar />}
     >
-      <main
-        ref={viewportRef}
-        tabIndex={-1}
-        onScroll={onScroll}
-        aria-busy={catalogRequest.state === "loading"}
-        className="@container min-h-0 flex-1 overflow-y-auto bg-background outline-none"
-      >
+      <main className="@container flex min-h-0 flex-1 flex-col">
         <Tabs
           value={category ?? "all"}
           onValueChange={(value) => {
@@ -1196,19 +1193,27 @@ export function ArtifactLibraryPage({
               setCategory(option.value === "all" ? null : option.value);
             }
           }}
-          className="px-4 pb-8 pt-5 md:px-8 md:pt-7"
+          className="flex min-h-0 flex-1 flex-col"
         >
           <ArtifactLibraryToolbar
             loading={catalogRequest.state === "loading"}
             view={view}
           />
-          <TabsContent value={category ?? "all"}>
-            <ArtifactLibraryResults
-              scrollTargetId={scrollTargetId}
-              view={view}
-            />
-            <ArtifactLibraryPaging />
-          </TabsContent>
+          <PageScrollArea
+            viewportRef={viewportRef}
+            tabIndex={-1}
+            onScroll={onScroll}
+            busy={catalogRequest.state === "loading"}
+            className="px-4 pb-8 pt-4 md:px-8"
+          >
+            <TabsContent value={category ?? "all"}>
+              <ArtifactLibraryResults
+                scrollTargetId={scrollTargetId}
+                view={view}
+              />
+              <ArtifactLibraryPaging />
+            </TabsContent>
+          </PageScrollArea>
         </Tabs>
         <ArtifactCatalogRowDeleteDialog />
       </main>

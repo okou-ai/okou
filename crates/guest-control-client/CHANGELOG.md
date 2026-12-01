@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.23.150](https://github.com/okou-ai/okou/compare/guest-control-client-v0.23.149...guest-control-client-v0.23.150) (2026-12-01)
+
+
+### Refactoring
+
+* **guest-control:** unify process-control outcome adaptation ([#52207](https://github.com/okou-ai/okou/issues/52207)) ([90488c8](https://github.com/okou-ai/okou/commit/90488c8d026585ea489e337e62358a246e315490))
+
+## [0.23.149](https://github.com/okou-ai/okou/compare/guest-control-client-v0.23.148...guest-control-client-v0.23.149) (2026-11-30)
+
 ## [0.23.148](https://github.com/okou-ai/okou/compare/guest-control-client-v0.23.147...guest-control-client-v0.23.148) (2026-11-29)
 
 

@@ -33,12 +33,14 @@ async fn missing_or_invalid_creation_metadata_rejects_authority_before_connect()
 
 #[tokio::test]
 async fn connection_evidence_reports_actual_authentication_and_skips_reused_transports() {
+    const REMAINING_MS: u64 = 2_000;
     for (reply, failure) in [
         (Reply::default(), None),
         (Reply::Reject, Some("exec_rejected")),
         (Reply::Disconnect, Some("disconnected")),
         (Reply::Hold, Some("timed_out")),
     ] {
+        let held = matches!(reply, Reply::Hold);
         let mut h = Harness::new(reply).await;
         let dispatcher = h.take_dispatcher();
         let resolve = h.resolve(h.credential(true)).await;
@@ -49,12 +51,14 @@ async fn connection_evidence_reports_actual_authentication_and_skips_reused_tran
             then.status(200).json_body(json!({"outcome":"recorded"}));
         }).await;
         for _ in 0..2 {
-            let frames = h
-                .raw(
-                    json!({"version":1,"method":"ssh.exec","remaining_ms":2000,"params":params()})
-                        .to_string(),
-                )
-                .await;
+            let request =
+                json!({"version":1,"method":"ssh.exec","remaining_ms":REMAINING_MS,"params":params()})
+                    .to_string();
+            let frames = if held {
+                held_exec_frames(&h, &request, Duration::from_millis(REMAINING_MS)).await
+            } else {
+                h.raw(request).await
+            };
             let terminal = super::terminal(&frames);
             if let Some(failure) = failure {
                 assert_eq!(terminal["failure_reason"], failure);
@@ -71,6 +75,32 @@ async fn connection_evidence_reports_actual_authentication_and_skips_reused_tran
         resolve.assert_calls_async(1).await;
         assert_eq!(h.observed.auth.load(Ordering::SeqCst), authentications);
     }
+}
+
+async fn held_exec_frames(h: &Harness, request: &str, budget: Duration) -> Vec<serde_json::Value> {
+    use raw_http_test_support::clock::advance_timer_phase;
+    use runner_rpc_proto::ResponseReader;
+    use tokio::time::{Instant, timeout};
+
+    let mut guest = h.open().await;
+    let started = Instant::now();
+    super::harness::send_request(&mut guest, request).await;
+    let mut reader = ResponseReader::new(guest);
+    timeout(Duration::from_secs(62), async {
+        let accepted = serde_json::to_value(reader.next().await.unwrap().unwrap()).unwrap();
+        assert_eq!(accepted["type"], "event");
+        assert_eq!(accepted["data"]["type"], "accepted");
+        // The guest has received the SSH peer's acknowledgement on running time.
+        let work_budget = budget - super::super::TERMINAL_RESERVE;
+        advance_timer_phase(work_budget.saturating_sub(started.elapsed())).await;
+        let mut frames = vec![accepted];
+        while let Some(frame) = reader.next().await.unwrap() {
+            frames.push(serde_json::to_value(frame).unwrap());
+        }
+        frames
+    })
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
@@ -266,11 +296,21 @@ async fn report_failure_or_timeout_cannot_hold_the_guest_stream_or_replay_comman
         let mut h = Harness::new(Reply::default()).await;
         let dispatcher = h.take_dispatcher();
         let resolve = h.resolve(h.credential(true)).await;
+        let report_received = std::sync::Arc::new(tokio::sync::Notify::new());
+        let report_path = format!("/api/runners/runs/{}/ssh/observations", h.run);
         let report = h
             .api
             .mock_async(|when, then| {
-                when.method("POST")
-                    .path(format!("/api/runners/runs/{}/ssh/observations", h.run));
+                let when = when.method("POST").path(report_path.as_str());
+                if !delay.is_zero() {
+                    let report_received = std::sync::Arc::clone(&report_received);
+                    when.is_true(move |request| {
+                        if request.method_str() == "POST" && request.uri().path() == report_path {
+                            report_received.notify_one();
+                        }
+                        true
+                    });
+                }
                 then.status(status).delay(delay);
             })
             .await;
@@ -280,10 +320,19 @@ async fn report_failure_or_timeout_cannot_hold_the_guest_stream_or_replay_comman
         assert_eq!(super::terminal(&frames)["type"], "finished");
         assert_eq!(h.observed.reservations.load(Ordering::SeqCst), 0);
         drop(h.control.try_fence_normal_operations().unwrap());
-        tokio::time::timeout(Duration::from_secs(3), dispatcher.shutdown())
-            .await
-            .unwrap()
-            .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            let (result, ()) = tokio::join!(dispatcher.shutdown(), async {
+                if !delay.is_zero() {
+                    report_received.notified().await;
+                    // The HTTP peer has the full POST and still holds its reply.
+                    raw_http_test_support::clock::advance_timer_phase(Duration::from_secs(1)).await;
+                }
+            });
+            result
+        })
+        .await
+        .unwrap()
+        .unwrap();
         report.assert_calls_async(1).await;
         resolve.assert_calls_async(1).await;
         assert_eq!(h.observed.commands.lock().unwrap().len(), 1);

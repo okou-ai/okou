@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_trigger_loop">ループトリガー</string>
+    <string name="conversation_trigger_once">単発のスケジュールトリガー</string>
+    <string name="conversation_trigger_manual">手動トリガー</string>
+    <string name="conversation_trigger_debug">デバッグトリガー</string>
+    <string name="conversation_trigger_event">イベントトリガー</string>
+    <string name="conversation_trigger_workflow">ワークフロートリガー</string>
+    <string name="conversation_trigger_chat">チャットから</string>
+    <string name="conversation_trigger_external">%1$s から</string>
+    <string name="conversation_trigger_external_unknown">外部ソース</string>
+    <string name="conversation_trigger_body_scheduled">スケジュール実行が始まりました。</string>
+    <string name="conversation_trigger_body_loop">次の実行が始まりました。</string>
+    <string name="conversation_trigger_body_once">単発のスケジュール実行が始まりました。</string>
+    <string name="conversation_trigger_body_manual">手動実行が始まりました。</string>
+    <string name="conversation_trigger_body_debug">デバッグ用のブリーフィングがリクエストされました。</string>
+    <string name="conversation_trigger_body_webhook">署名付き Webhook リクエストを受信しました。</string>
+    <string name="conversation_trigger_body_meet">Google Meet の文字起こしが利用できます。</string>
+    <string name="conversation_trigger_body_chat_completed">元のチャットのタスクが完了しました。</string>
+    <string name="conversation_trigger_body_chat_failed">元のチャットのタスクが失敗しました。</string>
+    <string name="conversation_trigger_body_chat_cancelled">元のチャットのタスクがキャンセルされました。</string>
+</resources>

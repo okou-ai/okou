@@ -5214,12 +5214,15 @@ function filesystemFullTitle(): string {
   });
 }
 
+function genericFailureTitle(): string {
+  return i18n.t(($) => {
+    return $.chat.errors.genericTitle;
+  });
+}
+
 const STRUCTURED_FAILURE_TITLES = Object.freeze({
-  unknown: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.genericTitle;
-    });
-  },
+  unknown: genericFailureTitle,
+  finalization_failed: genericFailureTitle,
   session_history_limit: () => {
     return i18n.t(($) => {
       return $.chat.errors.recovery.sessionHistoryTitle;
@@ -5363,6 +5366,11 @@ function structuredFailureTitle(reason: KnownRunFailureReason): string {
 type StructuredFailureDescription = (t: TFunction<"common">) => string;
 
 const FAILURE_DESCRIPTIONS = Object.freeze({
+  transient: (t: TFunction<"common">) => {
+    return t(($) => {
+      return $.runErrors.transient;
+    });
+  },
   newChat: (t: TFunction<"common">) => {
     return t(($) => {
       return $.chat.errors.recovery.newChatDescription;
@@ -5431,11 +5439,8 @@ const FAILURE_DESCRIPTIONS = Object.freeze({
 });
 
 const STRUCTURED_FAILURE_DESCRIPTIONS = Object.freeze({
-  unknown: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.runErrors.transient;
-    });
-  },
+  unknown: FAILURE_DESCRIPTIONS.transient,
+  finalization_failed: FAILURE_DESCRIPTIONS.transient,
   session_history_limit: FAILURE_DESCRIPTIONS.newChat,
   guest_root_filesystem_full: FAILURE_DESCRIPTIONS.filesystemFull,
   guest_home_filesystem_full: FAILURE_DESCRIPTIONS.filesystemFull,
@@ -5497,6 +5502,12 @@ function structuredFailureDescription(
   return STRUCTURED_FAILURE_DESCRIPTIONS[reason](t);
 }
 
+const GENERIC_FAILURE_REASONS: ReadonlySet<KnownRunFailureReason> = new Set([
+  "unknown",
+  "finalization_failed",
+  "firewall_auth_failed",
+]);
+
 function structuredFailureIcon(reason: KnownRunFailureReason): LucideIcon {
   if (
     reason === "execution_timeout" ||
@@ -5513,7 +5524,7 @@ function structuredFailureIcon(reason: KnownRunFailureReason): LucideIcon {
     return Hand;
   }
   if (
-    reason === "unknown" ||
+    GENERIC_FAILURE_REASONS.has(reason) ||
     reason === "invalid_api_key" ||
     reason === "invalid_credentials" ||
     reason === "reconnect_required" ||
@@ -5522,7 +5533,6 @@ function structuredFailureIcon(reason: KnownRunFailureReason): LucideIcon {
     reason === "context_window_exceeded" ||
     reason === "input_too_large" ||
     reason === "provider_image_too_large" ||
-    reason === "firewall_auth_failed" ||
     reason === "session_history_limit"
   ) {
     return AlertCircle;
@@ -5532,11 +5542,10 @@ function structuredFailureIcon(reason: KnownRunFailureReason): LucideIcon {
 
 function structuredFailureHasActions(reason: KnownRunFailureReason): boolean {
   return (
-    reason !== "unknown" &&
+    !GENERIC_FAILURE_REASONS.has(reason) &&
     reason !== "insufficient_credits" &&
     reason !== "account_verification_required" &&
     reason !== "input_too_large" &&
-    reason !== "firewall_auth_failed" &&
     reason !== "provider_image_too_large"
   );
 }

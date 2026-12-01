@@ -85,7 +85,12 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
     }
 
     private fun morning(code: Int): MockResponse =
-        preference(code, morningEnabled, morningNeedsTimezone, scheduleError)
+        if (code == 409)
+            jsonResponse(
+                    """{"error":{"code":"MORNING_BRIEF_STATE_CONFLICT","message":"Morning Brief changed concurrently"}}""",
+                )
+                .setResponseCode(code)
+        else preference(code, morningEnabled, morningNeedsTimezone, scheduleError)
 
     private fun suggestions(code: Int): MockResponse =
         preference(code, suggestionsEnabled, suggestionsNeedsTimezone)

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="for_you">Untuk Anda</string>
+    <string name="for_you_directions">Apa yang ingin Anda lakukan?</string>
+    <string name="for_you_write">Tulis arahan sendiri</string>
+    <string name="for_you_hide_editor">Tutup editor</string>
+    <string name="for_you_target">Kirim ke %1$s</string>
+    <string name="for_you_feedback">Masukan</string>
+    <string name="for_you_feedback_title">Apakah saran ini berguna?</string>
+    <string name="for_you_feedback_done">Saya sudah melakukannya</string>
+    <string name="for_you_feedback_not_planned">Saya tidak berencana melakukannya</string>
+    <string name="for_you_feedback_dismiss">Abaikan saran ini</string>
+    <string name="for_you_automation_paused">%1$s dijeda</string>
+    <string name="for_you_automation_recovery">Okou akan mencoba mengaktifkannya kembali secara otomatis.</string>
+    <string name="for_you_enable">Aktifkan kembali</string>
+    <string name="for_you_dismiss_reminder">Abaikan pengingat ini</string>
+    <string name="for_you_previous">Kartu sebelumnya</string>
+    <string name="for_you_next">Kartu berikutnya</string>
+    <string name="for_you_position_description">Kartu %1$d dari %2$d</string>
+    <string name="for_you_empty">Belum ada yang baru</string>
+    <string name="for_you_read_failed">Tidak dapat memuat Untuk Anda</string>
+    <string name="for_you_chat_failed">Tidak dapat membuka chat ini</string>
+    <string name="for_you_action_failed">Tidak dapat menyelesaikan tindakan ini</string>
+    <string name="for_you_pending_action">Coba lagi tindakan sebelumnya untuk mengonfirmasi hasilnya</string>
+    <string name="for_you_draft_ready">Draf disiapkan</string>
+    <string name="for_you_feedback_saved">Masukan disimpan</string>
+    <string name="for_you_automation_enabled">Otomatisasi diaktifkan</string>
+    <string name="for_you_reminder_dismissed">Pengingat diabaikan</string>
+    <string name="for_you_empty_detail">Saran baru dan pembaruan otomatisasi akan muncul di sini.</string>
+    <string name="for_you_source">Lihat sumber</string>
+    <string name="for_you_source_named">Lihat sumber · %1$s</string>
+    <string name="for_you_note">Apa yang Anda pikirkan?</string>
+    <string name="for_you_later">Nanti</string>
+    <string name="for_you_feedback_less">Kurangi saran seperti ini</string>
+    <string name="for_you_sent">Pesan terkirim</string>
+    <string name="for_you_loading">Memuat saran</string>
+    <string name="for_you_position">%1$d / %2$d</string>
+    <string name="for_you_draft_option">Siapkan draf di chat yang ada</string>
+    <string name="for_you_new_option">Kirim ke chat baru</string>
+    <plurals name="for_you_unread"><item quantity="other">%s kartu belum dibaca</item></plurals>
+    <plurals name="for_you_automation_failures"><item quantity="other">Dijeda setelah %d kegagalan berturut-turut.</item></plurals>
+</resources>

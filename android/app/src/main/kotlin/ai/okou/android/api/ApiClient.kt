@@ -16,6 +16,9 @@ import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.DeleteProjectRequest
+import ai.okou.android.api.generated.ForYouCardsQuery
+import ai.okou.android.api.generated.ForYouConsumeRequest
+import ai.okou.android.api.generated.ForYouFeedbackRequest
 import ai.okou.android.api.generated.HistoryCatchUpRequestItem
 import ai.okou.android.api.generated.HistoryRowsQueryVariant1
 import ai.okou.android.api.generated.HistoryRowsQueryVariant2
@@ -30,6 +33,7 @@ import ai.okou.android.api.generated.RealtimeTokenRequest
 import ai.okou.android.api.generated.RenameProjectRequest
 import ai.okou.android.api.generated.RenameThreadRequest
 import ai.okou.android.api.generated.ReorderPinnedThreadRequest
+import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.ResolveArtifactReferenceQuery
 import ai.okou.android.api.generated.RunActivityRequest
 import ai.okou.android.api.generated.SaveThreadDraft
@@ -48,6 +52,7 @@ import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.api.generated.WorkflowsQuery
 import ai.okou.android.api.generated.artifactCatalog
 import ai.okou.android.api.generated.artifactDetail
+import ai.okou.android.api.generated.forYouCards
 import ai.okou.android.api.generated.historyRows
 import ai.okou.android.api.generated.resolveArtifactReference
 import ai.okou.android.api.generated.workflows
@@ -73,6 +78,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -242,6 +248,28 @@ class ApiClient(
         if (enabled) enableWorkflowAutomation(it, id) else disableWorkflowAutomation(it, id)
     }
 
+    internal suspend fun workflowAutomation(id: String) = read { workflowAutomation(it, id) }
+
+    internal suspend fun forYouUnreadCount() = read { forYouSummary(it) }.unreadCount
+
+    internal suspend fun forYouCards() = read { forYouCards(it, ForYouCardsQuery()) }
+
+    internal suspend fun markForYouRead(id: String) = write { markForYouRead(it, id) }
+
+    internal suspend fun forYouConsume(id: String, body: ForYouConsumeRequest) = write {
+        forYouConsume(it, id, body)
+    }
+
+    internal suspend fun forYouFeedback(id: String, body: ForYouFeedbackRequest) = write {
+        forYouFeedback(it, id, body)
+    }
+
+    internal suspend fun dismissForYouEvent(id: String) = writeNoContent {
+        dismissForYouEvent(it, id)
+    }
+
+    internal suspend fun chatThreadMetadata(id: String) = read { chatThreadMetadata(it, id) }
+
     suspend fun realtimeToken() = write { realtimeToken(it, RealtimeTokenRequest) }
 
     suspend fun personalInstructions(): PersonalInstructions = read {
@@ -281,8 +309,9 @@ class ApiClient(
         target: ServerDraftTarget,
         text: String,
         attachments: List<ChatAttachmentReference> = emptyList(),
-    ) {
-        val body = plainDraftDocument(text, attachments)
+    ) = saveComposerDocument(target, plainDraftDocument(text, attachments))
+
+    internal suspend fun saveComposerDocument(target: ServerDraftTarget, body: JsonObject) {
         writeNoContent {
             if (target.threadId != null)
                 saveThreadDraft(
@@ -417,6 +446,14 @@ class ApiClient(
 
     suspend fun renameProject(projectId: String, name: String, eventId: String) = write {
         renameProject(it, projectId, RenameProjectRequest(eventId = eventId, name = name))
+    }
+
+    suspend fun setProjectArchived(projectId: String, archived: Boolean, eventId: String) = write {
+        renameProject(it, projectId, RenameProjectRequest(eventId = eventId, archived = archived))
+    }
+
+    suspend fun reorderProject(projectId: String, request: ReorderProjectRequest) {
+        writeNoContent { reorderProject(it, projectId, request) }
     }
 
     suspend fun moveThreadToProject(threadId: String, projectId: String?, eventId: String) {

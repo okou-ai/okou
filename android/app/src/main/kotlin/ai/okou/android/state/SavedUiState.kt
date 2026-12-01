@@ -14,6 +14,7 @@ import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.hasPendingSearchText
+import android.os.SystemClock
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
@@ -37,12 +38,17 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import java.util.UUID
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
 
 /**
  * Saved values are restoration metadata. Documents and pending writes belong to their data owner.
  */
 internal sealed interface WorkspaceTarget {
     data object List : WorkspaceTarget
+
+    data object ForYou : WorkspaceTarget
 
     data class Chat(val id: String) : WorkspaceTarget
 
@@ -97,6 +103,26 @@ internal fun rememberWorkspaceSwitchTarget(): MutableState<String?> = rememberSa
 @Composable
 internal fun rememberWorkspacePresentationState(): SaveableStateHolder =
     rememberSaveableStateHolder()
+
+internal enum class ForYouFocusReturn {
+    Source,
+    Feedback,
+    Direction,
+}
+
+@Composable
+internal fun rememberForYouFocusReturn(): MutableState<ForYouFocusReturn?> = rememberSaveable {
+    mutableStateOf(null)
+}
+
+@Composable
+internal fun rememberForYouEntryReturn(): MutableState<Boolean> = rememberSaveable {
+    mutableStateOf(false)
+}
+
+@Composable
+internal fun rememberForYouCardPositions() =
+    rememberRecentPageState(SavedStatePolicy.FOR_YOU_CARD_STATES)
 
 @Composable
 internal fun rememberConnectorsOpen(): MutableState<Boolean> = rememberSaveable {
@@ -332,23 +358,51 @@ private const val MAX_SAVED_SEARCH_QUERY_CHARS = 256
 
 internal data class SearchResultAnchor(val key: String, val offset: Int, val index: Int)
 
+private data class WorkspaceSearchScope(
+    val keyword: String,
+    val type: WorkspaceSearchType,
+    val startedAt: WorkspaceSearchScopeStart? = null,
+)
+
+private class WorkspaceSearchScopeStart(val uptimeMillis: Long, private val clock: () -> Long) :
+    TimeMark {
+    override fun elapsedNow() = (clock() - uptimeMillis).milliseconds
+}
+
 internal class ChatSearchState(
     query: TextFieldValue = TextFieldValue(),
     anchor: SearchResultAnchor? = null,
     type: WorkspaceSearchType = WorkspaceSearchType.All,
+    restoredScopeStartMillis: Long? = null,
+    private val uptimeMillis: () -> Long = SystemClock::uptimeMillis,
 ) {
     private var committed = query
+    private var scope by
+        mutableStateOf(
+            WorkspaceSearchScope(
+                query.text.trim(),
+                type,
+                restoredScopeStartMillis?.let { WorkspaceSearchScopeStart(it, uptimeMillis) },
+            ),
+        )
     var query by mutableStateOf(query)
         private set
 
-    var keyword by mutableStateOf(query.text.trim())
-        private set
+    val keyword: String
+        get() = scope.keyword
 
     val hasPendingInput: Boolean
         get() = hasPendingSearchText(query.text, query.composition, keyword)
 
-    var type by mutableStateOf(type)
-        private set
+    val type: WorkspaceSearchType
+        get() = scope.type
+
+    val scopeStartedAt: TimeMark?
+        get() = scope.startedAt
+
+    fun savedScopeStartMillis(): Long? = scope.startedAt?.uptimeMillis
+
+    private fun markScopeStart() = WorkspaceSearchScopeStart(uptimeMillis(), uptimeMillis)
 
     val position = LazyListState()
     var pendingAnchor by mutableStateOf(anchor)
@@ -362,15 +416,16 @@ internal class ChatSearchState(
         query = value
         if (value.composition != null) return
         committed = value
-        if (keyword != value.text.trim()) {
-            keyword = value.text.trim()
+        val nextKeyword = value.text.trim()
+        if (keyword != nextKeyword) {
+            scope = scope.copy(keyword = nextKeyword, startedAt = markScopeStart())
             resetPosition()
         }
     }
 
     fun selectType(value: WorkspaceSearchType) {
         if (type == value) return
-        type = value
+        scope = scope.copy(type = value, startedAt = markScopeStart())
         resetPosition()
     }
 
@@ -391,7 +446,7 @@ internal class ChatSearchState(
     fun savedQuery(): TextFieldValue = committed
 
     fun reset() {
-        type = WorkspaceSearchType.All
+        scope = WorkspaceSearchScope("", WorkspaceSearchType.All)
         clearQuery()
         readFailureAnnouncement.reset()
         resetPosition()
@@ -428,7 +483,9 @@ internal class ChatSearchState(
 }
 
 @Composable
-internal fun rememberChatSearchState(): ChatSearchState {
+internal fun rememberChatSearchState(
+    uptimeMillis: () -> Long = SystemClock::uptimeMillis,
+): ChatSearchState {
     val inputMode = LocalInputModeManager.current
     return rememberSaveable(
         saver =
@@ -448,6 +505,7 @@ internal fun rememberChatSearchState(): ChatSearchState {
                             request?.rowKey.orEmpty(),
                             anchor?.index ?: 0,
                             request?.inputMode == InputMode.Keyboard,
+                            it.savedScopeStartMillis() ?: -1L,
                         )
                     } else emptyList()
                 },
@@ -467,6 +525,10 @@ internal fun rememberChatSearchState(): ChatSearchState {
                             WorkspaceSearchType.entries.firstOrNull {
                                 it.name == fields.getOrNull(5)
                             } ?: WorkspaceSearchType.All,
+                            // The workspace's in-flight read can outlive this Activity.
+                            restoredScopeStartMillis =
+                                (fields.getOrNull(9) as? Long)?.takeIf { it in 0L..uptimeMillis() },
+                            uptimeMillis = uptimeMillis,
                         )
                         .also { search ->
                             val mode =
@@ -481,7 +543,7 @@ internal fun rememberChatSearchState(): ChatSearchState {
                 },
             ),
     ) {
-        ChatSearchState()
+        ChatSearchState(uptimeMillis = uptimeMillis)
     }
 }
 
@@ -494,6 +556,7 @@ internal data class WorkspaceNavigation(
     val chatArtifactLink: String? = null,
     val chatArtifactFocusKey: String? = null,
     val searchMessageAnchor: SearchMessageAnchor? = null,
+    val forYouReturnThread: String? = null,
 )
 
 internal const val RetainedExternalImagePreview = "external-image"
@@ -531,6 +594,7 @@ private fun WorkspaceNavigation.savedFields(): List<Any> {
     val (kind, id) =
         when (val destination = target) {
             WorkspaceTarget.List -> "list" to ""
+            WorkspaceTarget.ForYou -> "for-you" to ""
             is WorkspaceTarget.Chat -> "chat" to destination.id
             is WorkspaceTarget.NewChat -> "new" to destination.projectId.orEmpty()
         }
@@ -548,6 +612,7 @@ private fun WorkspaceNavigation.savedFields(): List<Any> {
         artifacts?.searchResultId.orEmpty(),
         searchMessageAnchor?.range?.first ?: -1,
         searchMessageAnchor?.range?.last ?: -1,
+        forYouReturnThread.orEmpty(),
     )
 }
 
@@ -556,6 +621,7 @@ private fun restoreWorkspaceNavigation(fields: List<Any?>): WorkspaceNavigation 
     val target =
         when (kind) {
             "chat" -> WorkspaceTarget.Chat(id as String)
+            "for-you" -> WorkspaceTarget.ForYou
             "new" -> WorkspaceTarget.NewChat((id as String).ifEmpty { null })
             else -> WorkspaceTarget.List
         }
@@ -588,6 +654,7 @@ private fun restoreWorkspaceNavigation(fields: List<Any?>): WorkspaceNavigation 
         (fields.getOrNull(7) as? String)?.ifEmpty { null }?.restorableArtifactLink(),
         (fields.getOrNull(8) as? String)?.ifEmpty { null },
         searchMessageAnchor,
+        (fields.getOrNull(13) as? String)?.ifEmpty { null },
     )
 }
 
@@ -707,13 +774,13 @@ internal fun rememberConversationLinkPosition(): MutableState<ConversationLinkPo
 internal class ArtifactPageState(
     filter: ArtifactFilter = ArtifactFilter.All,
     selectedId: String? = null,
-    restoreSource: Boolean = false,
+    restoreSourceArtifactId: String? = null,
     pickerArtifactId: String? = null,
     selectedRowIndex: Int? = null,
 ) {
     var filter by mutableStateOf(filter)
     var selectedId by mutableStateOf(selectedId)
-    var restoreSource by mutableStateOf(restoreSource)
+    var restoreSourceArtifactId by mutableStateOf(restoreSourceArtifactId)
     var pickerArtifactId by mutableStateOf(pickerArtifactId)
     var selectedRowIndex by mutableStateOf(selectedRowIndex)
 }
@@ -729,18 +796,20 @@ internal fun rememberArtifactPageState(): ArtifactPageState =
                         it.selectedId.orEmpty(),
                         "", // Former pending row slot. Keep the following fields at their saved
                         // indices.
-                        it.restoreSource,
+                        it.restoreSourceArtifactId.orEmpty(),
                         it.pickerArtifactId.orEmpty(),
                         it.selectedRowIndex,
                     )
                 },
                 restore = { saved ->
-                    val (filter, selectedId, _, restoreSource, pickerArtifactId) = saved
+                    val (filter, selectedId, _, sourceArtifactId, pickerArtifactId) = saved
                     ArtifactPageState(
                         ArtifactFilter.entries.firstOrNull { it.name == filter }
                             ?: ArtifactFilter.All,
                         (selectedId as String).ifEmpty { null },
-                        restoreSource as Boolean,
+                        // The earlier Boolean does not identify the artifact that opened the
+                        // source.
+                        (sourceArtifactId as? String)?.ifEmpty { null },
                         (pickerArtifactId as String).ifEmpty { null },
                         selectedRowIndex = saved.getOrNull(5) as Int?,
                     )
@@ -874,45 +943,90 @@ internal data class WorkflowsRoute(
     val tab: WorkflowTab = WorkflowTab.Instructions,
     val scope: WorkflowScope = WorkflowScope.All,
     val draftReturn: WorkflowDraftReturn? = null,
-    val resourceReturnRow: String? = null,
+    val sourceReturnRow: String? = null,
+    val triggerSource: ConversationLinkSource? = null,
 )
+
+internal data class WorkflowChatReturn(val origin: WorkspaceNavigation, val route: WorkflowsRoute)
 
 @Composable
 internal fun rememberWorkflowsRoute(): MutableState<WorkflowsRoute> =
     rememberSaveable(
         stateSaver =
-            listSaver<WorkflowsRoute, String>(
-                save = {
-                    listOf(
-                        it.mode.name,
-                        it.id.orEmpty(),
-                        it.tab.name,
-                        it.scope.name,
-                        it.draftReturn?.action?.name.orEmpty(),
-                        (it.draftReturn?.restoreFocus == true).toString(),
-                        it.resourceReturnRow.orEmpty(),
-                    )
-                },
-                restore = { saved ->
-                    val (mode, id, tab, scope) = saved
-                    WorkflowsRoute(
-                        WorkflowsMode.valueOf(mode),
-                        id.ifEmpty { null },
-                        WorkflowTab.valueOf(tab),
-                        WorkflowScope.valueOf(scope),
-                        saved.getOrNull(4)?.takeIf(String::isNotEmpty)?.let { action ->
-                            WorkflowDraftReturn(
-                                WorkflowDraftAction.valueOf(action),
-                                saved.getOrNull(5).toBoolean(),
-                            )
-                        },
-                        resourceReturnRow = saved.getOrNull(6)?.ifEmpty { null },
-                    )
-                },
+            listSaver<WorkflowsRoute, Any>(
+                save = { it.savedFields() },
+                restore = ::restoreWorkflowsRoute,
             ),
     ) {
         mutableStateOf(WorkflowsRoute())
     }
+
+@Composable
+internal fun rememberWorkflowChatReturns(): MutableState<List<WorkflowChatReturn>> =
+    rememberSaveable(
+        stateSaver =
+            listSaver<List<WorkflowChatReturn>, Any>(
+                save = { returns ->
+                    returns.map {
+                        arrayListOf(
+                            ArrayList(it.origin.savedFields()),
+                            ArrayList(it.route.savedFields()),
+                        )
+                    }
+                },
+                restore = { returns ->
+                    returns.map { saved ->
+                        val (origin, route) = saved as List<*>
+                        WorkflowChatReturn(
+                            restoreWorkspaceNavigation(origin as List<*>),
+                            restoreWorkflowsRoute(route as List<*>),
+                        )
+                    }
+                },
+            ),
+    ) {
+        mutableStateOf(emptyList())
+    }
+
+private fun WorkflowsRoute.savedFields(): List<Any> =
+    listOf(
+        mode.name,
+        id.orEmpty(),
+        tab.name,
+        scope.name,
+        draftReturn?.action?.name.orEmpty(),
+        (draftReturn?.restoreFocus == true).toString(),
+        sourceReturnRow.orEmpty(),
+        triggerSource?.key.orEmpty(),
+        triggerSource?.anchor?.eventId.orEmpty(),
+        triggerSource?.anchor?.offsetDp ?: 0f,
+    )
+
+private fun restoreWorkflowsRoute(saved: List<Any?>): WorkflowsRoute {
+    val (mode, id, tab, scope) = saved
+    return WorkflowsRoute(
+        WorkflowsMode.valueOf(mode as String),
+        (id as String).ifEmpty { null },
+        WorkflowTab.valueOf(tab as String),
+        WorkflowScope.valueOf(scope as String),
+        (saved.getOrNull(4) as? String)?.takeIf(String::isNotEmpty)?.let { action ->
+            WorkflowDraftReturn(WorkflowDraftAction.valueOf(action), saved.getOrNull(5) == "true")
+        },
+        sourceReturnRow = (saved.getOrNull(6) as? String)?.ifEmpty { null },
+        triggerSource =
+            (saved.getOrNull(7) as? String)
+                ?.ifEmpty { null }
+                ?.let { key ->
+                    val anchor =
+                        (saved.getOrNull(8) as? String)
+                            ?.ifEmpty { null }
+                            ?.let {
+                                ConversationAnchor(it, saved[9] as Float)
+                            }
+                    ConversationLinkSource(key, anchor)
+                },
+    )
+}
 
 @Composable
 internal fun rememberWorkflowDiscardConfirmation(
@@ -921,6 +1035,9 @@ internal fun rememberWorkflowDiscardConfirmation(
 ): MutableState<Boolean> = rememberSaveable(workflowId, editing) { mutableStateOf(false) }
 
 internal class SavedUiIds(private val state: MutableState<List<String>>, private val limit: Int) {
+    val lastId: String?
+        get() = state.value.lastOrNull()
+
     fun record(id: String): List<String> {
         val next = (state.value - id) + id
         val evicted = next.dropLast(limit)
@@ -935,12 +1052,17 @@ private fun rememberUiIds(limit: Int): SavedUiIds {
     return remember(state, limit) { SavedUiIds(state, limit) }
 }
 
-internal class ConversationUiState(
+internal class RecentPageState(
     private val holder: SaveableStateHolder,
     private val recent: SavedUiIds,
 ) {
-    fun open(id: String) {
-        recent.record(id).forEach(holder::removeState)
+    val lastId: String?
+        get() = recent.lastId
+
+    fun open(id: String): List<String> = recent.record(id).onEach(::remove)
+
+    fun remove(id: String) {
+        holder.removeState(id)
     }
 
     @Composable
@@ -949,11 +1071,64 @@ internal class ConversationUiState(
     }
 }
 
+internal class ConversationUiState(
+    private val pages: RecentPageState,
+    private val composerSlots: MutableState<Map<String, String>>,
+) {
+    fun open(id: String) {
+        val expired = pages.open(id)
+        val slots = composerSlots.value
+        expired.forEach { pages.remove(composerKey(it)) }
+        val retained = if (expired.isEmpty()) slots else slots - expired.toSet()
+        composerSlots.value =
+            if (id.startsWith("new:") && id != "new:" && id !in retained)
+                retained + (id to "project-draft:${UUID.randomUUID()}")
+            else retained
+    }
+
+    fun handOffComposer(source: String, threadId: String) {
+        val sourceSlot = composerSlots.value[source] ?: source
+        pages.remove(composerKey(threadId))
+        // Retain the mounted editor for the accepted thread and give the next draft its own slot.
+        composerSlots.value =
+            composerSlots.value + (source to "after-send:$threadId") + (threadId to sourceSlot)
+        open(source)
+    }
+
+    @Composable
+    fun Content(id: String, content: @Composable () -> Unit) {
+        pages.Content(id, content)
+    }
+
+    @Composable
+    fun ComposerContent(id: String, content: @Composable () -> Unit) {
+        pages.Content(composerKey(id), content)
+    }
+
+    private fun composerKey(id: String) = "composer:${composerSlots.value[id] ?: id}"
+}
+
 @Composable
 internal fun rememberConversationUiState(): ConversationUiState {
+    val pages = rememberRecentPageState(SavedStatePolicy.CONVERSATION_STATES)
+    val composerSlots =
+        rememberSaveable(
+            stateSaver =
+                listSaver<Map<String, String>, String>(
+                    save = { it.flatMap { (id, slot) -> listOf(id, slot) } },
+                    restore = { saved -> saved.chunked(2).associate { (id, slot) -> id to slot } },
+                ),
+        ) {
+            mutableStateOf(emptyMap())
+        }
+    return remember(pages, composerSlots) { ConversationUiState(pages, composerSlots) }
+}
+
+@Composable
+private fun rememberRecentPageState(limit: Int): RecentPageState {
     val holder = rememberSaveableStateHolder()
-    val recent = rememberUiIds(SavedStatePolicy.CONVERSATION_STATES)
-    return remember(holder, recent) { ConversationUiState(holder, recent) }
+    val recent = rememberUiIds(limit)
+    return remember(holder, recent) { RecentPageState(holder, recent) }
 }
 
 internal class JournalEditor(

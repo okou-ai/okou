@@ -132,9 +132,10 @@ internal fun ConversationRoute(
     findTarget: ConversationFindTarget? = null,
     linkPosition: ConversationLinkPosition? = null,
     onLink: ((ConversationLink, ConversationLinkSource) -> Unit)? = null,
+    canOpenTriggerLink: (ConversationLink) -> Boolean = { true },
     onLinkFocusRestored: () -> Unit = {},
     linkFocusKey: String? = null,
-    onLinkUnavailable: (() -> Unit)? = null,
+    onLinkUnavailable: ((confirmed: Boolean) -> Unit)? = null,
     searchMessageAnchor: SearchMessageAnchor? = null,
     onSearchMessageResolved: (SearchMessageAnchor, Boolean) -> Unit = { _, _ -> },
     onFollowup: ((String) -> Unit)? = null,
@@ -485,8 +486,13 @@ internal fun ConversationRoute(
             val missingLinkTarget =
                 positioned && linkTarget != null && readingTarget === linkTarget && foundIndex < 0
             val linkUnavailable = missing || firstReadFailed || missingLinkTarget
-            LaunchedEffect(linkUnavailable, linkPosition) {
-                if (linkUnavailable) onLinkUnavailable()
+            val confirmedUnavailable =
+                missing ||
+                    missingLinkTarget &&
+                        state.phase == HistoryPhase.Ready &&
+                        state.source == ChatListSource.Network
+            LaunchedEffect(linkUnavailable, confirmedUnavailable, linkPosition) {
+                if (linkUnavailable) onLinkUnavailable(confirmedUnavailable)
             }
         }
         val awaitingFindPosition = foundIndex >= 0 && pendingFind != null
@@ -625,12 +631,13 @@ internal fun ConversationRoute(
                 },
                 linkFocusKey.takeIf { readingReady },
                 onLinkFocusRestored,
+                canOpenTriggerLink,
             )
         }
         val sourceFocus = artifactActions?.restoreKey ?: linkFocusKey
         val imageReply = imageFocusReply(sourceFocus)
         val attachmentMessage = attachmentFocusMessage(sourceFocus)
-        val returnMessage = imageReply ?: attachmentMessage
+        val returnMessage = imageReply ?: attachmentMessage ?: triggerFocusMessage(linkFocusKey)
         if (returnMessage != null && readingReady) {
             LaunchedEffect(sourceFocus, visibleTimeline) {
                 val index = visibleTimeline.indexOfFirst {

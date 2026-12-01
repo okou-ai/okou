@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.12.50](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.49...runner-storage-v0.12.50) (2026-12-01)
+
+
+### Performance Improvements
+
+* retire legacy workflow bundle compatibility ([#52168](https://github.com/okou-ai/okou/issues/52168)) ([9649aa2](https://github.com/okou-ai/okou/commit/9649aa26baf363f575e45ab98c81a891ea7cbdec))
+
+## [0.12.49](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.48...runner-storage-v0.12.49) (2026-11-30)
+
 ## [0.12.48](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.47...runner-storage-v0.12.48) (2026-11-30)
 
 ## [0.12.47](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.46...runner-storage-v0.12.47) (2026-11-30)

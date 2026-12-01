@@ -160,6 +160,7 @@ internal data class WorkspaceSearchResults(
     val artifactPaging: ArtifactSearchPaging = ArtifactSearchPaging.Idle,
     val messagesReadStartedAt: TimeMark? = null,
     val artifactsReadStartedAt: TimeMark? = null,
+    val artifactPageStartedAt: TimeMark? = null,
 )
 
 internal enum class ArtifactSearchPaging(
@@ -226,6 +227,7 @@ internal constructor(
                     artifacts = SearchRead.Scheduled,
                     artifactPaging = ArtifactSearchPaging.Idle,
                     artifactsReadStartedAt = null,
+                    artifactPageStartedAt = null,
                 )
         }
         visibleType.value = type.takeIf { visible && keyword.isNotEmpty() }
@@ -304,11 +306,12 @@ internal constructor(
             readSearch(
                 { it == WorkspaceSearchType.Artifacts },
                 { artifactPage(keyword, cursor) },
-            ) { next, _ ->
+            ) { next, startedAt ->
                 if (next == SearchRead.Retrying) return@readSearch
                 val latest = mutable.value
                 if (next == SearchRead.Loading) {
-                    mutable.value = latest.copy(artifactPaging = paging)
+                    mutable.value =
+                        latest.copy(artifactPaging = paging, artifactPageStartedAt = startedAt)
                     return@readSearch
                 }
                 val merged =
@@ -318,11 +321,15 @@ internal constructor(
                         else SearchRead.Ready(rows, page.nextCursor)
                     }
                 mutable.value =
-                    if (next == SearchRead.AccessLost)
-                        latest.copy(artifacts = next, artifactPaging = ArtifactSearchPaging.Idle)
-                    else if (merged == null)
-                        latest.copy(artifactPaging = ArtifactSearchPaging.Failed)
-                    else latest.copy(artifacts = merged, artifactPaging = ArtifactSearchPaging.Idle)
+                    latest.copy(
+                        artifacts =
+                            if (next == SearchRead.AccessLost) next else merged ?: latest.artifacts,
+                        artifactPaging =
+                            if (merged != null || next == SearchRead.AccessLost)
+                                ArtifactSearchPaging.Idle
+                            else ArtifactSearchPaging.Failed,
+                        artifactPageStartedAt = null,
+                    )
             }
         }
     }

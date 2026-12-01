@@ -56,6 +56,7 @@ data class HistoryMessage(
     val sourceSeqId: Long? = null,
     val occurredAtMillis: Long? = null,
     val followups: List<ConversationFollowup>? = null,
+    val trigger: HistoryTrigger? = null,
 )
 
 data class QueuedWorkflow(val name: String?, val triggerBrief: String?)
@@ -76,6 +77,7 @@ internal fun HistoryMessage.visibleInConversation() =
         "run.completed" ->
             queued ||
                 rejected ||
+                trigger != null ||
                 if (role == HistoryRole.Assistant) hasReplyBody() else blocks.isNotEmpty()
         else -> true
     }
@@ -176,6 +178,8 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
             visible.filter { it.id in queued }
     val messages = ordered.mapNotNull { row ->
         val blocks = mutableListOf<HistoryBlock>()
+        var trigger: HistoryTrigger? = null
+        var queuedWorkflow: QueuedWorkflow? = null
         val legacyReason =
             if (row.type == "output.error") row.outputError?.let(::legacyFailureReason) else null
         val role =
@@ -184,14 +188,27 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 "input.rejected",
                 "input.automation" -> {
                     val document = row.userMessage
+                    val parts = document.messageParts()
+                    val automation = row.type == "input.automation"
                     if (
-                        row.type == "input.automation" &&
-                            (document == null || document === JsonNull)
-                    ) {
-                        if (row.id !in queued) return@mapNotNull null
-                    } else {
-                        blocks.addAll(userBlocks(document))
+                        automation &&
+                            (document == null || document === JsonNull) &&
+                            row.id !in queued
+                    )
+                        return@mapNotNull null
+                    val workflow = parts?.firstNotNullOfOrNull { value ->
+                        (value as? JsonObject)?.takeIf { it.text("type") == "automation" }
                     }
+                    if (!automation || (document != null && document !== JsonNull))
+                        blocks.addAll(userBlocks(document, parts))
+                    if (row.id in queued)
+                        queuedWorkflow =
+                            QueuedWorkflow(
+                                workflow?.text("workflowName"),
+                                workflow?.text("automationBrief"),
+                            )
+                    if (row.runId != null && row.type != "input.rejected")
+                        trigger = historyTrigger(parts, workflow, automation, blocks)
                     row.inputError?.let { blocks.add(HistoryBlock(HistoryBlockKind.Error, it)) }
                     HistoryRole.User
                 }
@@ -243,16 +260,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
             else row.type.takeIf { row.terminal || it == "output.error" },
             if (row.type == "run.failed") row.failureReason else legacyReason?.wireValue,
             queueSequence = row.seqId.takeIf { row.id in pending },
-            queuedWorkflow =
-                if (row.id in queued) {
-                    val document = row.userMessage as? JsonObject
-                    val part =
-                        (document?.get("parts") as? JsonArray)
-                            ?.asSequence()
-                            ?.mapNotNull { it as? JsonObject }
-                            ?.firstOrNull { it.text("type") == "automation" }
-                    QueuedWorkflow(part?.text("workflowName"), part?.text("automationBrief"))
-                } else null,
+            queuedWorkflow = queuedWorkflow,
             sourceSeqId = row.seqId,
             occurredAtMillis =
                 if (
@@ -264,6 +272,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 else null,
             followups =
                 if (row.type == "output.followups") conversationFollowups(row.content) else null,
+            trigger = trigger,
         )
     }
     val endedRuns = terminals + interrupted
@@ -329,12 +338,16 @@ private fun historyIsRunning(rows: List<HistoryEvent>, endedRuns: Set<String>): 
     return false
 }
 
-private fun userBlocks(value: JsonElement?): List<HistoryBlock> {
-    val document = value as? JsonObject
-    val parts = document?.get("parts") as? JsonArray
-    if ((document?.get("version") as? JsonPrimitive)?.intOrNull != 1 || parts == null)
-        return listOf(HistoryBlock(HistoryBlockKind.Unsupported, value?.toString() ?: "null"))
-    if (parts.isEmpty()) return listOf(HistoryBlock(HistoryBlockKind.Unsupported, value.toString()))
+internal fun JsonElement?.messageParts(): JsonArray? {
+    val document = this as? JsonObject ?: return null
+    return (document["parts"] as? JsonArray)?.takeIf {
+        (document["version"] as? JsonPrimitive)?.intOrNull == 1
+    }
+}
+
+private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBlock> {
+    if (parts.isNullOrEmpty())
+        return listOf(HistoryBlock(HistoryBlockKind.Unsupported, value.toString()))
     return parts.mapNotNull { part ->
         val objectPart = part as? JsonObject
         when (objectPart?.text("type")) {
@@ -343,8 +356,12 @@ private fun userBlocks(value: JsonElement?): List<HistoryBlock> {
                     ?: HistoryBlock(HistoryBlockKind.Unsupported, part.toString())
             "model",
             "additional_info",
-            "source" -> null
-            "chat_thread",
+            "source",
+            "automation" -> null
+            "chat_thread" ->
+                objectPart.reference("titleSnapshot").takeUnless {
+                    objectPart.chatResourceOrigin() is ChatResourceOrigin.Forwarded
+                }
             "template" -> objectPart.reference("titleSnapshot")
             "project" -> objectPart.reference("nameSnapshot")
             "file" -> {
@@ -355,7 +372,6 @@ private fun userBlocks(value: JsonElement?): List<HistoryBlock> {
                     objectPart.reference("filenameSnapshot")
                 else ChatAttachmentReference(id, name, type).historyBlock()
             }
-            "automation" -> objectPart.reference("workflowName")
             "feedback" -> objectPart.reference("quote")
             "attachment",
             "image",
