@@ -7,7 +7,6 @@ import {
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import {
   workflowAutomationsContract,
@@ -741,9 +740,6 @@ describe("POST /api/webhooks/gmail", () => {
     const email = uniqueGmailEmail();
     const connectionId = await connectGmail(actor, email);
     await configureWorkspaceModelProvider(actor);
-    await updateFeatureSwitchesForUser(context, actor, {
-      [FeatureSwitchKey.MemberConnectorAccountAccess]: true,
-    });
     const expiresAt = now();
     mockNow(expiresAt - 3_600_000);
     await accept(
@@ -1811,15 +1807,14 @@ describe("POST /api/webhooks/gmail", () => {
     const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
       chatConnectorAccessContract,
     );
-    const selected = await accept(
-      access.setThreadOverride({
+    await accept(
+      access.updateAccountPolicy({
         headers: authHeaders(actor),
-        params: { threadId, connectionId: firstConnectorId },
-        body: { target, enabled: false },
+        params: { connectionId: firstConnectorId },
+        body: { target, policy: "deny" },
       }),
       [200],
     );
-    expect(selected.body.currentConnectionId).toBe(secondConnectorId);
     await connectorsApi.deleteBuiltinConnectorAccount(
       actor,
       "gmail",

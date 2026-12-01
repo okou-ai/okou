@@ -90,7 +90,6 @@ private struct ConnectorActionCardContent: View {
   let action: ChatConnectorAction
   let store: ConnectorActionStore
   let state: State
-  @ScaledMetric(relativeTo: .body) private var informationHeight: CGFloat = 80
   /// The authorization attempt and confirmed notices, kept in the workspace session's Store.
   @ResolvedValue private var resolvedPresentation: ConnectorActionStore.Presentation?
 
@@ -101,77 +100,53 @@ private struct ConnectorActionCardContent: View {
     _resolvedPresentation = ResolvedValue(store.presentationValue)
   }
 
-  private var presentation: ConnectorActionStore.Presentation {
-    resolvedPresentation ?? store.presentation
-  }
-
   var body: some View {
-    Group {
-      if action.kind == .unavailable {
-        information
-          .padding(.horizontal, OkouSpace.lg).padding(.vertical, OkouSpace.md)
-          .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
-          .modifier(ChatCardSurface())
-      } else {
-        ChatActionCard {
-          information
-            .frame(height: informationHeight, alignment: .leading)
-        } actions: {
-          switch state {
-          case .loading:
-            // The heading already says "Loading connector…"; the action slot keeps its height.
-            Color.clear.frame(height: OkouControl.minimumTarget).accessibilityHidden(true)
-          case .unavailable:
-            Color.clear.frame(height: 44).accessibilityHidden(true).allowsHitTesting(false)
-          case .failed:
-            Button("Review connection") { store.activate(action) }
-          case .ready(let status):
-            HStack {
-              Button(button(status)) { store.activate(action) }
-                .disabled(complete(status) || presentation.active != nil)
-              if complete(status) {
-                OkouIcon("circle-check").foregroundStyle(OkouStatusColor.success)
-              }
-            }
-          }
-        }
-      }
+    Button {
+      store.activate(action)
+    } label: {
+      ChatCardSummary(
+        title: title, icon: "link", subtitle: account, status: summaryStatus,
+        showsDisclosure: canActivate)
     }
+    .buttonStyle(.plain)
+    .disabled(!canActivate)
     .accessibilityIdentifier("connector-action-card")
   }
 
-  @ViewBuilder private var information: some View {
+  private var title: String {
     switch state {
-    case .loading:
-      ChatCardHeader(
-        title: String(localized: "Loading connector…"), icon: "link", titleLineLimit: 1
-      ) {
-        EmptyView()
-      }
-    case .unavailable:
-      ChatCardHeader(
-        title: String(localized: "Action unavailable"), icon: "link",
-        titleLineLimit: 1
-      ) {
-        Text("This action no longer matches an available connector in this chat.")
-          .lineLimit(2, reservesSpace: true)
-      }
-    case .failed:
-      ChatCardHeader(
-        title: String(localized: "Connection details unavailable"), icon: "link",
-        titleLineLimit: 1
-      ) {
-        Text("Open this connection to try again.").lineLimit(2, reservesSpace: true)
-      }
-    case .ready(let status):
-      ChatCardHeader(title: status.label, icon: "link", titleLineLimit: 1) {
-        Text(status.account?.label ?? String(localized: "Connect an account"))
-          .lineLimit(1, reservesSpace: true).textSelection(.enabled)
-        (presentation.notices[action.id].map { Text($0) } ?? Text(reason(status)))
-          .lineLimit(2, reservesSpace: true)
-      }
+    case .loading: return String(localized: "Connector")
+    case .unavailable: return String(localized: "Action unavailable")
+    case .failed: return String(localized: "Connection details unavailable")
+    case .ready(let status): return status.label
     }
   }
+
+  private var account: String? {
+    guard case .ready(let status) = state else { return nil }
+    return status.account?.label
+  }
+
+  private var summaryStatus: String? {
+    if let notice = resolvedPresentation?.notices[action.id] { return notice }
+    switch state {
+    case .loading: return String(localized: "Loading connector…")
+    case .unavailable:
+      return String(localized: "This action no longer matches an available connector in this chat.")
+    case .failed: return String(localized: "Review connection")
+    case .ready(let status): return button(status)
+    }
+  }
+
+  private var canActivate: Bool {
+    guard let resolvedPresentation, resolvedPresentation.active == nil else { return false }
+    switch state {
+    case .loading, .unavailable: return false
+    case .failed: return true
+    case .ready(let status): return !complete(status)
+    }
+  }
+
   private func complete(_ status: ChatConnectorStatus) -> Bool {
     switch action.kind {
     case .reconnect: false
@@ -179,37 +154,15 @@ private struct ConnectorActionCardContent: View {
     default: status.connected
     }
   }
-  private func button(_ status: ChatConnectorStatus) -> LocalizedStringKey {
-    if complete(status) { return "Connected" }
+  private func button(_ status: ChatConnectorStatus) -> String {
+    if complete(status) { return String(localized: "Connected") }
     switch action.kind {
-    case .select: return action.isMemberApproval ? "Allow for 1h" : "Use this account"
-    case .reconnect: return "Reconnect"
+    case .select: return String(localized: "Allow for 1h")
+    case .reconnect: return String(localized: "Reconnect")
     default:
-      return status.account == nil ? "Connect" : "Reconnect"
+      return status.account == nil ? String(localized: "Connect") : String(localized: "Reconnect")
     }
   }
-  private func reason(_ status: ChatConnectorStatus) -> LocalizedStringKey {
-    switch action.kind {
-    case .select:
-      return action.isMemberApproval
-        ? "Allow across your chats. Select this account here."
-        : "Confirm this account for the chat and continue."
-    case .reconnect: return "Reconnect this exact account to continue."
-    default:
-      if status.connected { return "Account connected." }
-      if let reconnectReason = status.account?.reconnectReason {
-        if reconnectReason == "configuration_incomplete"
-          || reconnectReason == "configuration_invalid"
-        {
-          return "This account's connection details need attention. Reconnect to review them."
-        }
-        return "Your service authorization expired or was revoked. Sign in again."
-      }
-      if let description = status.builtin?.description { return LocalizedStringKey(description) }
-      return "Connect this service to continue the chat."
-    }
-  }
-
 }
 
 struct ConnectorAuthorizationSheet: View {
@@ -236,6 +189,10 @@ struct ConnectorAuthorizationSheet: View {
           } else if flow.action.isMemberApproval {
             Text("Allow across your chats. Select this account here.")
               .okouSectionNote()
+          } else if case .reconnect = flow.action.kind {
+            Text("Reconnect this exact account to continue.").okouSectionNote()
+          } else if let description = flow.status.builtin?.description {
+            Text(description).okouSectionNote()
           } else {
             Text("Connect this account to make it available in your account settings.")
               .okouSectionNote()
@@ -314,26 +271,30 @@ struct ConnectorAuthorizationSheet: View {
           }
         }
         if let error = flow.error {
-          Section { Text(error).foregroundStyle(OkouColor.destructive).textSelection(.enabled) }
+          Section {
+            OkouApprovalStatusRow(message: error, icon: "circle-alert", tone: .destructive)
+          }
         }
         if let notice = flow.notice {
-          Section { Text(notice).foregroundStyle(OkouColor.mutedForeground) }
+          Section {
+            OkouApprovalStatusRow(message: notice, icon: "info", tone: .muted)
+          }
         }
-        Section {
+      }
+      .okouGroupedBackground()
+      .listSectionSpacing(OkouSpace.lg)
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        OkouSheetActionDock {
           Button {
             store.submit()
           } label: {
             ChatSettingsActionLabel(title: confirmationTitle, isBusy: flow.busy)
           }
-          .buttonStyle(OkouButtonStyle(isPrimary: true))
+          .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
           .disabled(!flow.canSubmit)
           .accessibilityIdentifier("connector-confirm")
         }
-        .listRowInsets(EdgeInsets())
-        .listRowBackground(Color.clear)
       }
-      .okouGroupedBackground()
-      .listSectionSpacing(OkouSpace.lg)
       .navigationTitle(flow.action.isMemberApproval ? Text("Account") : Text("Connect service"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -344,6 +305,9 @@ struct ConnectorAuthorizationSheet: View {
         flow.options = [:]
       }
     }
+    .presentationDetents([.medium, .large])
+    .presentationDragIndicator(.visible)
+    .okouSheetBackground()
   }
   private var showsMethodDetails: Bool {
     flow.availableMethods.count > 1 || flow.method?.description != nil

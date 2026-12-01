@@ -40,6 +40,12 @@ export const usagePackCreditGrants = pgTable(
       uniqueIndex("uq_usage_pack_credit_grants_idempotency").on(
         table.idempotencyKey,
       ),
+      index("idx_usage_pack_purchased_credit_expiry")
+        .on(table.expiresAt, table.orgId, table.userId)
+        .where(
+          sql`${table.grantType} = 'purchased' AND ${table.remainingAmount} > 0`,
+        )
+        .concurrently(),
       index("idx_usage_pack_credit_grants_member_spendable")
         .on(
           table.orgId,

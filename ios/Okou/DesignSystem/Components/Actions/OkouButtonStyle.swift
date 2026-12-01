@@ -3,14 +3,15 @@ import SwiftUI
 /// A filled primary action or the web's outline button (background fill, gray-400 edge).
 /// `isCompact` is for two actions side by side on a card (a connector's Connect and
 /// Permissions): 15 pt text, 44 pt tall, one line.
+/// `isCapsule` uses a full capsule shape concentric with iOS 26 sheet corners.
 struct OkouButtonStyle: ButtonStyle {
   let isPrimary: Bool
   var isCompact = false
+  var isCapsule = false
   @Environment(\.isEnabled) private var isEnabled
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   func makeBody(configuration: Configuration) -> some View {
-    let shape = RoundedRectangle(cornerRadius: OkouRadius.control, style: .continuous)
     configuration.label
       .font(isCompact ? .okou(.subheadline).weight(.semibold) : .okou(.body).weight(.semibold))
       .lineLimit(isCompact ? 1 : nil)
@@ -21,18 +22,48 @@ struct OkouButtonStyle: ButtonStyle {
         maxWidth: .infinity,
         minHeight: isCompact ? OkouControl.minimumTarget : OkouControl.largeHeight
       )
-      .background(fill(pressed: configuration.isPressed), in: shape)
-      .overlay {
-        shape
-          .fill(!isPrimary && configuration.isPressed ? OkouColor.statePressed : .clear)
-          .allowsHitTesting(false)
+      .background {
+        buttonFill(fill(pressed: configuration.isPressed))
       }
       .overlay {
-        shape.strokeBorder(isPrimary ? .clear : OkouColor.gray400, lineWidth: OkouSpace.hairline)
+        if !isPrimary && configuration.isPressed {
+          buttonFill(OkouColor.statePressed)
+            .allowsHitTesting(false)
+        }
       }
-      .contentShape(shape)
+      .overlay {
+        if !isPrimary {
+          buttonBorder(isCapsule ? OkouColor.border : OkouColor.gray400)
+            .allowsHitTesting(false)
+        }
+      }
+      .clipShape(buttonClipShape)
+      .contentShape(buttonClipShape)
       .opacity(isEnabled ? 1 : 0.5)
       .animation(reduceMotion ? nil : OkouMotion.press, value: configuration.isPressed)
+  }
+
+  private var buttonClipShape: AnyShape {
+    isCapsule
+      ? AnyShape(Capsule())
+      : AnyShape(RoundedRectangle(cornerRadius: OkouRadius.control, style: .continuous))
+  }
+
+  @ViewBuilder private func buttonFill(_ color: Color) -> some View {
+    if isCapsule {
+      Capsule().fill(color)
+    } else {
+      RoundedRectangle(cornerRadius: OkouRadius.control, style: .continuous).fill(color)
+    }
+  }
+
+  @ViewBuilder private func buttonBorder(_ color: Color) -> some View {
+    if isCapsule {
+      Capsule().strokeBorder(color, lineWidth: OkouSpace.hairline)
+    } else {
+      RoundedRectangle(cornerRadius: OkouRadius.control, style: .continuous)
+        .strokeBorder(color, lineWidth: OkouSpace.hairline)
+    }
   }
 
   /// A destructive action keeps the outline and turns its label red (Remove, Delete).
@@ -48,7 +79,7 @@ struct OkouButtonStyle: ButtonStyle {
 
   private func fill(pressed: Bool) -> Color {
     if !isPrimary {
-      return OkouColor.background
+      return isCapsule ? OkouColor.card : OkouColor.background
     }
     if pressed {
       return OkouColor.primaryPressed

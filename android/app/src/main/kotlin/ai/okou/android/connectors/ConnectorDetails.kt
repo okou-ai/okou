@@ -6,7 +6,6 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
-import ai.okou.android.OkouSwitch
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SettingsModal
@@ -20,7 +19,6 @@ import ai.okou.android.settingsPanelContentPadding
 import ai.okou.android.updates.updateFocusOutline
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,7 +35,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -446,7 +443,6 @@ internal fun ConnectorDetails(
                                 account,
                                 canModify,
                                 action?.takeIf { it.target.connectionId == account.id },
-                                onDefault = { model.setDefaultEnabled(account.id, it) },
                                 onPolicy = { model.setMemberPolicy(account.id, it) },
                                 renameFocus = renameFocus,
                                 primaryAccountFocus = primaryAccountFocus,
@@ -469,9 +465,7 @@ internal fun ConnectorDetails(
                                 if (confirmingDisconnect || !canModify) return@LaunchedEffect
                                 restoreActionFocus = null
                                 if (
-                                    target === primaryAccountFocus &&
-                                        !account.status.needsAttention &&
-                                        account.defaultSwitchChecked == null
+                                    target === primaryAccountFocus && !account.status.needsAttention
                                 ) {
                                     renameFocus.requestFocus()
                                 } else {
@@ -775,7 +769,6 @@ private fun ConnectorAccountActions(
     account: ConnectorSavedAccount,
     canModify: Boolean,
     action: ConnectorAction?,
-    onDefault: (Boolean) -> Unit,
     onPolicy: (ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy) -> Unit,
     renameFocus: FocusRequester,
     primaryAccountFocus: FocusRequester,
@@ -792,8 +785,7 @@ private fun ConnectorAccountActions(
     ) {
         Text(account.identity, color = color.onSurfaceVariant, style = connectorSmallType())
     }
-    val defaultEnabled = account.defaultSwitchChecked
-    if (defaultEnabled == null) ConnectorAccountStatusText(account)
+    ConnectorAccountStatusText(account)
     Column(Modifier.fillMaxWidth()) {
         account.policy?.let { policy ->
             Text(
@@ -814,13 +806,6 @@ private fun ConnectorAccountActions(
                 modifier = Modifier.focusRequester(primaryAccountFocus),
                 onClick = reauthorize,
             )
-        } else if (defaultEnabled != null) {
-            ConnectorDefaultSwitch(
-                defaultEnabled,
-                canModify,
-                onDefault,
-                Modifier.focusRequester(primaryAccountFocus),
-            )
         }
         ConnectorAccountAction(
             stringResource(R.string.connector_rename),
@@ -839,9 +824,6 @@ private fun ConnectorAccountActions(
     ConnectorActionFeedback(action)
 }
 
-private val ConnectorSavedAccount.defaultSwitchChecked: Boolean?
-    get() = defaultEnabled.takeIf { status == ConnectorAccountStatus.Connected }
-
 @Composable
 internal fun ConnectorCloseAction(close: () -> Unit, enabled: Boolean = true) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
@@ -851,44 +833,6 @@ internal fun ConnectorCloseAction(close: () -> Unit, enabled: Boolean = true) {
             enabled = enabled,
             treatment = ConnectorButtonTreatment.Text,
         )
-    }
-}
-
-@Composable
-private fun ConnectorDefaultSwitch(
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val color = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    val interactions = remember { MutableInteractionSource() }
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(shape)
-            .updateFocusOutline(shape, color.onSurface, keyboardOnly = true)
-            .toggleable(
-                checked,
-                interactionSource = interactions,
-                indication = null,
-                enabled = enabled,
-                role = Role.Switch,
-                onValueChange = onCheckedChange,
-            )
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            stringResource(R.string.connector_default_enabled),
-            Modifier.weight(1f),
-            color = color.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
-            style = connectorBodyType(),
-        )
-        OkouSwitch(checked, enabled, interactions)
     }
 }
 

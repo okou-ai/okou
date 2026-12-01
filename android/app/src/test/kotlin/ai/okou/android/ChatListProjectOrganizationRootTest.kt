@@ -92,9 +92,11 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         }
         app.responseGate.countDown()
         compose.waitUntil(10_000) {
-            currentList()?.let {
-                it.projectList.canOrganize && it.projectsPhase == ChatReadPhase.Ready
-            } == true
+            val state = currentList() ?: return@waitUntil false
+            state.projectList.canOrganize &&
+                state.projectsPhase == ChatReadPhase.Ready &&
+                state.threads.any { it.id == CHAT_PERSONAL } &&
+                state.threads.any { it.id == archivedChat }
         }
         setResearchExpanded(true)
         val before = checkNotNull(currentList()).threads

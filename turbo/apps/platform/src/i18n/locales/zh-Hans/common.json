@@ -2061,7 +2061,6 @@
       "memberScope": "允许在你的所有聊天中使用，并在此聊天中选择此账号。",
       "reconnectRequired": "需要重新连接。之后的运行可能会继续使用现有的备用账户。",
       "selected": "已切换到 {{account}}",
-      "switch": "切换",
       "switching": "正在切换…",
       "title": "切换到 {{account}}？",
       "unavailableDescription": "这个账户不存在，或者在这个连接器下不可用。",
@@ -3001,14 +3000,11 @@
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的访问权限",
-    "accountsInChat": "选择在此对话中开启哪些账号。",
-    "enableByDefault": "默认启用 {{account}}",
     "manageAccounts": "管理账号",
     "memberPolicyLoadFailed": "无法加载账号访问权限。",
     "memberSettingsDescription": "选择 Okou 可在你的所有聊天中使用的 {{connector}} 账号。",
     "permissions": "权限",
     "permissionsDescription": "这些规则适用于你所有聊天和账号中的此连接器。",
-    "settingsDescription": "选择 Okou 可以在你的对话中使用哪些 {{connector}} 账号。你可以在每个对话中单独调整。",
     "totalAccounts": "{{value}} 个账号"
   },
   "connectors": {
@@ -4010,6 +4006,14 @@
       "unavailable": "找不到此自动化，或你无权访问",
       "viewAutomation": "查看自动化",
       "workspaceFallback": "原工作区"
+    },
+    "creditExpiry": {
+      "acknowledge": "知道了",
+      "dismissFailed": "未能关闭提醒，请重试。",
+      "expiresAt": "到期时间",
+      "expiringCredits": "即将到期的积分",
+      "lastDay": "已购积分将在 24 小时内到期",
+      "week": "已购积分将在 7 天内到期"
     },
     "retry": "重试"
   },

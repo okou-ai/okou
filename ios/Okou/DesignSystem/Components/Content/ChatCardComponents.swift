@@ -43,6 +43,38 @@ struct ChatCardHeader<Details: View>: View {
   }
 }
 
+/// Transcript summaries keep the same line budget while their actions run in a detail sheet.
+struct ChatCardSummary: View {
+  let title: String
+  let icon: String
+  let subtitle: String?
+  let status: String?
+  var showsDisclosure = true
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+  var body: some View {
+    HStack(spacing: OkouSpace.md) {
+      ChatCardHeader(title: title, icon: icon, titleLineLimit: 1) {
+        let lines = [status, subtitle].compactMap { $0 }.filter { !$0.isEmpty }
+        let isAccessibility = dynamicTypeSize.isAccessibilitySize
+        Text(verbatim: lines.joined(separator: isAccessibility ? "\n" : " · "))
+          .lineLimit(isAccessibility ? 2 : 1, reservesSpace: true)
+      }
+      if showsDisclosure {
+        OkouIcon("chevron-right", size: OkouIconSize.inline)
+          .foregroundStyle(OkouColor.mutedForeground)
+          .accessibilityHidden(true)
+      }
+    }
+    .padding(.horizontal, OkouSpace.lg)
+    .padding(.vertical, OkouSpace.md)
+    .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget, alignment: .leading)
+    .modifier(ChatCardSurface())
+    .contentShape(Rectangle())
+  }
+
+}
+
 struct ChatActionCard<Information: View, Actions: View>: View {
   @ViewBuilder let information: () -> Information
   @ViewBuilder let actions: () -> Actions

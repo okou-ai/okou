@@ -862,7 +862,9 @@ describe("thread activity summary", () => {
     const f = await fixture("Summarize live runner activity", {
       activityReply: ({ request: req }) => {
         runnerPulls += 1;
-        expect(req.headers.get("authorization")).toMatch(/^Bearer vm0_official_/);
+        expect(req.headers.get("authorization")).toMatch(
+          /^Bearer vm0_official_/,
+        );
         expect(req.headers.get("x-okou-runner-heartbeat-generation")).toBe("1");
         return HttpResponse.json({
           revision: "rev-runner-1",

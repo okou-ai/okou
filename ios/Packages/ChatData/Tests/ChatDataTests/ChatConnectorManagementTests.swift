@@ -8,10 +8,10 @@ import XCTest
 final class ChatConnectorManagementTests: XCTestCase {
   private typealias Fixture = ConnectorHTTPFixtures
 
-  func testSettingsOverviewKeepsBuiltinRowsAndRespectsBothAccessModes() async throws {
+  func testSettingsOverviewKeepsBuiltinRowsAndEffectiveEligibility() async throws {
     let fixture = managementFixture()
     let service = ChatComposerAccess(client: fixture.client)
-    let entries = try await service.managedConnectorOverview(memberAccess: true)
+    let entries = try await service.managedConnectorOverview()
     XCTAssertEqual(entries.map(\.target), [.builtin("slack")])
     let connector = try XCTUnwrap(entries.first)
     XCTAssertEqual(connector.label, "Slack")
@@ -23,10 +23,6 @@ final class ChatConnectorManagementTests: XCTestCase {
     let reconnect = try await service.reconnectAccountIDs(for: entries)
     XCTAssertEqual(reconnect, [Fixture.siblingID])
 
-    let legacy = try await service.managedConnectorOverview(memberAccess: false)
-    let access = try XCTUnwrap(legacy.first?.access)
-    XCTAssertEqual(access.currentConnectionId, Fixture.accountID)
-    XCTAssertEqual(access.accounts.filter(\.enabled).map(\.id), [Fixture.accountID])
   }
 
   func testLargeSettingsListUsesOneOverviewAndBoundedInspectionBatches() async throws {
@@ -63,7 +59,7 @@ final class ChatConnectorManagementTests: XCTestCase {
       }
     }
     let service = ChatComposerAccess(client: fixture.client)
-    let entries = try await service.managedConnectorOverview(memberAccess: true)
+    let entries = try await service.managedConnectorOverview()
     XCTAssertEqual(entries.map(\.target), selections.map(\.target))
     let reconnect = try await service.reconnectAccountIDs(for: entries)
     XCTAssertEqual(reconnect, Set(selections.map(\.connectionId)))
@@ -73,7 +69,7 @@ final class ChatConnectorManagementTests: XCTestCase {
   func testUnavailableInspectionDoesNotTurnAnAccountIntoAReconnectTarget() async throws {
     let fixture = managementFixture(kind: "unavailable")
     let service = ChatComposerAccess(client: fixture.client)
-    let entries = try await service.managedConnectorOverview(memberAccess: false)
+    let entries = try await service.managedConnectorOverview()
     let reconnect = try await service.reconnectAccountIDs(for: entries)
     XCTAssertTrue(reconnect.isEmpty)
   }
@@ -81,7 +77,7 @@ final class ChatConnectorManagementTests: XCTestCase {
   func testInspectionRejectsAnAccountReturnedForAnotherConnector() async throws {
     let fixture = managementFixture(slug: "gmail")
     let service = ChatComposerAccess(client: fixture.client)
-    let entries = try await service.managedConnectorOverview(memberAccess: false)
+    let entries = try await service.managedConnectorOverview()
     do {
       _ = try await service.reconnectAccountIDs(for: entries)
       XCTFail("A mismatched inspection was accepted")

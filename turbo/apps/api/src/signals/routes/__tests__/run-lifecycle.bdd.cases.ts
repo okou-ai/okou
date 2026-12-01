@@ -2841,7 +2841,7 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         const account = await createConnectorBddApi(
           context,
         ).readDefaultBuiltinAccount(actor, "x");
-        await createChatConnectorAccessApi(context).setDefault(
+        await createChatConnectorAccessApi(context).setPolicy(
           actor,
           {
             target: { kind: "builtin", connectorSlug: "x" },
@@ -2886,7 +2886,7 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         const account = await createConnectorBddApi(
           context,
         ).readDefaultBuiltinAccount(actor, "slack");
-        await createChatConnectorAccessApi(context).setDefault(
+        await createChatConnectorAccessApi(context).setPolicy(
           actor,
           {
             target: { kind: "builtin", connectorSlug: "slack" },
@@ -4985,7 +4985,7 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
           ungranted.id,
           [{ key: "secret", kind: "secret", value: "ungranted-credential" }],
         );
-        await createChatConnectorAccessApi(context).setDefault(
+        await createChatConnectorAccessApi(context).setPolicy(
           actor,
           {
             target: { kind: "custom", customConnectorId: ungranted.id },
@@ -7552,7 +7552,7 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
             "api-token",
             { accessToken: "glpat-bdd", host: "gitlab.example.com" },
           );
-          await createChatConnectorAccessApi(context).setDefault(
+          await createChatConnectorAccessApi(context).setPolicy(
             actor,
             {
               target: { kind: "builtin", connectorSlug: "gitlab" },
@@ -9443,9 +9443,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
               completion: {
                 ...nativeMetadata,
                 storageOutputs,
-                volumeVersionsSnapshot: {
-                  versions: { memory: outputVersion },
-                },
               },
             },
             sandboxHeaders,
@@ -9480,9 +9477,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
               completion: {
                 ...nativeMetadata,
                 storageOutputs,
-                volumeVersionsSnapshot: {
-                  versions: { memory: outputVersion },
-                },
               },
             },
             sandboxHeaders,

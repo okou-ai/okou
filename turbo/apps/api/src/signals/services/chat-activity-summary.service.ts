@@ -8,7 +8,6 @@ import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { command } from "ccstate";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { array, enum as zEnum, number, object, string } from "zod";
-import type { ApiDb } from "../../lib/db-types";
 import { optionalEnv } from "../../lib/env";
 import { activityExcerpt, activityPhrases } from "../../lib/run-activity";
 import { writeDb$ } from "../external/db";
@@ -215,13 +214,10 @@ async function resolveActivitySnapshot(
   },
   runnerTarget: ActivityRunnerTarget | null,
   signal: AbortSignal,
-): Promise<
-  | {
-      readonly revision: string;
-      readonly entries: RunActivityEntries;
-    }
-  | null
-> {
+): Promise<{
+  readonly revision: string;
+  readonly entries: RunActivityEntries;
+} | null> {
   if (runnerTarget === null) {
     return { revision: row.revision, entries: row.entries };
   }
@@ -248,23 +244,26 @@ function storedOrUnavailable(
     : storedResponse(runId, summary);
 }
 
-async function releaseActivityClaim(
-  db: ApiDb,
-  runId: string,
-  claimId: string,
-  signal: AbortSignal,
-): Promise<void> {
-  await db
-    .update(activeAgentRuns)
-    .set({ claimId: null, claimExpiresAt: null })
-    .where(
-      and(
-        eq(activeAgentRuns.runId, runId),
-        eq(activeAgentRuns.claimId, claimId),
-      ),
-    );
-  signal.throwIfAborted();
-}
+const releaseActivityClaim$ = command(
+  async (
+    { set },
+    runId: string,
+    claimId: string,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const db = set(writeDb$);
+    await db
+      .update(activeAgentRuns)
+      .set({ claimId: null, claimExpiresAt: null })
+      .where(
+        and(
+          eq(activeAgentRuns.runId, runId),
+          eq(activeAgentRuns.claimId, claimId),
+        ),
+      );
+    signal.throwIfAborted();
+  },
+);
 
 const generateSummary$ = command(
   async (
@@ -336,12 +335,12 @@ const generateSummary$ = command(
       signal,
     );
     if (!snapshot) {
-      await releaseActivityClaim(db, identity.runId, claimId, signal);
+      await set(releaseActivityClaim$, identity.runId, claimId, signal);
       return storedOrUnavailable(identity.runId, row.summary);
     }
 
     if (snapshot.revision === row.summaryRevision) {
-      await releaseActivityClaim(db, identity.runId, claimId, signal);
+      await set(releaseActivityClaim$, identity.runId, claimId, signal);
       return storedResponse(identity.runId, row.summary);
     }
 

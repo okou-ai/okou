@@ -25,8 +25,6 @@
     <string name="connector_no_permissions">没有列出可申请的权限。</string>
     <string name="connector_account_connected">已连接</string>
     <string name="connector_account_unknown">已保存的账号</string>
-    <string name="connector_default_status">已连接 · 默认启用</string>
-    <string name="connector_default_enabled">默认启用</string>
     <string name="connector_needs_auth">需要重新授权</string>
     <string name="connector_needs_permissions">需要更新权限</string>
     <string name="connector_needs_attention">有账号需要处理</string>
@@ -106,14 +104,11 @@
     <string name="chat_options_title">聊天选项</string>
     <string name="chat_options_settings">对话设置</string>
     <string name="chat_options_model">模型</string>
-    <string name="chat_connector_scope">用于当前对话。初始采用工作区的默认启用账号。</string>
     <string name="chat_connector_manage">管理连接器</string>
-    <string name="chat_connector_restore_defaults">恢复全部连接器默认</string>
     <string name="chat_connector_policy_remaining">剩余 %1$s</string>
     <string name="chat_connector_policies_failed">暂时无法加载访问策略。</string>
     <string name="chat_connector_saving">正在保存连接器选择…</string>
     <string name="chat_connector_save_failed">暂时无法保存连接器选择。</string>
-    <string name="chat_connector_first_send_failed">连接器选择未能应用。请在「聊天选项」中检查后重试这条消息。</string>
     <string name="connector_device_denied">服务方已拒绝授权。</string>
     <string name="connector_device_expired">设备码已过期，请重新发起授权。</string>
     <string name="connector_device_failed">暂时无法完成设备授权。</string>

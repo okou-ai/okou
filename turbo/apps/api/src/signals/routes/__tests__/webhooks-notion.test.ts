@@ -6,7 +6,6 @@ import { cronExecuteWorkflowAutomationsContract } from "@okouai/api-contracts/co
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { webhookNotionContract } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { onTestFinished } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -1075,9 +1074,6 @@ describe("POST /api/webhooks/notion", () => {
       secondAccount,
       expectAutomationConnector,
     } = await setupNotionAccountLifecycle();
-    await connectorsApi.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.MemberConnectorAccountAccess]: true,
-    });
     const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
       chatConnectorAccessContract,
     );
@@ -1227,21 +1223,31 @@ describe("POST /api/webhooks/notion", () => {
   it("follows an allowance replacement before the Chat's first explicit account selection", async () => {
     const { threadId, firstAccount, secondAccount, expectAutomationConnector } =
       await setupNotionAccountLifecycle();
+    const target = { kind: "builtin", connectorSlug: "notion" } as const;
+    const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
+      chatConnectorAccessContract,
+    );
 
-    const changed = await accept(
-      setupApp({ context, routes: chatConnectorAccessRoutes })(
-        chatConnectorAccessContract,
-      ).setThreadOverride({
+    await accept(
+      access.updateAccountPolicy({
         headers: authHeaders(),
-        params: { threadId, connectionId: firstAccount.id },
+        params: { connectionId: firstAccount.id },
         body: {
-          target: { kind: "builtin", connectorSlug: "notion" },
-          enabled: false,
+          target,
+          policy: "deny",
         },
       }),
       [200],
     );
-    expect(changed.body.currentConnectionId).toBe(secondAccount.id);
+    const current = await accept(
+      access.getThread({
+        headers: authHeaders(),
+        params: { threadId },
+        query: target,
+      }),
+      [200],
+    );
+    expect(current.body.currentConnectionId).toBe(secondAccount.id);
     await expectAutomationConnector(secondAccount.id);
   });
 
@@ -1254,16 +1260,12 @@ describe("POST /api/webhooks/notion", () => {
     const webhook = app(webhookNotionContract);
     await verifyNotionWebhook(webhook);
     const {
-      actor,
       entities,
       firstAccount,
       secondAccount,
       selectAccount,
       expectAutomationConnector,
     } = await setupNotionAccountLifecycle();
-    await connectorsApi.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.MemberConnectorAccountAccess]: true,
-    });
     await selectAccount(secondAccount.id);
 
     const expiresAt = now();
@@ -1330,7 +1332,7 @@ describe("POST /api/webhooks/notion", () => {
       });
       const webhook = app(webhookNotionContract);
       await verifyNotionWebhook(webhook);
-      const { actor, entities, workflowId, firstAccount } =
+      const { entities, workflowId, firstAccount } =
         await setupNotionAccountLifecycle();
       if (type === "page.content_updated") {
         const unrelated = newNotionEntities();
@@ -1379,9 +1381,6 @@ describe("POST /api/webhooks/notion", () => {
           ),
         );
       }
-      await connectorsApi.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.MemberConnectorAccountAccess]: true,
-      });
       const expiresAt = now();
       mockNow(expiresAt - 3_600_000);
       await accept(
@@ -1448,7 +1447,7 @@ describe("POST /api/webhooks/notion", () => {
       await setupApp({ context, routes: webhooksNotionRoutes, isolatePg: true })
     )(webhookNotionContract);
     await verifyNotionWebhook(webhook);
-    const { actor, entities, workflowId, firstAccount } =
+    const { entities, workflowId, firstAccount } =
       await setupNotionAccountLifecycle();
     configureNotionDatabaseMock(entities);
     await accept(
@@ -1467,9 +1466,6 @@ describe("POST /api/webhooks/notion", () => {
       }),
       [201],
     );
-    await connectorsApi.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.MemberConnectorAccountAccess]: true,
-    });
     const expiresAt = now();
     mockNow(expiresAt - 3_600_000);
     await accept(
@@ -1539,18 +1535,18 @@ describe("POST /api/webhooks/notion", () => {
     );
     const target = { kind: "builtin", connectorSlug: "notion" } as const;
     await accept(
-      access.setThreadOverride({
+      access.updateAccountPolicy({
         headers: authHeaders(),
-        params: { threadId, connectionId: secondAccount.id },
-        body: { target, enabled: false },
+        params: { connectionId: secondAccount.id },
+        body: { target, policy: "deny" },
       }),
       [200],
     );
     await accept(
-      access.setThreadOverride({
+      access.updateAccountPolicy({
         headers: authHeaders(),
-        params: { threadId, connectionId: firstAccount.id },
-        body: { target, enabled: false },
+        params: { connectionId: firstAccount.id },
+        body: { target, policy: "deny" },
       }),
       [200],
     );
@@ -1735,10 +1731,10 @@ describe("POST /api/webhooks/notion", () => {
       const expected =
         deletedAccount === "selected" ? secondAccount : thirdAccount;
       await accept(
-        access.setThreadOverride({
+        access.updateAccountPolicy({
           headers: authHeaders(),
-          params: { threadId, connectionId: denied.id },
-          body: { target, enabled: false },
+          params: { connectionId: denied.id },
+          body: { target, policy: "deny" },
         }),
         [200],
       );
@@ -1777,15 +1773,14 @@ describe("POST /api/webhooks/notion", () => {
     const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
       chatConnectorAccessContract,
     );
-    const selected = await accept(
-      access.setThreadOverride({
+    await accept(
+      access.updateAccountPolicy({
         headers: authHeaders(),
-        params: { threadId, connectionId: firstAccount.id },
-        body: { target, enabled: false },
+        params: { connectionId: firstAccount.id },
+        body: { target, policy: "deny" },
       }),
       [200],
     );
-    expect(selected.body.currentConnectionId).toBe(secondAccount.id);
     await connectorsApi.deleteBuiltinConnectorAccount(
       actor,
       "notion",
@@ -1877,10 +1872,10 @@ describe("POST /api/webhooks/notion", () => {
     await expectAutomationConnector(firstAccount.id);
 
     await accept(
-      access.setThreadOverride({
+      access.updateAccountPolicy({
         headers: authHeaders(),
-        params: { threadId, connectionId: secondAccount.id },
-        body: { target, enabled: false },
+        params: { connectionId: secondAccount.id },
+        body: { target, policy: "deny" },
       }),
       [200],
     );
@@ -1894,7 +1889,7 @@ describe("POST /api/webhooks/notion", () => {
     );
     await expectAutomationConnector(firstAccount.id);
     await accept(
-      runAccounts.approve({
+      runAccounts.approveMember({
         headers: authHeaders(),
         params: { threadId },
         body: { target, connectionId: secondAccount.id },
@@ -1904,27 +1899,27 @@ describe("POST /api/webhooks/notion", () => {
     await expectAutomationConnector(secondAccount.id);
 
     await accept(
-      access.setThreadOverride({
+      access.updateAccountPolicy({
         headers: authHeaders(),
-        params: { threadId, connectionId: secondAccount.id },
-        body: { target, enabled: false },
+        params: { connectionId: secondAccount.id },
+        body: { target, policy: "deny" },
       }),
       [200],
     );
     await expectAutomationConnector(firstAccount.id);
     await accept(
-      access.setThreadOverride({
+      access.updateAccountPolicy({
         headers: authHeaders(),
-        params: { threadId, connectionId: secondAccount.id },
-        body: { target, enabled: null },
+        params: { connectionId: secondAccount.id },
+        body: { target, policy: "allow-always" },
       }),
       [200],
     );
     await accept(
-      access.updateAccountDefault({
+      access.updateAccountPolicy({
         headers: authHeaders(),
         params: { connectionId: firstAccount.id },
-        body: { target, enabled: false },
+        body: { target, policy: "deny" },
       }),
       [200],
     );

@@ -453,6 +453,10 @@ pub(super) struct StoragePreparation {
 }
 
 impl StoragePreparation {
+    pub(super) fn plan(&self) -> &StoragePlan {
+        &self.plan
+    }
+
     pub(super) fn has_archive_inputs(context: &ExecutionContext) -> bool {
         context.storage_manifest.as_ref().is_some_and(|manifest| {
             !manifest.storages.is_empty()
@@ -1260,6 +1264,7 @@ async fn create_started_sandbox(
                     sandbox.as_ref(),
                     context,
                     params.restore_guest_state,
+                    None,
                     PreparationCancellation::new(cancel, hard_cancel),
                     telemetry,
                 )

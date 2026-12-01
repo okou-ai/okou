@@ -73,6 +73,8 @@ internal data class ArtifactItem(
 
 internal data class ArtifactPage(val items: List<ArtifactItem>, val nextCursor: String?)
 
+internal data class HostedArtifactPreviewDetails(val url: HttpUrl, val coverUrl: String?)
+
 internal data class ArtifactSave(
     val reference: String,
     val filename: String,
@@ -379,10 +381,11 @@ internal constructor(
         }
     }
 
-    internal suspend fun sitePreviewUrl(site: ArtifactResource.Site): HttpUrl {
+    internal suspend fun sitePreview(site: ArtifactResource.Site): HostedArtifactPreviewDetails {
         val url = site.url
         val preview = api.artifactSitePreview(url.host.substringBefore('.'), url.host)
-        return artifactHttpsUrl(preview.url) ?: throw ApiFailure.IncompatibleResponse()
+        val previewUrl = artifactHttpsUrl(preview.url) ?: throw ApiFailure.IncompatibleResponse()
+        return HostedArtifactPreviewDetails(previewUrl, preview.previewImageUrl)
     }
 
     internal suspend fun thumbnail(value: String?, edge: Int = 120): Bitmap? {

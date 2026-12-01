@@ -580,19 +580,6 @@ class ConnectorModel(
         }
     }
 
-    internal fun setDefaultEnabled(id: String, enabled: Boolean) {
-        val target = currentAccount(id) ?: return
-        if (
-            mutableState.value.accountsFor(target.slug).find { it.id == id }?.status !=
-                ConnectorAccountStatus.Connected
-        )
-            return
-        change(target) {
-            val saved = service.setDefaultEnabled(target.slug, id, enabled)
-            replaceAccount(target, id) { it.copy(defaultEnabled = saved) }
-        }
-    }
-
     internal fun setMemberPolicy(id: String, choice: ConnectorAccountPolicyRequestPolicy) {
         val target = currentAccount(id) ?: return
         if (mutableState.value.accountsFor(target.slug).find { it.id == id }?.policy == null) return

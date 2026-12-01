@@ -1,18 +1,28 @@
+import type {
+  AutomationDisabledEvent,
+  PurchasedCreditExpiryEvent,
+} from "@okouai/api-contracts/contracts/feed";
 import { useGet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
+import { CircleCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@okouai/ui";
-import { resolvedAppLocale } from "../../i18n/format.ts";
+import { formatAppNumber, resolvedAppLocale } from "../../i18n/format.ts";
 import type { createPlatformEventEntry } from "../../signals/okou-page/platform-feed-events.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { Link } from "../router/link.tsx";
 import { userPreferences$ } from "../../signals/okou-page/settings/user-preferences.ts";
+import { ForYouCardAction } from "./for-you-card-action.tsx";
+import { ForYouCardBody } from "./for-you-card-body.tsx";
 import { ForYouCardHeading } from "./for-you-card-heading.tsx";
 
-function formatPauseTime(disabledAt: string, timeZone: string | undefined) {
-  return new Date(disabledAt).toLocaleString(resolvedAppLocale(), {
+const CREDIT_DETAIL_ROW =
+  "grid gap-1 py-4 @min-[24rem]/suggestion:py-5 @min-[24rem]/suggestion:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] @min-[24rem]/suggestion:items-baseline @min-[24rem]/suggestion:gap-4";
+
+function formatEventTime(timestamp: string, timeZone: string | undefined) {
+  return new Date(timestamp).toLocaleString(resolvedAppLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -37,13 +47,166 @@ export function PlatformFeedEvent({
   const preferences = useLastResolved(userPreferences$);
   const { content } = entry.item;
   const busy = activation.state === "loading" || dismissal.state === "loading";
+  const dismissProps = {
+    disabled: busy,
+    pending: dismissal.state === "loading",
+    onClick: () => {
+      detach(dismiss(signal), Reason.DomCallback);
+    },
+  };
   return (
     <article
       aria-labelledby={`suggestion-title-${entry.item.id}`}
-      className="flex flex-1 flex-col"
+      className="flex min-h-0 flex-1 flex-col"
     >
+      {content.eventType === "purchased-credit-expiry" ? (
+        <>
+          <ForYouCardBody>
+            <CreditExpiryDetails
+              id={entry.item.id}
+              active={active}
+              content={content}
+              timeZone={preferences?.timezone}
+            />
+          </ForYouCardBody>
+          <footer className="-mx-4 grid shrink-0 pt-5">
+            <ForYouCardAction icon={CircleCheck} {...dismissProps}>
+              {t(($) => {
+                return $.feedEvents.creditExpiry.acknowledge;
+              })}
+            </ForYouCardAction>
+          </footer>
+        </>
+      ) : (
+        <>
+          <ForYouCardBody>
+            <PausedAutomationDetails
+              id={entry.item.id}
+              active={active}
+              content={content}
+              timeZone={preferences?.timezone}
+            />
+          </ForYouCardBody>
+          <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border pt-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="default"
+                disabled={busy}
+                pending={activation.state === "loading"}
+                onClick={() => {
+                  detach(
+                    enable(content.automationId, signal),
+                    Reason.DomCallback,
+                  );
+                }}
+              >
+                {t(($) => {
+                  return $.feedEvents.automationDisabled.enable;
+                })}
+              </Button>
+              <Button variant="quiet" {...dismissProps}>
+                {t(($) => {
+                  return $.chat.agentSuggestions.dismiss;
+                })}
+              </Button>
+            </div>
+          </footer>
+        </>
+      )}
+      {!busy &&
+        (activation.state === "hasError" || dismissal.state === "hasError") && (
+          <p role="alert" className="mt-3 text-sm text-destructive">
+            {t(($) => {
+              return content.eventType === "purchased-credit-expiry"
+                ? $.feedEvents.creditExpiry.dismissFailed
+                : $.feedEvents.automationDisabled.actionFailed;
+            })}
+          </p>
+        )}
+    </article>
+  );
+}
+
+function CreditExpiryDetails({
+  id,
+  active,
+  content,
+  timeZone,
+}: {
+  readonly id: string;
+  readonly active: boolean;
+  readonly content: PurchasedCreditExpiryEvent["content"];
+  readonly timeZone: string | undefined;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex min-h-full flex-col gap-4">
       <ForYouCardHeading
-        id={entry.item.id}
+        id={id}
+        active={active}
+        title={
+          content.daysBeforeExpiry === 1
+            ? t(($) => {
+                return $.feedEvents.creditExpiry.lastDay;
+              })
+            : t(($) => {
+                return $.feedEvents.creditExpiry.week;
+              })
+        }
+        source={
+          <span className="text-[13px] text-muted-foreground">
+            {t(($) => {
+              return $.chat.agentSuggestions.forYou.sources.systemUpdates;
+            })}
+          </span>
+        }
+      />
+      <dl className="my-auto divide-y divide-border">
+        <div className={CREDIT_DETAIL_ROW}>
+          <dt className="text-sm text-muted-foreground">
+            {t(($) => {
+              return $.feedEvents.creditExpiry.expiringCredits;
+            })}
+          </dt>
+          <dd className="min-w-0 text-3xl font-medium tracking-tight wrap-break-word tabular-nums @min-[24rem]/suggestion:text-end">
+            <span className="relative isolate before:pointer-events-none before:absolute before:-right-1 before:bottom-[0.02em] before:-left-1.25 before:-z-1 before:h-[0.38em] before:-rotate-2 before:rounded-[28%_9%_17%_8%/23%_35%_18%_26%] before:bg-primary/50 dark:before:bg-primary/32">
+              {formatAppNumber(content.remainingCredits)}
+            </span>
+          </dd>
+        </div>
+        <div className={CREDIT_DETAIL_ROW}>
+          <dt className="text-sm text-muted-foreground">
+            {t(($) => {
+              return $.feedEvents.creditExpiry.expiresAt;
+            })}
+          </dt>
+          <dd className="min-w-0 text-sm font-medium leading-6 wrap-break-word @min-[24rem]/suggestion:text-end @min-[24rem]/suggestion:text-base">
+            <time dateTime={content.creditExpiresAt}>
+              {formatEventTime(content.creditExpiresAt, timeZone)}
+            </time>
+          </dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
+function PausedAutomationDetails({
+  id,
+  active,
+  content,
+  timeZone,
+}: {
+  readonly id: string;
+  readonly active: boolean;
+  readonly content: AutomationDisabledEvent["content"];
+  readonly timeZone: string | undefined;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <ForYouCardHeading
+        id={id}
         active={active}
         title={t(($) => {
           return $.feedEvents.automationDisabled.title;
@@ -100,47 +263,11 @@ export function PlatformFeedEvent({
               return $.feedEvents.automationDisabled.disabledAt;
             },
             {
-              time: formatPauseTime(content.disabledAt, preferences?.timezone),
+              time: formatEventTime(content.disabledAt, timeZone),
             },
           )}
         </time>
       </div>
-      <footer className="mt-auto flex items-center justify-between gap-3 border-t border-border pt-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="default"
-            disabled={busy}
-            pending={activation.state === "loading"}
-            onClick={() => {
-              detach(enable(signal), Reason.DomCallback);
-            }}
-          >
-            {t(($) => {
-              return $.feedEvents.automationDisabled.enable;
-            })}
-          </Button>
-          <Button
-            variant="quiet"
-            disabled={busy}
-            pending={dismissal.state === "loading"}
-            onClick={() => {
-              detach(dismiss(signal), Reason.DomCallback);
-            }}
-          >
-            {t(($) => {
-              return $.chat.agentSuggestions.dismiss;
-            })}
-          </Button>
-        </div>
-      </footer>
-      {!busy &&
-        (activation.state === "hasError" || dismissal.state === "hasError") && (
-          <p role="alert" className="mt-3 text-sm text-destructive">
-            {t(($) => {
-              return $.feedEvents.automationDisabled.actionFailed;
-            })}
-          </p>
-        )}
-    </article>
+    </>
   );
 }

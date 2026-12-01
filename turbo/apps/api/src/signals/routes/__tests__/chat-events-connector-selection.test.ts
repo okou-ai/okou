@@ -169,17 +169,16 @@ describe("thread connector selection", () => {
       threadId: thread.id,
       prompt: "Use the account allowed when this queued input is picked",
     });
-    const override = await own(() => {
+    await own(() => {
       return accept(
-        access.setThreadOverride({
+        access.updateAccountPolicy({
           headers: sessionHeaders(actor),
-          params: { threadId: thread.id, connectionId: connection.id },
-          body: { target: openAITarget, enabled: false },
+          params: { connectionId: connection.id },
+          body: { target: openAITarget, policy: "deny" },
         }),
         [200],
       );
     });
-    expect(override.body.currentConnectionId).toBe(defaultConnection.id);
     const remaining = await own(() => {
       return accept(
         selectionsClient().get({
@@ -190,7 +189,7 @@ describe("thread connector selection", () => {
       );
     });
     expect(remaining.body.selections).toStrictEqual([
-      { connectionId: defaultConnection.id, target: openAITarget },
+      { connectionId: connection.id, target: openAITarget },
       {
         connectionId: runtimeConnection.id,
         target: { kind: "builtin", connectorSlug: "runtime" },

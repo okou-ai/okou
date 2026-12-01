@@ -11,6 +11,53 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.155.0](https://github.com/okou-ai/okou/compare/api-v2.154.0...api-v2.155.0) (2026-12-01)
+
+
+### Features
+
+* remind members before purchased credits expire ([#52247](https://github.com/okou-ai/okou/issues/52247)) ([bbd698a](https://github.com/okou-ai/okou/commit/bbd698a55c0f97acdc100e3c0dc614334bf20a14))
+* roll out hosted site custom domains ([#52342](https://github.com/okou-ai/okou/issues/52342)) ([8c0a526](https://github.com/okou-ai/okou/commit/8c0a526089f7d4d5b87247f027091a6866cb3f26))
+
+
+### Refactoring
+
+* **connectors:** require a definition version for network admission ([#52354](https://github.com/okou-ai/okou/issues/52354)) ([06639d3](https://github.com/okou-ai/okou/commit/06639d323a1e5e49ee27b9e068959c2a5b34bd80))
+* **connectors:** require a prepared network binding decision ([#52343](https://github.com/okou-ai/okou/issues/52343)) ([62f886b](https://github.com/okou-ai/okou/commit/62f886b3c153d007524849151a64a25de5b63d75))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.151.0
+    * @okouai/core bumped to 8.894.0
+    * @okouai/db bumped to 2.75.0
+    * @okouai/pi-agent-runtime bumped to 1.52.133
+
+## [2.154.0](https://github.com/okou-ai/okou/compare/api-v2.153.0...api-v2.154.0) (2026-12-01)
+
+
+### Features
+
+* support lossless flac voice clips for device clients ([#52323](https://github.com/okou-ai/okou/issues/52323)) ([919fd3f](https://github.com/okou-ai/okou/commit/919fd3f83480ea1c0efa9693b5526d9891487b91))
+
+
+### Refactoring
+
+* **connectors:** finish cloudflare access switch cleanup ([#52330](https://github.com/okou-ai/okou/issues/52330)) ([63cdb84](https://github.com/okou-ai/okou/commit/63cdb84069ba1c931b31fcdda7c5ba9e5d9cf79b))
+* **connectors:** require network intent in custom runtime firewalls ([#52338](https://github.com/okou-ai/okou/issues/52338)) ([b1b34c5](https://github.com/okou-ai/okou/commit/b1b34c58361d1d9faf492de51d98b5bdb2e83e58))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.150.0
+    * @okouai/core bumped to 8.893.1
+    * @okouai/db bumped to 2.74.23
+    * @okouai/pi-agent-runtime bumped to 1.52.132
+
 ## [2.153.0](https://github.com/okou-ai/okou/compare/api-v2.152.2...api-v2.153.0) (2026-12-01)
 
 

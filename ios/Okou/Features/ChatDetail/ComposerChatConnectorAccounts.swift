@@ -15,8 +15,8 @@ struct ComposerChatConnectorAccounts: View {
   var body: some View {
     Section {
       ForEach(page.accounts) { account in
-        if let access = page.access.accounts.first(where: { $0.connectionId == account.id }) {
-          accountRow(account, access: access)
+        if page.access.accounts.contains(where: { $0.connectionId == account.id }) {
+          accountRow(account)
         }
       }
       if page.accounts.isEmpty {
@@ -25,14 +25,6 @@ struct ComposerChatConnectorAccounts: View {
       }
       if page.nextCursor != nil {
         Button("Load more") { Task { await resources.loadMore() } }.disabled(busy)
-      }
-    } header: {
-      if page.policies == nil {
-        Text("This chat").okouSectionHeader()
-      }
-    } footer: {
-      if page.policies == nil {
-        Text("Only affects this chat.").okouSectionNote()
       }
     }
     Section {
@@ -57,9 +49,7 @@ struct ComposerChatConnectorAccounts: View {
   }
 
   @ViewBuilder
-  private func accountRow(_ account: ChatConnectorAccount, access: ChatConnectorAccess.Account)
-    -> some View
-  {
+  private func accountRow(_ account: ChatConnectorAccount) -> some View {
     HStack(spacing: OkouSpace.md) {
       VStack(alignment: .leading, spacing: OkouSpace.three) {
         Text(account.label).foregroundStyle(OkouColor.foreground).lineLimit(1)
@@ -76,18 +66,9 @@ struct ComposerChatConnectorAccounts: View {
       }
       .frame(minHeight: OkouControl.minimumTarget, alignment: .leading)
       Spacer(minLength: 0)
-      if let policies = page.policies {
-        if let policy = policies.first(where: { $0.connectionId == account.id }) {
-          ConnectorAccountPolicyMenu(account: account, policy: policy, resources: resources)
-            .disabled(busy)
-        }
-      } else {
-        Toggle(
-          "Use \(account.label) in this chat",
-          isOn: Binding(
-            get: { access.enabled },
-            set: { enabled in Task { await resources.apply(.access(account.id, enabled)) } })
-        ).labelsHidden().disabled(busy).tint(OkouColor.primary400)
+      if let policy = page.policies.first(where: { $0.connectionId == account.id }) {
+        ConnectorAccountPolicyMenu(account: account, policy: policy, resources: resources)
+          .disabled(busy)
       }
     }
   }

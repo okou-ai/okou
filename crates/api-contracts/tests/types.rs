@@ -240,7 +240,6 @@ fn generated_completion_metadata_omits_absent_outputs() {
         cli_agent_session_history_disposition:
             complete::RequestCompletionCliAgentSessionHistoryDisposition::NativeOnly,
         storage_outputs: None,
-        volume_versions_snapshot: None,
     };
 
     let value = serde_json::to_value(request).unwrap();
@@ -253,7 +252,6 @@ fn generated_completion_metadata_omits_absent_outputs() {
         })
     );
     assert!(value.get("storageOutputs").is_none());
-    assert!(value.get("volumeVersionsSnapshot").is_none());
 }
 
 #[test]
@@ -271,7 +269,6 @@ fn generated_completion_metadata_round_trips_preserve_parent_output() {
                 complete::RequestCompletionStorageOutputMissingRootPolicy::PreserveParentVersion,
             ),
         }]),
-        volume_versions_snapshot: None,
     };
 
     let value = serde_json::to_value(&request).unwrap();

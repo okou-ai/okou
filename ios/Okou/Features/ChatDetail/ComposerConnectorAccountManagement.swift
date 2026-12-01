@@ -3,7 +3,7 @@ import CCStateSwiftUI
 import ChatData
 import SwiftUI
 
-struct ComposerConnectorDefaults: View {
+struct ComposerConnectorAccountManagement: View {
   let store: ComposerConnectorStore
   let resources: ComposerConnectorAccountResources
   let page: ComposerConnectorAccountResources.Page
@@ -74,20 +74,9 @@ struct ComposerConnectorDefaults: View {
             }.disabled(busy)
           }
         }
-        if let policies = page.policies {
-          if let policy = policies.first(where: { $0.connectionId == account.id }) {
-            ConnectorAccountPolicyMenu(account: account, policy: policy, resources: resources)
-              .disabled(busy)
-          }
-        } else if let choice = page.defaults.first(where: { $0.connectionId == account.id }) {
-          Toggle(
-            "Use by default",
-            isOn: Binding(
-              get: { choice.defaultEnabled },
-              set: { enabled in
-                Task { await resources.apply(.defaultEnabled(account.id, enabled)) }
-              })
-          ).tint(OkouColor.primary400).disabled(busy)
+        if let policy = page.policies.first(where: { $0.connectionId == account.id }) {
+          ConnectorAccountPolicyMenu(account: account, policy: policy, resources: resources)
+            .disabled(busy)
         }
       }
     }
@@ -111,11 +100,7 @@ struct ComposerConnectorDefaults: View {
       .disabled(busy || authorization.active != nil)
       .accessibilityValue(isAuthorizing ? Text("Connecting…") : Text(""))
     } footer: {
-      if page.policies == nil {
-        Text("Used unless a chat chooses otherwise.").okouSectionNote()
-      } else {
-        Text("Applies across your chats.").okouSectionNote()
-      }
+      Text("Applies across your chats.").okouSectionNote()
     }
     .alert(
       "Rename account",

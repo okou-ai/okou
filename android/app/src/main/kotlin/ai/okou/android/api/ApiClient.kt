@@ -17,8 +17,11 @@ import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.DeleteProjectRequest
 import ai.okou.android.api.generated.ForYouCardsQuery
+import ai.okou.android.api.generated.ForYouCardsQueryCreditExpiry
 import ai.okou.android.api.generated.ForYouConsumeRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequest
+import ai.okou.android.api.generated.ForYouSummaryQuery
+import ai.okou.android.api.generated.ForYouSummaryQueryCreditExpiry
 import ai.okou.android.api.generated.HistoryCatchUpRequestItem
 import ai.okou.android.api.generated.HistoryRowsQueryVariant1
 import ai.okou.android.api.generated.HistoryRowsQueryVariant2
@@ -53,6 +56,7 @@ import ai.okou.android.api.generated.WorkflowsQuery
 import ai.okou.android.api.generated.artifactCatalog
 import ai.okou.android.api.generated.artifactDetail
 import ai.okou.android.api.generated.forYouCards
+import ai.okou.android.api.generated.forYouSummary
 import ai.okou.android.api.generated.historyRows
 import ai.okou.android.api.generated.resolveArtifactReference
 import ai.okou.android.api.generated.workflows
@@ -250,9 +254,14 @@ class ApiClient(
 
     internal suspend fun workflowAutomation(id: String) = read { workflowAutomation(it, id) }
 
-    internal suspend fun forYouUnreadCount() = read { forYouSummary(it) }.unreadCount
+    internal suspend fun forYouUnreadCount() = read {
+        forYouSummary(it, ForYouSummaryQuery(creditExpiry = ForYouSummaryQueryCreditExpiry.VALUE_1))
+    }
+        .unreadCount
 
-    internal suspend fun forYouCards() = read { forYouCards(it, ForYouCardsQuery()) }
+    internal suspend fun forYouCards() = read {
+        forYouCards(it, ForYouCardsQuery(creditExpiry = ForYouCardsQueryCreditExpiry.VALUE_1))
+    }
 
     internal suspend fun markForYouRead(id: String) = write { markForYouRead(it, id) }
 

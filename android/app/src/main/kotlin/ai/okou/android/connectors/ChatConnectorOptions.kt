@@ -1,7 +1,6 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ChatConnectorAccessAccountsItem
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.ConnectorOverviewItemAccountsItem
 import ai.okou.android.chat.ComposerTarget
@@ -16,35 +15,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
-
-/** A draft choice or an absolute change to one chat account. */
-@Serializable
-data class ChatConnectorOverride(val slug: String, val connectionId: String, val enabled: Boolean?)
-
-internal data class ChatConnectorAccount(
-    val account: ConnectorSavedAccount,
-    val override: Boolean?,
-)
 
 internal data class ChatConnectorSummary(
     val entry: ConnectorEntry,
     val accounts: List<ConnectorOverviewItemAccountsItem>,
-) {
-    fun overrides() = accounts.mapNotNull { account ->
-        account.overrideEnabled?.let {
-            ChatConnectorOverride(entry.slug, account.connectionId, null)
-        }
-    }
-}
-
-internal data class ChatConnectorAccounts(
-    val accounts: List<ChatConnectorAccount>,
-    val memberAccess: Boolean,
 )
 
 internal data class ChatConnectorDetails(
-    val accounts: ConnectorRead<ChatConnectorAccounts> = ConnectorRead(),
+    val accounts: ConnectorRead<List<ConnectorSavedAccount>> = ConnectorRead(),
     val policies: ConnectorRead<Map<String, ConnectorMemberPolicy>> = ConnectorRead(),
 )
 
@@ -56,13 +34,9 @@ internal enum class ChatConnectorSavePhase {
 internal data class ChatConnectorSave(
     val connectionId: String,
     val phase: ChatConnectorSavePhase,
-    val pending: List<ChatConnectorOverride> = emptyList(),
 ) {
     val saving: Boolean
         get() = phase == ChatConnectorSavePhase.Saving
-
-    val blocksSend: Boolean
-        get() = pending.isNotEmpty()
 }
 
 internal data class ChatConnectorOptionsState(
@@ -70,18 +44,8 @@ internal data class ChatConnectorOptionsState(
     val overview: ConnectorRead<List<ChatConnectorSummary>> = ConnectorRead(),
     val details: Map<String, ChatConnectorDetails> = emptyMap(),
     val revision: Long = 0,
-    val chatSaves: Map<String, ChatConnectorSave> = emptyMap(),
     val policySave: ChatConnectorSave? = null,
-) {
-    val save: ChatConnectorSave?
-        get() = policySave?.takeIf { it.saving } ?: chatSaves[target] ?: policySave
-
-    fun blockingPhase(key: String): ChatConnectorSavePhase? =
-        chatSaves[key]?.takeIf { it.blocksSend }?.phase
-
-    fun withChatSave(key: String, save: ChatConnectorSave?) =
-        copy(chatSaves = if (save == null) chatSaves - key else chatSaves + (key to save))
-}
+)
 
 private data class ConfirmedMemberPolicy(
     val value: ConnectorMemberPolicy?,
@@ -119,7 +83,6 @@ internal class ChatConnectorOptions(
             ChatConnectorOptionsState(
                 target = key,
                 revision = previous.revision + 1,
-                chatSaves = previous.chatSaves.filterValues { it.blocksSend },
                 policySave = previous.policySave?.takeIf { it.saving },
             )
     }
@@ -207,15 +170,11 @@ internal class ChatConnectorOptions(
         val visible =
             if (opening) {
                 val accounts = previous.accounts.forEntry()
-                val rows = accounts.data
                 val policies =
-                    if (rows?.memberAccess == false) ConnectorRead()
-                    else
-                        cachedPolicies(
-                            slug,
-                            rows?.accounts?.map { it.account.id }
-                                ?: summary.accounts.map { it.connectionId },
-                        )
+                    cachedPolicies(
+                        slug,
+                        accounts.data?.map { it.id } ?: summary.accounts.map { it.connectionId },
+                    )
                 ChatConnectorDetails(accounts, policies)
             } else previous
         if (visible != previous) updateDetails(slug) { visible }
@@ -226,41 +185,33 @@ internal class ChatConnectorOptions(
         if (accountRequests[slug]?.isActive == true) return
         if (visible.accounts.failureRound != null)
             updateDetails(slug) { it.copy(accounts = it.accounts.confirmed()) }
-        val memberAccess =
-            snapshot.details.values.firstNotNullOfOrNull {
-                it.accounts.forEntry().data?.memberAccess
-            }
         val request =
             scope.launch(start = CoroutineStart.LAZY) {
-                withConnectorReadClock<ChatConnectorAccounts>(
+                withConnectorReadClock<List<ConnectorSavedAccount>>(
                     clock,
                     update = { transform ->
                         updateDetails(slug) { it.copy(accounts = transform(it.accounts)) }
                     },
                 ) {
                     retryConnectorRead(
-                        read = { service.chatAccounts(summary, memberAccess) },
+                        read = { service.chatAccounts(summary) },
                         canRead = { canRead(target) },
                         onError = onError,
                         publish = { next ->
                             val accounts = next.cached()
-                            if (next.data?.memberAccess == false) {
-                                recentPolicies.clear()
-                                policyRequests.values.toList().forEach { it.job.cancel() }
-                                policyRequests.clear()
-                            } else if (next.failure == ConnectorReadFailure.Unavailable) {
+                            if (next.failure == ConnectorReadFailure.Unavailable) {
                                 recentPolicies.remove(slug)
                                 cancelPolicyRead(slug)
                             }
                             updateDetails(slug) {
                                 val policies =
                                     when {
-                                        next.failure == ConnectorReadFailure.Unavailable ||
-                                            next.data?.memberAccess == false -> ConnectorRead()
+                                        next.failure == ConnectorReadFailure.Unavailable ->
+                                            ConnectorRead()
                                         next.data != null ->
                                             cachedPolicies(
                                                 slug,
-                                                next.data.accounts.map { it.account.id },
+                                                next.data.map { it.id },
                                             )
                                         else -> it.policies
                                     }
@@ -282,15 +233,14 @@ internal class ChatConnectorOptions(
         if (!canRead(target)) return
         val details = mutable.value.details[slug] ?: return
         val accounts = details.accounts.data ?: return
-        if (!accounts.memberAccess) return
         val inFlight = policyRequests[slug]?.takeIf { it.job.isActive }
         if (inFlight != null) {
-            if (accounts.accounts.all { it.account.id in inFlight.accountIds }) return
+            if (accounts.all { it.id in inFlight.accountIds }) return
             // A newly observed account may be absent from the older policy response.
             cancelPolicyRead(slug)
         }
-        if (accounts.accounts.isEmpty() || details.policies.confirmedAt != null) return
-        val ids = accounts.accounts.mapTo(HashSet()) { it.account.id }
+        if (accounts.isEmpty() || details.policies.confirmedAt != null) return
+        val ids = accounts.mapTo(HashSet()) { it.id }
         val request =
             scope.launch(start = CoroutineStart.LAZY) {
                 try {
@@ -314,8 +264,8 @@ internal class ChatConnectorOptions(
         requestedIds: Set<String>,
         read: ConnectorRead<Map<String, ConnectorMemberPolicy>>,
     ) {
-        val current = mutable.value.details[slug]?.accounts?.data?.takeIf { it.memberAccess }
-        val ids = current?.accounts?.map { it.account.id } ?: requestedIds
+        val current = mutable.value.details[slug]?.accounts?.data
+        val ids = current?.map { it.id } ?: requestedIds
         val values = read.data
         if (values != null) {
             val confirmedAt = checkNotNull(read.confirmedAt)
@@ -385,135 +335,9 @@ internal class ChatConnectorOptions(
 
     fun dismissFailure(target: ComposerTarget) {
         val snapshot = mutable.value
-        val save = snapshot.save ?: return
+        val save = snapshot.policySave ?: return
         if (!current(target) || save.saving) return
-        mutable.value =
-            if (snapshot.policySave != null) snapshot.copy(policySave = null)
-            else snapshot.withChatSave(target.key, null)
-    }
-
-    fun blocksSend(target: ComposerTarget): Boolean =
-        mutable.value.blockingPhase(target.key) != null
-
-    fun save(target: ComposerTarget, slug: String, changes: List<ChatConnectorOverride>) {
-        val threadId = target.threadId ?: return
-        if (!current(target) || changes.isEmpty() || saveInProgress()) return
-        val snapshot = mutable.value
-        if (snapshot.details[slug]?.accounts?.data?.memberAccess != false) return
-        overviewRequest?.cancel()
-        for (choice in changes) cancelDetails(choice.slug)
-        val key = target.key
-        val first =
-            ChatConnectorSave(changes.first().connectionId, ChatConnectorSavePhase.Saving, changes)
-        val afterCancellation = mutable.value
-        mutable.value =
-            afterCancellation
-                .withChatSave(key, first)
-                .copy(revision = afterCancellation.revision + 1, policySave = null)
-        scope.launch {
-            for ((index, choice) in changes.withIndex()) {
-                if (!authorized()) return@launch
-                val accounts =
-                    try {
-                        service.setChatOverride(threadId, choice)
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (error: Exception) {
-                        onError(error)
-                        if (authorized()) {
-                            val snapshot = mutable.value
-                            val failure =
-                                ChatConnectorSave(
-                                    choice.connectionId,
-                                    ChatConnectorSavePhase.Failed,
-                                )
-                            mutable.value =
-                                snapshot.withChatSave(
-                                    key,
-                                    failure.takeIf { snapshot.target == key },
-                                )
-                        }
-                        return@launch
-                    }
-                if (!authorized()) return@launch
-                val remaining = changes.subList(index + 1, changes.size)
-                applyWriteReceipt(
-                    key,
-                    choice,
-                    accounts,
-                    remaining.firstOrNull()?.let {
-                        ChatConnectorSave(it.connectionId, ChatConnectorSavePhase.Saving, remaining)
-                    },
-                )
-            }
-        }
-    }
-
-    private fun applyWriteReceipt(
-        key: String,
-        choice: ChatConnectorOverride,
-        accounts: List<ChatConnectorAccessAccountsItem>,
-        save: ChatConnectorSave?,
-    ) {
-        val snapshot = mutable.value
-        if (snapshot.target != key) {
-            mutable.value = snapshot.withChatSave(key, save?.takeIf { it.blocksSend })
-            return
-        }
-        val byId = accounts.associateBy { it.connectionId }
-        val overview =
-            snapshot.overview.data?.mapNotNull { summary ->
-                if (summary.entry.slug != choice.slug) return@mapNotNull summary
-                val updated =
-                    summary.accounts.mapNotNull row@{ row ->
-                        val account = byId[row.connectionId] ?: return@row null
-                        row.copy(
-                            displayName = account.displayName,
-                            defaultEnabled = account.defaultEnabled,
-                            isDefault = account.isDefault,
-                            overrideEnabled = account.overrideEnabled,
-                            enabled = account.enabled,
-                        )
-                    }
-                summary.copy(accounts = updated).takeIf { updated.isNotEmpty() }
-            }
-        // The scoped response lacks the metadata needed to display newly connected accounts.
-        val retainedAccountCount =
-            overview?.find { it.entry.slug == choice.slug }?.accounts?.size ?: 0
-        val hasNewAccounts = accounts.size > retainedAccountCount
-        val overviewConfirmation = snapshot.overview.confirmedAt.takeUnless { hasNewAccounts }
-        val details = snapshot.details[choice.slug]
-        val existing = details?.accounts?.data
-        val confirmedDetails =
-            if (hasNewAccounts || accounts.isEmpty()) snapshot.details - choice.slug
-            else if (existing == null) snapshot.details
-            else {
-                val rows =
-                    existing.accounts.mapNotNull { row ->
-                        byId[row.account.id]?.let { account ->
-                            ChatConnectorAccount(
-                                row.account.copy(
-                                    displayName = account.displayName,
-                                    defaultEnabled = account.defaultEnabled,
-                                ),
-                                account.overrideEnabled,
-                            )
-                        }
-                    }
-                snapshot.details +
-                    (choice.slug to
-                        details.copy(
-                            accounts = details.accounts.copy(data = existing.copy(accounts = rows)),
-                        ))
-            }
-        mutable.value =
-            snapshot
-                .withChatSave(key, save)
-                .copy(
-                    overview =
-                        snapshot.overview.copy(data = overview, confirmedAt = overviewConfirmation),
-                    details = confirmedDetails,
-                )
+        mutable.value = snapshot.copy(policySave = null)
     }
 
     fun savePolicy(
@@ -525,14 +349,13 @@ internal class ChatConnectorOptions(
         if (!current(target) || saveInProgress()) return
         val details = mutable.value.details[slug] ?: return
         val accounts = details.accounts.data ?: return
-        if (!accounts.memberAccess || details.policies.data?.containsKey(connectionId) != true)
-            return
-        if (accounts.accounts.none { it.account.id == connectionId }) return
+        if (details.policies.data?.containsKey(connectionId) != true) return
+        if (accounts.none { it.id == connectionId }) return
         cancelDetails(slug)
         val generation = targetGeneration
         fun active() = current(target) && targetGeneration == generation
         val saving = ChatConnectorSave(connectionId, ChatConnectorSavePhase.Saving)
-        mutable.value = mutable.value.withChatSave(target.key, null).copy(policySave = saving)
+        mutable.value = mutable.value.copy(policySave = saving)
         scope.launch {
             val saved =
                 try {
@@ -578,8 +401,7 @@ internal class ChatConnectorOptions(
             recentPolicies[slug].orEmpty() +
                 (connectionId to ConfirmedMemberPolicy(value, clock.markNow()))
         val accounts = mutable.value.details[slug]?.accounts?.data ?: return
-        if (!accounts.memberAccess || accounts.accounts.none { it.account.id == connectionId })
-            return
+        if (accounts.none { it.id == connectionId }) return
         updateDetails(slug) {
             it.copy(
                 policies =
@@ -600,9 +422,9 @@ internal class ChatConnectorOptions(
     }
 
     private fun canRead(target: ComposerTarget) =
-        current(target) && mutable.value.save?.saving != true
+        current(target) && mutable.value.policySave?.saving != true
 
-    private fun saveInProgress() = mutable.value.save?.saving == true
+    private fun saveInProgress() = mutable.value.policySave?.saving == true
 
     private fun <T> ConnectorRead<T>.cached() =
         when {

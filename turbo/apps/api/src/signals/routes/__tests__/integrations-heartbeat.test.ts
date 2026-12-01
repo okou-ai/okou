@@ -122,15 +122,12 @@ describe("POST /api/integrations/:type/heartbeat and Release 1 event optimizatio
 
     let typingCalls = 0;
     server.use(
-      http.post(
-        `https://api.telegram.org/bot${botToken}/sendMessage`,
-        () => {
-          return HttpResponse.json({
-            ok: true,
-            result: { message_id: 1, chat: { id: 424_242 } },
-          });
-        },
-      ),
+      http.post(`https://api.telegram.org/bot${botToken}/sendMessage`, () => {
+        return HttpResponse.json({
+          ok: true,
+          result: { message_id: 1, chat: { id: 424_242 } },
+        });
+      }),
       http.post(
         `https://api.telegram.org/bot${botToken}/sendChatAction`,
         () => {

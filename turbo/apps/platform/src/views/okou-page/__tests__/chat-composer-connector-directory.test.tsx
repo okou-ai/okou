@@ -87,9 +87,7 @@ test("chat-composer-connector-overview-008 opening account choices fetches detai
   click(githubRow);
   await expect(requested.promise).resolves.toBe(selected.id);
   const ui = within(await screen.findByRole("group", { name: "GitHub" }));
-  await expect(
-    ui.findByRole("switch", { name: /Personal/ }),
-  ).resolves.toBeChecked();
+  await expect(ui.findByText("Personal")).resolves.toBeInTheDocument();
   await expect(
     ui.findByText("Reconnect required"),
   ).resolves.toBeInTheDocument();
@@ -162,19 +160,9 @@ function twoProbeConnectors() {
   return [entry(0), entry(1)] as const;
 }
 
-test("chat-composer-connector-overview-003 targeted account notifications update and remove the current directory entry", async () => {
+test("chat-composer-connector-overview-003 targeted connector notifications update and remove the current directory entry", async () => {
   const [first, second] = twoProbeConnectors();
-  const off = {
-    ...first,
-    accounts: first.accounts.map((account) => {
-      return {
-        ...account,
-        enabled: false,
-        overrideEnabled: false,
-      };
-    }),
-    currentConnectionId: null,
-  };
+  const updated = { ...first, label: "Probe 1 updated" };
   const updates: string[] = [];
   let remove = false;
   context.mocks.api(chatConnectorAccessContract.overview, ({ respond }) => {
@@ -189,7 +177,7 @@ test("chat-composer-connector-overview-003 targeted account notifications update
       updates.push(query.connectorSlug);
       return respond(200, {
         connector:
-          query.connectorSlug === "github" ? (remove ? null : off) : second,
+          query.connectorSlug === "github" ? (remove ? null : updated) : second,
       });
     },
   );
@@ -205,15 +193,10 @@ test("chat-composer-connector-overview-003 targeted account notifications update
     expect(updates).toContain("github");
   });
   click(trigger);
-  click(await findFastControl("button", /^Probe 1\b/));
-  const account = await screen.findByRole("switch", {
-    name: "Office 1 access",
-  });
-  await waitFor(() => {
-    expect(account).not.toBeChecked();
-  });
+  await expect(
+    findFastControl("button", "Probe 1 updated"),
+  ).resolves.toBeVisible();
   expect(new Set(updates)).toStrictEqual(new Set(["github"]));
-  await userEvent.keyboard("{Escape}");
   remove = true;
   context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
   await waitFor(() => {
@@ -226,7 +209,6 @@ test("chat-composer-connector-overview-007 A failed account refresh can be retri
   const [githubRow, slackRow] = twoProbeConnectors();
   let recovered = false;
   let changed = false;
-  let disabled = false;
   const slack = () => {
     return {
       ...slackRow,
@@ -254,17 +236,7 @@ test("chat-composer-connector-overview-007 A failed account refresh can be retri
         });
       }
       return respond(200, {
-        connector: {
-          ...githubRow,
-          accounts: githubRow.accounts.map((a) => {
-            return {
-              ...a,
-              enabled: !disabled,
-              overrideEnabled: !disabled,
-            };
-          }),
-          currentConnectionId: disabled ? null : githubRow.currentConnectionId,
-        },
+        connector: { ...githubRow, label: "Probe 1 refreshed" },
       });
     },
   );
@@ -282,13 +254,10 @@ test("chat-composer-connector-overview-007 A failed account refresh can be retri
     expect(queryFastControl("button", "Try again")).toBeNull();
   });
   await findFastControl("button", /^Probe 1 recovered/);
-  disabled = true;
   context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
-  click(await findFastControl("button", /^Probe 1/));
-  const toggle = await screen.findByRole("switch", { name: "Office 1 access" });
-  await waitFor(() => {
-    expect(toggle).not.toBeChecked();
-  });
+  await expect(
+    findFastControl("button", "Probe 1 refreshed"),
+  ).resolves.toBeVisible();
 });
 
 test("chat-composer-connector-overview-009 Browser back restores the connector directory for the original chat", async () => {

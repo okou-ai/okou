@@ -2097,7 +2097,6 @@
       "memberScope": "Autoriser dans toutes vos discussions. Sélectionner ce compte ici.",
       "reconnectRequired": "Reconnexion requise. Les exécutions ultérieures peuvent utiliser la solution de secours existante.",
       "selected": "Passé à {{account}}",
-      "switch": "Changer",
       "switching": "Changement...",
       "title": "Passer à {{account}} ?",
       "unavailableDescription": "Ce compte n’existe pas ou n’est pas disponible pour ce connecteur.",
@@ -3070,14 +3069,11 @@
   },
   "connectorChatAccess": {
     "accountAccess": "Accès de {{account}}",
-    "accountsInChat": "Choisissez les comptes activés dans cette conversation.",
-    "enableByDefault": "Activer {{account}} par défaut",
     "manageAccounts": "Gérer les comptes",
     "memberPolicyLoadFailed": "Impossible de charger l’accès aux comptes.",
     "memberSettingsDescription": "Choisissez les comptes {{connector}} qu’Okou peut utiliser dans vos conversations.",
     "permissions": "Autorisations",
     "permissionsDescription": "Ces règles s’appliquent à ce connecteur dans toutes vos discussions et tous vos comptes.",
-    "settingsDescription": "Choisissez les comptes {{connector}} qu’Okou peut utiliser dans vos conversations. Vous pouvez modifier l’accès dans chaque conversation.",
     "totalAccounts": "{{value}} comptes"
   },
   "connectors": {
@@ -4086,6 +4082,14 @@
       "unavailable": "Automatisation introuvable ou accès non autorisé",
       "viewAutomation": "Voir l’automatisation",
       "workspaceFallback": "Espace de travail d’origine"
+    },
+    "creditExpiry": {
+      "acknowledge": "Compris",
+      "dismissFailed": "Impossible de fermer ce rappel. Réessayez.",
+      "expiresAt": "Date d’expiration",
+      "expiringCredits": "Crédits arrivant à expiration",
+      "lastDay": "Vos crédits achetés expirent dans les 24 prochaines heures",
+      "week": "Vos crédits achetés expirent dans les 7 prochains jours"
     },
     "retry": "Réessayer"
   },

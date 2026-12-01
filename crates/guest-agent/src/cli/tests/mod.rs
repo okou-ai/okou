@@ -1,8 +1,8 @@
 use super::termination::{CliTerminationRuntime, PostResultCleanupPolicy};
 use super::{
-    CliExitObservation, CliFailureDiagnostic, CliRuntimeConfig, child_env,
+    CliExitObservation, CliExitState, CliFailureDiagnostic, CliRuntimeConfig, child_env,
     claude_initial_prompt_frame, cli_exit_summary_from_status, command, exec_boundary,
-    pi_child_env_values, record_cli_exit, select_failure_diagnostic, set_cli_current_dir,
+    pi_child_env_values, select_failure_diagnostic, set_cli_current_dir,
     with_carried_failure_reason, write_pi_launch_payload_file,
 };
 use crate::active_input::ActiveInputRuntime;
@@ -585,20 +585,13 @@ async fn cli_exit_observation_distinguishes_stdout_drain_from_loop_completion() 
     );
     assert!(runtime.arm_post_result_cleanup(false, termination_deadline.as_mut()));
 
-    let mut child_exit = None;
+    let mut exit_state = CliExitState::new(drain_deadline);
     let status = std::process::ExitStatus::from_raw(0);
     let before_observation = Instant::now();
-    let observation = record_cli_exit(
-        status,
-        &mut child_exit,
-        &controller,
-        &mut runtime,
-        false,
-        drain_deadline.as_mut(),
-    );
+    let observation = exit_state.record(status, &controller, &mut runtime);
 
     assert_eq!(observation, CliExitObservation::ExitedDrainingStdout);
-    let child_exit = child_exit.expect("recorded exit");
+    let child_exit = exit_state.observed.expect("recorded exit");
     assert_eq!(child_exit.status, status);
     assert!(child_exit.observed_at >= before_observation);
     assert!(child_exit.observed_at <= Instant::now());

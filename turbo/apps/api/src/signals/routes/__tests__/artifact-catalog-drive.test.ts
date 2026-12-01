@@ -120,7 +120,7 @@ describe("artifact catalog lazy Drive detail metadata", () => {
     expect(plain.body).not.toHaveProperty("googleDriveConnectionId");
     expect(provider.queries).toStrictEqual([]);
 
-    await access.setThreadOverride(actor, run.threadId, selection, false);
+    await access.setPolicy(actor, selection, false);
     const unauthorized = await accept(
       catalog().get({
         headers: headers(actor),
@@ -135,7 +135,7 @@ describe("artifact catalog lazy Drive detail metadata", () => {
     });
     expect(provider.queries).toStrictEqual([]);
 
-    await access.setThreadOverride(actor, run.threadId, selection, true);
+    await access.setPolicy(actor, selection, true);
     const ready = await accept(
       catalog().get({
         headers: headers(actor),
@@ -318,9 +318,8 @@ describe("artifact catalog lazy Drive detail metadata", () => {
     const access = createChatConnectorAccessApi(context);
     const target = { kind: "builtin", connectorSlug: "google-drive" } as const;
     for (const account of accounts) {
-      await access.setThreadOverride(
+      await access.setPolicy(
         actor,
-        view.id,
         { target, connectionId: account.id },
         false,
       );

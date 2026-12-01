@@ -1973,7 +1973,7 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
       target: { kind: "builtin", connectorSlug: "google-drive" },
       connectionId: connected.id,
     } as const;
-    await access.setThreadOverride(actor, run.threadId, selection, false);
+    await access.setPolicy(actor, selection, false);
     await expectDriveStatusForFiles(actor, run.threadId, [csvId, pdfId], {
       status: "disconnected",
       recovery: { action: "unavailable" },
@@ -1998,7 +1998,7 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
     expectApiError(unknownArtifact.body);
     expect(unknownArtifact.body.error.message).toBe("Artifact file not found");
 
-    await access.setThreadOverride(actor, run.threadId, selection, true);
+    await access.setPolicy(actor, selection, true);
 
     const uploadRecorder = mockGoogleDriveArtifactUpload({
       id: "drive-uploaded-file",

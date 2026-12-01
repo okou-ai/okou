@@ -46,4 +46,8 @@
         <item quantity="many">In pausa dopo %d di errori consecutivi.</item>
         <item quantity="other">In pausa dopo %d errori consecutivi.</item>
     </plurals>
+    <string name="for_you_credit_expiry_week">I crediti acquistati scadono entro 7 giorni</string>
+    <string name="for_you_credit_expiry_last_day">I crediti acquistati scadono entro 24 ore</string>
+    <string name="for_you_credit_expiry_acknowledge">Capito</string>
+    <string name="for_you_credit_expiry_balance">Il saldo in scadenza è di %1$s crediti. Utilizzalo entro %2$s.</string>
 </resources>

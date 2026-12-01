@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.27.24](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.23...runner-executor-v0.27.24) (2026-12-01)
+
+
+### Performance Improvements
+
+* **runner:** overlap exact sandbox restore with storage selection ([#52341](https://github.com/okou-ai/okou/issues/52341)) ([39dc1dd](https://github.com/okou-ai/okou/commit/39dc1ddc60f4bf87d505e8f3d74cf1e06baa839d))
+
+## [0.27.23](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.22...runner-executor-v0.27.23) (2026-12-01)
+
+
+### Refactoring
+
+* **storage:** remove legacy home instruction cleanup ([#52322](https://github.com/okou-ai/okou/issues/52322)) ([5080f8f](https://github.com/okou-ai/okou/commit/5080f8f56817954b81d3bad3a5615c3dae186b88))
+
 ## [0.27.22](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.21...runner-executor-v0.27.22) (2026-12-01)
 
 

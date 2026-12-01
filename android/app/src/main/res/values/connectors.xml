@@ -25,8 +25,6 @@
     <string name="connector_no_permissions">No requestable permissions listed.</string>
     <string name="connector_account_connected">Connected</string>
     <string name="connector_account_unknown">Saved account</string>
-    <string name="connector_default_status">Connected · Enabled by default</string>
-    <string name="connector_default_enabled">Enable by default</string>
     <string name="connector_needs_auth">Reauthorization required</string>
     <string name="connector_needs_permissions">Permission update required</string>
     <string name="connector_needs_attention">Accounts need attention</string>
@@ -110,7 +108,6 @@
     <string name="chat_options_title">Chat options</string>
     <string name="chat_options_settings">Conversation settings</string>
     <string name="chat_options_model">Model</string>
-    <string name="chat_connector_scope">Applies to this chat. Accounts initially follow the workspace defaults.</string>
     <string name="connector_access_scope">Access policies apply to all your chats in this workspace.</string>
     <string name="connector_access_label">Access for %1$s, %2$s</string>
     <string name="connector_access_allow">Allow</string>
@@ -125,12 +122,10 @@
     <string name="connector_access_allow_day">Allow for 24h</string>
     <string name="connector_access_allow_week">Allow for 7d</string>
     <string name="chat_connector_manage">Manage connectors</string>
-    <string name="chat_connector_restore_defaults">Restore defaults for all connectors</string>
     <string name="chat_connector_policy_remaining">%1$s remaining</string>
     <string name="chat_connector_policies_failed">Could not load access policies.</string>
     <string name="chat_connector_saving">Saving connector choice…</string>
     <string name="chat_connector_save_failed">Could not save the connector choice.</string>
-    <string name="chat_connector_first_send_failed">Could not apply the connector choices. Review them in Chat options, then retry this message.</string>
     <string name="connector_device_denied">The provider denied authorization.</string>
     <string name="connector_device_expired">The device code expired. Start authorization again.</string>
     <string name="connector_device_failed">Could not complete device authorization.</string>

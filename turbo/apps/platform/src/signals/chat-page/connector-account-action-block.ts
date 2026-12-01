@@ -37,7 +37,7 @@ import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
 
 export interface ConnectorAccountActionDescriptor {
   readonly selection: ConnectorAccountSelection;
-  readonly memberApprovalRequestId: string | null;
+  readonly memberApprovalRequestId: string;
   readonly originalUrl: string;
   readonly callbackPrompt: string;
   readonly threadId: string;
@@ -62,7 +62,7 @@ export type ConnectorAccountActionStatus =
       readonly selected: boolean;
     };
 
-export interface ConnectorAccountActionSignals extends ConnectorAccountActionDescriptor {
+export interface ConnectorAccountActionSignals {
   readonly status$: Computed<Promise<ConnectorAccountActionStatus>>;
   readonly connector$: Computed<Promise<ConnectorAccountActionConnector>>;
   readonly confirm$: Command<Promise<void>, [AbortSignal]>;
@@ -76,10 +76,7 @@ type ConnectorAccountActionCardSignalsRegistry = CardSignalsRegistry<
 export function connectorAccountActionResourceKey(
   descriptor: ConnectorAccountActionDescriptor,
 ): string {
-  const action = descriptor.memberApprovalRequestId
-    ? "member-approval"
-    : "select";
-  const path = `/connectors/accounts/${encodeURIComponent(descriptor.selection.connectionId.toLowerCase())}/${action}`;
+  const path = `/connectors/accounts/${encodeURIComponent(descriptor.selection.connectionId.toLowerCase())}/member-approval`;
   const targetKey = connectorAccountTargetKey(descriptor.selection.target);
   const params = new URLSearchParams({
     target:
@@ -88,10 +85,8 @@ export function connectorAccountActionResourceKey(
         : targetKey,
     threadId: descriptor.threadId.toLowerCase(),
     callbackPrompt: descriptor.callbackPrompt,
+    requestId: descriptor.memberApprovalRequestId,
   });
-  if (descriptor.memberApprovalRequestId) {
-    params.set("requestId", descriptor.memberApprovalRequestId);
-  }
   return `${path}?${params.toString()}`;
 }
 
@@ -130,18 +125,18 @@ export function parseConnectorAccountActionUrl(
   if (!connectionId) {
     return { status: "unrelated" };
   }
+  if (current[2] !== "member-approval") {
+    return { status: "invalid", originalUrl: value };
+  }
   const selection = selectionFromUrl(url, connectionId);
   const callback = context ? chatActionCallbackFromUrl(url, context) : null;
-  const requestId =
-    current?.[2] === "member-approval"
-      ? uuid().safeParse(url.searchParams.get("requestId"))
-      : null;
+  const requestId = uuid().safeParse(url.searchParams.get("requestId"));
   if (
     !context ||
     !selection ||
     !callback?.callbackPrompt ||
     !callback.threadId ||
-    requestId?.success === false
+    !requestId.success
   ) {
     return { status: "invalid", originalUrl: value };
   }
@@ -149,7 +144,7 @@ export function parseConnectorAccountActionUrl(
     status: "valid",
     descriptor: {
       selection,
-      memberApprovalRequestId: requestId?.data ?? null,
+      memberApprovalRequestId: requestId.data,
       originalUrl: value,
       callbackPrompt: callback.callbackPrompt,
       threadId: callback.threadId,
@@ -201,11 +196,8 @@ function createConnectorAccountConfirmSignal(
 
     signal.throwIfAborted();
     const client = get(apiClient$)(runConnectorAccountsContract);
-    const approve = descriptor.memberApprovalRequestId
-      ? client.approveMember
-      : client.approve;
     await accept(
-      approve({
+      client.approveMember({
         params: { threadId: descriptor.threadId },
         body: descriptor.selection,
         fetchOptions: { signal },
@@ -280,7 +272,6 @@ export function createConnectorAccountActionSignals(
   );
 
   return {
-    ...descriptor,
     status$,
     connector$,
     confirm$: createConnectorAccountConfirmSignal(descriptor, status$, reload$),
