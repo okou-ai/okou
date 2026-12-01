@@ -66,7 +66,6 @@ struct OkouApp: App {
   private static var isChatCardsPreview: Bool {
     #if DEBUG || STAGING
       ProcessInfo.processInfo.arguments.contains("--chat-cards")
-        || ProcessInfo.processInfo.arguments.contains("--chat-card-gaps")
     #else
       false
     #endif

@@ -1138,9 +1138,9 @@ Quick Look covers of a generated deck and document.
 **Patterns ▸ Message cards & sheets** (also linked from **Components ▸ Content**) opens
 `ChatCardsGallery`, which renders all native chat approval, action, and ZIP artifact
 cards with their Scheme A detail sheets against an isolated `.chat-cards.invalid` fixture;
-in Debug and Staging builds, `--chat-cards` (or `--chat-card-gaps`) opens this gallery
-directly without signing in. **Components ▸ Content** also includes standalone
-`ChatCardSummary` and `OkouApprovalSheet` specimens.
+in Debug and Staging builds, `--chat-cards` opens this gallery directly without signing in.
+**Components ▸ Content** also includes standalone `ChatCardSummary` and `OkouApprovalSheet`
+specimens.
 
 Reusable views live in `ios/Okou/DesignSystem` even when their names carry `Chat`
 (`ChatCardSurface`, `ChatCardHeader`, `ChatCardSummary`, `ChatActionCard`, `ChatCardButtonStyle`,
