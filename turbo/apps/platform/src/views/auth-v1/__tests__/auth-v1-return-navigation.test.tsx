@@ -127,6 +127,71 @@ test.each([
     expect(location.pathname).toBe("/sign-up");
   },
 );
+test("A redeem entry opens sign-up and retains its complete return address when an existing user switches to sign-in", async () => {
+  const query = new URLSearchParams({
+    redeemCode: "PARTNER+2027",
+    prompt: "Review C++ &redeemCode=TASK-TEXT",
+    skipOnboarding: "true",
+  });
+  const entry = `/onboarding?${query}#welcome`;
+  const expected = new URL(entry, "https://" + appHost).href;
+  const departure = createTestRuntime(context);
+  installPlatformLifecycle(departure.signal);
+  await startPage({
+    context: departure,
+    host: appHost,
+    path: entry,
+    auth: null,
+  });
+  await waitFor(() => {
+    expect(location.pathname).toBe("/sign-up");
+  });
+  const address = location.href;
+  expect(new URL(address).searchParams.get("redirect_url")).toBe(expected);
+  cleanup();
+  vi.mocked(history.replaceState).mockRestore();
+  departure.dispose();
+  const arrival = createTestRuntime(context);
+  installPlatformLifecycle(arrival.signal);
+  await setupPage({
+    context: arrival,
+    path: address,
+    host: appHost,
+    auth: null,
+  });
+  const signUp = await screen.findByTestId("clerk-sign-up");
+  expect(formDestination(signUp).href).toBe(expected);
+  const switchUrl = signUp.dataset.clerkSignInUrl;
+  expect(switchUrl).toBeTruthy();
+  await clerkChooses(switchUrl!);
+  const signIn = await screen.findByTestId("clerk-sign-in");
+  expect(location.pathname).toBe("/sign-in");
+  expect(formDestination(signIn).href).toBe(expected);
+});
+
+test.each([
+  ["ordinary onboarding", "/onboarding"],
+  [
+    "onboarding with a code mentioned only in task text",
+    "/onboarding?" + new URLSearchParams({ prompt: "Review &redeemCode=TEXT" }),
+  ],
+  [
+    "another protected page with a redeem parameter",
+    "/settings/email?redeemCode=PARTNER",
+  ],
+])(
+  "A signed-out visitor still enters sign-in for %s",
+  async (_description, entry) => {
+    await startPage({ context, host: appHost, path: entry, auth: null });
+    await waitFor(() => {
+      expect(location.pathname).toBe("/sign-in");
+    });
+    expect(new URL(location.href).searchParams.get("redirect_url")).toBe(
+      new URL(entry, "https://" + appHost).href,
+    );
+  },
+);
+
 test("auth-v1-page-007 Clerk's password step and browser Back preserve both strategy parameters and each fragment", async () => {
   await visit("/sign-in?screen=identifier#start");
   await screen.findByTestId("clerk-sign-in");
