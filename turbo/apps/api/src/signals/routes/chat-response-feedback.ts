@@ -66,13 +66,13 @@ const upsert$ = command(async ({ get, set }, signal: AbortSignal) => {
       orgId: auth.orgId,
       userId: auth.userId,
       threadId: params.threadId,
-      eventId: params.eventId,
+      runId: params.runId,
       feedback: body.data,
     },
     signal,
   );
   return feedback === null
-    ? notFound("Assistant response not found")
+    ? notFound("Run not found")
     : { status: 200 as const, body: feedback };
 });
 
@@ -91,13 +91,13 @@ const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
       orgId: auth.orgId,
       userId: auth.userId,
       threadId: params.threadId,
-      eventId: params.eventId,
+      runId: params.runId,
     },
     signal,
   );
   return removed
     ? { status: 204 as const, body: undefined }
-    : notFound("Assistant response not found");
+    : notFound("Run not found");
 });
 
 export const chatResponseFeedbackRoutes: readonly RouteEntry[] = [

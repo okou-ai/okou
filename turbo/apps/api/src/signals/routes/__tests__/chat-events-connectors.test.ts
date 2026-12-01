@@ -320,7 +320,7 @@ describe("CHAT-02: thread connector account selection", () => {
         target: { kind: "builtin", connectorSlug: "openai" },
         connectionId: fixture.connectionId,
       } as const;
-      await access.setDefault(fixture.actor, selection, false);
+      await access.setPolicy(fixture.actor, selection, false);
       const run = await sendChatRun(fixture.actor, {
         threadId: fixture.threadId,
         prompt: "Do not use the disabled account",
@@ -330,7 +330,7 @@ describe("CHAT-02: thread connector account selection", () => {
         execution.execution.secretConnectorMetadataMap?.OPENAI_TOKEN,
       ).toBeUndefined();
       await cancelChatRun(fixture.actor, run.runId, execution.sandboxHeaders);
-      await access.setDefault(fixture.actor, selection, true);
+      await access.setPolicy(fixture.actor, selection, true);
       const reauthorized = await sendChatRun(fixture.actor, {
         threadId: fixture.threadId,
         prompt: "Use the preserved account after reauthorization",
@@ -424,7 +424,7 @@ describe("CHAT-02: thread connector account selection", () => {
         target: { kind: "builtin", connectorSlug: "openai" },
         connectionId: connection.id,
       } as const;
-      await access.setDefault(actor, selection, false);
+      await access.setPolicy(actor, selection, false);
       const unauthorized = await sendChatRun(actor, {
         threadId,
         prompt: "Continue while OpenAI is unauthorized",
@@ -444,7 +444,7 @@ describe("CHAT-02: thread connector account selection", () => {
         return;
       }
 
-      await access.setDefault(actor, selection, true);
+      await access.setPolicy(actor, selection, true);
       const reauthorized = await sendChatRun(actor, {
         threadId,
         prompt: "Continue after OpenAI is authorized again",

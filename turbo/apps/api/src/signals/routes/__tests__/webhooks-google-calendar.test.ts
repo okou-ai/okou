@@ -4,7 +4,6 @@ import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { cronRenewGoogleCalendarWatchesContract } from "@okouai/api-contracts/contracts/cron";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { expect, describe, beforeEach, it } from "vitest";
 
@@ -783,10 +782,10 @@ describe("POST /api/webhooks/google-calendar", () => {
         routes: chatConnectorAccessRoutes,
       })(chatConnectorAccessContract);
       await accept(
-        access.setThreadOverride({
+        access.updateAccountPolicy({
           headers: authHeaders(),
-          params: { threadId: chatThreadId, connectionId: first.id },
-          body: { target, enabled: false },
+          params: { connectionId: first.id },
+          body: { target, policy: "deny" },
         }),
         [200],
       );
@@ -1279,7 +1278,7 @@ describe("POST /api/webhooks/google-calendar", () => {
     ).resolves.toStrictEqual([]);
   });
 
-  it("repairs denied bindings and only retires unconsumed Calendar watches during renewal", async () => {
+  it("retires only unconsumed Calendar watches during renewal after a default change", async () => {
     const cronSecret = "calendar-renewal-secret";
     mockEnv("CRON_SECRET", cronSecret);
     mockEnv("ABLY_API_KEY", "test.key:secret");
@@ -1293,7 +1292,6 @@ describe("POST /api/webhooks/google-calendar", () => {
     const secondToken = "calendar-renewal-second-token";
     const sharedCalendar = "primary";
     const movedCalendar = "team-calendar@example.com";
-    const blockedCalendar = "blocked-calendar@example.com";
     const calendar = configureAccountAwareGoogleCalendarApiMock({
       resourcePrefix: "calendar-renewal",
     });
@@ -1317,10 +1315,6 @@ describe("POST /api/webhooks/google-calendar", () => {
     const sharedWorkflowId = await wf.createWorkflow(actor, {
       name: "calendar-renewal-shared",
     });
-    const blockedWorkflowId = await wf.createWorkflow(actor, {
-      name: "calendar-renewal-blocked",
-    });
-
     async function subscribe(workflowId: string, calendarId: string) {
       const { body } = await accept(
         automationsClient().create({
@@ -1346,7 +1340,6 @@ describe("POST /api/webhooks/google-calendar", () => {
     const originalThreadId = await subscribe(workflowId, sharedCalendar);
     await subscribe(sharedWorkflowId, sharedCalendar);
     await subscribe(sharedWorkflowId, movedCalendar);
-    const blockedThreadId = await subscribe(blockedWorkflowId, blockedCalendar);
 
     const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
       chatConnectorAccessContract,
@@ -1355,20 +1348,14 @@ describe("POST /api/webhooks/google-calendar", () => {
       kind: "builtin",
       connectorSlug: "google-calendar",
     } as const;
-    async function disallow(threadId: string, connectionId: string) {
-      await accept(
-        access.setThreadOverride({
-          headers: authHeaders(),
-          params: { threadId, connectionId },
-          body: { target, enabled: false },
-        }),
-        [200],
-      );
-    }
-    await disallow(originalThreadId, second);
-    await disallow(blockedThreadId, second);
-    await disallow(blockedThreadId, first.id);
-
+    await accept(
+      access.setThreadCurrent({
+        headers: authHeaders(),
+        params: { threadId: originalThreadId },
+        body: { target, connectionId: first.id },
+      }),
+      [200],
+    );
     const readChannel = (accessToken: string, calendarId: string) => {
       const channel = calendar.channels.find((candidate) => {
         return (
@@ -1471,10 +1458,7 @@ describe("POST /api/webhooks/google-calendar", () => {
     ]);
   });
 
-  it.each([
-    { rollout: "staff default", orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
-    { rollout: "member override", orgId: undefined },
-  ])("moves expired Calendar watches with $rollout", async ({ orgId }) => {
+  it("moves expired Calendar watches to an eligible account", async () => {
     const cronSecret = "calendar-expiry-cron-secret";
     mockEnv("CRON_SECRET", cronSecret);
     const app = await setupApp({
@@ -1489,7 +1473,7 @@ describe("POST /api/webhooks/google-calendar", () => {
     const calendar = configureAccountAwareGoogleCalendarApiMock({
       resourcePrefix: "calendar-expiry",
     });
-    const scenario = await setupFixture(orgId);
+    const scenario = await setupFixture();
     const { actor, workflowId } = scenario;
     mockGoogleCalendarConnectorOAuth({
       accessToken: firstToken,
@@ -1506,11 +1490,6 @@ describe("POST /api/webhooks/google-calendar", () => {
       email: "renewal-second@example.com",
       subject: "renewal-second",
     });
-    if (orgId === undefined) {
-      await updateFeatureSwitchesForUser(context, actor, {
-        [FeatureSwitchKey.MemberConnectorAccountAccess]: true,
-      });
-    }
 
     const created = await accept(
       automationsClient().create({

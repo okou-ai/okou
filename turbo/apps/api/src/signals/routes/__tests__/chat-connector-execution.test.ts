@@ -9,7 +9,6 @@ import type {
   ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockNow, now } from "../../../lib/time";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -150,14 +149,6 @@ describe("Chat connector execution", () => {
       }),
       [200],
     );
-    await accept(
-      access().setThreadOverride({
-        headers: sessionHeaders,
-        params: { ...thread, connectionId: fallback.id },
-        body: { target: builtin, enabled: false },
-      }),
-      [200],
-    );
     const policy = () => {
       return access().updateAccountPolicy({
         headers: sessionHeaders,
@@ -165,14 +156,7 @@ describe("Chat connector execution", () => {
         body: { target: builtin, policy: "allow-1h" },
       });
     };
-    await accept(policy(), [404]);
-    await connectors.updateFeatureSwitches(value.actor, {
-      [FeatureSwitchKey.MemberConnectorAccountAccess]: true,
-    });
     const otherMember = { ...value.actor, userId: `user_${randomUUID()}` };
-    await connectors.updateFeatureSwitches(otherMember, {
-      [FeatureSwitchKey.MemberConnectorAccountAccess]: true,
-    });
     session(otherMember);
     await accept(policy(), [404]);
     const otherPolicies = await accept(
@@ -291,7 +275,6 @@ describe("Chat connector execution", () => {
       });
     };
     session(value.actor);
-    await accept(approve(), [404]);
     await accept(
       access().setThreadCurrent({
         headers: sessionHeaders,
@@ -300,9 +283,6 @@ describe("Chat connector execution", () => {
       }),
       [200],
     );
-    await connectors.updateFeatureSwitches(value.actor, {
-      [FeatureSwitchKey.MemberConnectorAccountAccess]: true,
-    });
     session(value.actor);
     await accept(
       access().updateAccountPolicy({
@@ -372,9 +352,6 @@ describe("Chat connector execution", () => {
     const value = await owner();
     const selected = await addAccount(value.actor, "Selected");
     const fallback = await addAccount(value.actor, "Fallback");
-    await connectors.updateFeatureSwitches(value.actor, {
-      [FeatureSwitchKey.MemberConnectorAccountAccess]: true,
-    });
     const admittedAt = now();
     mockNow(admittedAt);
     session(value.actor);
@@ -541,7 +518,7 @@ describe("Chat connector execution", () => {
       }),
       [200],
     );
-    expect(scopedInventory.body.approvalScope).toBe("chat");
+    expect(scopedInventory.body.approvalScope).toBe("member");
     expect(
       (await accept(mcp().list({ headers: run.headers }), [200])).body
         .connectors,
@@ -663,7 +640,7 @@ describe("Chat connector execution", () => {
     );
   });
 
-  it("applies a Chat access revocation after startup to the running Run", async () => {
+  it("applies a member access revocation after startup to the running Run", async () => {
     const value = await owner();
     const account = await addAccount(value.actor, "Revocable");
     const run = await start(value);
@@ -673,10 +650,10 @@ describe("Chat connector execution", () => {
 
     session(value.actor);
     await accept(
-      access().setThreadOverride({
+      access().updateAccountPolicy({
         headers: sessionHeaders,
-        params: { threadId: value.threadId, connectionId: account.id },
-        body: { target: builtin, enabled: false },
+        params: { connectionId: account.id },
+        body: { target: builtin, policy: "deny" },
       }),
       [200],
     );
@@ -695,88 +672,6 @@ describe("Chat connector execution", () => {
       state: "absent",
       reason: "connector-unavailable",
     });
-  });
-
-  it("shows denied accounts, rejects self-grants and foreign ownership, and accepts exact owner confirmation only in that Chat", async () => {
-    const value = await owner();
-    const a = await addAccount(value.actor, "A");
-    const b = await addAccount(value.actor, "B");
-    const otherThread = await chat.createThread(value.actor, {});
-    session(value.actor);
-    await accept(
-      access().setThreadOverride({
-        headers: sessionHeaders,
-        params: { threadId: value.threadId, connectionId: b.id },
-        body: { target: builtin, enabled: false },
-      }),
-      [200],
-    );
-    const run = await start(value);
-    const inventory = (
-      await accept(client().list({ headers: run.headers }), [200])
-    ).body;
-    expect(inventory.accounts).toContainEqual(
-      expect.objectContaining({
-        connectionId: b.id,
-        enabled: false,
-        isCurrent: false,
-      }),
-    );
-    expect(run.execution.connectorRuntimeTargets).toContainEqual(
-      expect.objectContaining({ sourceId: a.id }),
-    );
-    await accept(
-      client().select({
-        headers: run.headers,
-        body: { target: builtin, connectionId: b.id },
-      }),
-      [400],
-    );
-    await accept(
-      client().approve({
-        headers: run.headers,
-        params: { threadId: value.threadId },
-        body: { target: builtin, connectionId: b.id },
-      }),
-      [403],
-    );
-    const foreign = bdd.user();
-    const foreignAccount = await addAccount(foreign, "foreign");
-    await accept(
-      client().select({
-        headers: run.headers,
-        body: { target: builtin, connectionId: foreignAccount.id },
-      }),
-      [400],
-    );
-    session(foreign);
-    await accept(
-      client().approve({
-        headers: sessionHeaders,
-        params: { threadId: value.threadId },
-        body: { target: builtin, connectionId: foreignAccount.id },
-      }),
-      [404],
-    );
-    session(value.actor);
-    await accept(
-      client().approve({
-        headers: sessionHeaders,
-        params: { threadId: value.threadId },
-        body: { target: builtin, connectionId: b.id },
-      }),
-      [200],
-    );
-    expect((await current(value, builtin)).currentConnectionId).toBe(b.id);
-    expect(
-      (await current({ ...value, threadId: otherThread.id }, builtin))
-        .currentConnectionId,
-    ).toBe(a.id);
-    expect(
-      (await current(value, builtin)).accounts.find((entry) => {
-        return entry.connectionId === b.id;
-      }),
-    ).toMatchObject({ enabled: true, defaultEnabled: true, isDefault: false });
   });
 
   it.each(["http", "mcp"] as const)(

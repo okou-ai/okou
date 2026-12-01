@@ -2067,7 +2067,6 @@
       "memberScope": "अपनी सभी चैट में अनुमति दें। यहाँ यह खाता चुनें।",
       "reconnectRequired": "फिर से कनेक्ट करना आवश्यक है। बाद के रन मौजूदा फ़ॉलबैक का उपयोग कर सकते हैं।",
       "selected": "{{account}} पर स्विच किया गया",
-      "switch": "स्विच करें",
       "switching": "स्विच हो रहा है...",
       "title": "{{account}} पर स्विच करें?",
       "unavailableDescription": "यह खाता मौजूद नहीं है या इस कनेक्टर के लिए उपलब्ध नहीं है।",
@@ -3040,14 +3039,11 @@
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} की पहुँच",
-    "accountsInChat": "चुनें कि इस चैट में कौन-से खाते चालू हैं।",
-    "enableByDefault": "{{account}} को डिफ़ॉल्ट रूप से चालू करें",
     "manageAccounts": "खाते प्रबंधित करें",
     "memberPolicyLoadFailed": "खातों की पहुँच लोड नहीं हो सकी।",
     "memberSettingsDescription": "चुनें कि Okou आपकी चैट में किन {{connector}} खातों का उपयोग कर सकता है।",
     "permissions": "अनुमतियाँ",
     "permissionsDescription": "ये नियम आपकी सभी चैट और खातों में इस कनेक्टर पर लागू होते हैं।",
-    "settingsDescription": "चुनें कि Okou आपकी चैट में कौन-से {{connector}} खाते इस्तेमाल कर सकता है। आप हर चैट में ऐक्सेस बदल सकते हैं।",
     "totalAccounts": "{{value}} खाते"
   },
   "connectors": {

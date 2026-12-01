@@ -146,7 +146,7 @@ private struct SettingsConnectedConnectors: View {
 
   private func row(_ connector: ChatComposerConnector, needsAttention: Bool) -> some View {
     Button {
-      detail = store.openAccounts(connector, managesDefaults: true)
+      detail = store.openAccounts(connector, managesAccounts: true)
     } label: {
       HStack(spacing: OkouSpace.md) {
         ConnectorLogo(icon: connector.icon)

@@ -6418,47 +6418,6 @@
         }
       }
     },
-    "Confirm this account for the chat and continue.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Bestätigen Sie dieses Konto für den Chat und fahren Sie fort." }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Confirm this account for the chat and continue." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Confirma esta cuenta para el chat y continúa." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Confirmez ce compte pour la discussion et continuez." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "चैट के लिए इस खाते की पुष्टि करें और जारी रखें।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Konfirmasi akun ini untuk chat dan lanjutkan." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Conferma questo account per la chat e continua." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "このチャットで使うアカウントを確認して続行します。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "이 채팅에서 사용할 계정을 확인하고 계속합니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Confirme esta conta para a conversa e continue." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "确认此聊天使用该账号并继续。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "確認此聊天使用該帳號並繼續。" }
-        }
-      }
-    },
     "Connect": {
       "extractionState": "manual",
       "localizations": {
@@ -24728,47 +24687,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "改用密碼登入" }
-        }
-      }
-    },
-    "Use this account": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Dieses Konto verwenden" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Use this account" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Usar esta cuenta" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Utiliser ce compte" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "यह खाता इस्तेमाल करें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Gunakan akun ini" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Usa questo account" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "このアカウントを使用" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "이 계정 사용" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Usar esta conta" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "使用此账号" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "使用此帳號" }
         }
       }
     },

@@ -22,7 +22,7 @@ final class ConnectorActionResources {
         kind = "reconnect"
         target = .builtin(slug)
         account = id
-      case .select(let value, let id, _):
+      case .select(let value, let id):
         kind = "select"
         target = value
         account = id

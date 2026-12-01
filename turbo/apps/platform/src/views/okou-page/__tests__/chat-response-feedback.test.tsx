@@ -4,12 +4,15 @@ import {
   type ChatResponseFeedbackRequest,
 } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import { readClipboardItemText } from "./chat-clipboard-test-helpers.ts";
 import {
   assistantEvent,
@@ -17,6 +20,7 @@ import {
   createChatRunFixtures,
   findEnabledButton,
   promptEvent,
+  publishRunUpdate,
   queryButton,
   RUN_PATH,
   RUN_THREAD_ID,
@@ -34,13 +38,13 @@ const COMMENT_LABEL = "Additional feedback (optional)";
 
 interface FeedbackSubmission {
   readonly threadId: string;
-  readonly eventId: string;
+  readonly runId: string;
   readonly body: ChatResponseFeedbackRequest;
 }
 
 interface FeedbackApiOptions {
   readonly saved?: readonly ChatResponseFeedback[];
-  readonly eligibleEventIds?: readonly string[];
+  readonly eligibleRunIds?: readonly string[];
   readonly failFirstSubmission?: boolean;
   readonly waitForSubmission?: Promise<void>;
   readonly captureSubmission?: (submission: FeedbackSubmission) => void;
@@ -50,13 +54,13 @@ function mockResponseFeedback(options: FeedbackApiOptions = {}): void {
   // The HTTP fixture owns persistence, just as the API does in production.
   const saved = new Map(
     (options.saved ?? []).map((feedback) => {
-      return [feedback.eventId, feedback] as const;
+      return [feedback.runId, feedback] as const;
     }),
   );
-  const eligibleEventIds = new Set(options.eligibleEventIds ?? [RESPONSE_ID]);
+  const eligibleRunIds = new Set(options.eligibleRunIds ?? [RUN_ID]);
   let failNextSubmission = options.failFirstSubmission ?? false;
   const notFound = {
-    error: { code: "NOT_FOUND", message: "Response not found" },
+    error: { code: "NOT_FOUND", message: "Run not found" },
   };
 
   context.mocks.api(
@@ -73,7 +77,7 @@ function mockResponseFeedback(options: FeedbackApiOptions = {}): void {
     async ({ params, body, respond }) => {
       if (
         params.threadId !== RUN_THREAD_ID ||
-        !eligibleEventIds.has(params.eventId)
+        !eligibleRunIds.has(params.runId)
       ) {
         return respond(404, notFound);
       }
@@ -89,14 +93,14 @@ function mockResponseFeedback(options: FeedbackApiOptions = {}): void {
       await options.waitForSubmission;
       options.captureSubmission?.({
         threadId: params.threadId,
-        eventId: params.eventId,
+        runId: params.runId,
         body,
       });
       const feedback: ChatResponseFeedback = {
-        eventId: params.eventId,
+        runId: params.runId,
         ...body,
       };
-      saved.set(params.eventId, feedback);
+      saved.set(params.runId, feedback);
       return respond(200, feedback);
     },
   );
@@ -105,11 +109,11 @@ function mockResponseFeedback(options: FeedbackApiOptions = {}): void {
     ({ params, respond }) => {
       if (
         params.threadId !== RUN_THREAD_ID ||
-        !eligibleEventIds.has(params.eventId)
+        !eligibleRunIds.has(params.runId)
       ) {
         return respond(404, notFound);
       }
-      saved.delete(params.eventId);
+      saved.delete(params.runId);
       return respond(204);
     },
   );
@@ -136,9 +140,12 @@ function installConversation(options: FeedbackApiOptions = {}): void {
   mockResponseFeedback(options);
 }
 
-async function openConversation(enabled = true): Promise<void> {
+async function openConversation(
+  enabled = true,
+  pageContext = context,
+): Promise<void> {
   await setupPage({
-    context,
+    context: pageContext,
     path: RUN_PATH,
     featureSwitches: {
       [FeatureSwitchKey.ChatResponseFeedback]: enabled,
@@ -245,7 +252,7 @@ test("Negative feedback saves the chosen reasons and comment, closes the dialog 
   await expectDialogClosed();
   await expect(submission.promise).resolves.toStrictEqual({
     threadId: RUN_THREAD_ID,
-    eventId: RESPONSE_ID,
+    runId: RUN_ID,
     body: {
       rating: "down",
       reasons: ["inaccurate", "incomplete"],
@@ -350,7 +357,7 @@ test("A negative rating can be submitted without a reason or comment", async () 
   await expectDialogClosed();
   await expect(submission.promise).resolves.toStrictEqual({
     threadId: RUN_THREAD_ID,
-    eventId: RESPONSE_ID,
+    runId: RUN_ID,
     body: { rating: "down", reasons: [], comment: "" },
   });
 });
@@ -387,7 +394,7 @@ test("A failed submission preserves the negative draft and the user can retry it
 
 test("Cancelling a switch to dislike keeps the saved like until a negative submission succeeds", async () => {
   installConversation({
-    saved: [{ eventId: RESPONSE_ID, rating: "up", reasons: [], comment: "" }],
+    saved: [{ runId: RUN_ID, rating: "up", reasons: [], comment: "" }],
   });
   await openConversation();
   const actions = await responseActions();
@@ -427,7 +434,7 @@ test("Cancelling a switch to dislike keeps the saved like until a negative submi
   await expectDialogClosed();
 });
 
-test("Saved ratings restore per response and changing the final persisted output leaves the earlier response selected", async () => {
+test("Saved ratings restore per run and replacing or removing one rating leaves other runs unchanged", async () => {
   const previousRunId = "b0000000-0000-4000-a000-000000000821";
   const previousPromptId = "b0000000-0000-4000-a000-000000000822";
   const previousResponseId = "b0000000-0000-4000-a000-000000000823";
@@ -477,32 +484,25 @@ test("Saved ratings restore per response and changing the final persisted output
   });
   mockResponseFeedback({
     saved: [
-      { eventId: previousResponseId, rating: "up", reasons: [], comment: "" },
+      { runId: previousRunId, rating: "up", reasons: [], comment: "" },
       {
-        eventId: RESPONSE_ID,
+        runId: RUN_ID,
         rating: "down",
         reasons: ["incomplete"],
         comment: "Missing the owners.",
       },
     ],
-    eligibleEventIds: [previousResponseId, intermediateResponseId, RESPONSE_ID],
+    eligibleRunIds: [previousRunId, RUN_ID],
     captureSubmission: submission.resolve,
   });
-  await openConversation();
+  const original = createTestRuntime(context);
+  await openConversation(true, original);
   const earlierActions = await responseActions(previousResponse);
   const actions = await responseActions();
   const previousLike = await findEnabledButton("Remove like", earlierActions);
   expect(previousLike).toHaveAttribute("aria-pressed", "true");
   const savedDislike = await findEnabledButton("Remove dislike", actions);
   expect(savedDislike).toHaveAttribute("aria-pressed", "true");
-
-  click(savedDislike);
-  const dislike = await findEnabledButton("Dislike response", actions);
-  expect(dislike).toHaveAttribute("aria-pressed", "false");
-  expect(queryButton("Remove like", earlierActions)).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
 
   click(await findEnabledButton("Like response", actions));
   const selected = await findEnabledButton("Remove like", actions);
@@ -513,7 +513,126 @@ test("Saved ratings restore per response and changing the final persisted output
   );
   await expect(submission.promise).resolves.toStrictEqual({
     threadId: RUN_THREAD_ID,
-    eventId: RESPONSE_ID,
+    runId: RUN_ID,
     body: { rating: "up", reasons: [], comment: "" },
+  });
+
+  cleanup();
+  if (vi.isMockFunction(history.replaceState)) {
+    vi.mocked(history.replaceState).mockRestore();
+  }
+  await openConversation(true, createTestRuntime(context));
+  original.dispose();
+  const restoredEarlierActions = await responseActions(previousResponse);
+  const restoredActions = await responseActions();
+  const restoredLike = await findEnabledButton("Remove like", restoredActions);
+  expect(restoredLike).toHaveAttribute("aria-pressed", "true");
+  expect(
+    await findEnabledButton("Remove like", restoredEarlierActions),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  click(restoredLike);
+  const unselected = await findEnabledButton("Like response", restoredActions);
+  expect(unselected).toHaveAttribute("aria-pressed", "false");
+  expect(queryButton("Remove like", restoredEarlierActions)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("A run keeps its rating and one open feedback draft when later output groups arrive", async () => {
+  const intermediateResponseId = "b0000000-0000-4000-a000-000000000831";
+  const steerId = "b0000000-0000-4000-a000-000000000832";
+  const intermediateResponse =
+    "Checking the owners before preparing the checklist.";
+  const submission = context.mocks.deferred<FeedbackSubmission>();
+  const activeRunIds = [RUN_ID];
+  const events = [
+    promptEvent({
+      id: PROMPT_ID,
+      runId: RUN_ID,
+      seqId: 1,
+      text: "Prepare the release checklist.",
+    }),
+    assistantEvent({
+      id: intermediateResponseId,
+      runId: RUN_ID,
+      seqId: 2,
+      text: intermediateResponse,
+    }),
+  ];
+  installRunChat({ chatEvents: events, activeRunIds });
+  mockResponseFeedback({
+    captureSubmission: (feedback) => {
+      if (feedback.body.rating === "down") {
+        submission.resolve(feedback);
+      }
+    },
+  });
+  await openConversation();
+  const initialActions = await responseActions(intermediateResponse);
+
+  click(await findEnabledButton("Like response", initialActions));
+  const liked = await findEnabledButton("Remove like", initialActions);
+  expect(liked).toHaveAttribute("aria-pressed", "true");
+  const initialDialog = await openNegativeFeedback(initialActions);
+  click(await findEnabledButton("Incomplete content", initialDialog));
+  const comment = "Include the owner for each rollout step.";
+  await fill(
+    within(initialDialog).getByRole("textbox", { name: COMMENT_LABEL }),
+    comment,
+  );
+
+  events.push(
+    promptEvent({
+      id: steerId,
+      runId: RUN_ID,
+      seqId: 3,
+      text: "Include the rollout owners.",
+    }),
+    assistantEvent({
+      id: RESPONSE_ID,
+      runId: RUN_ID,
+      seqId: 4,
+      text: RESPONSE,
+    }),
+    completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 5 }),
+  );
+  activeRunIds.splice(0);
+  publishRunUpdate();
+
+  const actions = await responseActions();
+  expect(
+    actions.querySelector('button[aria-label="Remove like"]'),
+  ).toHaveAttribute("aria-pressed", "true");
+  const dialog = await screen.findByRole("dialog", { name: DIALOG_TITLE });
+  expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
+  expect(
+    within(dialog).getByRole("textbox", { name: COMMENT_LABEL }),
+  ).toHaveValue(comment);
+  expect(queryButton("Incomplete content", dialog)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  click(await findEnabledButton("Submit feedback", dialog));
+  const disliked = await findEnabledButton("Remove dislike", actions);
+  expect(disliked).toHaveAttribute("aria-pressed", "true");
+  await expectDialogClosed();
+
+  const intermediateActions = await responseActions(intermediateResponse);
+  expect(queryButton("Copy message", intermediateActions)).toBeEnabled();
+  expect(queryButton("Share message", intermediateActions)).toBeEnabled();
+  expect(queryButton("Generate PDF", intermediateActions)).toBeEnabled();
+  expect(
+    queryButton("Remove like", intermediateActions),
+  ).not.toBeInTheDocument();
+  expect(
+    queryButton("Dislike response", intermediateActions),
+  ).not.toBeInTheDocument();
+
+  await expect(submission.promise).resolves.toStrictEqual({
+    threadId: RUN_THREAD_ID,
+    runId: RUN_ID,
+    body: { rating: "down", reasons: ["incomplete"], comment },
   });
 });

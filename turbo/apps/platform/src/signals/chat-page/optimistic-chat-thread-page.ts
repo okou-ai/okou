@@ -7,10 +7,8 @@ import type {
   UserMessageDocument,
   UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import { phoneUseContract } from "@okouai/api-contracts/client/phone-use";
 import type { PhoneUseSelection } from "@okouai/api-contracts/contracts/phone-use";
-import type { PendingChatConnectorAccess } from "../okou-page/chat-connector-access.ts";
 import type { AvailableRunModelsResponse } from "@okouai/api-contracts/contracts/model-providers";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import type { UserModelPreferenceResponse } from "@okouai/api-contracts/contracts/user-model-preference";
@@ -104,7 +102,6 @@ interface SendNewThreadMessageRequest {
   forward?: ChatForwardContext;
   /** Runs once the new thread is published, before its send is confirmed. */
   onOptimisticSend?: (threadId: string) => void;
-  initialConnectorAccess?: PendingChatConnectorAccess;
   initialRemoteAccessOverrides?: readonly InitialRemoteAccessOverride[];
   initialPhoneUse?: PhoneUseSelection;
 }
@@ -373,7 +370,6 @@ async function createChatThread(
     readonly models: AvailableRunModelsResponse;
     readonly catalog: ModelCatalog;
     readonly codexExecution: boolean;
-    readonly initialConnectorAccess?: PendingChatConnectorAccess;
     readonly initialRemoteAccessOverrides?: readonly InitialRemoteAccessOverride[];
     readonly initialPhoneUse?: PhoneUseSelection;
   },
@@ -430,34 +426,6 @@ async function createChatThread(
       [200],
       signal,
     );
-  }
-  if (args.initialConnectorAccess) {
-    const accessClient = args.createClient(chatConnectorAccessContract);
-    for (const override of args.initialConnectorAccess.overrides) {
-      await accept(
-        accessClient.setThreadOverride({
-          params: {
-            threadId: args.clientThreadId,
-            connectionId: override.connectionId,
-          },
-          body: { target: override.target, enabled: override.enabled },
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-      );
-    }
-    for (const selection of args.initialConnectorAccess.selections) {
-      await accept(
-        accessClient.setThreadCurrent({
-          params: { threadId: args.clientThreadId },
-          body: selection,
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-      );
-    }
   }
 }
 
@@ -668,7 +636,6 @@ const reserveNewThreadSubmissionIdentity$ = command(
             modelSelection,
             computerUseHostId: request.computerUseHostId,
             cloudBrowserEnabled: request.cloudBrowserEnabled,
-            initialConnectorAccess: request.initialConnectorAccess,
             initialRemoteAccessOverrides: request.initialRemoteAccessOverrides,
             initialPhoneUse: request.initialPhoneUse,
           }),
@@ -732,7 +699,6 @@ function newThreadRecordOptions(args: {
     models: resolved.models,
     catalog: resolved.catalog,
     codexExecution,
-    initialConnectorAccess: request.initialConnectorAccess,
     initialRemoteAccessOverrides: request.initialRemoteAccessOverrides,
     initialPhoneUse: request.initialPhoneUse,
   };
@@ -742,11 +708,7 @@ function requiresThreadBeforeSend(
   request: SendNewThreadMessageRequest,
   customDirection: boolean,
 ): boolean {
-  return Boolean(
-    request.initialConnectorAccess ||
-    request.initialPhoneUse ||
-    customDirection,
-  );
+  return Boolean(request.initialPhoneUse || customDirection);
 }
 
 const sendNewThreadMessage$ = command(
@@ -814,9 +776,8 @@ const sendNewThreadMessage$ = command(
     const createResult = requiresThreadBeforeSend(request, customDirection)
       ? createNewThreadRecord(creation, signal)
       : null;
-    // Explicit Chat access must be accepted before publishing an
-    // optimistic chat or clearing its composer. A rejected creation leaves the
-    // entire draft and its pending access preferences in place.
+    // Phone Use grants and explicit chat destinations require the Chat to
+    // exist before publishing or clearing the composer.
     if (createResult) {
       await createResult;
       signal.throwIfAborted();

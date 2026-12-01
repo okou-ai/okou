@@ -2061,7 +2061,6 @@
       "memberScope": "允許在你的所有聊天中使用，並在此聊天中選擇此帳號。",
       "reconnectRequired": "需要重新連線。之後的執行可能會繼續使用現有的備用帳戶。",
       "selected": "已切換到 {{account}}",
-      "switch": "切換",
       "switching": "正在切換…",
       "title": "切換到 {{account}}？",
       "unavailableDescription": "這個帳戶不存在，或者在這個連接器下不可用。",
@@ -3023,14 +3022,11 @@
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的存取權限",
-    "accountsInChat": "選擇在此對話中開啟哪些帳號。",
-    "enableByDefault": "預設啟用 {{account}}",
     "manageAccounts": "管理帳號",
     "memberPolicyLoadFailed": "無法載入帳號存取權限。",
     "memberSettingsDescription": "選擇 Okou 可在你的所有聊天中使用的 {{connector}} 帳號。",
     "permissions": "權限",
     "permissionsDescription": "這些規則適用於你所有聊天和帳號中的此連接器。",
-    "settingsDescription": "選擇 Okou 可以在你的對話中使用哪些 {{connector}} 帳號。你可以在每個對話中單獨調整。",
     "totalAccounts": "{{value}} 個帳號"
   },
   "connectors": {

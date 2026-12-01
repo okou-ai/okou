@@ -25,8 +25,6 @@
     <string name="connector_no_permissions">リクエストできる権限は表示されていません。</string>
     <string name="connector_account_connected">接続済み</string>
     <string name="connector_account_unknown">保存済みアカウント</string>
-    <string name="connector_default_status">接続済み · デフォルトで有効</string>
-    <string name="connector_default_enabled">デフォルトで有効にする</string>
     <string name="connector_needs_auth">再認証が必要</string>
     <string name="connector_needs_permissions">権限の更新が必要</string>
     <string name="connector_needs_attention">対応が必要なアカウントがあります</string>
@@ -106,14 +104,11 @@
     <string name="chat_options_title">チャットオプション</string>
     <string name="chat_options_settings">会話の設定</string>
     <string name="chat_options_model">モデル</string>
-    <string name="chat_connector_scope">このチャットに適用されます。初期設定ではワークスペースの既定のアカウントを使用します。</string>
     <string name="chat_connector_manage">コネクターを管理</string>
-    <string name="chat_connector_restore_defaults">すべてのコネクタを既定値に戻す</string>
     <string name="chat_connector_policy_remaining">残り %1$s</string>
     <string name="chat_connector_policies_failed">アクセス ポリシーを読み込めませんでした。</string>
     <string name="chat_connector_saving">コネクターの選択を保存中…</string>
     <string name="chat_connector_save_failed">コネクターの選択を保存できませんでした。</string>
-    <string name="chat_connector_first_send_failed">コネクターの選択を適用できませんでした。チャットオプションで確認してから、このメッセージの送信を再試行してください。</string>
     <string name="connector_device_denied">サービス提供元が認証を拒否しました。</string>
     <string name="connector_device_expired">デバイスコードの有効期限が切れました。認証をやり直してください。</string>
     <string name="connector_device_failed">デバイス認証を完了できませんでした。</string>

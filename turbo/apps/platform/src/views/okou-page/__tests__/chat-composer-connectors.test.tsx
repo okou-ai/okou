@@ -5,7 +5,6 @@ import {
   chatConnectorAccessContract,
   type ChatConnectorAccess,
 } from "@okouai/api-contracts/contracts/chat-connector-access";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   click,
   fill,
@@ -103,7 +102,7 @@ async function openMenu(label = "GitHub") {
   });
 }
 
-test("Edit member account policy in Composer and send the first message without Chat overrides", async () => {
+test("Edit member account policy in Composer and send the first message", async () => {
   const user = userEvent.setup({ delay: null });
   const access = installAccounts(false);
   let personalPolicy = {
@@ -160,27 +159,14 @@ test("Edit member account policy in Composer and send the first message without 
       },
     ]);
   });
-  context.mocks.api(
-    chatConnectorAccessContract.setThreadOverride,
-    ({ respond }) => {
-      return respond(400, {
-        error: {
-          code: "BAD_REQUEST",
-          message: "Legacy overrides are disabled",
-        },
-      });
-    },
-  );
   await setupPage({
     context,
     path: "/",
     locale: "en-US",
-    featureSwitches: { [FeatureSwitchKey.MemberConnectorAccountAccess]: true },
   });
   const editor = await findComposer();
   await user.click(await openMenu());
   const panel = await screen.findByRole("group", { name: "GitHub" });
-  expect(within(panel).queryByRole("switch")).toBeNull();
   await user.click(
     await findFastControl("button", "Personal access, Deny", panel),
   );
@@ -256,7 +242,6 @@ test("Refresh Composer eligibility when a member policy save finishes after clos
     context,
     path: `/chats/${SCOUT_THREAD_ID}`,
     locale: "en-US",
-    featureSwitches: { [FeatureSwitchKey.MemberConnectorAccountAccess]: true },
   });
   await user.click(await openMenu());
   await user.click(await findFastControl("button", "Manage accounts"));
@@ -290,7 +275,7 @@ test("chat-composer-connector-focus-011 Filtering after inspecting an account cl
   await fill(filter, "Focus app 20");
   click(await findFastControl("button", /Focus app 20\b/));
   await expect(
-    screen.findByRole("switch", { name: "Focus app 20 account access" }),
+    findFastControl("button", "Focus app 20 account access, Allow, Always"),
   ).resolves.toBeVisible();
   await fill(filter, "Focus app 1");
   const results = screen.getByRole("list", { name: "Connectors" });

@@ -2097,7 +2097,6 @@
       "memberScope": "Permite el acceso en todos tus chats. Selecciona esta cuenta aquí.",
       "reconnectRequired": "Es necesario volver a conectar. Es posible que las ejecuciones posteriores usen la alternativa existente.",
       "selected": "Se cambió a {{account}}",
-      "switch": "Cambiar",
       "switching": "Cambiando...",
       "title": "¿Cambiar a {{account}}?",
       "unavailableDescription": "Esta cuenta no existe o no está disponible para este conector.",
@@ -3092,14 +3091,11 @@
   },
   "connectorChatAccess": {
     "accountAccess": "Acceso de {{account}}",
-    "accountsInChat": "Elige qué cuentas están activadas en este chat.",
-    "enableByDefault": "Activar {{account}} de forma predeterminada",
     "manageAccounts": "Gestionar cuentas",
     "memberPolicyLoadFailed": "No se pudo cargar el acceso a las cuentas.",
     "memberSettingsDescription": "Elige qué cuentas de {{connector}} puede usar Okou en tus chats.",
     "permissions": "Permisos",
     "permissionsDescription": "Estas reglas se aplican a este conector en todos tus chats y cuentas.",
-    "settingsDescription": "Elige qué cuentas de {{connector}} puede usar Okou en tus chats. Puedes cambiar el acceso en cada chat.",
     "totalAccounts": "{{value}} cuentas"
   },
   "connectors": {

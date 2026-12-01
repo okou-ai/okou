@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1208.0](https://github.com/okou-ai/okou/compare/app-v0.1207.0...app-v0.1208.0) (2026-12-01)
+
+
+### Features
+
+* roll out member-wide connector account access ([#52321](https://github.com/okou-ai/okou/issues/52321)) ([05a9370](https://github.com/okou-ai/okou/commit/05a9370cd5961e38f41d0356224d8eb49c740d2c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.151.1
+    * @okouai/core bumped to 8.895.0
+    * @okouai/ui bumped to 1.22.78
+
 ## [0.1207.0](https://github.com/okou-ai/okou/compare/app-v0.1206.1...app-v0.1207.0) (2026-12-01)
 
 

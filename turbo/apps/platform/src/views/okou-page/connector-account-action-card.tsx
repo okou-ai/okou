@@ -28,14 +28,7 @@ export function ConnectorAccountActionCard({
   // clamp the chat's scroll position if the card collapses during a DOM commit.
   // Member approvals reserve space for wrapped consent copy and an error notice.
   return (
-    <ChatCard
-      className={cn(
-        "w-full",
-        signals.memberApprovalRequestId
-          ? "h-[184px] @[640px]:h-[124px]"
-          : "h-[136px] @[640px]:h-[88px]",
-      )}
-    >
+    <ChatCard className="h-[184px] w-full @[640px]:h-[124px]">
       <ConnectorAccountActionCardContent signals={signals} />
     </ChatCard>
   );
@@ -254,7 +247,7 @@ function ReadyConnectorAccountActionCard({
               .filter(Boolean)
               .join(" · ")}
           </div>
-          {signals.memberApprovalRequestId && !selected && (
+          {!selected && (
             <p className="mt-1 text-xs leading-4 text-muted-foreground">
               {t(($) => {
                 return $.chat.connectorAccountSwitch.memberScope;
@@ -284,9 +277,7 @@ function ReadyConnectorAccountActionCard({
                 return $.chat.connectorAccountSwitch.switching;
               })
             : t(($) => {
-                return signals.memberApprovalRequestId
-                  ? $.chat.connectorAccountSwitch.allowForHour
-                  : $.chat.connectorAccountSwitch.switch;
+                return $.chat.connectorAccountSwitch.allowForHour;
               })}
         </Button>
       )}

@@ -3438,14 +3438,6 @@ pub mod webhooks {
                 pub missing_root_policy: Option<RequestCompletionStorageOutputMissingRootPolicy>,
             }
 
-            /// Volume versions captured by a final Run output.
-            #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-            #[serde(rename_all = "camelCase")]
-            pub struct RequestCompletionVolumeVersionsSnapshot {
-                /// Volume names mapped to their captured versions.
-                pub versions: std::collections::BTreeMap<String, String>,
-            }
-
             /// Final Run output metadata included with completion.
             #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
             #[serde(rename_all = "camelCase")]
@@ -3460,9 +3452,6 @@ pub mod webhooks {
                 /// Writeback Storage versions published by this Run.
                 #[serde(default, skip_serializing_if = "Option::is_none")]
                 pub storage_outputs: Option<Vec<RequestCompletionStorageOutput>>,
-                /// Optional volume versions captured by the Run output.
-                #[serde(default, skip_serializing_if = "Option::is_none")]
-                pub volume_versions_snapshot: Option<RequestCompletionVolumeVersionsSnapshot>,
             }
 
             /// Request body for completing an agent run.
@@ -3678,9 +3667,6 @@ pub mod webhooks {
                     /// Request immutable inputs for recovering a Memory publication conflict.
                     #[serde(default, skip_serializing_if = "Option::is_none")]
                     pub include_memory_merge: Option<bool>,
-                    /// Whether to bypass deduplication checks for this upload.
-                    #[serde(default, skip_serializing_if = "Option::is_none")]
-                    pub force: Option<bool>,
                     /// Optional base version identifier for an incremental upload.
                     #[serde(default, skip_serializing_if = "Option::is_none")]
                     pub base_version: Option<String>,

@@ -30,7 +30,7 @@ export const chatResponseFeedbackRequestSchema = object({
 
 export const chatResponseFeedbackSchema =
   chatResponseFeedbackRequestSchema.extend({
-    eventId: uuid(),
+    runId: uuid(),
   });
 
 export const chatResponseFeedbackListSchema = object({
@@ -50,12 +50,12 @@ export const chatResponseFeedbackContract = c.router({
       403: apiErrorSchema,
       404: apiErrorSchema,
     },
-    summary: "List the current user's feedback on responses in an owned chat",
+    summary: "List the current user's run feedback in an owned chat",
   },
   upsert: {
     method: "PUT",
-    path: "/api/chat-threads/:threadId/response-feedback/:eventId",
-    pathParams: object({ threadId: uuid(), eventId: uuid() }),
+    path: "/api/chat-threads/:threadId/response-feedback/:runId",
+    pathParams: object({ threadId: uuid(), runId: uuid() }),
     headers: authHeadersSchema,
     body: chatResponseFeedbackRequestSchema,
     responses: {
@@ -65,13 +65,12 @@ export const chatResponseFeedbackContract = c.router({
       403: apiErrorSchema,
       404: apiErrorSchema,
     },
-    summary:
-      "Save the current user's feedback on a persisted assistant response",
+    summary: "Save the current user's feedback on a run in an owned chat",
   },
   remove: {
     method: "DELETE",
-    path: "/api/chat-threads/:threadId/response-feedback/:eventId",
-    pathParams: object({ threadId: uuid(), eventId: uuid() }),
+    path: "/api/chat-threads/:threadId/response-feedback/:runId",
+    pathParams: object({ threadId: uuid(), runId: uuid() }),
     headers: authHeadersSchema,
     body: c.noBody(),
     responses: {
@@ -81,8 +80,7 @@ export const chatResponseFeedbackContract = c.router({
       403: apiErrorSchema,
       404: apiErrorSchema,
     },
-    summary:
-      "Remove the current user's feedback on a persisted assistant response",
+    summary: "Remove the current user's feedback on a run in an owned chat",
   },
 });
 

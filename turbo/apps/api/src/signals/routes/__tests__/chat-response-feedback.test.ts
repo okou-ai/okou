@@ -80,7 +80,7 @@ async function enableFeedback(actor: ApiTestUser, enabled = true) {
 
 async function expectDenied(
   headers: { readonly authorization?: string },
-  params: { readonly threadId: string; readonly eventId: string },
+  params: { readonly threadId: string; readonly runId: string },
   status: 401 | 403 | 404,
   feedback: ChatResponseFeedbackRequest = positive,
 ) {
@@ -136,18 +136,15 @@ function installArchiveStorage() {
   );
 }
 
-async function completedResponse(clockTime?: () => number) {
-  const owned = await publicChatActor(context, { clockTime });
+async function completeResponseRun(
+  owned: Awaited<ReturnType<typeof publicChatActor>>,
+  run: { readonly runId: string; readonly threadId: string },
+) {
   const response = await owned.run(async () => {
-    const run = await runs.createThreadRun(owned.actor, {
-      prompt: "Give a short response for feedback",
-      model: "claude-fable-5-1",
-    });
     const execution = await owned.executionInput(run.runId);
     const sandboxHeaders = {
       authorization: `Bearer ${execution.sandboxToken}`,
     };
-    const toolEventId = randomUUID();
     const webhooks = createWebhookCallbackApi(context);
     await webhooks.requestAgentEvents(
       {
@@ -161,16 +158,10 @@ async function completedResponse(clockTime?: () => number) {
           },
           {
             type: "assistant",
-            uuid: toolEventId,
             sequenceNumber: 1,
             message: {
               content: [
-                {
-                  type: "tool_use",
-                  id: toolEventId,
-                  name: "Read",
-                  input: { file_path: "README.md" },
-                },
+                { type: "text", text: "An intermediate assistant response." },
               ],
             },
           },
@@ -210,21 +201,42 @@ async function completedResponse(clockTime?: () => number) {
     await flushWaitUntilForTest();
     const page = await chat.listThreadEvents(owned.actor, run.threadId);
     const event = page.events.find((candidate) => {
-      return candidate.eventType === "output.message";
+      return (
+        candidate.eventType === "output.message" &&
+        candidate.runId === run.runId &&
+        candidate.content === "A persisted assistant response."
+      );
     });
     if (!event) {
       throw new Error("Expected a persisted assistant output.message");
     }
-    return { ...run, eventId: event.id, toolEventId, events: page.events };
+    return { ...run, responseEventId: event.id, events: page.events };
   });
+  return { owned, ...response };
+}
+
+async function completedResponse(
+  options: {
+    readonly actor?: ApiTestUser;
+    readonly clockTime?: () => number;
+  } = {},
+) {
+  const owned = await publicChatActor(context, options);
+  const run = await owned.run(() => {
+    return runs.createThreadRun(owned.actor, {
+      prompt: "Give a short response for feedback",
+      model: "claude-fable-5-1",
+    });
+  });
+  const response = await completeResponseRun(owned, run);
   owned.ownsFeatureSwitches();
   await enableFeedback(owned.actor);
-  return { owned, ...response };
+  return response;
 }
 
 describe("chat response feedback", () => {
   it("requires authentication and an organization and stays default-off for members and staff", async () => {
-    const params = { threadId: randomUUID(), eventId: randomUUID() };
+    const params = { threadId: randomUUID(), runId: randomUUID() };
     context.mocks.clerk.authenticateRequest.mockResolvedValue({
       isAuthenticated: false,
     });
@@ -243,11 +255,12 @@ describe("chat response feedback", () => {
     }
   });
 
-  it("restores, replaces, and repeat-safely removes only one feedback item without changing chat history", async () => {
+  it("restores, replaces, and repeat-safely removes run feedback without changing chat history or invoking the model", async () => {
     const fixture = await completedResponse();
     await fixture.owned.run(async () => {
       const { actor } = fixture.owned;
-      const params = { threadId: fixture.threadId, eventId: fixture.eventId };
+      const params = { threadId: fixture.threadId, runId: fixture.runId };
+      const dispatches = runs.receivedDispatches(fixture.owned.runnerGroup);
       const negative: ChatResponseFeedbackRequest = {
         rating: "down",
         reasons: [
@@ -280,7 +293,7 @@ describe("chat response feedback", () => {
       );
       for (const result of saved) {
         expect(result.body).toStrictEqual({
-          eventId: fixture.eventId,
+          runId: fixture.runId,
           ...negative,
         });
       }
@@ -289,7 +302,7 @@ describe("chat response feedback", () => {
         [200],
       );
       expect(restored.body).toStrictEqual({
-        feedback: [{ eventId: fixture.eventId, ...negative }],
+        feedback: [{ runId: fixture.runId, ...negative }],
       });
       expect(restored.headers.get("cache-control")).toBe("private, no-store");
 
@@ -319,7 +332,7 @@ describe("chat response feedback", () => {
         [200],
       );
       expect(changed.body).toStrictEqual({
-        eventId: fixture.eventId,
+        runId: fixture.runId,
         ...positive,
       });
       const updated = await accept(
@@ -327,7 +340,7 @@ describe("chat response feedback", () => {
         [200],
       );
       expect(updated.body).toStrictEqual({
-        feedback: [{ eventId: fixture.eventId, ...positive }],
+        feedback: [{ runId: fixture.runId, ...positive }],
       });
 
       await enableFeedback(actor, false);
@@ -365,16 +378,20 @@ describe("chat response feedback", () => {
         [200],
       );
       expect(resaved.body).toStrictEqual(restored.body);
+      await flushWaitUntilForTest();
       expect(
         (await chat.listThreadEvents(actor, fixture.threadId)).events,
       ).toStrictEqual(fixture.events);
+      expect(runs.receivedDispatches(fixture.owned.runnerGroup)).toStrictEqual(
+        dispatches,
+      );
       expect((await runs.readRun(actor, fixture.runId)).status).toBe(
         "completed",
       );
     });
   });
 
-  it("preserves feedback and accepts archived assistant responses after the authenticated snapshot and retention lifecycle", async () => {
+  it("preserves and edits run feedback after the authenticated snapshot and retention lifecycle", async () => {
     const app = await setupApp({
       context,
       routes: [
@@ -386,10 +403,12 @@ describe("chat response feedback", () => {
       isolatePg: true,
     });
     let clockTime = now() - 31 * 24 * 60 * 60 * 1000;
-    const fixture = await completedResponse(() => {
-      return clockTime;
+    const fixture = await completedResponse({
+      clockTime: () => {
+        return clockTime;
+      },
     });
-    const params = { threadId: fixture.threadId, eventId: fixture.eventId };
+    const params = { threadId: fixture.threadId, runId: fixture.runId };
     const originalRows = await fixture.owned.run(async () => {
       const { actor } = fixture.owned;
       await accept(
@@ -403,7 +422,7 @@ describe("chat response feedback", () => {
       return await chat.listThreadEventRows(actor, fixture.threadId);
     });
     const response = originalRows.find((row) => {
-      return row.id === fixture.eventId;
+      return row.id === fixture.responseEventId;
     });
     if (!response) {
       throw new Error("Expected the response returned by the normal Run");
@@ -470,7 +489,7 @@ describe("chat response feedback", () => {
         [200],
       );
       expect(preserved.body).toStrictEqual({
-        feedback: [{ eventId: fixture.eventId, ...positive }],
+        feedback: [{ runId: fixture.runId, ...positive }],
       });
       const negative: ChatResponseFeedbackRequest = {
         rating: "down",
@@ -486,7 +505,7 @@ describe("chat response feedback", () => {
         [200],
       );
       expect(updated.body).toStrictEqual({
-        eventId: fixture.eventId,
+        runId: fixture.runId,
         ...negative,
       });
       for (const viewer of [
@@ -495,30 +514,6 @@ describe("chat response feedback", () => {
       ]) {
         await enableFeedback(viewer);
         await expectDenied(authenticate(viewer), params, 404);
-      }
-      const input = archivedRows.find((row) => {
-        return row.eventType === "input.prompt";
-      });
-      if (!input) {
-        throw new Error("Expected the archived public input");
-      }
-      for (const eventId of [input.id, fixture.toolEventId, randomUUID()]) {
-        const invalidParams = { threadId: fixture.threadId, eventId };
-        await accept(
-          client().upsert({
-            headers: authenticate(actor),
-            params: invalidParams,
-            body: positive,
-          }),
-          [404],
-        );
-        await accept(
-          client().remove({
-            headers: authenticate(actor),
-            params: invalidParams,
-          }),
-          [404],
-        );
       }
       await accept(
         client().remove({ headers: authenticate(actor), params }),
@@ -560,11 +555,29 @@ describe("chat response feedback", () => {
     });
   });
 
-  it("isolates feedback by requester and organization and rejects targets outside the owned persisted response", async () => {
+  it("shares one rating across a run's assistant outputs and keeps another run's rating independent", async () => {
     const fixture = await completedResponse();
     await fixture.owned.run(async () => {
       const { actor } = fixture.owned;
-      const params = { threadId: fixture.threadId, eventId: fixture.eventId };
+      const params = { threadId: fixture.threadId, runId: fixture.runId };
+      const outputs = fixture.events.filter((event) => {
+        return event.eventType === "output.message";
+      });
+      expect(outputs).toMatchObject([
+        {
+          runId: fixture.runId,
+          content: "An intermediate assistant response.",
+        },
+        {
+          runId: fixture.runId,
+          content: "A persisted assistant response.",
+        },
+      ]);
+      const negative: ChatResponseFeedbackRequest = {
+        rating: "down",
+        reasons: ["incomplete"],
+        comment: "The whole response needs more detail.",
+      };
       await accept(
         client().upsert({
           headers: authenticate(actor),
@@ -573,23 +586,168 @@ describe("chat response feedback", () => {
         }),
         [200],
       );
-      const peer = bdd.user({ orgId: actor.orgId });
-      const otherWorkspace = bdd.user({
+      const replaced = await accept(
+        client().upsert({
+          headers: authenticate(actor),
+          params,
+          body: negative,
+        }),
+        [200],
+      );
+      expect(replaced.body).toStrictEqual({
+        runId: fixture.runId,
+        ...negative,
+      });
+      const single = await accept(
+        client().list({ headers: authenticate(actor), params }),
+        [200],
+      );
+      expect(single.body).toStrictEqual({
+        feedback: [{ runId: fixture.runId, ...negative }],
+      });
+
+      const second = await runs.createThreadRun(actor, {
+        threadId: fixture.threadId,
+        prompt: "Give another response in the same chat",
+        model: "claude-fable-5-1",
+      });
+      await fixture.owned.executionInput(second.runId);
+      const beforeOutput = await chat.listThreadEvents(actor, fixture.threadId);
+      expect(
+        beforeOutput.events.filter((event) => {
+          return event.eventType === "output.message";
+        }),
+      ).toStrictEqual(outputs);
+      const secondSaved = await accept(
+        client().upsert({
+          headers: authenticate(actor),
+          params: { threadId: fixture.threadId, runId: second.runId },
+          body: positive,
+        }),
+        [200],
+      );
+      expect(secondSaved.body).toStrictEqual({
+        runId: second.runId,
+        ...positive,
+      });
+      const independent = await accept(
+        client().list({ headers: authenticate(actor), params }),
+        [200],
+      );
+      expect(independent.body.feedback).toHaveLength(2);
+      expect(independent.body.feedback).toStrictEqual(
+        expect.arrayContaining([
+          { runId: fixture.runId, ...negative },
+          { runId: second.runId, ...positive },
+        ]),
+      );
+
+      const completed = await completeResponseRun(fixture.owned, second);
+      expect(
+        completed.events.filter((event) => {
+          return event.eventType === "output.message";
+        }),
+      ).toMatchObject([
+        { runId: fixture.runId },
+        { runId: fixture.runId },
+        { runId: second.runId },
+        { runId: second.runId },
+      ]);
+      const afterOutput = await accept(
+        client().list({ headers: authenticate(actor), params }),
+        [200],
+      );
+      expect(afterOutput.body).toStrictEqual(independent.body);
+      await accept(
+        client().remove({ headers: authenticate(actor), params }),
+        [204],
+      );
+      const remaining = await accept(
+        client().list({ headers: authenticate(actor), params }),
+        [200],
+      );
+      expect(remaining.body).toStrictEqual({
+        feedback: [{ runId: second.runId, ...positive }],
+      });
+    });
+  });
+
+  it("isolates actual runs across threads, users, and organizations without changing their feedback", async () => {
+    const fixture = await completedResponse();
+    const { actor } = fixture.owned;
+    const anotherThread = await fixture.owned.run(async () => {
+      const run = await runs.createThreadRun(actor, {
+        prompt: "Respond in another owned chat",
+        model: "claude-fable-5-1",
+      });
+      return await completeResponseRun(fixture.owned, run);
+    });
+    const peer = await completedResponse({
+      actor: bdd.user({ orgId: actor.orgId }),
+    });
+    const otherWorkspace = await completedResponse({
+      actor: bdd.user({
         userId: actor.userId,
         orgId: `org_${randomUUID()}`,
+      }),
+    });
+    const targets = [fixture, anotherThread, peer, otherWorkspace];
+    for (const target of targets) {
+      await target.owned.run(async () => {
+        await accept(
+          client().upsert({
+            headers: authenticate(target.owned.actor),
+            params: { threadId: target.threadId, runId: target.runId },
+            body: positive,
+          }),
+          [200],
+        );
       });
-      for (const viewer of [peer, otherWorkspace]) {
-        await enableFeedback(viewer);
-        await expectDenied(authenticate(viewer), params, 404);
-      }
+    }
 
-      const anotherThread = await chat.createThread(actor, {
-        title: "Another thread",
-      });
+    await fixture.owned.run(async () => {
+      const params = { threadId: fixture.threadId, runId: fixture.runId };
+      const negative: ChatResponseFeedbackRequest = {
+        rating: "down",
+        reasons: ["other"],
+        comment: "An unauthorized replacement must not be saved.",
+      };
+      for (const viewer of [peer.owned.actor, otherWorkspace.owned.actor]) {
+        await expectDenied(authenticate(viewer), params, 404, negative);
+      }
+      for (const target of [anotherThread, peer, otherWorkspace]) {
+        for (const mismatch of [
+          {
+            requester: actor,
+            params: { threadId: fixture.threadId, runId: target.runId },
+          },
+          {
+            requester: target.owned.actor,
+            params: { threadId: target.threadId, runId: fixture.runId },
+          },
+        ]) {
+          await accept(
+            client().upsert({
+              headers: authenticate(mismatch.requester),
+              params: mismatch.params,
+              body: negative,
+            }),
+            [404],
+          );
+          await accept(
+            client().remove({
+              headers: authenticate(mismatch.requester),
+              params: mismatch.params,
+            }),
+            [404],
+          );
+        }
+      }
+      const missingRun = { threadId: fixture.threadId, runId: randomUUID() };
       await accept(
         client().upsert({
           headers: authenticate(actor),
-          params: { threadId: anotherThread.id, eventId: fixture.eventId },
+          params: missingRun,
           body: positive,
         }),
         [404],
@@ -597,59 +755,26 @@ describe("chat response feedback", () => {
       await accept(
         client().remove({
           headers: authenticate(actor),
-          params: { threadId: anotherThread.id, eventId: fixture.eventId },
+          params: missingRun,
         }),
         [404],
       );
-      const otherFeedback = await accept(
-        client().list({
-          headers: authenticate(actor),
-          params: { threadId: anotherThread.id },
-        }),
-        [200],
-      );
-      expect(otherFeedback.body).toStrictEqual({ feedback: [] });
-
-      const input = fixture.events.find((event) => {
-        return event.eventType === "input.prompt";
-      });
-      const terminal = fixture.events.find((event) => {
-        return event.eventType === "run.completed";
-      });
-      if (!input || !terminal) {
-        throw new Error("Expected the public Run's input and terminal events");
-      }
-      for (const eventId of [
-        input.id,
-        terminal.id,
-        fixture.toolEventId,
-        randomUUID(),
-      ]) {
-        const invalidTarget = { threadId: fixture.threadId, eventId };
-        await accept(
-          client().upsert({
-            headers: authenticate(actor),
-            params: invalidTarget,
-            body: positive,
-          }),
-          [404],
-        );
-        await accept(
-          client().remove({
-            headers: authenticate(actor),
-            params: invalidTarget,
-          }),
-          [404],
-        );
-      }
-      const current = await accept(
-        client().list({ headers: authenticate(actor), params }),
-        [200],
-      );
-      expect(current.body).toStrictEqual({
-        feedback: [{ eventId: fixture.eventId, ...positive }],
-      });
     });
+
+    for (const target of targets) {
+      await target.owned.run(async () => {
+        const current = await accept(
+          client().list({
+            headers: authenticate(target.owned.actor),
+            params: { threadId: target.threadId },
+          }),
+          [200],
+        );
+        expect(current.body).toStrictEqual({
+          feedback: [{ runId: target.runId, ...positive }],
+        });
+      });
+    }
   });
 
   it("does not grant feedback access to an anonymous or signed-in public-share viewer", async () => {
@@ -665,7 +790,7 @@ describe("chat response feedback", () => {
         shares.create({
           headers: authenticate(actor),
           params: { threadId: fixture.threadId },
-          body: { eventIds: [fixture.eventId] },
+          body: { eventIds: [fixture.responseEventId] },
         }),
         [201],
       );
@@ -687,7 +812,7 @@ describe("chat response feedback", () => {
       });
       await expectDenied(
         {},
-        { threadId: fixture.threadId, eventId: fixture.eventId },
+        { threadId: fixture.threadId, runId: fixture.runId },
         401,
       );
       const viewer = bdd.user({ orgId: actor.orgId });
@@ -695,12 +820,12 @@ describe("chat response feedback", () => {
       await accept(shares.get({ params: { id: shared.body.id } }), [200]);
       await expectDenied(
         authenticate(viewer),
-        { threadId: fixture.threadId, eventId: fixture.eventId },
+        { threadId: fixture.threadId, runId: fixture.runId },
         404,
       );
       await expectDenied(
         authenticate(viewer),
-        { threadId: shared.body.id, eventId: fixture.eventId },
+        { threadId: shared.body.id, runId: fixture.runId },
         404,
       );
       await accept(

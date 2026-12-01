@@ -56,6 +56,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
@@ -75,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -685,6 +687,11 @@ private val feedbackChoices =
 @Composable
 private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: String) {
     val snackbar = remember { SnackbarHostState() }
+    val reasonColors =
+        ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            disabledContainerColor = Color.Transparent,
+        )
     ForYouFeedbackMessage(model, snackbar, state.notice?.takeIf { it.value.inPanel })
     val dismiss = { model.showFeedback(cardId, false) }
     SettingsSheet(
@@ -711,6 +718,7 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
                         model.act(cardId, ForYouAction.Respond(choice.kind, inPanel = true))
                     },
                     enabled = !state.busy,
+                    colors = reasonColors,
                     leadingContent = {
                         Icon(painterResource(choice.icon), contentDescription = null)
                     },

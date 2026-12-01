@@ -43,6 +43,8 @@ function featureSwitchResponseBody(params: {
       }),
       // Older iOS builds require this response field to review and apply batches.
       batchConnectorPermissions: true,
+      // Older clients use this field to choose the member policy controls (#50170).
+      memberConnectorAccountAccess: true,
     },
   };
 }

@@ -13,7 +13,7 @@ import { featureSwitches$ } from "../external/feature-switch.ts";
 import { resetSignal } from "../utils.ts";
 
 interface FeedbackDraft {
-  readonly eventId: string;
+  readonly runId: string;
   readonly reasons: readonly ChatResponseFeedbackReason[];
   readonly comment: string;
 }
@@ -36,14 +36,14 @@ function createFeedbackStorage(threadId: string) {
     const confirmed = get(confirmed$);
     const feedback = new Map(
       (await get(serverFeedback$)).map((item) => {
-        return [item.eventId, item] as const;
+        return [item.runId, item] as const;
       }),
     );
-    for (const [eventId, item] of confirmed) {
+    for (const [runId, item] of confirmed) {
       if (item === null) {
-        feedback.delete(eventId);
+        feedback.delete(runId);
       } else {
-        feedback.set(eventId, item);
+        feedback.set(runId, item);
       }
     }
     return feedback;
@@ -53,7 +53,7 @@ function createFeedbackStorage(threadId: string) {
   const write$ = command(
     async (
       { get, set },
-      eventId: string,
+      runId: string,
       body: ChatResponseFeedbackRequest | null,
       signal: AbortSignal,
     ) => {
@@ -62,7 +62,7 @@ function createFeedbackStorage(threadId: string) {
       if (body) {
         const result = await accept(
           client.upsert({
-            params: { threadId, eventId },
+            params: { threadId, runId },
             body,
             fetchOptions: { signal },
           }),
@@ -74,24 +74,24 @@ function createFeedbackStorage(threadId: string) {
       } else {
         await accept(
           client.remove({
-            params: { threadId, eventId },
+            params: { threadId, runId },
             fetchOptions: { signal },
           }),
           [204],
           signal,
         );
       }
-      set(confirmed$, new Map(get(confirmed$)).set(eventId, feedback));
+      set(confirmed$, new Map(get(confirmed$)).set(runId, feedback));
     },
   );
   const save$ = command(
     (
       { set },
-      eventId: string,
+      runId: string,
       body: ChatResponseFeedbackRequest | null,
       signal: AbortSignal,
     ) => {
-      const mutation = set(write$, eventId, body, signal);
+      const mutation = set(write$, runId, body, signal);
       set(mutation$, mutation);
       return mutation;
     },
@@ -103,45 +103,43 @@ function createFeedbackStorage(threadId: string) {
 export function createChatResponseFeedbackSignals(threadId: string) {
   const { feedback$, mutation$, save$ } = createFeedbackStorage(threadId);
   const draft$ = state<FeedbackDraft | null>(null);
-  const openEventId$ = computed((get) => {
-    return get(draft$)?.eventId ?? null;
+  const openRunId$ = computed((get) => {
+    return get(draft$)?.runId ?? null;
   });
-  const celebratingEventId$ = state<string | null>(null);
+  const celebratingRunId$ = state<string | null>(null);
   const resetCelebration$ = resetSignal();
   return {
     feedback$,
     draft$,
-    openEventId$,
+    openRunId$,
     mutation$,
-    celebratingEventId$,
-    like$: command(
-      async ({ get, set }, eventId: string, signal: AbortSignal) => {
-        const feedback = await get(feedback$);
-        signal.throwIfAborted();
-        const remove = feedback.get(eventId)?.rating === "up";
-        const celebrationSignal = set(resetCelebration$, signal);
-        set(celebratingEventId$, null);
-        await set(
-          save$,
-          eventId,
-          remove ? null : { rating: "up", reasons: [], comment: "" },
-          signal,
+    celebratingRunId$,
+    like$: command(async ({ get, set }, runId: string, signal: AbortSignal) => {
+      const feedback = await get(feedback$);
+      signal.throwIfAborted();
+      const remove = feedback.get(runId)?.rating === "up";
+      const celebrationSignal = set(resetCelebration$, signal);
+      set(celebratingRunId$, null);
+      await set(
+        save$,
+        runId,
+        remove ? null : { rating: "up", reasons: [], comment: "" },
+        signal,
+      );
+      if (!remove) {
+        set(celebratingRunId$, runId);
+        timeout(
+          () => {
+            set(celebratingRunId$, null);
+          },
+          3000,
+          { signal: celebrationSignal },
         );
-        if (!remove) {
-          set(celebratingEventId$, eventId);
-          timeout(
-            () => {
-              set(celebratingEventId$, null);
-            },
-            3000,
-            { signal: celebrationSignal },
-          );
-        }
-      },
-    ),
-    open$: command(({ set }, eventId: string) => {
+      }
+    }),
+    open$: command(({ set }, runId: string) => {
       set(mutation$, undefined);
-      set(draft$, { eventId, reasons: [], comment: "" });
+      set(draft$, { runId, reasons: [], comment: "" });
     }),
     close$: command(({ set }) => {
       set(draft$, null);
@@ -174,16 +172,16 @@ export function createChatResponseFeedbackSignals(threadId: string) {
       }
       await set(
         save$,
-        draft.eventId,
+        draft.runId,
         { rating: "down", reasons: [...draft.reasons], comment: draft.comment },
         signal,
       );
-      if (get(draft$)?.eventId === draft.eventId) {
+      if (get(draft$)?.runId === draft.runId) {
         set(draft$, null);
       }
     }),
-    remove$: command(({ set }, eventId: string, signal: AbortSignal) => {
-      return set(save$, eventId, null, signal);
+    remove$: command(({ set }, runId: string, signal: AbortSignal) => {
+      return set(save$, runId, null, signal);
     }),
   };
 }

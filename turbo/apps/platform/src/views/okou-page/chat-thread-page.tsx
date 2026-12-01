@@ -8731,7 +8731,10 @@ function PagedGroupActions({
       );
     },
   );
-  const feedbackEventId = persistedMessages.at(-1)?.id;
+  // Follow the run's final action group so steered output groups share one dialog.
+  const feedbackRunId = group.showRunUsage
+    ? persistedMessages.at(-1)?.runId
+    : undefined;
   const shareEventIds = persistedMessages.map((event) => {
     return event.id;
   });
@@ -8777,12 +8780,11 @@ function PagedGroupActions({
           ) : undefined
         }
         responseFeedback={
-          switches?.[FeatureSwitchKey.ChatResponseFeedback] &&
-          feedbackEventId ? (
+          switches?.[FeatureSwitchKey.ChatResponseFeedback] && feedbackRunId ? (
             <ChatResponseFeedbackActions
-              key={feedbackEventId}
+              key={feedbackRunId}
               signals={thread.responseFeedback}
-              eventId={feedbackEventId}
+              runId={feedbackRunId}
             />
           ) : undefined
         }

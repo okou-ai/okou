@@ -231,22 +231,22 @@ function FeedbackDialogContent(props: FeedbackProps) {
 
 export function ChatResponseFeedbackActions({
   signals,
-  eventId,
+  runId,
 }: {
   readonly signals: ChatResponseFeedbackSignals;
-  readonly eventId: string;
+  readonly runId: string;
 }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const feedback = useLastResolved(signals.feedback$);
   const mutation = useLoadable(signals.mutation$);
-  const openEventId = useGet(signals.openEventId$);
-  const celebrating = useGet(signals.celebratingEventId$) === eventId;
+  const openRunId = useGet(signals.openRunId$);
+  const celebrating = useGet(signals.celebratingRunId$) === runId;
   const [liking, like] = useLoadableSet(signals.like$);
   const open = useSet(signals.open$);
   const close = useSet(signals.close$);
   const [removing, remove] = useLoadableSet(signals.remove$);
-  const rating = feedback?.get(eventId)?.rating;
+  const rating = feedback?.get(runId)?.rating;
   const pending = mutation.state === "loading";
   const disabled = feedback === undefined || pending;
   const likeLabel =
@@ -267,7 +267,7 @@ export function ChatResponseFeedbackActions({
         });
   return (
     <Dialog
-      open={openEventId === eventId}
+      open={openRunId === runId}
       onOpenChange={(nextOpen, details) => {
         if (pending) {
           // Keep a submitted form attached until the server confirms it.
@@ -275,9 +275,9 @@ export function ChatResponseFeedbackActions({
         } else if (nextOpen && rating === "down") {
           // A second click removes the vote rather than reopening the form.
           details.cancel();
-          detach(remove(eventId, pageSignal), Reason.DomCallback);
+          detach(remove(runId, pageSignal), Reason.DomCallback);
         } else if (nextOpen) {
-          open(eventId);
+          open(runId);
         } else {
           close();
         }
@@ -302,7 +302,7 @@ export function ChatResponseFeedbackActions({
                   "text-foreground hover:bg-transparent hover:text-muted-foreground active:bg-transparent",
               )}
               onClick={() => {
-                detach(like(eventId, pageSignal), Reason.DomCallback);
+                detach(like(runId, pageSignal), Reason.DomCallback);
               }}
             >
               {!celebrating && (

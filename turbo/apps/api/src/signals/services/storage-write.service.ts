@@ -61,7 +61,6 @@ interface StorageChanges {
 
 interface PrepareStorageUploadInput {
   readonly files: readonly FileEntryWithHash[];
-  readonly force?: boolean;
   readonly runId?: string;
   readonly parentVersionId?: string;
   readonly baseVersion?: string;
@@ -629,7 +628,6 @@ export const prepareMemberMemoryWriteback$ = command(
       prepareStorageUploadForStorage$,
       {
         files: args.files,
-        force: args.force,
         runId: args.runId,
         parentVersionId: args.parentVersionId,
         baseVersion: args.baseVersion,

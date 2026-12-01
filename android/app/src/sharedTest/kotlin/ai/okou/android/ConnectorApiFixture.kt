@@ -14,7 +14,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -53,13 +52,6 @@ internal data class FixtureConnectorIcon(
     val scale: Double? = null,
 )
 
-internal data class FixtureChatOverride(
-    val threadId: String,
-    val slug: String,
-    val connectionId: String,
-    val enabled: Boolean?,
-)
-
 internal class ConnectorApiFixture(
     includeGrantExamples: Boolean = false,
     private val requireDeviceEnvironment: Boolean = false,
@@ -85,7 +77,6 @@ internal class ConnectorApiFixture(
     @Volatile var denyAccountReads = false
     @Volatile var failPermissionReads = false
     @Volatile var denyPermissionReads = false
-    @Volatile var memberAccess = false
     @Volatile var denyPolicyReads = false
     @Volatile var policyReadReplyGate: CountDownLatch? = null
     val policyReadReplyStarted = CountDownLatch(1)
@@ -114,14 +105,6 @@ internal class ConnectorApiFixture(
     @Volatile var loseDisconnectReply = false
     @Volatile var deferRenameCommit = false
     @Volatile var renameReplyGate: CountDownLatch? = null
-    val defaultReplyStarted = CountDownLatch(1)
-    @Volatile var defaultReplyGate: CountDownLatch? = null
-    @Volatile var chatOverrideReplyGate: CountDownLatch? = null
-    @Volatile var rejectChatOverride: Int? = null
-    @Volatile var loseChatOverrideReply = false
-    val chatOverrideRequests = CopyOnWriteArrayList<FixtureChatOverride>()
-    val chatOverrideReads = CopyOnWriteArrayList<Pair<String, String>>()
-    private val chatOverrides = mutableMapOf<Pair<String, String>, Boolean>()
     private val memberPolicies = mutableMapOf<String, Pair<Boolean, String?>>()
     @Volatile var failOauthCompletion = false
     @Volatile var oauthCompletion: String? = null
@@ -235,7 +218,6 @@ internal class ConnectorApiFixture(
                             chatConnectorReads.add(
                                 url.encodedPath to url.queryParameter("threadId"),
                             )
-                        "/api/feature-switches",
                         "/api/connector-accounts/connections",
                         "/api/connector-account-access/policies" ->
                             chatConnectorReads.add(
@@ -331,19 +313,6 @@ internal class ConnectorApiFixture(
                     if (
                         request.method == "PUT" &&
                             url.pathSegments.getOrNull(1) == "connector-account-access" &&
-                            url.pathSegments.last() == "default-enabled"
-                    ) {
-                        defaultReplyStarted.countDown()
-                        defaultReplyGate?.await()
-                    }
-                    if (
-                        request.method == "PUT" &&
-                            url.pathSegments.getOrNull(3) == "connector-access"
-                    )
-                        chatOverrideReplyGate?.await()
-                    if (
-                        request.method == "PUT" &&
-                            url.pathSegments.getOrNull(1) == "connector-account-access" &&
                             url.pathSegments.last() == "policy"
                     ) {
                         policyWriteReplyStarted.countDown()
@@ -394,9 +363,6 @@ internal class ConnectorApiFixture(
         synchronized(accounts) { accounts.getValue(id).name = name }
     }
 
-    fun chatOverride(threadId: String, accountId: String): Boolean? =
-        synchronized(accounts) { chatOverrides[threadId to accountId] }
-
     fun commitDeferredRename() {
         synchronized(accounts) {
             val (id, name) = checkNotNull(pendingRename)
@@ -430,10 +396,7 @@ internal class ConnectorApiFixture(
         val parts = url.pathSegments
         val querySlug = url.queryParameter("connectorSlug")
         return when {
-            path == "/api/feature-switches" ->
-                jsonResponse(
-                    """{"effectiveSwitches":{"memberConnectorAccountAccess":$memberAccess}}""",
-                )
+            path == "/api/feature-switches" -> jsonResponse("""{"effectiveSwitches":{}}""")
             path == "/api/chat-connector-overview" -> {
                 if (failChatOverview) return rejected(503).setHeader("Retry-After", 0)
                 json(
@@ -469,12 +432,12 @@ internal class ConnectorApiFixture(
                                                         Json.parseToJsonElement("null"),
                                                     )
                                                     put("externalEmail", account.email)
-                                                    val override =
-                                                        url.queryParameter("threadId")?.let {
-                                                            chatOverrides[it to id]
-                                                        }
-                                                    put("overrideEnabled", override)
-                                                    put("enabled", override ?: account.enabled)
+                                                    put("overrideEnabled", JsonNull)
+                                                    put(
+                                                        "enabled",
+                                                        memberPolicies[id]?.first
+                                                            ?: account.enabled,
+                                                    )
                                                 }
                                             },
                                         ),
@@ -484,8 +447,6 @@ internal class ConnectorApiFixture(
                     ),
                 )
             }
-            parts.getOrNull(1) == "chat-threads" && parts.getOrNull(3) == "connector-access" ->
-                chatAccess(request, parts[2], parts.getOrNull(4), querySlug)
             parts.getOrNull(1) == "connector-catalog" -> {
                 val slug = parts.getOrNull(2)
                 if (slug in unavailableCatalogSlugs) return rejected(404)
@@ -589,17 +550,8 @@ internal class ConnectorApiFixture(
                     },
                 )
             }
-            path == "/api/connector-account-access/defaults" ->
-                json(
-                    JsonArray(
-                        accounts
-                            .filterValues { it.slug == querySlug }
-                            .map { (id, account) -> account.defaults(id) },
-                    ),
-                )
             path == "/api/connector-account-access/policies" ->
-                if (denyPolicyReads || !memberAccess || url.queryParameter("kind") != "builtin")
-                    rejected(403)
+                if (denyPolicyReads || url.queryParameter("kind") != "builtin") rejected(403)
                 else
                     json(
                         JsonArray(
@@ -610,11 +562,7 @@ internal class ConnectorApiFixture(
                 val id = parts[2]
                 val account = accounts[id] ?: return rejected(404)
                 val requestBody = body(request)
-                if (
-                    !memberAccess ||
-                        request.method != "PUT" ||
-                        requestBody["target"] != target(account.slug)
-                )
+                if (request.method != "PUT" || requestBody["target"] != target(account.slug))
                     return rejected(403)
                 rejectPolicyWrite?.let {
                     return rejected(it)
@@ -632,16 +580,6 @@ internal class ConnectorApiFixture(
                 val expiresAt = hours?.let { (Clock.System.now() + it.hours).toString() }
                 memberPolicies[id] = (choice != "deny") to expiresAt
                 json(policy(id))
-            }
-            parts.getOrNull(1) == "connector-account-access" &&
-                parts.getOrNull(3) == "default-enabled" -> {
-                val id = parts[2]
-                val account = accounts[id] ?: return rejected(404)
-                val requestBody = body(request)
-                if (requestBody["target"] != target(account.slug) || request.method != "PUT")
-                    return rejected(400)
-                account.enabled = requestBody.getValue("enabled").jsonPrimitive.boolean
-                json(account.defaults(id))
             }
             parts.getOrNull(1) == "connector-accounts" &&
                 parts.getOrNull(2) == "oauth-completions" -> {
@@ -818,60 +756,6 @@ internal class ConnectorApiFixture(
         }
     }
 
-    private fun chatAccess(
-        request: RecordedRequest,
-        threadId: String,
-        id: String?,
-        querySlug: String?,
-    ): MockResponse {
-        val slug =
-            if (id == null) {
-                if (request.method != "GET") return rejected(400)
-                val slug = querySlug ?: return rejected(400)
-                chatOverrideReads += threadId to slug
-                slug
-            } else {
-                if (request.method != "PUT") return rejected(400)
-                val body = body(request)
-                val account = accounts[id] ?: return rejected(404)
-                if (body["target"] != target(account.slug)) return rejected(400)
-                val choice = body["enabled"] ?: return rejected(400)
-                val enabled = if (choice == JsonNull) null else choice.jsonPrimitive.boolean
-                chatOverrideRequests += FixtureChatOverride(threadId, account.slug, id, enabled)
-                rejectChatOverride?.let {
-                    return rejected(it)
-                }
-                if (enabled == null) chatOverrides.remove(threadId to id)
-                else chatOverrides[threadId to id] = enabled
-                if (loseChatOverrideReply) return rejected(503)
-                account.slug
-            }
-        val rows = accounts.filterValues { it.slug == slug }
-        return json(
-            buildJsonObject {
-                put("target", target(slug))
-                put("currentConnectionId", JsonNull)
-                put(
-                    "available",
-                    rows.any { (id, account) -> chatOverrides[threadId to id] ?: account.enabled },
-                )
-                put(
-                    "accounts",
-                    JsonArray(
-                        rows.map { (id, account) ->
-                            buildJsonObject {
-                                for ((key, value) in account.defaults(id)) put(key, value)
-                                val override = chatOverrides[threadId to id]
-                                put("overrideEnabled", override)
-                                put("enabled", override ?: account.enabled)
-                            }
-                        },
-                    ),
-                )
-            },
-        )
-    }
-
     override fun close() {
         discoveryGate?.countDown()
         detailReplyGate?.countDown()
@@ -887,8 +771,6 @@ internal class ConnectorApiFixture(
         manualReplyGate?.countDown()
         manualAccountReplyGate?.countDown()
         renameReplyGate?.countDown()
-        defaultReplyGate?.countDown()
-        chatOverrideReplyGate?.countDown()
         https.use { api.close() }
     }
 
@@ -956,13 +838,6 @@ internal class ConnectorApiFixture(
             put("updatedAt", "2026-11-01T00:00:00.000Z")
             put("missingRequiredFields", JsonArray(emptyList()))
             put("configuredFieldKeys", JsonArray(emptyList()))
-        }
-
-        fun defaults(id: String) = buildJsonObject {
-            put("connectionId", id)
-            put("displayName", name)
-            put("defaultEnabled", enabled)
-            put("isDefault", id == CONNECTOR_CALENDAR_PRIMARY)
         }
     }
 

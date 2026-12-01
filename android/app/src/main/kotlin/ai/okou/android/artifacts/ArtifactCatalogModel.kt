@@ -1057,8 +1057,11 @@ internal constructor(
                                 details.browserUrl == null
                         ) {
                             // Check the message link before replacing an authorized preview.
-                            service.sitePreviewUrl(site)
-                            details.copy(browserUrl = site.url)
+                            val authorized = service.sitePreview(site)
+                            details.copy(
+                                item = details.item.copy(thumbnail = authorized.coverUrl),
+                                browserUrl = site.url,
+                            )
                         } else details
                     detailAuthorized = !externalImage
                     updatePreview(id) {
@@ -1101,7 +1104,7 @@ internal constructor(
                                     websiteCover(info, before)
                                 else
                                     ArtifactContent.HostedPresentation(
-                                        service.sitePreviewUrl(resource),
+                                        service.sitePreview(resource).url,
                                         remainingRetries,
                                     )
                             is ArtifactResource.ResolvedHtml -> websiteCover(info, before)

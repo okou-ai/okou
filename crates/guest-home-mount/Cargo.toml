@@ -1,6 +1,6 @@
 [package]
 name = "guest-home-mount"
-version = "0.2.118"
+version = "0.2.119"
 edition.workspace = true
 description = "Fixed privileged home mount checks and bounded initialization"
 

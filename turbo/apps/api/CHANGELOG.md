@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.156.0](https://github.com/okou-ai/okou/compare/api-v2.155.0...api-v2.156.0) (2026-12-01)
+
+
+### Features
+
+* roll out member-wide connector account access ([#52321](https://github.com/okou-ai/okou/issues/52321)) ([05a9370](https://github.com/okou-ai/okou/commit/05a9370cd5961e38f41d0356224d8eb49c740d2c))
+
+
+### Refactoring
+
+* **api:** retire the run completion volume snapshot ([#52355](https://github.com/okou-ai/okou/issues/52355)) ([56475ab](https://github.com/okou-ai/okou/commit/56475abdfb14cbfd1169dce71c875d287f3901dd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.151.1
+    * @okouai/core bumped to 8.895.0
+    * @okouai/db bumped to 2.76.0
+    * @okouai/pi-agent-runtime bumped to 1.52.134
+
 ## [2.155.0](https://github.com/okou-ai/okou/compare/api-v2.154.0...api-v2.155.0) (2026-12-01)
 
 

@@ -39,7 +39,6 @@ final class AttachmentFlowFixture: Sendable {
     voiceInput: ChatHTTPFixture.Handler? = nil,
     attachment: ChatAttachment? = nil,
     threadList: ChatHTTPFixture.Handler? = nil,
-    connectorSettings: ChatHTTPFixture.Handler? = nil,
     feed: ChatHTTPFixture.Handler? = nil
   ) {
     let state = self.state
@@ -54,9 +53,7 @@ final class AttachmentFlowFixture: Sendable {
       if path == "/api/chat-drafts/composer" {
         return try Self.composerDraftResponse(request, path: path, state: state)
       }
-      if let response = try await Self.settingsResponse(
-        request, path: path, connectorSettings: connectorSettings)
-      {
+      if let response = Self.supportResponse(path: path) {
         return response
       }
       switch path {
@@ -150,20 +147,6 @@ final class AttachmentFlowFixture: Sendable {
     }
     let json = try ids.map { try JSONEncoder().encodeString($0) } ?? "null"
     return ChatHTTPResponse(body: #"{"workflowIds":"# + json + "}")
-  }
-
-  private static func settingsResponse(
-    _ request: URLRequest, path: String, connectorSettings: ChatHTTPFixture.Handler?
-  ) async throws -> ChatHTTPResponse? {
-    switch path {
-    case "/api/chat-connector-overview",
-      _
-    where path.hasPrefix("/api/connector-accounts/") || path.contains("/connector-access/")
-      || path.hasSuffix("/connector-current"):
-      guard let connectorSettings else { throw URLError(.unsupportedURL) }
-      return try await connectorSettings(request)
-    default: return Self.supportResponse(path: path)
-    }
   }
 
   private static func navigationResponse(

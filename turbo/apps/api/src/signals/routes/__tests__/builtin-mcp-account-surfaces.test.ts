@@ -267,13 +267,15 @@ describe("builtin MCP account surfaces", () => {
       { kind: "available", connectionId, target },
     ]);
     const access = createChatConnectorAccessApi(context);
-    await access.setThreadOverride(actor, params.id, selection, false);
-    const cleared = await accept(selections.get({ headers, params }), [200]);
-    expect(cleared.body).toStrictEqual({
-      selections: [],
-      selectedConnections: [],
-    });
-    await access.setThreadOverride(actor, params.id, selection, true);
+    await access.setPolicy(actor, selection, false);
+    const denied = await accept(
+      selections.update({ headers, params, body: selection }),
+      [400],
+    );
+    expect(denied.body.error.code).toBe("BAD_REQUEST");
+    const retained = await accept(selections.get({ headers, params }), [200]);
+    expect(retained.body.selections).toStrictEqual([selection]);
+    await access.setPolicy(actor, selection, true);
     await accept(
       selections.update({ headers, params, body: selection }),
       [200],

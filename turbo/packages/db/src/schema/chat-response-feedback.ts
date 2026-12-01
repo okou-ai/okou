@@ -11,6 +11,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
+import { agentRuns } from "./agent-run";
 import { chatThreads } from "./chat-thread";
 
 export const chatResponseFeedbackRating = pgEnum(
@@ -30,7 +31,14 @@ export const chatResponseFeedback = pgTable(
         { onDelete: "cascade" },
       )
       .notNull(),
-    eventId: uuid("event_id").notNull(),
+    runId: uuid("run_id")
+      .references(
+        () => {
+          return agentRuns.id;
+        },
+        { onDelete: "cascade" },
+      )
+      .notNull(),
     rating: chatResponseFeedbackRating("rating").notNull(),
     reasons: text("reasons")
       .array()
@@ -42,7 +50,8 @@ export const chatResponseFeedback = pgTable(
   },
   (table) => {
     return [
-      primaryKey({ columns: [table.userId, table.eventId] }),
+      primaryKey({ columns: [table.userId, table.runId] }),
+      index("chat_response_feedback_run_idx").on(table.runId),
       index("chat_response_feedback_thread_user_idx").on(
         table.threadId,
         table.userId,

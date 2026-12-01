@@ -40,7 +40,6 @@ export const ROUTES = {
   sshAuthorize: "/ssh/authorize/:sshAuthorizationId",
   desktopShellAuthorize: "/computer-use/shell/authorize/:shellAuthorizationId",
   bankingAccess: "/banking/access",
-  connectorAccountSelect: "/connectors/accounts/:approvalConnectionId/select",
   connectorAccountMemberApproval:
     "/connectors/accounts/:approvalConnectionId/member-approval",
   bankingConnectReturn: "/banking/connect/return",

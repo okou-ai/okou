@@ -131,11 +131,6 @@ function createSubmitMessage(
         ? sendNewThreadWithoutNavigation$
         : sendNewThread$;
       const initialRemoteAccessOverrides = get(pendingRemoteAccess.overrides$);
-      const pendingConnectorAccess = get(connector.chatAccess.pending$);
-      const hasPendingConnectorAccess =
-        !features[FeatureSwitchKey.MemberConnectorAccountAccess] &&
-        (pendingConnectorAccess.overrides.length > 0 ||
-          pendingConnectorAccess.selections.length > 0);
       const sent = await set(
         send,
         {
@@ -165,9 +160,6 @@ function createSubmitMessage(
                 options.onOptimisticSend?.(threadId, submission);
               }
             : undefined,
-          ...(hasPendingConnectorAccess
-            ? { initialConnectorAccess: pendingConnectorAccess }
-            : {}),
           ...(initialRemoteAccessOverrides.length > 0
             ? { initialRemoteAccessOverrides }
             : {}),
@@ -178,7 +170,6 @@ function createSubmitMessage(
       if (sent) {
         set(resetNewThreadComputerAccess$);
         set(resetChatPageModelSelection$);
-        set(connector.chatAccess.resetPending$);
         set(connector.phoneAccess.resetPending$);
         set(pendingRemoteAccess.reset$);
       }

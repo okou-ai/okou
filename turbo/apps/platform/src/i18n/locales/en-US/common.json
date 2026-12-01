@@ -2067,7 +2067,6 @@
       "memberScope": "Allow across your chats. Select this account here.",
       "reconnectRequired": "Reconnect required. Later runs may use the existing fallback.",
       "selected": "Switched to {{account}}",
-      "switch": "Switch",
       "switching": "Switching...",
       "title": "Switch to {{account}}?",
       "unavailableDescription": "This account does not exist or is not available for this connector.",
@@ -3040,14 +3039,11 @@
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} access",
-    "accountsInChat": "Choose which accounts are on in this chat.",
-    "enableByDefault": "Enable {{account}} by default",
     "manageAccounts": "Manage accounts",
     "memberPolicyLoadFailed": "Could not load account access.",
     "memberSettingsDescription": "Choose which {{connector}} accounts Okou can use across your chats.",
     "permissions": "Permissions",
     "permissionsDescription": "These rules apply to this connector across your chats and accounts.",
-    "settingsDescription": "Choose which {{connector}} accounts Okou can use across your chats. You can change access in each chat.",
     "totalAccounts": "{{value}} accounts"
   },
   "connectors": {

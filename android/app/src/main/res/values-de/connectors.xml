@@ -25,8 +25,6 @@
     <string name="connector_no_permissions">Keine anforderbaren Berechtigungen aufgeführt.</string>
     <string name="connector_account_connected">Verbunden</string>
     <string name="connector_account_unknown">Gespeichertes Konto</string>
-    <string name="connector_default_status">Verbunden · Standardmäßig aktiviert</string>
-    <string name="connector_default_enabled">Standardmäßig aktivieren</string>
     <string name="connector_needs_auth">Erneute Autorisierung erforderlich</string>
     <string name="connector_needs_permissions">Berechtigungen müssen aktualisiert werden</string>
     <string name="connector_needs_attention">Konten erfordern Aufmerksamkeit</string>
@@ -110,14 +108,11 @@
     <string name="chat_options_title">Chatoptionen</string>
     <string name="chat_options_settings">Unterhaltungseinstellungen</string>
     <string name="chat_options_model">Modell</string>
-    <string name="chat_connector_scope">Gilt für diesen Chat. Zunächst gelten die Standardkonten des Arbeitsbereichs.</string>
     <string name="chat_connector_manage">Konnektoren verwalten</string>
-    <string name="chat_connector_restore_defaults">Standards für alle Konnektoren wiederherstellen</string>
     <string name="chat_connector_policy_remaining">Noch %1$s</string>
     <string name="chat_connector_policies_failed">Zugriffsrichtlinien konnten nicht geladen werden.</string>
     <string name="chat_connector_saving">Konnektorauswahl wird gespeichert…</string>
     <string name="chat_connector_save_failed">Die Konnektorauswahl konnte nicht gespeichert werden.</string>
-    <string name="chat_connector_first_send_failed">Die Konnektorauswahl konnte nicht angewendet werden. Prüfe sie in den Chatoptionen und sende diese Nachricht erneut.</string>
     <string name="connector_device_denied">Der Anbieter hat die Autorisierung abgelehnt.</string>
     <string name="connector_device_expired">Der Gerätecode ist abgelaufen. Starte die Autorisierung erneut.</string>
     <string name="connector_device_failed">Die Geräteautorisierung konnte nicht abgeschlossen werden.</string>

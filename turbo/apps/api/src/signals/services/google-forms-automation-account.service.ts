@@ -5,7 +5,6 @@ import { connectors } from "@okouai/db/schema/connector";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { ne, sql, type SQL } from "drizzle-orm";
 import { workflowAutomationConnectorSelectionSql } from "./workflow-automation-account.service";
-import { memberConnectorAccountAccessEnabledSql } from "./member-connector-account-access";
 
 /**
  * Publish the selected business source and discard an incompatible cursor.
@@ -60,11 +59,8 @@ export function googleFormsAccountProjectionUpdate(args: {
       ? snapshotConnectorId
       : sql`CASE WHEN ${workflowUserAutomationThreads.chatThreadId} = ${args.selectedThread.chatThreadId}
         THEN ${args.selectedThread.connectorId}::uuid ELSE ${snapshotConnectorId} END`;
-  const selectedConnectorId = reconcile
-    ? selection
-    : args.nextDefault !== undefined
-      ? sql`CASE WHEN ${memberConnectorAccountAccessEnabledSql(args)} THEN ${selection} ELSE ${savedSelection} END`
-      : savedSelection;
+  const selectedConnectorId =
+    reconcile || args.nextDefault !== undefined ? selection : savedSelection;
   const publicationCondition =
     args.publicationCondition === undefined
       ? sql.empty()

@@ -20,7 +20,7 @@ export const chatResponseFeedbackContract: ClientDescriptor<
   },
   upsert: {
     method: "PUT",
-    path: "/api/chat-threads/:threadId/response-feedback/:eventId",
+    path: "/api/chat-threads/:threadId/response-feedback/:runId",
     statuses: {
       200: true,
       400: true,
@@ -31,7 +31,7 @@ export const chatResponseFeedbackContract: ClientDescriptor<
   },
   remove: {
     method: "DELETE",
-    path: "/api/chat-threads/:threadId/response-feedback/:eventId",
+    path: "/api/chat-threads/:threadId/response-feedback/:runId",
     statuses: {
       204: true,
       400: true,

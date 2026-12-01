@@ -533,7 +533,7 @@ describe("POST /api/chat-threads", () => {
     ).resolves.toHaveLength(1);
   });
 
-  it("refreshes builtin and custom selection authorization after Chat allowance changes", async () => {
+  it("refreshes builtin and custom selection authorization after member policy changes", async () => {
     const actor = bdd.user();
 
     bdd.acceptStorageWrites();
@@ -601,7 +601,7 @@ describe("POST /api/chat-threads", () => {
 
     const access = createChatConnectorAccessApi(context);
     for (const selection of requested) {
-      await access.setThreadOverride(actor, created.body.id, selection, false);
+      await access.setPolicy(actor, selection, false);
       const denied = await accept(
         connectorSelectionsClient().update({
           headers,
@@ -622,10 +622,10 @@ describe("POST /api/chat-threads", () => {
       }),
       [200],
     );
-    expect(preserved.body.selections).toStrictEqual([]);
+    expect(preserved.body.selections).toStrictEqual(initial.body.selections);
 
     for (const selection of requested) {
-      await access.setThreadOverride(actor, created.body.id, selection, true);
+      await access.setPolicy(actor, selection, true);
       const updated = await accept(
         connectorSelectionsClient().update({
           headers,

@@ -703,9 +703,6 @@ export const rustTypeBindings = [
             "Native history is retained only in the disposable sandbox/home.",
           ],
           storageOutputs: ["Writeback Storage versions published by this Run."],
-          volumeVersionsSnapshot: [
-            "Optional volume versions captured by the Run output.",
-          ],
         },
       },
       {
@@ -741,13 +738,6 @@ export const rustTypeBindings = [
           native_only: [
             "Native history is retained only in the disposable sandbox/home.",
           ],
-        },
-      },
-      {
-        rustTypeName: "RequestCompletionVolumeVersionsSnapshot",
-        rustDoc: ["Volume versions captured by a final Run output."],
-        fields: {
-          versions: ["Volume names mapped to their captured versions."],
         },
       },
       {
@@ -827,7 +817,6 @@ export const rustTypeBindings = [
           includeMemoryMerge: [
             "Request immutable inputs for recovering a Memory publication conflict.",
           ],
-          force: ["Whether to bypass deduplication checks for this upload."],
           baseVersion: [
             "Optional base version identifier for an incremental upload.",
           ],

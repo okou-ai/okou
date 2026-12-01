@@ -2,6 +2,7 @@ import type {
   ChatResponseFeedback,
   ChatResponseFeedbackRequest,
 } from "@okouai/api-contracts/contracts/chat-response-feedback";
+import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
   chatResponseFeedback,
@@ -13,7 +14,6 @@ import { and, asc, eq, exists, sql } from "drizzle-orm";
 import { nowDateSql } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { ownedThread } from "./chat-event-row-read.service";
-import { loadSelectedChatMessageRows$ } from "./shared-thread.service";
 
 interface FeedbackThreadOwner {
   readonly orgId: string;
@@ -22,39 +22,24 @@ interface FeedbackThreadOwner {
 }
 
 interface FeedbackTarget extends FeedbackThreadOwner {
-  readonly eventId: string;
+  readonly runId: string;
 }
 
 const feedbackSelection = Object.freeze({
-  eventId: chatResponseFeedback.eventId,
+  runId: chatResponseFeedback.runId,
   rating: chatResponseFeedback.rating,
   reasons: chatResponseFeedback.reasons,
   comment: chatResponseFeedback.comment,
 });
 
-const isOwnedResponseTarget$ = command(
-  async (
-    { get, set },
-    owner: FeedbackTarget,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const [thread] = await get(db$)
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-      .where(ownedThread(owner.threadId, owner.userId, owner.orgId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!thread) {
-      return false;
-    }
-    const [response] = await set(
-      loadSelectedChatMessageRows$,
-      { threadId: thread.id, selectedEventIds: [owner.eventId] },
-      signal,
-    );
-    return response?.eventType === "output.message";
-  },
-);
+function ownedFeedbackRun(owner: FeedbackTarget) {
+  return and(
+    ownedThread(owner.threadId, owner.userId, owner.orgId),
+    eq(agentRuns.id, owner.runId),
+    eq(agentRuns.userId, owner.userId),
+    eq(agentRuns.orgId, owner.orgId),
+  );
+}
 
 export function chatResponseFeedbackForThread(
   owner$: Computed<FeedbackThreadOwner>,
@@ -74,7 +59,7 @@ export function chatResponseFeedbackForThread(
       .where(ownedThread(owner.threadId, owner.userId, owner.orgId))
       .orderBy(
         asc(chatResponseFeedback.createdAt),
-        asc(chatResponseFeedback.eventId),
+        asc(chatResponseFeedback.runId),
       );
     if (rows.length === 0) {
       return null;
@@ -91,9 +76,6 @@ export const upsertChatResponseFeedback$ = command(
     args: FeedbackTarget & { readonly feedback: ChatResponseFeedbackRequest },
     signal: AbortSignal,
   ): Promise<ChatResponseFeedback | null> => {
-    if (!(await set(isOwnedResponseTarget$, args, signal))) {
-      return null;
-    }
     const db = set(writeDb$);
     const [feedback] = await db
       .insert(chatResponseFeedback)
@@ -104,9 +86,7 @@ export const upsertChatResponseFeedback$ = command(
               .mapWith(chatResponseFeedback.userId)
               .as("user_id"),
             threadId: chatThreads.id,
-            eventId: sql`${args.eventId}::uuid`
-              .mapWith(chatResponseFeedback.eventId)
-              .as("event_id"),
+            runId: agentRuns.id,
             rating:
               sql`${args.feedback.rating}::${sql.identifier(chatResponseFeedbackRating.enumName)}`
                 .mapWith(chatResponseFeedback.rating)
@@ -125,11 +105,12 @@ export const upsertChatResponseFeedback$ = command(
               .mapWith(chatResponseFeedback.updatedAt)
               .as("updated_at"),
           })
-          .from(chatThreads)
-          .where(ownedThread(args.threadId, args.userId, args.orgId)),
+          .from(agentRuns)
+          .innerJoin(chatThreads, eq(chatThreads.id, agentRuns.chatThreadId))
+          .where(ownedFeedbackRun(args)),
       )
       .onConflictDoUpdate({
-        target: [chatResponseFeedback.userId, chatResponseFeedback.eventId],
+        target: [chatResponseFeedback.userId, chatResponseFeedback.runId],
         set: {
           rating: args.feedback.rating,
           reasons: args.feedback.reasons,
@@ -149,16 +130,16 @@ export const removeChatResponseFeedback$ = command(
     owner: FeedbackTarget,
     signal: AbortSignal,
   ): Promise<boolean> => {
-    if (!(await set(isOwnedResponseTarget$, owner, signal))) {
-      return false;
-    }
     const db = set(writeDb$);
-    const thread = db.$with("owned_feedback_thread").as(
-      db
-        .select({ id: chatThreads.id })
-        .from(chatThreads)
-        .where(ownedThread(owner.threadId, owner.userId, owner.orgId)),
-    );
+    const run = db
+      .$with("owned_feedback_run")
+      .as(
+        db
+          .select({ id: agentRuns.id })
+          .from(agentRuns)
+          .innerJoin(chatThreads, eq(chatThreads.id, agentRuns.chatThreadId))
+          .where(ownedFeedbackRun(owner)),
+      );
     const removed = db.$with("removed_response_feedback").as(
       db
         .delete(chatResponseFeedback)
@@ -166,17 +147,17 @@ export const removeChatResponseFeedback$ = command(
           and(
             eq(chatResponseFeedback.userId, owner.userId),
             eq(chatResponseFeedback.threadId, owner.threadId),
-            eq(chatResponseFeedback.eventId, owner.eventId),
-            exists(db.select({ id: thread.id }).from(thread)),
+            eq(chatResponseFeedback.runId, owner.runId),
+            exists(db.select({ id: run.id }).from(run)),
           ),
         )
-        .returning({ threadId: chatResponseFeedback.threadId }),
+        .returning({ runId: chatResponseFeedback.runId }),
     );
     const [response] = await db
-      .with(thread, removed)
-      .select({ id: thread.id })
-      .from(thread)
-      .leftJoin(removed, eq(removed.threadId, thread.id));
+      .with(run, removed)
+      .select({ id: run.id })
+      .from(run)
+      .leftJoin(removed, eq(removed.runId, run.id));
     signal.throwIfAborted();
     return response !== undefined;
   },

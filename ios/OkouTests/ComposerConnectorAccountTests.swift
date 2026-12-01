@@ -31,7 +31,7 @@ final class ComposerConnectorAccountTests: XCTestCase {
         }
       }
       let composer = await makeComposer(fixture)
-      let resources = try open(composer, defaults: true)
+      let resources = try open(composer, managesAccounts: true)
       if impact { resources.prepareDisconnect(FixtureData.accountID) }
       let pending = Task<Void, Error> {
         if impact {
@@ -175,7 +175,7 @@ final class ComposerConnectorAccountTests: XCTestCase {
     await fulfillment(of: [cancelled], timeout: 3)
     gate.open()
     if case .success = await pending.result { XCTFail("A retired owner returned account data") }
-    await old.apply(.access(FixtureData.accountID, false))
+    await old.apply(.policy(FixtureData.accountID, .deny))
     await composer.refresh()
     let current = try open(composer)
     let page = try await current.store.get(current.page).value
@@ -183,28 +183,7 @@ final class ComposerConnectorAccountTests: XCTestCase {
     XCTAssertTrue(fixture.writes.isEmpty)
   }
 
-  func testDraftAccountOverrideSurvivesClosingAndReturnsToItsInheritedDefault() async throws {
-    let fixture = AccountPageFixture()
-    let composer = await makeComposer(fixture)
-    defer { composer.close() }
-    let resources = try open(composer)
-    await resources.apply(.access(FixtureData.accountID, false))
-    resources.close()
-    let reopened = try open(composer)
-    let disabled = try await reopened.store.get(reopened.page).value
-    XCTAssertEqual(disabled.access.currentConnectionId, FixtureData.siblingID)
-    let account = try XCTUnwrap(disabled.access.accounts.first { $0.id == FixtureData.accountID })
-    XCTAssertTrue(account.defaultEnabled)
-    XCTAssertEqual(account.overrideEnabled, false)
-    await reopened.apply(.access(FixtureData.accountID, nil))
-    let inherited = try await reopened.store.get(reopened.page).value
-    let restored = try XCTUnwrap(inherited.access.accounts.first { $0.id == FixtureData.accountID })
-    XCTAssertNil(restored.overrideEnabled)
-    XCTAssertTrue(restored.enabled)
-    XCTAssertTrue(fixture.writes.isEmpty)
-  }
-
-  func testDefaultManagementDoesNotReplaceTheChatsExplicitCurrentAccount() async throws {
+  func testDenyInManagementPreservesTheChatsExplicitCurrentAccount() async throws {
     let fixture = AccountPageFixture()
     let composer = await makeComposer(fixture, thread: true)
     defer { composer.close() }
@@ -213,23 +192,20 @@ final class ComposerConnectorAccountTests: XCTestCase {
       target: .builtin("slack"), connectionID: FixtureData.accountID, threadID: FixtureData.threadID
     )
     await composer.refresh()
-    let management = try open(composer, defaults: true)
-    await management.apply(.defaultAccount(FixtureData.siblingID))
-    let value = try await management.store.get(management.page).value
-    XCTAssertEqual(value.defaults.first(where: \.isDefault)?.connectionId, FixtureData.siblingID)
+    let management = try open(composer, managesAccounts: true)
+    await management.apply(.policy(FixtureData.siblingID, .deny))
     let current = try await chat.store.get(chat.page).value
     XCTAssertEqual(current.access.currentConnectionId, FixtureData.accountID)
-    await management.apply(.defaultEnabled(FixtureData.siblingID, false))
     let disabled = try await management.store.get(management.page).value
     XCTAssertEqual(
-      disabled.defaults.first { $0.connectionId == FixtureData.siblingID }?.defaultEnabled, false)
+      disabled.policies.first { $0.connectionId == FixtureData.siblingID }?.enabled, false)
   }
 
   func testDismissedAccessChangeCompletesAndRefreshesAReopenedDestination() async throws {
     let gate = ModelResponseGate()
     let started = expectation(description: "Account access change reached HTTP")
     let fixture = AccountPageFixture { request in
-      guard request.httpMethod == "PUT", request.url?.path.contains("/connector-access/") == true
+      guard request.httpMethod == "PUT", request.url?.path.hasSuffix("/policy") == true
       else { return }
       started.fulfill()
       await gate.wait()
@@ -240,7 +216,7 @@ final class ComposerConnectorAccountTests: XCTestCase {
       gate.open()
     }
     let resources = try open(composer)
-    let write = Task { await resources.apply(.access(FixtureData.accountID, false)) }
+    let write = Task { await resources.apply(.policy(FixtureData.accountID, .deny)) }
     addTeardownBlock {
       write.cancel()
       gate.open()
@@ -261,13 +237,13 @@ final class ComposerConnectorAccountTests: XCTestCase {
 
   func testRejectedAccessChangeRequiresReadbackAndNeverReplaysTheWrite() async throws {
     let fixture = AccountPageFixture()
-    fixture.backend.state.withLock { $0.rejectOverrideOnce = true }
+    fixture.backend.state.withLock { $0.rejectPolicyOnce = true }
     let composer = await makeComposer(fixture, thread: true)
     defer { composer.close() }
     let resources = try open(composer)
-    await resources.apply(.access(FixtureData.accountID, false))
+    await resources.apply(.policy(FixtureData.accountID, .deny))
     XCTAssertFalse(composer.canSend)
-    await resources.apply(.access(FixtureData.accountID, false))
+    await resources.apply(.policy(FixtureData.accountID, .deny))
     XCTAssertEqual(fixture.writes.count, 1)
     await resources.retry()
     let confirmed = try await resources.store.get(resources.page).value
@@ -284,7 +260,7 @@ final class ComposerConnectorAccountTests: XCTestCase {
     await resources.loadMore()
     let value = try await resources.store.get(resources.page).value
     XCTAssertEqual(value.accounts.map(\.id), [FixtureData.accountID, FixtureData.siblingID])
-    await resources.apply(.access(FixtureData.accountID, false))
+    await resources.apply(.policy(FixtureData.accountID, .deny))
     let selected = try await resources.store.get(resources.page).value
     XCTAssertEqual(selected.access.currentConnectionId, FixtureData.siblingID)
     XCTAssertTrue(
@@ -380,11 +356,9 @@ final class ComposerConnectorAccountTests: XCTestCase {
     defer { workspace.close() }
 
     let commands = ChatCommands(client: client, sync: ChatSync(client: client))
-    var options = ChatComposerOptions()
-    options.connectorSelections = [
-      ChatConnectorSelection(target: .builtin("slack"), connectionId: FixtureData.siblingID)
-    ]
-    let thread = try await commands.createThread(modelSelection: .init(), composerOptions: options)
+    let thread = try await commands.createThread(modelSelection: .init())
+    try await ChatComposerAccess(client: client).setCurrentAccount(
+      target: .builtin("slack"), connectionID: FixtureData.siblingID, threadID: thread.id)
     workspace.list.insertCreated(thread)
     let composer = try XCTUnwrap(workspace.conversation(for: thread.id)?.modelSelection?.connectors)
     await composer.refresh()
@@ -445,11 +419,11 @@ final class ComposerConnectorAccountTests: XCTestCase {
     return composer
   }
 
-  private func open(_ composer: ComposerConnectorStore, defaults: Bool = false) throws
+  private func open(_ composer: ComposerConnectorStore, managesAccounts: Bool = false) throws
     -> ComposerConnectorAccountResources
   {
     let connector = try XCTUnwrap(composer.connectors.first)
-    return try XCTUnwrap(composer.openAccounts(connector, managesDefaults: defaults))
+    return try XCTUnwrap(composer.openAccounts(connector, managesAccounts: managesAccounts))
   }
 }
 

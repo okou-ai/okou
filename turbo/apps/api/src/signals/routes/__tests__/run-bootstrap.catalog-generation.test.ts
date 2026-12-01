@@ -123,7 +123,7 @@ describe("Run connector selection through normal user changes", () => {
     const fixture = await connectorActor();
     const { actor, connectors } = fixture;
     const account = await connectors.readDefaultBuiltinAccount(actor, "x");
-    await createChatConnectorAccessApi(context).setDefault(
+    await createChatConnectorAccessApi(context).setPolicy(
       actor,
       {
         target: { kind: "builtin", connectorSlug: "x" },
@@ -170,7 +170,7 @@ describe("Run connector selection through normal user changes", () => {
       connectionId: runtime.id,
     } as const;
     const x = await connectors.readDefaultBuiltinAccount(actor, "x");
-    await access.setDefault(
+    await access.setPolicy(
       actor,
       {
         target: { kind: "builtin", connectorSlug: "x" },
@@ -178,10 +178,10 @@ describe("Run connector selection through normal user changes", () => {
       },
       false,
     );
-    await access.setDefault(actor, runtimeSelection, false);
+    await access.setPolicy(actor, runtimeSelection, false);
     const queued = await fixture.queue("use the prepared connector selection");
-    await access.setDefault(actor, selection, false);
-    await access.setDefault(actor, runtimeSelection, true);
+    await access.setPolicy(actor, selection, false);
+    await access.setPolicy(actor, runtimeSelection, true);
     const prepared = await queued.launch();
     const execution = await fixture.executionInput(prepared.runId);
     expect(execution.secretConnectorMetadataMap?.RUNTIME_API_KEY).toMatchObject(
@@ -193,8 +193,8 @@ describe("Run connector selection through normal user changes", () => {
     expect(execution.secretConnectorMap ?? {}).not.toHaveProperty(
       "OPENAI_TOKEN",
     );
-    await access.setDefault(actor, selection, true);
-    await access.setDefault(actor, runtimeSelection, false);
+    await access.setPolicy(actor, selection, true);
+    await access.setPolicy(actor, runtimeSelection, false);
     expect(execution.environment).toHaveProperty("RUNTIME_API_KEY");
     await fixture.cancel(prepared.runId, execution.sandboxToken);
     const next = await fixture.send(

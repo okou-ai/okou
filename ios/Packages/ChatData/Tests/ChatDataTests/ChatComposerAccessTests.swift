@@ -168,11 +168,8 @@ final class ChatComposerAccessTests: XCTestCase {
     XCTAssertEqual(try result.operatedID, FixtureData.accountID)
   }
 
-  func testNewConversationCarriesPendingAccountAndRemoteChoices() async throws {
+  func testNewConversationCarriesPendingRemoteChoices() async throws {
     var options = ChatComposerOptions()
-    options.connectorSelections = [
-      ChatConnectorSelection(target: .builtin("slack"), connectionId: FixtureData.accountID)
-    ]
     options.initialRemoteAccessOverrides = [
       ChatRemoteOverride(protocol: .vnc, connectionId: FixtureData.siblingID, enabled: true)
     ]
@@ -189,14 +186,6 @@ final class ChatComposerAccessTests: XCTestCase {
           body:
             "{\"id\":\"\(FixtureData.threadID)\",\"createdAt\":\"2026-10-24T00:00:00Z\",\"selectedModel\":null}"
         )
-      }
-      if request.url!.path == "/api/chat-threads/\(FixtureData.threadID)/connector-current" {
-        XCTAssertEqual(request.httpMethod, "PUT")
-        let choice = try JSONDecoder().decode(
-          ChatConnectorSelection.self, from: chatRequestBody(request))
-        XCTAssertEqual(choice.target, .builtin("slack"))
-        XCTAssertEqual(choice.connectionId, FixtureData.accountID)
-        return ChatHTTPResponse(body: FixtureData.access())
       }
       throw URLError(.unsupportedURL)
     }

@@ -762,7 +762,7 @@ export function createComposerConnectorHelpers(context: TestContext) {
       },
     );
     context.mocks.api(
-      chatConnectorAccessContract.accountDefaults,
+      chatConnectorAccessContract.accountPolicies,
       ({ query, respond }) => {
         return respond(
           200,
@@ -773,9 +773,9 @@ export function createComposerConnectorHelpers(context: TestContext) {
             .map((account) => {
               return {
                 connectionId: account.id,
-                displayName: account.displayName,
-                isDefault: account.isDefault,
-                defaultEnabled: true,
+                allowed: true,
+                enabled: true,
+                expiresAt: null,
               };
             }),
         );

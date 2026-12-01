@@ -1,6 +1,6 @@
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import type { ReactNode } from "react";
-import type { ChatConnectorAccess } from "@okouai/api-contracts/contracts/chat-connector-access";
+import type { ChatConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
 import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorAccountExternalIdentity } from "@okouai/api-contracts/validators/connector-accounts";
 import {
@@ -20,13 +20,9 @@ import {
   PopoverClose,
   PopoverContent,
   PopoverTrigger,
-  Switch,
 } from "@okouai/ui";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import type {
-  ChatConnectorOverview,
-  ChatConnectorMenuTarget,
-} from "../../signals/okou-page/chat-connector-access.ts";
+import type { ChatConnectorMenuTarget } from "../../signals/okou-page/chat-connector-access.ts";
 import { connectorAccountTargetKey } from "../../signals/okou-page/connector-accounts.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -38,15 +34,9 @@ import { ComposerConnectorMenuShell } from "./composer-connector-menu-shell.tsx"
 
 function ChatAccountChoiceRow({
   account,
-  access,
-  busy,
-  onChange,
   policyControl,
 }: {
   readonly account: ConnectorAccountConnection;
-  readonly access: ChatConnectorAccess["accounts"][number];
-  readonly busy: boolean;
-  readonly onChange?: (enabled: boolean) => Promise<void>;
   readonly policyControl?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -71,26 +61,7 @@ function ChatAccountChoiceRow({
           )}
         </span>
       </div>
-      {onChange ? (
-        <Switch
-          size="compact"
-          aria-label={t(
-            ($) => {
-              return $.connectorChatAccess.accountAccess;
-            },
-            { account: name },
-          )}
-          checked={access.enabled}
-          readOnly={busy}
-          aria-busy={busy || undefined}
-          className="aria-readonly:opacity-50"
-          onCheckedChange={(enabled) => {
-            detach(onChange(enabled), Reason.DomCallback);
-          }}
-        />
-      ) : (
-        policyControl
-      )}
+      {policyControl}
     </div>
   );
 }
@@ -100,7 +71,7 @@ function ChatAccountChoices({
   entry,
 }: {
   readonly signals: ComposerSignals;
-  readonly entry: ChatConnectorOverview;
+  readonly entry: ChatConnectorOverviewEntry;
 }) {
   const { t } = useTranslation();
   const accounts = signals.connector.chatAccess;
@@ -111,7 +82,6 @@ function ChatAccountChoices({
   const previous = useLastResolved(accounts.list.accounts$);
   const search = useGet(accounts.list.search$);
   const setSearch = useSet(accounts.list.setSearch$);
-  const [saving, override] = useLoadableSet(accounts.setOverride$);
   const [loadingMore, loadMore] = useLoadableSet(accounts.list.loadMore$);
   const signal = useGet(pageSignal$);
   const page =
@@ -130,10 +100,9 @@ function ChatAccountChoices({
     })
       ? [current.data, ...rows]
       : rows;
-  const busy = saving.state === "loading";
   return (
     <>
-      {(entry.access.accounts.length > 6 || search) && (
+      {(entry.accounts.length > 6 || search) && (
         <div className="px-3 pb-2">
           <Input
             value={search}
@@ -151,19 +120,15 @@ function ChatAccountChoices({
       )}
       <div className="px-1">
         {displayed.map((account) => {
-          const access = entry.access.accounts.find((candidate) => {
+          const available = entry.accounts.some((candidate) => {
             return candidate.connectionId === account.id;
           });
-          return access ? (
+          return available ? (
             <ChatAccountChoiceRow
               key={account.id}
               account={account}
-              access={access}
-              busy={busy}
               policyControl={
-                entry.memberAccess &&
-                policySettings &&
-                policies.state === "hasData" ? (
+                policySettings && policies.state === "hasData" ? (
                   <AccountPolicyControl
                     account={account}
                     policy={policies.data?.find((policy) => {
@@ -172,13 +137,6 @@ function ChatAccountChoices({
                     updatePolicy$={policySettings.updatePolicy$}
                   />
                 ) : undefined
-              }
-              onChange={
-                entry.memberAccess
-                  ? undefined
-                  : (enabled) => {
-                      return override(account.id, enabled, signal);
-                    }
               }
             />
           ) : null;
@@ -229,7 +187,7 @@ function ConnectorOverviewRow({
   entry,
 }: {
   readonly signals: ComposerSignals;
-  readonly entry: ChatConnectorOverview;
+  readonly entry: ChatConnectorOverviewEntry;
 }) {
   const { t } = useTranslation();
   const target = useGet(signals.connector.chatAccess.target$);
@@ -267,13 +225,13 @@ function ConnectorOverviewRow({
           />
         )}
         <span className="min-w-0 flex-1 truncate text-sm">{entry.label}</span>
-        {entry.access.accounts.length > 1 && (
+        {entry.accounts.length > 1 && (
           <span className="shrink-0 text-xs text-muted-foreground">
             {t(
               ($) => {
                 return $.connectorChatAccess.totalAccounts;
               },
-              { value: entry.access.accounts.length },
+              { value: entry.accounts.length },
             )}
           </span>
         )}
@@ -299,7 +257,7 @@ function ChatConnectorOverviewList({
   entries,
 }: {
   readonly signals: ComposerSignals;
-  readonly entries: readonly ChatConnectorOverview[];
+  readonly entries: readonly ChatConnectorOverviewEntry[];
 }) {
   return (
     <div className="p-1">
@@ -410,20 +368,12 @@ function ChatConnectorAccountPanel({
   entry,
 }: {
   readonly signals: ComposerSignals;
-  readonly entry: ChatConnectorOverview;
+  readonly entry: ChatConnectorOverviewEntry;
 }) {
-  const { t } = useTranslation();
   return (
     <>
       <div className="shrink-0 border-b border-border/50 px-3 py-3">
         <p className="truncate text-sm font-medium">{entry.label}</p>
-        {!entry.memberAccess && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t(($) => {
-              return $.connectorChatAccess.accountsInChat;
-            })}
-          </p>
-        )}
       </div>
       <div
         role="group"
@@ -435,7 +385,7 @@ function ChatConnectorAccountPanel({
       <AccountPanelFooter
         signals={signals}
         target={entry}
-        savedAccounts={entry.access.accounts.length > 0}
+        savedAccounts={entry.accounts.length > 0}
       />
     </>
   );
