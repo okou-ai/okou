@@ -868,7 +868,11 @@ describe("thin MCP Web adapters", () => {
     });
     const receipt = mcpSendChatMessageOutputSchema.parse(body(sent));
     const rows = await chat.listThreadEventRows(f.actor, receipt.threadId);
-    expect(rows.filter((row) => row.id === receipt.eventId)).toMatchObject([
+    expect(
+      rows.filter((row) => {
+        return row.id === receipt.eventId;
+      }),
+    ).toMatchObject([
       {
         eventType: "input.prompt",
         payload: {
