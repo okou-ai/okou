@@ -213,7 +213,7 @@ test("remote-control-guided-setup-044 The VNC network choice gates device fields
   const ssh = await screen.findByRole("combobox", { name: /SSH host/ });
   expect(ssh).toBeDisabled();
   expect(ssh).toHaveAccessibleDescription(
-    "Add an SSH connection in “Remote devices”, then select it here.",
+    "Add an SSH connection in “Remote access”, then select it here.",
   );
   expect(screen.queryByRole("textbox", { name: "Device address" })).toBeNull();
   expect(screen.queryByText("Advanced options")).toBeNull();

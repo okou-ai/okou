@@ -1004,7 +1004,7 @@ function VncSshConnectionHelp({ isEmpty }: { readonly isEmpty: boolean }) {
         },
         {
           directory: t(($) => {
-            return $.remoteDevices.title;
+            return $.connectors.catalog.remoteAccess;
           }),
         },
       )}
