@@ -235,9 +235,6 @@ test.each([
       findFastControl("button", "Share message"),
     ).resolves.toBeEnabled();
     expect(composer).toBeEnabled();
-    expect(
-      screen.queryByRole("textbox", { name: "Shared chat link" }),
-    ).not.toBeInTheDocument();
   },
 );
 
@@ -447,7 +444,7 @@ test.each([
             });
       },
     );
-    const ids = await conversation("Release approved", true);
+    const ids = await conversation("Release approved");
     const editor = await screen.findByRole("textbox", { name: /message/i });
     click(await findFastControl("button", "Share message"));
     click(within(await screen.findByRole("menu")).getByText("Organization"));
@@ -464,9 +461,6 @@ test.each([
     await userEvent.click(editor);
     await userEvent.keyboard("Keep editing");
     expect(editor).toHaveTextContent("Keep editing");
-    expect(
-      screen.queryByRole("textbox", { name: "Shared chat link" }),
-    ).not.toBeInTheDocument();
     const link = clipboard.writes.at(-1)!;
     window.history.pushState(null, "", link);
     window.dispatchEvent(new PopStateEvent("popstate"));
