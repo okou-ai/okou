@@ -251,13 +251,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Connect verified custom domains from Customize URL with a subscription.",
     enabled: true,
   },
-  [FeatureSwitchKey.FreePlanArtifactPaywall]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Reserve artifact downloads, Customize URL, and hiding the website banner for paid plans; free-plan workspaces see an upgrade prompt instead.",
-    enabled: true,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
     description:
