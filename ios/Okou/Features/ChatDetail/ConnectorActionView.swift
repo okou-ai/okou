@@ -192,7 +192,7 @@ struct ConnectorAuthorizationSheet: View {
               .okouSectionNote()
           } else if case .select = flow.action.kind {
             Text("Confirm this account for the chat and continue.").okouSectionNote()
-          } else if flow.action.kind == .reconnect {
+          } else if case .reconnect = flow.action.kind {
             Text("Reconnect this exact account to continue.").okouSectionNote()
           } else if let description = flow.status.builtin?.description {
             Text(description).okouSectionNote()
