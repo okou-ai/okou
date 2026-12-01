@@ -1,3 +1,4 @@
+use cli_test_support::procfs::{ProcessStat, parse_process_stat};
 use rustix::fs::inotify::{self, CreateFlags};
 use std::ffi::CString;
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -150,24 +151,9 @@ pub(crate) fn wait_for_pid_exit(pid: u32, context: &str) {
     }
 }
 
-#[derive(Clone, Copy)]
-struct ProcStat {
-    state: char,
-    pgid: u32,
-}
-
-fn parse_proc_stat(stat: &str) -> Option<ProcStat> {
-    let fields_start = stat.rfind(") ")? + 2;
-    let mut fields = stat[fields_start..].split_whitespace();
-    let state = fields.next()?.chars().next()?;
-    let _ppid = fields.next()?;
-    let pgid = fields.next()?.parse().ok()?;
-    Some(ProcStat { state, pgid })
-}
-
-fn proc_stat(pid: u32) -> Option<ProcStat> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    parse_proc_stat(&stat)
+fn proc_stat(pid: u32) -> Option<ProcessStat> {
+    let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
+    parse_process_stat(&stat).ok()
 }
 
 fn process_group_has_live_member(pgid: u32) -> bool {
@@ -188,7 +174,7 @@ fn process_group_live_members(pgid: u32) -> Vec<u32> {
             let Some(stat) = proc_stat(*pid) else {
                 return false;
             };
-            if stat.pgid != pgid || stat.state == 'Z' {
+            if u32::try_from(stat.process_group_id) != Ok(pgid) || stat.state == b'Z' {
                 return false;
             }
             // SAFETY: `kill` with sig=0 is a no-op existence check.
@@ -208,9 +194,10 @@ pub(crate) fn pid_alive(pid: u32) -> bool {
         return process_group_has_live_member(pid);
     }
     match proc_stat(pid) {
-        Some(stat) if stat.state == 'Z' => process_group_has_live_member(stat.pgid),
-        Some(_) => true,
-        None => true,
+        Some(stat) if stat.state == b'Z' => {
+            u32::try_from(stat.process_group_id).map_or(true, process_group_has_live_member)
+        }
+        _ => true,
     }
 }
 

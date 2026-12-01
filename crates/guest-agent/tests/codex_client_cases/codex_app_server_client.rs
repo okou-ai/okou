@@ -3,11 +3,15 @@ use crate::common;
 use std::collections::HashMap;
 use std::future::{Future, poll_fn};
 use std::ops::{Deref, DerefMut};
+#[cfg(target_os = "linux")]
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::task::Poll;
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
+use cli_test_support::procfs::{ProcessStat, parse_process_stat};
 use guest_agent::cli::codex_app_server::{
     CodexAppServerClient, CodexAppServerConfig, CodexAppServerError, InitializeResponse,
 };
@@ -1345,17 +1349,10 @@ fn process_group_exists(pgid: i32) -> Result<bool, String> {
 #[cfg(target_os = "linux")]
 fn linux_process_identity(pid: u32) -> Result<Option<LinuxProcessIdentity>, String> {
     let stat_path = format!("/proc/{pid}/stat");
-    let stat = match std::fs::read_to_string(&stat_path) {
-        Ok(stat) => stat,
-        Err(error) if linux_proc_task_disappeared(&error) => return Ok(None),
-        Err(error) => return Err(format!("read {stat_path}: {error}")),
-    };
-
-    let process_stat =
-        parse_linux_process_stat(&stat).map_err(|error| format!("parse {stat_path}: {error}"))?;
-    Ok(Some(LinuxProcessIdentity {
-        process_group_id: process_stat.process_group_id,
-        start_time_ticks: process_stat.start_time_ticks,
+    let stat = read_linux_process_stat(Path::new(&stat_path))?;
+    Ok(stat.map(|stat| LinuxProcessIdentity {
+        process_group_id: stat.process_group_id,
+        start_time_ticks: stat.start_time_ticks,
     }))
 }
 
@@ -1375,13 +1372,6 @@ fn linux_procfs_available() -> bool {
 }
 
 #[cfg(target_os = "linux")]
-struct LinuxProcessStat {
-    state: char,
-    process_group_id: i32,
-    start_time_ticks: u64,
-}
-
-#[cfg(target_os = "linux")]
 fn linux_process_group_has_no_live_members(pgid: i32) -> Result<bool, String> {
     if !linux_procfs_available() {
         return Ok(false);
@@ -1398,15 +1388,10 @@ fn linux_process_group_has_no_live_members(pgid: i32) -> Result<bool, String> {
             continue;
         }
 
-        let stat_path = entry.path().join("stat");
-        let stat = match std::fs::read_to_string(&stat_path) {
-            Ok(stat) => stat,
-            Err(error) if linux_proc_task_disappeared(&error) => continue,
-            Err(error) => return Err(format!("read {}: {error}", stat_path.display())),
+        let Some(stat) = read_linux_process_stat(&entry.path().join("stat"))? else {
+            continue;
         };
-        let process_stat = parse_linux_process_stat(&stat)
-            .map_err(|error| format!("parse {}: {error}", stat_path.display()))?;
-        if process_stat.process_group_id == pgid && !matches!(process_stat.state, 'Z' | 'X' | 'x') {
+        if stat.process_group_id == pgid && !matches!(stat.state, b'Z' | b'X' | b'x') {
             return Ok(false);
         }
     }
@@ -1425,35 +1410,15 @@ fn linux_process_group_has_no_live_members(_pgid: i32) -> Result<bool, String> {
 }
 
 #[cfg(target_os = "linux")]
-fn parse_linux_process_stat(stat: &str) -> Result<LinuxProcessStat, String> {
-    let (_comm, fields_text) = stat
-        .rsplit_once(") ")
-        .ok_or_else(|| "missing command terminator".to_string())?;
-    let fields = fields_text.split_whitespace().collect::<Vec<_>>();
-    let state = fields
-        .first()
-        .and_then(|state| {
-            let mut chars = state.chars();
-            let state = chars.next()?;
-            chars.next().is_none().then_some(state)
-        })
-        .ok_or_else(|| "invalid process state field".to_string())?;
-    let process_group_id = fields
-        .get(2)
-        .ok_or_else(|| "missing process group field".to_string())?
-        .parse::<i32>()
-        .map_err(|error| format!("invalid process group field: {error}"))?;
-    let start_time_ticks = fields
-        .get(19)
-        .ok_or_else(|| "missing start time field".to_string())?
-        .parse::<u64>()
-        .map_err(|error| format!("invalid start time field: {error}"))?;
-
-    Ok(LinuxProcessStat {
-        state,
-        process_group_id,
-        start_time_ticks,
-    })
+fn read_linux_process_stat(stat_path: &Path) -> Result<Option<ProcessStat>, String> {
+    let stat = match std::fs::read(stat_path) {
+        Ok(stat) => stat,
+        Err(error) if linux_proc_task_disappeared(&error) => return Ok(None),
+        Err(error) => return Err(format!("read {}: {error}", stat_path.display())),
+    };
+    parse_process_stat(&stat)
+        .map(Some)
+        .map_err(|error| format!("parse {}: {error}", stat_path.display()))
 }
 
 fn assert_process_exited(pid: u32) -> Result<(), String> {
