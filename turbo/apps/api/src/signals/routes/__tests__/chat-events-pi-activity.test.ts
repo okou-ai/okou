@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import {
@@ -12,6 +13,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
+import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
@@ -309,6 +311,35 @@ describe("chat-events-pi-activity", () => {
         );
       });
       await flushWaitUntilForTest();
+
+      server.use(
+        http.get(
+          `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
+          () => {
+            return HttpResponse.json({
+              revision: "pi-live-activity",
+              entries: [
+                {
+                  sequence: 2,
+                  index: 0,
+                  kind: "tool",
+                  name: "bash",
+                  callId: "tool-bash-1",
+                  excerpt: JSON.stringify({ command: cliCommand }),
+                },
+                {
+                  sequence: 2,
+                  index: 1,
+                  kind: "tool",
+                  name: "read",
+                  callId: "tool-read-1",
+                  excerpt: JSON.stringify({ path: fileName }),
+                },
+              ],
+            });
+          },
+        ),
+      );
 
       const summary = await chatActor.run(() => {
         return accept(

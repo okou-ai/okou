@@ -1547,7 +1547,8 @@ describe("internal Discord run callbacks", () => {
       const channelCountBeforeHeartbeat = provider.channels.size;
 
       mockNow(start + 9000);
-      await webhooks.requestAgentHeartbeat(
+      await webhooks.requestIntegrationHeartbeat(
+        "discord",
         { runId: execution.runId },
         callbackSandboxHeaders(execution.sandboxToken),
         [200],
@@ -1659,7 +1660,8 @@ describe("internal Discord run callbacks", () => {
       expect(updateResponse.body.messages[0]?.channelId).toBe(mention.id);
 
       mockNow(start + 9000);
-      await webhooks.requestAgentHeartbeat(
+      await webhooks.requestIntegrationHeartbeat(
+        "discord",
         { runId: execution.runId },
         callbackSandboxHeaders(execution.sandboxToken),
         [200],
@@ -1871,7 +1873,7 @@ describe("internal Discord run callbacks", () => {
   );
 
   it(
-    "internal-callbacks-discord-042 shows typing on admission and refreshes it from Runner heartbeats until the reply",
+    "internal-callbacks-discord-042 shows typing on admission and refreshes it from integration heartbeats until the reply",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = now();
@@ -1886,7 +1888,8 @@ describe("internal Discord run callbacks", () => {
       expect(provider.typingChannels).toStrictEqual([thread.id]);
 
       mockNow(start + 9000);
-      const heartbeat = await webhooks.requestAgentHeartbeat(
+      const heartbeat = await webhooks.requestIntegrationHeartbeat(
+        "discord",
         { runId: execution.runId },
         callbackSandboxHeaders(execution.sandboxToken),
         [200],
@@ -1895,7 +1898,7 @@ describe("internal Discord run callbacks", () => {
 
       expect(heartbeat.body).toStrictEqual({
         ok: true,
-        typingRefreshIntervalSeconds: 6,
+        active: true,
       });
       expect(provider.typingChannels).toStrictEqual([thread.id, thread.id]);
 
@@ -1907,14 +1910,15 @@ describe("internal Discord run callbacks", () => {
       expect(provider.sentMessages).toHaveLength(1);
 
       mockNow(start + 18_000);
-      const lateHeartbeat = await webhooks.requestAgentHeartbeat(
+      const lateHeartbeat = await webhooks.requestIntegrationHeartbeat(
+        "discord",
         { runId: execution.runId },
         callbackSandboxHeaders(execution.sandboxToken),
-        [404],
+        [200],
       );
       await flushWaitUntilForTest();
 
-      expect(lateHeartbeat.status).toBe(404);
+      expect(lateHeartbeat.body).toStrictEqual({ ok: true, active: false });
       expect(provider.typingChannels).toStrictEqual([thread.id, thread.id]);
     },
   );

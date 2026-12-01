@@ -78,12 +78,13 @@ type DiscordRun = Awaited<ReturnType<typeof startDiscordRun>>;
 
 async function heartbeat(run: DiscordRun) {
   mockNow(now() + 9000);
-  const response = await callbacks.requestAgentHeartbeat(
+  const response = await callbacks.requestIntegrationHeartbeat(
+    "discord",
     { runId: run.execution.runId },
     run.headers,
     [200],
   );
-  expect(response.body).toMatchObject({ ok: true });
+  expect(response.body).toStrictEqual({ ok: true, active: true });
   await flushWaitUntilForTest();
 }
 

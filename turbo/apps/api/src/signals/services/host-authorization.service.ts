@@ -26,7 +26,7 @@ import { sshCredentials } from "@okouai/db/schema/ssh-credential";
 import { chatThreadSshAccessOverrides } from "@okouai/db/schema/chat-thread-ssh-access-override";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 

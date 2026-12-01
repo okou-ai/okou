@@ -7,7 +7,9 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use guest_contracts::runtime_paths::{PrivateFileReplacementTarget, replace_private_atomic};
+use guest_contracts::runtime_paths::{
+    PrivateFileReplacementTarget, replace_private_atomic_ephemeral,
+};
 use guest_telemetry::log_warn;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -357,7 +359,8 @@ impl ActivitySnapshotStore {
             };
             match serde_json::to_vec(&snapshot) {
                 Ok(bytes) => {
-                    if let Err(error) = replace_private_atomic(
+                    // Readers need a complete snapshot while this VM is live.
+                    if let Err(error) = replace_private_atomic_ephemeral(
                         path,
                         &bytes,
                         PrivateFileReplacementTarget::ReplaceFinalEntry,

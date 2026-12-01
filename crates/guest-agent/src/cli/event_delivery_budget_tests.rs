@@ -223,7 +223,15 @@ async fn sender_preserves_normal_bytes_and_accounts_for_exact_request_envelopes(
                     });
                 then.status(200);
             });
-            let runtime = EventDeliveryRuntime::start(http.clone(), RUN_ID).unwrap();
+            let runtime = EventDeliveryRuntime::start_with_options(
+                http.clone(),
+                RUN_ID,
+                super::event_delivery::EventDeliveryOptions {
+                    debug_run: true,
+                    activity_snapshot_path: None,
+                },
+            )
+            .unwrap();
             runtime
                 .sender()
                 .try_send_for_framework(19, event, framework, &SecretMasker::from_raw(""))
@@ -335,7 +343,15 @@ async fn collaboration_fallback_preserves_structure_beyond_content_discovery_lim
                 });
             then.status(200);
         });
-        let runtime = EventDeliveryRuntime::start(http.clone(), RUN_ID).unwrap();
+        let runtime = EventDeliveryRuntime::start_with_options(
+            http.clone(),
+            RUN_ID,
+            super::event_delivery::EventDeliveryOptions {
+                debug_run: true,
+                activity_snapshot_path: None,
+            },
+        )
+        .unwrap();
         runtime
             .sender()
             .try_send_for_framework(19, event, Framework::Codex, &SecretMasker::from_raw(""))
@@ -405,7 +421,15 @@ async fn irreducible_events_are_skipped_and_later_uploads_advance_across_gaps() 
         }
         (framework, event)
     }) {
-        let runtime = EventDeliveryRuntime::start(http.clone(), RUN_ID).unwrap();
+        let runtime = EventDeliveryRuntime::start_with_options(
+            http.clone(),
+            RUN_ID,
+            super::event_delivery::EventDeliveryOptions {
+                debug_run: true,
+                activity_snapshot_path: None,
+            },
+        )
+        .unwrap();
         runtime
             .sender()
             .try_send_for_framework(19, event.take(), framework, &SecretMasker::from_raw(""))

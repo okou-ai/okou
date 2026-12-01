@@ -1,9 +1,7 @@
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
-import { and, eq, inArray, sql } from "drizzle-orm";
-import { pgIntegerDecoder } from "../../lib/db-structured-result";
+import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
+import { eq } from "drizzle-orm";
 import { command } from "ccstate";
 
 import { db$ } from "../external/db";
@@ -135,19 +133,10 @@ class RunContentOwnershipChangedError extends Error {
   }
 }
 
-export interface RunTypingDelivery {
-  readonly telegram: boolean;
-  readonly agentPhone: boolean;
-}
-
-const TELEGRAM_TYPING = 1;
-const AGENT_PHONE_TYPING = 2;
-
 export interface RunContentOwnership {
   readonly userId: string;
   readonly orgId: string;
   readonly triggerSource: string | null;
-  readonly typingDelivery: RunTypingDelivery;
   readonly thread: {
     readonly chatThreadId: string;
     readonly userId: string;
@@ -178,34 +167,6 @@ export const prepareRunOutputOwnership$ = command(
     return (async () => {
       return await observeOutputFailure(
         (async () => {
-          // Probe callback metadata once as part of the run lookup. The
-          // consumers still validate targets and current delivery state.
-          const typingDelivery = db
-            .select({
-              channels: sql`coalesce(bit_or(
-                (case when ${agentRunCallbacks.internalKind} = 'telegram:chat'
-                    or (${agentRunCallbacks.internalKind} = 'chat'
-                      and ${agentRunCallbacks.payload} ? 'telegramDelivery')
-                  then ${TELEGRAM_TYPING}::int else 0 end)
-                |
-                (case when ${agentRunCallbacks.internalKind} = 'agentphone:chat'
-                    or (${agentRunCallbacks.internalKind} = 'chat'
-                      and ${agentRunCallbacks.payload} ? 'agentphoneDelivery')
-                  then ${AGENT_PHONE_TYPING}::int else 0 end)
-              ), 0)`.mapWith(pgIntegerDecoder),
-            })
-            .from(agentRunCallbacks)
-            .where(
-              and(
-                eq(agentRunCallbacks.runId, agentRuns.id),
-                eq(agentRunCallbacks.status, "pending"),
-                inArray(agentRunCallbacks.internalKind, [
-                  "chat",
-                  "telegram:chat",
-                  "agentphone:chat",
-                ]),
-              ),
-            );
           const [run] = await db
             .select({
               status: agentRuns.status,
@@ -214,9 +175,6 @@ export const prepareRunOutputOwnership$ = command(
               orgId: agentRuns.orgId,
               chatThreadId: agentRuns.chatThreadId,
               triggerSource: agentRuns.triggerSource,
-              typingChannels: sql`(${typingDelivery})`.mapWith(
-                pgIntegerDecoder,
-              ),
               debugRun: activeAgentRuns.debugRun,
             })
             .from(agentRuns)
@@ -246,10 +204,6 @@ export const prepareRunOutputOwnership$ = command(
               userId: run.userId,
               orgId: run.orgId,
               triggerSource: run.triggerSource,
-              typingDelivery: Object.freeze({
-                telegram: (run.typingChannels & TELEGRAM_TYPING) !== 0,
-                agentPhone: (run.typingChannels & AGENT_PHONE_TYPING) !== 0,
-              }),
               thread: thread ? Object.freeze(thread) : null,
             }),
             modelProvider: run.modelProvider,

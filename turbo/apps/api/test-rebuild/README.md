@@ -770,11 +770,11 @@ CI 46608321931 found the older CIMD reauthorization fixture did not model public
 
 #52323 landed during closeout. The upstream audit records the ordered WAV and FLAC MCP upload, send and playback behavior as pf-308. The merge preserves independent pf-094 coverage for WAV.
 
-### Round 79 public API journeys (in progress: 26 / 50 committed)
+### Round 79 public API journeys (in progress: 31 / 50 committed)
 
 Round 79 resumed from PR #50894 head `179ed887` with a deduplicated candidate table (`round-79-candidates.tsv`, 72 unique IDs across existing revisits, slow-setup Run cases, and reserves) targeting 50 distinct canonical IDs of effective improvements (both new rewrites and truly resolved old revisits). Pure probes, held/over-budget items, unchanged re-runs, and split rows are excluded from the count; `vnc-authorization-003` assertions and timing evidence remain untouched.
 
-This run completed, verified (Prettier, gate, scoped normal + type-aware Oxlint, scoped typecheck, and 1 no-CI shuffled Vitest run), committed, and pushed **23 / 50** unique canonical IDs across 8 new public test files:
+The first segment completed, verified (Prettier, gate, scoped normal + type-aware Oxlint, scoped typecheck, and 1 no-CI shuffled Vitest run), committed, and pushed **23 / 50** unique canonical IDs across 8 new public test files:
 
 - `uploads-complete-public-run.test.ts`: `uploads-complete-004` (800 ms)
 - `workflow-execution-public-run.test.ts`: `workflows-002` (800 ms), `workflow-execution-distribution-005` (1000 ms)
@@ -794,3 +794,11 @@ Main was synchronized at `08a73c76`. Upstream `#52321` rolled out member-wide co
 R79 continuation resolved three more independent IDs: `browser-reuse-009` (800 ms), `webhooks-github-workflow-003` (1000 ms), and `internal-callbacks-discord-025` (1000 ms). The private attachment send fixture now configures its Runner group, resolving the shard 8 error. The fixture repair is outside the 50-ID count. The two-window Browser probe hit 1000 ms; the Discord admission failure after provider removal exceeded 1000 ms and saw a provider access failure. Those IDs remain on the candidate list with failure evidence in `round-79-cold.tsv`.
 
 Synchronized main through `1ddf4cae`. #52494 removes retired connector eligibility storage. #52495 retires rollout settings and limits the Antigravity add switch to creating new sign-ins. The merge carries those defaults into the applicable API tests while preserving the rewritten public cases. The picker and affected Antigravity/CLI outcomes are recorded as pf-317 through pf-324.
+
+The continuation also accepted `shared-thread-artifacts-001`, `computer-use-host-start-001`, `browser-input-001`, `browser-input-011`, and `workflow-automations-036`, bringing the batch to **31 / 50** distinct IDs. The historical uppercase UUID link probe preserved the legacy URL in the public share instead of returning a managed snapshot. The probe and other held cases have an evidence row in `round-79-cold.tsv`. This continuation performed no Stripe ordinary retests.
+
+The second main synchronization carries #52510 into the affected tests. Typing assertions use the dedicated integration heartbeat and activity summaries read the Runner ingress. The test adaptation retains the legacy test-file deletions. The main synchronization and the private attachment fixture repair contribute no IDs to the batch total.
+
+The 23 IDs accepted in the first segment still map to the same executable cases. After the second synchronization they passed a no-CI shuffled rerun. The Feishu delivery readback and callback now overlap, Telegram waits for the real Runner receipts and issues the membership test credential through a shorter public setup, and the suggestion check uses the first Run's own thread. Timeout constants stay at their original tiers. A passing Telegram queue replay recorded 837.1 ms including fixture work at the existing 800 ms tier; cold timing remains sensitive to the sandbox.
+
+The final synchronization includes release metadata through `913da07e`.

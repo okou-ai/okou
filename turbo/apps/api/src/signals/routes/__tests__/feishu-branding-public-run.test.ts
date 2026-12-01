@@ -127,11 +127,31 @@ async function runHostBrandedDelivery(platform: FeishuPlatform) {
     return received;
   });
 
-  const activeRuns = await createRunReadsApi(context).requestListLogs(
-    admin,
-    { triggerSource: platform, limit: 20 },
-    [200],
-  );
+  const answer = "Host-branded Feishu response";
+  const sandboxHeaders = {
+    authorization: `Bearer ${execution.sandboxToken}`,
+  };
+  const [activeRuns] = await Promise.all([
+    createRunReadsApi(context).requestListLogs(
+      admin,
+      { triggerSource: platform, limit: 20 },
+      [200],
+    ),
+    callbacks.requestAgentEvents(
+      {
+        runId: execution.runId,
+        events: [
+          {
+            type: "assistant",
+            sequenceNumber: 1,
+            message: { content: [{ type: "text", text: answer }] },
+          },
+        ],
+      },
+      sandboxHeaders,
+      [200],
+    ),
+  ]);
   expect(
     activeRuns.body.data.some((entry) => {
       return entry.id === execution.runId && entry.prompt.includes(prompt);
@@ -139,24 +159,6 @@ async function runHostBrandedDelivery(platform: FeishuPlatform) {
   ).toBeTruthy();
   expect(execution.appendSystemPrompt ?? "").toContain("Your name is Okou.");
 
-  const answer = "Host-branded Feishu response";
-  const sandboxHeaders = {
-    authorization: `Bearer ${execution.sandboxToken}`,
-  };
-  await callbacks.requestAgentEvents(
-    {
-      runId: execution.runId,
-      events: [
-        {
-          type: "assistant",
-          sequenceNumber: 1,
-          message: { content: [{ type: "text", text: answer }] },
-        },
-      ],
-    },
-    sandboxHeaders,
-    [200],
-  );
   await callbacks.requestAgentComplete(
     {
       runId: execution.runId,

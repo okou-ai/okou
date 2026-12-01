@@ -606,6 +606,7 @@ async fn deliver_pi_rpc(
         api_url: server.base_url.clone(),
         api_token: "test-token".into(),
         cli_agent_type: "pi".into(),
+        debug_run: "1".into(),
         test_pi_cli_path: Some(okou.to_string_lossy().into_owned()),
         home: Some(tmp.path().to_string_lossy().into_owned()),
         run_payload_file: payload_path.to_string_lossy().into_owned(),

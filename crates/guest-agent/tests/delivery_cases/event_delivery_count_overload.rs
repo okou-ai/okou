@@ -67,6 +67,7 @@ async fn claude_code_event_delivery_count_overload_keeps_recent_events()
             &server.base_url,
         )
         .env(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token")
+        .env(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1")
         .env(
             guest_contracts::env::CANONICAL_SANDBOX_ID_ENV,
             "00000000-0000-4000-8000-000000000abc",

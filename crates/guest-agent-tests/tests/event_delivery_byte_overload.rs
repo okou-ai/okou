@@ -53,6 +53,7 @@ async fn claude_code_event_delivery_byte_overload_keeps_recent_events()
             &server.base_url,
         );
         std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
+        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
     }
     let runtime = common::guest_runtime_from_process_env()?;
     let agent_log_file = runtime.paths.agent_log_file().to_string();

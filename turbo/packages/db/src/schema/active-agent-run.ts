@@ -1,17 +1,14 @@
 import { sql } from "drizzle-orm";
 import {
-  boolean,
   check,
   index,
   jsonb,
   pgTable,
   text,
-  timestamp,
   uniqueIndex,
-  uuid,
 } from "drizzle-orm/pg-core";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
-import { agentRuns } from "./agent-run";
+import { activeAgentRunColumns } from "../columns/active-agent-run";
 
 /**
  * Narrow, per-run state that exists while a runner may still work on the run.
@@ -19,7 +16,7 @@ import { agentRuns } from "./agent-run";
  * pending or running run until that run turns terminal. A never-started run
  * loses it when it turns terminal, and a started run keeps it until its runner
  * reports completion or cleanup declares the runner gone. Heartbeat and
- * activity writes therefore never rewrite the wide `agent_runs` row or its
+ * summary writes therefore never rewrite the wide `agent_runs` row or its
  * indexes. Only immutable identity columns are indexed; mutable fields stay
  * unindexed so single-row updates remain HOT.
  * The unique `chat_thread_id` index is the per-thread active-run lock.
@@ -27,32 +24,12 @@ import { agentRuns } from "./agent-run";
 export const activeAgentRuns = pgTable(
   "active_agent_runs",
   {
-    runId: uuid("run_id")
-      .primaryKey()
-      .references(
-        () => {
-          return agentRuns.id;
-        },
-        { onDelete: "cascade" },
-      ),
-    orgId: text("org_id").notNull(),
-    userId: text("user_id").notNull(),
-    // Immutable after insert and without a foreign key. Null for threadless
-    // runs. The unique index makes this row the thread's active-run lock:
-    // launch inserts it last, and a conflict means the thread is busy.
-    chatThreadId: uuid("chat_thread_id"),
-    lastHeartbeatAt: timestamp("last_heartbeat_at").notNull(),
+    ...activeAgentRunColumns(),
     activityEntries: jsonb("activity_entries")
       .$type<RunActivityEntries>()
       .notNull()
       .default([]),
     activityRevision: text("activity_revision").notNull().default("empty"),
-    summary: text("summary"),
-    summaryRevision: text("summary_revision"),
-    nextAttemptAt: timestamp("next_attempt_at"),
-    claimId: uuid("claim_id"),
-    claimExpiresAt: timestamp("claim_expires_at"),
-    debugRun: boolean("debug_run"),
   },
   (table) => {
     return [

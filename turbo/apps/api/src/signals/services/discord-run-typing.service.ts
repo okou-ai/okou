@@ -19,12 +19,6 @@ import { resolveDiscordProviderAccess } from "./discord-provider-access";
 
 const L = logger("DiscordRunTyping");
 
-/**
- * Discord shows a bot as typing for about ten seconds, so an active run asks
- * its Runner heartbeat to refresh early enough for permission and network work.
- */
-export const DISCORD_TYPING_REFRESH_INTERVAL_SECONDS = 6;
-
 const ACTIVE_RUN_STATUSES = ["pending", "running"] as const;
 /** A skipped first heartbeat must not push the next refresh past ten seconds. */
 const TYPING_REPEAT_HOLD_MS = 1000;

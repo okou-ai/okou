@@ -143,10 +143,6 @@ function resultText(event: AgentEvent): string | null {
   return null;
 }
 
-function callbackOutputText(event: AgentEvent): string | null {
-  return resultText(event) ?? codexAgentMessageText(event);
-}
-
 function latestCandidate(
   events: readonly AgentEvent[],
   extractText: (event: AgentEvent) => string | null,
@@ -214,12 +210,10 @@ interface AssistantEventInsertion {
 function preparedRunOutputProjection(payload: EventConsumerPayload): {
   readonly payload: EventConsumerPayload;
   readonly latestResult: OutputCandidate | null;
-  readonly latestOutput: OutputCandidate | null;
 } {
   return {
     payload,
     latestResult: latestCandidate(payload.events, resultText),
-    latestOutput: latestCandidate(payload.events, callbackOutputText),
   };
 }
 
@@ -229,7 +223,6 @@ interface AdmittedRunOutputArgs {
   readonly payload: EventConsumerPayload;
   readonly thread: MaterializedChatProjection["thread"] | null;
   readonly latestResult: OutputCandidate | null;
-  readonly latestOutput: OutputCandidate | null;
   readonly diagnostics: RunOutputDiagnostics;
   readonly insertion: AssistantEventInsertion | undefined;
   readonly eventPublished: boolean;
@@ -295,7 +288,6 @@ const materializeAdmittedRunOutputEvents$ = command(
       set(upsertRunOutputMaterialization$, {
         runId: payload.runId,
         latestResult: args.latestResult,
-        latestOutput: args.latestOutput,
       }),
       signal,
     );
@@ -457,7 +449,6 @@ const materializePreparedRunOutputEvents$ = command(
         payload: prepared.payload,
         thread,
         latestResult: prepared.latestResult,
-        latestOutput: prepared.latestOutput,
         insertion,
         eventPublished,
         diagnostics,

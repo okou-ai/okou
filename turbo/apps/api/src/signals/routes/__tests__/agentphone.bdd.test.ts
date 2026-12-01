@@ -3884,14 +3884,15 @@ describe("AgentPhone iMessage group lifecycle", () => {
       expect(execution.appendSystemPrompt).not.toContain(providerOnly);
       const heartbeat = await createWebhookCallbackApi(
         context,
-      ).requestAgentHeartbeat(
+      ).requestIntegrationHeartbeat(
+        "agentphone",
         { runId: execution.runId },
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
       expect(heartbeat.body).toMatchObject({
         ok: true,
-        typingRefreshIntervalSeconds: 4,
+        active: true,
       });
       await phone.complete(execution);
       expect(phone.replies()).toMatchObject([

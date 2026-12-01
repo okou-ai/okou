@@ -118,15 +118,12 @@ describe("Agent suggestions public runs", () => {
     async () => {
       const first = await startOwnedAgentRun();
       const second = await startOwnedAgentRun();
-      const firstThread = await chatFiles.createThread(first.actor, {
-        title: "First owner thread",
-      });
       const firstCard = await accept(
         feedClient.create({
           headers: first.runHeaders,
           body: buildSuggestion({
             title: "Continue first owner thread",
-            threadId: firstThread.id,
+            threadId: first.threadId,
           }),
         }),
         [200],
@@ -138,34 +135,36 @@ describe("Agent suggestions public runs", () => {
       );
       expect(secondListBefore.body.items).toStrictEqual([]);
 
-      await accept(
-        feedClient.consume({
-          headers: memberHeaders(second.actor),
-          params: { id: firstCard.body.id },
-          body: { optionId: "review" },
-        }),
-        [409],
-      );
-
-      await accept(
-        feedClient.update({
-          headers: second.runHeaders,
-          params: { id: firstCard.body.id },
-          body: { priority: 50 },
-        }),
-        [409],
-      );
-
-      await accept(
-        feedClient.create({
-          headers: second.runHeaders,
-          body: buildSuggestion({
-            title: "Foreign target attempt",
-            threadId: firstThread.id,
+      await Promise.all([
+        accept(
+          feedClient.consume({
+            headers: memberHeaders(second.actor),
+            params: { id: firstCard.body.id },
+            body: { optionId: "review" },
           }),
-        }),
-        [404],
-      );
+          [409],
+        ),
+
+        accept(
+          feedClient.update({
+            headers: second.runHeaders,
+            params: { id: firstCard.body.id },
+            body: { priority: 50 },
+          }),
+          [409],
+        ),
+
+        accept(
+          feedClient.create({
+            headers: second.runHeaders,
+            body: buildSuggestion({
+              title: "Foreign target attempt",
+              threadId: first.threadId,
+            }),
+          }),
+          [404],
+        ),
+      ]);
 
       const secondCard = await accept(
         feedClient.create({
@@ -190,7 +189,7 @@ describe("Agent suggestions public runs", () => {
                   id: "hijack",
                   label: "Open foreign thread",
                   description: "Should be refused",
-                  threadId: firstThread.id,
+                  threadId: first.threadId,
                   draft: suggestionDraft("Foreign thread follow-up"),
                 },
               ],

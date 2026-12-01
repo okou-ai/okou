@@ -296,7 +296,7 @@ const syncCanonicalSlackThreadStatus$ = command(
     );
     signal.throwIfAborted();
     const client = createSlackClient(botToken);
-    // A delayed progress callback or Stop retry must not revive stopped work.
+    // A delayed reconciliation or Stop retry must not revive stopped work.
     let appliedStatus = (await set(
       canonicalSlackThreadHasOutstandingWork$,
       target,

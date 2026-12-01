@@ -16,7 +16,7 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockEnv } from "../../../lib/env";
+import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -30,6 +30,7 @@ import {
   createAgentPhoneBddApi,
   uniquePhoneHandle,
 } from "./helpers/api-bdd-agentphone";
+import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
   createBddIntegrationApi,
@@ -49,7 +50,7 @@ import {
 } from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
-import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
+import { publicRunOwner } from "./helpers/public-run-owner";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -58,9 +59,6 @@ const callbacks = createWebhookCallbackApi(context);
 const chatFiles = createChatFilesBddApi(context);
 const integrations = createBddIntegrationApi(context);
 const agentPhone = createAgentPhoneBddApi(context);
-const credentials = createRunExecutionCredentials(context, {
-  preferences: false,
-});
 
 const SESSION = Object.freeze({ authorization: "Bearer clerk-session" });
 const AGENTPHONE_API = "https://api.agentphone.test";
@@ -210,8 +208,31 @@ describe("Telegram and WhatsApp public runs", () => {
     async () => {
       const member = bdd.user({ orgRole: "org:member" });
       const admin = bdd.user({ orgId: member.orgId, orgRole: "org:admin" });
-      const token = await credentials.okouToken(member);
-      await credentials.removeMember(member, admin);
+      bdd.acceptStorageWrites();
+      runs.acceptStorageDownloads();
+      runs.acceptTelemetryIngest();
+      mockOptionalEnv("OPENROUTER_API_KEY", "bdd-issued-credential-key");
+      await Promise.all([
+        runs.configureRunnerGroup(),
+        runs.grantProEntitlement(admin),
+      ]);
+      await bdd.completeOnboarding(member);
+      const ownedRun = publicRunOwner(context, member);
+      const token = await ownedRun.run(async () => {
+        const sent = await chatFiles.sendAndLaunch(member, {
+          model: null,
+          prompt: "Use my Telegram integration",
+        });
+        const execution = await ownedRun.executionInput(sent.runId);
+        return okouTokenFromExecution(execution);
+      });
+      await ownedRun.cleanup();
+      const auth = createAuthOrgBddApi(context);
+      auth.mockClerkOrg(admin, {
+        members: [{ actor: admin }, { actor: member }],
+        createdBy: admin.userId,
+      });
+      await auth.removeMember(admin, { email: member.email });
 
       context.mocks.clerk.authenticateRequest.mockResolvedValue({
         isAuthenticated: false,
@@ -309,7 +330,6 @@ describe("Telegram and WhatsApp public runs", () => {
           }),
           [200],
         );
-        await flushWaitUntilForTest();
       };
 
       const firstExec = await owner.run(async () => {
@@ -325,6 +345,7 @@ describe("Telegram and WhatsApp public runs", () => {
 
       const queuedText = "follow-up Telegram prompt for queue rebuild";
       await postDm(2202, queuedText);
+      await flushWaitUntilForTest();
 
       const eventsWhileQueued = await readProjectedChatEvents(context, {
         threadId,
@@ -343,25 +364,10 @@ describe("Telegram and WhatsApp public runs", () => {
       const firstSandboxHeaders = {
         authorization: `Bearer ${firstExec.sandboxToken}`,
       };
-      await callbacks.requestAgentEvents(
-        {
-          runId: firstExec.runId,
-          events: [
-            {
-              type: "assistant",
-              sequenceNumber: 1,
-              message: { content: [{ type: "text", text: "First done" }] },
-            },
-          ],
-        },
-        firstSandboxHeaders,
-        [200],
-      );
       await callbacks.requestAgentComplete(
         {
           runId: firstExec.runId,
           exitCode: 0,
-          lastEventSequence: 1,
           completion: {
             cliAgentType: "claude-code",
             cliAgentSessionId: `tg-q-${firstExec.runId}`,
@@ -371,8 +377,6 @@ describe("Telegram and WhatsApp public runs", () => {
         firstSandboxHeaders,
         [200],
       );
-      await flushWaitUntilForTest();
-
       const secondExec = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(secondExec.runId, secondExec.sandboxToken);
 

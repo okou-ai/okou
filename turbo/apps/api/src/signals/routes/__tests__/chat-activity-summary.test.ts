@@ -84,6 +84,27 @@ describe("thread activity summary", () => {
     };
   }
 
+  function returnRunnerActivity(
+    runId: string,
+    entry: {
+      readonly name: string;
+      readonly callId: string;
+      readonly excerpt: string;
+    },
+  ) {
+    server.use(
+      http.get(
+        `https://:runnerHost/runners/:runnerId/control/runs/${runId}/activity`,
+        () => {
+          return HttpResponse.json({
+            revision: "runner-activity-fixture",
+            entries: [{ sequence: 1, index: 0, kind: "tool", ...entry }],
+          });
+        },
+      ),
+    );
+  }
+
   async function requestSummary(
     actor: ApiTestUser | null,
     threadId: string,
@@ -263,13 +284,18 @@ describe("thread activity summary", () => {
   );
 
   it(
-    "chat-activity-summary-003 retains activity for tool output PostgreSQL cannot store verbatim",
+    "chat-activity-summary-003 summarizes live Runner tool activity containing non-PostgreSQL characters",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
         return vertexTextResponse("Preparing the launch checklist");
       });
       const run = await startTrackedRun();
+      returnRunnerActivity(run.runId, {
+        name: `${"a".repeat(99)}🚀`,
+        callId: "call-emoji-🚀",
+        excerpt: "echo \u0000 \uD800 release-check",
+      });
 
       await webhooks.requestAgentEvents(
         {
@@ -322,13 +348,18 @@ describe("thread activity summary", () => {
   );
 
   it(
-    "chat-activity-summary-005 captures public tools before results after commentary, without demand generation or history writes",
+    "chat-activity-summary-005 summarizes live Runner tools on demand without writing to thread history",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
         return vertexTextResponse("Preparing the launch checklist");
       });
       const run = await startTrackedRun();
+      returnRunnerActivity(run.runId, {
+        name: "search",
+        callId: "call-search-1",
+        excerpt: '{"query":"launch checklist"}',
+      });
 
       await webhooks.requestAgentEvents(
         {
@@ -362,7 +393,7 @@ describe("thread activity summary", () => {
         [200],
       );
 
-      // The webhook acknowledges the batch before its activity snapshot is available.
+      // Settle the accepted Chat output before comparing public history.
       await flushWaitUntilForTest();
 
       const beforeEvents = await fixture.chat.listThreadEvents(

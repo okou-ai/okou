@@ -202,14 +202,15 @@ async function whatsappTask() {
     for (let heartbeat = 1; heartbeat <= 8; heartbeat += 1) {
       time += 4000;
       mockNow(time);
-      const receipt = await callbacks.requestAgentHeartbeat(
+      const receipt = await callbacks.requestIntegrationHeartbeat(
+        "agentphone",
         { runId },
         headers,
         [200],
       );
       expect(receipt.body).toMatchObject({
         ok: true,
-        typingRefreshIntervalSeconds: 4,
+        active: true,
       });
       await flushWaitUntilForTest();
       expect(typing).toHaveLength(intake + heartbeat);
@@ -231,7 +232,7 @@ async function whatsappTask() {
       [200],
     );
     await flushWaitUntilForTest();
-    expect(typing).toHaveLength(intake + 9);
+    expect(typing).toHaveLength(intake + 8);
   }
   async function completed() {
     await callbacks.requestAgentComplete(

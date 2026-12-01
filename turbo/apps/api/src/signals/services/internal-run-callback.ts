@@ -34,7 +34,7 @@ export type InternalRunCallbackDispatchResult =
 export interface InternalRunCallbackEnvelope {
   readonly callbackId: string;
   readonly runId: string;
-  readonly status: "completed" | "failed" | "progress";
+  readonly status: "completed" | "failed";
   readonly payload: unknown;
 }
 

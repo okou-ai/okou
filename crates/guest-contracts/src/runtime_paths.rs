@@ -1086,6 +1086,7 @@ fn replace_private_atomic_non_unix(
     path: &Path,
     bytes: &[u8],
     _target: PrivateFileReplacementTarget,
+    sync_file: impl FnOnce(&File) -> io::Result<()>,
 ) -> io::Result<()> {
     ensure_parent_dir(path)?;
     let temp_path = path.with_file_name(format!(".vm0-private-replacement-{}", Uuid::new_v4()));
@@ -1096,7 +1097,7 @@ fn replace_private_atomic_non_unix(
     let operation = (|| {
         set_file_private(&file)?;
         file.write_all(bytes)?;
-        file.sync_all()?;
+        sync_file(&file)?;
         fs::rename(&temp_path, path)
     })();
     if operation.is_err() {
@@ -1134,7 +1135,31 @@ pub fn replace_private_atomic(
     }
     #[cfg(not(unix))]
     {
-        replace_private_atomic_non_unix(path.as_ref(), bytes.as_ref(), target)
+        replace_private_atomic_non_unix(path.as_ref(), bytes.as_ref(), target, File::sync_all)
+    }
+}
+
+/// Atomically publish a runtime-private file needed only while its sandbox
+/// is live. This uses the same path and replacement policy as
+/// [`replace_private_atomic`] without syncing the file or parent directory.
+pub fn replace_private_atomic_ephemeral(
+    path: impl AsRef<Path>,
+    bytes: impl AsRef<[u8]>,
+    target: PrivateFileReplacementTarget,
+) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        replace_private_atomic_unix(
+            path.as_ref(),
+            bytes.as_ref(),
+            target,
+            |_| Ok(()),
+            |_| Ok(()),
+        )
+    }
+    #[cfg(not(unix))]
+    {
+        replace_private_atomic_non_unix(path.as_ref(), bytes.as_ref(), target, |_| Ok(()))
     }
 }
 

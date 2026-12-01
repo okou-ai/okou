@@ -8,7 +8,7 @@ import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhook
 import { captureBillingRunTerminalSql } from "@okouai/db/operations/billing-run-lifecycle";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 import { claimedWorkflowAttachments } from "@okouai/db/schema/claimed-workflow-attachment";
 import { and, count, countDistinct, eq, sql, type SQL } from "drizzle-orm";

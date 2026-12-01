@@ -121,6 +121,7 @@ async fn oversized_claude_events_are_reduced_or_skipped_while_run_completes()
                 &server.base_url,
             )
             .env(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token")
+            .env(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1")
             .env(
                 guest_contracts::env::CANONICAL_SANDBOX_ID_ENV,
                 "00000000-0000-4000-8000-000000000abc",
