@@ -21,6 +21,8 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -421,7 +423,7 @@ class ConversationRouteTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h400dp")
-    fun jumpRevealsAndAcknowledgesTheLatestReplyWhenSuggestionsFillTheViewport() {
+    fun jumpRevealsTheLatestReplyAboveFeedbackWhenSuggestionsFillTheViewport() {
         fixture.indicators = {
             jsonResponse(
                 """{"threads":{"$CHAT_PERSONAL":"unread"},"unreadAt":{"$CHAT_PERSONAL":"$CHAT_DATE"}}""",
@@ -434,18 +436,26 @@ class ConversationRouteTest {
                 historyEventWire(
                     scrollEventId(1),
                     1,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prepare the release."}]}}""",
+                ),
+                historyEventWire(
+                    scrollEventId(2),
+                    2,
                     payload = """{"content":"The release is ready."}""",
                 ),
-                historyEventWire(scrollEventId(2), 2, type = "run.completed", payload = "null"),
+                historyEventWire(scrollEventId(3), 3, type = "run.completed", payload = "null"),
                 historyEventWire(
-                    scrollEventId(3),
-                    3,
+                    scrollEventId(4),
+                    4,
                     type = "output.followups",
                     payload = """{"content":${JsonPrimitive(followups)}}""",
                 ),
             ),
         )
         val model = createListModel()
+        val feedback = SnackbarHostState()
         compose.setContent {
             val list by model.uiState.collectAsStateWithLifecycle()
             OkouTheme {
@@ -454,6 +464,7 @@ class ConversationRouteTest {
                     CHAT_PERSONAL,
                     list,
                     modifier = Modifier.height(160.dp),
+                    feedback = feedback,
                     onFollowup = {},
                 )
             }
@@ -462,13 +473,26 @@ class ConversationRouteTest {
         compose.onNodeWithText("Set up a release checklist").assertIsDisplayed()
         compose.onNodeWithText("The release is ready.").assertIsNotDisplayed()
         assertEquals(0, fixture.readRequests.get())
+        compose.runOnIdle {
+            model.viewModelScope.launch {
+                feedback.showSnackbar(
+                    "Could not stop the task",
+                    duration = SnackbarDuration.Indefinite,
+                )
+            }
+        }
+        compose.onNodeWithText("Could not stop the task").assertIsDisplayed()
 
         val jump =
             hasTestTag("conversation_jump") and
                 hasContentDescription(compose.activity.getString(R.string.conversation_new_reply))
         compose.waitUntilExactlyOneExists(jump, 5_000)
         compose.onNode(jump).performClick()
-        compose.onNodeWithText("The release is ready.").assertIsDisplayed()
+        val reply = compose.onNodeWithText("The release is ready.").assertIsDisplayed()
+        val replyBottom = reply.getUnclippedBoundsInRoot().bottom
+        val fadeTop =
+            compose.onNodeWithTag("conversation_reading_fade").getUnclippedBoundsInRoot().top
+        assertTrue("Reply bottom $replyBottom is below fade top $fadeTop", replyBottom <= fadeTop)
         compose.onNode(jump).assertDoesNotExist()
         compose.waitUntil("reading the latest reply is acknowledged", 5_000) {
             compose.runOnIdle { fixture.readRequests.get() > 0 }
@@ -957,7 +981,7 @@ class ConversationRouteTest {
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun firstReplyPreservesAnOlderAnchorAndDefersReadUntilJumpingToLatest() {
         val received = AtomicInteger(12)
-        val feedback = androidx.compose.material3.SnackbarHostState()
+        val feedback = SnackbarHostState()
         val model = openScrollHistory(received, feedback = feedback)
         val readCount = fixture.readRequests.get()
         compose.onNodeWithTag("conversation").performScrollToIndex(7)
@@ -967,7 +991,7 @@ class ConversationRouteTest {
             model.viewModelScope.launch {
                 feedback.showSnackbar(
                     "Could not stop the task",
-                    duration = androidx.compose.material3.SnackbarDuration.Indefinite,
+                    duration = SnackbarDuration.Indefinite,
                 )
             }
         }
@@ -1239,7 +1263,7 @@ class ConversationRouteTest {
         showConversation: State<Boolean>? = null,
         wallMillis: () -> Long = System::currentTimeMillis,
         indicators: () -> MockResponse = { jsonResponse("""{"threads":{},"unreadAt":{}}""") },
-        feedback: androidx.compose.material3.SnackbarHostState? = null,
+        feedback: SnackbarHostState? = null,
     ): ChatListModel {
         fixture.indicators = indicators
         fixture.historyRows = { request ->

@@ -47,6 +47,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -381,6 +382,23 @@ internal fun ConversationRoute(
                 }
             }
         val density = LocalDensity.current
+        val currentFeedback = feedback?.currentSnackbarData
+        val queueFeedback = feedback?.takeIf {
+            queueOpen &&
+                !missing &&
+                (currentFeedback?.visuals as? ControlFailureSnackbar)?.kind == RunControlKind.Revoke
+        }
+        val paneFeedbackVisible = currentFeedback != null && queueFeedback == null
+        var paneFeedbackHeight by remember(feedback, queueFeedback) { mutableIntStateOf(0) }
+        val waitingForFeedbackLayout = paneFeedbackVisible && paneFeedbackHeight == 0
+        val showFeedbackLane = paneFeedbackVisible || paneFeedbackHeight > 0
+        val endSpacerHeight =
+            if (paneFeedbackHeight > 0) {
+                paneFeedbackHeight +
+                    with(density) {
+                        ReadingEdgeFadeHeight.roundToPx() - TimelineEndPadding.roundToPx()
+                    }
+            } else 0
         val jumpDistance = with(density) { 80.dp.roundToPx() }
         // Measure the tail and the nearest four rows, including their message spacing.
         val recentKeys =
@@ -555,12 +573,21 @@ internal fun ConversationRoute(
         val completionAnchor = completion?.anchorKey
         val completingReply = latestConfirmed?.takeIf { it == completionAnchor }
         val latestAtReadingEdge by
-            remember(position, latestConfirmed, completionAnchor) {
+            remember(
+                position,
+                latestConfirmed,
+                completionAnchor,
+                endSpacerHeight,
+                waitingForFeedbackLayout,
+            ) {
                 derivedStateOf {
                     val laidOut = position.layoutInfo.visibleItemsInfo
                     val latest = laidOut.firstOrNull { it.key == latestConfirmed }
                     when {
+                        waitingForFeedbackLayout -> false
                         latest == null && latestConfirmed != null -> false
+                        latest != null && endSpacerHeight > 0 && latest.offset < endSpacerHeight ->
+                            false
                         atEnd -> laidOut.any { it.key == TimelineEnd }
                         latest != null && latest.key == completionAnchor ->
                             // Suggestions can fill a short viewport below the newest reply.
@@ -694,16 +721,6 @@ internal fun ConversationRoute(
         }
         val contentWidth = Modifier.widthIn(max = ConversationContentMaxWidth)
         val avatarViewport = remember { LayoutBoundsHolder() }
-        val currentFeedback = feedback?.currentSnackbarData
-        val queueFeedback = feedback?.takeIf {
-            queueOpen &&
-                !missing &&
-                (currentFeedback?.visuals as? ControlFailureSnackbar)?.kind == RunControlKind.Revoke
-        }
-        val paneFeedbackVisible = currentFeedback != null && queueFeedback == null
-        var paneFeedbackHeight by remember { mutableStateOf(0) }
-        val feedbackInset =
-            if (paneFeedbackVisible) with(density) { paneFeedbackHeight.toDp() } else 0.dp
         Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             BoxWithConstraints(
                 Modifier.weight(1f).fillMaxWidth(),
@@ -741,12 +758,7 @@ internal fun ConversationRoute(
                     item(key = TimelineEnd) {
                         Box(
                             Modifier.fillMaxWidth()
-                                .height(
-                                    if (paneFeedbackVisible)
-                                        (feedbackInset + ReadingEdgeFadeHeight - TimelineEndPadding)
-                                            .coerceAtLeast(0.dp)
-                                    else 0.dp,
-                                )
+                                .height(with(density) { endSpacerHeight.toDp() })
                                 .onSizeChanged { recentSizes[TimelineEnd] = it.height },
                         )
                     }
@@ -866,7 +878,7 @@ internal fun ConversationRoute(
                         item(key = TimelineStart) {}
                     }
                 }
-                if (positioned && (paneFeedbackVisible || !atEnd && position.canScrollBackward)) {
+                if (positioned && (showFeedbackLane || !atEnd && position.canScrollBackward)) {
                     val background = MaterialTheme.colorScheme.background
                     Column(contentWidth.align(Alignment.BottomCenter).fillMaxWidth()) {
                         Box(
@@ -877,10 +889,10 @@ internal fun ConversationRoute(
                                     Brush.verticalGradient(listOf(Color.Transparent, background)),
                                 ),
                         )
-                        if (feedbackInset > 0.dp) {
+                        if (paneFeedbackHeight > 0) {
                             Box(
                                 Modifier.fillMaxWidth()
-                                    .height(feedbackInset)
+                                    .height(with(density) { paneFeedbackHeight.toDp() })
                                     .background(background),
                             )
                         }
@@ -905,7 +917,7 @@ internal fun ConversationRoute(
                         Box(
                             Modifier.fillMaxWidth()
                                 .padding(
-                                    bottom = if (paneFeedbackVisible) 8.dp else 4.dp,
+                                    bottom = if (showFeedbackLane) 8.dp else 4.dp,
                                     end = if (compactJump) 12.dp else 0.dp,
                                 ),
                             contentAlignment =
@@ -920,15 +932,16 @@ internal fun ConversationRoute(
                                         if (
                                             jump == R.string.conversation_new_reply &&
                                                 completingReply != null &&
-                                                position.layoutInfo.visibleItemsInfo.none {
-                                                    it.key == completingReply
-                                                }
+                                                !latestAtReadingEdge
                                         ) {
                                             val replyIndex = timeline.indexOfFirst {
                                                 it.key == completingReply
                                             }
                                             if (replyIndex >= 0)
-                                                position.scrollToItem(replyIndex + 1)
+                                                position.scrollToItem(
+                                                    replyIndex + 1,
+                                                    -endSpacerHeight,
+                                                )
                                         }
                                         timelineFocus.requestFocus()
                                     }
@@ -946,15 +959,16 @@ internal fun ConversationRoute(
                                     stopPlacement.reportFeedbackBounds(it.boundsInRoot())
                                 }
                             } else Modifier
-                        WorkspaceFeedbackHost(
-                            feedback,
-                            Modifier.onSizeChanged { paneFeedbackHeight = it.height }
-                                .padding(bottom = feedbackBottomPadding)
-                                .testTag("conversation_feedback"),
-                            manageTimeout = false,
-                            surfaceModifier = reportBounds,
-                            restorePaneFocus = restorePaneFocus,
-                        )
+                        Box(Modifier.onSizeChanged { paneFeedbackHeight = it.height }) {
+                            WorkspaceFeedbackHost(
+                                feedback,
+                                Modifier.padding(bottom = feedbackBottomPadding)
+                                    .testTag("conversation_feedback"),
+                                manageTimeout = false,
+                                surfaceModifier = reportBounds,
+                                restorePaneFocus = restorePaneFocus,
+                            )
+                        }
                     }
                 }
                 if (positioned && findTarget != null && foundIndex < 0) {
