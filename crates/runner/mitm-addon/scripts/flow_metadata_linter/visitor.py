@@ -1151,14 +1151,14 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
     def visit_While(self, node: ast.While) -> bool:
         self.visit(node.test)
         self._record_truth_test_exception(node.test)
-        base_aliases = set(self._metadata_aliases)
-        if _static_truth_value(node.test) is False:
+        test_truth = _static_truth_value(node.test)
+        entry_aliases = set(self._metadata_aliases)
+        if test_truth is False:
             orelse_aliases, orelse_falls_through = self._visit_branch_body(
-                node.orelse, base_aliases
+                node.orelse, entry_aliases
             )
             self._replace_current_aliases(orelse_aliases)
             return orelse_falls_through
-        entry_aliases = set(base_aliases)
         loop_control_state = _LoopControlAliasState()
         while True:
             backedge_aliases, may_repeat, body_control_state = self._visit_loop_body(
@@ -1174,6 +1174,10 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             if later_test_aliases <= entry_aliases:
                 break
             entry_aliases.update(later_test_aliases)
+        if test_truth is True:
+            breaks = loop_control_state.breaks
+            self._replace_current_aliases(breaks.collected_aliases())
+            return breaks.aliases is not None
         return self._visit_loop_else_and_join_exits(node.orelse, entry_aliases, loop_control_state)
 
     def _visit_with_items(self, items: list[ast.withitem], body: list[ast.stmt]) -> bool:
