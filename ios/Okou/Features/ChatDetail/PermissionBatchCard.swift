@@ -52,9 +52,6 @@ private struct PermissionBatchCardContent: View {
   private var needsContinuation: Bool {
     allAllowed && store.action.callbackPrompt != nil && !current.hasContinued
   }
-  private var error: String? {
-    phase.error.map(ChatRequestFailure.message(for:)) ?? current.error
-  }
 
   private var status: String {
     if current.isContinuing { return String(localized: "Continuing chat…") }
@@ -76,32 +73,23 @@ private struct PermissionBatchCardContent: View {
   }
 
   var body: some View {
-    ChatActionCard {
-      ChatCardHeader(title: String(localized: "Permissions requested"), icon: "shield-check") {
-        Text(
-          "\(Set(store.action.items.map(\.connectorSlug)).count) services · \(store.action.items.count) permissions"
-        )
-        Text(status).font(.caption).lineLimit(1, reservesSpace: true)
-      }
-    } actions: {
-      Button {
-        showsDetails = true
-      } label: {
-        if allAllowed && !needsContinuation {
-          Label("View details", systemImage: "checkmark.circle")
-        } else if needsContinuation {
-          Text("Continue chat")
-        } else {
-          Text("Review permissions")
-        }
-      }
-      .accessibilityIdentifier("permission-batch-review")
+    let serviceCount = Set(store.action.items.map(\.connectorSlug)).count
+    ChatCardSummary(
+      title: String(localized: "Permissions requested"), icon: "shield-check",
+      subtitle: String(
+        localized: "\(serviceCount) services · \(store.action.items.count) permissions"),
+      status: status
+    ) {
+      showsDetails = true
     }
+    .accessibilityIdentifier("permission-batch-review")
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("permission-batch-card")
     .sheet(isPresented: $showsDetails) {
       PermissionBatchDetails(store: store)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        .okouSheetBackground()
     }
     // Each activation is a new load request, including one whose inactive state never rendered.
     .task(id: loadsState && current.isActive ? current.activation : 0) {
@@ -177,9 +165,7 @@ private struct PermissionBatchDetailsContent: View {
       .safeAreaInset(edge: .bottom, spacing: 0) { confirmation }
       .navigationTitle("Permissions")
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-      }
+      .toolbar { OkouCloseToolbarItem { dismiss() } }
     }
   }
 

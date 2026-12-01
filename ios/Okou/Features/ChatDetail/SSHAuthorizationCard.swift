@@ -86,53 +86,40 @@ struct SSHAuthorizationCardContent: View {
   let decide: (SSHAuthorizationStore.Decision) async -> Void
   let refresh: () async -> Void
   @State private var showsDetails = false
-  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
     TimelineView(.explicit(request.map { [$0.requestExpiresAt] } ?? [])) { _ in
       let status = request?.effectiveStatus(at: .now)
-      ChatActionCard {
-        ChatCardHeader(
-          title: title(status), icon: status == .approved ? "check" : "shield-check"
-        ) {
-          if let request {
-            Text(verbatim: request.target).textSelection(.enabled)
-            Text("This host · This chat only")
-          } else {
-            Text(
-              loading
-                ? String(localized: "Loading request…")
-                : String(localized: "SSH request unavailable"))
-          }
-          if let message = message(status) {
-            Text(message)
-              .foregroundStyle(error == nil ? OkouColor.mutedForeground : OkouColor.destructive)
-              .accessibilityAddTraits(.updatesFrequently)
-          }
-        }
-      } actions: {
-        VStack(alignment: .leading, spacing: OkouSpace.sm) {
-          if dynamicTypeSize.isAccessibilitySize {
-            VStack(spacing: OkouSpace.sm) { controls(status) }
-          } else {
-            ViewThatFits(in: .horizontal) {
-              HStack(spacing: OkouSpace.sm) { controls(status) }
-                .fixedSize(horizontal: true, vertical: false)
-              VStack(spacing: OkouSpace.sm) { controls(status) }
-            }
-          }
-          if status == .pending && error == nil && request?.approvalBlockedReason == nil {
-            Text("The task continues automatically after you allow access.")
-              .font(.okou(.footnote)).foregroundStyle(OkouColor.mutedForeground)
-          }
-        }
+      ChatCardSummary(
+        title: title(status), icon: status == .approved ? "check" : "shield-check",
+        subtitle: request?.target, status: summaryStatus(status)
+      ) {
+        showsDetails = true
       }
+      .accessibilityIdentifier("ssh-authorization-details")
       .sheet(isPresented: $showsDetails) {
-        SSHAuthorizationDetails(action: action, request: request, error: error)
-          .presentationDetents([.medium, .large])
-          .okouSheetBackground()
+        SSHAuthorizationDetails(action: action, request: request, error: error) {
+          if let message = message(status) {
+            Text(message).okouSectionNote()
+          }
+          controls(status)
+          if status == .pending && error == nil && request?.approvalBlockedReason == nil {
+            Text("The task continues automatically after you allow access.").okouSectionNote()
+          }
+        }
+        .presentationDetents([.medium, .large])
+        .okouSheetBackground()
       }
     }
+  }
+
+  private func summaryStatus(_ status: ChatSSHAuthorization.Status?) -> String {
+    if working { return String(localized: "Updating access…") }
+    if loading { return String(localized: "Loading request…") }
+    if error != nil { return String(localized: "Check request status") }
+    if request == nil { return String(localized: "SSH request unavailable") }
+    if status == .pending { return String(localized: "Waiting for your confirmation") }
+    return String(localized: "This host · This chat only")
   }
 
   private func title(_ status: ChatSSHAuthorization.Status?) -> String {
@@ -153,7 +140,6 @@ struct SSHAuthorizationCardContent: View {
     if error != nil {
       return String(localized: "Unable to confirm the result. Check the request status.")
     }
-    if let blocker = request?.approvalBlockedReason { return sshApprovalBlocker(blocker) }
     switch status {
     case .expired, .stale: return String(localized: "Ask for a new request in this chat.")
     default: return nil
@@ -162,13 +148,17 @@ struct SSHAuthorizationCardContent: View {
 
   @ViewBuilder private func controls(_ status: ChatSSHAuthorization.Status?) -> some View {
     if let request {
-      if status == .pending {
+      if status == .pending || (status == .approved && request.continuationPending) {
         Button {
           Task { await decide(.approve) }
         } label: {
           HStack(spacing: OkouSpace.sm) {
             if working { ProgressView().controlSize(.small).tint(OkouColor.primaryForeground) }
-            Text("Allow in this chat")
+            if status == .approved {
+              Text("Continue task")
+            } else {
+              Text("Allow in this chat")
+            }
           }
         }
         .buttonStyle(ChatCardButtonStyle(emphasis: .primary))
@@ -179,31 +169,22 @@ struct SSHAuthorizationCardContent: View {
         Button("Revoke access", role: .destructive) { Task { await decide(.revoke) } }
           .disabled(loading || working)
           .accessibilityIdentifier("ssh-authorization-revoke")
-      } else {
-        Button("Access details") { showsDetails = true }
-          .buttonStyle(ChatCardButtonStyle(emphasis: .detail))
-          .accessibilityIdentifier("ssh-authorization-details")
       }
-    } else if !loading {
+    }
+    if !loading && (request == nil || error != nil) {
       Button("Check status") { Task { await refresh() } }.disabled(working)
         .accessibilityIdentifier("ssh-authorization-refresh")
-      Link("View on Web", destination: action.originalURL)
-        .buttonStyle(ChatCardButtonStyle(emphasis: .detail))
-    } else {
+    } else if loading {
       OkouLoadingRow("Loading request…")
-    }
-    if request != nil && status == .approved {
-      Button("Access details") { showsDetails = true }
-        .buttonStyle(ChatCardButtonStyle(emphasis: .detail))
-        .accessibilityIdentifier("ssh-authorization-details")
     }
   }
 }
 
-private struct SSHAuthorizationDetails: View {
+private struct SSHAuthorizationDetails<Actions: View>: View {
   let action: ChatSSHAuthorizationAction
   let request: ChatSSHAuthorization?
   let error: String?
+  @ViewBuilder let actions: () -> Actions
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -235,6 +216,8 @@ private struct SSHAuthorizationDetails: View {
             }
           }
           if let error { Text(error).foregroundStyle(OkouColor.destructive) }
+          actions()
+            .buttonStyle(ChatCardButtonStyle())
           Link("View on Web", destination: action.originalURL)
             .buttonStyle(ChatCardButtonStyle(emphasis: .detail))
         }

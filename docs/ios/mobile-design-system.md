@@ -545,6 +545,10 @@ Textual Markdown uses `OkouMarkdownStyle` for links, code surfaces, headings, qu
   every detail line in subheadline `muted-foreground`. Callers never restyle the details, so a
   card uses at most three sizes. A paused run uses the same surface and single-line header
   (`circle-pause`, "Run paused — resume anytime.").
+- **Cards with a separate detail sheet** use `ChatCardSummary` for a fixed line
+  budget across request states. The card keeps its title, secondary label, and
+  status in two lines at standard sizes and reserves a separate status line at
+  accessibility sizes. The native sheet owns the full details and review actions.
 - **Card actions** use `ChatCardButtonStyle`: the web's small outline button (`gray-400`
   hairline on the background fill, 8 pt corner, the pressed state laid over the fill),
   `.primary` for the card's single committing action, `.detail` for a bare text action. A
@@ -1131,7 +1135,7 @@ result looks in a chat, each state under a caption, with a live website snapshot
 Quick Look covers of a generated deck and document.
 
 Reusable views live in `ios/Okou/DesignSystem` even when their names carry `Chat`
-(`ChatCardSurface`, `ChatCardHeader`, `ChatActionCard`, `ChatCardButtonStyle`,
+(`ChatCardSurface`, `ChatCardHeader`, `ChatCardSummary`, `ChatActionCard`, `ChatCardButtonStyle`,
 `ChatFeedbackSurface`); feature folders keep only views bound to a store, such as
 `ChatFeedbackBanner`.
 

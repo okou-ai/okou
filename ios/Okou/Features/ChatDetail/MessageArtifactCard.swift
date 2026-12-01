@@ -124,15 +124,9 @@ private struct MessageArtifactCardContent: View {
       case .tile:
         OkouResultTile(state: preview, isVideo: card.resource.kind == .video)
       case .cover:
-        // Nothing will ever fill the cover of a deleted result, so the card closes to its
-        // heading rather than keep an empty frame; a passing failure keeps it, to retry.
-        if unavailable {
-          OkouResultCard(title: title, detail: detail, icon: artifact.symbol)
-        } else {
-          OkouResultCard(
-            title: title, detail: detail, icon: artifact.symbol, cover: preview,
-            shape: card.resource.coverShape)
-        }
+        OkouResultCard(
+          title: title, detail: detail, icon: artifact.symbol, cover: preview,
+          shape: card.resource.coverShape)
       case .header:
         OkouResultCard(title: title, detail: detail, icon: artifact.symbol)
       }

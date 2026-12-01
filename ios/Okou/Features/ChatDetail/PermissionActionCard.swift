@@ -85,53 +85,16 @@ private struct PermissionActionCardContent: View {
 
   var body: some View {
     let connectorLabel = review.metadata?.label ?? store.action.connectorSlug
-    ChatActionCard {
-      ChatCardHeader(
-        title: String(localized: "\(connectorLabel) permissions"),
-        icon: "shield-check", titleLineLimit: 1
-      ) {
-        if store.action.action == .allow {
-          Text("Allow \(permission)")
-        } else {
-          Text("Deny \(permission)")
-        }
-        Text(status).lineLimit(1, reservesSpace: true)
-      }
-    } actions: {
-      if review.applied && !needsContinuation && error == nil && !isLoading
-        && !current.isSaving
-      {
-        HStack(spacing: OkouSpace.sm) {
-          Label(
-            store.action.action == .allow
-              ? String(localized: "Allowed") : String(localized: "Denied"),
-            okouSymbol: store.action.action == .allow ? "circle-check" : "circle-minus"
-          )
-          .font(.okou(.subheadline))
-          .foregroundStyle(
-            store.action.action == .allow ? OkouStatusColor.success : OkouColor.mutedForeground
-          )
-          .fixedSize(horizontal: false, vertical: true)
-          Spacer(minLength: 0)
-          Button("View details") { showsDetails = true }
-            .buttonStyle(ChatCardButtonStyle(emphasis: .detail))
-            .accessibilityIdentifier("permission-review")
-        }
-      } else {
-        Button {
-          showsDetails = true
-        } label: {
-          if needsContinuation {
-            Text("Review continuation")
-          } else if error != nil {
-            Text("View details")
-          } else {
-            Text("Review permission")
-          }
-        }
-        .accessibilityIdentifier("permission-review")
-      }
+    ChatCardSummary(
+      title: String(localized: "\(connectorLabel) permissions"), icon: "shield-check",
+      subtitle: store.action.action == .allow
+        ? String(localized: "Allow \(permission)") : String(localized: "Deny \(permission)"),
+      status: status
+    ) {
+      showsDetails = true
     }
+    .accessibilityIdentifier("permission-review")
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("permission-action-card")
     .sheet(isPresented: $showsDetails) {
       PermissionActionDetails(store: store).okouSheetBackground()

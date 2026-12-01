@@ -82,39 +82,50 @@ struct ComputerAuthorizationCardContent: View {
   @Binding var selectedHostID: String?
   let decide: (ComputerAuthorizationStore.Decision) -> Void
   let retry: () -> Void
-  @ScaledMetric(relativeTo: .body) private var informationHeight: CGFloat = 80
+  @State private var showsDetails = false
 
   var body: some View {
     TimelineView(.explicit(request.map { [$0.expiresAt] } ?? [])) { _ in
       let status = request?.effectiveStatus(at: .now)
-      ChatActionCard {
-        ChatCardHeader(title: title, icon: icon) {
-          if kind == .shell {
-            Text(request?.computerName ?? String(localized: "Your computer"))
-              .lineLimit(1, reservesSpace: true)
-            Text(description(status)).lineLimit(1, reservesSpace: true)
-          } else {
-            Text(description(status)).lineLimit(2, reservesSpace: true)
-          }
-          Text(error ?? " ").foregroundStyle(OkouColor.destructive)
-            .lineLimit(1, reservesSpace: true).accessibilityHidden(error == nil)
-        }
-        .frame(minHeight: informationHeight, alignment: .top)
-      } actions: {
-        VStack(alignment: .leading, spacing: OkouSpace.sm) {
-          if kind == .computerUse {
-            Picker("Computer", selection: $selectedHostID) {
-              Text("Select computer").tag(nil as String?)
-              ForEach(request?.hosts.filter { $0.status == "online" } ?? []) { host in
-                Text(verbatim: host.displayName).tag(Optional(host.id))
+      ChatCardSummary(
+        title: title, icon: icon, subtitle: request?.computerName,
+        status: summaryStatus(status)
+      ) {
+        showsDetails = true
+      }
+      .sheet(isPresented: $showsDetails) {
+        NavigationStack {
+          ScrollView {
+            VStack(alignment: .leading, spacing: OkouSpace.md) {
+              if let name = request?.computerName {
+                Text(verbatim: name).font(.okou(.headline)).textSelection(.enabled)
               }
+              Text(description(status)).okouSectionNote()
+              if let error {
+                Text(error).foregroundStyle(OkouColor.destructive).textSelection(.enabled)
+              }
+              if kind == .computerUse {
+                Picker("Computer", selection: $selectedHostID) {
+                  Text("Select computer").tag(nil as String?)
+                  ForEach(request?.hosts.filter { $0.status == "online" } ?? []) { host in
+                    Text(verbatim: host.displayName).tag(Optional(host.id))
+                  }
+                }
+                .okouValuePicker()
+                .disabled(isWorking || status != .pending)
+                .accessibilityIdentifier("authorization-computer")
+              }
+              controls(status)
             }
-            .pickerStyle(.menu)
-            .disabled(isWorking || status != .pending)
-            .accessibilityIdentifier("authorization-computer")
+            .buttonStyle(ChatCardButtonStyle())
+            .padding(OkouControl.pageInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
           }
-          controls(status)
+          .navigationTitle(title)
+          .navigationBarTitleDisplayMode(.inline)
+          .toolbar { OkouCloseToolbarItem { showsDetails = false } }
         }
+        .okouSheetBackground()
       }
       .sensoryFeedback(.success, trigger: hasContinued)
     }
@@ -138,6 +149,13 @@ struct ComputerAuthorizationCardContent: View {
 
   private var approvalLabel: String {
     kind == .shell ? String(localized: "Allow for 1 hour") : String(localized: "Authorize")
+  }
+
+  private func summaryStatus(_ status: ChatShellAuthorization.Status?) -> String {
+    if error != nil { return String(localized: "Check request status") }
+    if isWorking { return String(localized: "Updating access…") }
+    if status == .pending { return String(localized: "Waiting for your confirmation") }
+    return description(status)
   }
 
   private func description(_ status: ChatShellAuthorization.Status?) -> String {
