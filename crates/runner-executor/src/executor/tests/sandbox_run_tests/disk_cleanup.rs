@@ -1,6 +1,6 @@
 use super::super::support::{RUN_IN_SANDBOX_TEST_TIMEOUT, instruction_context};
 use super::*;
-use guest_contracts::agent_instructions::{InstructionOperation, SOURCE_FILENAME};
+use guest_contracts::agent_instructions::InstructionOperation;
 use guest_contracts::disk_cleanup::{DiskCleanupFilesystem, DiskCleanupReport};
 use httpmock::prelude::*;
 use runner_types::storage_manifest::INSTRUCTION_STORAGE_NAME;
@@ -295,24 +295,13 @@ async fn bootstrap_recovers_home_and_rootfs_before_starting_one_agent() {
 async fn fresh_bootstrap_overlaps_instructions_and_retries_only_private_files_after_cleanup() {
     let dir = tempfile::tempdir().unwrap();
     let config = test_executor_config(dir.path()).await;
-    let mut archive = tar::Builder::new(flate2::write::GzEncoder::new(
-        Vec::new(),
-        flate2::Compression::fast(),
-    ));
-    let content = b"staged Instructions";
-    let mut header = tar::Header::new_gnu();
-    header.set_mode(0o644);
-    header.set_size(content.len() as u64);
-    archive
-        .append_data(&mut header, SOURCE_FILENAME, content.as_slice())
-        .unwrap();
-    let bytes = archive.into_inner().unwrap().finish().unwrap();
-    let hash = hex::encode(Sha256::digest(&bytes));
+    let bytes = include_bytes!("../../../../tests/fixtures/content-bundle-instructions-v1.tar.gz");
+    let hash = hex::encode(Sha256::digest(bytes));
     let cache = config
         .home
         .storage_cache_dir(INSTRUCTION_STORAGE_NAME, &hash);
     std::fs::create_dir_all(&cache).unwrap();
-    std::fs::write(cache.join("archive.tar.gz"), &bytes).unwrap();
+    std::fs::write(cache.join("archive.tar.gz"), bytes).unwrap();
     let context = instruction_context(&hash, bytes.len() as u64, "claude-code", "bootstrap");
 
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
