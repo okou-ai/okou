@@ -8,6 +8,10 @@ import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import {
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
@@ -68,7 +72,7 @@ async function deliver() {
   );
 }
 
-async function purchase() {
+async function purchase(includePeer = true) {
   mockEnv("ENV", "development");
   mockEnv("CRON_SECRET", "expiry-test");
   mockNow(purchaseTime);
@@ -77,14 +81,15 @@ async function purchase() {
     userId: `user_${randomUUID()}`,
   };
   const peer = { orgId: owner.orgId, userId: `user_${randomUUID()}` };
-  await purchaseUsagePacks(context, owner, [
-    { userId: owner.userId, usd: 20 },
-    { userId: peer.userId, usd: 50 },
-  ]);
+  const buyer = { userId: owner.userId, usd: 20 as const };
+  const buyers = includePeer
+    ? [buyer, { userId: peer.userId, usd: 50 as const }]
+    : [buyer];
+  await purchaseUsagePacks(context, owner, buyers);
   return { owner, peer };
 }
 
-test("delivers each stage once to the credit owner and counts only supported, unread cards", async () => {
+test("pf-309 opens the seven-day delivery window once for each credit owner", async () => {
   const { owner, peer } = await purchase();
   mockNow(deadline - 7 * day - 1);
   await deliver();
@@ -92,118 +97,180 @@ test("delivers each stage once to the credit owner and counts only supported, un
 
   mockNow(deadline - 7 * day);
   await Promise.all([deliver(), deliver()]);
-  const [week] = await cards(owner);
-  if (!week) {
-    throw new Error("Expected a seven-day reminder");
+  for (const [buyer, remainingCredits] of [
+    [owner, 20_000],
+    [peer, 50_000],
+  ] as const) {
+    const visible = await cards(buyer);
+    expect(visible).toMatchObject([
+      {
+        content: {
+          eventType: "purchased-credit-expiry",
+          daysBeforeExpiry: 7,
+          remainingCredits,
+        },
+      },
+    ]);
+    expect(Date.parse(visible[0]?.content.creditExpiresAt ?? "")).toBe(
+      deadline,
+    );
   }
-  expect(week).toMatchObject({
-    content: {
-      eventType: "purchased-credit-expiry",
-      daysBeforeExpiry: 7,
-      remainingCredits: 20_000,
-    },
-  });
-  expect(Date.parse(week.content.creditExpiresAt)).toBe(deadline);
-  await expect(cards(owner)).resolves.toHaveLength(1);
-  await expect(cards(peer)).resolves.toMatchObject([
-    { content: { remainingCredits: 50_000 } },
-  ]);
   const otherWorkspace = { ...owner, orgId: `org_${randomUUID()}` };
   await expect(cards(otherWorkspace)).resolves.toStrictEqual([]);
-  const session = headers(owner);
-  const legacyPage = (
-    await accept(feed.list({ headers: session, query: {} }), [200])
-  ).body;
-  expect(legacyPage.items).toStrictEqual([]);
-  expect(legacyPage).not.toHaveProperty("creditExpiryReminders");
-  const legacySummary = (
-    await accept(feed.summary({ headers: session }), [200])
-  ).body;
-  expect(legacySummary).toStrictEqual({
+});
+
+test("pf-309 counts only supported unread reminders and keeps changes scoped to the credit owner", async () => {
+  const { owner, peer } = await purchase(false);
+  const summary = () => {
+    return accept(
+      feed.summary({ headers: headers(owner), query: optIn }),
+      [200],
+    );
+  };
+  mockNow(deadline - 7 * day);
+  await deliver();
+  const [week] = await cards(owner);
+  if (!week) {
+    throw new Error("Expected the purchased credit reminder");
+  }
+  const params = { id: week.id };
+  const ownerSession = headers(owner);
+  const [legacyPage, legacySummary] = await Promise.all([
+    accept(feed.list({ headers: ownerSession, query: {} }), [200]),
+    accept(feed.summary({ headers: ownerSession }), [200]),
+  ]);
+  expect(legacyPage.body.items).toStrictEqual([]);
+  expect(legacyPage.body).not.toHaveProperty("creditExpiryReminders");
+  expect(legacySummary.body).toStrictEqual({
     unreadCount: 0,
     hasUnread: false,
     firstItem: null,
   });
-  const summary = async () => {
-    return (
-      await accept(
-        feed.summary({ headers: headers(owner), query: optIn }),
-        [200],
-      )
-    ).body;
-  };
+  const peerSession = headers(peer);
+  await Promise.all([
+    accept(feed.markRead({ headers: peerSession, params }), [404]),
+    accept(feed.dismiss({ headers: peerSession, params }), [404]),
+  ]);
   await expect(summary()).resolves.toMatchObject({
-    unreadCount: 1,
-    firstCreditExpiryReminder: { id: week.id },
+    body: { unreadCount: 1, firstCreditExpiryReminder: params },
   });
-  await accept(
-    feed.markRead({ headers: session, params: { id: week.id } }),
-    [200],
-  );
+  await accept(feed.markRead({ headers: headers(owner), params }), [200]);
+  await expect(summary()).resolves.toMatchObject({
+    body: { unreadCount: 0, firstCreditExpiryReminder: params },
+  });
+});
+
+test("pf-309 delivers the final stage once after the owner closes the week reminder", async () => {
+  const { owner } = await purchase(false);
+  mockNow(deadline - 7 * day);
   await deliver();
-  await expect(summary()).resolves.toMatchObject({
-    unreadCount: 0,
-    firstCreditExpiryReminder: { id: week.id },
-  });
+  const [week] = await cards(owner);
+  if (!week) {
+    throw new Error("Expected the dismissed reminder to exist");
+  }
   await accept(
-    feed.dismiss({ headers: session, params: { id: week.id } }),
+    feed.dismiss({ headers: headers(owner), params: { id: week.id } }),
     [204],
   );
   await deliver();
   await expect(cards(owner)).resolves.toStrictEqual([]);
 
   mockNow(deadline - day);
-  await deliver();
-  await expect(cards(peer)).resolves.toMatchObject([
-    { content: { daysBeforeExpiry: 1, remainingCredits: 50_000 } },
-  ]);
+  await Promise.all([deliver(), deliver()]);
   const lastDay = await cards(owner);
   expect(lastDay).toMatchObject([
     { content: { daysBeforeExpiry: 1, remainingCredits: 20_000 } },
   ]);
   expect(lastDay[0]?.id).not.toBe(week.id);
-  await expect(summary()).resolves.toMatchObject({ unreadCount: 1 });
+  await expect(
+    accept(feed.summary({ headers: headers(owner), query: optIn }), [200]),
+  ).resolves.toMatchObject({ body: { unreadCount: 1 } });
   mockNow(deadline);
   await expect(cards(owner)).resolves.toStrictEqual([]);
-  await expect(summary()).resolves.toMatchObject({
-    unreadCount: 0,
-    firstItem: null,
-  });
+  await expect(
+    accept(feed.summary({ headers: headers(owner), query: optIn }), [200]),
+  ).resolves.toMatchObject({ body: { unreadCount: 0, firstItem: null } });
 });
 
-test("pf-310 uses the unspent purchased balance and skips disabled sources even when the week was missed", async () => {
-  const { owner, peer } = await purchase();
-  await accept(
+function setReminders(buyer: Owner, enabled: boolean) {
+  return accept(
     feed.updateSources({
-      headers: headers(peer),
-      body: { systemUpdates: false },
+      headers: headers(buyer),
+      body: { systemUpdates: enabled },
     }),
     [200],
   );
-  mockNow(deadline - day + 1);
-  await deliver();
-  await expect(cards(peer)).resolves.toStrictEqual([]);
-  await expect(cards(owner)).resolves.toMatchObject([
-    { content: { daysBeforeExpiry: 1, remainingCredits: 20_000 } },
-  ]);
-  const spender = createBddApi(context).user(owner);
-  await chargePublicDataUsage(context, spender, 4000);
-  const balance = (
-    await accept(
-      app(billingUsagePackCreditsContract).get({ headers: headers(owner) }),
-      [200],
-    )
-  ).body;
-  expect(balance.purchasedCredits).toBeGreaterThan(0);
-  expect(balance.purchasedCredits).toBeLessThan(20_000);
-  await expect(cards(owner)).resolves.toMatchObject([
-    { content: { remainingCredits: balance.purchasedCredits } },
-  ]);
-  await chargePublicDataUsage(context, spender, balance.totalCredits);
-  await expect(cards(owner)).resolves.toStrictEqual([]);
-  await deliver();
-  await expect(cards(owner)).resolves.toStrictEqual([]);
-});
+}
+
+function creditBalance(buyer: Owner) {
+  return accept(
+    app(billingUsagePackCreditsContract).get({ headers: headers(buyer) }),
+    [200],
+  );
+}
+
+test(
+  "pf-310 updates a late expiry card to the unspent credits and skips the disabled source",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { owner, peer } = await purchase();
+    await setReminders(peer, false);
+    mockNow(deadline - day + 1);
+    await deliver();
+    await expect(cards(peer)).resolves.toStrictEqual([]);
+    const initial = await cards(owner);
+    expect(initial).toMatchObject([
+      { content: { daysBeforeExpiry: 1, remainingCredits: 20_000 } },
+    ]);
+
+    await chargePublicDataUsage(
+      context,
+      createBddApi(context).user(owner),
+      4000,
+    );
+    const { body: balance } = await creditBalance(owner);
+    expect(balance.purchasedCredits).toBeGreaterThan(0);
+    expect(balance.purchasedCredits).toBeLessThan(20_000);
+    await expect(cards(owner)).resolves.toMatchObject([
+      {
+        id: initial[0]?.id,
+        content: {
+          daysBeforeExpiry: 1,
+          remainingCredits: balance.purchasedCredits,
+        },
+      },
+    ]);
+  },
+);
+
+test(
+  "pf-310 clears a reminder when the buyer spends the full balance and only redelivers to the opted-in peer",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { owner, peer } = await purchase();
+    await setReminders(peer, false);
+    mockNow(deadline - day + 1);
+    await deliver();
+    await expect(cards(owner)).resolves.toHaveLength(1);
+    await expect(cards(peer)).resolves.toStrictEqual([]);
+    const { body: before } = await creditBalance(owner);
+    expect(before.totalCredits).toBeGreaterThan(0);
+    await chargePublicDataUsage(
+      context,
+      createBddApi(context).user(owner),
+      before.totalCredits,
+    );
+    const { body: after } = await creditBalance(owner);
+    expect(after.purchasedCredits).toBe(0);
+    await expect(cards(owner)).resolves.toStrictEqual([]);
+    await setReminders(peer, true);
+    await deliver();
+    await expect(cards(owner)).resolves.toStrictEqual([]);
+    await expect(cards(peer)).resolves.toMatchObject([
+      { content: { daysBeforeExpiry: 1, remainingCredits: 50_000 } },
+    ]);
+  },
+);
 
 test("pf-311 skips a member whose only expiring balance is a check-in bonus", async () => {
   mockEnv("ENV", "development");
