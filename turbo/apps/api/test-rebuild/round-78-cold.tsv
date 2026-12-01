@@ -6,3 +6,4 @@ src/signals/routes/__tests__/chat-events-antigravity-execution.test.ts	pf-273	fi
 src/signals/routes/__tests__/chat-events-antigravity-execution.test.ts	pf-273	first-accepted	839.1,731.7,784.3	784.3	839.1	1000	0
 src/signals/routes/__tests__/github-file-delivery-public-run.test.ts	integrations-github-files-005	first-sweep-original-shape	764.3,1096.5,833.7	833.7	1096.5	check-failures	1
 src/signals/routes/__tests__/github-file-delivery-public-run.test.ts	integrations-github-files-005	first-accepted	783.9,737.0,804.7	783.9	804.7	1000	0
+src/signals/routes/__tests__/chat-attachment-reference-public-run.test.ts	chat-events-attachment-lookups-001	first-accepted	988.7,832.7,721.5	832.7	988.7	1000	0
