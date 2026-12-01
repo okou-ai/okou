@@ -758,6 +758,14 @@ test("org-billing-tab-011 / org-billing-tab-012 Reviewing and confirming the new
   conversion();
   const config = await chooseCard("Team", "Convert plan");
   await expect(
+    within(config).findByRole("combobox", { name: "Usage for Alex" }),
+  ).resolves.toHaveTextContent("21,234 credits");
+  await expect(
+    within(config).findByRole("combobox", { name: "Usage for Beck" }),
+  ).resolves.toHaveTextContent("No package");
+  await expect(action("Review conversion", config)).resolves.toBeEnabled();
+  await pick("Alex", "No package");
+  await expect(
     within(config).findByText(
       "Select a paid package for at least one member to continue.",
     ),
@@ -806,6 +814,60 @@ test("org-billing-tab-011 / org-billing-tab-012 Reviewing and confirming the new
   expect(
     screen.queryByText(/^Conversion scheduled for/),
   ).not.toBeInTheDocument();
+});
+test("An untouched Pro conversion previews and confirms the admin's $20 package", async () => {
+  conversion();
+  addParticipants(context);
+  const previewId = "78389c42-3de0-4fa6-96fe-8cee9863ce93";
+  context.mocks.api(
+    billingUsagePackMigrationContract.preview,
+    ({ body, respond }) => {
+      expect(body).toStrictEqual({
+        targetTier: "pro",
+        memberUsagePacks: [
+          { memberId: "alex", usagePackUsd: 20 },
+          { memberId: "beck", usagePackUsd: 0 },
+          { memberId: "pending-finance", usagePackUsd: 0 },
+        ],
+      });
+      return respond(200, {
+        migrationId: previewId,
+        tier: "team",
+        targetTier: "pro",
+        currentRecurringAmountCents: 20_000,
+        nextRecurringAmountCents: 2000,
+        recurringDifferenceCents: -18_000,
+        currency: "usd",
+        purchasedCredits: 20_000,
+        bonusCredits: 1234,
+        totalCredits: 21_234,
+        effectiveAt: september,
+        expiresAt: september,
+      });
+    },
+  );
+  context.mocks.api(
+    billingUsagePackMigrationContract.confirm,
+    ({ params, respond }) => {
+      expect(params.migrationId).toBe(previewId);
+      return respond(200, {
+        status: "scheduled",
+        effectiveAt: september,
+        hostedInvoiceUrl: null,
+      });
+    },
+  );
+  const config = await chooseCard("Pro", "Convert plan");
+  amounts(await comparison(20), "Monthly total", "$200/month", "$20/month");
+  click(await action("Review conversion", config));
+  const review = await screen.findByRole("dialog", {
+    name: "Review plan conversion",
+  });
+  expect(review).toHaveTextContent("$20");
+  click(await action("Confirm", review));
+  await expect(
+    screen.findByText("Subscription change confirmed."),
+  ).resolves.toBeInTheDocument();
 });
 test("A legacy all-free preview can be replaced with a paid conversion after reopening billing", async () => {
   conversion("previewed");

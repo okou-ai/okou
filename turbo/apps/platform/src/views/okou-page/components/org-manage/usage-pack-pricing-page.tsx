@@ -3071,9 +3071,14 @@ function UsagePackMigrationPlanSelectionPage({
 }) {
   const { configuration } = migration;
   const setMemberUsageSelections = useSet(setMemberUsageSelections$);
+  const currentUser = useLoadable(currentUserInfo$);
   const catalogLoadable = useLoadable(memberUsagePackOptionsAsync$);
   const catalog =
     catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
+  if (!catalog || currentUser.state !== "hasData" || !currentUser.data) {
+    return <div className="m-5 flex-1 animate-pulse rounded-xl bg-muted/40" />;
+  }
+  const currentUserId = currentUser.data.id;
   const resolveAction = (
     targetTier: UsagePackPlanTier,
   ): PlanSelectionAction => {
@@ -3089,19 +3094,19 @@ function UsagePackMigrationPlanSelectionPage({
   };
   const selectPlan = (targetTier: UsagePackPlanTier): void => {
     setMemberUsageSelections(
-      configuration ? migrationConfigurationSelections(configuration) : {},
+      configuration
+        ? migrationConfigurationSelections(configuration)
+        : { [currentUserId]: MINIMUM_USAGE_PACK_USD },
     );
     onSelect(targetTier);
   };
 
-  return catalog ? (
+  return (
     <PlanSelectionStep
       catalog={catalog}
       onAction={selectPlan}
       resolveAction={resolveAction}
     />
-  ) : (
-    <div className="m-5 flex-1 animate-pulse rounded-xl bg-muted/40" />
   );
 }
 
