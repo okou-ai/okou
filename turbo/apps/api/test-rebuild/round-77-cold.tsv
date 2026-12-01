@@ -53,3 +53,4 @@ src/signals/routes/__tests__/membership-refresh-public-expiry.test.ts	membership
 src/signals/routes/__tests__/membership-refresh-public-expiry.test.ts	membership-refresh-006 (1/2)	first-sweep	789.1,785.9,788.5	788.5	789.1	800	0
 src/signals/routes/__tests__/membership-refresh-public-expiry.test.ts	membership-refresh-006 (2/2)	first-sweep	536.7,560.0,585.0	560.0	585.0	600	0
 src/signals/routes/__tests__/starter-skills-public-run.test.ts	cron-sync-skills-005	first-sweep	685.4,657.3,740.0	685.4	740.0	800	0
+src/signals/routes/__tests__/chat-followup-public-run.test.ts	pf-272	first-sweep	682.1,693.1,663.9	682.1	693.1	800	0
