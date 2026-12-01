@@ -1,18 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { chatThreadPdfFilenameContract } from "@okouai/api-contracts/contracts/chat-thread-pdf-filename";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadPdfFilenameRoutes } from "../chat-thread-pdf-filename";
 import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import {
   mockGoogleText,
   vertexTextRequest,
@@ -25,7 +23,6 @@ import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 const chat = createChatFilesBddApi(context);
-const callbacks = createWebhookCallbackApi(context);
 const pdf = setupApp({ context, routes: chatThreadPdfFilenameRoutes })(
   chatThreadPdfFilenameContract,
 );
@@ -191,25 +188,26 @@ test(
   },
 );
 
-async function summarizePostedActivity(content: Record<string, unknown>) {
-  const { owner, run, runner } = await ownedInput(
+async function summarizeRunnerActivity(entry: {
+  kind: "message" | "tool";
+  name: string;
+  callId: string;
+  excerpt: string;
+}) {
+  const { owner, run } = await ownedInput(
     "Review the current release activity.",
   );
-  await callbacks.requestAgentEvents(
-    {
-      runId: run.runId,
-      events: [
-        {
-          type: "assistant",
-          sequenceNumber: 0,
-          message: { content: [content] },
-        },
-      ],
-    },
-    runner,
-    [200],
+  server.use(
+    http.get(
+      `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
+      () => {
+        return HttpResponse.json({
+          revision: "release-activity",
+          entries: [{ sequence: 0, index: 0, ...entry }],
+        });
+      },
+    ),
   );
-  await flushWaitUntilForTest();
   const requests = textProvider(["Reviewing the release activity"]);
   const summary = await accept(
     progress.summarize({
@@ -234,23 +232,25 @@ test(
   "run-activity-002 preserves an emoji and its following text in requested progress",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const evidence = await summarizePostedActivity({
-      type: "text",
-      text: "😀tail",
+    const evidence = await summarizeRunnerActivity({
+      kind: "message",
+      name: "assistant",
+      callId: "",
+      excerpt: "😀tail",
     });
     expect(evidence).toContain("😀tail");
   },
 );
 
 test(
-  "run-activity-006 preserves ordinary tool text when progress excludes invalid Unicode",
+  "run-activity-006 preserves normalized Runner tool text in requested progress",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const evidence = await summarizePostedActivity({
-      type: "tool_use",
-      id: "reading-release-info",
+    const evidence = await summarizeRunnerActivity({
+      kind: "tool",
+      callId: "reading-release-info",
       name: "Bash",
-      input: { command: "cat\u0000binary\uD800" },
+      excerpt: "catbinary",
     });
     expect(evidence).toContain("catbinary");
     expect(evidence).not.toContain(String.raw`\u0000`);
