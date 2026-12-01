@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.19](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.18...runner-supervisor-v0.30.19) (2026-12-01)
+
+
+### Refactoring
+
+* **runner-supervisor:** retire completed maintenance handles centrally ([#52154](https://github.com/okou-ai/okou/issues/52154)) ([6492fa4](https://github.com/okou-ai/okou/commit/6492fa42597b92dc91444d00e03ee0000d26a20e))
+
 ## [0.30.18](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.17...runner-supervisor-v0.30.18) (2026-11-30)
 
 
