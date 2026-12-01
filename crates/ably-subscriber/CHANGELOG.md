@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.24](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.0.23...ably-subscriber-v2.0.24) (2026-12-01)
+
+
+### Refactoring
+
+* **ably-subscriber:** share reconnect interruption handling ([#52180](https://github.com/okou-ai/okou/issues/52180)) ([3f54b3f](https://github.com/okou-ai/okou/commit/3f54b3f63970d60039cc44dae3d294fd410cffaf))
+
 ## [2.0.23](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.0.22...ably-subscriber-v2.0.23) (2026-11-25)
 
 

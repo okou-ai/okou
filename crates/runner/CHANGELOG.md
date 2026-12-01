@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.254.18](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.17...runner-rs-v0.254.18) (2026-12-01)
+
+
+### Refactoring
+
+* **runner:** centralize catalog result publication ([#52167](https://github.com/okou-ai/okou/issues/52167)) ([c3d877f](https://github.com/okou-ai/okou/commit/c3d877fe58fb227971919e91e91590c6ee1d5871))
+* **runner:** own retryable usage batch identity in delivery state ([#52182](https://github.com/okou-ai/okou/issues/52182)) ([822d7d2](https://github.com/okou-ai/okou/commit/822d7d2946f3a7b55bad60d5fe64e23a37305ab0))
+* **runner:** share guarded idle monotonic tail checks ([#52175](https://github.com/okou-ai/okou/issues/52175)) ([e386933](https://github.com/okou-ai/okou/commit/e386933a56123608c6445f72f1e0cf838edc5fb4))
+* **runner:** share http zlib wrapper modes ([#52191](https://github.com/okou-ai/okou/issues/52191)) ([b5d70af](https://github.com/okou-ai/okou/commit/b5d70afa951b3e5c2520810ae4ee70df4ccc5731))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.254.17](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.16...runner-rs-v0.254.17) (2026-11-30)
 
 
