@@ -1,5 +1,6 @@
 #if DEBUG || STAGING
   import CCState
+  import CCStateSwiftUI
   import ChatData
   import ChatDomain
   import SwiftUI
@@ -14,30 +15,32 @@
       Group {
         switch preview {
         case .success(let preview):
-          ScrollView {
-            VStack(alignment: .leading, spacing: OkouSpace.lg) {
-              Text("Local preview · Isolated fixture")
-                .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
-              ForEach(Array(preview.leadMessages.enumerated()), id: \.offset) { index, copy in
-                Text(verbatim: copy)
-                  .font(.okou(.body))
-                  .accessibilityIdentifier("long-transcript-lead-\(index)")
+          StoreProvider(preview.graph) {
+            ScrollView {
+              VStack(alignment: .leading, spacing: OkouSpace.lg) {
+                Text("Local preview · Isolated fixture")
+                  .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
+                ForEach(Array(preview.leadMessages.enumerated()), id: \.offset) { index, copy in
+                  Text(verbatim: copy)
+                    .font(.okou(.body))
+                    .accessibilityIdentifier("long-transcript-lead-\(index)")
+                }
+                MessageBodyView(
+                  text: preview.cardsMessage, baseURL: preview.origin, markdown: preview.markdown,
+                  actionContext: MessageActionContext(threadID: preview.thread.id),
+                  connectorActions: preview.connectors, approvals: preview.approvals,
+                  artifacts: preview.artifacts, loadsActions: true
+                )
+                ForEach(Array(preview.tailMessages.enumerated()), id: \.offset) { index, copy in
+                  Text(verbatim: copy)
+                    .font(.okou(.body))
+                    .accessibilityIdentifier("long-transcript-tail-\(index)")
+                }
               }
-              MessageBodyView(
-                text: preview.cardsMessage, baseURL: preview.origin, markdown: preview.markdown,
-                actionContext: MessageActionContext(threadID: preview.thread.id),
-                connectorActions: preview.connectors, approvals: preview.approvals,
-                artifacts: preview.artifacts, loadsActions: true
-              )
-              ForEach(Array(preview.tailMessages.enumerated()), id: \.offset) { index, copy in
-                Text(verbatim: copy)
-                  .font(.okou(.body))
-                  .accessibilityIdentifier("long-transcript-tail-\(index)")
-              }
+              .padding(OkouControl.pageInset)
             }
-            .padding(OkouControl.pageInset)
+            .messageArtifactPreview(viewer: preview.artifacts, markdown: preview.markdown)
           }
-          .messageArtifactPreview(viewer: preview.artifacts, markdown: preview.markdown)
         case .failure(let error):
           Text(verbatim: error.localizedDescription).padding(OkouControl.pageInset)
         }
@@ -52,6 +55,7 @@
   @MainActor private final class ChatCardGapsPreview {
     let origin: URL
     let thread: ChatThread
+    let graph: CCState.Store
     let approvals: ApprovalCardRegistry
     let connectors: ConnectorActionStore
     let artifacts: MessageArtifactStore
@@ -79,6 +83,7 @@
         title: "Card gaps preview",
         createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
       let graph = CCState.Store()
+      self.graph = graph
       approvals = ApprovalCardRegistry(
         thread: thread, commands: commands, sync: sync, graph: graph,
         didFail: { _ in }, didContinue: {})
