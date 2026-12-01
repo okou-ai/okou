@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { runnersCancellationContract } from "@okouai/api-contracts/contracts/runners";
 import { webhookClerkContract } from "@okouai/api-contracts/contracts/webhooks";
 import { Webhook } from "svix";
@@ -13,6 +14,7 @@ import {
 import { mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
 import { runnerCancellationRoutes } from "../runner-cancellation";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -20,9 +22,11 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import {
   createChatEventsFixture,
+  executionEnvironment,
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import { publicRunOwner } from "./helpers/public-run-owner";
+import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -104,6 +108,91 @@ async function acknowledge(execution: RunnerExecutionInput) {
   );
   await flushWaitUntilForTest();
 }
+
+async function assertActiveRuns(actor: ApiTestUser, expected: number) {
+  const { body } = await runs.readRunQueue(actor);
+  expect(body.concurrency.active).toBe(expected);
+}
+
+test(
+  "chat-activity-summary-032 rejects heartbeats for a cancelled Run that still holds a compute slot",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const actor = bdd.user();
+    const owned = await scene();
+    const execution = await owned.launch(actor);
+    const body = { runId: execution.runId };
+    const headers = { authorization: `Bearer ${execution.sandboxToken}` };
+    await callbacks.requestAgentHeartbeat(body, headers, [200]);
+    await runs.requestCancelRun(actor, execution.runId, [200]);
+    await callbacks.requestAgentHeartbeat(body, headers, [404]);
+    await expect(runs.readRunQueue(actor)).resolves.toMatchObject({
+      body: { concurrency: { active: 1 } },
+    });
+    await acknowledge(execution);
+    await assertActiveRuns(actor, 0);
+  },
+);
+
+test(
+  "chat-activity-summary-033 keeps cancelled compute until exit and suppresses summaries of late activity",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const actor = bdd.user();
+    const owned = await scene();
+    const execution = await owned.launch(actor);
+    await assertActiveRuns(actor, 1);
+    await runs.requestCancelRun(actor, execution.runId, [200]);
+    await assertActiveRuns(actor, 1);
+    await callbacks.requestAgentEvents(
+      {
+        runId: execution.runId,
+        events: [
+          {
+            type: "assistant",
+            sequenceNumber: 0,
+            message: {
+              content: [
+                {
+                  type: "tool_use",
+                  id: "late-discovery",
+                  name: "bash",
+                  input: { command: "ls" },
+                },
+              ],
+            },
+          },
+        ],
+      },
+      { authorization: `Bearer ${execution.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+    await assertActiveRuns(actor, 1);
+    const threadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
+    if (!threadId) {
+      throw new Error("Expected a thread-linked Run");
+    }
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    const summary = await accept(
+      setupApp({ context, routes: chatThreadActivitySummaryRoutes })(
+        chatThreadActivitySummaryContract,
+      ).summarize({
+        headers: { authorization: "Bearer clerk-session" },
+        params: { id: threadId },
+        body: { runId: execution.runId },
+      }),
+      [200],
+    );
+    expect(summary.body).toMatchObject({ status: "ineligible", messages: [] });
+    await acknowledge(execution);
+    await assertActiveRuns(actor, 0);
+  },
+);
 
 async function clerkDelivery() {
   const secret = `whsec_${randomBytes(32).toString("base64")}`;
