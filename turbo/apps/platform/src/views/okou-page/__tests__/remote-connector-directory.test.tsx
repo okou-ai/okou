@@ -24,6 +24,7 @@ const path = "/connectors?scope=remote-control&type=ssh";
 
 test("connectors-ssh-001 returning to each directory picks up its latest inventory", async () => {
   const host = sshHost(1, "Original SSH host");
+  const screenHost = vncHost(1, "Original VNC host");
   const gateway = {
     id: crypto.randomUUID(),
     name: "Original private network",
@@ -37,19 +38,23 @@ test("connectors-ssh-001 returning to each directory picks up its latest invento
   };
   const db = mockRemoteInventory(context, {
     ssh: [host],
+    vnc: [screenHost],
     cloudflare: [gateway],
   });
   await setupPage({ context, path });
   await screen.findByText(host.displayName);
+  await screen.findByText(screenHost.displayName);
   click(await findFastControl("link", /^Private networks/i));
   await screen.findByText(gateway.name);
-  for (const [hostName, networkName] of [
-    ["Updated SSH host", "Network after SSH change"],
-    ["Latest SSH host", "Latest private network"],
+  for (const [hostName, screenName, networkName] of [
+    ["Updated SSH host", "Updated VNC host", "Network after SSH change"],
+    ["Latest SSH host", "Latest VNC host", "Latest private network"],
   ]) {
     db.ssh = [{ ...host, displayName: hostName }];
+    db.vnc = [{ ...screenHost, displayName: screenName }];
     click(await findFastControl("link", /^Connections/i));
     await expect(screen.findByText(hostName)).resolves.toBeInTheDocument();
+    await expect(screen.findByText(screenName)).resolves.toBeInTheDocument();
     db.cloudflare = [{ ...gateway, name: networkName }];
     click(await findFastControl("link", /^Private networks/i));
     await expect(screen.findByText(networkName)).resolves.toBeInTheDocument();
@@ -209,7 +214,7 @@ test("one Remote access tab keeps each resource's search, protocol and actions i
     updatedAt: REMOTE_TIMESTAMP,
     hosts: [],
   };
-  mockRemoteInventory(context, {
+  const inventory = mockRemoteInventory(context, {
     sshCredentials: [
       {
         ...common,
@@ -263,7 +268,18 @@ test("one Remote access tab keeps each resource's search, protocol and actions i
     "All types",
   );
   expect(remote).toHaveAttribute("aria-checked", "true");
+  inventory.vncCredentials = inventory.vncCredentials.map((credential) => {
+    return { ...credential, name: "Renamed screen login" };
+  });
+  const subscription = context.mocks.ably.deferSubscribeOnChannel(
+    "user:test-user-123",
+    "ssh:changed",
+  );
   await user.click(await findFastControl("link", /^Credentials/, navigation));
+  await subscription.started;
   await expect(findFastControl("link", "Build login")).resolves.toBeVisible();
-  await expect(findFastControl("link", "Lab screen")).resolves.toBeVisible();
+  await expect(
+    findFastControl("link", "Renamed screen login"),
+  ).resolves.toBeVisible();
+  subscription.attach();
 });

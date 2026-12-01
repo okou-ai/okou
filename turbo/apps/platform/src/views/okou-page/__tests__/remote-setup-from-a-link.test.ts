@@ -204,7 +204,9 @@ test("Opening the device section refreshes the list and returning to Remote acce
   await screen.findByText("Day desk");
   expect(screen.getByText("Night desk")).toBeVisible();
   expect(control).toHaveAttribute("aria-current", "page");
-  expect(control).toHaveTextContent(/Connections\s*1/);
+  await waitFor(() => {
+    expect(control).toHaveTextContent(/Connections\s*2/);
+  });
   click(await findFastControl("link", "Workflows"));
   await screen.findByRole("heading", { name: "Workflows" });
   click(await findFastControl("link", "Connectors"));
