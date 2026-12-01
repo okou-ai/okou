@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.64](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.63...guest-state-restore-v0.4.64) (2026-12-01)
+
+
+### Performance Improvements
+
+* **runner:** fold exact sandbox instructions check into guest restore ([#52309](https://github.com/okou-ai/okou/issues/52309)) ([db6f9fd](https://github.com/okou-ai/okou/commit/db6f9fd4da2aa1e37326474eaaa25436ddd14dc0))
+
 ## [0.4.63](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.62...guest-state-restore-v0.4.63) (2026-12-01)
 
 ## [0.4.62](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.61...guest-state-restore-v0.4.62) (2026-12-01)
