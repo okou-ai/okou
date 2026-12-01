@@ -79,7 +79,9 @@ internal sealed interface ForYouAction {
         val requestId: String = UUID.randomUUID().toString(),
     ) : ForYouAction
 
-    data class Automation(val enable: Boolean) : ForYouAction
+    data object EnableAutomation : ForYouAction
+
+    data object DismissEvent : ForYouAction
 }
 
 class ForYouModel
@@ -187,7 +189,13 @@ internal constructor(
                 retryBoundedRead(::canReadDeck) {
                     try {
                         val page = service.cards()
-                        val cards = page.items.mapNotNull { it.toForYouCard() }
+                        val snapshots = page.items.toMutableList()
+                        for (reminder in page.creditExpiryReminders.orEmpty()) {
+                            if (reminder.position !in 0L..snapshots.size.toLong())
+                                throw ApiFailure.IncompatibleResponse()
+                            snapshots.add(reminder.position.toInt(), reminder.item)
+                        }
+                        val cards = snapshots.mapNotNull { it.toForYouCard() }
                         requireCurrent()
                         acknowledgeSettledDirections(composer, page.receipts.orEmpty())
                         mutable.update { it.withCards(cards) }
@@ -414,13 +422,18 @@ internal constructor(
                         }
                         remove(card, R.string.for_you_feedback_saved.takeIf { saved })
                     }
-                    is ForYouAction.Automation -> {
-                        val event = card as ForYouCard.Automation
-                        if (action.enable) service.enableAutomation(event.content.automationId)
+                    ForYouAction.EnableAutomation,
+                    ForYouAction.DismissEvent -> {
+                        if (action == ForYouAction.EnableAutomation) {
+                            service.enableAutomation(
+                                (card as ForYouCard.Automation).content.automationId,
+                            )
+                        }
                         settleIfGone { service.dismissEvent(card.id) }
                         remove(
                             card,
-                            if (action.enable) R.string.for_you_automation_enabled
+                            if (action == ForYouAction.EnableAutomation)
+                                R.string.for_you_automation_enabled
                             else R.string.for_you_reminder_dismissed,
                         )
                     }

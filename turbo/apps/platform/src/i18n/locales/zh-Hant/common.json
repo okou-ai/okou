@@ -4011,6 +4011,14 @@
       "viewAutomation": "查看自動化",
       "workspaceFallback": "原工作區"
     },
+    "creditExpiry": {
+      "acknowledge": "知道了",
+      "dismissFailed": "無法關閉提醒，請再試一次。",
+      "expiresAt": "到期時間",
+      "expiringCredits": "即將到期的點數",
+      "lastDay": "已購點數將在 24 小時內到期",
+      "week": "已購點數將在 7 天內到期"
+    },
     "retry": "重試"
   },
   "friendReferrals": {

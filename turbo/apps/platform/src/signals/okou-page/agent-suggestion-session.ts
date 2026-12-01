@@ -328,7 +328,7 @@ function createSuggestionSession() {
   const readList$ = command(async ({ get, set }, signal: AbortSignal) => {
     const client = get(apiClient$)(feedContract);
     const result = await accept(
-      client.list({ query: {}, fetchOptions: { signal } }),
+      client.list({ query: { creditExpiry: "1" }, fetchOptions: { signal } }),
       [200, 403],
       signal,
       { showErrorToast: false },
@@ -337,7 +337,11 @@ function createSuggestionSession() {
     if (result.status === 403) {
       return set(applyCards$, []);
     }
-    return set(applyCards$, result.body.items);
+    const cards: ActiveFeedItem[] = [...result.body.items];
+    for (const { position, item } of result.body.creditExpiryReminders ?? []) {
+      cards.splice(position, 0, item);
+    }
+    return set(applyCards$, cards);
   });
   const resetRead$ = resetSignal();
   const reload$ = command(({ set }, pageSignal: AbortSignal) => {

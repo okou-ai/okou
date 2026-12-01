@@ -33,6 +33,8 @@ import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { captureSuggestionCard } from "../../lib/posthog.ts";
 import { Link } from "../router/link.tsx";
+import { ForYouCardAction } from "./for-you-card-action.tsx";
+import { ForYouCardBody } from "./for-you-card-body.tsx";
 import { ForYouCardHeading } from "./for-you-card-heading.tsx";
 import { ChatComposer } from "./composer.tsx";
 
@@ -454,59 +456,64 @@ export function AgentSuggestionCard({
   return (
     <article
       aria-labelledby={`suggestion-title-${item.id}`}
-      className="flex flex-1 flex-col"
+      className="flex min-h-0 flex-1 flex-col"
     >
-      <SuggestionHeading entry={entry} active={active} />
-      <div className="-mx-4 mt-5 mb-6 flex flex-col gap-3">
-        {item.content.options.map((option, index) => {
-          return (
-            <Button
-              key={option.id}
-              type="button"
-              variant="quiet"
-              className={cn(
-                SUGGESTION_ROW,
-                SUGGESTION_ROW_RADIUS,
-                SUGGESTION_OPTION,
-                "select-text",
-              )}
-              aria-label={option.label}
-              aria-description={[
-                option.description,
-                option.threadId
-                  ? t(($) => {
-                      return $.chat.agentSuggestions.editDraft;
-                    })
-                  : t(($) => {
-                      return $.chat.agentSuggestions.sendNew;
-                    }),
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              onClick={(event) => {
-                if (selectsOptionText(event)) {
-                  return;
-                }
-                detach(
-                  start(entry, option, index + 1, signal),
-                  Reason.DomCallback,
-                );
-              }}
-            >
-              <SuggestionOptionContent option={option} />
-              {option.threadId ? (
-                <SquarePen
-                  aria-hidden
-                  className="shrink-0 text-muted-foreground"
-                />
-              ) : (
-                <Send aria-hidden className="shrink-0 text-muted-foreground" />
-              )}
-            </Button>
-          );
-        })}
-        {active && <SuggestionDirection entry={entry} />}
-      </div>
+      <ForYouCardBody>
+        <SuggestionHeading entry={entry} active={active} />
+        <div className="-mx-4 mt-5 mb-2 flex flex-col gap-3">
+          {item.content.options.map((option, index) => {
+            return (
+              <Button
+                key={option.id}
+                type="button"
+                variant="quiet"
+                className={cn(
+                  SUGGESTION_ROW,
+                  SUGGESTION_ROW_RADIUS,
+                  SUGGESTION_OPTION,
+                  "select-text",
+                )}
+                aria-label={option.label}
+                aria-description={[
+                  option.description,
+                  option.threadId
+                    ? t(($) => {
+                        return $.chat.agentSuggestions.editDraft;
+                      })
+                    : t(($) => {
+                        return $.chat.agentSuggestions.sendNew;
+                      }),
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                onClick={(event) => {
+                  if (selectsOptionText(event)) {
+                    return;
+                  }
+                  detach(
+                    start(entry, option, index + 1, signal),
+                    Reason.DomCallback,
+                  );
+                }}
+              >
+                <SuggestionOptionContent option={option} />
+                {option.threadId ? (
+                  <SquarePen
+                    aria-hidden
+                    className="shrink-0 text-muted-foreground"
+                  />
+                ) : (
+                  <Send
+                    aria-hidden
+                    className="shrink-0 text-muted-foreground"
+                  />
+                )}
+              </Button>
+            );
+          })}
+          {active && <SuggestionDirection entry={entry} />}
+        </div>
+      </ForYouCardBody>
       <SuggestionFeedback entry={entry} />
     </article>
   );
@@ -557,22 +564,19 @@ function SuggestionFeedback({
       aria-label={t(($) => {
         return $.chat.agentSuggestions.feedbackPrompt;
       })}
-      className="-mx-4 mt-auto grid grid-cols-2 gap-2 @min-[42rem]/for-you:grid-cols-4"
+      className="-mx-4 grid shrink-0 grid-cols-2 gap-2 pt-2 @min-[42rem]/for-you:grid-cols-4"
     >
       {feedbackActions.map(({ kind, label, Icon }) => {
         return (
-          <Button
+          <ForYouCardAction
             key={kind}
-            type="button"
-            variant="neutral"
-            className="h-auto min-h-9 gap-1.5 rounded-xl border-border bg-card px-3 py-1.5 text-[13px] font-normal whitespace-normal [&_svg]:text-muted-foreground"
+            icon={Icon}
             onClick={() => {
               detach(submitFeedback(item.id, kind, signal), Reason.DomCallback);
             }}
           >
-            <Icon aria-hidden />
             {label}
-          </Button>
+          </ForYouCardAction>
         );
       })}
     </div>

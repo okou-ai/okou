@@ -6,10 +6,23 @@ import {
 } from "./agent-suggestions-lifecycle";
 import { Buffer } from "node:buffer";
 import { command } from "ccstate";
-import { and, asc, desc, eq, gt, inArray, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  getTableColumns,
+  inArray,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { feedItems } from "@okouai/db/schema/feed-item";
 import {
   FEED_PAGE_SIZE,
+  isPurchasedCreditExpiryEvent,
+  type PurchasedCreditExpiryEvent,
   SUGGESTION_RETENTION_MS,
   suggestionReceiptSchema,
   suggestionSchema,
@@ -20,6 +33,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import {
   nullableDriverValueDecoder,
   pgTextDecoder,
+  pgNullDecoder,
 } from "../../lib/db-structured-result";
 import { safeJsonParse } from "../utils";
 import { badRequestMessage } from "../../lib/error";
@@ -29,6 +43,10 @@ import {
   readableWorkflows,
   visibleWorkflowCondition,
 } from "./workflow-visibility";
+import {
+  activeFeedEvent,
+  currentReminderCredits,
+} from "./purchased-credit-expiry-feed.service";
 import { builtInWorkflow } from "./builtin-workflows";
 
 interface Owner {
@@ -138,24 +156,29 @@ export const readActiveFeedCards$ = command(
     options: {
       readonly type?: "suggestion" | "event";
       readonly firstOnly?: boolean;
+      readonly includeCreditExpiry: boolean;
     },
     signal: AbortSignal,
   ) => {
     const limit = options.firstOnly ? 1 : FEED_PAGE_SIZE;
+    const at = nowDate();
     const rows = await get(db$)
-      .select()
+      .select({
+        ...getTableColumns(feedItems),
+        remainingCredits: options.includeCreditExpiry
+          ? currentReminderCredits
+          : sql`NULL`.mapWith(pgNullDecoder),
+      })
       .from(feedItems)
       .where(
         and(
           eq(feedItems.orgId, owner.orgId),
           eq(feedItems.userId, owner.userId),
-          options.type ? eq(feedItems.type, options.type) : undefined,
           or(
-            liveSuggestion(nowDate()),
-            and(
-              eq(feedItems.type, "event"),
-              sql`${feedItems.state}->>'status' = 'active'`,
-            ),
+            options.type !== "event" ? liveSuggestion(at) : undefined,
+            options.type !== "suggestion"
+              ? activeFeedEvent(at, options.includeCreditExpiry)
+              : undefined,
           ),
         ),
       )
@@ -167,9 +190,14 @@ export const readActiveFeedCards$ = command(
       .limit(limit);
     signal.throwIfAborted();
     const items = rows.map((row) => {
-      if (row.type === "event") {
+      if (row.type !== "suggestion") {
         return platformEventSchema.parse({
           ...row,
+          type: "event",
+          content:
+            row.type === "purchased-credit-expiry"
+              ? { ...row.content, remainingCredits: row.remainingCredits }
+              : row.content,
           sourceType: "platform-event",
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
@@ -185,13 +213,19 @@ export const readActiveFeedCards$ = command(
     const descriptions = await set(
       feedAutomationDescriptions$,
       items.flatMap((item) => {
-        return item.type === "event" ? [item.content.workflowId] : [];
+        return item.type === "event" &&
+          item.content.eventType === "automation-disabled"
+          ? [item.content.workflowId]
+          : [];
       }),
       signal,
     );
     signal.throwIfAborted();
     const cards = items.map((item) => {
-      if (item.type !== "event") {
+      if (
+        item.type !== "event" ||
+        item.content.eventType !== "automation-disabled"
+      ) {
         return item;
       }
       const description = descriptions.get(item.content.workflowId)?.trim();
@@ -211,6 +245,7 @@ export const readFeedItems$ = command(
     { set },
     owner: Owner,
     query: { readonly type?: "suggestion" | "event"; readonly cursor?: string },
+    includeCreditExpiry: boolean,
     signal: AbortSignal,
   ) => {
     const { type, cursor } = query;
@@ -234,14 +269,26 @@ export const readFeedItems$ = command(
       };
     }
     const [page, receipts] = await Promise.all([
-      set(readActiveFeedCards$, owner, { type }, signal),
+      set(readActiveFeedCards$, owner, { type, includeCreditExpiry }, signal),
       type === "event" ? [] : set(recentSuggestionReceipts$, owner, signal),
     ]);
     signal.throwIfAborted();
+    const creditExpiryReminders: {
+      position: number;
+      item: PurchasedCreditExpiryEvent;
+    }[] = [];
+    const items = page.items.flatMap((item, position) => {
+      if (isPurchasedCreditExpiryEvent(item)) {
+        creditExpiryReminders.push({ position, item });
+        return [];
+      }
+      return [item];
+    });
     return {
       status: 200 as const,
       body: {
-        ...page,
+        items,
+        ...(creditExpiryReminders.length ? { creditExpiryReminders } : {}),
         receipts: receipts.map((receipt) => {
           return { ...receipt, state: cardState(receipt.state) };
         }),

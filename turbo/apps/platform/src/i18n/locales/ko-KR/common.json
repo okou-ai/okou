@@ -4011,6 +4011,14 @@
       "viewAutomation": "자동화 보기",
       "workspaceFallback": "원래 워크스페이스"
     },
+    "creditExpiry": {
+      "acknowledge": "확인",
+      "dismissFailed": "알림을 닫을 수 없습니다. 다시 시도해 주세요.",
+      "expiresAt": "만료 일시",
+      "expiringCredits": "만료 예정 크레딧",
+      "lastDay": "구매한 크레딧이 24시간 이내에 만료됩니다",
+      "week": "구매한 크레딧이 7일 이내에 만료됩니다"
+    },
     "retry": "다시 시도"
   },
   "friendReferrals": {

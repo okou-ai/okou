@@ -4087,6 +4087,14 @@
       "viewAutomation": "Voir l’automatisation",
       "workspaceFallback": "Espace de travail d’origine"
     },
+    "creditExpiry": {
+      "acknowledge": "Compris",
+      "dismissFailed": "Impossible de fermer ce rappel. Réessayez.",
+      "expiresAt": "Date d’expiration",
+      "expiringCredits": "Crédits arrivant à expiration",
+      "lastDay": "Vos crédits achetés expirent dans les 24 prochaines heures",
+      "week": "Vos crédits achetés expirent dans les 7 prochains jours"
+    },
     "retry": "Réessayer"
   },
   "friendReferrals": {

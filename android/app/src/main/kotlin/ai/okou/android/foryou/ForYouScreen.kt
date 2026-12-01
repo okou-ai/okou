@@ -16,6 +16,7 @@ import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.chatTime
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.composerHorizontalInset
 import ai.okou.android.chat.isBlankWebDraft
@@ -24,31 +25,39 @@ import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.state.ForYouFocusReturn
 import ai.okou.android.state.RecentPageState
 import ai.okou.android.state.rememberForYouFocusReturn
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -57,6 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -64,8 +74,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -85,8 +99,46 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
+import java.text.DateFormat
+import java.text.NumberFormat
+import java.util.Date
 
 internal val ForYouDirectionMinHeight = 144.dp
+
+private data class CreditTap(val cardId: String, val position: Offset, val releasedAt: Long)
+
+/** A second touch at the acknowledged reminder's action must not act on its successor. */
+@Composable
+private fun Modifier.guardAcknowledgementTap(state: ForYouState): Modifier {
+    val card = state.current
+    val revealedAt = remember(card?.id) { SystemClock.uptimeMillis() }
+    var creditTap by remember { mutableStateOf<CreditTap?>(null) }
+    return pointerInput(card?.id) {
+        // Paging keeps the credit reminder in the deck. Only a settled reminder arms the guard.
+        val previous = creditTap?.takeIf { tap ->
+            state.cards.orEmpty().none { it.id == tap.cardId }
+        }
+        creditTap = null
+        if (card !is ForYouCard.CreditExpiry && previous == null) return@pointerInput
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
+            if ((up.position - down.position).getDistance() > viewConfiguration.touchSlop)
+                return@awaitEachGesture
+            val repeatWindow = viewConfiguration.doubleTapTimeoutMillis
+            if (
+                previous != null &&
+                    (down.uptimeMillis - previous.releasedAt in 0..repeatWindow ||
+                        SystemClock.uptimeMillis() - revealedAt <= repeatWindow) &&
+                    (up.position - previous.position).getDistance() <= viewConfiguration.touchSlop
+            ) {
+                up.consume()
+            } else if (card is ForYouCard.CreditExpiry) {
+                creditTap = CreditTap(card.id, up.position, up.uptimeMillis)
+            }
+        }
+    }
+}
 
 @Composable
 internal fun ForYouScreen(
@@ -125,7 +177,7 @@ internal fun ForYouScreen(
     }
     val cardNotice = state.notice?.takeUnless { state.feedbackOpen && it.value.inPanel }
     ForYouFeedbackMessage(model, snackbar, cardNotice)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().guardAcknowledgementTap(state)) {
         val editorHeight =
             (maxHeight * .65f).coerceIn(minOf(ForYouDirectionMinHeight, maxHeight), maxHeight)
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -252,6 +304,11 @@ private fun ForYouCardBody(
     val title =
         when (card) {
             is ForYouCard.Suggestion -> card.content.title
+            is ForYouCard.CreditExpiry ->
+                stringResource(
+                    if (card.content.daysBeforeExpiry == 1) R.string.for_you_credit_expiry_last_day
+                    else R.string.for_you_credit_expiry_week,
+                )
             is ForYouCard.Automation ->
                 stringResource(R.string.for_you_automation_paused, card.content.automationName)
         }
@@ -310,6 +367,31 @@ private fun ForYouCardBody(
                             model.showFeedback(card.id, true)
                         },
                     )
+                }
+            }
+            is ForYouCard.CreditExpiry -> {
+                val locale = LocalConfiguration.current.locales[0]
+                val balance =
+                    NumberFormat.getIntegerInstance(locale).format(card.content.remainingCredits)
+                val deadline =
+                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
+                        .format(Date(chatTime(card.content.creditExpiresAt)))
+                ForYouParagraph(
+                    stringResource(R.string.for_you_credit_expiry_balance, balance, deadline),
+                )
+                OutlinedButton(
+                    onClick = { model.act(card.id, ForYouAction.DismissEvent) },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.busy,
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_check_circle),
+                        null,
+                        Modifier.size(ButtonDefaults.IconSize),
+                    )
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.for_you_credit_expiry_acknowledge))
                 }
             }
             is ForYouCard.Automation -> AutomationActions(model, state, card)
@@ -437,13 +519,13 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
         ForYouParagraph(stringResource(R.string.for_you_automation_recovery))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(
-            onClick = { model.act(card.id, ForYouAction.Automation(true)) },
+            onClick = { model.act(card.id, ForYouAction.EnableAutomation) },
             enabled = !state.busy,
         ) {
             Text(stringResource(R.string.for_you_enable))
         }
         TextButton(
-            onClick = { model.act(card.id, ForYouAction.Automation(false)) },
+            onClick = { model.act(card.id, ForYouAction.DismissEvent) },
             enabled = !state.busy,
         ) {
             Text(stringResource(R.string.for_you_dismiss_reminder))

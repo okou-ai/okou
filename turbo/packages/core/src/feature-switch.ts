@@ -134,6 +134,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     restrictOverridesToAudience: true,
   },
+  [FeatureSwitchKey.PurchasedCreditExpiryReminders]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Show For you reminders before purchased Usage Pack credits expire.",
+    enabled: true,
+  },
   [FeatureSwitchKey.HideEmptyForYou]: {
     maintainer: "ethan@okou.ai",
     description: "Show For you in the chat list only when the feed has cards.",

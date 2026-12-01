@@ -28,10 +28,9 @@ import {
 import {
   finishForYouPaginationOnRef$,
   type ForYouDeck,
-  forYouCardMinHeight$,
   forYouDeck$,
   forYouPagination$,
-  measureForYouCardOnRef$,
+  guardForYouCardClicksOnRef$,
   pageForYouWithKeysOnRef$,
   swipeForYouOnRef$,
 } from "../../signals/okou-page/for-you.ts";
@@ -97,7 +96,12 @@ const STACK_LAYERS = [
 ] as const;
 
 const STACK_CARD =
-  "@container/suggestion col-start-1 row-start-1 flex origin-[50%_85%] touch-pan-y flex-col p-7 shadow-[0_1px_2px_rgb(37_33_33/0.05),0_10px_26px_rgb(37_33_33/0.06)]";
+  "@container/suggestion col-start-1 row-start-1 flex min-h-0 origin-[50%_85%] touch-pan-y flex-col p-7 shadow-[0_1px_2px_rgb(37_33_33/0.05),0_10px_26px_rgb(37_33_33/0.06)]";
+
+// Size the deck for a typical suggestion. Short reminders keep the same action
+// position, while taller windows leave spare room on the page outside the cards.
+const STACK_FRAME =
+  "pointer-events-none relative isolate mx-auto -mt-20 mb-12 grid min-h-64 max-h-124 w-full max-w-176 flex-1 grid-rows-[minmax(0,1fr)] sm:-mt-23 @min-[32rem]/for-you:max-h-144";
 
 // Cards size from the deck's own width rather than the viewport: an open
 // chat list can leave a wide window with a narrow deck. They use the For you
@@ -119,8 +123,7 @@ function SuggestionSendStatus({
 
 function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
   const pagination = useGet(forYouPagination$);
-  const minHeight = useGet(forYouCardMinHeight$);
-  const measureCard = useSet(measureForYouCardOnRef$);
+  const guardClicks = useSet(guardForYouCardClicksOnRef$);
   const finishPagination = useSet(finishForYouPaginationOnRef$);
   const { cards, settled } = deck;
   const count = deck.remainingIds?.length;
@@ -134,78 +137,67 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
     ...settled,
   ];
   return (
-    <div className="pointer-events-none relative mx-auto -mt-20 w-full max-w-176 pb-6 sm:-mt-23">
-      <div
-        className="relative isolate mb-6 grid min-h-(--for-you-card-min-height)"
-        style={
-          {
-            "--for-you-card-min-height": `${String(minHeight)}px`,
-          } as CSSProperties
-        }
-      >
-        {STACK_LAYERS.slice(0, Math.max(0, (count ?? 0) - 1)).map((layer) => {
-          return (
-            <Card
-              key={layer}
-              data-slot="suggestion-stack-layer"
-              aria-hidden
-              inert
-              className={cn(STACK_CARD, STACK_CARD_FRAME, "relative", layer)}
-            />
-          );
-        })}
-        {displayed.map((card) => {
-          const { entry, outcome } = card;
-          const outgoing = card === departure?.from;
-          const active = card === foreground;
-          return (
-            <Card
-              key={entry.item.id}
-              data-slot="suggestion-stack-card"
-              ref={
-                outgoing ? finishPagination : active ? measureCard : undefined
-              }
-              inert={!active}
-              aria-hidden={!active || undefined}
-              className={cn(
-                STACK_CARD,
-                STACK_CARD_FRAME,
-                outcome
+    <div className={STACK_FRAME}>
+      {STACK_LAYERS.slice(0, Math.max(0, (count ?? 0) - 1)).map((layer) => {
+        return (
+          <Card
+            key={layer}
+            data-slot="suggestion-stack-layer"
+            aria-hidden
+            inert
+            className={cn(STACK_CARD, STACK_CARD_FRAME, "relative", layer)}
+          />
+        );
+      })}
+      {displayed.map((card) => {
+        const { entry, outcome } = card;
+        const outgoing = card === departure?.from;
+        const active = card === foreground;
+        return (
+          <Card
+            key={entry.item.id}
+            data-slot="suggestion-stack-card"
+            ref={outgoing ? finishPagination : active ? guardClicks : undefined}
+            inert={!active}
+            aria-hidden={!active || undefined}
+            className={cn(
+              STACK_CARD,
+              STACK_CARD_FRAME,
+              outcome
+                ? cn(
+                    "pointer-events-none inset-0 z-5 motion-safe:animate-card-fly-out motion-reduce:invisible",
+                    // The last card keeps its layout footprint while it
+                    // flies away, so completion does not move its origin.
+                    complete && entry === settled.at(-1)?.entry
+                      ? "relative"
+                      : "absolute",
+                  )
+                : outgoing && departure
                   ? cn(
-                      "pointer-events-none inset-0 z-5 motion-safe:animate-card-fly-out motion-reduce:invisible",
-                      // The last card keeps its layout footprint while it
-                      // flies away, so completion does not move its origin.
-                      complete && entry === settled.at(-1)?.entry
-                        ? "relative"
-                        : "absolute",
+                      "relative z-5 pointer-events-none",
+                      departure.direction === "next"
+                        ? "motion-safe:animate-card-page-next-out"
+                        : "motion-safe:animate-card-page-previous-out",
                     )
-                  : outgoing && departure
-                    ? cn(
-                        "relative z-5 pointer-events-none",
-                        departure.direction === "next"
-                          ? "motion-safe:animate-card-page-next-out"
-                          : "motion-safe:animate-card-page-previous-out",
-                      )
-                    : cn(
-                        "pointer-events-auto relative z-4",
-                        departure &&
-                          (departure.direction === "next"
-                            ? "motion-safe:animate-card-page-next-in"
-                            : "motion-safe:animate-card-page-previous-in"),
-                      ),
+                  : cn(
+                      "pointer-events-auto relative z-4",
+                      departure &&
+                        (departure.direction === "next"
+                          ? "motion-safe:animate-card-page-next-in"
+                          : "motion-safe:animate-card-page-previous-in"),
+                    ),
+            )}
+          >
+            <ForYouCardContents entry={entry} active={active}>
+              {card.kind === "event" ? (
+                <PlatformFeedEvent entry={card.entry} active={active} />
+              ) : (
+                <AgentSuggestionCard active={active} entry={card.entry} />
               )}
-            >
-              <ForYouCardContents entry={entry} active={active}>
-                {card.kind === "event" ? (
-                  <PlatformFeedEvent entry={card.entry} active={active} />
-                ) : (
-                  <AgentSuggestionCard active={active} entry={card.entry} />
-                )}
-              </ForYouCardContents>
-            </Card>
-          );
-        })}
-      </div>
+            </ForYouCardContents>
+          </Card>
+        );
+      })}
     </div>
   );
 }
@@ -222,8 +214,14 @@ function ForYouCardContents({
   const read = useSet(entry.readOnRef$);
   const swipe = useSet(swipeForYouOnRef$);
   return (
-    <div ref={active ? read : undefined} className="flex flex-1 flex-col">
-      <div ref={active ? swipe : undefined} className="flex flex-1 flex-col">
+    <div
+      ref={active ? read : undefined}
+      className="flex min-h-0 flex-1 flex-col"
+    >
+      <div
+        ref={active ? swipe : undefined}
+        className="flex min-h-0 flex-1 flex-col"
+      >
         {children}
       </div>
     </div>
@@ -511,7 +509,7 @@ export function ForYouPage() {
   const hasStack =
     deck.cards.length > 0 || deck.settled.length > 0 || remaining !== undefined;
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-brand-off-white dark:bg-background">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-workspace-canvas-recessed">
       <main
         ref={pageWithKeys}
         className="@container/for-you relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-4 pb-safe-offset-8 sm:px-8"
@@ -535,9 +533,9 @@ export function ForYouPage() {
             aria-label={t(($) => {
               return $.chat.agentSuggestions.forYou.loading;
             })}
-            className="m-auto w-full max-w-160"
+            className={STACK_FRAME}
           >
-            <Skeleton className="h-125 w-full rounded-surface" />
+            <Skeleton className="size-full rounded-surface" />
           </div>
         ) : null}
         {listState === "hasError" && (
