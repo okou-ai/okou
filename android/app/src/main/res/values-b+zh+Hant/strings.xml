@@ -73,6 +73,9 @@
     <string name="composer_message">訊息</string>
     <string name="composer_send">傳送</string>
     <string name="composer_send_to">傳送到</string>
+    <string name="composer_use_project_name">使用此名稱</string>
+    <string name="composer_project_target_unavailable">這個專案已無法使用，請重新選擇。</string>
+    <string name="composer_first_send_rejected">無法傳送，草稿已保留。</string>
     <string name="composer_project_destination">%1$s。傳送到 %2$s</string>
     <string name="composer_local_failed">草稿變更未能儲存到此裝置。</string>
     <string name="composer_unconfirmed">訊息是否送達尚未確認。</string>

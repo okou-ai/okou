@@ -173,6 +173,7 @@ internal fun ChatListScreen(
     startupRecovery: @Composable (() -> Unit)?,
     dismissProjectRenameRejection: (ProjectRenameRejection) -> Unit,
     forYou: ForYouEntry? = null,
+    expandProjects: Set<String> = emptySet(),
     feedback: @Composable () -> Unit,
 ) {
     val draftIds by
@@ -254,7 +255,9 @@ internal fun ChatListScreen(
             }
     val expansion = projectExpansion?.state?.collectAsStateWithLifecycle()?.value
     val savedExpansion = expansion?.expandedIds
-    val expandedProjectIds = savedExpansion.orEmpty()
+    val expandedProjectIds =
+        if (expandProjects.isEmpty()) savedExpansion.orEmpty()
+        else savedExpansion.orEmpty() + expandProjects
     val previousExpansion =
         remember(listState, projectExpansion) { ChatListProjectIds(savedExpansion) }
     val precedingIds = previousExpansion.ids

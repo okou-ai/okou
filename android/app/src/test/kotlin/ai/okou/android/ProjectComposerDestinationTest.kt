@@ -10,9 +10,12 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -23,9 +26,11 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -99,7 +104,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val welcome = compose.onNodeWithText(app.getString(R.string.conversation_welcome))
         val welcomeBounds = welcome.getUnclippedBoundsInRoot()
         val cardBounds = card.getUnclippedBoundsInRoot()
-        hint.assertDoesNotExist()
+        assertDestination("Outside Projects")
         val back = compose.onNodeWithContentDescription("Back")
 
         back.performClick()
@@ -137,6 +142,90 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.onNodeWithText("Research").assertIsDisplayed()
         input.assertIsDisplayed()
         hint.assertDoesNotExist()
+    }
+
+    @Test
+    fun selectingOrNamingADestinationKeepsTheEditorAndSendsOneRequest() {
+        val app = compose.activity.application as ProjectComposerRootApplication
+        app.contextGate.countDown()
+        compose.onNodeWithText("New chat").performClick()
+        captureOwners()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        input.performTextInput("Keep this draft")
+        val selection = TextRange(1, 5)
+        input.performTextInputSelection(selection)
+        val editorId = input.fetchSemanticsNode().id
+        hint.performTouchInput { click() }
+        compose.onNodeWithText("Research").performClick()
+        assertDestination("Research")
+        input.assertTextContains("Keep this draft")
+        assertEquals(
+            selection,
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+        hint.performTouchInput { click() }
+        compose.onNodeWithText("New project", ignoreCase = true).performClick()
+        compose
+            .onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("create_project_sheet")))
+            .performTextInput("Interviews")
+        compose.onNodeWithText("Use this name").performClick()
+        assertDestination("Interviews")
+        assertEquals(editorId, input.fetchSemanticsNode().id)
+        assertEquals(
+            selection,
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+        assertTrue(
+            app.fixture.requests.none {
+                it.method == "POST" && it.requestUrl?.encodedPath == "/api/projects"
+            },
+        )
+        compose.onNodeWithContentDescription("Send").performClick()
+        awaitConversation { app.fixture.inputs.size == 1 }
+        hint.assertIsNotEnabled()
+        assertEquals(
+            "Interviews",
+            (app.fixture.inputs.values.single()["destination"] as JsonObject)
+                .getValue("name")
+                .jsonPrimitive
+                .content,
+        )
+        assertTrue(
+            app.fixture.requests.none {
+                it.method == "POST" && it.requestUrl?.encodedPath == "/api/chat-threads"
+            },
+        )
+        val created = app.fixture.created.single()
+        val projectId = created.getValue("projectId").jsonPrimitive.content
+        val threadId = created.getValue("clientThreadId").jsonPrimitive.content
+        val chats = compose.runOnIdle {
+            checkNotNull(
+                    ViewModelProvider(compose.activity)[SessionModel::class.java]
+                        .uiState
+                        .value
+                        .ready,
+                )
+                .chats
+        }
+        app.sendGate.countDown()
+        awaitConversation { chats.uiState.value.threads.any { it.id == threadId } }
+        compose.waitUntilExactlyOneExists(hasText("New conversation"), 10_000)
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Interviews").assertDoesNotExist()
+        compose.onNodeWithTag("chat_$threadId").assertDoesNotExist()
+
+        app.fixture.chats.projectEvents = { request ->
+            val event =
+                if (request.requestUrl?.queryParameter("sinceSeqId") == "0")
+                    """{"id":"$projectId","seqId":1,"projectId":"$projectId","kind":"created","name":"Interviews","createdAt":"$CHAT_DATE"}"""
+                else ""
+            jsonResponse(
+                """{"events":[$event],"hasMore":false}""",
+            )
+        }
+        compose.runOnIdle { chats.invalidateProjectMetadata() }
+        compose.waitUntilExactlyOneExists(hasText("Interviews"), 10_000)
+        compose.onNodeWithTag("chat_$threadId").assertIsDisplayed()
     }
 
     @Test

@@ -6,8 +6,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.HorizontalAlignmentLine
@@ -33,8 +39,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -52,8 +62,11 @@ private val CardAnchor = Modifier.layout { measurable, constraints ->
 
 internal data class ComposerDestination(
     val name: String,
-    @DrawableRes val icon: Int,
+    @DrawableRes val icon: Int?,
     val endInset: Dp = 0.dp,
+    val onSelect: (() -> Unit)? = null,
+    val selectionEnabled: Boolean = true,
+    val notice: String? = null,
 )
 
 @Composable
@@ -91,12 +104,28 @@ internal fun ComposerDestinationOverlay(
         content = {
             composer(if (label != null) CardAnchor else Modifier)
             if (label != null) {
-                DestinationLabel(
-                    label,
+                Column(
                     Modifier.graphicsLayer {
                         alpha = if (destination != null) 1f else opacity.value
                     },
-                )
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    label.notice?.let {
+                        Text(
+                            it,
+                            Modifier.fillMaxWidth()
+                                .background(
+                                    MaterialTheme.colorScheme.inverseSurface,
+                                    RoundedCornerShape(8.dp),
+                                )
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                            color = MaterialTheme.colorScheme.inverseOnSurface,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    DestinationLabel(label, destination != null)
+                }
             }
         },
     ) { measurables, constraints ->
@@ -116,37 +145,62 @@ internal fun ComposerDestinationOverlay(
 }
 
 @Composable
-private fun DestinationLabel(destination: ComposerDestination, modifier: Modifier) {
+private fun DestinationLabel(
+    destination: ComposerDestination,
+    visible: Boolean,
+) {
     val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    val action = destination.onSelect
+    val contentAlpha = if (destination.selectionEnabled) 1f else 0.38f
+    fun Color.contentColor() = copy(alpha = alpha * contentAlpha)
     Row(
-        modifier
-            .testTag("composer_destination")
-            .clearAndSetSemantics { hideFromAccessibility() }
-            .background(colors.surfaceContainerLow, RoundedCornerShape(12.dp))
+        Modifier.testTag("composer_destination")
+            .then(
+                if (action == null) Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                else
+                    Modifier.heightIn(min = 48.dp)
+                        .clip(shape)
+                        .clickable(
+                            enabled = visible && destination.selectionEnabled,
+                            role = Role.Button,
+                            onClick = action,
+                        ),
+            )
+            .background(colors.surfaceContainerLow, shape)
             .padding(horizontal = 8.dp, vertical = DestinationVerticalPadding),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             stringResource(R.string.composer_send_to),
-            color = colors.onSurfaceVariant,
+            color = colors.onSurfaceVariant.contentColor(),
             style = MaterialTheme.typography.bodyLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Icon(
-            painterResource(destination.icon),
-            contentDescription = null,
-            modifier = Modifier.size(DestinationIconSize),
-            tint = colors.onSurfaceVariant,
-        )
+        destination.icon?.let {
+            Icon(
+                painterResource(it),
+                contentDescription = null,
+                modifier = Modifier.size(DestinationIconSize),
+                tint = colors.onSurfaceVariant.contentColor(),
+            )
+        }
         Text(
             destination.name,
             Modifier.weight(1f, fill = false),
-            color = colors.onSurface,
+            color = colors.onSurface.contentColor(),
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (action != null)
+            Icon(
+                painterResource(R.drawable.ic_expand_more),
+                contentDescription = null,
+                modifier = Modifier.size(DestinationIconSize),
+                tint = colors.onSurfaceVariant.contentColor(),
+            )
     }
 }

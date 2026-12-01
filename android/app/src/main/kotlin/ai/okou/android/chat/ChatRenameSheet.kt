@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLabel
@@ -16,6 +17,7 @@ import ai.okou.android.okouFormSupportingTextStyle
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -148,6 +151,7 @@ internal fun CreateProjectSheet(
     canSubmit: Boolean = true,
     create: (String) -> Unit,
     dismiss: () -> Unit,
+    useNameOnly: Boolean = false,
 ) {
     val busy = phase?.inProgress == true || phase == ProjectCreatePhase.Confirmed
     val field = editor.field
@@ -159,7 +163,11 @@ internal fun CreateProjectSheet(
             phase == ProjectCreatePhase.Checking -> R.string.chat_project_create_checking_status
             else -> null
         }
-    val idleLabel = stringResource(R.string.chat_project_create_confirm)
+    val idleLabel =
+        stringResource(
+            if (useNameOnly) R.string.composer_use_project_name
+            else R.string.chat_project_create_confirm,
+        )
     val creatingLabel = stringResource(R.string.chat_project_creating)
     val checkingLabel = stringResource(R.string.chat_project_checking)
     fun submit() {
@@ -175,23 +183,29 @@ internal fun CreateProjectSheet(
         dismissible = !busy,
         fullScreenInShortWindow = true,
         actions = {
-            OkouFormActions(
-                cancelLabel = stringResource(R.string.chat_rename_cancel),
-                confirmLabel =
-                    when (phase) {
-                        ProjectCreatePhase.Creating,
-                        ProjectCreatePhase.Confirmed -> creatingLabel
-                        ProjectCreatePhase.Checking -> checkingLabel
-                        else -> idleLabel
-                    },
-                cancel = dismiss,
-                confirm = ::submit,
-                cancelEnabled = !busy,
-                confirmEnabled = confirmEnabled,
-                confirmLayoutLabels = listOf(idleLabel, creatingLabel, checkingLabel),
-                confirmMinWidth = 89.dp,
-                keepConfirmFocusWhilePending = busy,
-            )
+            if (useNameOnly) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    OkouActionButton(idleLabel, ::submit, enabled = confirmEnabled)
+                }
+            } else {
+                OkouFormActions(
+                    cancelLabel = stringResource(R.string.chat_rename_cancel),
+                    confirmLabel =
+                        when (phase) {
+                            ProjectCreatePhase.Creating,
+                            ProjectCreatePhase.Confirmed -> creatingLabel
+                            ProjectCreatePhase.Checking -> checkingLabel
+                            else -> idleLabel
+                        },
+                    cancel = dismiss,
+                    confirm = ::submit,
+                    cancelEnabled = !busy,
+                    confirmEnabled = confirmEnabled,
+                    confirmLayoutLabels = listOf(idleLabel, creatingLabel, checkingLabel),
+                    confirmMinWidth = 89.dp,
+                    keepConfirmFocusWhilePending = busy,
+                )
+            }
         },
     ) {
         WorkspaceNameFormBody(

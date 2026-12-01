@@ -47,7 +47,7 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
     @Volatile var draftReadStatus = 200
 
     init {
-        chats.commandResponse = { request ->
+        chats.commandResponse = response@{ request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
             when {
                 request.method == "GET" &&
@@ -110,7 +110,41 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                 }
                 path == "/api/chat/events" && request.method == "POST" -> {
                     requests += request
-                    val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                    val wire = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                    val destination = wire["destination"]?.jsonObject
+                    val newThreadId = wire["clientThreadId"].takeIf { destination != null }
+                    if (newThreadId != null) {
+                        beforeCreateReturn()
+                        if (rejectCreate)
+                            return@response json(
+                                    """{"error":{"code":"FORBIDDEN","message":"Input rejected"}}""",
+                                )
+                                .setResponseCode(403)
+                        if (created.none { it["clientThreadId"] == newThreadId }) {
+                            created +=
+                                JsonObject(
+                                    buildMap {
+                                        putAll(wire)
+                                        put("projectId", destination?.get("projectId") ?: JsonNull)
+                                        put("eventId", wire.getValue("chatThreadEventId"))
+                                        val options = wire["runOptions"]?.jsonObject
+                                        options?.get("reasoningEffort")?.let {
+                                            put("reasoningEffort", it)
+                                        }
+                                        if (
+                                            options
+                                                ?.get("codexServiceTier")
+                                                ?.jsonPrimitive
+                                                ?.content == "fast"
+                                        )
+                                            put("serviceTier", JsonPrimitive("priority"))
+                                    },
+                                )
+                        }
+                    }
+                    val body =
+                        if (newThreadId == null) wire
+                        else JsonObject(wire + ("threadId" to newThreadId))
                     val event = body.getValue("clientEventId").jsonPrimitive.content
                     val prior = inputs.putIfAbsent(event, body)
                     if (prior == null) inputOrder += event

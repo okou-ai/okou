@@ -73,6 +73,9 @@
     <string name="composer_message">Pesan</string>
     <string name="composer_send">Kirim</string>
     <string name="composer_send_to">Kirim ke</string>
+    <string name="composer_use_project_name">Gunakan nama ini</string>
+    <string name="composer_project_target_unavailable">Proyek ini tidak tersedia. Pilih tujuan lain.</string>
+    <string name="composer_first_send_rejected">Pesan tidak dapat dikirim. Draf Anda tetap tersimpan.</string>
     <string name="composer_project_destination">%1$s. Kirim ke %2$s</string>
     <string name="composer_local_failed">Perubahan draf tidak dapat disimpan di perangkat ini.</string>
     <string name="composer_unconfirmed">Pengiriman pesan belum terkonfirmasi.</string>

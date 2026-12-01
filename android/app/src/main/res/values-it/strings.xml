@@ -73,6 +73,9 @@
     <string name="composer_message">Messaggio</string>
     <string name="composer_send">Invia</string>
     <string name="composer_send_to">Invia a</string>
+    <string name="composer_use_project_name">Usa questo nome</string>
+    <string name="composer_project_target_unavailable">Questo progetto non è disponibile. Scegli un’altra destinazione.</string>
+    <string name="composer_first_send_rejected">Impossibile inviare il messaggio. La bozza è stata conservata.</string>
     <string name="composer_project_destination">%1$s. Invia a %2$s</string>
     <string name="composer_local_failed">Impossibile salvare le modifiche alla bozza su questo dispositivo.</string>
     <string name="composer_unconfirmed">La consegna del messaggio non è confermata.</string>

@@ -2340,6 +2340,10 @@ class ChatListModel(
         projectOwner.refresh()
     }
 
+    internal fun invalidateProjectMetadata() {
+        if (current()) projectOwner.invalidate()
+    }
+
     internal fun renameProject(id: String, input: String) = projectOwner.renameProject(id, input)
 
     internal fun setProjectArchived(id: String, archived: Boolean): Boolean =

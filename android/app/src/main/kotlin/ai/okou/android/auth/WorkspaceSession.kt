@@ -27,6 +27,7 @@ import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.RunActivitySummaryStatus
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UpdateInstructionsRequest
@@ -351,6 +352,8 @@ class CanonicalWorkspaceSession(
         )
 
     override suspend fun sendInput(request: SendRequestVariant1) = api.sendInput(request)
+
+    override suspend fun sendFirstInput(request: SendRequestVariant4) = api.sendInput(request)
 
     override suspend fun sendControl(request: SendRequest) = api.sendInput(request)
 
