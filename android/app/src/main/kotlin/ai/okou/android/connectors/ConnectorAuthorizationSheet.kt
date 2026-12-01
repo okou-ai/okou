@@ -415,8 +415,7 @@ internal fun ConnectorAuthorizationSheet(
                 }
             is ConnectorAuthorization.DeviceVerification -> Unit
         }
-        if (externalCodeSessionId == null && !checkingAuthorization)
-            ConnectorActionFeedback(action)
+        if (externalCodeSessionId == null && !checkingAuthorization) ConnectorActionFeedback(action)
     }
 }
 
