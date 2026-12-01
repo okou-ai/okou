@@ -460,41 +460,83 @@ test("pf-297 replays a moved Chat after Project deletion without restoring the P
   ]);
 });
 
-test("rolls back the complete publication on identity collisions", async () => {
-  const { actor, priorThreads } = await preparedActor();
-  const previous = submission({ kind: "outside" });
+async function priorProjectPublication() {
+  const actor = bdd.user();
+  const existing = await createProject(actor, "Existing research");
+  const previous = submission({ kind: "project", projectId: existing.id });
   await accept(firstInput(actor, previous), [201]);
-  const existing = await createProject(actor, "Keep");
-  const priorEvents = await projectEvents(actor);
-  const attempts = [
-    { ...submission(), clientEventId: previous.clientEventId },
-    { ...submission(), chatThreadEventId: previous.chatThreadEventId },
-    { ...submission(), clientThreadId: previous.clientThreadId },
-    submission({
-      kind: "new_project",
-      projectId: existing.id,
-      name: "Conflict",
-    }),
+  return { actor, existing, previous };
+}
+
+test("pf-298 rolls back a duplicate message or lifecycle ID and accepts the corrected first input", async () => {
+  const { actor, existing, previous } = await priorProjectPublication();
+  const projectId = operation();
+  const corrected = submission({
+    kind: "new_project",
+    projectId,
+    name: "Recovered research",
+  });
+  const conflicts = [
+    { ...corrected, clientEventId: previous.clientEventId },
+    { ...corrected, chatThreadEventId: previous.chatThreadEventId },
   ];
-  for (const body of attempts) {
+  for (const body of conflicts) {
     await accept(firstInput(actor, body), [409]);
-    if (body.clientThreadId !== previous.clientThreadId) {
-      await chat.requestReadThread(actor, body.clientThreadId, [404]);
-    }
   }
-  await expect(projectEvents(actor)).resolves.toStrictEqual(priorEvents);
-  const listed = await accept(
-    projectClient().list({ headers: sessionHeaders(actor) }),
-    [200],
+  await chat.requestReadThread(actor, corrected.clientThreadId, [404]);
+  await expect(projectEvents(actor)).resolves.toMatchObject([
+    { projectId: existing.id, seqId: 1 },
+  ]);
+
+  const retry = await accept(firstInput(actor, corrected), [201]);
+  expect(retry.body.threadId).toBe(corrected.clientThreadId);
+  const [events, created] = await Promise.all([
+    projectEvents(actor),
+    threadCreationEvents(actor),
+  ]);
+  expect(events).toMatchObject([
+    { projectId: existing.id, seqId: 1 },
+    { projectId, seqId: 2 },
+  ]);
+  expect(created).toMatchObject([
+    { id: previous.chatThreadEventId, chatThreadId: previous.clientThreadId },
+    {
+      id: corrected.chatThreadEventId,
+      chatThreadId: corrected.clientThreadId,
+      projectId,
+    },
+  ]);
+});
+
+test("pf-298 preserves the published Project and Chat when their identities collide", async () => {
+  const { actor, existing, previous } = await priorProjectPublication();
+  const conflictingProject = submission({
+    kind: "new_project",
+    projectId: existing.id,
+    name: "Unpublished conflict",
+  });
+  await accept(
+    firstInput(actor, {
+      ...submission(),
+      clientThreadId: previous.clientThreadId,
+    }),
+    [409],
   );
-  expect(listed.body.projects).toStrictEqual([existing]);
-  await expect(threadCreationEvents(actor)).resolves.toHaveLength(
-    priorThreads.length + 1,
-  );
-  const next = await createProject(actor, "After failed sends");
-  await expect(projectEvents(actor)).resolves.toStrictEqual([
-    ...priorEvents,
-    expect.objectContaining({ id: next.id, seqId: 2 }),
+  await accept(firstInput(actor, conflictingProject), [409]);
+  await chat.requestReadThread(actor, conflictingProject.clientThreadId, [404]);
+  const [projects, events, created] = await Promise.all([
+    accept(projectClient().list({ headers: sessionHeaders(actor) }), [200]),
+    projectEvents(actor),
+    threadCreationEvents(actor),
+  ]);
+  expect(projects.body.projects).toStrictEqual([existing]);
+  expect(events).toMatchObject([{ projectId: existing.id, seqId: 1 }]);
+  expect(created).toMatchObject([
+    {
+      id: previous.chatThreadEventId,
+      chatThreadId: previous.clientThreadId,
+      projectId: existing.id,
+    },
   ]);
 });
 
