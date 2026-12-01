@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use nix::fcntl::Flock;
 use sandbox::SandboxId;
 use serde::Serialize;
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard};
@@ -144,6 +146,34 @@ struct SerializedStatusSnapshot {
     json: String,
 }
 
+/// Holds publication authority for one admitted write and its coalesced snapshots.
+struct StatusWriter {
+    path: PathBuf,
+    _ordering: OwnedMutexGuard<()>,
+    _base_dir_lock: Option<Arc<Flock<File>>>,
+}
+
+impl StatusWriter {
+    async fn write(self: &Arc<Self>, json: String) -> StatusResult<()> {
+        let writer = Arc::clone(self);
+        let result = tokio::task::spawn_blocking(move || {
+            // The worker can outlive its async observer. It owns both guards
+            // until the rename and staging cleanup have finished.
+            runner_host::private_fs::write_private_file_blocking(&writer.path, json.as_bytes())
+        })
+        .await;
+        let source = match result {
+            Ok(Ok(())) => return Ok(()),
+            Ok(Err(error)) => error.into(),
+            Err(error) => LifecycleError::Internal(format!("status write task failed: {error}")),
+        };
+        Err(StatusPersistenceError::Write {
+            path: self.path.clone(),
+            source,
+        })
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RetainedWritePolicy {
     Confirm,
@@ -174,21 +204,15 @@ struct PersistenceCoordinator {
 type StatusWriteFuture = Pin<Box<dyn Future<Output = StatusResult<()>> + Send + 'static>>;
 
 enum InFlightStatusWriteState {
-    Unpolled {
-        write: StatusWriteFuture,
-        ordering: OwnedMutexGuard<()>,
-    },
-    PollCommitted {
-        write: StatusWriteFuture,
-        ordering: OwnedMutexGuard<()>,
-    },
+    Unpolled(StatusWriteFuture),
+    PollCommitted(StatusWriteFuture),
     Complete,
 }
 
 struct InFlightStatusWrite {
     state: InFlightStatusWriteState,
     persistence: Arc<PersistenceCoordinator>,
-    path: PathBuf,
+    writer: Arc<StatusWriter>,
     generation: u64,
     started_at: Instant,
 }
@@ -286,15 +310,14 @@ impl PersistenceCoordinator {
 impl InFlightStatusWrite {
     fn new(
         write: StatusWriteFuture,
-        ordering: OwnedMutexGuard<()>,
         persistence: Arc<PersistenceCoordinator>,
-        path: PathBuf,
+        writer: Arc<StatusWriter>,
         generation: u64,
     ) -> Self {
         Self {
-            state: InFlightStatusWriteState::Unpolled { write, ordering },
+            state: InFlightStatusWriteState::Unpolled(write),
             persistence,
-            path,
+            writer,
             generation,
             started_at: Instant::now(),
         }
@@ -303,15 +326,15 @@ impl InFlightStatusWrite {
     async fn finish(&mut self) -> StatusResult<()> {
         // Commit custody before polling, without implying I/O or publication.
         self.state = match std::mem::replace(&mut self.state, InFlightStatusWriteState::Complete) {
-            InFlightStatusWriteState::Unpolled { write, ordering }
-            | InFlightStatusWriteState::PollCommitted { write, ordering } => {
-                InFlightStatusWriteState::PollCommitted { write, ordering }
+            InFlightStatusWriteState::Unpolled(write)
+            | InFlightStatusWriteState::PollCommitted(write) => {
+                InFlightStatusWriteState::PollCommitted(write)
             }
             InFlightStatusWriteState::Complete => return Ok(()),
         };
         let result = match &mut self.state {
-            InFlightStatusWriteState::Unpolled { write, .. }
-            | InFlightStatusWriteState::PollCommitted { write, .. } => write.as_mut().await,
+            InFlightStatusWriteState::Unpolled(write)
+            | InFlightStatusWriteState::PollCommitted(write) => write.as_mut().await,
             InFlightStatusWriteState::Complete => return Ok(()),
         };
         if result.is_ok() {
@@ -327,13 +350,13 @@ impl Drop for InFlightStatusWrite {
         if std::thread::panicking() {
             return;
         }
-        let InFlightStatusWriteState::PollCommitted { write, ordering } =
+        let InFlightStatusWriteState::PollCommitted(write) =
             std::mem::replace(&mut self.state, InFlightStatusWriteState::Complete)
         else {
             return;
         };
         let persistence = Arc::clone(&self.persistence);
-        let path = self.path.clone();
+        let writer = Arc::clone(&self.writer);
         let generation = self.generation;
         // The caller can disappear independently of the five-second timeout.
         // Keep any polled atomic replacement and its ordering guard alive so
@@ -341,9 +364,8 @@ impl Drop for InFlightStatusWrite {
         persistence.begin_delayed_write(generation, self.started_at);
         drop(tokio::spawn(continue_in_flight_status_write(
             write,
-            ordering,
             persistence,
-            path,
+            writer,
             generation,
             self.started_at,
         )));
@@ -352,9 +374,8 @@ impl Drop for InFlightStatusWrite {
 
 async fn continue_in_flight_status_write(
     write: StatusWriteFuture,
-    _ordering: OwnedMutexGuard<()>,
     persistence: Arc<PersistenceCoordinator>,
-    path: PathBuf,
+    writer: Arc<StatusWriter>,
     generation: u64,
     started_at: Instant,
 ) {
@@ -379,13 +400,7 @@ async fn continue_in_flight_status_write(
             continue;
         }
         let started_at = Instant::now();
-        if let Err(source) =
-            runner_host::private_fs::write_private_file(&path, pending.json.as_bytes()).await
-        {
-            let error = StatusPersistenceError::Write {
-                path: path.clone(),
-                source: source.into(),
-            };
+        if let Err(error) = writer.write(pending.json).await {
             warn!(
                 generation = pending_generation,
                 elapsed_ms = started_at.elapsed().as_millis() as u64,
@@ -438,6 +453,7 @@ pub struct StatusTracker {
     proxy_port: Option<u16>,
     dns_port: Option<u16>,
     path: PathBuf,
+    base_dir_lock: Option<Weak<Flock<File>>>,
     state: Mutex<MutableState>,
     persistence: Arc<PersistenceCoordinator>,
     #[cfg(any(test, feature = "test-support"))]
@@ -470,19 +486,44 @@ struct MutableState {
 }
 
 impl StatusTracker {
-    /// Build a tracker that will persist status to `path`. The file is
-    /// not touched until [`write_initial`](Self::write_initial) — or any
-    /// mutator — is called.
+    /// Build a tracker for a status file protected by the exclusive base-dir flock.
+    /// The caller retains the startup guard. The tracker extends its lifetime only
+    /// while an admitted write sequence is active.
     ///
-    /// `max_concurrent` is the cap reported in the status file (not
-    /// enforced here). `proxy_port` / `dns_port` are set-once
-    /// initialization values captured from the MITM proxy and DNS
-    /// resolver before the tracker is shared via `Arc`.
+    /// Publication begins on [`Self::write_initial`] or a mutator call.
+    /// `max_concurrent`, `proxy_port` and `dns_port` are reported in the snapshot.
+    pub fn new_with_base_dir_lock(
+        path: PathBuf,
+        max_concurrent: usize,
+        proxy_port: Option<u16>,
+        dns_port: Option<u16>,
+        base_dir_lock: &Arc<Flock<File>>,
+    ) -> Self {
+        Self::build(
+            path,
+            max_concurrent,
+            proxy_port,
+            dns_port,
+            Some(Arc::downgrade(base_dir_lock)),
+        )
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(
         path: PathBuf,
         max_concurrent: usize,
         proxy_port: Option<u16>,
         dns_port: Option<u16>,
+    ) -> Self {
+        Self::build(path, max_concurrent, proxy_port, dns_port, None)
+    }
+
+    fn build(
+        path: PathBuf,
+        max_concurrent: usize,
+        proxy_port: Option<u16>,
+        dns_port: Option<u16>,
+        base_dir_lock: Option<Weak<Flock<File>>>,
     ) -> Self {
         Self {
             started_at: Utc::now(),
@@ -490,6 +531,7 @@ impl StatusTracker {
             proxy_port,
             dns_port,
             path,
+            base_dir_lock,
             state: Mutex::new(MutableState {
                 generation: 0,
                 mode: RunnerMode::Starting,
@@ -933,7 +975,22 @@ impl StatusTracker {
         }
 
         let generation = serialized.generation;
-        let write_path = path.clone();
+        let base_dir_lock = self
+            .base_dir_lock
+            .as_ref()
+            .map(|lock| {
+                lock.upgrade().ok_or_else(|| StatusPersistenceError::Write {
+                    path: path.clone(),
+                    source: LifecycleError::Internal("base-dir lock has been released".into()),
+                })
+            })
+            .transpose()?;
+        let writer = Arc::new(StatusWriter {
+            path,
+            _ordering: ordering,
+            _base_dir_lock: base_dir_lock,
+        });
+        let foreground_writer = Arc::clone(&writer);
         #[cfg(any(test, feature = "test-support"))]
         let atomic_write_gate = self.write_gate.clone();
         let write: StatusWriteFuture = Box::pin(async move {
@@ -950,16 +1007,10 @@ impl StatusTracker {
                     .expect("atomic status write gate closed");
                 permit.forget();
             }
-            runner_host::private_fs::write_private_file(&write_path, serialized.json.as_bytes())
-                .await
-                .map_err(|source| StatusPersistenceError::Write {
-                    path: write_path,
-                    source: source.into(),
-                })
+            foreground_writer.write(serialized.json).await
         });
 
-        let mut in_flight =
-            InFlightStatusWrite::new(write, ordering, persistence, path, generation);
+        let mut in_flight = InFlightStatusWrite::new(write, persistence, writer, generation);
         match tokio::time::timeout_at(deadline, in_flight.finish()).await {
             Ok(result) => result,
             Err(_) => {
