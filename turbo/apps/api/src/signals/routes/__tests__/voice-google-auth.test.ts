@@ -176,4 +176,26 @@ describe("Google voice workload identity through the public API", () => {
     expect(recovered.status).toBe(200);
     expect(receipts.impersonation).toHaveLength(2);
   });
+
+  it("voice-google-auth-retry-018 does not retry a rejected Google token exchange", async () => {
+    const signIn = await onboardedAdmin();
+    const { receipts } = mockGoogleExchange();
+    let attempts = 0;
+    server.use(
+      http.post(GOOGLE_STS_URL, () => {
+        attempts += 1;
+        return HttpResponse.json(
+          { error: "invalid_grant", error_description: "private-sts-detail" },
+          { status: 400 },
+        );
+      }),
+    );
+
+    const response = await polishOnce(signIn());
+    expect(response.status).toBe(502);
+    expect(JSON.stringify(response.body)).not.toContain("private-sts-detail");
+    expect(attempts).toBe(1);
+    expect(receipts.impersonation).toStrictEqual([]);
+    expect(receipts.vertex).toStrictEqual([]);
+  });
 });
