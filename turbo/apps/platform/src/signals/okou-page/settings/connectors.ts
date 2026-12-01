@@ -813,15 +813,24 @@ export const setBuiltinConnectorScopeReviewSelection$ = command(
 // Manual grant form state (used by connector connection dialogs)
 // ---------------------------------------------------------------------------
 
-const manualGrantFormValues$ = state<Record<string, Record<string, string>>>(
-  {},
-);
+type MethodDrafts = Record<ConnectorAuthMethodId, Record<string, string>>;
+const manualGrantFormValues$ = state<Record<ConnectorSlug, MethodDrafts>>({});
 export const setBuiltinManualGrantFormValue$ = command(
-  ({ get, set }, connectorSlug: ConnectorSlug, name: string, value: string) => {
+  (
+    { get, set },
+    connectorSlug: ConnectorSlug,
+    authMethod: ConnectorAuthMethodId,
+    name: string,
+    value: string,
+  ) => {
     const current = get(manualGrantFormValues$);
+    const methods = current[connectorSlug];
     set(manualGrantFormValues$, {
       ...current,
-      [connectorSlug]: { ...current[connectorSlug], [name]: value },
+      [connectorSlug]: {
+        ...methods,
+        [authMethod]: { ...methods?.[authMethod], [name]: value },
+      },
     });
   },
 );
@@ -837,8 +846,8 @@ export const resetBuiltinManualGrantForm$ = command(
 
 export const builtinManualGrantFormValuesFor$ = computed((get) => {
   const values = get(manualGrantFormValues$);
-  return (connectorSlug: ConnectorSlug) => {
-    return values[connectorSlug] ?? {};
+  return (connectorSlug: ConnectorSlug, authMethod: ConnectorAuthMethodId) => {
+    return values[connectorSlug]?.[authMethod] ?? {};
   };
 });
 

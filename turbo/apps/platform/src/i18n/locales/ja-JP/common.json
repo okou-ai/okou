@@ -3253,12 +3253,25 @@
         "open": "{{connector}} サインインを開きます",
         "start": "{{connector}} サインインを開始します"
       },
+      "methods": {
+        "accessToken": "アクセストークン",
+        "authorizeOn": "{{connector}} で認証",
+        "continueTo": "{{connector}} に進む",
+        "getToken": "トークンの取得方法",
+        "instructions": "設定手順",
+        "label": "接続方法",
+        "pasteToken": "取得済みのアクセストークンを貼り付けてください。",
+        "saveToken": "トークンを保存",
+        "signIn": "ログインして {{brandName}} のアクセスを許可してください。",
+        "tokenPlaceholder": "アクセストークンを貼り付け",
+        "useToken": "アクセストークンを使用",
+        "via": "{{connector}} 経由"
+      },
       "noAuth": {
         "enable": "{{connector}} を有効にする",
         "enabling": "有効化中..."
       },
       "noMethod": "利用できる接続方法はありません。",
-      "or": "または",
       "progress": {
         "connecting": "接続中..."
       },

@@ -706,11 +706,9 @@ test("chat-composer-connectors-013 Searching beyond featured GitHub opens one ma
   );
   click(await findFastControl("button", "Connect Axiom", browser));
   const setup = await screen.findByRole("dialog", { name: /Axiom/i });
-  await within(setup).findByText("API Token", { selector: "label" });
-  expect(
-    within(setup).getByText("API Token", { selector: "label" }),
-  ).toBeVisible();
-  expect(setup.querySelector('input[type="password"]')).toBeVisible();
+  const token = await within(setup).findByLabelText("API Token");
+  expect(token).toBeVisible();
+  expect(token).toHaveAttribute("type", "password");
   expect(screen.getAllByRole("dialog", { name: /Axiom/i })).toStrictEqual([
     setup,
   ]);
