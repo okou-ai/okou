@@ -3,7 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ChatMarkAllReadResult
+import ai.okou.android.chat.ChatMarkAllReadFailure
 import ai.okou.android.chat.ChatReadIntent
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
@@ -59,7 +59,7 @@ class WorkspaceChatNavigationTest {
                             thread to
                                 ChatReadIntent(ChatRowAction.MarkRead, "2026-11-22T00:00:00Z"),
                         ),
-                    markAllReadResults = listOf(ChatMarkAllReadResult(1, 1)),
+                    markAllReadFailures = listOf(ChatMarkAllReadFailure(1, 1)),
                 )
         }
         compose.onNodeWithText("false 1 1").assertIsDisplayed()
@@ -79,6 +79,6 @@ class WorkspaceChatNavigationTest {
 private fun ListFeedback(list: State<ChatListUiState>, thread: String) {
     val state = list.value
     Text(
-        "${state.isUnread(thread)} ${state.pendingRowActions.size} ${state.markAllReadResults.singleOrNull()?.confirmed}",
+        "${state.isUnread(thread)} ${state.pendingRowActions.size} ${state.markAllReadFailures.singleOrNull()?.confirmed}",
     )
 }

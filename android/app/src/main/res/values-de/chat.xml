@@ -21,10 +21,6 @@
     <string name="chat_mark_all_read">Alles als gelesen markieren</string>
     <string name="chat_mark_all_read_failed">Chats konnten nicht als gelesen markiert werden.</string>
     <string name="chat_mark_all_read_partial_failed">Als gelesen markiert: %1$d. Fehlgeschlagen: %2$d.</string>
-    <plurals name="chat_mark_all_read_success">
-        <item quantity="one">%1$d Chat als gelesen markiert.</item>
-        <item quantity="other">%1$d Chats als gelesen markiert.</item>
-    </plurals>
     <string name="chat_filter">Filter</string>
     <string name="chat_back_to_inbox">Zurück zum Posteingang</string>
     <string name="chat_more_actions">Weitere Aktionen</string>
@@ -84,8 +80,6 @@
     <string name="chat_move_project_outside">Aus Projekten verschieben</string>
     <string name="chat_move_project_named">Nach %1$s verschieben</string>
     <string name="chat_project_outside">Außerhalb von Projekten</string>
-    <string name="chat_project_moved_named">Nach %1$s verschoben</string>
-    <string name="chat_project_moved_outside">Aus Projekten verschoben</string>
     <string name="chat_project_archive">Projekt archivieren</string>
     <string name="chat_project_restore">Projekt wiederherstellen</string>
     <string name="chat_project_move_up">Projekt nach oben verschieben</string>

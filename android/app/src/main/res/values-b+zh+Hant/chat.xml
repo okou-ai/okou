@@ -21,9 +21,6 @@
     <string name="chat_mark_all_read">全部標為已讀</string>
     <string name="chat_mark_all_read_failed">未能將聊天標為已讀</string>
     <string name="chat_mark_all_read_partial_failed">已將 %1$d 條聊天標為已讀，%2$d 條未能更新</string>
-    <plurals name="chat_mark_all_read_success">
-        <item quantity="other">已將 %1$d 則聊天標為已讀</item>
-    </plurals>
     <string name="chat_filter">篩選</string>
     <string name="chat_back_to_inbox">回到收件匣</string>
     <string name="chat_more_actions">更多操作</string>
@@ -83,8 +80,6 @@
     <string name="chat_move_project_outside">移到專案外</string>
     <string name="chat_move_project_named">移到 %1$s</string>
     <string name="chat_project_outside">專案外</string>
-    <string name="chat_project_moved_named">已移到 %1$s</string>
-    <string name="chat_project_moved_outside">已移到專案外</string>
     <string name="chat_project_archive">封存專案</string>
     <string name="chat_project_restore">還原專案</string>
     <string name="chat_project_move_up">上移專案</string>
