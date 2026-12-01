@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreatedThread
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.SendRequestVariant4
 import kotlinx.serialization.json.JsonObject
 
 data class InputObservation(
@@ -34,6 +35,8 @@ interface ChatComposerService {
     suspend fun createThread(request: CreateThreadRequest): CreatedThread
 
     suspend fun sendInput(request: SendRequestVariant1): AcceptedInput
+
+    suspend fun sendFirstInput(request: SendRequestVariant4): AcceptedInput
 
     suspend fun observeInput(threadId: String, eventId: String): InputObservation
 }

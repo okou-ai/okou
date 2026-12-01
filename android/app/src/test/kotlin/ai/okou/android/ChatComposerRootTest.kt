@@ -909,7 +909,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun firstInputIsVisibleThroughHeldCreateSendListAndHistory() {
+    fun firstInputIsVisibleThroughHeldSendListAndHistory() {
         val app = compose.activity.application as ComposerRootApplication
         val create = CountDownLatch(1)
         val list = CountDownLatch(1)
@@ -945,7 +945,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.onNodeWithTag("message_input").performTextInput(prompt)
             compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
             compose.onNodeWithTag("conversation").assertIsDisplayed()
-            awaitConversation { app.fixture.created.size == 1 }
+            awaitConversation {
+                app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/chat/events" }
+            }
             val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
             messageText(pending.eventId, prompt).assertIsDisplayed()
             messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
@@ -953,7 +955,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.onNodeWithText("Check delivery").assertDoesNotExist()
             assertEquals(0, app.fixture.inputs.size)
             compose.onNodeWithContentDescription("Back").performClick()
-            compose.onNodeWithTag("chat_${pending.threadId}").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("chat_${pending.threadId}").assertDoesNotExist()
+            compose.onNodeWithText("New chat").performClick()
             messageText(pending.eventId, prompt).assertIsDisplayed()
             create.countDown()
             awaitConversation { app.fixture.inputs.size == 1 }
@@ -1041,7 +1044,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val prompt = "Keep the first send through recreation"
             compose.onNodeWithTag("message_input").performTextInput(prompt)
             compose.onNodeWithContentDescription("Send").performClick()
-            awaitConversation { app.fixture.created.size == 1 }
+            awaitConversation {
+                app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/chat/events" }
+            }
             val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
             compose.activityRule.scenario.recreate()
             awaitConversation {
@@ -1160,7 +1165,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun rejectedFirstSendShowsTheOriginalBubbleWithoutARetryControl() {
+    fun rejectedFirstSendRestoresTheDraftAndLeavesNoChat() {
         val app = compose.activity.application as ComposerRootApplication
         app.contextGate.countDown()
         app.fixture.rejectSend = true
@@ -1168,37 +1173,20 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
         val prompt = "Keep my rejected first input"
-        compose.onNodeWithTag("message_input").performTextInput(prompt)
-        compose.onNodeWithContentDescription("Send").performClick()
-        awaitConversation { app.fixture.created.size == 1 }
-        val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
-        app.sendGate.countDown()
-        awaitConversation {
-            compose.onAllNodesWithText("Not sent").fetchSemanticsNodes().size == 1
-        }
-        messageText(pending.eventId, prompt).assertIsDisplayed()
-        messageDelivery(pending.eventId, "Sending…").assertDoesNotExist()
-        compose.onNodeWithText("Check delivery").assertDoesNotExist()
-        assertTrue(app.fixture.inputs.isEmpty())
-    }
-
-    @Test
-    fun rejectedChatCreationKeepsTheInputRecoverable() {
-        val app = compose.activity.application as ComposerRootApplication
-        app.contextGate.countDown()
-        app.fixture.rejectCreate = true
-        compose.onNodeWithText("New chat").performClick()
         val input = compose.onNodeWithTag("message_input")
-        val prompt = "Keep this unsent message"
         input.performTextInput(prompt)
         compose.onNodeWithContentDescription("Send").performClick()
-        val restore = hasText("Restore retained draft") and isEnabled()
-        compose.waitUntilExactlyOneExists(restore, 8_000)
-        compose
-            .onNodeWithText("The request failed. Your draft and pending message are retained.")
-            .assertDoesNotExist()
-        compose.onNode(restore).performClick()
+        awaitConversation {
+            app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/chat/events" }
+        }
+        val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
+        messageText(pending.eventId, prompt).assertIsDisplayed()
+        app.sendGate.countDown()
+        compose.waitUntilExactlyOneExists(hasText("Couldn’t send. Your draft is kept."), 10_000)
         input.assertTextContains(prompt)
+        messageText(pending.eventId, prompt).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Send").assertIsEnabled()
+        compose.onNodeWithText("Check delivery").assertDoesNotExist()
         assertTrue(app.fixture.created.isEmpty())
         assertTrue(app.fixture.inputs.isEmpty())
     }

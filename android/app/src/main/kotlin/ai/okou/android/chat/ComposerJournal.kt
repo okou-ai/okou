@@ -3,6 +3,9 @@ package ai.okou.android.chat
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
+import ai.okou.android.api.generated.SendRequestVariant4
+import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
+import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3
 import java.io.File
 import kotlin.time.TimeMark
 import kotlinx.serialization.Required
@@ -23,7 +26,22 @@ data class PendingText(
     @Transient val draftModel: DraftModelSelection? = null,
     @Transient val attachmentReferences: List<ChatAttachmentReference> = emptyList(),
     @Transient val attachmentFiles: Map<String, File> = emptyMap(),
+    val firstInput: PendingFirstInput? = null,
 )
+
+@Serializable
+data class PendingFirstInput(val request: SendRequestVariant4, val draft: EditableComposerDraft)
+
+internal val PendingText.createsChat: Boolean
+    get() = create != null || firstInput != null
+
+internal val PendingText.projectId: String?
+    get() =
+        when (val target = firstInput?.request?.destination) {
+            is SendRequestVariant4DestinationVariant2 -> target.projectId
+            is SendRequestVariant4DestinationVariant3 -> target.projectId
+            else -> create?.projectId
+        }
 
 @Serializable
 enum class TextStage {
@@ -79,7 +97,12 @@ data class ComposerEntry(
     val recovery: ComposerRecovery? = null,
     val suggestionOption: String? = null,
     val suggestionDraftThreadId: String? = null,
+    val sendDestination: DraftSendDestination? = null,
+    val destinationUnavailable: Boolean = false,
 )
+
+@Serializable
+data class DraftSendDestination(val projectId: String? = null, val projectName: String? = null)
 
 @Serializable
 data class ComposerJournal(
@@ -91,20 +114,45 @@ data class ComposerJournal(
     // A recorded null restores server-default inheritance for a rejected new chat.
     val retainedDraftModels: Map<String, DraftModelSelection?> = emptyMap(),
     val retainedDraftAttachments: Map<String, List<ChatAttachmentReference>> = emptyMap(),
+    val awaitingProjectChildren: Map<String, NewProjectChild> = emptyMap(),
 )
+
+@Serializable data class NewProjectChild(val threadId: String, val name: String)
+
+internal fun ComposerJournal.unconfirmedProjectChildren(): Map<String, NewProjectChild> =
+    entries.values
+        .mapNotNull { entry ->
+            val request = entry.pending?.firstInput?.request ?: return@mapNotNull null
+            val target =
+                request.destination as? SendRequestVariant4DestinationVariant3
+                    ?: return@mapNotNull null
+            target.projectId to NewProjectChild(request.clientThreadId, target.name)
+        }
+        .toMap()
 
 internal fun ComposerJournal.withoutOrdinaryPending(): ComposerJournal =
     copy(
         entries =
             entries
                 .mapValues { (key, entry) ->
-                    if (
-                        !key.startsWith(SuggestionDraftPrefix) &&
-                            entry.pending != null &&
-                            entry.pending.eventId != entry.recovery?.send?.clientEventId
-                    )
-                        entry.copy(pending = null)
-                    else entry
+                    val pending = entry.pending
+                    when {
+                        pending?.firstInput != null ->
+                            entry.copy(
+                                pending =
+                                    pending.copy(
+                                        started = null,
+                                        draftModel = null,
+                                        attachmentReferences = emptyList(),
+                                        attachmentFiles = emptyMap(),
+                                    ),
+                            )
+                        pending != null &&
+                            !key.startsWith(SuggestionDraftPrefix) &&
+                            pending.eventId != entry.recovery?.send?.clientEventId ->
+                            entry.copy(pending = null)
+                        else -> entry
+                    }
                 }
                 .filterValues { it != ComposerEntry() },
     )
@@ -115,6 +163,7 @@ internal fun ComposerJournal.restoreDraftsWithoutReplaying(): ComposerJournal {
             .mapNotNull { (key, entry) ->
                 if (key.startsWith(SuggestionDraftPrefix)) return@mapNotNull null
                 val pending = entry.pending ?: return@mapNotNull null
+                if (pending.firstInput != null) return@mapNotNull null
                 if (pending.eventId == entry.recovery?.send?.clientEventId) return@mapNotNull null
                 pending.eventId to pending.send.prompt
             }
@@ -126,7 +175,11 @@ internal fun ComposerJournal.acceptedNewChats(): List<ProvisionalChat> =
     entries.entries.toList().asReversed().mapNotNull { (key, entry) ->
         if (!key.startsWith("new:")) return@mapNotNull null
         val id = entry.createdThreadId ?: return@mapNotNull null
-        ProvisionalChat(id, key.removePrefix("new:").ifEmpty { null })
+        if (awaitingProjectChildren.values.any { it.threadId == id }) return@mapNotNull null
+        val projectId =
+            if (entry.sendDestination == null) key.removePrefix("new:").ifEmpty { null }
+            else entry.sendDestination.projectId
+        ProvisionalChat(id, projectId)
     }
 
 internal const val SuggestionDraftPrefix = "suggestion:"
@@ -225,7 +278,11 @@ data class ComposerState(
         journal != null &&
             target.threadId == null &&
             draftKey(target) == "new:" &&
-            entry(target).pending == null
+            entry(target).pending == null &&
+            !firstInputPending
+
+    internal val firstInputPending: Boolean
+        get() = journal?.entries?.values?.any { it.pending?.firstInput != null } == true
 
     internal fun messagesFor(threadId: String): List<ComposerMessagePreview> = buildList {
         receiptMessages.values.filterTo(this) { it.threadId == threadId }
@@ -233,7 +290,7 @@ data class ComposerState(
             val pending = entry.pending?.takeIf { it.threadId == threadId } ?: return@forEach
             val delivery =
                 when {
-                    pending.started != null -> PendingDelivery.Sending
+                    pending.started != null && pending.firstInput == null -> PendingDelivery.Sending
                     key in checking -> PendingDelivery.Checking
                     key in busy -> PendingDelivery.Sending
                     else -> PendingDelivery.Unconfirmed
@@ -247,8 +304,8 @@ data class ComposerState(
             if (key.startsWith(SuggestionDraftPrefix)) return@firstNotNullOfOrNull null
             entry.pending
                 ?.takeIf { it.threadId == threadId }
-                ?.create
-                ?.let { ComposerTarget(projectId = it.projectId) }
+                ?.takeIf { it.createsChat }
+                ?.let { ComposerTarget(projectId = key.removePrefix("new:").ifEmpty { null }) }
         }
 
     internal fun pendingNewChats(): List<ProvisionalChat> =
@@ -266,6 +323,8 @@ data class ComposerState(
         return journal != null &&
             (target.key !in busy || target.key in checking) &&
             entry.pending == null &&
+            !entry.destinationUnavailable &&
+            (target.threadId != null || target.suggestionId != null || !firstInputPending) &&
             target.threadId?.let(::pendingNewChat) == null &&
             (entry.createdThreadId == null || target.suggestionId != null) &&
             readingAttachmentSelections.none { it.destination(journal) == draftKey } &&
@@ -292,9 +351,10 @@ internal fun PendingText.preview(
         pendingDelivery,
         sequence,
         attachmentReferences.ifEmpty {
-            send.userMessage.parts
-                .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
-                .map { ChatAttachmentReference(it.fileId, it.filenameSnapshot, it.contentType) }
+            firstInput?.draft?.attachments?.mapNotNull { it.reference }
+                ?: send.userMessage.parts
+                    .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
+                    .map { ChatAttachmentReference(it.fileId, it.filenameSnapshot, it.contentType) }
         },
         attachmentFiles.takeIf { pendingDelivery != null }.orEmpty(),
     )

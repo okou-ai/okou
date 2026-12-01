@@ -54,8 +54,8 @@ internal class WorkspaceNameField(initialName: String = "") {
     }
 }
 
-internal class ProjectCreationEditor(var restoreFocus: Boolean) {
-    val field = WorkspaceNameField()
+internal class ProjectCreationEditor(var restoreFocus: Boolean, initialName: String = "") {
+    val field = WorkspaceNameField(initialName)
 }
 
 /** Retains workspace name forms and their focus destinations across Activity recreation. */

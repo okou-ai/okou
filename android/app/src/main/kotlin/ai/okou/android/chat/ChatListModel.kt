@@ -1547,14 +1547,8 @@ class ChatListModel(
         while (acceptedChatsToVerify.remove(id)) {
             requireCurrent()
             if (projection.acceptedNewChats.none { it.threadId == id }) return
-            try {
-                service.threadDetail(id)
-                requireCurrent()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                requireCurrent()
-                if (error is ApiFailure.Http && error.status == 404) {
+            when (acceptedChatIsMissing(id)) {
+                true -> {
                     acceptedChatsToVerify.remove(id)
                     if (projection.removeMissingAcceptedChat(id)) {
                         mutable.value =
@@ -1563,16 +1557,36 @@ class ChatListModel(
                     }
                     return
                 }
-                if (
-                    error is ApiFailure.Unauthenticated ||
-                        error is ApiFailure.UpdateRequired ||
-                        error is ApiFailure.Http && error.status == 401
-                ) {
-                    onFailure(error)
+                null -> {
+                    // Wait for another list publication unless newer verification is queued.
+                    if (acceptedChatsToVerify.add(id)) return
                 }
-                // Wait for another list publication unless newer verification is already queued.
-                if (acceptedChatsToVerify.add(id)) return
+                false -> Unit
             }
+        }
+    }
+
+    /** A list read can lag a successful send. Only the chat's own 404 confirms absence. */
+    internal suspend fun acceptedChatIsMissing(id: String): Boolean? {
+        requireCurrent()
+        if (!remoteAccessVerified()) return null
+        return try {
+            service.threadDetail(id)
+            requireCurrent()
+            false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            requireCurrent()
+            if (error is ApiFailure.Http && error.status == 404) return true
+            if (
+                error is ApiFailure.Unauthenticated ||
+                    error is ApiFailure.UpdateRequired ||
+                    error is ApiFailure.Http && error.status == 401
+            ) {
+                onFailure(error)
+            }
+            null
         }
     }
 
@@ -2338,6 +2352,10 @@ class ChatListModel(
     fun refreshMetadata() {
         if (!current()) return
         projectOwner.refresh()
+    }
+
+    internal fun invalidateProjectMetadata() {
+        if (current()) projectOwner.invalidate()
     }
 
     internal fun renameProject(id: String, input: String) = projectOwner.renameProject(id, input)

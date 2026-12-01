@@ -66,6 +66,7 @@ import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.attachmentFocusMessage
+import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.conversationRunControls
 import ai.okou.android.chat.openConversationWebLink
 import ai.okou.android.chat.projectDestinations
@@ -75,6 +76,7 @@ import ai.okou.android.chat.rowActions
 import ai.okou.android.chat.searchCatalog
 import ai.okou.android.chat.searchWorkflowById
 import ai.okou.android.chat.triggerFocusMessage
+import ai.okou.android.chat.unconfirmedProjectChildren
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorsPage
@@ -1033,23 +1035,28 @@ internal fun OkouApp(
 
     fun openProvisionalChat(chat: ProvisionalChat) {
         leaveWorkflowChat()
-        val draft = composer?.uiState?.value?.entry(ComposerTarget(projectId = chat.projectId))
+        val entry =
+            composer?.uiState?.value?.journal?.entries?.entries?.firstOrNull {
+                it.key.startsWith("new:") && it.value.createdThreadId == chat.threadId
+            }
+        val pending = composer?.uiState?.value?.pendingNewChat(chat.threadId)
         val destination =
-            if (
-                draft?.pending?.threadId == chat.threadId || draft?.createdThreadId == chat.threadId
-            )
-                WorkspaceTarget.NewChat(chat.projectId)
-            else WorkspaceTarget.Chat(chat.threadId)
+            when {
+                pending != null -> WorkspaceTarget.NewChat(pending.projectId)
+                entry != null ->
+                    WorkspaceTarget.NewChat(entry.key.removePrefix("new:").ifEmpty { null })
+                else -> WorkspaceTarget.Chat(chat.threadId)
+            }
         openConversation(chat.threadId, destination, fromSearch = false)
     }
 
-    fun startNewChat(projectId: String?) {
+    fun startNewChat(projectId: String?, resetDestination: Boolean = true) {
         val activeComposer = composer ?: return
         leaveWorkflowChat()
         clearConversationLinks()
         closeResources()
         if (artifactSource != null) closeArtifacts(restoreFocus = false)
-        activeComposer.beginNew(projectId)
+        if (resetDestination) activeComposer.beginNew(projectId)
         conversations.open(ComposerTarget(projectId = projectId).key)
         val search = if (navigation.search.isOpen) SearchRoute.Open else SearchRoute.Closed
         if (search == SearchRoute.Closed) searchState.reset()
@@ -1227,29 +1234,6 @@ internal fun OkouApp(
         }
     val (pendingId, createdId) = submission ?: (null to null)
     val provisionalId = pendingId ?: createdId
-    val deletedNewChatProject =
-        newChat?.projectId?.takeIf { id ->
-            list.projectsSource == ChatListSource.Network &&
-                list.projectsPhase == ChatReadPhase.Ready &&
-                list.projects.none { it.id == id }
-        }
-    val composerRestored =
-        remember(composerInput) {
-                derivedStateOf(structuralEqualityPolicy()) { composerInput?.value?.journal != null }
-            }
-            .value
-    LaunchedEffect(newChat, deletedNewChatProject, provisionalId, composerRestored) {
-        if (
-            deletedNewChatProject != null &&
-                provisionalId == null &&
-                composerRestored &&
-                navigation.target == newChat
-        ) {
-            // Project-scoped new chats share the workspace draft. An already submitted send
-            // keeps its original target until the composer confirms its own outcome.
-            navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
-        }
-    }
     val provisionalChat = provisionalId?.let { id ->
         list.threads.firstOrNull { it.id == id && it.hidden != true }
     }
@@ -1285,12 +1269,10 @@ internal fun OkouApp(
             conversations.open(provisionalId)
             if (provisionalChat != null) {
                 if (createdId != null) {
-                    if (newChat.projectId != null) {
-                        conversations.handOffComposer(
-                            ComposerTarget(projectId = newChat.projectId).key,
-                            createdId,
-                        )
-                    }
+                    conversations.handOffComposer(
+                        ComposerTarget(projectId = newChat.projectId).key,
+                        createdId,
+                    )
                     openChat(
                         provisionalChat,
                         keepAttachmentVisit =
@@ -1699,8 +1681,27 @@ internal fun OkouApp(
                     is WorkspaceTarget.NewChat -> stringResource(R.string.composer_new)
                 }
         }
-    val projectId = newChat?.projectId ?: thread?.projectId
-    val projectSubtitle = projectId?.let { id -> list.projects.firstOrNull { it.id == id }?.name }
+    val selectedDestination by
+        remember(composerInput, newTarget) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                newTarget?.let { composerInput?.value?.entry(it)?.sendDestination }
+            }
+        }
+    val awaitingProjectChildren by
+        remember(composerInput) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                composerInput?.value?.journal?.awaitingProjectChildren.orEmpty()
+            }
+        }
+    val projectId =
+        when {
+            createdId != null && provisionalChat != null -> provisionalChat.projectId
+            selectedDestination != null -> selectedDestination?.projectId
+            else -> newChat?.projectId ?: thread?.projectId
+        }
+    val projectSubtitle = projectId?.let { id ->
+        list.projects.firstOrNull { it.id == id }?.name ?: awaitingProjectChildren[id]?.name
+    }
     val detailTitleStyle =
         MaterialTheme.typography.titleMedium.copy(
             fontSize = 18.sp,
@@ -2249,7 +2250,90 @@ internal fun OkouApp(
                                 }
                             } else {
                                 if (listWidth != null) listToolbar()
-                                val list = listState.value
+                                val observed = listState.value
+                                val pendingProjectChildren by
+                                    remember(composerInput) {
+                                        derivedStateOf(structuralEqualityPolicy()) {
+                                            composerInput
+                                                ?.value
+                                                ?.journal
+                                                ?.unconfirmedProjectChildren()
+                                                .orEmpty()
+                                        }
+                                    }
+                                val confirmedChildren =
+                                    awaitingProjectChildren
+                                        .mapNotNull { (id, child) ->
+                                            observed.confirmedThreads
+                                                .firstOrNull { it.id == child.threadId }
+                                                ?.let { id to it }
+                                        }
+                                        .toMap()
+                                val expandProjects =
+                                    confirmedChildren
+                                        .filter { (id, child) ->
+                                            child.hidden != true &&
+                                                child.projectId == id &&
+                                                observed.projects.any { it.id == id }
+                                        }
+                                        .keys
+                                val retiredChildren =
+                                    confirmedChildren
+                                        .filter { (id, child) ->
+                                            child.hidden == true || child.projectId != id
+                                        }
+                                        .keys
+                                val settledProjects = expandProjects + retiredChildren
+                                LaunchedEffect(composer, settledProjects, expandProjects) {
+                                    if (settledProjects.isNotEmpty()) {
+                                        expandProjects.forEach {
+                                            projectExpansion?.setExpanded(it, true)
+                                        }
+                                        composer?.acknowledgeProjectChildren(settledProjects)
+                                    }
+                                }
+                                val missingChildren =
+                                    if (observed.listPhase == ChatReadPhase.Ready)
+                                        awaitingProjectChildren - confirmedChildren.keys
+                                    else emptyMap()
+                                if (
+                                    chats != null &&
+                                        composer != null &&
+                                        missingChildren.isNotEmpty()
+                                ) {
+                                    LaunchedEffect(
+                                        chats,
+                                        composer,
+                                        missingChildren,
+                                        observed.confirmedAt,
+                                    ) {
+                                        for ((id, child) in missingChildren) {
+                                            if (chats.acceptedChatIsMissing(child.threadId) == true)
+                                                composer.acknowledgeProjectChildren(setOf(id))
+                                        }
+                                    }
+                                }
+                                val hiddenGroups =
+                                    (awaitingProjectChildren - settledProjects) +
+                                        pendingProjectChildren
+                                val list =
+                                    if (hiddenGroups.isEmpty()) observed
+                                    else
+                                        observed.copy(
+                                            threads =
+                                                observed.threads.filterNot {
+                                                    hiddenGroups.values.any { child ->
+                                                        child.threadId == it.id
+                                                    }
+                                                },
+                                            projectList =
+                                                observed.projectList.copy(
+                                                    rows =
+                                                        observed.projects.filterNot {
+                                                            it.id in hiddenGroups
+                                                        },
+                                                ),
+                                        )
                                 ChatListScreen(
                                     list,
                                     composerInput,
@@ -2293,8 +2377,9 @@ internal fun OkouApp(
                                     confirmingProjectDelete,
                                     projectExpansion,
                                     listPositions[list.filter.ordinal],
+                                    expandProjects = expandProjects,
                                     undoReturnFocus = listUndoFocus,
-                                    newChat = ::startNewChat,
+                                    newChat = { startNewChat(it) },
                                     showInbox = { listOwner?.selectFilter(ChatListFilter.Inbox) },
                                     selectedChatId =
                                         if (listWidth != null)
@@ -2629,7 +2714,14 @@ internal fun OkouApp(
                                                         if (wideWelcome)
                                                             Modifier.testTag("workspace_new_chat")
                                                         else Modifier
-                                                    NewConversationWelcome(welcome)
+                                                    NewConversationWelcome(
+                                                        welcome.padding(
+                                                            bottom =
+                                                                composerDestinationHeadroom(
+                                                                    interactive = true,
+                                                                ) - ChatComposerTopInset,
+                                                        ),
+                                                    )
                                                 }
                                             }
                                         }
@@ -2660,7 +2752,8 @@ internal fun OkouApp(
                                             followup = followup,
                                             onFollowupInserted = { followup = null },
                                             beforeSend = {
-                                                if (wideWelcome) startNewChat(null)
+                                                if (wideWelcome)
+                                                    startNewChat(null, resetDestination = false)
                                             },
                                             sendAvailable =
                                                 workspaceReady &&
@@ -2689,10 +2782,8 @@ internal fun OkouApp(
                                             attachmentImages = chatArtifacts?.inlineImages,
                                             stopPlacement = stopPlacement,
                                             appBarHeight = appBarHeight,
-                                            newChatProject =
-                                                projectSubtitle.takeIf {
-                                                    newTarget?.projectId != null
-                                                },
+                                            sendProjects =
+                                                list.projects.takeIf { newTarget != null },
                                             editorKey = Unit,
                                         )
                                     }
