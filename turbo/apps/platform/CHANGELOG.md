@@ -14,6 +14,21 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1204.8](https://github.com/okou-ai/okou/compare/app-v0.1204.7...app-v0.1204.8) (2026-12-01)
+
+
+### Bug Fixes
+
+* **platform:** show expiry dates in credit additions ([#52240](https://github.com/okou-ai/okou/issues/52240)) ([bd624cb](https://github.com/okou-ai/okou/commit/bd624cbb9589216827166bc24a56cc452a3bb77b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.892.4
+    * @okouai/ui bumped to 1.22.72
+
 ## [0.1204.7](https://github.com/okou-ai/okou/compare/app-v0.1204.6...app-v0.1204.7) (2026-12-01)
 
 
