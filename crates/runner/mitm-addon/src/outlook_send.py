@@ -11,7 +11,7 @@ _SEND_ACTIONS = frozenset(("send", "reply", "replyall", "forward"))
 
 
 def classify_outlook_send(host: str, request_path: str) -> Literal["allow", "block", "batch"]:
-    """Classify the request path before firewall matching; batches need an owner decision."""
+    """Classify the path before matching. A Graph batch needs an owner decision afterward."""
     if host != "graph.microsoft.com":
         return "allow"
     query_start = request_path.find("?")
@@ -56,9 +56,7 @@ def classify_outlook_send(host: str, request_path: str) -> Literal["allow", "blo
         case [*_, bound, "microsoft.graph.message", action] | [*_, bound, action]:
             if bound.startswith("messages(") and action.rsplit(".", 1)[-1] in _SEND_ACTIONS:
                 return "block"
-            return "allow"
-        case _:
-            return "allow"
+    return "allow"
 
 
 def allows_batch_for_builtin(connector_name: str) -> bool:
