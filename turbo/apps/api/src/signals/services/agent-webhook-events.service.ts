@@ -23,6 +23,7 @@ import {
 import {
   AgentEventRunNotFoundError,
   RunOutputDiagnostics,
+  type RunTypingDelivery,
 } from "./run-content-ownership.service";
 import { refreshTelegramTypingEvents$ } from "./agent-event-consumer-telegram-typing.service";
 import { joinAll, settle, tapError } from "../utils";
@@ -49,21 +50,25 @@ interface ReceiveAgentEventsParams {
 interface DispatchableConsumer {
   readonly name: string;
   readonly command$: ConsumerCommand;
+  readonly typingChannel?: keyof RunTypingDelivery;
 }
 
 interface AcceptedAgentEvents {
   readonly payload: EventConsumerPayload;
   readonly chatProjection: MaterializedChatProjection | null;
+  readonly typingDelivery: RunTypingDelivery;
 }
 
 const OPTIONAL_EVENT_CONSUMERS: readonly DispatchableConsumer[] = [
   { name: "activity-snapshot", command$: captureRunActivity$ },
   {
     name: "telegram-typing",
+    typingChannel: "telegram",
     command$: refreshTelegramTypingEvents$,
   },
   {
     name: "agentphone-typing",
+    typingChannel: "agentPhone",
     command$: refreshAgentPhoneTypingEvents$,
   },
 ];
@@ -178,7 +183,12 @@ export const dispatchOptionalAgentEventConsumers$ = command(
       }
 
       for (const consumer of OPTIONAL_EVENT_CONSUMERS) {
-        await set(runOptionalEventConsumer$, { consumer, payload }, signal);
+        if (
+          consumer.typingChannel === undefined ||
+          accepted.typingDelivery[consumer.typingChannel]
+        ) {
+          await set(runOptionalEventConsumer$, { consumer, payload }, signal);
+        }
       }
     })();
 
@@ -282,6 +292,7 @@ export const receiveAgentEvents$ = command(
       acceptedEvents: {
         payload: projectionResult.value.payload,
         chatProjection: projectionResult.value.chatProjection,
+        typingDelivery: projectionResult.value.ownership.typingDelivery,
       },
     };
   },
