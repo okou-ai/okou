@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1206.1](https://github.com/okou-ai/okou/compare/app-v0.1206.0...app-v0.1206.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **app:** trim presentation format setup menu ([#52320](https://github.com/okou-ai/okou/issues/52320)) ([d9d255b](https://github.com/okou-ai/okou/commit/d9d255b581a13762a2c69e2924c1c51caee544f1))
+* **platform:** keep forwarded voice-only messages in the standalone player ([#52331](https://github.com/okou-ai/okou/issues/52331)) ([0d4173c](https://github.com/okou-ai/okou/commit/0d4173c790ab4fa2b40a75901bce4c8c3daab80f))
+
+
+### Refactoring
+
+* **platform:** remove subscription reload compensation ([#52310](https://github.com/okou-ai/okou/issues/52310)) ([4edf313](https://github.com/okou-ai/okou/commit/4edf3139346a01c49a601c440e2221adf1b8ed26))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.150.0
+    * @okouai/core bumped to 8.893.1
+    * @okouai/ui bumped to 1.22.76
+
 ## [0.1206.0](https://github.com/okou-ai/okou/compare/app-v0.1205.0...app-v0.1206.0) (2026-12-01)
 
 
