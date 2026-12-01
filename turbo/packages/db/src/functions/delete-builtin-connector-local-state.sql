@@ -1,6 +1,5 @@
--- okou:non-transactional
 -- One finite local deletion; provider revocation remains after commit.
--- Serving and rollback APIs may omit memberAccountPolicy during rollout (#50170).
+-- Migrations run before API promotion. Older APIs omit memberAccountPolicy (#50170).
 CREATE OR REPLACE FUNCTION public.delete_builtin_connector_local_state(
   p_input jsonb,
   p_clock timestamp without time zone
