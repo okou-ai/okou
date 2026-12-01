@@ -7,8 +7,6 @@ import { ArtifactDeleteButton } from "./artifact-deletion.tsx";
 import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx";
 import { isZipArtifact } from "../../lib/zip-artifact.ts";
 import type { ZipArtifactPreviewScope } from "../../signals/zip-artifact-preview.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 import { HostedSiteAccessCard } from "../hosted-site-authorization/hosted-site-access-page.tsx";
 import {
@@ -382,9 +380,6 @@ function ArtifactSidebarResolvedContent({
   toggleFullscreen,
   zipPreview,
 }: ArtifactSidebarResolvedContentProps) {
-  const zipEnabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ZipArtifactPreview] ??
-    false;
   return (
     <FullscreenPanel
       fullscreen={fullscreen}
@@ -424,8 +419,7 @@ function ArtifactSidebarResolvedContent({
       />
       <div className="min-h-0 flex-1 overflow-hidden bg-background">
         {(display.kind === "image" ? null : recovery) ??
-          (zipEnabled &&
-          zipPreview &&
+          (zipPreview &&
           display.kind === "file" &&
           isZipArtifact(display.filename, display.contentType) ? (
             <ArtifactZipBody

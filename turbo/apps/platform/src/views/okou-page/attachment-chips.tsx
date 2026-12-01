@@ -3,8 +3,6 @@ import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx"
 import { ZipArtifactPreview } from "./zip-artifact-preview.tsx";
 import { isZipArtifact } from "../../lib/zip-artifact.ts";
 import type { ZipArtifactPreviewScope } from "../../signals/zip-artifact-preview.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
   ArtifactPreviewCloseButton,
   ArtifactPreviewDialogFrame,
@@ -1112,9 +1110,6 @@ function ArtifactPreviewContent({
   textMaxCharacters = 16_000,
 }: ArtifactPreviewBodyProps) {
   const filename = artifactDialogFilename(preview);
-  const zipEnabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ZipArtifactPreview] ??
-    false;
 
   if (preview.kind === "image") {
     return (
@@ -1137,7 +1132,7 @@ function ArtifactPreviewContent({
   }
 
   if (preview.kind === "file") {
-    if (zipEnabled && preview.zipPreview) {
+    if (preview.zipPreview) {
       return (
         <ArtifactDialogZipBody
           artifact={artifact}
@@ -1624,12 +1619,8 @@ export function FileAttachmentChip({
   const downloadAttachment = useSet(downloadAttachment$);
   const openFileLightbox = useSet(openFileLightbox$);
   const pageSignal = useGet(pageSignal$);
-  const zipEnabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ZipArtifactPreview] ??
-    false;
   const canPreview =
-    isOfficeFilePreview(filename) ||
-    (zipEnabled && isZipArtifact(filename, contentType));
+    isOfficeFilePreview(filename) || isZipArtifact(filename, contentType);
   return (
     <button
       type="button"
