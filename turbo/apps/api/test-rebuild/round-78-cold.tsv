@@ -32,3 +32,6 @@ src/signals/routes/__tests__/ssh-live-inventory-public-run.test.ts	ssh-access-00
 src/signals/routes/__tests__/ssh-live-inventory-public-run.test.ts	ssh-access-003	first-accepted	619.7,644.0,709.6	644.0	709.6	800	0
 src/signals/routes/__tests__/ssh-live-inventory-public-run.test.ts	ssh-access-005	first-accepted	683.8,666.2,671.1	671.1	683.8	800	0
 src/signals/routes/__tests__/ssh-live-inventory-public-run.test.ts	ssh-access-006	first-accepted	914.1,912.7,925.0	914.1	925.0	1000	0
+src/signals/routes/__tests__/vnc-rsa-profile-public-run.test.ts	vnc-rsa-aes-001	first-accepted	784.8,678.1,699.9	699.9	784.8	800	0
+src/signals/routes/__tests__/vnc-rsa-profile-public-run.test.ts	vnc-rsa-aes-003	first-accepted	732.0,796.6,708.8	732.0	796.6	800	0
+src/signals/routes/__tests__/vnc-rsa-profile-public-run.test.ts	vnc-rsa-aes-005	first-accepted	771.6,743.8,784.8	771.6	784.8	800	0
