@@ -1,0 +1,4 @@
+test_file	case_id	evidence	cold_samples_ms	cold_median_ms	cold_max_ms	selected_timeout_ms	failures
+src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-003	old-repair-baseline-800	965.3,964.7,983.2	965.3	983.2	800	3
+src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-003	old-repair-probe-1000	1032.6,946.0,806.3	946.0	1032.6	1000	1
+src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-003	old-repair-repeat-1000	803.7,735.4,855.1	803.7	855.1	1000	0
