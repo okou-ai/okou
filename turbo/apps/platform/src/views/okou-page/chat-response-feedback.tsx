@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -229,6 +229,54 @@ function FeedbackDialogContent(props: FeedbackProps) {
   );
 }
 
+export function ChatResponseFeedbackDialog({
+  signals,
+  children,
+}: {
+  readonly signals: ChatResponseFeedbackSignals;
+  readonly children: ReactNode;
+}) {
+  const pageSignal = useGet(pageSignal$);
+  const feedback = useLastResolved(signals.feedback$);
+  const mutation = useLoadable(signals.mutation$);
+  const openRunId = useGet(signals.openRunId$);
+  const open = useSet(signals.open$);
+  const close = useSet(signals.close$);
+  const remove = useSet(signals.remove$);
+  const pending = mutation.state === "loading";
+  return (
+    <Dialog
+      open={openRunId !== null}
+      onOpenChange={(nextOpen, details) => {
+        if (pending) {
+          // Keep a submitted form attached until the server confirms it.
+          details.cancel();
+        } else if (!nextOpen) {
+          close();
+        } else {
+          const trigger = details.trigger;
+          const runId =
+            trigger instanceof HTMLElement
+              ? trigger.dataset.responseFeedbackRunId
+              : undefined;
+          if (!runId) {
+            details.cancel();
+          } else if (feedback?.get(runId)?.rating === "down") {
+            // A second click removes the vote rather than reopening the form.
+            details.cancel();
+            detach(remove(runId, pageSignal), Reason.DomCallback);
+          } else {
+            open(runId);
+          }
+        }
+      }}
+    >
+      {children}
+      <FeedbackDialogContent signals={signals} pending={pending} />
+    </Dialog>
+  );
+}
+
 export function ChatResponseFeedbackActions({
   signals,
   runId,
@@ -240,12 +288,8 @@ export function ChatResponseFeedbackActions({
   const pageSignal = useGet(pageSignal$);
   const feedback = useLastResolved(signals.feedback$);
   const mutation = useLoadable(signals.mutation$);
-  const openRunId = useGet(signals.openRunId$);
   const celebrating = useGet(signals.celebratingRunId$) === runId;
   const [liking, like] = useLoadableSet(signals.like$);
-  const open = useSet(signals.open$);
-  const close = useSet(signals.close$);
-  const [removing, remove] = useLoadableSet(signals.remove$);
   const rating = feedback?.get(runId)?.rating;
   const pending = mutation.state === "loading";
   const disabled = feedback === undefined || pending;
@@ -266,23 +310,7 @@ export function ChatResponseFeedbackActions({
           return $.chat.responseFeedback.dislike;
         });
   return (
-    <Dialog
-      open={openRunId === runId}
-      onOpenChange={(nextOpen, details) => {
-        if (pending) {
-          // Keep a submitted form attached until the server confirms it.
-          details.cancel();
-        } else if (nextOpen && rating === "down") {
-          // A second click removes the vote rather than reopening the form.
-          details.cancel();
-          detach(remove(runId, pageSignal), Reason.DomCallback);
-        } else if (nextOpen) {
-          open(runId);
-        } else {
-          close();
-        }
-      }}
-    >
+    <>
       <span className="relative inline-flex">
         <FeedbackTooltip
           label={likeLabel}
@@ -317,6 +345,8 @@ export function ChatResponseFeedbackActions({
         label={dislikeLabel}
         render={
           <DialogTrigger
+            id={`chat-response-feedback-${runId}`}
+            data-response-feedback-run-id={runId}
             disabled={disabled}
             aria-haspopup={rating === "down" ? undefined : "dialog"}
             render={
@@ -326,7 +356,6 @@ export function ChatResponseFeedbackActions({
                 size="icon-xs"
                 iconSize="sm"
                 disabled={disabled}
-                pending={removing.state === "loading"}
                 aria-label={dislikeLabel}
                 aria-pressed={rating === "down"}
                 className={cn(
@@ -340,7 +369,6 @@ export function ChatResponseFeedbackActions({
           />
         }
       />
-      <FeedbackDialogContent signals={signals} pending={pending} />
-    </Dialog>
+    </>
   );
 }

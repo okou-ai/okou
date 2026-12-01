@@ -1647,6 +1647,16 @@
     "attachments": {
       "attach": "첨부",
       "fileTooLarge": "{{filename}} 파일이 5GB 제한을 초과했습니다",
+      "googleDrivePicker": {
+        "action": "Google Drive(데모)",
+        "authorizationError": "Google Drive를 열 수 없습니다. 팝업 권한과 Google Cloud의 허용된 출처 설정을 확인한 후 다시 시도해 주세요.",
+        "description": "Google 공식 파일 선택기를 사용해 보세요. 이 데모는 선택한 파일만 표시하며, 채팅으로 파일을 가져오지는 않습니다.",
+        "open": "Google Drive 파일 선택기 열기",
+        "retry": "다시 시도",
+        "selected": "선택한 파일",
+        "setupError": "Google Picker가 설정되지 않았거나 로드에 실패했습니다. Google Cloud 클라이언트, API 키, 프로젝트 번호 및 허용된 출처를 확인해 주세요.",
+        "title": "Google Drive 파일 선택기 데모"
+      },
       "imageUnavailable": "[이미지 없음: {{filename}}]",
       "loadingFile": "{{filename}} 불러오는 중",
       "pastedText": "붙여넣은 텍스트",
@@ -2435,6 +2445,11 @@
       "startTaskDescription": "접근을 허용한 후 여기에 새 메시지를 보내세요. iPhone을 온라인 상태로 유지하고 잠금을 해제해 두세요.",
       "yourPhone": "내 휴대폰"
     },
+    "presentationActions": {
+      "animation": "애니메이션 추가",
+      "notes": "발표자 노트 추가",
+      "video": "동영상으로 변환"
+    },
     "promptDocumentTitle": "프롬프트",
     "queue": {
       "aboutAutomationEvent": "이 자동화 이벤트에 대해",
@@ -2586,9 +2601,7 @@
     "sharing": {
       "accessNote": "액세스 권한은 본인만 변경할 수 있습니다.",
       "cancel": "취소",
-      "close": "닫기",
       "copyFailed": "링크를 복사하지 못했습니다",
-      "create": "공유",
       "createFailed": "공유된 대화를 만들지 못했습니다.",
       "createLink": "링크 만들기",
       "deselectAll": "모두 선택 해제",
@@ -2600,14 +2613,12 @@
       "messageShareFailed": "공유 링크를 만들지 못했습니다.",
       "organizationDescription": "조직 내 구성원만",
       "selectAll": "모두 선택",
-      "selectedCount_other": "{{count}}개 선택됨",
       "selectedOfTotal_other": "{{total}}개 중 {{count}}개 선택됨",
       "selectGroup": "메시지 그룹 선택",
       "selectPrompt": "공유할 메시지를 선택하세요",
       "shareLink": "공유된 대화 링크",
       "start": "메시지 공유",
-      "tooLarge": "공유할 메시지를 더 적게 선택하세요",
-      "visibilityDescription": "이 대화를 볼 수 있는 사람을 선택하세요. 액세스 권한은 본인만 변경할 수 있습니다."
+      "tooLarge": "공유할 메시지를 더 적게 선택하세요"
     },
     "shortcuts": {
       "number": "번호"
@@ -7400,7 +7411,6 @@
       "instructions": "지침",
       "manual": "수동",
       "private": "비공개",
-      "public": "공개",
       "settings": "설정",
       "workflow": "워크플로",
       "workflows": "워크플로"
@@ -7487,21 +7497,15 @@
     "list": {
       "actionRequired": "조치 필요",
       "all": "전체",
-      "automated": "자동화됨",
       "automations": "자동화",
       "clearFilters": "필터 지우기",
       "clearSearch": "검색 지우기",
       "createdBy": "작성자",
       "createInChat": "채팅에서 생성",
-      "description": "작업을 위한 재사용 가능한 SOP입니다. 처음부터 작성하거나 일상 업무에서 추출한 후 실행, 편집 또는 자동화하세요.",
       "directoryDescription": "실행, 편집, 자동화할 수 있는 재사용 가능한 SOP입니다. 다른 제품에서는 스킬이라고도 합니다.",
       "empty": {
         "all": "채팅에서 워크플로를 생성하거나 유용한 실행에서 저장하세요.",
-        "automated": "워크플로에 자동화를 추가하면 여기에 표시됩니다.",
-        "private": "비공개 워크플로가 아직 없습니다.",
-        "public": "공개 워크플로가 아직 없습니다.",
-        "search": "다른 검색어를 입력하거나 필터를 변경하세요.",
-        "without": "여기에 있는 모든 워크플로는 일정 또는 이벤트에 따라 실행됩니다."
+        "search": "다른 검색어를 입력하거나 필터를 변경하세요."
       },
       "filter": "워크플로 필터",
       "filters": "필터",
@@ -7512,13 +7516,6 @@
       "ownerLoading": "작성자 불러오는 중…",
       "ownerUnavailable": "작성자 정보를 사용할 수 없습니다",
       "search": "워크플로 검색…",
-      "section": {
-        "event": "자동화 시",
-        "later": "나중에",
-        "manual": "수동",
-        "today": "오늘 실행됨",
-        "week": "이번 주"
-      },
       "sort": {
         "alphabetical": "알파벳순",
         "created": "최근 생성순",
@@ -7638,8 +7635,6 @@
     "feishuConnected": "Feishu가 성공적으로 연결되었습니다",
     "github": {
       "adminInstall": "조직 관리자에게 GitHub 앱 설치를 요청하세요",
-      "description": "GitHub 이벤트로 워크플로 자동화 실행",
-      "install": "GitHub 앱 설치",
       "title": "GitHub"
     },
     "header": {
@@ -7648,7 +7643,6 @@
     },
     "slack": {
       "adminInstall": "관리자에게 Slack 통합 설치를 요청하세요",
-      "description": "팀 커뮤니케이션 및 협업",
       "install": "Slack에 설치",
       "permissionsUpdated": "Slack 권한이 업데이트되었습니다",
       "title": "Slack",
@@ -7656,8 +7650,6 @@
       "uninstallTitle": "Slack 통합을 제거하시겠습니까?"
     },
     "teams": {
-      "connectAccount": "설정을 완료하려면 Microsoft 계정을 연결하세요",
-      "description": "팀 커뮤니케이션 및 협업",
       "disconnect": "Microsoft Teams 연결 해제",
       "install": "Teams에 설치",
       "moreOptions": "Microsoft Teams 추가 옵션",
@@ -7668,7 +7660,6 @@
       "uninstallTitle": "Microsoft Teams 통합을 제거하시겠습니까?"
     },
     "telegram": {
-      "description": "Telegram을 Okou에 연결하세요.",
       "title": "Telegram"
     },
     "wechat": {
@@ -7677,7 +7668,6 @@
       "connect": "연결",
       "connected": "연결됨",
       "creating": "QR 코드 생성 중…",
-      "description": "WeChat에서 Okou와 채팅하세요.",
       "disconnect": "연결 해제",
       "expired": "이 QR 코드는 만료되었습니다. 새로 만드세요.",
       "failed": "WeChat에 연결하지 못했습니다.",

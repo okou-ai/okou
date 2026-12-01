@@ -1,4 +1,9 @@
-import { Command } from "commander";
+import { Command, InvalidArgumentError, Option } from "commander";
+import {
+  PRESENTATION_DELIVERY_ACTIONS,
+  presentationOutputSchema,
+  type PresentationDeliveryAction,
+} from "@okouai/api-contracts/contracts/presentation-delivery";
 import { uploadWebFile } from "../../lib/api/domains/web";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { createArtifactPresentation } from "../shared/artifact-return";
@@ -14,6 +19,9 @@ interface UploadFileOptions {
   readonly contentType?: string;
   readonly json?: boolean;
   readonly visibility?: ArtifactVisibility;
+  readonly presentationOutput?: boolean;
+  readonly presentationAction?: PresentationDeliveryAction;
+  readonly presentationSource?: string;
 }
 
 export const uploadFileCommand = new Command()
@@ -23,6 +31,21 @@ export const uploadFileCommand = new Command()
   .option("--content-type <mime>", "Override inferred content type")
   .option("--json", "Output metadata and Markdown return forms as JSON")
   .addOption(createArtifactVisibilityOption())
+  .addOption(
+    new Option("--presentation-output", "Mark a final PowerPoint delivery"),
+  )
+  .addOption(
+    new Option(
+      "--presentation-action <action>",
+      "Record a PowerPoint follow-up result",
+    )
+      .choices(PRESENTATION_DELIVERY_ACTIONS)
+      .conflicts("presentationOutput"),
+  )
+  .option(
+    "--presentation-source <event-id>",
+    "Source PowerPoint delivery event",
+  )
   .addHelpText(
     "after",
     `
@@ -57,6 +80,22 @@ Notes:
   )
   .action(
     withErrorHandler(async (options: UploadFileOptions) => {
+      const presentationOutput =
+        options.presentationAction || options.presentationSource
+          ? presentationOutputSchema.safeParse({
+              kind: "action",
+              action: options.presentationAction,
+              sourceEventId: options.presentationSource,
+            })
+          : presentationOutputSchema.safeParse({ kind: "deck" });
+      if (
+        !presentationOutput.success ||
+        (options.presentationOutput && options.presentationSource)
+      ) {
+        throw new InvalidArgumentError(
+          "Pass --presentation-action with the --presentation-source delivery event UUID.",
+        );
+      }
       const requirePrivateArtifact = await prepareArtifactVisibility(
         options.visibility,
       );
@@ -64,6 +103,10 @@ Notes:
         contentType: options.contentType,
         purpose: "artifact",
         requirePrivateArtifact,
+        presentationOutput:
+          options.presentationOutput || options.presentationAction
+            ? presentationOutput.data
+            : undefined,
       });
       const result = await applyArtifactVisibility(
         uploaded,

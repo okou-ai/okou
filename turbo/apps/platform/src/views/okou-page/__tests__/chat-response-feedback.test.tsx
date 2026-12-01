@@ -3,6 +3,7 @@ import {
   type ChatResponseFeedback,
   type ChatResponseFeedbackRequest,
 } from "@okouai/api-contracts/contracts/chat-response-feedback";
+import { sessionOutputChannelName } from "@okouai/api-contracts/validators/realtime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -14,6 +15,16 @@ import {
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import { readClipboardItemText } from "./chat-clipboard-test-helpers.ts";
+import {
+  continuitySidebarLink,
+  continuityThread,
+  installContinuityWorkspace,
+} from "./chat-continuity-test-helpers.ts";
+import {
+  mockChatEventRows,
+  normalizeMockChatEvents,
+  type MockChatEventInput,
+} from "./chat-event-test-helpers.ts";
 import {
   assistantEvent,
   completedEvent,
@@ -119,21 +130,27 @@ function mockResponseFeedback(options: FeedbackApiOptions = {}): void {
   );
 }
 
+function persistedResponseEvents(): MockChatEventInput[] {
+  return [
+    promptEvent({
+      id: PROMPT_ID,
+      runId: RUN_ID,
+      seqId: 1,
+      text: "Prepare the release checklist.",
+    }),
+    assistantEvent({
+      id: RESPONSE_ID,
+      runId: RUN_ID,
+      seqId: 2,
+      text: RESPONSE,
+    }),
+  ];
+}
+
 function installConversation(options: FeedbackApiOptions = {}): void {
   installRunChat({
     chatEvents: [
-      promptEvent({
-        id: PROMPT_ID,
-        runId: RUN_ID,
-        seqId: 1,
-        text: "Prepare the release checklist.",
-      }),
-      assistantEvent({
-        id: RESPONSE_ID,
-        runId: RUN_ID,
-        seqId: 2,
-        text: RESPONSE,
-      }),
+      ...persistedResponseEvents(),
       completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 3 }),
     ],
   });
@@ -149,7 +166,6 @@ async function openConversation(
     path: RUN_PATH,
     featureSwitches: {
       [FeatureSwitchKey.ChatResponseFeedback]: enabled,
-      [FeatureSwitchKey.ChatShareRefresh]: true,
     },
   });
 }
@@ -199,7 +215,7 @@ test("Disabled response feedback preserves the existing copy, share and PDF acti
   expect(queryButton("Dislike response", actions)).not.toBeInTheDocument();
 });
 
-test("Liking temporarily replaces the thumb with a background-free happy avatar and can be undone", async () => {
+test("Liking shows a background-free happy avatar, settles to a solid thumb after three seconds and can be undone", async () => {
   installConversation();
   await openConversation();
   const actions = await responseActions();
@@ -218,6 +234,28 @@ test("Liking temporarily replaces the thumb with a background-free happy avatar 
     "false",
   );
 
+  const finished = context.mocks.deferred<void>();
+  const observer = new MutationObserver(() => {
+    if (!actions.querySelector("[data-okou-avatar]")) {
+      finished.resolve();
+    }
+  });
+  observer.observe(actions, { childList: true, subtree: true });
+  try {
+    await finished.promise;
+  } finally {
+    observer.disconnect();
+  }
+  expect(removeLike.querySelector("svg")).toHaveAttribute(
+    "fill",
+    "currentColor",
+  );
+  expect(
+    within(actions).queryByText("Thanks for your feedback"),
+  ).not.toBeInTheDocument();
+  expect(actions.querySelector("[data-okou-avatar]")).not.toBeInTheDocument();
+  expect(removeLike).toHaveAttribute("aria-pressed", "true");
+
   click(removeLike);
   const like = await findEnabledButton("Like response", actions);
   expect(like.querySelector("svg")).toHaveAttribute("fill", "none");
@@ -226,6 +264,63 @@ test("Liking temporarily replaces the thumb with a background-free happy avatar 
     "aria-pressed",
     "false",
   );
+});
+
+test("Opening another chat beside the same thread settles its active like reaction", async () => {
+  installConversation();
+  const side = continuityThread(996, 2, "Reference conversation");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 996,
+    threads: [
+      { ...continuityThread(996, 1, "Run conversation"), id: RUN_THREAD_ID },
+      side,
+    ],
+    chatEventRows: mockChatEventRows(
+      normalizeMockChatEvents(
+        [
+          ...persistedResponseEvents(),
+          completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 3 }),
+        ],
+        RUN_THREAD_ID,
+      ),
+    ),
+  });
+  await setupPage({
+    context,
+    ...workspace.pageOptions,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.ChatResponseFeedback]: true },
+  });
+  const actions = await responseActions();
+  const user = userEvent.setup({ delay: null });
+  click(await findEnabledButton("Like response", actions));
+  await within(actions).findByText("Thanks for your feedback");
+  expect(actions.querySelector("[data-okou-avatar]")).toBeInTheDocument();
+  const sideLink = continuitySidebarLink(side.id);
+
+  await user.keyboard("{Alt>}");
+  await user.click(sideLink);
+  await user.keyboard("{/Alt}");
+  await screen.findByText("Reference conversation", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  expect(location.pathname).toBe(RUN_PATH);
+  expect(new URLSearchParams(location.search).get("sidebar")).toBe(side.id);
+  const retainedActions = await responseActions();
+  const selected = await findEnabledButton("Remove like", retainedActions);
+  await waitFor(() => {
+    expect(selected.querySelector("svg")).toHaveAttribute(
+      "fill",
+      "currentColor",
+    );
+  });
+  expect(selected).toHaveAttribute("aria-pressed", "true");
+  expect(
+    within(retainedActions).queryByText("Thanks for your feedback"),
+  ).not.toBeInTheDocument();
+  expect(
+    retainedActions.querySelector("[data-okou-avatar]"),
+  ).not.toBeInTheDocument();
 });
 
 test("Negative feedback saves the chosen reasons and comment, closes the dialog and can be removed", async () => {
@@ -342,6 +437,112 @@ test("Submission stays pending until saved and returns focus to the rating actio
   await waitFor(() => {
     expect(selected).toHaveFocus();
   });
+});
+
+test("Unpersisted streaming output keeps a focused negative draft and its pending submission open", async () => {
+  const saved = context.mocks.deferred<void>();
+  const submission = context.mocks.deferred<FeedbackSubmission>();
+  installRunChat({
+    chatEvents: persistedResponseEvents(),
+    activeRunIds: [RUN_ID],
+  });
+  mockResponseFeedback({
+    waitForSubmission: saved.promise,
+    captureSubmission: submission.resolve,
+  });
+  const member = { id: "feedback-reader", fullName: "Feedback Reader" };
+  const org = { id: "org_feedback", name: "Feedback" };
+  const channel = sessionOutputChannelName(member.id, org.id, RUN_ID);
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    auth: {
+      user: member,
+      organization: { activeOrg: org, memberships: [{ id: org.id }] },
+    },
+    featureSwitches: { [FeatureSwitchKey.ChatResponseFeedback]: true },
+  });
+  const actions = await responseActions();
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscriptionOnChannel(channel, RUN_ID),
+    ).toBeTruthy();
+  });
+  const eventId = crypto.randomUUID();
+  let chunkIndex = 0;
+  const chunk = (delta: string) => {
+    context.mocks.ably.triggerOnChannel(channel, RUN_ID, {
+      threadId: RUN_THREAD_ID,
+      runId: RUN_ID,
+      eventId,
+      runEventId: "feedback-stream",
+      createdAt: "2026-08-01T10:00:03.000Z",
+      chunkIndex: chunkIndex++,
+      delta,
+    });
+  };
+  const user = userEvent.setup({ delay: null });
+  const initialDialog = await openNegativeFeedback(actions);
+  click(await findEnabledButton("Incomplete content", initialDialog));
+  const comment = "Keep the rollout owners in the checklist.";
+  await fill(
+    within(initialDialog).getByRole("textbox", { name: COMMENT_LABEL }),
+    comment,
+  );
+
+  try {
+    chunk("Verifying the rollout owners.");
+    await screen.findByText("Verifying the rollout owners.");
+    const dialog = screen.getByRole("dialog", { name: DIALOG_TITLE });
+    const commentInput = within(dialog).getByRole("textbox", {
+      name: COMMENT_LABEL,
+    });
+    expect(commentInput).toHaveValue(comment);
+    expect(commentInput).toHaveFocus();
+    expect(queryButton("Incomplete content", dialog)).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const submit = await findEnabledButton("Submit feedback", dialog);
+    await user.click(submit);
+    await waitFor(() => {
+      expect(submit).toHaveAttribute("aria-busy", "true");
+    });
+
+    chunk("\n\nThe rollback owner is confirmed.");
+    await screen.findByText("The rollback owner is confirmed.");
+    await user.keyboard("{Escape}");
+    const pendingDialog = screen.getByRole("dialog", { name: DIALOG_TITLE });
+    const pendingComment = within(pendingDialog).getByRole("textbox", {
+      name: COMMENT_LABEL,
+    });
+    expect(pendingComment).toBeDisabled();
+    expect(pendingComment).toHaveValue(comment);
+    expect(queryButton("Submit feedback", pendingDialog)).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+
+    saved.resolve();
+    await expectDialogClosed();
+    const latestActions = await responseActions(
+      "The rollback owner is confirmed.",
+    );
+    const selected = await findEnabledButton("Remove dislike", latestActions);
+    expect(selected).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => {
+      expect(selected).toHaveFocus();
+    });
+    await expect(submission.promise).resolves.toStrictEqual({
+      threadId: RUN_THREAD_ID,
+      runId: RUN_ID,
+      body: { rating: "down", reasons: ["incomplete"], comment },
+    });
+  } finally {
+    if (!saved.settled()) {
+      saved.resolve();
+    }
+  }
 });
 
 test("A negative rating can be submitted without a reason or comment", async () => {
@@ -538,6 +739,69 @@ test("Saved ratings restore per run and replacing or removing one rating leaves 
     "aria-pressed",
     "true",
   );
+});
+
+test("A same-run consumed input ending in failure keeps the prior response's rating and open draft", async () => {
+  const events = persistedResponseEvents();
+  const activeRunIds = [RUN_ID];
+  installRunChat({ chatEvents: events, activeRunIds });
+  mockResponseFeedback({
+    saved: [{ runId: RUN_ID, rating: "up", reasons: [], comment: "" }],
+  });
+  await openConversation();
+  const actions = await responseActions();
+  await expect(
+    findEnabledButton("Remove like", actions),
+  ).resolves.toHaveAttribute("aria-pressed", "true");
+  const initialDialog = await openNegativeFeedback(actions);
+  click(await findEnabledButton("Incomplete content", initialDialog));
+  const comment = "Keep the earlier response available for review.";
+  await fill(
+    within(initialDialog).getByRole("textbox", { name: COMMENT_LABEL }),
+    comment,
+  );
+
+  events.push(
+    promptEvent({
+      id: crypto.randomUUID(),
+      runId: RUN_ID,
+      seqId: 3,
+      text: "Include the rollout owners.",
+    }),
+    {
+      id: crypto.randomUUID(),
+      runId: RUN_ID,
+      seqId: 4,
+      role: "assistant",
+      content: null,
+      runLifecycleEvent: "failed",
+      error: "Execution deadline exceeded",
+      failureReason: "execution_timeout",
+      createdAt: "2026-08-01T10:00:04.000Z",
+    },
+  );
+  activeRunIds.splice(0);
+  publishRunUpdate();
+
+  const failure = await screen.findByText("Time limit reached");
+  expect(failure.closest("[data-chat-run-status-tail]")).toBeInTheDocument();
+  const dialog = screen.getByRole("dialog", { name: DIALOG_TITLE });
+  expect(
+    within(dialog).getByRole("textbox", { name: COMMENT_LABEL }),
+  ).toHaveValue(comment);
+  expect(queryButton("Incomplete content", dialog)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  click(await findEnabledButton("Cancel", dialog));
+  await expectDialogClosed();
+  const retainedActions = await responseActions();
+  const selected = await findEnabledButton("Remove like", retainedActions);
+  expect(selected).toHaveAttribute("aria-pressed", "true");
+  click(selected);
+  await expect(
+    findEnabledButton("Like response", retainedActions),
+  ).resolves.toHaveAttribute("aria-pressed", "false");
 });
 
 test("A run keeps its rating and one open feedback draft when later output groups arrive", async () => {

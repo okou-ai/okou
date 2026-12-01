@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.347](https://github.com/okou-ai/okou/compare/guest-write-file-v0.1.346...guest-write-file-v0.1.347) (2026-12-01)
+
+## [0.1.346](https://github.com/okou-ai/okou/compare/guest-write-file-v0.1.345...guest-write-file-v0.1.346) (2026-12-01)
+
 ## [0.1.345](https://github.com/okou-ai/okou/compare/guest-write-file-v0.1.344...guest-write-file-v0.1.345) (2026-12-01)
 
 ## [0.1.344](https://github.com/okou-ai/okou/compare/guest-write-file-v0.1.343...guest-write-file-v0.1.344) (2026-12-01)

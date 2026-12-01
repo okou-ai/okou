@@ -25,7 +25,7 @@ import androidx.compose.ui.test.MouseButton
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -924,16 +924,17 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun workspaceToolEntriesAreVisibleWithArtifactsEnabled() {
+    fun workspaceToolEntriesAreEnabledAndFitTheNarrowChatList() {
         val app = compose.activity.application as ChatListApplication
         app.responseGate.countDown()
         awaitListAndNames()
         val labels = listOf("Workflows", "Connectors", "Artifacts")
         val entries = labels.map {
-            val entry = compose.onNodeWithContentDescription(it).assertIsDisplayed()
-            if (it == "Artifacts") entry.assertIsEnabled()
-            else entry.assertIsNotEnabled().assertHasNoClickAction()
-            entry
+            compose
+                .onNodeWithContentDescription(it)
+                .assertIsDisplayed()
+                .assertIsEnabled()
+                .assertHasClickAction()
         }
         val search = compose.onNodeWithContentDescription("Search workspace")
         val searchBounds = search.getUnclippedBoundsInRoot()

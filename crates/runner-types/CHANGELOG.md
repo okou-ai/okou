@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.22.1](https://github.com/okou-ai/okou/compare/runner-types-v0.22.0...runner-types-v0.22.1) (2026-12-01)
+
+## [0.22.0](https://github.com/okou-ai/okou/compare/runner-types-v0.21.7...runner-types-v0.22.0) (2026-12-01)
+
+
+### Features
+
+* implement release 1 run events, activity pull, and integration heartbeat ([#52348](https://github.com/okou-ai/okou/issues/52348)) ([a5bfba1](https://github.com/okou-ai/okou/commit/a5bfba1551a7147bfbec409df8e2fff9fbf3fc0b))
+
 ## [0.21.7](https://github.com/okou-ai/okou/compare/runner-types-v0.21.6...runner-types-v0.21.7) (2026-12-01)
 
 ## [0.21.6](https://github.com/okou-ai/okou/compare/runner-types-v0.21.5...runner-types-v0.21.6) (2026-12-01)

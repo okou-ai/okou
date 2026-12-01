@@ -7,7 +7,6 @@ import {
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -21,7 +20,7 @@ import {
 } from "./chat-run-test-fixtures.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 const context = testContext();
-async function conversation(answer: string, refreshed = false) {
+async function conversation(answer: string) {
   const runId = crypto.randomUUID();
   const promptId = crypto.randomUUID();
   const answerId = crypto.randomUUID();
@@ -45,7 +44,6 @@ async function conversation(answer: string, refreshed = false) {
   await setupPage({
     context,
     path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.ChatShareRefresh]: refreshed },
   });
   return [promptId, answerId];
 }
@@ -68,13 +66,13 @@ test("chat-sharing-001 / chat-sharing-007 Selecting message groups creates and c
   ).resolves.toBeInTheDocument();
 
   const prompt = await screen.findByText("Inspect inventory");
-  const share = await findFastControl("button", "Share");
+  const share = await findFastControl("button", "Create link");
   expect(share).toBeDisabled();
   const row = within(
     prompt.closest<HTMLElement>("[data-chat-share-selectable-group]")!,
   );
   click(row.getByText("Select message group"));
-  await screen.findAllByText("1 selected");
+  await screen.findAllByText("1 of 2 selected");
   expect(row.getByRole("checkbox")).toBeChecked();
   expect(share).toBeEnabled();
   click(row.getByText("Deselect message group"));
@@ -82,7 +80,7 @@ test("chat-sharing-001 / chat-sharing-007 Selecting message groups creates and c
     return expect(share).toBeDisabled();
   });
   expect(row.getByRole("checkbox")).not.toBeChecked();
-  await screen.findAllByText("0 selected");
+  await screen.findAllByText("0 of 2 selected");
 
   const answer = messageGroup("Dispatch complete");
   click(answer.getByText("Select message group"));
@@ -105,7 +103,7 @@ test("chat-sharing-001 / chat-sharing-007 Selecting message groups creates and c
   expect(selectionPopup()).not.toBeInTheDocument();
 });
 
-test("refreshed sharing selects whole rows and freezes the selection after creating a link", async () => {
+test("sharing selects whole rows and freezes the selection after creating a link", async () => {
   context.mocks.browser.clipboardWriteText();
   const snapshot = crypto.randomUUID();
   const payload = context.mocks.deferred<string[]>();
@@ -116,7 +114,7 @@ test("refreshed sharing selects whole rows and freezes the selection after creat
       return respond(201, { id: snapshot });
     },
   );
-  const ids = await conversation("Dispatch complete", true);
+  const ids = await conversation("Dispatch complete");
   click(await findFastControl("button", "Share messages"));
   const share = await findFastControl("button", "Create link");
   const prompt = screen.getByText("Inspect inventory");
@@ -150,46 +148,36 @@ test("refreshed sharing selects whole rows and freezes the selection after creat
   expect(checkbox).toBeChecked();
 });
 
-test.each([false, true])(
-  "chat-sharing-005 embedded controls and text selection stay independent of sharing (refreshed: %s)",
-  async (refreshed) => {
-    const clipboard = context.mocks.browser.clipboardWriteText();
-    await conversation(
-      "Inventory checked. [Catalog](https://example.test/catalog)\n\n```sh\necho inventory\n```",
-      refreshed,
-    );
-    click(await findFastControl("button", "Share messages"));
-    const share = await findFastControl(
-      "button",
-      refreshed ? "Create link" : "Share",
-    );
-    const link = await findFastControl("link", "Catalog");
-    const row = within(
-      link.closest<HTMLElement>("[data-chat-share-selectable-group]")!,
-    );
-    click(row.getByLabelText("Copy to clipboard"));
-    await waitFor(() => {
-      return expect(clipboard.writes).toStrictEqual(["echo inventory\n"]);
-    });
-    expect(row.getByRole("checkbox")).not.toBeChecked();
-    expect(share).toBeDisabled();
-    click(link);
-    expect(row.getByRole("checkbox")).not.toBeChecked();
-    setPassageSelection("Inventory checked.");
-    click(row.getByText(/Inventory checked\./));
-    expect(window.getSelection()?.toString()).toBe("Inventory checked.");
-    expect(row.getByRole("checkbox")).not.toBeChecked();
-    window.getSelection()?.removeAllRanges();
-    click(row.getByText("Select message group"));
-    expect(share).toBeEnabled();
-    click(row.getByText(/Inventory checked\./));
-    expect(row.getByRole("checkbox")).toHaveAttribute(
-      "aria-checked",
-      String(!refreshed),
-    );
-    expect(share).toHaveProperty("disabled", refreshed);
-  },
-);
+test("chat-sharing-005 embedded controls and text selection stay independent of sharing", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  await conversation(
+    "Inventory checked. [Catalog](https://example.test/catalog)\n\n```sh\necho inventory\n```",
+  );
+  click(await findFastControl("button", "Share messages"));
+  const share = await findFastControl("button", "Create link");
+  const link = await findFastControl("link", "Catalog");
+  const row = within(
+    link.closest<HTMLElement>("[data-chat-share-selectable-group]")!,
+  );
+  click(row.getByLabelText("Copy to clipboard"));
+  await waitFor(() => {
+    return expect(clipboard.writes).toStrictEqual(["echo inventory\n"]);
+  });
+  expect(row.getByRole("checkbox")).not.toBeChecked();
+  expect(share).toBeDisabled();
+  click(link);
+  expect(row.getByRole("checkbox")).not.toBeChecked();
+  setPassageSelection("Inventory checked.");
+  click(row.getByText(/Inventory checked\./));
+  expect(window.getSelection()?.toString()).toBe("Inventory checked.");
+  expect(row.getByRole("checkbox")).not.toBeChecked();
+  window.getSelection()?.removeAllRanges();
+  click(row.getByText("Select message group"));
+  expect(share).toBeEnabled();
+  click(row.getByText(/Inventory checked\./));
+  expect(row.getByRole("checkbox")).toHaveAttribute("aria-checked", "false");
+  expect(share).toBeDisabled();
+});
 
 function messageGroup(text: string) {
   return within(
@@ -210,40 +198,6 @@ test("chat-sharing-016 a group above the snapshot limit stays unselected", async
   await screen.findByText("Select fewer messages to share");
   expect(group.getByRole("checkbox")).not.toBeChecked();
   expect(screen.getByText("Inspect inventory")).toBeInTheDocument();
-});
-
-test("chat-sharing-009 consecutive prompts retain the action rows in classic sharing", async () => {
-  const runId = crypto.randomUUID();
-  createChatRunFixtures(context).installRunChat({
-    chatEvents: ["North manifest", "South manifest"].map((text, i) => {
-      return promptEvent({
-        text,
-        runId,
-        seqId: i + 1,
-        id: crypto.randomUUID(),
-      });
-    }),
-  });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    featureSwitches: {
-      [FeatureSwitchKey.ChatShareRefresh]: false,
-      [FeatureSwitchKey.ChatReplyNameLine]: false,
-    },
-  });
-  click(await findFastControl("button", "Share messages"));
-  await findFastControl("button", "Share");
-  for (const text of ["North manifest", "South manifest"]) {
-    const row = screen.getByText(text).closest('[data-role="user"]');
-    expect(
-      row?.querySelector("[data-chat-user-message-actions]"),
-    ).toBeInTheDocument();
-  }
-  expect(
-    screen.getByText("South manifest").closest('[data-role="user"]'),
-  ).toHaveAttribute("data-chat-user-message-stacked");
-  expect(screen.queryByLabelText("Copy message")).not.toBeInTheDocument();
 });
 
 test.each([
@@ -268,7 +222,7 @@ test.each([
           : respond(201, { id: body.id! });
       },
     );
-    await conversation("Dispatch complete", true);
+    await conversation("Dispatch complete");
     const composer = await screen.findByRole("textbox", { name: /message/i });
     click(await findFastControl("button", "Share message"));
     const menu = await screen.findByRole("menu");
@@ -281,9 +235,6 @@ test.each([
       findFastControl("button", "Share message"),
     ).resolves.toBeEnabled();
     expect(composer).toBeEnabled();
-    expect(
-      screen.queryByRole("textbox", { name: "Shared chat link" }),
-    ).not.toBeInTheDocument();
   },
 );
 
@@ -307,7 +258,6 @@ test("chat-sharing-006 a new prompt makes the previously selected group mixed", 
   await setupPage({
     context,
     path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.ChatShareRefresh]: false },
   });
   click(await findFastControl("button", "Share messages"));
   click(messageGroup("April count").getByText("Select message group"));
@@ -323,7 +273,7 @@ test("chat-sharing-006 a new prompt makes the previously selected group mixed", 
   click(box);
   expect(box).not.toBeChecked();
   click(box);
-  click(await findFastControl("button", "Share"));
+  click(await findFastControl("button", "Create link"));
   await screen.findByDisplayValue(
     location.origin + "/share/threads/" + snapshot,
   );
@@ -351,7 +301,7 @@ test("chat-sharing-008 passage controls return only after closing the shared sel
   await selectPassage(text);
   expectSelectionCommands();
   click(await findFastControl("button", "Share messages"));
-  const share = await findFastControl("button", "Share");
+  const share = await findFastControl("button", "Create link");
   expect(selectionPopup()).not.toBeInTheDocument();
   setPassageSelection(text);
   expect(window.getSelection()?.toString()).toBe(text);
@@ -360,7 +310,7 @@ test("chat-sharing-008 passage controls return only after closing the shared sel
   click(share);
   await screen.findByRole("textbox", { name: "Shared chat link" });
   expect(selectionPopup()).not.toBeInTheDocument();
-  click(await findFastControl("button", "Close"));
+  click(await findFastControl("button", "Done"));
   await screen.findByRole("textbox", { name: /message/i });
   await selectPassage(text);
   expectSelectionCommands();
@@ -413,7 +363,6 @@ test.each(["013", "014"] as const)(
     await setupPage({
       context,
       path: RUN_PATH,
-      featureSwitches: { [FeatureSwitchKey.ChatShareRefresh]: false },
     });
     click(await findWorkHistoryToggle("collapsed"));
     await screen.findByText(texts[0]!);
@@ -432,12 +381,12 @@ test.each(["013", "014"] as const)(
     expect(status()).not.toBeInTheDocument();
     expect(selectionPopup()).not.toBeInTheDocument();
     click(row.getByText("Select message group"));
-    click(await findFastControl("button", "Share"));
+    click(await findFastControl("button", "Create link"));
     await screen.findByDisplayValue(
       location.origin + "/share/threads/" + snapshot,
     );
     await expect(payload.promise).resolves.toStrictEqual([final]);
-    click(await findFastControl("button", "Close"));
+    click(await findFastControl("button", "Done"));
     await findWorkHistoryToggle("expanded");
     for (const text of texts) {
       await screen.findByText(text);
@@ -495,7 +444,7 @@ test.each([
             });
       },
     );
-    const ids = await conversation("Release approved", true);
+    const ids = await conversation("Release approved");
     const editor = await screen.findByRole("textbox", { name: /message/i });
     click(await findFastControl("button", "Share message"));
     click(within(await screen.findByRole("menu")).getByText("Organization"));
@@ -512,9 +461,6 @@ test.each([
     await userEvent.click(editor);
     await userEvent.keyboard("Keep editing");
     expect(editor).toHaveTextContent("Keep editing");
-    expect(
-      screen.queryByRole("textbox", { name: "Shared chat link" }),
-    ).not.toBeInTheDocument();
     const link = clipboard.writes.at(-1)!;
     window.history.pushState(null, "", link);
     window.dispatchEvent(new PopStateEvent("popstate"));

@@ -5,7 +5,6 @@ import { getStartedRoutes } from "../get-started";
 import { marketingCheckinCampaign } from "./helpers/marketing-reward-consumer";
 import { cronCleanupSuggestionsContract } from "@okouai/api-contracts/contracts/cron";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -15,10 +14,6 @@ import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { cronCleanupSuggestionsRoutes } from "../cron-cleanup-suggestions";
 import { feedRoutes } from "../feed";
 import { createBddApi } from "./helpers/api-bdd";
-import {
-  deleteFeatureSwitchesForUser,
-  updateFeatureSwitchesForUser,
-} from "./helpers/feature-switches";
 import { chargePublicDataUsage } from "./helpers/public-data-charge";
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 import { createRouteMocks } from "./helpers/route-test";
@@ -91,9 +86,6 @@ async function purchase() {
 
 test("delivers each stage once to the credit owner and counts only supported, unread cards", async () => {
   const { owner, peer } = await purchase();
-  await updateFeatureSwitchesForUser(context, peer, {
-    [FeatureSwitchKey.PurchasedCreditExpiryReminders]: false,
-  });
   mockNow(deadline - 7 * day - 1);
   await deliver();
   await expect(cards(owner)).resolves.toStrictEqual([]);
@@ -113,17 +105,11 @@ test("delivers each stage once to the credit owner and counts only supported, un
   });
   expect(Date.parse(week.content.creditExpiresAt)).toBe(deadline);
   await expect(cards(owner)).resolves.toHaveLength(1);
-  await expect(cards(peer)).resolves.toStrictEqual([]);
-  const otherWorkspace = { ...owner, orgId: `org_${randomUUID()}` };
-  await expect(cards(otherWorkspace)).resolves.toStrictEqual([]);
-  await updateFeatureSwitchesForUser(context, peer, {
-    [FeatureSwitchKey.PurchasedCreditExpiryReminders]: true,
-  });
-  await expect(cards(peer)).resolves.toStrictEqual([]);
-  await deliver();
   await expect(cards(peer)).resolves.toMatchObject([
     { content: { remainingCredits: 50_000 } },
   ]);
+  const otherWorkspace = { ...owner, orgId: `org_${randomUUID()}` };
+  await expect(cards(otherWorkspace)).resolves.toStrictEqual([]);
   const session = headers(owner);
   const legacyPage = (
     await accept(feed.list({ headers: session, query: {} }), [200])
@@ -146,21 +132,6 @@ test("delivers each stage once to the credit owner and counts only supported, un
       )
     ).body;
   };
-  await expect(summary()).resolves.toMatchObject({
-    unreadCount: 1,
-    firstCreditExpiryReminder: { id: week.id },
-  });
-  await updateFeatureSwitchesForUser(context, owner, {
-    [FeatureSwitchKey.PurchasedCreditExpiryReminders]: false,
-  });
-  await expect(cards(owner)).resolves.toStrictEqual([]);
-  await expect(summary()).resolves.toStrictEqual({
-    unreadCount: 0,
-    hasUnread: false,
-    firstItem: null,
-  });
-  await deleteFeatureSwitchesForUser(context, owner);
-  await expect(cards(owner)).resolves.toStrictEqual([week]);
   await expect(summary()).resolves.toMatchObject({
     unreadCount: 1,
     firstCreditExpiryReminder: { id: week.id },

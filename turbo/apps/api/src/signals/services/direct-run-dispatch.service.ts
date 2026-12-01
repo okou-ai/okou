@@ -513,24 +513,6 @@ function firstOwnerSnapshotScheduler({
   };
 }
 
-const rejectRestrictedAntigravityRun$ = command(
-  async (
-    { set },
-    input: AdmittedRunLaunch,
-    signal: AbortSignal,
-  ): Promise<DirectRunDispatchResult> => {
-    const terminal = await set(
-      failUnacceptedRun$,
-      {
-        ...failureInput(input, null),
-        failureReason: "provider_model_restricted",
-      },
-      signal,
-    );
-    return { kind: "failed", terminal, failure: undefined };
-  },
-);
-
 export const dispatchPreparedRun$ = command(
   async ({ get, set }, args: RunDelivery, signal: AbortSignal) => {
     signal.throwIfAborted();
@@ -539,12 +521,6 @@ export const dispatchPreparedRun$ = command(
     let uncertain = false;
     const outcome = await settleIncludingAbort(async () => {
       const { executionContext, candidates } = args;
-      if (
-        executionContext.cliAgentType === "antigravity" &&
-        !input.antigravityEnabled
-      ) {
-        return await set(rejectRestrictedAntigravityRun$, input, signal);
-      }
       const window = createDeliveryWindow(get(apiStartTime$));
       const token = `${OFFICIAL_RUNNER_TOKEN_PREFIX}${env("OFFICIAL_RUNNER_SECRET")}`;
       for (const target of candidates) {

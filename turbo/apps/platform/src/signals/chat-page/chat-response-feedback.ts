@@ -10,6 +10,7 @@ import { timeout } from "signal-timers";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
+import { pageVersion$ } from "../page-signal.ts";
 import { resetSignal } from "../utils.ts";
 
 interface FeedbackDraft {
@@ -106,7 +107,16 @@ export function createChatResponseFeedbackSignals(threadId: string) {
   const openRunId$ = computed((get) => {
     return get(draft$)?.runId ?? null;
   });
-  const celebratingRunId$ = state<string | null>(null);
+  const celebration$ = state<{
+    readonly runId: string;
+    readonly pageVersion: number;
+  } | null>(null);
+  const celebratingRunId$ = computed((get) => {
+    const celebration = get(celebration$);
+    return celebration?.pageVersion === get(pageVersion$)
+      ? celebration.runId
+      : null;
+  });
   const resetCelebration$ = resetSignal();
   return {
     feedback$,
@@ -119,7 +129,8 @@ export function createChatResponseFeedbackSignals(threadId: string) {
       signal.throwIfAborted();
       const remove = feedback.get(runId)?.rating === "up";
       const celebrationSignal = set(resetCelebration$, signal);
-      set(celebratingRunId$, null);
+      const pageVersion = get(pageVersion$);
+      set(celebration$, null);
       await set(
         save$,
         runId,
@@ -127,10 +138,10 @@ export function createChatResponseFeedbackSignals(threadId: string) {
         signal,
       );
       if (!remove) {
-        set(celebratingRunId$, runId);
+        set(celebration$, { runId, pageVersion });
         timeout(
           () => {
-            set(celebratingRunId$, null);
+            set(celebration$, null);
           },
           3000,
           { signal: celebrationSignal },

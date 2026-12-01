@@ -567,7 +567,7 @@ export function createRunsApi(context: TestContext) {
               request,
             });
           }
-          return new HttpResponse(null, { status: 404 });
+          return HttpResponse.json({ revision: "empty", entries: [] });
         },
       ),
     );

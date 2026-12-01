@@ -1,4 +1,4 @@
-import { uuid, url as zUrl } from "zod";
+import { string, union, uuid, url as zUrl } from "zod";
 
 const REFERENCE_PATH =
   /^\/artifacts\/([a-f0-9]{32}|[a-z0-9]{10})(\.[a-z0-9]{1,12})?(#[^\s]*)?$/u;
@@ -40,3 +40,8 @@ export function parseArtifactReference(value: string, appOrigin?: string) {
   if (!uuid().safeParse(id).success) return null;
   return { id, hash, extension: match[2] ?? "", fragment: match[3] ?? "" };
 }
+
+export const artifactReferenceSchema = string().refine((value) => {
+  return parseArtifactReference(value) !== null;
+}, "Expected a hostless artifact reference");
+export const artifactUrlSchema = union([zUrl(), artifactReferenceSchema]);

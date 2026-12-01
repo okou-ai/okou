@@ -1,3 +1,4 @@
+import { presentationDeliveriesByRun } from "./chat-event-projection-signals.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import { userMessageDocumentSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
@@ -2107,6 +2108,9 @@ function createPagedEventProjections({
     chatEvents$,
     hasEvents$,
     ...createLatestEventSignals(rawEvents$),
+    presentationDeliveriesByRun$: computed((get) => {
+      return presentationDeliveriesByRun(get(semanticEvents$));
+    }),
     ...createEventSemanticSignals(semanticGroups$, {
       ...thinkingSources,
       runActive$,
@@ -4042,6 +4046,7 @@ export function createChatPanelSignals(
     feedback,
     responseFeedback: createChatResponseFeedbackSignals(threadId),
     sharing,
+    presentationDeliveriesByRun$: messagePipeline.presentationDeliveriesByRun$,
     pin: createChatThreadPinSignals(threadId, threadMeta$),
     locator,
     mail: createThreadMailSignals(

@@ -1,10 +1,10 @@
 //! Map-derived TCP/TLS/SDK DERP composition; no independent SDK dial or UDP.
 
-use std::time::Duration;
+use std::{net::IpAddr, time::Duration};
 
 use tokio_util::sync::CancellationToken;
 use ts_derp::{IpUsage, ServerConnInfo, TlsValidationConfig};
-use ts_http_util::{Client, EmptyBody, Upgraded};
+use ts_http_util::{Client, EmptyBody, Request, Upgraded};
 use ts_keys::NodeKeyPair;
 
 use super::evidence::{self, Detail, Role, Stage, Trace};
@@ -104,6 +104,20 @@ async fn dns(
     Err(std::io::ErrorKind::NotConnected.into())
 }
 
+fn upgrade_request(hostname: &str, https_port: u16) -> Result<Request<EmptyBody>, Failure> {
+    let mut url = ts_control::DEFAULT_CONTROL_SERVER.clone();
+    match hostname.parse::<IpAddr>() {
+        Ok(ip) => url.set_ip_host(ip).map_err(|_| Failure::DomainFailed)?,
+        Err(_) => url
+            .set_host(Some(hostname))
+            .map_err(|_| Failure::DomainFailed)?,
+    }
+    url.set_port(Some(https_port))
+        .map_err(|_| Failure::DomainFailed)?;
+    url.set_path("/derp");
+    ts_http_util::make_upgrade_req(&url, "DERP", None).map_err(|_| Failure::DomainFailed)
+}
+
 pub(super) struct Regional<D> {
     pub(super) servers: Vec<ServerConnInfo>,
     pub(super) keys: NodeKeyPair,
@@ -142,12 +156,7 @@ impl<D: Dial> Connector for Regional<D> {
                             evidence::observe(Stage::RelayDial, self.dial.tcp(server)).await?;
                         let name = ts_tls_util::ServerName::try_from(common_name.clone())
                             .map_err(|_| Failure::DomainFailed)?;
-                        let mut url = ts_control::DEFAULT_CONTROL_SERVER.clone();
-                        url.set_host(Some(&server.hostname))
-                            .map_err(|_| Failure::DomainFailed)?;
-                        url.set_port(Some(server.https_port))
-                            .map_err(|_| Failure::DomainFailed)?;
-                        url.set_path("/derp");
+                        let request = upgrade_request(&server.hostname, server.https_port)?;
                         let tls = self.dial.tls(server);
                         Relay::connect(raw, &self.keys, self.cancelled.clone(), |raw| async move {
                             use super::registration::Tls;
@@ -159,8 +168,6 @@ impl<D: Dial> Connector for Regional<D> {
                                 })?;
                             let client = ts_http_util::http1::connect::<EmptyBody>(io)
                                 .await
-                                .map_err(|_| Failure::DomainFailed)?;
-                            let request = ts_http_util::make_upgrade_req(&url, "DERP", None)
                                 .map_err(|_| Failure::DomainFailed)?;
                             let response =
                                 evidence::observe(Stage::RelayUpgrade, client.send(request))
@@ -187,5 +194,25 @@ impl<D: Dial> Connector for Regional<D> {
             }
         }
         Err(Failure::DomainFailed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::upgrade_request;
+    use ts_http_util::HOST;
+
+    #[test]
+    fn upgrade_request_preserves_relay_hostname_in_authority_and_host_header() {
+        for (hostname, expected_host) in [
+            ("::1", "[::1]"),
+            ("2001:db8::1", "[2001:db8::1]"),
+            ("127.0.0.1", "127.0.0.1"),
+            ("relay.example.com", "relay.example.com"),
+        ] {
+            let request = upgrade_request(hostname, 443).unwrap();
+            assert_eq!(request.uri().authority().unwrap().as_str(), expected_host);
+            assert_eq!(request.headers()[HOST], expected_host);
+        }
     }
 }

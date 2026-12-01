@@ -403,8 +403,9 @@ def classify_request(
 
     The decision order is registry/TLS admission, registered sandbox resolution,
     trusted authority validation, platform path admission, platform API allow or
-    allowlisted connector eligibility, browser passthrough, fixed Gmail send
-    restriction, firewall match, publicDestination validation, and default allow.
+    allowlisted connector eligibility, browser passthrough, fixed mail send
+    restrictions, firewall match, Outlook batch policy, publicDestination
+    validation, and default allow.
 
     After registry and TLS admission checks accept a registered sandbox,
     classification stores sandbox/run metadata on the flow. Once trusted authority
@@ -470,6 +471,20 @@ def _firewall_base_is_exact_platform_connector_resource(
     return base_key is not None and base_key == request_key
 
 
+def _firewall_owner_has_identity(
+    compiled_firewalls: matching.CompiledFirewallSet,
+    owner_name: str,
+    identity: str,
+) -> bool:
+    """Require the selected firewall name to identify one connector across the registry."""
+    identities = {
+        firewall.intent_identity
+        for firewall in compiled_firewalls.firewalls
+        if firewall.name == owner_name
+    }
+    return identities == {identity}
+
+
 def _intent_selects_firewall_owner(
     compiled_firewalls: matching.CompiledFirewallSet,
     owner_name: str,
@@ -478,12 +493,7 @@ def _intent_selects_firewall_owner(
     """Keep platform API connector auth opt-in tied to its selected owner."""
     if intent.status != "present" or intent.value is None:
         return False
-    identities = {
-        firewall.intent_identity
-        for firewall in compiled_firewalls.firewalls
-        if firewall.name == owner_name
-    }
-    return identities == {intent.value}
+    return _firewall_owner_has_identity(compiled_firewalls, owner_name, intent.value)
 
 
 def _classify_request(
@@ -605,9 +615,8 @@ def _classify_request(
     ):
         return BrowserAllow(sandbox_info=sandbox_info)
 
-    if outlook_send.blocks_outlook_send(
-        trusted_authority.host, flow.request.path, None, defer_batch=True
-    ):
+    outlook_decision = outlook_send.classify_outlook_send(trusted_authority.host, flow.request.path)
+    if outlook_decision == "block":
         return OutlookSendBlocked(sandbox_info=sandbox_info)
 
     if gmail_send.blocks_gmail_send(trusted_authority.host, flow.request.path):
@@ -664,14 +673,13 @@ def _classify_request(
                 )
             ):
                 return platform_connector_api_fallback
-            identities = {
-                firewall.intent_identity
-                for firewall in compiled_firewalls.firewalls
-                if firewall.name == firewall_allow.name
-            }
-            owner = firewall_allow.name if identities == {firewall_allow.name} else None
-            if outlook_send.blocks_outlook_send(trusted_authority.host, flow.request.path, owner):
-                return OutlookSendBlocked(sandbox_info=sandbox_info)
+            if outlook_decision == "batch":
+                owner_name = firewall_allow.name
+                if not (
+                    outlook_send.allows_batch_for_builtin(owner_name)
+                    and _firewall_owner_has_identity(compiled_firewalls, owner_name, owner_name)
+                ):
+                    return OutlookSendBlocked(sandbox_info=sandbox_info)
             public_destination_denial = _public_destination_denial(
                 flow,
                 firewall_allow,
@@ -700,7 +708,7 @@ def _classify_request(
     if platform_connector_api_fallback is not None:
         return platform_connector_api_fallback
 
-    if outlook_send.blocks_outlook_send(trusted_authority.host, flow.request.path, None):
+    if outlook_decision == "batch":
         return OutlookSendBlocked(sandbox_info=sandbox_info)
 
     # No firewall owner was selected. Keep ordinary network fallback separate

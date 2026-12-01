@@ -1,5 +1,34 @@
 # Changelog
 
+## [8.896.0](https://github.com/okou-ai/okou/compare/core-v8.895.1...core-v8.896.0) (2026-12-01)
+
+
+### Features
+
+* add pptx delivery actions to chat ([#52334](https://github.com/okou-ai/okou/issues/52334)) ([31abda8](https://github.com/okou-ai/okou/commit/31abda8df3f7e59a3af54675ab0b19534aca8820))
+* **app:** add a gated official google drive picker demo ([#52346](https://github.com/okou-ai/okou/issues/52346)) ([316fb55](https://github.com/okou-ai/okou/commit/316fb5522020ed050feef971b22a061c284e5684))
+
+
+### Refactoring
+
+* consolidate feature switch cleanup and defaults ([#52495](https://github.com/okou-ai/okou/issues/52495)) ([1ddf4ca](https://github.com/okou-ai/okou/commit/1ddf4cae3dea85cb389042ed5bd17281923dd67f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.153.0
+
+## [8.895.1](https://github.com/okou-ai/okou/compare/core-v8.895.0...core-v8.895.1) (2026-12-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.152.0
+
 ## [8.895.0](https://github.com/okou-ai/okou/compare/core-v8.894.0...core-v8.895.0) (2026-12-01)
 
 

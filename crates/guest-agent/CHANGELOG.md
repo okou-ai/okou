@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.116.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.0...guest-agent-v0.116.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **runner:** decouple typing heartbeats and preserve activity summaries ([#52506](https://github.com/okou-ai/okou/issues/52506)) ([fda0d49](https://github.com/okou-ai/okou/commit/fda0d49f946ce20a39a2f02a092794abd9cebb75))
+
+
+### Refactoring
+
+* **guest-agent:** share antigravity tool use projection ([#52493](https://github.com/okou-ai/okou/issues/52493)) ([57ecd17](https://github.com/okou-ai/okou/commit/57ecd170c04dc34b12422e2c5003290348a9f9df))
+* retire release 1 run event compatibility bridges ([#52510](https://github.com/okou-ai/okou/issues/52510)) ([869c6fe](https://github.com/okou-ai/okou/commit/869c6fef77ebcc8093fc7a921bc653a4c0037abb))
+
+## [0.116.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.18...guest-agent-v0.116.0) (2026-12-01)
+
+
+### Features
+
+* implement release 1 run events, activity pull, and integration heartbeat ([#52348](https://github.com/okou-ai/okou/issues/52348)) ([a5bfba1](https://github.com/okou-ai/okou/commit/a5bfba1551a7147bfbec409df8e2fff9fbf3fc0b))
+
 ## [0.115.18](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.17...guest-agent-v0.115.18) (2026-12-01)
 
 

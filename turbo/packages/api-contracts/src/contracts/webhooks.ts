@@ -561,7 +561,6 @@ export const webhookHeartbeatContract = c.router({
     responses: {
       200: object({
         ok: boolean(),
-        typingRefreshIntervalSeconds: number().int().min(3).max(10).optional(),
       }),
       400: apiErrorSchema,
       401: apiErrorSchema,

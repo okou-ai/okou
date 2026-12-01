@@ -893,6 +893,8 @@ class ConnectorModel(
                 when (val previous = it.authorization) {
                     is ConnectorAuthorization.Browser ->
                         ConnectorAuthorization.Receipt(receipt, fromBrowser = true)
+                    is ConnectorAuthorization.Device ->
+                        ConnectorAuthorization.Receipt(receipt, deviceCode = previous.code)
                     is ConnectorAuthorization.External ->
                         ConnectorAuthorization.Receipt(
                             receipt,

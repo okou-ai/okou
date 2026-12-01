@@ -39,7 +39,7 @@ function heartbeatClient() {
   })(integrationsHeartbeatContract);
 }
 
-describe("POST /api/integrations/:type/heartbeat and Release 1 event optimizations", () => {
+describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", () => {
   const spanExporter = new InMemorySpanExporter();
   const tracerProvider = new BasicTracerProvider({
     spanProcessors: [new SimpleSpanProcessor(spanExporter)],
@@ -212,6 +212,28 @@ describe("POST /api/integrations/:type/heartbeat and Release 1 event optimizatio
         }),
       ).toBeFalsy();
 
+      // Main /run/heartbeat is pure liveness: returns { ok: true } without
+      // typingRefreshIntervalSeconds, zero agent_run_callbacks queries, and
+      // zero external typing calls.
+      typingCalls = 0;
+      const { result: mainHeartbeat, statements: mainHeartbeatStatements } =
+        await captureDbStatements(async () => {
+          const res = await webhooks.requestAgentHeartbeat(
+            { runId },
+            sandboxHeaders,
+            [200],
+          );
+          await flushWaitUntilForTest();
+          return res;
+        });
+      expect(mainHeartbeat.body).toStrictEqual({ ok: true });
+      expect(typingCalls).toBe(0);
+      expect(
+        mainHeartbeatStatements.some((sql) => {
+          return sql.includes("agent_run_callbacks");
+        }),
+      ).toBeFalsy();
+
       // Mismatched channel returns active: false.
       const wrongChannel = await accept(
         heartbeatClient().send({
@@ -281,6 +303,16 @@ describe("POST /api/integrations/:type/heartbeat and Release 1 event optimizatio
       expect(
         statements.some((sql) => {
           return sql.includes("user_feature_switches");
+        }),
+      ).toBeFalsy();
+      expect(
+        statements.some((sql) => {
+          return sql.includes("agent_run_callbacks");
+        }),
+      ).toBeFalsy();
+      expect(
+        statements.some((sql) => {
+          return sql.includes("activity_entries");
         }),
       ).toBeFalsy();
     });

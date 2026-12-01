@@ -1,6 +1,5 @@
 //! Read-only live Run activity snapshot endpoint on the shared ingress socket.
 
-use std::io;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -27,18 +26,21 @@ impl IngressHandler {
         if request.headers().contains_key(UPGRADE) || !has_empty_body(&request) {
             return response(StatusCode::BAD_REQUEST, "");
         }
+        // The API treats 404 as a pre-activity Runner and uses its legacy DB
+        // snapshot. This endpoint is present even when the assignment is unavailable.
         let mut generations = request.headers().get_all(GENERATION_HEADER).iter();
         if !matches!(
             (generations.next(), generations.next()),
             (Some(value), None) if value == &self.identity.heartbeat_generation().to_string()
         ) {
-            return response(StatusCode::NOT_FOUND, "");
+            return response(StatusCode::SERVICE_UNAVAILABLE, "");
         }
-        let Some(active_runs) = self.active_runs.get() else {
-            return response(StatusCode::NOT_FOUND, "");
-        };
-        let Some((reader, runtime_dir)) = active_runs.activity_reader(run_id) else {
-            return response(StatusCode::NOT_FOUND, "");
+        let Some((reader, runtime_dir)) = self
+            .active_runs
+            .get()
+            .and_then(|active_runs| active_runs.activity_reader(run_id))
+        else {
+            return response(StatusCode::SERVICE_UNAVAILABLE, "");
         };
         match reader
             .read_activity_snapshot(&runtime_dir, ACTIVITY_QUERY_TIMEOUT)
@@ -57,9 +59,6 @@ impl IngressHandler {
                 }
                 Err(_) => response(StatusCode::SERVICE_UNAVAILABLE, ""),
             },
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                response(StatusCode::NOT_FOUND, "")
-            }
             Err(_) => response(StatusCode::SERVICE_UNAVAILABLE, ""),
         }
     }
@@ -67,6 +66,7 @@ impl IngressHandler {
 
 #[cfg(test)]
 mod tests {
+    use std::io;
     use std::sync::Arc;
 
     use async_trait::async_trait;
@@ -135,13 +135,13 @@ mod tests {
             request(&socket, &req.replace(TOKEN, "bad-token")).await.0,
             401
         );
-        // Wrong generation -> 404
+        // A live endpoint with an unavailable assignment must stay distinct
+        // from older Runners that answer 404 because they have no endpoint.
         assert_eq!(
             request(&socket, &req.replace(": 5\r\n", ": 9\r\n")).await.0,
-            404
+            503
         );
-        // No reader attached yet -> 404
-        assert_eq!(request(&socket, &req).await.0, 404);
+        assert_eq!(request(&socket, &req).await.0, 503);
 
         let payload = br#"{"revision":"rev-1","entries":[]}"#.to_vec();
         let reader_guard = active_runs
@@ -160,17 +160,18 @@ mod tests {
         assert!(headers.contains("content-type: application/json"));
         assert!(headers.contains("cache-control: no-store"));
 
-        // Dropping the reader guard detaches it -> 404 again
+        // A reader withdrawn while the Run finalizes is also unavailable.
         drop(reader_guard);
-        assert_eq!(request(&socket, &req).await.0, 404);
+        assert_eq!(request(&socket, &req).await.0, 503);
 
-        // Reader IO failure -> 503
+        // The sandbox's ownership check can fail after lookup if it has
+        // already moved on to a different assignment.
         let _err_guard = active_runs
             .attach_activity_reader(
                 run,
                 format!("/home/user/.vm0/guest-agent/runs/{run}"),
                 Arc::new(StaticActivityReader {
-                    outcome: Err(io::ErrorKind::TimedOut),
+                    outcome: Err(io::ErrorKind::NotFound),
                 }),
             )
             .expect("attach error reader");

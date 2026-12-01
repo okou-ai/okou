@@ -26,6 +26,18 @@ function client() {
 }
 
 describe("/api/feature-switches", () => {
+  it("signals custom domain availability to installed CLI builds", async () => {
+    const clerk = createRouteMocks(context).clerk;
+    const headers = { authorization: "Bearer clerk-session" };
+    clerk.session(`user_${randomUUID()}`, `org_${randomUUID()}`, "org:member");
+
+    const response = await accept(client().get({ headers }), [200]);
+
+    expect(response.body.effectiveSwitches).toMatchObject({
+      hostedSiteCustomDomains: true,
+    });
+  });
+
   it("stores the Antigravity opt-in only for the individual staff member", async () => {
     const api = client();
     const clerk = createRouteMocks(context).clerk;
@@ -400,12 +412,14 @@ describe("/api/feature-switches", () => {
       expect(updated.body.switches).toStrictEqual(expected);
       expect(updated.body.effectiveSwitches).toMatchObject({
         ...expected,
+        hostedSiteCustomDomains: true,
         batchConnectorPermissions: true,
         memberConnectorAccountAccess: true,
       });
       expect(Object.keys(updated.body.effectiveSwitches).sort()).toStrictEqual(
         [
           ...Object.values(FeatureSwitchKey),
+          "hostedSiteCustomDomains",
           "batchConnectorPermissions",
           "memberConnectorAccountAccess",
         ].sort(),

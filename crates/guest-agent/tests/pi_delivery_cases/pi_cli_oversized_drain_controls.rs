@@ -9,7 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::task::Poll;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use guest_agent::cli::CliExecutionResult;
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
@@ -282,13 +282,22 @@ async fn execution_timeout_escalates_while_discarding_an_open_record() -> Result
     let child_path = fixture.child_process_path()?;
     assert!(child_path.exists());
 
-    // The open record is past the pipe capacity. The supervisor sends SIGTERM
-    // and arms its SIGKILL grace in one poll, so wait for the child's receipt
-    // before advancing that timer.
-    advance_timer_phase(Duration::from_secs(3600)).await;
     let timeout = Duration::from_secs(5);
-    let deadline = std::time::Instant::now() + timeout;
+    let deadline = Instant::now() + timeout;
+    // Blocking work prevents Tokio from auto-advancing the paused clock while
+    // the real child handles SIGTERM and the receipt is read.
+    let (release_watchdog, wait_for_release) = std::sync::mpsc::channel::<()>();
+    let mut watchdog = tokio::task::spawn_blocking(move || {
+        let _ = wait_for_release.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+    });
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(3600)).await;
     tokio::select! {
+        biased;
+        finished = &mut watchdog => {
+            finished?;
+            return Err("timed out waiting for the child to receive SIGTERM".into());
+        }
         result = execution.as_mut() => {
             return Err(format!("execution ended before the child received SIGTERM: {result:?}").into());
         }
@@ -297,8 +306,11 @@ async fn execution_timeout_escalates_while_discarding_an_open_record() -> Result
         }
     }
     assert!(child_path.exists(), "SIGTERM must leave the child alive");
-    advance_timer_phase(SIGKILL_GRACE).await;
-    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+    tokio::time::advance(SIGKILL_GRACE).await;
+    tokio::time::resume();
+    drop(release_watchdog);
+    watchdog.await?;
+    let remaining = deadline.saturating_duration_since(Instant::now());
     let result = tokio::time::timeout(remaining, execution)
         .await
         .map_err(|_| {

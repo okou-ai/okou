@@ -1165,7 +1165,6 @@ const deleteBuiltinConnectorLocalState$ = command(
     const revocations = deletionPreparedRevocations(args);
     const payload = JSON.stringify({
       ...args.request,
-      memberAccountPolicy: true,
       projections,
       revocations: revocations.map(({ preparation, read }) => {
         return {

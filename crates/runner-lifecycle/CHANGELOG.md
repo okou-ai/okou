@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.19.1](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.0...runner-lifecycle-v0.19.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **runner:** compare home publication retry metadata by value ([#52415](https://github.com/okou-ai/okou/issues/52415)) ([faee7ba](https://github.com/okou-ai/okou/commit/faee7baee662c7ca7c47510bbf5ea9656f038fd1))
+
+## [0.19.0](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.18.73...runner-lifecycle-v0.19.0) (2026-12-01)
+
+
+### Features
+
+* implement release 1 run events, activity pull, and integration heartbeat ([#52348](https://github.com/okou-ai/okou/issues/52348)) ([a5bfba1](https://github.com/okou-ai/okou/commit/a5bfba1551a7147bfbec409df8e2fff9fbf3fc0b))
+
 ## [0.18.73](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.18.72...runner-lifecycle-v0.18.73) (2026-12-01)
 
 ## [0.18.72](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.18.71...runner-lifecycle-v0.18.72) (2026-12-01)

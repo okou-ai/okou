@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.35.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.0...guest-contracts-v0.35.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **runner:** decouple typing heartbeats and preserve activity summaries ([#52506](https://github.com/okou-ai/okou/issues/52506)) ([fda0d49](https://github.com/okou-ai/okou/commit/fda0d49f946ce20a39a2f02a092794abd9cebb75))
+
+## [0.35.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.8...guest-contracts-v0.35.0) (2026-12-01)
+
+
+### Features
+
+* implement release 1 run events, activity pull, and integration heartbeat ([#52348](https://github.com/okou-ai/okou/issues/52348)) ([a5bfba1](https://github.com/okou-ai/okou/commit/a5bfba1551a7147bfbec409df8e2fff9fbf3fc0b))
+
 ## [0.34.8](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.7...guest-contracts-v0.34.8) (2026-12-01)
 
 ## [0.34.7](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.6...guest-contracts-v0.34.7) (2026-12-01)

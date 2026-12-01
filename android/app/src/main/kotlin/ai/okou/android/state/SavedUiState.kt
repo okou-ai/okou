@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -122,7 +123,7 @@ internal fun rememberForYouEntryReturn(): MutableState<Boolean> = rememberSaveab
 
 @Composable
 internal fun rememberForYouCardPositions() =
-    rememberRecentPageState(SavedStatePolicy.FOR_YOU_CARD_STATES)
+    rememberRecentPageState(SavedStatePolicy.FOR_YOU_CARD_STATES, saveOnlyOpened = true)
 
 @Composable
 internal fun rememberConnectorsOpen(): MutableState<Boolean> = rememberSaveable {
@@ -1038,6 +1039,8 @@ internal class SavedUiIds(private val state: MutableState<List<String>>, private
     val lastId: String?
         get() = state.value.lastOrNull()
 
+    operator fun contains(id: String): Boolean = id in state.value
+
     fun record(id: String): List<String> {
         val next = (state.value - id) + id
         val evicted = next.dropLast(limit)
@@ -1055,6 +1058,7 @@ private fun rememberUiIds(limit: Int): SavedUiIds {
 internal class RecentPageState(
     private val holder: SaveableStateHolder,
     private val recent: SavedUiIds,
+    private val saveOnlyOpened: Boolean,
 ) {
     val lastId: String?
         get() = recent.lastId
@@ -1067,7 +1071,25 @@ internal class RecentPageState(
 
     @Composable
     fun Content(id: String, content: @Composable () -> Unit) {
-        holder.SaveableStateProvider(id, content)
+        if (saveOnlyOpened) {
+            holder.SaveableStateProvider(id) {
+                val registry = checkNotNull(LocalSaveableStateRegistry.current)
+                val openedRegistry =
+                    remember(registry, recent, id) {
+                        object : SaveableStateRegistry by registry {
+                            // A page can be composed before the user selects it.
+                            override fun registerProvider(key: String, valueProvider: () -> Any?) =
+                                registry.registerProvider(key) {
+                                    if (id in recent) valueProvider() else null
+                                }
+                        }
+                    }
+                CompositionLocalProvider(
+                    LocalSaveableStateRegistry provides openedRegistry,
+                    content = content,
+                )
+            }
+        } else holder.SaveableStateProvider(id, content)
     }
 }
 
@@ -1125,10 +1147,12 @@ internal fun rememberConversationUiState(): ConversationUiState {
 }
 
 @Composable
-private fun rememberRecentPageState(limit: Int): RecentPageState {
+private fun rememberRecentPageState(limit: Int, saveOnlyOpened: Boolean = false): RecentPageState {
     val holder = rememberSaveableStateHolder()
     val recent = rememberUiIds(limit)
-    return remember(holder, recent) { RecentPageState(holder, recent) }
+    return remember(holder, recent, saveOnlyOpened) {
+        RecentPageState(holder, recent, saveOnlyOpened)
+    }
 }
 
 internal class JournalEditor(

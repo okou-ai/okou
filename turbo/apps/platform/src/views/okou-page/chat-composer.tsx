@@ -1,3 +1,5 @@
+import { GoogleDrivePickerDemo } from "./google-drive-picker-demo.tsx";
+import { googleDrivePickerEnabled$ } from "../../signals/okou-page/google-drive-picker.ts";
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { remoteDevicesEnabled$ } from "../../signals/remote-devices.ts";
@@ -92,6 +94,7 @@ import {
   AlertTriangle,
   ArrowUp,
   AudioLines,
+  FolderOpen,
   Bolt,
   Check,
   Download,
@@ -2831,6 +2834,10 @@ function useComposerAddMenuGroups(
   const { t } = useTranslation();
   const fileInput = useGet(signals.draft.composerFileInput$);
   const openSkillImportDialog = useSet(openSkillImportDialog$);
+  const googleDrivePickerEnabled =
+    useLastResolved(googleDrivePickerEnabled$) ?? false;
+  const openGoogleDrivePicker = useSet(signals.googleDrivePicker.openDemo$);
+  const pageSignal = useGet(pageSignal$);
   const project = useComposerProjectMenuItem(signals);
   const capabilities = useComposerCapabilities(signals);
   const capabilityItem = (capability: (typeof capabilities)[number]) => {
@@ -2855,6 +2862,21 @@ function useComposerAddMenuGroups(
           fileInput?.showPicker();
         },
       },
+      ...(googleDrivePickerEnabled
+        ? [
+            {
+              id: "google-drive-picker",
+              Icon: FolderOpen,
+              label: t(($) => {
+                return $.chat.attachments.googleDrivePicker.action;
+              }),
+              onSelect: () => {
+                detach(openGoogleDrivePicker(pageSignal), Reason.DomCallback);
+                return false as const;
+              },
+            },
+          ]
+        : []),
       ...(project ? [project] : []),
     ],
     [
@@ -2884,6 +2906,7 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
       {/* Menu.Item owns keyboard activation through showPicker(). Keep its
           input outside the popup so selection survives the menu closing. */}
       <ComposerFileInput signals={signals} />
+      <GoogleDrivePickerDemo signals={signals.googleDrivePicker} />
     </>
   );
 }

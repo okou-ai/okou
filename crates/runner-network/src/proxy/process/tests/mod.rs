@@ -2,6 +2,7 @@ use super::*;
 use crate::proxy::MitmUsageHandle;
 use runner_host::paths::HomePaths;
 use runner_host::process::{ProcessStatRead, read_process_stat_checked};
+use runner_host::test_fixtures::child_reaping::observe_child_reap;
 use runner_types::ids::RunId;
 use std::os::unix::fs::PermissionsExt;
 use tokio::io::AsyncWriteExt;
@@ -555,13 +556,11 @@ async fn retry_text_busy_spawn_stops_after_retry_limit() {
 
 async fn wait_for_reaped_pid(pid: u32, starttime: u64) -> bool {
     tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            // Observing must not reap the child on behalf of its owner.
-            match read_process_stat_checked(pid).await {
-                ProcessStatRead::Found(stat) if stat.starttime == starttime => {}
-                ProcessStatRead::Found(_) | ProcessStatRead::Missing => return,
-                observation => panic!("cannot observe pid {pid} being reaped: {observation:?}"),
-            }
+        while !observe_child_reap(pid, starttime)
+            .await
+            .expect("read mitmdump child reaping state")
+            .is_reaped()
+        {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     })

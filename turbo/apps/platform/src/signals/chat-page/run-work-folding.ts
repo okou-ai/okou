@@ -271,6 +271,43 @@ function markRunUsageGroups(
   });
 }
 
+function markRunFeedbackGroups(
+  groups: readonly ChatEventGroup[],
+  sourceEvents: readonly EnrichedChatEvent[],
+): ChatEventGroup[] {
+  const eligibleRunIds = new Set(
+    sourceEvents
+      .filter((event) => {
+        return (
+          event.eventType === "output.message" &&
+          event.seqId !== undefined &&
+          Boolean(event.content)
+        );
+      })
+      .map((event) => {
+        return event.runId;
+      }),
+  );
+  const lastMessageGroupByRunId = new Map<string, number>();
+  for (const [index, group] of groups.entries()) {
+    const runId = firstRunIdForEvents(group.events);
+    if (
+      group.role === "assistant" &&
+      runId !== undefined &&
+      eligibleRunIds.has(runId) &&
+      group.events.some(isRunWorkMessage)
+    ) {
+      lastMessageGroupByRunId.set(runId, index);
+    }
+  }
+  return groups.map((group, index) => {
+    const runId = firstRunIdForEvents(group.events);
+    return runId !== undefined && lastMessageGroupByRunId.get(runId) === index
+      ? { ...group, responseFeedbackRunId: runId }
+      : group;
+  });
+}
+
 // A run work unit is one run's contiguous events, or one runless event.
 interface RunWorkUnit {
   readonly runId: string | undefined;
@@ -531,9 +568,12 @@ export function buildRunWorkFolding(
   return {
     statusTail,
     visibleGroups: [
-      ...markRunUsageGroups(
-        groupEventsForRunWorkDisplay(visibleEvents, workAnchorEventIds),
-        workAnchorEventIds,
+      ...markRunFeedbackGroups(
+        markRunUsageGroups(
+          groupEventsForRunWorkDisplay(visibleEvents, workAnchorEventIds),
+          workAnchorEventIds,
+        ),
+        events,
       ),
       ...(pendingGroup ? [pendingGroup] : []),
     ],

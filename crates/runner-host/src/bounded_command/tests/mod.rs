@@ -3,6 +3,8 @@ use super::*;
 #[cfg(target_os = "linux")]
 use crate::process::read_process_stat;
 #[cfg(target_os = "linux")]
+use crate::test_fixtures::child_reaping::{assert_child_reaped, observe_child_reap};
+#[cfg(target_os = "linux")]
 use std::path::Path;
 
 #[cfg(target_os = "linux")]
@@ -44,9 +46,9 @@ async fn wait_for_recorded_process(pid_path: &Path) -> io::Result<(u32, u64)> {
 }
 
 #[cfg(target_os = "linux")]
-async fn wait_for_process_exit(pid: u32, starttime: u64) -> io::Result<()> {
+async fn wait_for_child_reap(pid: u32, starttime: u64) -> io::Result<()> {
     let deadline = std::time::Instant::now() + PROCESS_OBSERVATION_TIMEOUT;
-    while matches!(read_process_stat(pid).await, Some(stat) if stat.starttime == starttime) {
+    while !observe_child_reap(pid, starttime).await?.is_reaped() {
         if std::time::Instant::now() >= deadline {
             return Err(io::Error::other(format!(
                 "timed out waiting for process {pid} to be reaped"
@@ -97,12 +99,7 @@ async fn status_command_timeout_reaps_recorded_child() -> io::Result<()> {
     let outcome = task.await.unwrap().unwrap();
 
     assert!(matches!(outcome, BoundedCommandOutcome::TimedOut));
-    assert!(
-        read_process_stat(pid)
-            .await
-            .is_none_or(|stat| stat.starttime != starttime),
-        "timed-out status command must be physically reaped before returning"
-    );
+    assert_child_reaped("timed-out status command", pid, starttime).await;
     Ok(())
 }
 
@@ -159,7 +156,8 @@ async fn output_command_timeout_reaps_recorded_child() -> io::Result<()> {
     let outcome = task.await.unwrap().unwrap();
 
     assert!(matches!(outcome, BoundedCommandOutcome::TimedOut));
-    wait_for_process_exit(pid, starttime).await
+    assert_child_reaped("timed-out output command", pid, starttime).await;
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
@@ -185,7 +183,7 @@ async fn output_command_cancellation_reaps_recorded_child() -> io::Result<()> {
 
     task.abort();
     assert!(matches!(task.await, Err(error) if error.is_cancelled()));
-    wait_for_process_exit(pid, starttime).await
+    wait_for_child_reap(pid, starttime).await
 }
 
 #[cfg(target_os = "linux")]
@@ -225,7 +223,7 @@ async fn semantic_stdout_overflow_terminates_and_reaps_child() -> io::Result<()>
     if let Err(error) = tokio::fs::write(&release_path, []).await {
         task.abort();
         let _ = task.await;
-        wait_for_process_exit(pid, starttime).await?;
+        wait_for_child_reap(pid, starttime).await?;
         return Err(error);
     }
 
@@ -234,7 +232,7 @@ async fn semantic_stdout_overflow_terminates_and_reaps_child() -> io::Result<()>
         Err(_) => {
             task.abort();
             let _ = task.await;
-            wait_for_process_exit(pid, starttime).await?;
+            wait_for_child_reap(pid, starttime).await?;
             return Err(io::Error::other(
                 "semantic stdout overflow did not stop the command promptly",
             ));
@@ -248,7 +246,8 @@ async fn semantic_stdout_overflow_terminates_and_reaps_child() -> io::Result<()>
             limit: 3
         }
     ));
-    wait_for_process_exit(pid, starttime).await
+    assert_child_reaped("command with overflowing stdout", pid, starttime).await;
+    Ok(())
 }
 
 #[tokio::test]

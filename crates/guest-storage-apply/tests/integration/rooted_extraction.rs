@@ -222,7 +222,7 @@ fn truncated_ordinary_payload_fails_with_partial_output() {
         let mount = dir.path().join("mount");
         let mut header = tar::Header::new_gnu();
         header.set_path("nested/partial").unwrap();
-        header.set_mode(0o644);
+        header.set_mode(0o600);
         header.set_mtime(1);
         header.set_size(size);
         header.set_cksum();
@@ -233,27 +233,40 @@ fn truncated_ordinary_payload_fails_with_partial_output() {
         let archive = gzip.finish().unwrap();
 
         assert!(!apply(dir.path(), &mount, &archive).unwrap());
-        assert_eq!(fs::read(mount.join("nested/partial")).unwrap(), b"abc");
+        let partial = mount.join("nested/partial");
+        assert_eq!(fs::read(&partial).unwrap(), b"abc");
+        assert_eq!(fs::metadata(partial).unwrap().mode() & 0o077, 0);
     }
 }
 
 #[cfg(target_os = "linux")]
 #[test]
-fn buffered_payload_write_failure_is_not_successful() {
+fn failed_storage_writes_retain_private_partial_files() {
     const CHILD: &str = "OKOU_GUEST_ARCHIVE_FILE_LIMIT_CHILD";
     if std::env::var_os(CHILD).is_some() {
         let dir = tempfile::tempdir().unwrap();
-        let mount = dir.path().join("mount");
         let payload = vec![b'x'; 8193];
-        let archive = create_tar_gz_entries(&[
-            TarEntry::File("limited", &payload),
-            TarEntry::File("must-not-write", b"later"),
-        ])
-        .unwrap();
-
-        assert!(!apply(dir.path(), &mount, &archive).unwrap());
-        assert_eq!(fs::read(mount.join("limited")).unwrap(), payload[..8192]);
-        assert!(!mount.join("must-not-write").exists());
+        let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+        append_file(&mut builder, "limited", &payload, 0o600, 1).unwrap();
+        append_file(&mut builder, "later", b"later", 0o644, 1).unwrap();
+        let archive = builder.into_inner().unwrap().finish().unwrap();
+        let original = dir.path().join("original");
+        fs::write(&original, b"keep").unwrap();
+        for mount_name in ["fresh-archive", "replacement-archive"] {
+            let mount = dir.path().join(mount_name);
+            let limited = mount.join("limited");
+            if mount_name == "replacement-archive" {
+                fs::create_dir(&mount).unwrap();
+                fs::hard_link(&original, &limited).unwrap();
+            }
+            assert!(!apply(dir.path(), &mount, &archive).unwrap());
+            assert_eq!(fs::read(&limited).unwrap(), payload[..8192]);
+            assert_eq!(fs::metadata(limited).unwrap().mode() & 0o777, 0o600);
+            assert!(!mount.join("later").exists());
+        }
+        assert_eq!(fs::read(original).unwrap(), b"keep");
+        assert_private_sparse_partial_file(dir.path()).unwrap();
+        crate::decoded_files::assert_private_partial_files(dir.path(), &payload).unwrap();
         return;
     }
 
@@ -261,15 +274,16 @@ fn buffered_payload_write_failure_is_not_successful() {
     child
         .args([
             "--exact",
-            "rooted_extraction::buffered_payload_write_failure_is_not_successful",
+            "rooted_extraction::failed_storage_writes_retain_private_partial_files",
             "--nocapture",
         ])
         .env(CHILD, "1");
     use std::os::unix::process::CommandExt;
-    // SAFETY: only async-signal-safe signal/setrlimit calls run in the child.
+    // SAFETY: only async-signal-safe signal, umask and setrlimit calls run in the child.
     // Ignoring SIGXFSZ lets the actual file write return EFBIG to the extractor.
     unsafe {
         child.pre_exec(|| {
+            libc::umask(0o022);
             if libc::signal(libc::SIGXFSZ, libc::SIG_IGN) == libc::SIG_ERR {
                 return Err(io::Error::last_os_error());
             }
@@ -287,6 +301,47 @@ fn buffered_payload_write_failure_is_not_successful() {
 }
 
 #[cfg(target_os = "linux")]
+fn sparse_archive(path: &Path) -> io::Result<Vec<u8>> {
+    let mut header = tar::Header::new_gnu();
+    header.set_entry_type(tar::EntryType::GNUSparse);
+    header.set_mode(0o600);
+    header.set_mtime(1);
+    header.set_size(513);
+    let gnu = header
+        .as_gnu_mut()
+        .ok_or_else(|| io::Error::other("expected a GNU test header"))?;
+    gnu.set_real_size(8193);
+    let [first, last, ..] = &mut gnu.sparse;
+    first.set_offset(0);
+    first.set_length(512);
+    last.set_offset(8192);
+    last.set_length(1);
+    let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+    builder.append_data(&mut header, path, [b'x'; 513].as_slice())?;
+    builder.into_inner()?.finish()
+}
+
+#[cfg(target_os = "linux")]
+fn assert_private_sparse_partial_file(root: &Path) -> io::Result<()> {
+    let mount = root.join("sparse-archive");
+    let archive = sparse_archive(Path::new("limited"))?;
+    let partial = mount.join("limited");
+    let original = root.join("sparse-original");
+    fs::create_dir(&mount)?;
+    fs::write(&original, b"keep")?;
+    fs::hard_link(&original, &partial)?;
+
+    assert!(!apply(root, &mount, &archive)?);
+    let mut expected = vec![b'x'; 512];
+    expected.resize(8192, 0);
+    assert_eq!(fs::read(&partial)?, expected);
+    assert_eq!(fs::metadata(partial)?.mode() & 0o777, 0o600);
+    assert_eq!(fs::read(original)?, b"keep");
+    assert_eq!(fs::read_dir(mount)?.count(), 1);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn descriptor_relative_writes_retain_the_full_path_limit() {
     let dir = tempfile::tempdir().unwrap();
@@ -300,6 +355,31 @@ fn descriptor_relative_writes_retain_the_full_path_limit() {
 
     assert!(!apply(dir.path(), &mount, &archive).unwrap());
     assert!(!mount.join("must-not-write").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn sparse_output_can_reach_the_full_path_limit() {
+    use std::path::PathBuf;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mount = dir.path().join("mount");
+    let mut path = PathBuf::new();
+    let mut bytes = libc::PATH_MAX as usize - mount.as_os_str().len() - "/x".len() - 1;
+    while bytes > 200 {
+        path.push("d".repeat(199));
+        bytes -= 200;
+    }
+    path.push("d".repeat(bytes - 1));
+    path.push("x");
+
+    let output = mount.join(&path);
+    assert_eq!(output.as_os_str().len(), libc::PATH_MAX as usize - 1);
+    let archive = sparse_archive(&path).unwrap();
+    assert!(apply(dir.path(), &mount, &archive).unwrap());
+    let metadata = fs::metadata(output).unwrap();
+    assert_eq!(metadata.len(), 8193);
+    assert_eq!(metadata.mode() & 0o777, 0o600);
 }
 
 #[cfg(target_os = "linux")]

@@ -15,7 +15,7 @@ use crate::test_fixtures::ignored_child::{
     ignored_child_test_env_guard_enabled, run_ignored_child_test,
 };
 use runner_host::paths::RootfsPaths;
-use runner_host::process::read_process_stat;
+use runner_host::test_fixtures::child_reaping::assert_child_reaped;
 
 const TEST_ROOTFS_HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const TEST_SNAPSHOT_HASH: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
@@ -218,10 +218,7 @@ async fn wait_running_systemctl_timeout_child() {
         .expect("stalled process identity must contain pid and starttime");
     let pid = pid.parse::<u32>().unwrap();
     let starttime = starttime.parse::<u64>().unwrap();
-    assert!(
-        !matches!(read_process_stat(pid).await, Some(stat) if stat.starttime == starttime),
-        "stalled systemctl process {pid}/{starttime} was not reaped"
-    );
+    assert_child_reaped("stalled systemctl", pid, starttime).await;
 }
 
 #[tokio::test]

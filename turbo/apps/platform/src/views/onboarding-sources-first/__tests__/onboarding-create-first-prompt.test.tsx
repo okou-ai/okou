@@ -12,7 +12,6 @@ import {
   receiveFirstChat,
   findSentPrompt,
 } from "./onboarding-first-chat-test-helpers.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 const context = testContext();
 
@@ -145,11 +144,7 @@ const people =
 const campaign = "Review my latest campaign and recommend three improvements.";
 async function openPrompt(
   task: string,
-  {
-    mobile = false,
-    requested,
-    multiple = true,
-  }: { mobile?: boolean; requested?: string; multiple?: boolean } = {},
+  { mobile = false, requested }: { mobile?: boolean; requested?: string } = {},
 ) {
   context.mocks.data.onboardingStatus({
     needsOnboarding: true,
@@ -168,7 +163,6 @@ async function openPrompt(
       (mobile ? "/onboarding/sources" : "/onboarding") +
       "?" +
       params.toString(),
-    featureSwitches: { [FeatureSwitchKey.OnboardingMultipleOutputs]: multiple },
   });
   return screen.findByLabelText("Onboarding prompt");
 }
@@ -469,10 +463,4 @@ test("onboarding-prompt-output-formats-055 sharing a two-format campaign restore
   expectSelection("Website", "People shortlist");
   click(getAction("button", "Next"));
   await expectChat(receipt, shared);
-});
-test("onboarding-prompt-output-formats-056 disabling multiple outputs leaves the task-selected Document", async () => {
-  await expect(
-    openPrompt(campaign, { multiple: false, requested: "website,people" }),
-  ).resolves.toHaveValue(campaign);
-  expectSelection("Document");
 });

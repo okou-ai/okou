@@ -214,7 +214,8 @@ describe("lazy Discord reply threads", () => {
         started.runId,
       );
       mockNow(now() + 9000);
-      await webhooks.requestAgentHeartbeat(
+      await webhooks.requestIntegrationHeartbeat(
+        "discord",
         { runId: started.runId },
         { authorization: `Bearer ${receivedExecution.sandboxToken}` },
         [200],
@@ -500,7 +501,8 @@ describe("lazy Discord reply threads", () => {
     );
     expect(delivered.body.messages[0]?.channelId).toBe(started.channelId);
     mockNow(now() + 9000);
-    await webhooks.requestAgentHeartbeat(
+    await webhooks.requestIntegrationHeartbeat(
+      "discord",
       { runId: started.runId },
       { authorization: `Bearer ${receivedExecution.sandboxToken}` },
       [200],
@@ -1495,7 +1497,8 @@ describe("Discord processing status", () => {
   const TYPING_ACCESS_REUSE_MS = 45_000;
 
   async function heartbeat(runId: string, sandboxToken: string) {
-    const response = await webhooks.requestAgentHeartbeat(
+    const response = await webhooks.requestIntegrationHeartbeat(
+      "discord",
       { runId },
       { authorization: `Bearer ${sandboxToken}` },
       [200],
@@ -1504,7 +1507,7 @@ describe("Discord processing status", () => {
     return response.body;
   }
 
-  it("shows typing on admission and refreshes it from Runner heartbeats until the reply", async () => {
+  it("shows typing on admission and refreshes it from integration heartbeats until the reply", async () => {
     const started = await startDiscordRun();
     expect(started.provider.typingChannels).toContain(started.channelId);
     expect(new Set(started.provider.typingChannels)).toStrictEqual(
@@ -1514,12 +1517,25 @@ describe("Discord processing status", () => {
       started.actor,
       started.runId,
     );
+    expect(receivedExecution.integrationHeartbeat).toStrictEqual({
+      type: "discord",
+      intervalSeconds: 6,
+    });
 
     mockNow(now() + TYPING_REFRESH_GAP_MS);
     const typedBeforeHeartbeat = started.provider.typingChannels.length;
+    const mainHeartbeat = await webhooks.requestAgentHeartbeat(
+      { runId: started.runId },
+      { authorization: `Bearer ${receivedExecution.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+    expect(mainHeartbeat.body).toStrictEqual({ ok: true });
+    expect(started.provider.typingChannels).toHaveLength(typedBeforeHeartbeat);
+
     await expect(
       heartbeat(started.runId, receivedExecution.sandboxToken),
-    ).resolves.toStrictEqual({ ok: true, typingRefreshIntervalSeconds: 6 });
+    ).resolves.toStrictEqual({ ok: true, active: true });
     expect(started.provider.typingChannels).toHaveLength(
       typedBeforeHeartbeat + 1,
     );
@@ -1532,12 +1548,9 @@ describe("Discord processing status", () => {
     expect(started.provider.sentMessages).toHaveLength(1);
     const typedAtReply = started.provider.typingChannels.length;
     mockNow(now() + TYPING_REFRESH_GAP_MS);
-    await webhooks.requestAgentHeartbeat(
-      { runId: started.runId },
-      { authorization: `Bearer ${receivedExecution.sandboxToken}` },
-      [404],
-    );
-    await flushWaitUntilForTest();
+    await expect(
+      heartbeat(started.runId, receivedExecution.sandboxToken),
+    ).resolves.toStrictEqual({ ok: true, active: false });
     expect(started.provider.typingChannels).toHaveLength(typedAtReply);
   });
 
@@ -1562,7 +1575,7 @@ describe("Discord processing status", () => {
       );
       expect(first).toStrictEqual({
         ok: true,
-        typingRefreshIntervalSeconds: 6,
+        active: true,
       });
 
       mockNow(now() + 6000);
@@ -1824,7 +1837,7 @@ describe("Discord processing status", () => {
     expect(now() - reuseStartedAt).toBeLessThan(TYPING_ACCESS_REUSE_MS);
     await expect(
       heartbeat(started.runId, receivedExecution.sandboxToken),
-    ).resolves.toStrictEqual({ ok: true, typingRefreshIntervalSeconds: 6 });
+    ).resolves.toStrictEqual({ ok: true, active: true });
     expect(typingRequests).toBe(2);
     expect(started.provider.typingChannels).toHaveLength(
       typedBeforeRefresh + 2,

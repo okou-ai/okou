@@ -3,14 +3,20 @@ use crate::common;
 use std::collections::HashMap;
 use std::future::{Future, poll_fn};
 use std::ops::{Deref, DerefMut};
+#[cfg(target_os = "linux")]
+use std::path::Path;
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::OnceLock;
 use std::task::Poll;
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
+use cli_test_support::procfs::{ProcessStat, parse_process_stat};
 use guest_agent::cli::codex_app_server::{
     CodexAppServerClient, CodexAppServerConfig, CodexAppServerError, InitializeResponse,
 };
+use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -861,7 +867,7 @@ async fn codex_app_server_cancelled_request_fails_next_request() -> Result<(), S
 
     wait_result(client.shutdown(), "shutdown").await?;
     assert!(client.process_id().is_none());
-    assert_process_exited(pid)
+    assert_child_reaped(pid)
 }
 
 #[tokio::test]
@@ -904,9 +910,9 @@ async fn codex_app_server_poisoning_one_client_does_not_stop_another() -> Result
     assert_eq!(survivor_state["initializedNotificationReceived"], true);
 
     wait_result(victim.shutdown(), "victim shutdown").await?;
-    assert_process_exited(victim_pid)?;
+    assert_child_reaped(victim_pid)?;
     wait_result(survivor.shutdown(), "survivor shutdown").await?;
-    assert_process_exited(survivor_pid)
+    assert_child_reaped(survivor_pid)
 }
 
 #[tokio::test]
@@ -946,7 +952,7 @@ async fn codex_app_server_cancelled_notification_fails_next_request() -> Result<
 
     wait_result(client.shutdown(), "shutdown").await?;
     assert!(client.process_id().is_none());
-    assert_process_exited(pid)
+    assert_child_reaped(pid)
 }
 
 #[tokio::test]
@@ -959,7 +965,7 @@ async fn codex_app_server_shutdown_reaps_child() -> Result<(), String> {
 
     wait_result(client.shutdown(), "shutdown").await?;
     assert!(client.process_id().is_none());
-    assert_process_exited(pid)?;
+    assert_child_reaped(pid)?;
     wait_result(client.shutdown(), "second shutdown").await
 }
 
@@ -978,7 +984,7 @@ async fn codex_app_server_cancelled_shutdown_can_retry_and_reap_child() -> Resul
         Err(_) => return Err("shutdown after cancellation waited for grace".to_string()),
     }
     assert!(client.process_id().is_none());
-    assert_process_exited(pid)
+    assert_child_reaped(pid)
 }
 
 #[tokio::test]
@@ -993,7 +999,7 @@ async fn codex_app_server_terminate_completes_cancelled_shutdown() -> Result<(),
 
     wait_result(client.terminate(), "terminate after cancelled shutdown").await?;
     assert!(client.process_id().is_none());
-    assert_process_exited(pid)?;
+    assert_child_reaped(pid)?;
     wait_result(client.terminate(), "second terminate").await?;
     wait_result(client.shutdown(), "shutdown after terminate").await
 }
@@ -1011,7 +1017,7 @@ async fn codex_app_server_shutdown_skips_stdin_eof_grace() -> Result<(), String>
         Err(_) => return Err("shutdown waited for stdin EOF grace".to_string()),
     }
     assert!(client.process_id().is_none());
-    assert_process_exited(pid)
+    assert_child_reaped(pid)
 }
 
 #[tokio::test]
@@ -1027,7 +1033,7 @@ async fn codex_app_server_terminate_skips_stdin_eof_grace() -> Result<(), String
         Err(_) => return Err("terminate waited for stdin EOF grace".to_string()),
     }
     assert!(client.process_id().is_none());
-    assert_process_exited(pid)
+    assert_child_reaped(pid)
 }
 
 #[tokio::test]
@@ -1045,7 +1051,7 @@ async fn codex_app_server_terminate_sigkills_sigterm_deaf_child() -> Result<(), 
         Err(_) => return Err("terminate waited for SIGTERM grace".to_string()),
     }
     assert!(client.process_id().is_none());
-    assert_process_exited(pid)
+    assert_child_reaped(pid)
 }
 
 #[tokio::test]
@@ -1076,7 +1082,7 @@ async fn codex_app_server_request_after_cancelled_shutdown_kills_child() -> Resu
         Err(_) => return Err("shutdown waited for grace after half-closed request".to_string()),
     }
     assert!(client.process_id().is_none());
-    assert_process_exited(pid)
+    assert_child_reaped(pid)
 }
 
 #[tokio::test]
@@ -1345,17 +1351,10 @@ fn process_group_exists(pgid: i32) -> Result<bool, String> {
 #[cfg(target_os = "linux")]
 fn linux_process_identity(pid: u32) -> Result<Option<LinuxProcessIdentity>, String> {
     let stat_path = format!("/proc/{pid}/stat");
-    let stat = match std::fs::read_to_string(&stat_path) {
-        Ok(stat) => stat,
-        Err(error) if linux_proc_task_disappeared(&error) => return Ok(None),
-        Err(error) => return Err(format!("read {stat_path}: {error}")),
-    };
-
-    let process_stat =
-        parse_linux_process_stat(&stat).map_err(|error| format!("parse {stat_path}: {error}"))?;
-    Ok(Some(LinuxProcessIdentity {
-        process_group_id: process_stat.process_group_id,
-        start_time_ticks: process_stat.start_time_ticks,
+    let stat = read_linux_process_stat(Path::new(&stat_path))?;
+    Ok(stat.map(|stat| LinuxProcessIdentity {
+        process_group_id: stat.process_group_id,
+        start_time_ticks: stat.start_time_ticks,
     }))
 }
 
@@ -1375,13 +1374,6 @@ fn linux_procfs_available() -> bool {
 }
 
 #[cfg(target_os = "linux")]
-struct LinuxProcessStat {
-    state: char,
-    process_group_id: i32,
-    start_time_ticks: u64,
-}
-
-#[cfg(target_os = "linux")]
 fn linux_process_group_has_no_live_members(pgid: i32) -> Result<bool, String> {
     if !linux_procfs_available() {
         return Ok(false);
@@ -1398,15 +1390,10 @@ fn linux_process_group_has_no_live_members(pgid: i32) -> Result<bool, String> {
             continue;
         }
 
-        let stat_path = entry.path().join("stat");
-        let stat = match std::fs::read_to_string(&stat_path) {
-            Ok(stat) => stat,
-            Err(error) if linux_proc_task_disappeared(&error) => continue,
-            Err(error) => return Err(format!("read {}: {error}", stat_path.display())),
+        let Some(stat) = read_linux_process_stat(&entry.path().join("stat"))? else {
+            continue;
         };
-        let process_stat = parse_linux_process_stat(&stat)
-            .map_err(|error| format!("parse {}: {error}", stat_path.display()))?;
-        if process_stat.process_group_id == pgid && !matches!(process_stat.state, 'Z' | 'X' | 'x') {
+        if stat.process_group_id == pgid && !matches!(stat.state, b'Z' | b'X' | b'x') {
             return Ok(false);
         }
     }
@@ -1425,68 +1412,62 @@ fn linux_process_group_has_no_live_members(_pgid: i32) -> Result<bool, String> {
 }
 
 #[cfg(target_os = "linux")]
-fn parse_linux_process_stat(stat: &str) -> Result<LinuxProcessStat, String> {
-    let (_comm, fields_text) = stat
-        .rsplit_once(") ")
-        .ok_or_else(|| "missing command terminator".to_string())?;
-    let fields = fields_text.split_whitespace().collect::<Vec<_>>();
-    let state = fields
-        .first()
-        .and_then(|state| {
-            let mut chars = state.chars();
-            let state = chars.next()?;
-            chars.next().is_none().then_some(state)
-        })
-        .ok_or_else(|| "invalid process state field".to_string())?;
-    let process_group_id = fields
-        .get(2)
-        .ok_or_else(|| "missing process group field".to_string())?
-        .parse::<i32>()
-        .map_err(|error| format!("invalid process group field: {error}"))?;
-    let start_time_ticks = fields
-        .get(19)
-        .ok_or_else(|| "missing start time field".to_string())?
-        .parse::<u64>()
-        .map_err(|error| format!("invalid start time field: {error}"))?;
-
-    Ok(LinuxProcessStat {
-        state,
-        process_group_id,
-        start_time_ticks,
-    })
+fn read_linux_process_stat(stat_path: &Path) -> Result<Option<ProcessStat>, String> {
+    let stat = match std::fs::read(stat_path) {
+        Ok(stat) => stat,
+        Err(error) if linux_proc_task_disappeared(&error) => return Ok(None),
+        Err(error) => return Err(format!("read {}: {error}", stat_path.display())),
+    };
+    parse_process_stat(&stat)
+        .map(Some)
+        .map_err(|error| format!("parse {}: {error}", stat_path.display()))
 }
 
-fn assert_process_exited(pid: u32) -> Result<(), String> {
-    if process_exited(pid)? {
-        Ok(())
-    } else {
-        Err(format!("process {pid} is still running"))
+fn assert_child_reaped(pid: u32) -> Result<(), String> {
+    // Only the owner may consume the child's exit status.
+    match waitid(
+        WaitId::Pid(child_wait_pid(pid)?),
+        WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+    ) {
+        Err(rustix::io::Errno::CHILD) => Ok(()),
+        Ok(Some(_)) => Err(format!("child {pid} exited but has not been reaped")),
+        Ok(None) => Err(format!("child {pid} is still running")),
+        Err(error) => Err(format!("waitid({pid}) failed: {error}")),
     }
 }
 
-fn process_exited(pid: u32) -> Result<bool, String> {
-    let mut status = 0;
-    let wait_result = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, libc::WNOHANG) };
-    if wait_result == pid as libc::pid_t {
-        return Ok(true);
-    }
-    if wait_result == 0 {
-        return Ok(false);
-    }
+#[test]
+fn reaping_assertion_leaves_exit_status_for_child_owner() -> Result<(), String> {
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "exit 42"])
+        .spawn()
+        .map_err(|error| format!("spawn fixture child: {error}"))?;
+    let pid = child.id();
+    let observed_exit = waitid(
+        WaitId::Pid(child_wait_pid(pid)?),
+        WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+    );
+    let unreaped = assert_child_reaped(pid);
+    // Always let the fixture owner collect the status before checking the probe.
+    let reaped = child.wait();
 
-    let wait_error = std::io::Error::last_os_error();
-    if wait_error.raw_os_error() != Some(libc::ECHILD) {
-        return Err(format!("waitpid({pid}) failed: {wait_error}"));
-    }
+    let observed_exit = observed_exit.map_err(|error| format!("observe fixture exit: {error}"))?;
+    assert!(
+        observed_exit.is_some(),
+        "fixture child exit was not observed"
+    );
+    assert!(
+        unreaped.is_err(),
+        "unreaped child passed the assertion, then the owner wait returned {reaped:?}"
+    );
+    let status = reaped.map_err(|error| format!("reap fixture child: {error}"))?;
+    assert_eq!(status.code(), Some(42));
+    assert_child_reaped(pid)
+}
 
-    let kill_result = unsafe { libc::kill(pid as libc::pid_t, 0) };
-    if kill_result == 0 {
-        return Ok(false);
-    }
-    let kill_error = std::io::Error::last_os_error();
-    if kill_error.raw_os_error() == Some(libc::ESRCH) {
-        Ok(true)
-    } else {
-        Err(format!("kill -0 {pid} failed: {kill_error}"))
-    }
+fn child_wait_pid(pid: u32) -> Result<Pid, String> {
+    libc::pid_t::try_from(pid)
+        .ok()
+        .and_then(Pid::from_raw)
+        .ok_or_else(|| format!("invalid child PID {pid}"))
 }

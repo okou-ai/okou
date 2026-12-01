@@ -1647,6 +1647,16 @@
     "attachments": {
       "attach": "添付する",
       "fileTooLarge": "{{filename}} が 5 GB の制限を超えています",
+      "googleDrivePicker": {
+        "action": "Google Drive（デモ）",
+        "authorizationError": "Google Drive を開けませんでした。ポップアップの許可設定と Google Cloud の許可された生成元の設定を確認してから、もう一度お試しください。",
+        "description": "Google 公式のファイル選択ツールをお試しください。このデモでは選択したファイルを表示するだけで、チャットにファイルをインポートすることはありません。",
+        "open": "Google Drive のファイル選択ツールを開く",
+        "retry": "もう一度試す",
+        "selected": "選択したファイル",
+        "setupError": "Google Picker が設定されていないか、読み込めませんでした。Google Cloud のクライアント、API キー、プロジェクト番号、許可された生成元を確認してください。",
+        "title": "Google Drive ファイル選択ツールのデモ"
+      },
       "imageUnavailable": "[画像は利用できません: {{filename}}]",
       "loadingFile": "{{filename}} をロードしています",
       "pastedText": "貼り付けたテキスト",
@@ -2435,6 +2445,11 @@
       "startTaskDescription": "アクセスを許可したら、ここで新しいメッセージを送信してください。iPhone をオンラインにして、ロックを解除したままにしてください。",
       "yourPhone": "あなたのスマートフォン"
     },
+    "presentationActions": {
+      "animation": "アニメーションを追加",
+      "notes": "発表者ノートを追加",
+      "video": "動画に変換"
+    },
     "promptDocumentTitle": "プロンプト",
     "queue": {
       "aboutAutomationEvent": "このオートメーションイベントについて",
@@ -2586,9 +2601,7 @@
     "sharing": {
       "accessNote": "アクセス権を変更できるのはあなただけです。",
       "cancel": "キャンセル",
-      "close": "閉じる",
       "copyFailed": "リンクをコピーできませんでした",
-      "create": "共有",
       "createFailed": "共有された会話を作成できませんでした。",
       "createLink": "リンクを作成",
       "deselectAll": "すべて選択解除",
@@ -2600,14 +2613,12 @@
       "messageShareFailed": "共有リンクを作成できませんでした。",
       "organizationDescription": "組織内のメンバーのみ",
       "selectAll": "すべて選択",
-      "selectedCount_other": "{{count}}件選択中",
       "selectedOfTotal_other": "{{total}}件中{{count}}件を選択中",
       "selectGroup": "メッセージグループを選択",
       "selectPrompt": "共有するメッセージを選択してください",
       "shareLink": "共有された会話のリンク",
       "start": "メッセージを共有",
-      "tooLarge": "共有するメッセージを減らしてください",
-      "visibilityDescription": "この会話を閲覧できる人を選択します。アクセス権を変更できるのはあなただけです。"
+      "tooLarge": "共有するメッセージを減らしてください"
     },
     "shortcuts": {
       "number": "番号"
@@ -7400,7 +7411,6 @@
       "instructions": "指示",
       "manual": "マニュアル",
       "private": "非公開",
-      "public": "公開",
       "settings": "設定",
       "workflow": "ワークフロー",
       "workflows": "ワークフロー"
@@ -7487,21 +7497,15 @@
     "list": {
       "actionRequired": "対応が必要",
       "all": "すべて",
-      "automated": "自動化",
       "automations": "オートメーション",
       "clearFilters": "フィルターをクリア",
       "clearSearch": "検索をクリア",
       "createdBy": "作成者",
       "createInChat": "チャットで作成",
-      "description": "タスク用の再利用可能なSOP。ゼロから作成するか、日常業務から抽出して実行、編集、自動化します。",
       "directoryDescription": "実行・編集・自動化できる再利用可能なSOP。他の製品ではスキルとも呼ばれます。",
       "empty": {
         "all": "チャットからワークフローを作成するか、有用な実行からワークフローを保存します。",
-        "automated": "ワークフローにオートメーションを追加すると、ここに表示されます。",
-        "private": "プライベート ワークフローはまだありません。",
-        "public": "公開ワークフローはまだありません。",
-        "search": "別のキーワードで検索するか、フィルターを変更してください。",
-        "without": "ここでのすべてのワークフローは、スケジュールまたはイベントに基づいて実行されます。"
+        "search": "別のキーワードで検索するか、フィルターを変更してください。"
       },
       "filter": "ワークフローを絞り込む",
       "filters": "フィルター",
@@ -7512,13 +7516,6 @@
       "ownerLoading": "作成者を読み込み中…",
       "ownerUnavailable": "作成者情報を取得できません",
       "search": "ワークフローを検索…",
-      "section": {
-        "event": "オートメーションについて",
-        "later": "後で",
-        "manual": "マニュアル",
-        "today": "今日も運行",
-        "week": "今週"
-      },
       "sort": {
         "alphabetical": "アルファベット順",
         "created": "作成日時が新しい順",
@@ -7638,8 +7635,6 @@
     "feishuConnected": "Feishu は正常に接続されました",
     "github": {
       "adminInstall": "組織管理者に GitHub App のインストールを依頼してください",
-      "description": "GitHub イベントからワークフローオートメーションを起動",
-      "install": "GitHub App をインストール",
       "title": "GitHub"
     },
     "header": {
@@ -7648,7 +7643,6 @@
     },
     "slack": {
       "adminInstall": "Slack 統合をインストールするように管理者に依頼してください",
-      "description": "チームのコミュニケーションとコラボレーション",
       "install": "Slack にインストールします",
       "permissionsUpdated": "Slack 権限が更新されました",
       "title": "Slack",
@@ -7656,8 +7650,6 @@
       "uninstallTitle": "Slack 統合をアンインストールしますか?"
     },
     "teams": {
-      "connectAccount": "Microsoft アカウントに接続してセットアップを完了してください",
-      "description": "チームのコミュニケーションとコラボレーション",
       "disconnect": "Microsoft Teams を切断します",
       "install": "Teams にインストールする",
       "moreOptions": "その他の Microsoft Teams オプション",
@@ -7668,7 +7660,6 @@
       "uninstallTitle": "Microsoft Teams 統合をアンインストールしますか?"
     },
     "telegram": {
-      "description": "Telegram を Okou に接続します。",
       "title": "Telegram"
     },
     "wechat": {
@@ -7677,7 +7668,6 @@
       "connect": "接続",
       "connected": "接続済み",
       "creating": "QRコードを作成中…",
-      "description": "WeChat で Okou とチャットできます。",
       "disconnect": "接続解除",
       "expired": "このQRコードは期限切れです。新しく作成してください。",
       "failed": "WeChatに接続できませんでした。",

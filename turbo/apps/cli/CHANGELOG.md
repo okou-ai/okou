@@ -1,5 +1,37 @@
 # Changelog
 
+## [10.49.0](https://github.com/okou-ai/okou/compare/cli-v10.48.5...cli-v10.49.0) (2026-12-01)
+
+
+### Features
+
+* add pptx delivery actions to chat ([#52334](https://github.com/okou-ai/okou/issues/52334)) ([31abda8](https://github.com/okou-ai/okou/commit/31abda8df3f7e59a3af54675ab0b19534aca8820))
+
+
+### Refactoring
+
+* consolidate feature switch cleanup and defaults ([#52495](https://github.com/okou-ai/okou/issues/52495)) ([1ddf4ca](https://github.com/okou-ai/okou/commit/1ddf4cae3dea85cb389042ed5bd17281923dd67f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.153.0
+    * @okouai/core bumped to 8.896.0
+    * @okouai/pi-agent-runtime bumped to 1.52.136
+
+## [10.48.5](https://github.com/okou-ai/okou/compare/cli-v10.48.4...cli-v10.48.5) (2026-12-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.152.0
+    * @okouai/core bumped to 8.895.1
+    * @okouai/pi-agent-runtime bumped to 1.52.135
+
 ## [10.48.4](https://github.com/okou-ai/okou/compare/cli-v10.48.3...cli-v10.48.4) (2026-12-01)
 
 

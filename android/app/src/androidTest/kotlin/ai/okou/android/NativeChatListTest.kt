@@ -28,7 +28,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -336,9 +335,8 @@ class NativeChatListTest {
                         "Missing workspace tool $label"
                     }
                     .also {
-                        val enabled = label == app.getString(R.string.workspace_artifacts)
-                        assertEquals("Workspace tool $label availability", enabled, it.isEnabled)
-                        assertEquals("Workspace tool $label click action", enabled, it.isClickable)
+                        assertTrue("Workspace tool $label is enabled", it.isEnabled)
+                        assertTrue("Workspace tool $label is clickable", it.isClickable)
                     }
             fun click(selector: UiSelector) {
                 // Resolve at action time. The SDK return acknowledges accessibility events;
@@ -394,6 +392,7 @@ class NativeChatListTest {
                     10_000,
                 ),
             )
+            toolLabels.forEach { tool(it) }
             takeScreenshot().writeToTestStorage("android-list-loading")
             device.openChatListSettings(app)
             text(app.getString(R.string.settings))

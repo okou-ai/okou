@@ -516,6 +516,43 @@ fn failed_final_write_is_failure_without_rollback_or_archive_retry() {
     assert!(target.join("empty/child").is_dir());
 }
 
+#[cfg(target_os = "linux")]
+pub(super) fn assert_private_partial_files(root: &Path, payload: &[u8]) -> std::io::Result<()> {
+    let original = root.join("decoded-original");
+    fs::write(&original, b"keep")?;
+    let (prefix, _) = payload.split_at(8192);
+    let entries = [
+        StorageFile {
+            path: "nested/tool".into(),
+            mode: 0o600,
+            mtime: 1,
+            content: payload.to_vec(),
+        },
+        StorageFile {
+            path: "empty".into(),
+            mode: 0o640,
+            mtime: 1,
+            content: vec![],
+        },
+    ];
+    for mount_name in ["fresh-decoded", "replacement-decoded"] {
+        let target = root.join(mount_name);
+        let limited = target.join("nested/tool");
+        if mount_name == "replacement-decoded" {
+            fs::create_dir_all(target.join("nested"))?;
+            fs::hard_link(&original, &limited)?;
+        }
+        assert!(!guest_storage_apply::run_storage_files_bytes(&input(
+            &target, false, &entries
+        )?));
+        assert_eq!(fs::read(&limited)?, prefix);
+        assert_eq!(fs::metadata(limited)?.mode() & 0o777, 0o600);
+        assert!(!target.join("empty").exists());
+    }
+    assert_eq!(fs::read(original)?, b"keep");
+    Ok(())
+}
+
 #[test]
 fn failed_artifact_write_does_not_retry_its_archive() {
     let root = tempfile::tempdir().unwrap();

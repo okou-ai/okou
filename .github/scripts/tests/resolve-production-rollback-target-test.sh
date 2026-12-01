@@ -18,6 +18,7 @@ model_provider_placeholder_reader_floor=$(<"${repo_root}/.github/rollback-floors
 connector_resource_split_floor=$(<"${repo_root}/.github/rollback-floors/connector-resource-split")
 retired_billing_issuance_floor=$(<"${repo_root}/.github/rollback-floors/retired-billing-issuance")
 decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-storage-capacity-reader")
+run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
 data_router_response_id_floor=$(<"${repo_root}/.github/rollback-floors/data-router-response-id")
 connector_diagnostic_targets_floor=$(<"${repo_root}/.github/rollback-floors/connector-diagnostic-targets")
 desktop_manifest_r2_reader_floor=$(<"${repo_root}/.github/rollback-floors/desktop-manifest-r2-reader")
@@ -35,6 +36,7 @@ widget_push_columns_floor=$(<"${repo_root}/.github/rollback-floors/ios-widget-pu
 agent_connector_schema_floor=$(<"${repo_root}/.github/rollback-floors/agent-connector-schema-independent-api")
 agent_api_profile_floor=$(<"${repo_root}/.github/rollback-floors/agent-api-profile-independent-api")
 connector_skill_view_floor=$(<"${repo_root}/.github/rollback-floors/custom-connector-skill-publication-view-independent-api")
+member_connector_policy_floor=$(<"${repo_root}/.github/rollback-floors/member-connector-account-policy")
 
 cat >"${fake_bin}/git" <<'SH'
 #!/usr/bin/env bash
@@ -138,6 +140,12 @@ case "${1:-}" in
       else
         [ "${MOCK_WORKFLOW_DOWNLOAD_API_VALID:-1}" = "1" ]
       fi
+    elif [ "${3:-}" = "$MOCK_RUN_EVENTS_FLOOR" ]; then
+      case "${4:-}" in
+        origin/main) exit 0 ;;
+        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUN_EVENTS_RUNNER_VALID:-1}" = "1" ] ;;
+        *) [ "${MOCK_RUN_EVENTS_API_VALID:-1}" = "1" ] ;;
+      esac
     elif [ "${3:-}" = "$MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR" ]; then
       if [ "${4:-}" = "origin/main" ]; then
         [ "${MOCK_DATA_ROUTER_RESPONSE_ID_ON_MAIN:-1}" = "1" ]
@@ -301,6 +309,12 @@ case "${1:-}" in
         [ "${MOCK_CONNECTOR_SKILL_VIEW_ON_MAIN:-1}" = "1" ]
       else
         [ "${MOCK_CONNECTOR_SKILL_VIEW_VALID:-1}" = "1" ]
+      fi
+    elif [ "${3:-}" = "$MOCK_MEMBER_CONNECTOR_POLICY_FLOOR" ]; then
+      if [ "${4:-}" = "origin/main" ]; then
+        [ "${MOCK_MEMBER_CONNECTOR_POLICY_ON_MAIN:-1}" = "1" ]
+      else
+        [ "${MOCK_MEMBER_CONNECTOR_POLICY_VALID:-1}" = "1" ]
       fi
     elif [ "${3:-}" = "$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR" ]; then
       if [ "${4:-}" = "origin/main" ]; then
@@ -623,6 +637,11 @@ case "${1:-}" in
       printf '%s\n' "${MOCK_CONNECTOR_SKILL_VIEW_COMMIT-$MOCK_CONNECTOR_SKILL_VIEW_FLOOR}"
       exit 0
     fi
+    if [ "${2:-}" = "origin/main:.github/rollback-floors/member-connector-account-policy" ]; then
+      [ "${MOCK_MEMBER_CONNECTOR_POLICY_AVAILABLE:-1}" = "1" ] || exit 128
+      printf '%s\n' "${MOCK_MEMBER_CONNECTOR_POLICY_COMMIT-$MOCK_MEMBER_CONNECTOR_POLICY_FLOOR}"
+      exit 0
+    fi
     if [ "${2:-}" = "origin/main:.github/rollback-floors/member-memory-dual-writer" ]; then
       [ "${MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE:-1}" = "1" ] || exit 128
       printf '%s\n' "${MOCK_MEMBER_MEMORY_PROTOCOL_COMMIT-$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR}"
@@ -641,6 +660,10 @@ case "${1:-}" in
     if [ "${2:-}" = "origin/main:.github/rollback-floors/home-cache-capacity-reader" ]; then
       [ "${MOCK_HOME_CACHE_CAPACITY_READER_AVAILABLE:-1}" = "1" ] || exit 128
       printf '%s\n' "${MOCK_HOME_CACHE_CAPACITY_READER_COMMIT-$MOCK_HOME_CACHE_CAPACITY_READER_FLOOR}"
+      exit 0
+    fi
+    if [ "${2:-}" = "origin/main:.github/rollback-floors/run-events-release-1" ]; then
+      printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
       exit 0
     fi
     if [ "${2:-}" = "origin/main:.github/rollback-floors/data-router-response-id" ]; then
@@ -769,6 +792,7 @@ run_resolver() {
     MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR="$connector_resource_split_floor" \
     MOCK_RETIRED_BILLING_ISSUANCE_FLOOR="$retired_billing_issuance_floor" \
     MOCK_DECODED_STORAGE_READER_FLOOR="$decoded_storage_reader_floor" \
+    MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
     MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR="$data_router_response_id_floor" \
     MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR="$connector_diagnostic_targets_floor" \
     MOCK_DESKTOP_MANIFEST_R2_READER_FLOOR="$desktop_manifest_r2_reader_floor" \
@@ -780,6 +804,7 @@ run_resolver() {
     MOCK_AGENT_CONNECTOR_SCHEMA_FLOOR="$agent_connector_schema_floor" \
     MOCK_AGENT_API_PROFILE_FLOOR="$agent_api_profile_floor" \
     MOCK_CONNECTOR_SKILL_VIEW_FLOOR="$connector_skill_view_floor" \
+    MOCK_MEMBER_CONNECTOR_POLICY_FLOOR="$member_connector_policy_floor" \
     MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR="$official_workflow_bundle_reader_floor" \
     MOCK_REGISTRY_ARCHIVE_READER_FLOOR="$registry_archive_reader_floor" \
     MOCK_STARTUP_INPUTS_FLOOR="$startup_inputs_floor" \
@@ -1206,6 +1231,17 @@ run_resolver "${tmp_dir}/managed-data-runtime-exact.output" \
   >"${tmp_dir}/managed-data-runtime-exact.log"
 grep -qx "target_commit=b220a504c5e633de162791f1216c4458188ffe72" \
   "${tmp_dir}/managed-data-runtime-exact.output" || fail "exact Data runtime preparation must remain eligible"
+
+for component in API RUNNER; do
+  : >"${tmp_dir}/boundaries.log"
+  output="${tmp_dir}/run-events-floor-${component}.output"
+  assert_failure "predates Run events Release 1" \
+    run_resolver "$output" "MOCK_RUN_EVENTS_${component}_VALID=0"
+  [ ! -s "$output" ] || fail "pre-Release 1 rollback must not publish outputs"
+  if grep -Eq '^curl .*releases/tags/|^ssh ' "${tmp_dir}/boundaries.log"; then
+    fail "pre-Release 1 rollback must fail before Runner artifact or host access"
+  fi
+done
 
 : >"${tmp_dir}/boundaries.log"
 assert_failure "predates gzip direct dispatch" \
@@ -2662,6 +2698,20 @@ for connector_skill_view_case in \
   [ ! -s "${tmp_dir}/connector-skill-view-policy.output" ] || fail "invalid Custom Connector Skill view floor must not publish outputs"
   if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
     fail "Custom Connector Skill view floor must reject before provider or host access"
+  fi
+done
+
+for member_connector_policy_case in \
+  "MOCK_MEMBER_CONNECTOR_POLICY_AVAILABLE=0|Cannot read the member Connector account policy rollback floor from main" \
+  "MOCK_MEMBER_CONNECTOR_POLICY_COMMIT=invalid|Missing or invalid member Connector account policy rollback floor" \
+  "MOCK_MEMBER_CONNECTOR_POLICY_ON_MAIN=0|Member Connector account policy rollback floor is not on main" \
+  "MOCK_MEMBER_CONNECTOR_POLICY_VALID=0|Rollback target predates member Connector account policy"; do
+  : >"${tmp_dir}/boundaries.log"
+  assert_failure "${member_connector_policy_case#*|}" \
+    run_resolver "${tmp_dir}/member-connector-policy.output" "${member_connector_policy_case%%|*}"
+  [ ! -s "${tmp_dir}/member-connector-policy.output" ] || fail "invalid member Connector account policy floor must not publish outputs"
+  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
+    fail "Member Connector account policy floor must reject before provider or host access"
   fi
 done
 

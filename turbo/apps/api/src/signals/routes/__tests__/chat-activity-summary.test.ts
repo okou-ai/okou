@@ -6,8 +6,9 @@ import {
 import { createRouteMocks } from "./helpers/route-test";
 import { randomUUID } from "node:crypto";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { array, number, object, string, type infer as zInfer } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -22,6 +23,10 @@ import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import {
+  deleteFeatureSwitchesForUser,
+  updateFeatureSwitchesForUser,
+} from "./helpers/feature-switches";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -71,6 +76,7 @@ async function summarize(actor: ApiTestUser, run: TestRun) {
 async function fixture(
   prompt = "Prepare a launch checklist",
   options?: {
+    readonly debugRun?: boolean;
     readonly activityReply?: NonNullable<
       Parameters<typeof runs.configureRunnerGroup>[0]
     >["activityReply"];
@@ -89,6 +95,18 @@ async function fixture(
   await runs.ensurePersonalSubscriptionModel(actor);
   // The activity suite needs a live Runner execution, not a Pi API-first turn.
   await runs.updateUserModelPreference(actor, "claude-fable-5-1");
+  if (options?.debugRun) {
+    if (actor.orgId === null) {
+      throw new Error("Debug activity fixture requires an organization");
+    }
+    const featureActor = { ...actor, orgId: actor.orgId };
+    await updateFeatureSwitchesForUser(context, featureActor, {
+      [FeatureSwitchKey.OkouDebug]: true,
+    });
+    onTestFinished(() => {
+      return deleteFeatureSwitchesForUser(context, featureActor);
+    });
+  }
   const sent = await chat.sendAndLaunch(actor, {
     model: "claude-fable-5-1",
     prompt,
@@ -265,101 +283,33 @@ describe("thread activity summary", () => {
     expect(inputs).toHaveLength(1);
   });
 
-  it("retains activity for tool output PostgreSQL cannot store verbatim", async () => {
-    const f = await fixture();
-    const inputs = provider();
-    // A runtime can emit a NUL byte or a lone surrogate through a tool
-    // argument, and a long tool name can end mid surrogate pair. PostgreSQL
-    // rejects every one of those while parsing the jsonb value, which would
-    // otherwise drop the whole batch rather than the offending characters.
-    const astral = String.fromCodePoint(0x1_f6_00);
-    await deliver(f, [
-      {
-        type: "assistant",
-        sequenceNumber: 0,
-        message: {
-          content: [
+  it("summarizes live Runner activity entries without writing to thread history", async () => {
+    const f = await fixture("Prepare a launch checklist", {
+      activityReply: () => {
+        return HttpResponse.json({
+          revision: "rev-public-tools-1",
+          entries: [
             {
-              type: "tool_use",
-              id: `call-0${astral}`,
-              name: `${"n".repeat(99)}${astral}${"tail".repeat(20)}`,
-              input: {
-                command: `read${String.fromCharCode(0)}binary${String.fromCharCode(0xd8_3d)}`,
-              },
+              sequence: 0,
+              index: 0,
+              kind: "message",
+              name: "",
+              callId: "",
+              excerpt: "I will inspect the launch materials",
             },
-          ],
-        },
-      },
-    ]);
-    await expect(summarize(f.actor, f.run)).resolves.toMatchObject({
-      status: "available",
-      messages: [
-        {
-          id: "Preparing the launch checklist",
-          text: "Preparing the launch checklist",
-        },
-      ],
-    });
-    expect(inputs).toHaveLength(1);
-  });
-
-  it("rejects a superseded run identity before cached or model output", async () => {
-    const f = await fixture();
-    const inputs = provider();
-    await summarize(f.actor, f.run);
-    await runs.requestCancelRun(f.actor, f.run.runId, [200]);
-    await webhooks.requestAgentComplete(
-      { runId: f.run.runId, exitCode: 1, error: "Run cancelled" },
-      f.headers,
-      [200],
-    );
-    await flushWaitUntilForTest();
-    const next = await chat.sendAndLaunch(f.actor, {
-      threadId: f.run.threadId,
-      prompt: "Prepare the next checklist",
-    });
-    await expect(summarize(f.actor, f.run)).resolves.toMatchObject({
-      status: "ineligible",
-      messages: [],
-    });
-    await expect(
-      summarize(f.actor, {
-        runId: next.runId,
-        threadId: next.threadId,
-      }),
-    ).resolves.toMatchObject({ status: "available", runId: next.runId });
-    expect(inputs).toHaveLength(2);
-  });
-
-  it("captures public tools before results after commentary, without demand generation or history writes", async () => {
-    const f = await fixture();
-    const inputs = provider();
-    await deliver(f, [
-      {
-        type: "assistant",
-        sequenceNumber: 0,
-        message: {
-          content: [
-            { type: "text", text: "I will inspect the launch materials" },
-            { type: "thinking", thinking: "PRIVATE_REASONING" },
-          ],
-        },
-      },
-      {
-        type: "assistant",
-        sequenceNumber: 1,
-        message: {
-          content: [
             {
-              type: "tool_use",
-              id: "call-1",
+              sequence: 1,
+              index: 0,
+              kind: "tool",
               name: "search",
-              input: { query: "launch checklist", api_key: "PRIVATE_KEY" },
+              callId: "call-1",
+              excerpt: '{"api_key":"[redacted]","query":"launch checklist"}',
             },
           ],
-        },
+        });
       },
-    ]);
+    });
+    const inputs = provider();
     expect(inputs).toHaveLength(0);
     const before = await chat.listThreadEvents(f.actor, f.run.threadId);
     const first = await summarize(f.actor, f.run);
@@ -374,59 +324,57 @@ describe("thread activity summary", () => {
     });
     expect(JSON.stringify(inputs)).toContain("launch checklist");
     expect(JSON.stringify(inputs)).toContain("search");
-    expect(JSON.stringify(inputs)).not.toContain("PRIVATE_");
     await expect(summarize(f.actor, f.run)).resolves.toStrictEqual(first);
     const after = await chat.listThreadEvents(f.actor, f.run.threadId);
     expect(after.events).toStrictEqual(before.events);
     expect(inputs).toHaveLength(1);
   });
 
-  it("orders activity and caches the summary across duplicate and usage events", async () => {
-    const f = await fixture();
-    const inputs = provider();
-    // Capture is a best-effort compare-and-set; a delivery that loses a race
-    // is dropped, so this test delivers sequentially.
-    await deliver(f, [tool(20), tool(19)]);
-    await deliver(f, [tool(18)]);
-    const first = await summarize(f.actor, f.run);
+  it("bounds grapheme clusters in summarized output from Runner activity", async () => {
+    const f = await fixture("Prepare a launch checklist", {
+      activityReply: () => {
+        return HttpResponse.json({
+          revision: "rev-grapheme-1",
+          entries: [
+            {
+              sequence: 0,
+              index: 0,
+              kind: "tool",
+              name: "command",
+              callId: "command-1",
+              excerpt: "inspect launch data",
+            },
+            {
+              sequence: 2,
+              index: 0,
+              kind: "tool",
+              name: "search",
+              callId: "mcp-1",
+              excerpt: '{"query":"launch owners"}',
+            },
+            {
+              sequence: 3,
+              index: 0,
+              kind: "result",
+              name: "",
+              callId: "mcp-1",
+              excerpt: "Found launch owners",
+            },
+          ],
+        });
+      },
+    });
+    const inputs = provider(() => {
+      return "👨‍👩‍👧‍👦".repeat(80);
+    });
+    const summary = await summarize(f.actor, f.run);
+    expect(summary.messages[0]?.text).toBe("👨‍👩‍👧‍👦".repeat(60));
     expect(
       inputs[0]!.activity.map((entry) => {
         return entry.sequence;
       }),
-    ).toStrictEqual([18, 19, 20]);
-    // A repeated tool call and a usage-only record are not new evidence; a
-    // relevant late event does not bypass the normal attempt interval.
-    await deliver(f, [
-      tool(19),
-      { type: "usage", sequenceNumber: 21, usage: { input_tokens: 300 } },
-      tool(17),
-    ]);
-    await expect(summarize(f.actor, f.run)).resolves.toStrictEqual(first);
-    expect(inputs).toHaveLength(1);
-  });
-
-  it("bounds the activity window and provider payload on the first summary", async () => {
-    const f = await fixture();
-    const inputs = provider();
-    await deliver(
-      f,
-      Array.from({ length: 30 }, (_, i) => {
-        return tool(30 + i, "界".repeat(1000));
-      }),
-    );
-    const bounded = await summarize(f.actor, f.run);
-    expect(bounded.status).toBe("available");
-    const activity = inputs[0]!.activity;
-    expect(activity.length).toBeLessThanOrEqual(16);
-    expect(
-      Buffer.byteLength(JSON.stringify(activity), "utf8"),
-    ).toBeLessThanOrEqual(16 * 1024);
-    expect(
-      activity.every((entry) => {
-        return Array.from(entry.excerpt).length <= 700;
-      }),
-    ).toBeTruthy();
-    expect(activity.at(-1)?.sequence).toBe(59);
+    ).toStrictEqual([0, 2, 3]);
+    expect(inputs[0]!.activity.at(-1)?.excerpt).toBe("Found launch owners");
   });
 
   it("shares one claim across concurrent callers", async () => {
@@ -598,67 +546,32 @@ describe("thread activity summary", () => {
     expect(inputs).toHaveLength(1);
   });
 
-  it("accepts existing Codex commands and tool results while bounding graphemes", async () => {
+  it("rejects a superseded run identity before cached or model output", async () => {
     const f = await fixture();
-    const inputs = provider(() => {
-      return "👨‍👩‍👧‍👦".repeat(80);
+    const inputs = provider();
+    await summarize(f.actor, f.run);
+    await runs.requestCancelRun(f.actor, f.run.runId, [200]);
+    await webhooks.requestAgentComplete(
+      { runId: f.run.runId, exitCode: 1, error: "Run cancelled" },
+      f.headers,
+      [200],
+    );
+    await flushWaitUntilForTest();
+    const next = await chat.sendAndLaunch(f.actor, {
+      threadId: f.run.threadId,
+      prompt: "Prepare the next checklist",
     });
-    await deliver(f, [
-      {
-        type: "item.started",
-        sequenceNumber: 0,
-        item: {
-          id: "command-1",
-          type: "command_execution",
-          command: "inspect launch data",
-          status: "in_progress",
-        },
-      },
-      {
-        type: "item.completed",
-        sequenceNumber: 1,
-        item: {
-          id: "reasoning-1",
-          type: "reasoning",
-          text: "PRIVATE_REASONING",
-        },
-      },
-      {
-        type: "item.completed",
-        sequenceNumber: 2,
-        item: {
-          id: "mcp-1",
-          type: "mcp_tool_call",
-          tool: "search",
-          arguments: { query: "launch owners" },
-        },
-      },
-      {
-        type: "user",
-        sequenceNumber: 3,
-        message: {
-          content: [
-            {
-              type: "tool_result",
-              tool_use_id: "mcp-1",
-              content: [
-                { type: "text", text: "Found launch owners" },
-                { type: "image", source: { data: "PRIVATE_IMAGE" } },
-              ],
-            },
-          ],
-        },
-      },
-    ]);
-    const summary = await summarize(f.actor, f.run);
-    expect(summary.messages[0]?.text).toBe("👨‍👩‍👧‍👦".repeat(60));
-    expect(
-      inputs[0]!.activity.map((entry) => {
-        return entry.sequence;
+    await expect(summarize(f.actor, f.run)).resolves.toMatchObject({
+      status: "ineligible",
+      messages: [],
+    });
+    await expect(
+      summarize(f.actor, {
+        runId: next.runId,
+        threadId: next.threadId,
       }),
-    ).toStrictEqual([0, 2, 3]);
-    expect(JSON.stringify(inputs)).not.toContain("PRIVATE_");
-    expect(inputs[0]!.activity.at(-1)?.excerpt).toBe("Found launch owners");
+    ).resolves.toMatchObject({ status: "available", runId: next.runId });
+    expect(inputs).toHaveLength(2);
   });
 
   it("rejects unauthenticated requests and client-supplied evidence", async () => {
@@ -712,17 +625,24 @@ describe("thread activity summary", () => {
 
   it("sends the bounded current task as the only message", async () => {
     const prompt = "current task ".repeat(100);
-    const f = await fixture(prompt);
-    const inputs = provider();
-    await deliver(f, [
-      {
-        type: "assistant",
-        sequenceNumber: 0,
-        message: {
-          content: [{ type: "text", text: "Public commentary" }],
-        },
+    const f = await fixture(prompt, {
+      activityReply: () => {
+        return HttpResponse.json({
+          revision: "rev-prompt-1",
+          entries: [
+            {
+              sequence: 0,
+              index: 0,
+              kind: "message",
+              name: "",
+              callId: "",
+              excerpt: "Public commentary",
+            },
+          ],
+        });
       },
-    ]);
+    });
+    const inputs = provider();
     await summarize(f.actor, f.run);
     expect(inputs[0]!.messages).toStrictEqual([
       { role: "user", content: prompt.trim().slice(0, 700) },
@@ -730,13 +650,35 @@ describe("thread activity summary", () => {
     expect(inputs[0]!.activity[0]?.excerpt).toBe("Public commentary");
   });
 
-  it("captures activity and delivers messages independently of Axiom ingestion", async () => {
-    const f = await fixture();
+  it("pulls activity and delivers messages independently of Axiom ingestion", async () => {
+    const f = await fixture("Prepare a launch checklist", {
+      debugRun: true,
+      activityReply: () => {
+        return HttpResponse.json({
+          revision: "rev-axiom-1",
+          entries: [
+            {
+              sequence: 0,
+              index: 0,
+              kind: "tool",
+              name: "bash",
+              callId: "call-0",
+              excerpt: "inspect launch checklist",
+            },
+          ],
+        });
+      },
+    });
     const inputs = provider();
+    let ingestAttempts = 0;
     server.use(
-      http.post("https://api.axiom.co/v1/datasets/:dataset/ingest", () => {
-        return new HttpResponse(null, { status: 503 });
-      }),
+      http.post(
+        "https://api.axiom.co/v1/datasets/agent-run-events/ingest",
+        () => {
+          ingestAttempts += 1;
+          return new HttpResponse(null, { status: 503 });
+        },
+      ),
     );
     await deliver(f, [
       tool(0),
@@ -754,6 +696,7 @@ describe("thread activity summary", () => {
       status: "available",
     });
     expect(inputs[0]!.activity[0]?.name).toBe("bash");
+    expect(ingestAttempts).toBeGreaterThan(0);
     expect(
       JSON.stringify(
         (await chat.listThreadEvents(f.actor, f.run.threadId)).events,
@@ -906,7 +849,23 @@ describe("thread activity summary", () => {
     expect(second).toStrictEqual(first);
   });
 
-  it("degrades gracefully without calling Vertex when Runner activity endpoint returns 503 or invalid JSON", async () => {
+  it("degrades gracefully without calling Vertex when Runner activity endpoint returns 404, 503, or invalid JSON", async () => {
+    const f404 = await fixture("Degrade cleanly on Runner 404", {
+      activityReply: () => {
+        return new HttpResponse(null, { status: 404 });
+      },
+    });
+    const inputs404 = provider(() => {
+      return "Should not be called";
+    });
+    const degraded404 = await summarize(f404.actor, f404.run);
+    expect(degraded404).toStrictEqual({
+      runId: f404.run.runId,
+      messages: [],
+      status: "unavailable",
+    });
+    expect(inputs404).toHaveLength(0);
+
     const f503 = await fixture("Degrade cleanly on Runner 503", {
       activityReply: () => {
         return new HttpResponse(null, { status: 503 });

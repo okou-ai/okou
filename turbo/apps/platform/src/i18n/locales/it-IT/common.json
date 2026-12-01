@@ -1676,6 +1676,16 @@
     "attachments": {
       "attach": "Allega",
       "fileTooLarge": "{{filename}} supera il limite di 5 GB",
+      "googleDrivePicker": {
+        "action": "Google Drive (demo)",
+        "authorizationError": "Impossibile aprire Google Drive. Controlla le autorizzazioni dei popup e le impostazioni delle origini consentite in Google Cloud, poi riprova.",
+        "description": "Prova il selettore di file ufficiale di Google. Questa demo mostra solo i file selezionati e non li importa nella chat.",
+        "open": "Apri il selettore di file di Google Drive",
+        "retry": "Riprova",
+        "selected": "File selezionati",
+        "setupError": "Google Picker non è configurato o non è stato possibile caricarlo. Controlla il client Google Cloud, la chiave API, il numero del progetto e le origini consentite.",
+        "title": "Demo del selettore di file di Google Drive"
+      },
       "imageUnavailable": "[Immagine non disponibile: {{filename}}]",
       "loadingFile": "Caricamento in corso {{filename}}",
       "pastedText": "Testo incollato",
@@ -2482,6 +2492,11 @@
       "startTaskDescription": "Dopo aver consentito l’accesso, invia un nuovo messaggio qui. Mantieni il tuo iPhone online e sbloccato.",
       "yourPhone": "Il tuo telefono"
     },
+    "presentationActions": {
+      "animation": "Aggiungi animazioni",
+      "notes": "Aggiungi note del relatore",
+      "video": "Converti in video"
+    },
     "promptDocumentTitle": "Prompt",
     "queue": {
       "aboutAutomationEvent": "Informazioni su questo evento di automazione",
@@ -2641,9 +2656,7 @@
     "sharing": {
       "accessNote": "Solo tu puoi modificare l’accesso.",
       "cancel": "Annulla",
-      "close": "Chiudi",
       "copyFailed": "Impossibile copiare il link",
-      "create": "Condividi",
       "createFailed": "Impossibile creare la conversazione condivisa.",
       "createLink": "Crea link",
       "deselectAll": "Deseleziona tutto",
@@ -2657,9 +2670,6 @@
       "messageShareFailed": "Impossibile creare il link condiviso.",
       "organizationDescription": "Solo persone della tua organizzazione",
       "selectAll": "Seleziona tutto",
-      "selectedCount_one": "{{count}} selezionato",
-      "selectedCount_many": "{{count}} selezionati",
-      "selectedCount_other": "{{count}} selezionati",
       "selectedOfTotal_one": "{{count}} di {{total}} selezionato",
       "selectedOfTotal_many": "{{count}} di {{total}} selezionati",
       "selectedOfTotal_other": "{{count}} di {{total}} selezionati",
@@ -2667,8 +2677,7 @@
       "selectPrompt": "Seleziona i messaggi da condividere",
       "shareLink": "Link alla conversazione condivisa",
       "start": "Condividi messaggi",
-      "tooLarge": "Seleziona meno messaggi da condividere",
-      "visibilityDescription": "Scegli chi può vedere questa conversazione. Solo tu puoi modificare l’accesso."
+      "tooLarge": "Seleziona meno messaggi da condividere"
     },
     "shortcuts": {
       "number": "numero"
@@ -7508,7 +7517,6 @@
       "instructions": "Istruzioni",
       "manual": "Manuale",
       "private": "Privato",
-      "public": "Pubblico",
       "settings": "Impostazioni",
       "workflow": "Flusso di lavoro",
       "workflows": "Flussi di lavoro"
@@ -7595,21 +7603,15 @@
     "list": {
       "actionRequired": "Azione richiesta",
       "all": "Tutto",
-      "automated": "Automatizzato",
       "automations": "Automazioni",
       "clearFilters": "Cancella filtri",
       "clearSearch": "Cancella ricerca",
       "createdBy": "Creato da",
       "createInChat": "Crea nella chat",
-      "description": "Una SOP riutilizzabile per un'attività. Scrivine uno da zero o distillalo dal tuo lavoro quotidiano, quindi eseguilo, modificalo o automatizzalo.",
       "directoryDescription": "Una SOP riutilizzabile da eseguire, modificare o automatizzare. Altrove si chiama skill.",
       "empty": {
         "all": "Crea un flusso di lavoro dalla chat o salvane uno da una esecuzione utile.",
-        "automated": "Aggiungi un'automazione a un flusso di lavoro e verrà visualizzata qui.",
-        "private": "Nessun flusso di lavoro privato ancora.",
-        "public": "Nessun flusso di lavoro pubblico ancora.",
-        "search": "Prova un’altra ricerca o modifica il filtro.",
-        "without": "Ogni flusso di lavoro qui viene eseguito in base a una pianificazione o a un evento."
+        "search": "Prova un’altra ricerca o modifica il filtro."
       },
       "filter": "Filtra i flussi di lavoro",
       "filters": "Filtri",
@@ -7620,13 +7622,6 @@
       "ownerLoading": "Caricamento autore…",
       "ownerUnavailable": "Autore non disponibile",
       "search": "Cerca flussi di lavoro…",
-      "section": {
-        "event": "Sull'automazione",
-        "later": "Più tardi",
-        "manual": "Manuale",
-        "today": "Corre oggi",
-        "week": "Questa settimana"
-      },
       "sort": {
         "alphabetical": "Alfabetico",
         "created": "Creati di recente",
@@ -7746,8 +7741,6 @@
     "feishuConnected": "Feishu si è connesso correttamente",
     "github": {
       "adminInstall": "Chiedi a un amministratore dell'organizzazione di installare l'app GitHub",
-      "description": "Attiva le automazioni dei workflow dagli eventi GitHub",
-      "install": "Installa l'app GitHub",
       "title": "GitHub"
     },
     "header": {
@@ -7756,7 +7749,6 @@
     },
     "slack": {
       "adminInstall": "Chiedi al tuo amministratore di installare l'integrazione Slack",
-      "description": "Comunicazione e collaborazione del team",
       "install": "Installa su Slack",
       "permissionsUpdated": "Le autorizzazioni Slack sono state aggiornate",
       "title": "Slack",
@@ -7764,8 +7756,6 @@
       "uninstallTitle": "Disinstallare l'integrazione Slack?"
     },
     "teams": {
-      "connectAccount": "Collega il tuo account Microsoft per completare la configurazione",
-      "description": "Comunicazione e collaborazione del team",
       "disconnect": "Disconnetti Microsoft Teams",
       "install": "Installa in Teams",
       "moreOptions": "Altre opzioni di Microsoft Teams",
@@ -7776,7 +7766,6 @@
       "uninstallTitle": "Disinstallare l'integrazione di Microsoft Teams?"
     },
     "telegram": {
-      "description": "Collega Telegram a Okou.",
       "title": "Telegram"
     },
     "wechat": {
@@ -7785,7 +7774,6 @@
       "connect": "Connetti",
       "connected": "Connesso",
       "creating": "Creazione del codice QR…",
-      "description": "Chatta con Okou su WeChat.",
       "disconnect": "Disconnetti",
       "expired": "Questo codice QR è scaduto. Creane uno nuovo.",
       "failed": "Impossibile connettersi a WeChat.",

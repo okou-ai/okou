@@ -1651,6 +1651,16 @@
     "attachments": {
       "attach": "अटैच करें",
       "fileTooLarge": "{{filename}} 5 GB सीमा से अधिक है",
+      "googleDrivePicker": {
+        "action": "Google Drive (डेमो)",
+        "authorizationError": "Google Drive नहीं खुल सका। पॉप-अप की अनुमतियाँ और Google Cloud में अनुमति प्राप्त ऑरिजिन की सेटिंग जाँचें, फिर दोबारा कोशिश करें।",
+        "description": "Google का आधिकारिक फ़ाइल चयनकर्ता आज़माएँ। यह डेमो केवल चुनी गई फ़ाइलें दिखाता है; यह उन्हें आपकी चैट में इंपोर्ट नहीं करता।",
+        "open": "Google Drive फ़ाइल चयनकर्ता खोलें",
+        "retry": "फिर से कोशिश करें",
+        "selected": "चुनी गई फ़ाइलें",
+        "setupError": "Google Picker कॉन्फ़िगर नहीं किया गया है या लोड नहीं हो सका। Google Cloud क्लाइंट, API कुंजी, प्रोजेक्ट नंबर और अनुमति प्राप्त ऑरिजिन जाँचें।",
+        "title": "Google Drive फ़ाइल चयनकर्ता का डेमो"
+      },
       "imageUnavailable": "[छवि अनुपलब्ध: {{filename}}]",
       "loadingFile": "{{filename}} लोड हो रहा है",
       "pastedText": "पेस्ट किया गया टेक्स्ट",
@@ -2444,6 +2454,11 @@
       "startTaskDescription": "एक्सेस की अनुमति देने के बाद, यहाँ एक नया संदेश भेजें। अपने iPhone को ऑनलाइन और अनलॉक रखें।",
       "yourPhone": "आपका फ़ोन"
     },
+    "presentationActions": {
+      "animation": "ऐनिमेशन जोड़ें",
+      "notes": "प्रस्तुतकर्ता के नोट जोड़ें",
+      "video": "वीडियो में बदलें"
+    },
     "promptDocumentTitle": "प्रॉम्प्ट",
     "queue": {
       "aboutAutomationEvent": "इस ऑटोमेशन इवेंट के बारे में",
@@ -2596,9 +2611,7 @@
     "sharing": {
       "accessNote": "केवल आप ही पहुँच बदल सकते हैं।",
       "cancel": "रद्द करें",
-      "close": "बंद करें",
       "copyFailed": "लिंक कॉपी नहीं हो सका",
-      "create": "शेयर करें",
       "createFailed": "साझा बातचीत नहीं बनाई जा सकी।",
       "createLink": "लिंक बनाएँ",
       "deselectAll": "सभी का चयन हटाएँ",
@@ -2611,16 +2624,13 @@
       "messageShareFailed": "साझा लिंक नहीं बनाया जा सका।",
       "organizationDescription": "केवल आपके संगठन के लोग",
       "selectAll": "सभी चुनें",
-      "selectedCount_one": "{{count}} चुना गया",
-      "selectedCount_other": "{{count}} चुने गए",
       "selectedOfTotal_one": "{{total}} में से {{count}} चुना गया",
       "selectedOfTotal_other": "{{total}} में से {{count}} चुने गए",
       "selectGroup": "संदेश समूह चुनें",
       "selectPrompt": "शेयर करने के लिए संदेश चुनें",
       "shareLink": "साझा बातचीत का लिंक",
       "start": "संदेश शेयर करें",
-      "tooLarge": "शेयर करने के लिए कम संदेश चुनें",
-      "visibilityDescription": "चुनें कि यह बातचीत कौन देख सकता है। केवल आप ही पहुँच बदल सकते हैं।"
+      "tooLarge": "शेयर करने के लिए कम संदेश चुनें"
     },
     "shortcuts": {
       "number": "संख्या"
@@ -7427,7 +7437,6 @@
       "instructions": "निर्देश",
       "manual": "नियमावली",
       "private": "निजी",
-      "public": "सार्वजनिक",
       "settings": "सेटिंग्स",
       "workflow": "वर्कफ़्लो",
       "workflows": "वर्कफ़्लो"
@@ -7514,21 +7523,15 @@
     "list": {
       "actionRequired": "कार्रवाई आवश्यक",
       "all": "सभी",
-      "automated": "स्वचालित",
       "automations": "ऑटोमेशन",
       "clearFilters": "फ़िल्टर हटाएँ",
       "clearSearch": "खोज साफ़ करें",
       "createdBy": "के द्वारा बनाई गई",
       "createInChat": "चैट में बनाएं",
-      "description": "किसी कार्य के लिए पुन: प्रयोज्य SOP। किसी एक को शुरुआत से लिखें या इसे अपने दैनिक कार्य से डिस्टिल करें, फिर इसे चलाएं, संपादित करें या स्वचालित करें।",
       "directoryDescription": "पुन: प्रयोज्य SOP, जिसे आप चला, संपादित या स्वचालित कर सकते हैं। अन्य उत्पादों में इसे स्किल कहा जाता है।",
       "empty": {
         "all": "चैट से वर्कफ़्लो बनाएं या किसी उपयोगी रन से सहेजें।",
-        "automated": "वर्कफ़्लो में एक ऑटोमेशन जोड़ें और यह यहां दिखाई देगा।",
-        "private": "अभी तक कोई निजी वर्कफ़्लो नहीं.",
-        "public": "अभी तक कोई सार्वजनिक वर्कफ़्लो नहीं।",
-        "search": "कोई अन्य खोज आज़माएँ या फ़िल्टर बदलें।",
-        "without": "यहां प्रत्येक वर्कफ़्लो एक शेड्यूल या इवेंट पर चलता है।"
+        "search": "कोई अन्य खोज आज़माएँ या फ़िल्टर बदलें।"
       },
       "filter": "वर्कफ़्लो फ़िल्टर करें",
       "filters": "फ़िल्टर",
@@ -7539,13 +7542,6 @@
       "ownerLoading": "लेखक लोड हो रहा है…",
       "ownerUnavailable": "लेखक उपलब्ध नहीं है",
       "search": "वर्कफ़्लो खोजें…",
-      "section": {
-        "event": "ऑटोमेशन पर",
-        "later": "बाद में",
-        "manual": "नियमावली",
-        "today": "आज चलता है",
-        "week": "इस सप्ताह"
-      },
       "sort": {
         "alphabetical": "वर्णमाला",
         "created": "हाल में बनाए गए",
@@ -7665,8 +7661,6 @@
     "feishuConnected": "Feishu सफलतापूर्वक कनेक्ट हुआ",
     "github": {
       "adminInstall": "किसी संगठन एडमिन से GitHub ऐप इंस्टॉल करने के लिए कहें",
-      "description": "GitHub इवेंट से वर्कफ़्लो ऑटोमेशन ट्रिगर करें",
-      "install": "GitHub ऐप इंस्टॉल करें",
       "title": "GitHub"
     },
     "header": {
@@ -7675,7 +7669,6 @@
     },
     "slack": {
       "adminInstall": "अपने व्यवस्थापक से Slack एकीकरण स्थापित करने के लिए कहें",
-      "description": "टीम संचार और सहयोग",
       "install": "Slack पर स्थापित करें",
       "permissionsUpdated": "Slack अनुमतियाँ अद्यतन कर दी गई हैं",
       "title": "Slack",
@@ -7683,8 +7676,6 @@
       "uninstallTitle": "Slack एकीकरण अनइंस्टॉल करें?"
     },
     "teams": {
-      "connectAccount": "सेटअप पूरा करने के लिए अपना Microsoft खाता कनेक्ट करें",
-      "description": "टीम संचार और सहयोग",
       "disconnect": "Microsoft Teams को डिस्कनेक्ट करें",
       "install": "टीमों में स्थापित करें",
       "moreOptions": "अधिक Microsoft Teams विकल्प",
@@ -7695,7 +7686,6 @@
       "uninstallTitle": "Microsoft Teams एकीकरण अनइंस्टॉल करें?"
     },
     "telegram": {
-      "description": "Telegram को Okou से जोड़ें।",
       "title": "Telegram"
     },
     "wechat": {
@@ -7704,7 +7694,6 @@
       "connect": "कनेक्ट करें",
       "connected": "कनेक्टेड",
       "creating": "QR कोड बनाया जा रहा है…",
-      "description": "WeChat में Okou से चैट करें।",
       "disconnect": "डिस्कनेक्ट करें",
       "expired": "इस QR कोड की समय सीमा समाप्त हो गई है। नया बनाएँ।",
       "failed": "WeChat से कनेक्ट नहीं हो सका।",

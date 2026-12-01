@@ -1120,8 +1120,9 @@ feature; the catalog shows each one.
 [`OkouDesignSystemCatalog.swift`](../../ios/Okou/DesignSystem/Catalog/OkouDesignSystemCatalog.swift)
 is a live SwiftUI reference with light, dark, and large-text previews. Its index lists
 the pages in this guide's order: Foundations (Color, Typography, Iconography, Materials &
-surfaces), Components (one page per group) and Patterns (Chat, Sidebar, Sign-in &
-account, Connectors). Each page shows its components' states with sample content; the
+surfaces), Components (one page per group) and Patterns (Chat, Message cards & sheets,
+Sidebar, Sign-in & account, Connectors). Each page shows its components' states with
+sample content; the
 Iconography page holds the complete registered icon set. In a Debug
 scheme, the `--mobile-design-system` launch argument opens this catalog without
 initializing authentication or product services. In a Debug build it is also
@@ -1134,6 +1135,12 @@ on its Chat page, at the composer.
 `--result-styles` opens only the results page (`ResultStylesGallery`): every way a
 result looks in a chat, each state under a caption, with a live website snapshot and
 Quick Look covers of a generated deck and document.
+**Patterns ▸ Message cards & sheets** (also linked from **Components ▸ Content**) opens
+`ChatCardsGallery`, which renders all native chat approval, action, and ZIP artifact
+cards with their Scheme A detail sheets against an isolated `.chat-cards.invalid` fixture;
+in Debug and Staging builds, `--chat-cards` opens this gallery directly without signing in.
+**Components ▸ Content** also includes standalone `ChatCardSummary` and `OkouApprovalSheet`
+specimens.
 
 Reusable views live in `ios/Okou/DesignSystem` even when their names carry `Chat`
 (`ChatCardSurface`, `ChatCardHeader`, `ChatCardSummary`, `ChatActionCard`, `ChatCardButtonStyle`,

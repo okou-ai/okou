@@ -4,6 +4,8 @@ use std::process::{ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+use cli_test_support::procfs::{ProcessStat, parse_process_stat};
 use codex_mock::{read_session_file, session_artifacts};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -267,17 +269,9 @@ pub(crate) fn initialize_params() -> Value {
 }
 
 #[cfg(target_os = "linux")]
-#[derive(Clone, Copy)]
-struct LinuxProcessStat {
-    state: char,
-    process_group_id: i32,
-    start_time_ticks: u64,
-}
-
-#[cfg(target_os = "linux")]
-fn read_linux_process_stat(pid: u32) -> std::io::Result<Option<LinuxProcessStat>> {
+fn read_linux_process_stat(pid: u32) -> std::io::Result<Option<ProcessStat>> {
     let stat_path = format!("/proc/{pid}/stat");
-    let stat = match std::fs::read_to_string(&stat_path) {
+    let stat = match std::fs::read(&stat_path) {
         Ok(stat) => stat,
         // The task can be reaped after opening its stat file but before reading it.
         Err(error)
@@ -288,69 +282,19 @@ fn read_linux_process_stat(pid: u32) -> std::io::Result<Option<LinuxProcessStat>
         }
         Err(error) => return Err(error),
     };
-    let (_command, fields_text) = stat.rsplit_once(") ").ok_or_else(|| {
+    parse_process_stat(&stat).map(Some).map_err(|error| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            format!("{stat_path} is missing its command terminator"),
+            format!("parse {stat_path}: {error}"),
         )
-    })?;
-    let fields = fields_text.split_whitespace().collect::<Vec<_>>();
-    let state = fields
-        .first()
-        .and_then(|state| {
-            let mut chars = state.chars();
-            let state = chars.next()?;
-            chars.next().is_none().then_some(state)
-        })
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!("{stat_path} has an invalid process state"),
-            )
-        })?;
-    let process_group_id = fields
-        .get(2)
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!("{stat_path} is missing its process-group ID"),
-            )
-        })?
-        .parse::<i32>()
-        .map_err(|error| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!("parse {stat_path} process-group ID: {error}"),
-            )
-        })?;
-    let start_time_ticks = fields
-        .get(19)
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!("{stat_path} is missing its start time"),
-            )
-        })?
-        .parse::<u64>()
-        .map_err(|error| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!("parse {stat_path} start time: {error}"),
-            )
-        })?;
-
-    Ok(Some(LinuxProcessStat {
-        state,
-        process_group_id,
-        start_time_ticks,
-    }))
+    })
 }
 
 #[cfg(target_os = "linux")]
 fn wait_for_published_process(
     pid_path: &Path,
     deadline: Instant,
-) -> std::io::Result<(u32, LinuxProcessStat)> {
+) -> std::io::Result<(u32, ProcessStat)> {
     let mut last_observation = "PID file not observed".to_string();
     loop {
         match std::fs::read_to_string(pid_path) {
@@ -393,7 +337,7 @@ fn wait_for_process_exit(
             None => return Ok(()),
             Some(stat)
                 if stat.start_time_ticks != start_time_ticks
-                    || matches!(stat.state, 'Z' | 'X' | 'x') =>
+                    || matches!(stat.state, b'Z' | b'X' | b'x') =>
             {
                 return Ok(());
             }
@@ -1190,6 +1134,14 @@ fn app_server_server_request_scenario_waits_for_client_response() -> std::io::Re
     assert_eq!(server_request["id"], "codex-mock-server-request-1");
     assert_eq!(server_request["method"], "experimental/server-request");
 
+    let pending_state = server.request(3, "mock/state", json!({}))?;
+    assert_eq!(
+        pending_state["id"], 3,
+        "expected the mock/state response before the thread/start result"
+    );
+    assert_eq!(pending_state["result"]["hasPendingResponse"], true);
+    assert_eq!(pending_state["result"]["serverRequestResponses"], json!([]));
+
     server.send(&json!({
         "id": "codex-mock-server-request-1",
         "error": {
@@ -1202,7 +1154,8 @@ fn app_server_server_request_scenario_waits_for_client_response() -> std::io::Re
     assert_eq!(response["id"], 2);
     assert!(response["result"]["thread"]["id"].as_str().is_some());
 
-    let state = server.request(3, "mock/state", json!({}))?;
+    let state = server.request(4, "mock/state", json!({}))?;
+    assert_eq!(state["id"], 4);
     assert_eq!(state["result"]["hasPendingResponse"], false);
     assert_eq!(
         state["result"]["serverRequestResponses"][0]["error"]["code"],
@@ -1229,6 +1182,7 @@ fn app_server_malformed_stdout_scenario_exits_after_invalid_line() -> std::io::R
 
     let error = server.read_required().unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    assert!(server.read_message()?.is_none());
     assert_eq!(server.close_and_wait()?, 0);
     Ok(())
 }

@@ -1,9 +1,6 @@
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { feedItems } from "@okouai/db/schema/feed-item";
 import { feedPreferences } from "@okouai/db/schema/feed-preference";
 import { usagePackCreditGrants as grants } from "@okouai/db/schema/usage-pack-credit-grant";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { command } from "ccstate";
 import {
   and,
@@ -226,7 +223,6 @@ export const deliverPurchasedCreditExpiryReminders$ = command(
           remaining: sql`${sum(grants.remainingAmount)}::bigint`.mapWith(
             pgInt8ToSafeIntegerDecoder,
           ),
-          overrides: userFeatureSwitches.switches,
         })
         .from(grants)
         .leftJoin(
@@ -234,13 +230,6 @@ export const deliverPurchasedCreditExpiryReminders$ = command(
           and(
             eq(feedPreferences.orgId, grants.orgId),
             eq(feedPreferences.userId, grants.userId),
-          ),
-        )
-        .leftJoin(
-          userFeatureSwitches,
-          and(
-            eq(userFeatureSwitches.orgId, grants.orgId),
-            eq(userFeatureSwitches.userId, grants.userId),
           ),
         )
         .where(
@@ -255,28 +244,13 @@ export const deliverPurchasedCreditExpiryReminders$ = command(
               : undefined,
           ),
         )
-        .groupBy(
-          grants.expiresAt,
-          grants.orgId,
-          grants.userId,
-          userFeatureSwitches.switches,
-        )
+        .groupBy(grants.expiresAt, grants.orgId, grants.userId)
         .orderBy(asc(grants.expiresAt), asc(grants.orgId), asc(grants.userId))
         .limit(BATCH_SIZE);
       signal.throwIfAborted();
-      const items: (typeof feedItems.$inferInsert)[] = [];
-      for (const row of rows) {
-        if (
-          !isFeatureEnabled(FeatureSwitchKey.PurchasedCreditExpiryReminders, {
-            orgId: row.orgId,
-            userId: row.userId,
-            overrides: row.overrides ?? {},
-          })
-        ) {
-          continue;
-        }
-        items.push(reminderForGroup(row, at));
-      }
+      const items = rows.map((row) => {
+        return reminderForGroup(row, at);
+      });
       if (items.length) {
         const changed = await writeDb
           .insert(feedItems)

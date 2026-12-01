@@ -340,9 +340,6 @@ export const handleWorkflowAutomationInternalCallback$ = command(
     if (!payload) {
       return { success: false, error: "Invalid or missing payload" };
     }
-    if (input.callback.status === "progress") {
-      return { success: true, skipped: true };
-    }
     const settled = await set(
       settleMorningBriefScheduleForRun$,
       {

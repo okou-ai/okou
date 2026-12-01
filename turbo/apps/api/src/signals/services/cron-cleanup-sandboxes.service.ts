@@ -3,7 +3,7 @@ import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
 import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
 import type { AgentRunLaunchSnapshot } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 import { command } from "ccstate";
 import {

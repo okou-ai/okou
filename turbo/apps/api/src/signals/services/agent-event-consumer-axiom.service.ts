@@ -1,13 +1,10 @@
 import { command } from "ccstate";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import type {
   AgentEvent,
   EventConsumerPayload,
 } from "../../lib/event-consumer/verify";
 import { getDatasetName, ingestAxiomTrace } from "../external/axiom";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 
 const AGENT_RUN_EVENTS_DATASET = "agent-run-events";
 const AXIOM_EVENT_DATA_MAX_BYTES = 900_000;
@@ -227,34 +224,17 @@ function eventDataForAxiom(
 
 export const ingestAxiomEvents$ = command(
   async (
-    { set },
+    _,
     payload: EventConsumerPayload,
     signal: AbortSignal,
     options?: { readonly debugRun?: boolean | null },
   ): Promise<void> => {
     signal.throwIfAborted();
     // Raw events are diagnostic data, not the persisted chat transcript.
-    // Prefer the static per-run debug_run flag captured at launch (zero
-    // user_feature_switches reads on the hot path).
-    const staticDebugRun = options?.debugRun;
-    if (staticDebugRun === false) {
+    // Only forward to Axiom when the static per-run debug_run flag captured at
+    // launch is explicitly true (zero user_feature_switches reads on the hot path).
+    if (options?.debugRun !== true) {
       return;
-    }
-    if (staticDebugRun !== true) {
-      // Release 1 -> Release 2 rollout compatibility (surface: POST /api/webhooks/run/events,
-      // gate: active_agent_runs.debug_run IS NULL for draining pre-Release 1 runs or runs
-      // whose active row was already released). Remove pre-R1 branch in Release 2 once
-      // Release 1 Runners have rolled out and drained for >= 2 hours.
-      const context = await set(
-        loadUserFeatureSwitchContext$,
-        payload.context.orgId,
-        payload.context.userId,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!isFeatureEnabled(FeatureSwitchKey.OkouDebug, context)) {
-        return;
-      }
     }
     const encoder = new TextEncoder();
     const axiomEvents = payload.events.map((event) => {

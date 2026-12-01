@@ -116,7 +116,7 @@ private data class ArtifactCatalogListState(
 
 @Composable
 internal fun ArtifactCatalogList(
-    model: ArtifactCatalogModel,
+    model: ArtifactCatalogModel?,
     state: ArtifactCatalogState,
     refreshSnackbar: SnackbarHostState,
     input: TextFieldState,
@@ -128,6 +128,7 @@ internal fun ArtifactCatalogList(
     onSelect: (ArtifactItem, ArtifactPreviewVisit?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     val filter = query.filter
     val returnRequest = returnFocus.pending
@@ -180,7 +181,7 @@ internal fun ArtifactCatalogList(
                 val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
                 last >= 0 && last >= layout.totalItemsCount - 5
             }
-                .collect { if (it) model.loadNext() }
+                .collect { if (it) model?.loadNext() }
         }
     }
     Column(
@@ -237,7 +238,15 @@ internal fun ArtifactCatalogList(
             )
             return@Column
         }
-        val showSkeleton = rememberArtifactCatalogSkeleton(current)
+        if (page == null && startupRecovery != null) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { startupRecovery() }
+            return@Column
+        }
+        val showSkeleton =
+            page == null &&
+                key(query) {
+                    rememberArtifactCatalogSkeleton(current, waitingForWorkspace = model == null)
+                }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val viewport = (maxHeight - 20.dp).coerceAtLeast(0.dp)
             LazyColumn(
@@ -285,10 +294,10 @@ internal fun ArtifactCatalogList(
                                                 !it.hasFocus &&
                                                     returnRequest.refreshFocusKey == item.id
                                             ) {
-                                                val latest = model.state.value
+                                                val latest = model?.state?.value
                                                 // A removed row still needs a focus handoff.
                                                 if (
-                                                    latest.query == query &&
+                                                    latest?.query == query &&
                                                         latest.page?.items?.any { row ->
                                                             row.id == item.id
                                                         } == true
@@ -311,7 +320,7 @@ internal fun ArtifactCatalogList(
                                     showDay = day == ArtifactDay.Search,
                                 ),
                             selected = item.id == selectedId,
-                            thumbnail = model::thumbnail,
+                            thumbnail = { model?.thumbnail(it) },
                             modifier = focusModifier,
                         ) {
                             val visit =
@@ -383,9 +392,12 @@ internal class CatalogRowPositionNode : Modifier.Node(), BringIntoViewModifierNo
 }
 
 @Composable
-internal fun rememberArtifactCatalogSkeleton(state: ArtifactCatalogState?): Boolean {
+internal fun rememberArtifactCatalogSkeleton(
+    state: ArtifactCatalogState?,
+    waitingForWorkspace: Boolean = false,
+): Boolean {
     val round = state?.initialReadRound?.takeIf { state.catalog == null }
-    return key(round) { rememberContentReadSkeleton(round?.startedAt) }
+    return rememberContentReadSkeleton(round?.startedAt, waitingForWorkspace, readScope = round)
 }
 
 @Composable
@@ -395,8 +407,12 @@ internal fun ArtifactToolbar(
     onBack: () -> Unit,
     horizontalPadding: Dp = 12.dp,
     backFocus: FocusRequester? = null,
+    startupBackFocus: ArtifactPreviewBackFocus? = null,
 ) {
-    val backModifier = if (backFocus == null) Modifier else Modifier.focusRequester(backFocus)
+    val backModifier =
+        startupBackFocus?.run { Modifier.restoreOnMount() }
+            ?: backFocus?.let { Modifier.focusRequester(it) }
+            ?: Modifier
     val minimum = with(LocalDensity.current) { maxOf(64.dp, 28.sp.toDp() + 16.dp) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = minimum).padding(horizontal = horizontalPadding),

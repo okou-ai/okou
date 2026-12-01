@@ -17,7 +17,7 @@ import {
   type SandboxStartupPath,
 } from "@okouai/api-contracts/contracts/runner-primitives";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { userCache } from "@okouai/db/schema/user-cache";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";

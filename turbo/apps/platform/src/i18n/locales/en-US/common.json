@@ -1651,6 +1651,16 @@
     "attachments": {
       "attach": "Attach",
       "fileTooLarge": "{{filename}} exceeds the 5 GB limit",
+      "googleDrivePicker": {
+        "action": "Google Drive (demo)",
+        "authorizationError": "Could not open Google Drive. Check popup permissions and the Google Cloud origin settings, then try again.",
+        "description": "Try Google's official file picker. This demo only shows your selection; it does not import files into your chat.",
+        "open": "Open Google Drive picker",
+        "retry": "Try again",
+        "selected": "Selected files",
+        "setupError": "Google Picker is not configured or could not load. Check the Google Cloud client, API key, project number, and allowed origins.",
+        "title": "Google Drive picker demo"
+      },
       "imageUnavailable": "[Image unavailable: {{filename}}]",
       "loadingFile": "Loading {{filename}}",
       "pastedText": "Pasted text",
@@ -2444,6 +2454,11 @@
       "startTaskDescription": "After allowing access, send a new message here. Keep your iPhone online and unlocked.",
       "yourPhone": "Your phone"
     },
+    "presentationActions": {
+      "animation": "Add animations",
+      "notes": "Add speaker notes",
+      "video": "Convert to video"
+    },
     "promptDocumentTitle": "Prompt",
     "queue": {
       "aboutAutomationEvent": "About this automation event",
@@ -2596,9 +2611,7 @@
     "sharing": {
       "accessNote": "Only you can change access.",
       "cancel": "Cancel",
-      "close": "Close",
       "copyFailed": "Could not copy the link",
-      "create": "Share",
       "createFailed": "Could not create the shared chat.",
       "createLink": "Create link",
       "deselectAll": "Deselect all",
@@ -2611,16 +2624,13 @@
       "messageShareFailed": "The shared link could not be created.",
       "organizationDescription": "Only people in your organization",
       "selectAll": "Select all",
-      "selectedCount_one": "{{count}} selected",
-      "selectedCount_other": "{{count}} selected",
       "selectedOfTotal_one": "{{count}} of {{total}} selected",
       "selectedOfTotal_other": "{{count}} of {{total}} selected",
       "selectGroup": "Select message group",
       "selectPrompt": "Select the messages to share",
       "shareLink": "Shared chat link",
       "start": "Share messages",
-      "tooLarge": "Select fewer messages to share",
-      "visibilityDescription": "Choose who can view this chat. Only you can change access."
+      "tooLarge": "Select fewer messages to share"
     },
     "shortcuts": {
       "number": "number"
@@ -7425,7 +7435,6 @@
       "instructions": "Instructions",
       "manual": "Manual",
       "private": "Private",
-      "public": "Public",
       "settings": "Settings",
       "workflow": "Workflow",
       "workflows": "Workflows"
@@ -7512,21 +7521,15 @@
     "list": {
       "actionRequired": "Action required",
       "all": "All",
-      "automated": "Automated",
       "automations": "Automations",
       "clearFilters": "Clear filters",
       "clearSearch": "Clear search",
       "createdBy": "Created by",
       "createInChat": "Create in chat",
-      "description": "A reusable SOP for a task. Write one from scratch or distill it from your daily work, then run, edit, or automate it.",
       "directoryDescription": "A reusable SOP you can run, edit, or automate. Other products may call these skills.",
       "empty": {
         "all": "Create a workflow from chat or save one from a useful run.",
-        "automated": "Add an automation to a workflow and it shows up here.",
-        "private": "No private workflows yet.",
-        "public": "No public workflows yet.",
-        "search": "Try another search or change the filter.",
-        "without": "Every workflow here runs on a schedule or event."
+        "search": "Try another search or change the filter."
       },
       "filter": "Filter workflows",
       "filters": "Filters",
@@ -7537,13 +7540,6 @@
       "ownerLoading": "Loading author…",
       "ownerUnavailable": "Author unavailable",
       "search": "Search workflows…",
-      "section": {
-        "event": "On automation",
-        "later": "Later",
-        "manual": "Manual",
-        "today": "Runs today",
-        "week": "This week"
-      },
       "sort": {
         "alphabetical": "Alphabetical",
         "created": "Newest created",
@@ -7663,8 +7659,6 @@
     "feishuConnected": "Feishu connected successfully",
     "github": {
       "adminInstall": "Ask an organization admin to install the GitHub App",
-      "description": "Trigger workflow automations from GitHub events",
-      "install": "Install GitHub App",
       "title": "GitHub"
     },
     "header": {
@@ -7673,7 +7667,6 @@
     },
     "slack": {
       "adminInstall": "Ask your admin to install the Slack integration",
-      "description": "Team communication and collaboration",
       "install": "Install to Slack",
       "permissionsUpdated": "Slack permissions have been updated",
       "title": "Slack",
@@ -7681,8 +7674,6 @@
       "uninstallTitle": "Uninstall Slack integration?"
     },
     "teams": {
-      "connectAccount": "Connect your Microsoft account to finish setup",
-      "description": "Team communication and collaboration",
       "disconnect": "Disconnect Microsoft Teams",
       "install": "Install in Teams",
       "moreOptions": "More Microsoft Teams options",
@@ -7693,7 +7684,6 @@
       "uninstallTitle": "Uninstall Microsoft Teams integration?"
     },
     "telegram": {
-      "description": "Connect Telegram to Okou.",
       "title": "Telegram"
     },
     "wechat": {
@@ -7702,7 +7692,6 @@
       "connect": "Connect",
       "connected": "Connected",
       "creating": "Creating QR code…",
-      "description": "Chat with Okou in WeChat.",
       "disconnect": "Disconnect",
       "expired": "This QR code expired. Create a new one.",
       "failed": "Could not connect to WeChat.",

@@ -151,6 +151,60 @@ fn tool_call_and_update_project_to_tool_use_and_tool_result() {
 }
 
 #[test]
+fn terminal_first_update_flushes_text_and_synthesizes_tool_use_once() {
+    let masker = crate::masker::SecretMasker::from_raw("");
+    let mut projector = EventProjector::new(MODEL, None, &masker);
+    projector.begin_session(SESSION_ID.into());
+    assert!(
+        projector
+            .project_notification(&session_update(json!({
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "Checking files"},
+            })))
+            .unwrap()
+            .is_empty()
+    );
+    let completion = session_update(json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "tc-1",
+        "name": "list_files",
+        "args": {"path": "."},
+        "status": "completed",
+        "rawOutput": {"output": "src", "exit_code": 0},
+    }));
+    let events = projector.project_notification(&completion).unwrap();
+    assert_eq!(events.len(), 3);
+    assert_eq!(
+        events[0]["message"]["content"][0],
+        json!({"type": "text", "text": "Checking files"})
+    );
+    assert_eq!(
+        events[1]["message"]["content"][0],
+        json!({"type": "tool_use", "id": "tc-1", "name": "list_files", "input": {"path": "."}})
+    );
+    assert_eq!(
+        events[2]["message"]["content"][0],
+        json!({"type": "tool_result", "tool_use_id": "tc-1", "content": "src", "is_error": false})
+    );
+    assert!(
+        projector
+            .project_notification(&completion)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        projector
+            .project_notification(&session_update(json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-1",
+                "name": "list_files",
+            })))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn usage_accumulates_across_steered_prompt_responses() {
     let mut totals = UsageTotals::default();
     totals.accumulate(&json!({

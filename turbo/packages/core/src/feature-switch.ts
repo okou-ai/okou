@@ -51,12 +51,6 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.WorkflowListRedesign]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Browse workflows with search, separate visibility and automation filters, and a flat list sorted by creation date.",
-    enabled: true,
-  },
   [FeatureSwitchKey.IosConnectorAppAuthorization]: {
     maintainer: "yuma@okou.ai",
     description:
@@ -70,18 +64,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Use recordings as chat attachments instead of dictation for everyone in this workspace.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ChatShareRefresh]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Share messages from a card in the composer's place: Select all, one selection count, unselected messages faded back, and a Copy link action once the link exists.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.OnboardingMultipleOutputs]: {
-    maintainer: "scarlettx@okou.ai",
-    description:
-      "Honor multiple output formats selected by onboarding task links.",
-    enabled: true,
   },
   [FeatureSwitchKey.ArtifactThreePointTiming]: {
     maintainer: "bingjie@okou.ai",
@@ -111,6 +93,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       fnv1a("qa-signup-20261112-21e53024@okou.io"),
     ],
   },
+  [FeatureSwitchKey.PresentationDeliveryActions]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Show follow-up actions on delivered PowerPoint presentations.",
+    enabled: false,
+    staffOptInOnly: true,
+  },
   [FeatureSwitchKey.PresentationOutputFormat]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -134,12 +123,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     restrictOverridesToAudience: true,
   },
-  [FeatureSwitchKey.PurchasedCreditExpiryReminders]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Show For you reminders before purchased Usage Pack credits expire.",
-    enabled: true,
-  },
   [FeatureSwitchKey.HideEmptyForYou]: {
     maintainer: "ethan@okou.ai",
     description: "Show For you in the chat list only when the feed has cards.",
@@ -159,12 +142,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Archive and restore Projects from their row menu.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ProjectTitleReveal]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Show more of Project names with fading overflow and reveal them on hover or keyboard focus.",
-    enabled: true,
   },
   [FeatureSwitchKey.OkouAnimatedAvatar]: {
     maintainer: "tongx@okou.ai",
@@ -225,37 +202,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show who is in control with Take over and Hand back, use a floating loading status instead of the permanent footer, and refine the start button.",
     enabled: false,
-  },
-  [FeatureSwitchKey.ShareAudienceDescriptions]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Describe each Who can access option in the share menu with one line, and anchor Copy link as a full-width footer under a divider.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.WorksChannelCards]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Show Works channels in a compact grid with usage examples and icon actions for connecting and managing accounts.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.HostedSiteShareRows]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Lay out the website Share menu's banner and Customize URL as menu rows under the access options, with the current address and a chevron on Customize URL and a full-width Copy link.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.HostedSiteCustomDomains]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Connect verified custom domains from Customize URL with a subscription.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.FreePlanArtifactPaywall]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Reserve artifact downloads, Customize URL, and hiding the website banner for paid plans; free-plan workspaces see an upgrade prompt instead.",
-    enabled: true,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
@@ -350,8 +296,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.GeminiAntigravity]: {
     maintainer: "lancy@okou.ai",
-    description:
-      "Opt into Neon, Carbon, and Hydrogen with a personal Google AI subscription.",
+    description: "Allow adding a personal Google AI subscription.",
     enabled: false,
     staffOptInOnly: true,
   },
@@ -391,7 +336,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show the Feishu direct-message integration and Works page entry point.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.GoogleDrivePicker]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Try the official Google Drive file picker without importing files.",
+    enabled: false,
   },
   [FeatureSwitchKey.GoogleSlidesConversion]: {
     maintainer: "bingjie@okou.ai",

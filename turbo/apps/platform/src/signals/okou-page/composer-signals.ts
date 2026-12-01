@@ -1,4 +1,8 @@
 import {
+  createGoogleDrivePickerSignals,
+  type GoogleDrivePickerSignals,
+} from "./google-drive-picker.ts";
+import {
   createVoicePlayer,
   type VoicePlayer,
 } from "../chat-page/voice-player.ts";
@@ -274,6 +278,7 @@ export interface ComposerSignals {
   readonly paidToolHints$: Computed<readonly AvailablePaidToolId[]>;
   readonly create: ComposerCreateSignals;
   readonly addMenu: ComposerUiSignalGroups["addMenu"];
+  readonly googleDrivePicker: GoogleDrivePickerSignals;
   readonly taskChips: ComposerTaskChipsSignals;
   readonly threadId?: string;
   /** Present on a new chat's page composer, which can start it in a Project. */
@@ -627,6 +632,7 @@ export function createComposerSignals(
   const draftSignals = composerDraftSignals(options.draft, fileInput);
   const annotation = createComposerAttachmentAnnotation(draft, draftSignals);
   const connectorCompletion = createComposerConnectorCompletion(connector);
+  const googleDrivePicker = createGoogleDrivePickerSignals();
   return {
     threadId: options.threadId,
     recommendedFollowupSource$: options.eventSignals.recommendedFollowupSource$,
@@ -640,6 +646,7 @@ export function createComposerSignals(
     paidToolHints$: createPaidToolHints(create, draft, workflowComposer),
     create,
     addMenu: ui.addMenu,
+    googleDrivePicker,
     taskChips,
     editor: composerEditorSignals(workflowComposer, options),
     voice,
@@ -699,22 +706,23 @@ export function createComposerSignals(
       taskChips,
       annotation.imageAnnotation,
       draft,
+      googleDrivePicker,
     ),
   };
 }
 
 /**
- * Own capability geometry and annotation uploads while this composer is mounted.
+ * Own capability geometry, annotation uploads and Picker work while mounted.
  * The annotation editor lives in this subtree; losing it must cancel uploads
- * rather than leave the restored draft permanently pending.
- *
- * The composer factory has no lifecycle signal, so its root is the narrowest
- * available owner until the factory can receive one.
+ * rather than leave the restored draft permanently pending. Dialog and
+ * in-place composers can also disappear without navigating, so their DOM
+ * teardown must cancel Picker preparation and selection.
  */
 function createComposerLifecycleRef(
   taskChips: ComposerTaskChipsSignals,
   imageAnnotation: ImageAnnotationSignals,
   draft: DraftSignals,
+  googleDrivePicker: GoogleDrivePickerSignals,
 ) {
   return onRef<HTMLElement>(
     command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
@@ -722,6 +730,7 @@ function createComposerLifecycleRef(
       signal.addEventListener(
         "abort",
         () => {
+          set(googleDrivePicker.close$);
           set(imageAnnotation.closeAnnotationEditor$);
           for (const attachment of get(draft.attachments$)) {
             set(attachment.cancelAnnotationUpload$);

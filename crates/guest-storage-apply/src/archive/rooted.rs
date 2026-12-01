@@ -15,6 +15,8 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::files::initial_mode;
+
 // Includes the root. Cache exhaustion releases parents before checked tar
 // extraction, so wide/deep archives do not retain an unbounded number of FDs.
 const MAX_DIRECTORY_HANDLES: usize = 64;
@@ -43,7 +45,7 @@ pub(crate) struct RootedWriter<'a> {
     root_path_bytes: usize,
     parents: HashMap<PathBuf, File>,
     copy_buffer: Vec<u8>,
-    creation_mode: Option<(RawFd, CreationMode)>,
+    creation_mode: Option<(RawFd, u32, CreationMode)>,
     previous_parent_path: PathBuf,
     previous_parent_fd: Option<RawFd>,
 }
@@ -143,12 +145,16 @@ impl<'a> RootedWriter<'a> {
 
     /// Only creates fresh leaves. Before a caller uses its checked replacement
     /// or link path, it must release these handles with invalidate().
-    pub(crate) fn create_new(&mut self, relative: &Path) -> io::Result<Option<File>> {
-        self.create_new_with_parent(relative)
+    pub(crate) fn create_new(&mut self, relative: &Path, mode: u32) -> io::Result<Option<File>> {
+        self.create_new_with_parent(relative, mode)
             .map(|created| created.map(|(file, _)| file))
     }
 
-    fn create_new_with_parent(&mut self, relative: &Path) -> io::Result<Option<(File, RawFd)>> {
+    fn create_new_with_parent(
+        &mut self,
+        relative: &Path,
+        mode: u32,
+    ) -> io::Result<Option<(File, RawFd)>> {
         // Descriptor-relative syscalls can exceed the full-path limit. Retain
         // the existing path-based behavior rather than accepting new spellings.
         let path_bytes = relative.as_os_str().as_bytes();
@@ -188,7 +194,7 @@ impl<'a> RootedWriter<'a> {
         let parent = unsafe { BorrowedFd::borrow_raw(parent) };
         let flags =
             libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-        match open_at(parent, name, flags, 0o666) {
+        match open_at(parent, name, flags, initial_mode(mode)) {
             Ok(file) => Ok(Some((file, parent.as_raw_fd()))),
             // Never truncate an existing inode: tar unlinks/recreates it, which
             // also preserves other hardlinks to that inode.
@@ -210,7 +216,7 @@ impl<'a> RootedWriter<'a> {
     ) -> io::Result<Option<OpenArchiveFile>> {
         // tar treats slash-terminated old/GNU regular entries as directories.
         // Check raw bytes before Path normalization loses the trailing slash.
-        if header.as_ustar().is_none() && relative.as_os_str().as_bytes().ends_with(b"/") {
+        if super::checked::legacy_directory(relative, header) {
             return Ok(None);
         }
         let (Ok(mode), Ok(mtime)) = (header.mode(), header.mtime()) else {
@@ -223,7 +229,7 @@ impl<'a> RootedWriter<'a> {
         let Some(modified) = UNIX_EPOCH.checked_add(Duration::from_secs(mtime.max(1))) else {
             return Ok(None);
         };
-        let Some((file, parent)) = self.create_new_with_parent(relative)? else {
+        let Some((file, parent)) = self.create_new_with_parent(relative, mode)? else {
             return Ok(None);
         };
         Ok(Some(OpenArchiveFile {
@@ -257,17 +263,21 @@ impl<'a> RootedWriter<'a> {
     }
 
     fn set_file_mode(&mut self, file: &File, parent: RawFd, mode: u32) -> io::Result<()> {
-        // Adjacent fresh files use the same creation request, parent, and
-        // process umask. Sample on the second file to avoid probing directories
-        // that supply only one leaf. General tar operations invalidate the proof.
+        // Sample on the second adjacent file with the same parent and creation
+        // request. General tar operations invalidate the proof.
+        let requested = initial_mode(mode);
         let creation_mode = match self.creation_mode {
-            Some((previous, observed)) if previous == parent => match observed {
-                CreationMode::FirstFile => observe_creation_mode(file),
-                observed => observed,
-            },
+            Some((previous_parent, previous_mode, observed))
+                if previous_parent == parent && previous_mode == requested =>
+            {
+                match observed {
+                    CreationMode::FirstFile => observe_creation_mode(file),
+                    observed => observed,
+                }
+            }
             _ => CreationMode::FirstFile,
         };
-        self.creation_mode = Some((parent, creation_mode));
+        self.creation_mode = Some((parent, requested, creation_mode));
         if matches!(creation_mode, CreationMode::Verified(bits) if bits == mode) {
             return Ok(());
         }

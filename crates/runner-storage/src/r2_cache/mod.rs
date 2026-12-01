@@ -46,12 +46,16 @@
 //! One eight-minute deadline covers GET retries, response headers and body reads.
 //! Expiry reaches the blocking extractor through its reader; the caller joins it
 //! before removing staging. An exhausted budget is distinct from invalid data.
-//! Memory peak per upload ≈ `(2 + CONCURRENCY + 1) × PART_SIZE` — duplex buffer,
-//! in-flight upload chunks, and the part being read — bounded regardless of
-//! image size. Currently ~112 MiB with `PART_SIZE` = 16 MiB and `CONCURRENCY` = 4.
 //!
-//! Image size limit: `PART_SIZE * 10000 ≈ 160 GiB` (S3 multipart hard limit).
-//! Current images are well under 30 GiB; revisit if `PART_SIZE` decreases.
+//! The configured payload buffer budget per upload is a 32 MiB duplex pipe
+//! plus up to four 16 MiB part buffers (96 MiB combined). A part being filled
+//! counts toward those four slots. The scheduler starts filling only when a
+//! slot is free, then moves the same buffer into the upload task. Total
+//! process memory also includes compression and SDK overhead.
+//!
+//! R2 allows up to 10,000 parts per multipart upload. With the current 16 MiB
+//! part size, the compressed `.tar.zst` archive is limited to 156.25 GiB
+//! (10,000 × 16 MiB). Estimate part count from the compressed archive size.
 //!
 //! ## R2 object lifecycle
 //!
@@ -100,7 +104,8 @@
 //! `template.ext4` tar member and the standard two-block tar trailer. The member
 //! may be regular or old-GNU sparse: the uploader keeps tar's sparse detection
 //! enabled because `build-template.sh` creates the ext4 image with `truncate`.
-//! Its declared and materialized logical size must equal `rootfs_disk_mb`.
+//! The profile's `rootfs_disk_mb` specifies the logical rootfs size in MiB.
+//! The declared and materialized sizes of `template.ext4` must match it.
 //! PAX/long-name indirection, nested or extra members, continuous files, links,
 //! devices, and trailing compressed or decompressed data are invalid.
 //!

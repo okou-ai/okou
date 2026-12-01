@@ -66,7 +66,6 @@
     <string name="connector_verify_network">Hasil belum dikonfirmasi. Periksa koneksi Anda.</string>
     <string name="connector_authorization_unconfirmed">Otorisasi belum dikonfirmasi. Periksa akun layanan sebelum mencoba lagi.</string>
     <string name="connector_submitting">Mengirim…</string>
-    <string name="connector_waiting_provider">Menunggu penyedia mengonfirmasi otorisasi…</string>
     <string name="connector_waiting_authorization">Menunggu otorisasi…</string>
     <string name="connector_change_failed">Tindakan ini belum selesai. Periksa akun dan coba lagi.</string>
     <string name="connector_device_code">Masukkan kode ini di halaman penyedia</string>

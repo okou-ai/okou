@@ -1,6 +1,8 @@
 import { createHmac, randomUUID } from "node:crypto";
 
 import { emailInboundContract } from "@okouai/api-contracts/contracts/email";
+import { integrationsHeartbeatContract } from "@okouai/api-contracts/contracts/integrations-heartbeat";
+import type { IntegrationHeartbeatType } from "@okouai/api-contracts/contracts/runners";
 import {
   webhookBuiltInGenerationFalContract,
   runCompletionMetadataSchema,
@@ -37,6 +39,7 @@ import { webhooksClerkRoutes } from "../../webhooks-clerk";
 import { webhooksGithubRoutes } from "../../webhooks-github";
 import { webhooksStripeRoutes } from "../../webhooks-stripe";
 import { emailInboundRoutes } from "../../email-inbound";
+import { integrationsHeartbeatRoutes } from "../../integrations-heartbeat";
 
 const TEST_APP_ROUTES = Object.freeze([
   ...webhooksAgentCompleteRoutes,
@@ -518,6 +521,24 @@ export function createWebhookCallbackApi(context: TestContext) {
           webhookHeartbeatContract,
         ).send({
           headers,
+          body,
+        }),
+        statuses,
+      );
+    },
+
+    async requestIntegrationHeartbeat(
+      type: IntegrationHeartbeatType,
+      body: { readonly runId: string },
+      headers: SandboxWebhookHeaders,
+      statuses: readonly (200 | 400 | 401 | 500)[],
+    ) {
+      return await accept(
+        setupApp({ context, routes: integrationsHeartbeatRoutes })(
+          integrationsHeartbeatContract,
+        ).send({
+          headers,
+          params: { type },
           body,
         }),
         statuses,

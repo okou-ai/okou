@@ -5,6 +5,7 @@ use super::super::support::{
     push_job, shutdown, test_profiles, wait_cancel_token, wait_cancel_token_removed,
     wait_discover_entered, wait_status_mode, wait_usage_flush_requested,
 };
+use runner_host::test_fixtures::child_reaping::{assert_child_reaped, observe_child_reap};
 use std::process::Stdio;
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
@@ -926,24 +927,14 @@ async fn install_controllable_dns(
     (stdin, pid, starttime)
 }
 
-async fn assert_child_reaped(component: &str, pid: u32, starttime: u64) {
-    let observed_starttime = runner_host::process::read_process_stat(pid)
-        .await
-        .map(|stat| stat.starttime);
-    assert_ne!(
-        observed_starttime,
-        Some(starttime),
-        "{component} child pid {pid} with start time {starttime} was not reaped",
-    );
-}
-
 // Independently owned cleanup promises eventual process removal. Joined
 // cleanup paths use assert_child_reaped to enforce the stronger postcondition.
 async fn wait_for_child_cleanup(component: &str, pid: u32, starttime: u64) {
     tokio::time::timeout(Duration::from_secs(2), async {
-        while runner_host::process::read_process_stat(pid)
+        while !observe_child_reap(pid, starttime)
             .await
-            .is_some_and(|stat| stat.starttime == starttime)
+            .unwrap_or_else(|error| panic!("{component} child cleanup: {error}"))
+            .is_reaped()
         {
             tokio::task::yield_now().await;
         }

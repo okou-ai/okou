@@ -352,6 +352,8 @@ import { githubAppSetupCallbackContract as OriginalGithubAppSetupCallbackContrac
 import { githubAppSetupCallbackContract } from "./github-oauth-callback";
 import { githubOauthContract as OriginalGithubOauthContract } from "../contracts/github-oauth";
 import { githubOauthContract } from "./github-oauth";
+import { googleDrivePickerContract as OriginalGoogleDrivePickerContract } from "../contracts/google-drive-picker";
+import { googleDrivePickerContract } from "./google-drive-picker";
 import { healthContract as OriginalHealthContract } from "../contracts/health";
 import { healthContract } from "./health";
 import { hostContract as OriginalHostContract } from "../contracts/host";
@@ -1058,6 +1060,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [getStartedContract, OriginalGetStartedContract],
   [githubAppSetupCallbackContract, OriginalGithubAppSetupCallbackContract],
   [githubOauthContract, OriginalGithubOauthContract],
+  [googleDrivePickerContract, OriginalGoogleDrivePickerContract],
   [healthContract, OriginalHealthContract],
   [hostContract, OriginalHostContract],
   [imageIoGenerateContract, OriginalImageIoGenerateContract],

@@ -96,7 +96,7 @@ if [ "$1" = "--no-pager" ] && [ "$2" = "cat" ] && [ "$3" = "--" ]; then
         "ExecStart=/usr/bin/runner start --config /configs/$suffix.yaml"
       exit 0
       ;;
-    effective|malformed-config|comment-hash|comment-semicolon)
+    effective|effective-attached|malformed-config|comment-hash|comment-semicolon)
       printf '%s\n' \
         '# /etc/systemd/system/vm0-runner-test.service' \
         '[Service]' \
@@ -112,7 +112,11 @@ if [ "$1" = "--no-pager" ] && [ "$2" = "cat" ] && [ "$3" = "--" ]; then
         comment-hash) printf '%s\n' '  # runner config example \' ;;
         comment-semicolon) printf '%s\n' '  ; runner config example \' ;;
       esac
-      printf '%s\n' "ExecStart=/usr/bin/runner start --config $OKOU_RUN_GC_ENABLED_SERVICE_CONFIG"
+      if [ "$OKOU_RUN_GC_ENABLED_SERVICE_SCENARIO" = "effective-attached" ]; then
+        printf '%s\n' "ExecStart=/usr/bin/runner start \"-c$OKOU_RUN_GC_ENABLED_SERVICE_CONFIG\""
+      else
+        printf '%s\n' "ExecStart=/usr/bin/runner start --config \"$OKOU_RUN_GC_ENABLED_SERVICE_CONFIG\""
+      fi
       exit 0
       ;;
   esac
@@ -558,16 +562,18 @@ async fn enabled_service_discovery_refills_before_first_unit_finishes() {
 }
 
 #[tokio::test]
-async fn effective_enabled_service_config_ref_keeps_image_snapshot() {
-    let invocations = run_systemctl_scenario("effective").await;
-
-    assert_eq!(
-        invocations,
-        vec![
-            "is-enabled vm0-runner-test.service",
-            "--no-pager cat -- vm0-runner-test.service",
-        ]
-    );
+async fn effective_enabled_service_config_spellings_keep_image_snapshot() {
+    for scenario in ["effective", "effective-attached"] {
+        let invocations = run_systemctl_scenario(scenario).await;
+        assert_eq!(
+            invocations,
+            vec![
+                "is-enabled vm0-runner-test.service",
+                "--no-pager cat -- vm0-runner-test.service",
+            ],
+            "{scenario}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -676,26 +682,18 @@ async fn enabled_service_systemctl_child() {
         "version-deactivating" | "version-unknown" => assert_version_image_protection(true).await,
         "bounded" => assert_bounded_enabled_service_discovery(&system_dir).await,
         "refill" => assert_enabled_service_discovery_refills_before_first_finishes().await,
-        "effective" | "comment-hash" | "comment-semicolon" => {
+        "effective" | "effective-attached" | "comment-hash" | "comment-semicolon" => {
             let home = test_home(Path::new(&std::env::var(ENABLED_SERVICE_HOME_ENV).unwrap()));
-            let rootfs_hash = test_hash('a');
-            let snapshot_hash = test_hash('b');
-            let snapshot_dir = home
-                .images_dir()
-                .join(&rootfs_hash)
-                .join("snapshots")
-                .join(&snapshot_hash);
             let mut refs = ProtectedImageRefs::new();
 
             assert!(collect_enabled_service_image_refs_from_dir(&system_dir, &mut refs).await);
-            let report = gc_nested_images_with_protected_refs(&home, Some(0), false, &refs)
+            let report = gc_nested_images_with_protected_refs(&home, Some(0), true, &refs)
                 .await
                 .unwrap();
 
-            assert_eq!(report.freed_bytes, 0);
             assert!(
-                snapshot_dir.exists(),
-                "effective enabled-service config must protect its image pair"
+                report.is_empty(),
+                "effective enabled-service config must protect its image pair: {report:?}"
             );
         }
         "enablement-error" | "cat-error" | "cat-warning" => {

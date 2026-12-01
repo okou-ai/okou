@@ -66,7 +66,6 @@
     <string name="connector_verify_network">O resultado ainda não foi confirmado. Verifique a conexão.</string>
     <string name="connector_authorization_unconfirmed">A autorização ainda não foi confirmada. Verifique as contas do serviço antes de tentar novamente.</string>
     <string name="connector_submitting">Enviando…</string>
-    <string name="connector_waiting_provider">Aguardando a confirmação da autorização pelo provedor…</string>
     <string name="connector_waiting_authorization">Aguardando autorização…</string>
     <string name="connector_change_failed">Não foi possível concluir a ação. Verifique a conta e tente novamente.</string>
     <string name="connector_device_code">Digite este código na página do provedor</string>

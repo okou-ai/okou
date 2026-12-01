@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.81.0](https://github.com/okou-ai/okou/compare/ios-v0.80.0...ios-v0.81.0) (2026-12-01)
+
+
+### Features
+
+* **ios:** add chat message cards and sheets to design system catalog ([#52335](https://github.com/okou-ai/okou/issues/52335)) ([bf6b582](https://github.com/okou-ai/okou/commit/bf6b582d7505582e445f9a62f7a64dc009aed78b))
+
 ## [0.80.0](https://github.com/okou-ai/okou/compare/ios-v0.79.0...ios-v0.80.0) (2026-12-01)
 
 

@@ -30,9 +30,9 @@ use tokio_util::task::AbortOnDropHandle;
 /// Per-run options for event whitelist filtering and local activity snapshot persistence.
 #[derive(Clone, Debug, Default)]
 pub(super) struct EventDeliveryOptions {
-    /// Static per-run debug flag (`Some(false)` filters non-whitelisted events;
-    /// `Some(true)` or `None` streams all events for debug / API rollback compat).
-    pub(super) debug_run: Option<bool>,
+    /// Static per-run debug flag (`false` applies the non-debug whitelist;
+    /// `true` streams all events).
+    pub(super) debug_run: bool,
     /// Optional path to persist the bounded local activity snapshot JSON.
     pub(super) activity_snapshot_path: Option<PathBuf>,
 }
@@ -40,7 +40,7 @@ pub(super) struct EventDeliveryOptions {
 /// Non-debug event delivery whitelist.
 ///
 /// Only events consumed by required API projections (`captureRunNativeSession$`,
-/// `assistantEventItems`, `resultText`) are pushed over HTTP when `debug_run == Some(false)`.
+/// `assistantEventItems`, `resultText`) are pushed over HTTP when `debug_run == false`.
 pub(crate) fn should_deliver_event_in_non_debug_mode(event: &serde_json::Value) -> bool {
     let Some(event_type) = event.get("type").and_then(serde_json::Value::as_str) else {
         return false;
@@ -108,7 +108,7 @@ pub(super) struct EventDeliverySender {
     byte_budget: Arc<Semaphore>,
     pressure: Arc<DeliveryPressure>,
     payload_envelope: Arc<events::EventPayloadEnvelope>,
-    debug_run: Option<bool>,
+    debug_run: bool,
     activity_snapshot: Arc<Mutex<ActivitySnapshotStore>>,
 }
 
@@ -168,10 +168,7 @@ impl EventDeliverySender {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             store.record_event(sequence, &event);
         }
-        // Release 1 -> Release 2 rollback compatibility (surface: guest-agent event delivery,
-        // gate: OKOU_DEBUG_RUN unset -> debug_run == None streams all events when launched by
-        // an older pre-Release 1 API). Only explicit `Some(false)` applies the whitelist.
-        if self.debug_run == Some(false) && !should_deliver_event_in_non_debug_mode(&event) {
+        if !self.debug_run && !should_deliver_event_in_non_debug_mode(&event) {
             return Ok(());
         }
         let framework = match framework {
