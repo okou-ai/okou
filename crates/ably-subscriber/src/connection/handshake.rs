@@ -33,34 +33,38 @@ pub(super) async fn send_protocol_pong(
     Ok(())
 }
 
+async fn next_handshake_message(
+    transport: &mut PendingWsTransport,
+) -> Result<Option<ProtocolMessage>, Error> {
+    while let Some(frame) = transport.read_mut()?.next().await {
+        let tungstenite::Message::Binary(data) = frame? else {
+            continue;
+        };
+        let msg = decode_msg(&data)?;
+        match msg.action {
+            action::PING => send_protocol_pong(transport.write_mut()?, msg.id).await?,
+            action::PONG => {}
+            _ => return Ok(Some(msg)),
+        }
+    }
+    Ok(None)
+}
+
 pub(super) async fn wait_for_connected(
     transport: &mut PendingWsTransport,
 ) -> Result<ProtocolMessage, Error> {
-    while let Some(frame) = transport.read_mut()?.next().await {
-        let frame = frame?;
-        if let tungstenite::Message::Binary(data) = frame {
-            let msg = decode_msg(&data)?;
-            match msg.action {
-                action::CONNECTED => return Ok(msg),
-                action::PING => send_protocol_pong(transport.write_mut()?, msg.id).await?,
-                action::PONG => {}
-                action::ERROR => {
-                    let err = error_or_unknown(msg.error);
-                    return Err(Error::Protocol {
-                        code: err.code,
-                        message: protocol_error_message(err.message),
-                    });
-                }
-                action::DISCONNECTED => {
-                    let err = error_or_unknown(msg.error);
-                    return Err(Error::Protocol {
-                        code: err.code,
-                        message: protocol_error_message(err.message),
-                    });
-                }
-                _ => {
-                    tracing::info!(action = msg.action, "Ignoring pre-CONNECTED message");
-                }
+    while let Some(msg) = next_handshake_message(transport).await? {
+        match msg.action {
+            action::CONNECTED => return Ok(msg),
+            action::ERROR | action::DISCONNECTED => {
+                let err = error_or_unknown(msg.error);
+                return Err(Error::Protocol {
+                    code: err.code,
+                    message: protocol_error_message(err.message),
+                });
+            }
+            _ => {
+                tracing::info!(action = msg.action, "Ignoring pre-CONNECTED message");
             }
         }
     }
@@ -98,55 +102,49 @@ pub(super) async fn wait_for_attach_outcome(
     transport: &mut PendingWsTransport,
     channel: &str,
 ) -> Result<AttachOutcome, Error> {
-    while let Some(frame) = transport.read_mut()?.next().await {
-        let frame = frame?;
-        if let tungstenite::Message::Binary(data) = frame {
-            let msg = decode_msg(&data)?;
-            match msg.action {
-                action::PING => send_protocol_pong(transport.write_mut()?, msg.id).await?,
-                action::PONG => {}
-                action::ATTACHED => {
-                    if msg.channel.as_deref() == Some(channel) {
-                        return Ok(AttachOutcome::Attached {
-                            channel_serial: msg.channel_serial,
-                        });
-                    }
-                }
-                action::ERROR => {
-                    let err = error_or_unknown(msg.error);
-                    if let Some(msg_channel) = msg.channel.as_deref() {
-                        if msg_channel != channel {
-                            continue;
-                        }
-                        if err.code == 80016 {
-                            return Ok(AttachOutcome::RetryAttach(err));
-                        }
-                    }
-                    return Err(Error::Protocol {
-                        code: err.code,
-                        message: protocol_error_message(err.message),
+    while let Some(msg) = next_handshake_message(transport).await? {
+        match msg.action {
+            action::ATTACHED => {
+                if msg.channel.as_deref() == Some(channel) {
+                    return Ok(AttachOutcome::Attached {
+                        channel_serial: msg.channel_serial,
                     });
                 }
-                action::DETACHED => {
-                    if msg.channel.as_deref() == Some(channel) {
-                        return Ok(AttachOutcome::Detached(detached_error_or_default(
-                            msg.error,
-                        )));
+            }
+            action::ERROR => {
+                let err = error_or_unknown(msg.error);
+                if let Some(msg_channel) = msg.channel.as_deref() {
+                    if msg_channel != channel {
+                        continue;
+                    }
+                    if err.code == 80016 {
+                        return Ok(AttachOutcome::RetryAttach(err));
                     }
                 }
-                action::DISCONNECTED => {
-                    let err = error_or_unknown(msg.error.clone());
-                    return Err(Error::Protocol {
-                        code: err.code,
-                        message: protocol_disconnect_reason(msg.error),
-                    });
+                return Err(Error::Protocol {
+                    code: err.code,
+                    message: protocol_error_message(err.message),
+                });
+            }
+            action::DETACHED => {
+                if msg.channel.as_deref() == Some(channel) {
+                    return Ok(AttachOutcome::Detached(detached_error_or_default(
+                        msg.error,
+                    )));
                 }
-                action::CLOSED => {
-                    return Ok(AttachOutcome::Closed(closed_error_or_default(msg.error)));
-                }
-                _ => {
-                    tracing::info!(action = msg.action, "Ignoring pre-ATTACHED message");
-                }
+            }
+            action::DISCONNECTED => {
+                let err = error_or_unknown(msg.error.clone());
+                return Err(Error::Protocol {
+                    code: err.code,
+                    message: protocol_disconnect_reason(msg.error),
+                });
+            }
+            action::CLOSED => {
+                return Ok(AttachOutcome::Closed(closed_error_or_default(msg.error)));
+            }
+            _ => {
+                tracing::info!(action = msg.action, "Ignoring pre-ATTACHED message");
             }
         }
     }
@@ -166,11 +164,7 @@ async fn wait_for_attached(
             code: err.code,
             message: channel_detached_message(&err.message),
         }),
-        AttachOutcome::RetryAttach(err) => Err(Error::Protocol {
-            code: err.code,
-            message: protocol_error_message(err.message),
-        }),
-        AttachOutcome::Closed(err) => Err(Error::Protocol {
+        AttachOutcome::RetryAttach(err) | AttachOutcome::Closed(err) => Err(Error::Protocol {
             code: err.code,
             message: protocol_error_message(err.message),
         }),
