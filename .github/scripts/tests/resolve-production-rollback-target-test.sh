@@ -18,6 +18,7 @@ model_provider_placeholder_reader_floor=$(<"${repo_root}/.github/rollback-floors
 connector_resource_split_floor=$(<"${repo_root}/.github/rollback-floors/connector-resource-split")
 retired_billing_issuance_floor=$(<"${repo_root}/.github/rollback-floors/retired-billing-issuance")
 decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-storage-capacity-reader")
+run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
 data_router_response_id_floor=$(<"${repo_root}/.github/rollback-floors/data-router-response-id")
 connector_diagnostic_targets_floor=$(<"${repo_root}/.github/rollback-floors/connector-diagnostic-targets")
@@ -140,6 +141,8 @@ case "${1:-}" in
       else
         [ "${MOCK_WORKFLOW_DOWNLOAD_API_VALID:-1}" = "1" ]
       fi
+    elif [ "${3:-}" = "$MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API" ]; then
+      [ "${4:-}" = "origin/main" ] || [ "${MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "$MOCK_RUN_EVENTS_FLOOR" ]; then
       case "${4:-}" in
         origin/main) exit 0 ;;
@@ -662,6 +665,10 @@ case "${1:-}" in
       printf '%s\n' "${MOCK_HOME_CACHE_CAPACITY_READER_COMMIT-$MOCK_HOME_CACHE_CAPACITY_READER_FLOOR}"
       exit 0
     fi
+    if [ "${2:-}" = "origin/main:.github/rollback-floors/run-events-columns-independent-api" ]; then
+      printf '%s\n' "$MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API"
+      exit 0
+    fi
     if [ "${2:-}" = "origin/main:.github/rollback-floors/run-events-release-1" ]; then
       printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
       exit 0
@@ -792,6 +799,7 @@ run_resolver() {
     MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR="$connector_resource_split_floor" \
     MOCK_RETIRED_BILLING_ISSUANCE_FLOOR="$retired_billing_issuance_floor" \
     MOCK_DECODED_STORAGE_READER_FLOOR="$decoded_storage_reader_floor" \
+    MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
     MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR="$data_router_response_id_floor" \
     MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR="$connector_diagnostic_targets_floor" \
@@ -1231,6 +1239,14 @@ run_resolver "${tmp_dir}/managed-data-runtime-exact.output" \
   >"${tmp_dir}/managed-data-runtime-exact.log"
 grep -qx "target_commit=b220a504c5e633de162791f1216c4458188ffe72" \
   "${tmp_dir}/managed-data-runtime-exact.output" || fail "exact Data runtime preparation must remain eligible"
+
+: >"${tmp_dir}/boundaries.log"
+assert_failure "predates the Run events column-independent API" \
+  run_resolver "${tmp_dir}/run-events-columns-independent-api.output" MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API_VALID=0
+[ ! -s "${tmp_dir}/run-events-columns-independent-api.output" ] || fail "column-dependent API must not publish rollback outputs"
+if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
+  fail "column-dependent API must fail before deployment or host access"
+fi
 
 for component in API RUNNER; do
   : >"${tmp_dir}/boundaries.log"

@@ -155,6 +155,7 @@ readonly TEMPLATE_GUIDANCE_BUNDLE_READER_PATH=.github/rollback-floors/template-g
 readonly TEMPLATE_GUIDANCE_BUNDLE_WRITER_PATH=.github/rollback-floors/template-guidance-bundle-writer
 readonly OFFICIAL_WORKFLOW_ARTIFACT_READER_PATH=turbo/packages/core/src/official-workflow-artifact.ts
 readonly CONTENT_BUNDLE_ARCHIVE_READER_PATH=.github/rollback-floors/content-bundle-archive-reader
+readonly RUN_EVENTS_COLUMNS_INDEPENDENT_API_PATH=.github/rollback-floors/run-events-columns-independent-api
 readonly RUN_EVENTS_RELEASE_1_PATH=.github/rollback-floors/run-events-release-1
 readonly RUN_WEBHOOK_PATHS_PATH=.github/rollback-floors/run-mitm-webhooks
 readonly BROWSER_SESSION_MUTATIONS_PATH=.github/rollback-floors/browser-session-mutations
@@ -1424,6 +1425,17 @@ if [[ ! "$run_events_floor" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancest
 fi
 if ! git merge-base --is-ancestor "$run_events_floor" "$TARGET_COMMIT"; then
   fail "Rollback API target predates Run events Release 1: ${run_events_floor}."
+fi
+
+# Release 2 removed the runtime SQL dependency on the four retired columns.
+if ! run_events_columns_independent_api=$(git show "origin/main:${RUN_EVENTS_COLUMNS_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the Run events column-independent API rollback floor from main."
+fi
+if [[ ! "$run_events_columns_independent_api" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$run_events_columns_independent_api" origin/main; then
+  fail "Invalid Run events column-independent API rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$run_events_columns_independent_api" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates the Run events column-independent API: ${run_events_columns_independent_api}."
 fi
 
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
