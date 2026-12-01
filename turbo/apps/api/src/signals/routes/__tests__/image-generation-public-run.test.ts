@@ -26,7 +26,11 @@ import { usageRecordRoutes } from "../usage-record";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksBuiltInGenerationRoutes } from "../webhooks-built-in-generations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { createImageRun, tokenRequest } from "./helpers/public-image-run";
+import {
+  createImageIoTestApp,
+  createImageRun,
+  tokenRequest,
+} from "./helpers/public-image-run";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -178,6 +182,23 @@ async function usageRecord(image: ActiveImage) {
   return (
     await accept(usage.get({ headers: image.session(), query: {} }), [200])
   ).body;
+}
+
+async function expectImageSlotsFull(image: ActiveImage) {
+  const app = createImageIoTestApp(context, image);
+  const response = await app.request("/api/image-io/generate", {
+    method: "POST",
+    headers: { ...image.headers, "content-type": "application/json" },
+    body: JSON.stringify({ prompt, size: "1024x1024" }),
+  });
+  expect(response.status).toBe(429);
+  await expect(response.json()).resolves.toStrictEqual({
+    error: {
+      code: "BUILT_IN_RUN_CONCURRENCY_LIMIT",
+      message:
+        "This run already has 3 built-in generations in progress, which is the limit. Keep at most 3 in flight and start the next one only after an earlier one finishes.",
+    },
+  });
 }
 
 function artifactWrites() {
@@ -456,6 +477,63 @@ test(
         status: "cancelled",
       },
     );
+  },
+);
+
+test(
+  "image-io-generate-010 admits three pending images and rejects a fourth before it reaches Fal",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const image = await activeImage("gpt-image-1", 10_000);
+    await accept(image.submit(), [202]);
+    await accept(image.submit(), [202]);
+    await accept(image.submit(), [202]);
+    await expectImageSlotsFull(image);
+    expect(image.requests).toStrictEqual(
+      Array.from({ length: 3 }, () => {
+        return expect.objectContaining({
+          authorization: "Key image-fixture-fal-key",
+          body: expect.objectContaining({
+            prompt,
+            image_size: "1024x1024",
+            num_images: 1,
+            output_format: "png",
+            quality: "medium",
+            background: "auto",
+            openai_api_key: "image-fixture-openai-key",
+          }),
+        });
+      }),
+    );
+    await expect(imageCredits(image)).resolves.toBe(image.initialCredits);
+  },
+);
+
+test(
+  "image-io-generate-012 reclaims one image slot on completion and keeps it occupied on callback replay",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const image = await activeImage("gpt-image-1", 10_000);
+    const first = await accept(image.submit({ outputFormat: "webp" }), [202]);
+    await accept(image.submit(), [202]);
+    await accept(image.submit(), [202]);
+    await expectImageSlotsFull(image);
+
+    const id = first.body.generationId;
+    const completion = successfulImage("result.webp");
+    await image.settle(id, completion);
+    await expect(readGeneration(image, id)).resolves.toMatchObject({
+      status: "completed",
+      result: { creditsCharged: 42, contentType: "image/webp" },
+    });
+    await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 42);
+
+    const replacement = await accept(image.submit(), [202]);
+    expect(replacement.body.generationId).not.toBe(id);
+    await image.settle(id, completion);
+    await expectImageSlotsFull(image);
+    expect(image.requests).toHaveLength(4);
+    await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 42);
   },
 );
 

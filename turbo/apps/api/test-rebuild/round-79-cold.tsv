@@ -56,3 +56,6 @@ src/signals/routes/__tests__/browser-public-run.test.ts	browser-reclaim-001 (1/2
 src/signals/routes/__tests__/browser-public-run.test.ts	browser-reclaim-001 (2/2)	r79-revisit-accepted: both independent paths settle one canonical ID	898.6,984.2,958.2	958.2	984.2	1000	0
 src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-callbacks-discord-004	r79-held: channel move and replay were verified in the probe, but the optimized two-Run cold journey exceeded its 1000 ms budget in one sample	990.5,1003.5,948.8	990.5	1003.5	1000	0
 src/signals/routes/__tests__/discord-active-input-public-run.test.ts	discord-ingress-054	r79-revisit-accepted	884.0,878.1,858.7	878.1	884.0	1000	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-010	r79-revisit-accepted	955.8,722.1,715.1	722.1	955.8	1000	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-012	r79-revisit-accepted	998.2,839.4,879.7	879.7	998.2	1000	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-027	r79-overlimit-held	1183.8,1152.3,803.4	1152.3	1183.8	1000	2
