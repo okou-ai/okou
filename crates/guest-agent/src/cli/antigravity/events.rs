@@ -301,28 +301,10 @@ impl<'a> EventProjector<'a> {
         if self.completed_tools.contains(tool_call_id) || self.active_tools.contains(tool_call_id) {
             return Ok(events);
         }
-        if self.active_tools.len() + self.completed_tools.len() >= MAX_TOOL_CALLS {
-            return Err(AgentError::Execution(
-                "Antigravity tool call count exceeded the guest limit".into(),
-            ));
-        }
-        let name = update
-            .get("name")
-            .and_then(Value::as_str)
-            .ok_or_else(|| AgentError::Execution("Missing Antigravity tool name".into()))?;
-        let input = update
-            .get("rawInput")
-            .or_else(|| update.get("args"))
-            .cloned()
-            .unwrap_or_else(|| json!({}));
+        let tool_use = self.project_new_tool_use(tool_call_id, update)?;
         self.active_tools.insert(tool_call_id.to_owned());
         self.ends_with_quota_notice = false;
-        events.push(self.assistant_event(json!({
-            "type": "tool_use",
-            "id": tool_call_id,
-            "name": name,
-            "input": input,
-        })));
+        events.push(tool_use);
         Ok(events)
     }
 
@@ -348,26 +330,7 @@ impl<'a> EventProjector<'a> {
             if let Some(text_event) = self.flush_active_text() {
                 events.push(text_event);
             }
-            if self.active_tools.len() + self.completed_tools.len() >= MAX_TOOL_CALLS {
-                return Err(AgentError::Execution(
-                    "Antigravity tool call count exceeded the guest limit".into(),
-                ));
-            }
-            let name = update
-                .get("name")
-                .and_then(Value::as_str)
-                .ok_or_else(|| AgentError::Execution("Missing Antigravity tool name".into()))?;
-            let input = update
-                .get("rawInput")
-                .or_else(|| update.get("args"))
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            events.push(self.assistant_event(json!({
-                "type": "tool_use",
-                "id": tool_call_id,
-                "name": name,
-                "input": input,
-            })));
+            events.push(self.project_new_tool_use(tool_call_id, update)?);
         }
         self.completed_tools.insert(tool_call_id.to_owned());
         self.ends_with_quota_notice = false;
@@ -392,6 +355,33 @@ impl<'a> EventProjector<'a> {
             }
         }));
         Ok(events)
+    }
+
+    fn project_new_tool_use(
+        &mut self,
+        tool_call_id: &str,
+        update: &Map<String, Value>,
+    ) -> Result<Value, AgentError> {
+        if self.active_tools.len() + self.completed_tools.len() >= MAX_TOOL_CALLS {
+            return Err(AgentError::Execution(
+                "Antigravity tool call count exceeded the guest limit".into(),
+            ));
+        }
+        let name = update
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| AgentError::Execution("Missing Antigravity tool name".into()))?;
+        let input = update
+            .get("rawInput")
+            .or_else(|| update.get("args"))
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        Ok(self.assistant_event(json!({
+            "type": "tool_use",
+            "id": tool_call_id,
+            "name": name,
+            "input": input,
+        })))
     }
 
     fn assistant_event(&mut self, content: Value) -> Value {
