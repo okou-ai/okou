@@ -629,13 +629,17 @@ impl StoragePlan {
         self.has_storage_work() || !self.artifacts.is_empty()
     }
 
-    /// The existing Instructions check can observe this root without another RPC.
+    /// The existing Instructions check can confirm that the reused root is a directory.
     pub fn needs_only_memory_root_check(&self, mount: &str) -> bool {
         matches!(
             self.artifacts.as_slice(),
             [artifact] if artifact.mount_path == mount
                 && artifact.vas_storage_name == wire::MEMORY_STORAGE_NAME
-                && matches!(artifact.action, ArtifactAction::ReuseOrRepair { .. })
+                && matches!(
+                    artifact.action,
+                    ArtifactAction::ReuseOrRepair { .. }
+                        | ArtifactAction::PrepareEmpty { cached: true }
+                )
         ) && !self.has_storage_work()
     }
 
