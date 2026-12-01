@@ -140,10 +140,14 @@ enum OkouWidgetLink {
   static let voice = URL(string: scheme + "://widget/voice")!
 
   static func chat(_ chat: OkouWidgetChat, workspaceID: String) -> URL {
+    Self.chat(id: chat.id, workspaceID: workspaceID)
+  }
+
+  static func chat(id: String, workspaceID: String) -> URL {
     var components = URLComponents()
     components.scheme = scheme
     components.host = "widget"
-    components.path = "/chat/" + chat.id
+    components.path = "/chat/" + id
     components.queryItems = [URLQueryItem(name: "workspace", value: workspaceID)]
     return components.url ?? newChat
   }

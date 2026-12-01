@@ -14,6 +14,7 @@
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>UIAppFonts</key>
     <array><string>Geist.ttf</string><string>GeistMono.ttf</string></array>
+    <key>NSSupportsLiveActivities</key><true/>
     <key>UIBackgroundModes</key><array><string>remote-notification</string></array>
     <key>APNsEnvironment</key><string>$(APS_ENVIRONMENT)</string>
     <key>NotificationAppGroup</key><string>group.ai.okou.ios</string>

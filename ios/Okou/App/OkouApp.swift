@@ -118,6 +118,11 @@ struct OkouApp: App {
       }
       .modifier(OkouAppearance())
       .task {
+        #if DEBUG
+          if let scenario = OkouTaskActivityDemo.scenario {
+            await OkouTaskActivityDemo.start(scenario)
+          }
+        #endif
         if let lifecycle {
           await lifecycle.run()
         } else {
