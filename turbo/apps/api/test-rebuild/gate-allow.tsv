@@ -163,3 +163,4 @@ integrations.bdd-054	^\[WARN\]\[InternalCallbacksSlackChat\] Canonical Slack del
 integrations-wechat-042	^\[WARN\]\[api:wechat:connect\] WeChat welcome failed \{$	Tencent deliberately returns HTTP 503 for the first welcome, which must remain unknown in public history.
 feishu-conversation-018	^\[WARN\]\[FeishuDispatch\] Failed to load Feishu conversation history \{$	Lark deliberately returns HTTP 500 for chat history. The test verifies that the request still dispatches with the surviving thread context.
 internal-callbacks-discord-048	^\[WARN\]\[DiscordRunTyping\] Discord typing indicator was not sent \{$	Discord intentionally rejects typing; the accepted final reply remains visible.
+discord-chat-write-compatibility-001	^\[WARN\]\[webhook:complete\] Run failed \{$	The signed Run completion deliberately reports failure; the Chat event and the native safe reply each occur once.

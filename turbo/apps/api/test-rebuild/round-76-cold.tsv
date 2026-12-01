@@ -13,3 +13,6 @@ src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callba
 src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-018	first-sweep	774.2,904.6,835.1	835.1	904.6	1000	0
 src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-048	first-sweep	851.9,871.7,891.6	871.7	891.6	1000	0
 src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-001 (1/2)	split-gate	1021.8	1021.8	1021.8	-	1
+src/signals/routes/__tests__/discord-native-tool-authority-public-run.test.ts	integrations-discord-files-002	first-sweep	803.7,725.2,751.7	751.7	803.7	1000	0
+src/signals/routes/__tests__/discord-native-tool-authority-public-run.test.ts	integrations-discord-native-031	first-sweep	765.5,778.7,733.3	765.5	778.7	800	0
+src/signals/routes/__tests__/discord-native-tool-authority-public-run.test.ts	discord-chat-write-compatibility-001	first-sweep	771.2,783.0,778.7	778.7	783.0	800	0
