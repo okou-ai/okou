@@ -170,7 +170,7 @@ fn apply_guest_instructions(overrides: &MockSandboxOverrides, root: &Path, first
     }
 }
 
-fn instruction_check(overrides: &MockSandboxOverrides, root: &Path, framework: &str) {
+fn restored_instruction_check(overrides: &MockSandboxOverrides, root: &Path, framework: &str) {
     let metadata = serde_json::to_vec(&InstructionCheck {
         framework: framework.into(),
         check_memory_root: false,
@@ -179,20 +179,20 @@ fn instruction_check(overrides: &MockSandboxOverrides, root: &Path, framework: &
     let checked =
         guest_storage_apply::check_agent_instructions(&guest_path(root, "/home/user"), &metadata);
     let result = match checked {
-        Ok(present) => {
-            sandbox::ExecResult::new(0, serde_json::to_vec(&present).unwrap(), Vec::new())
-        }
-        Err(error) => {
-            let exit_code = match guest_storage_apply::ApplyFailure::from_target_io(&error) {
-                guest_storage_apply::ApplyFailure::TargetUnavailable => {
-                    guest_storage_apply::TARGET_UNAVAILABLE_EXIT_CODE
-                }
-                guest_storage_apply::ApplyFailure::Failed => 1,
-            };
-            sandbox::ExecResult::new(exit_code, Vec::new(), Vec::new())
-        }
+        Ok(checked) if checked.instructions_current => RestoredInstructionCheck::Current,
+        Ok(_) => RestoredInstructionCheck::Missing,
+        Err(error) => match guest_storage_apply::ApplyFailure::from_target_io(&error) {
+            guest_storage_apply::ApplyFailure::TargetUnavailable => {
+                RestoredInstructionCheck::TargetUnavailable
+            }
+            guest_storage_apply::ApplyFailure::Failed => RestoredInstructionCheck::Failed,
+        },
     };
-    overrides.add_exec_result_matcher(" --instructions-check-stdin", result);
+    overrides.push_guest_state_restore_result(Ok(sandbox::ExecResult::new(
+        result as i32,
+        Vec::new(),
+        Vec::new(),
+    )));
 }
 
 #[tokio::test]
@@ -268,11 +268,13 @@ async fn instruction_storage_reuses_applied_files_and_refreshes_changed_versions
                     "instructions",
                 );
                 current.run_id = runner_types::ids::RunId::new_v4();
-                if matches!(step, 1 | 2) {
-                    instruction_check(&overrides, guest.path(), framework);
+                let check = matches!(step, 1 | 2);
+                if check {
+                    restored_instruction_check(&overrides, guest.path(), framework);
                 }
                 let first_storage = overrides.storage_manifest_calls().len();
                 let first_exec = overrides.agent_instructions_calls().len();
+                let first_restore = overrides.guest_state_restore_calls().len();
                 let (mut outcome, _) = if let Some(sandbox) = idle.take() {
                     execute_job_reuse(
                         sandbox,
@@ -299,6 +301,28 @@ async fn instruction_storage_reuses_applied_files_and_refreshes_changed_versions
                 assert_eq!(outcome.exit_code(), 0, "{:?}", outcome.error());
                 if let Some(report) = outcome.startup_report.take() {
                     report.finish().await;
+                }
+                if step > 0 {
+                    let restores = overrides.guest_state_restore_calls();
+                    let [restore] = &restores[first_restore..] else {
+                        panic!("expected one exact-reuse restore");
+                    };
+                    let checked = restore
+                        .instruction_check
+                        .as_deref()
+                        .map(|input| serde_json::from_str::<InstructionCheck>(input).unwrap());
+                    assert_eq!(
+                        checked,
+                        check.then(|| InstructionCheck {
+                            framework: framework.into(),
+                            check_memory_root: false,
+                        })
+                    );
+                    assert!(
+                        overrides.agent_instructions_calls()[first_exec..]
+                            .iter()
+                            .all(|call| call.operation != InstructionOperation::Check)
+                    );
                 }
                 apply_guest_storage(&overrides, guest.path(), first_storage, None);
                 apply_guest_instructions(&overrides, guest.path(), first_exec);
@@ -476,7 +500,9 @@ async fn cancelled_preparation_reuses_only_instructions_applied_to_the_final_fil
             cancelled.storage_fingerprints,
         )
         .await;
-        instruction_check(&overrides, guest.path(), "claude-code");
+        if cancel_during_bootstrap {
+            restored_instruction_check(&overrides, guest.path(), "claude-code");
+        }
         let first_storage = overrides.storage_manifest_calls().len();
         let first_exec = overrides.agent_instructions_calls().len();
         let (mut next, _) = execute_job_reuse(
@@ -683,7 +709,7 @@ async fn large_instruction_package_streams_and_applies_the_complete_file() {
         outcome.storage_fingerprints,
     )
     .await;
-    instruction_check(&overrides, guest.path(), "codex");
+    restored_instruction_check(&overrides, guest.path(), "codex");
     let mut next_context = instruction_context(
         &hash,
         archive_size,
@@ -961,7 +987,7 @@ async fn large_workflow_archive_downloads_through_ordinary_guest_passthrough() {
 }
 
 #[tokio::test]
-async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root() {
+async fn reused_memory_keeps_a_present_root_and_repairs_a_missing_root() {
     use crate::home_image_cache::HomeImageCache;
     use crate::idle_pool::{
         IdlePool, IdlePoolConfig, IdleUnparkResult, ParkResult, ParkedIdleCandidate,
@@ -977,6 +1003,7 @@ async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root()
         Fresh,
         Prewarmed,
         PrewarmedWithRestore,
+        Exact,
     }
 
     let memory_mount = "/home/user/.codex/memories";
@@ -991,6 +1018,8 @@ async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root()
         (false, false, HomeStart::PrewarmedWithRestore),
         (true, true, HomeStart::PrewarmedWithRestore),
         (false, true, HomeStart::Fresh),
+        (true, true, HomeStart::Exact),
+        (false, true, HomeStart::Exact),
     ] {
         let directory = tempfile::tempdir().unwrap();
         let mut config = super::support::test_executor_config(directory.path()).await;
@@ -1027,7 +1056,10 @@ async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root()
                 "https://unreachable.invalid/workflow",
             ));
         let fingerprints = current.storage_fingerprints();
-        seed_home_image_cache_with_fingerprints(&home, &paths, session, 16, &fingerprints).await;
+        if !matches!(start, HomeStart::Exact) {
+            seed_home_image_cache_with_fingerprints(&home, &paths, session, 16, &fingerprints)
+                .await;
+        }
 
         let guest = tempfile::tempdir().unwrap();
         let root = guest.path();
@@ -1095,6 +1127,17 @@ async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root()
                 CancellationToken::new(),
             )
             .await
+        } else if matches!(start, HomeStart::Exact) {
+            let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
+            let source_ip = sandbox.source_ip().to_string();
+            let (idle, _lease) = make_reusable_idle_sandbox_with_fingerprints(
+                sandbox,
+                source_ip,
+                session,
+                fingerprints.clone(),
+            )
+            .await;
+            execute_job_reuse(idle, current, &config, &params, CancellationToken::new()).await
         } else {
             let candidate = ParkedIdleCandidate::blank(
                 Box::new(MockSandbox::with_overrides(
@@ -1129,10 +1172,20 @@ async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root()
         };
 
         assert_eq!(outcome.exit_code(), 0, "{:?}", outcome.error());
-        assert_eq!(outcome.home_reuse_result, Some(HomeReuseResult::Reused));
+        assert_eq!(
+            outcome.home_reuse_result,
+            Some(if matches!(start, HomeStart::Exact) {
+                HomeReuseResult::SandboxReused
+            } else {
+                HomeReuseResult::Reused
+            })
+        );
         assert_eq!(
             overrides.home_drive_replacements().len(),
-            usize::from(!matches!(start, HomeStart::Fresh))
+            usize::from(matches!(
+                start,
+                HomeStart::Prewarmed | HomeStart::PrewarmedWithRestore
+            ))
         );
         assert_eq!(outcome.storage_fingerprints, fingerprints);
         let checks = overrides.agent_instructions_calls();
@@ -1447,7 +1500,6 @@ async fn instruction_reuse_reapplies_after_storage_reconciles_its_parent() {
             previous,
         )
         .await;
-        instruction_check(&overrides, guest.path(), "codex");
         let first_storage = overrides.storage_manifest_calls().len();
         let first_exec = overrides.agent_instructions_calls().len();
         let (mut next, _) = execute_job_reuse(
@@ -1532,7 +1584,7 @@ async fn instruction_reuse_preserves_edits_when_cleanup_replaces_a_symlink_mount
         previous,
     )
     .await;
-    instruction_check(&overrides, guest.path(), "codex");
+    restored_instruction_check(&overrides, guest.path(), "codex");
     let (mut next, _) = execute_job_reuse(
         idle,
         current,
@@ -1545,11 +1597,12 @@ async fn instruction_reuse_preserves_edits_when_cleanup_replaces_a_symlink_mount
     if let Some(report) = next.startup_report.take() {
         report.finish().await;
     }
-    let calls = overrides.agent_instructions_calls();
+    let calls = overrides.guest_state_restore_calls();
     let [check] = calls.as_slice() else {
         panic!("expected a single Instructions check");
     };
-    assert_eq!(check.operation, InstructionOperation::Check);
+    assert!(check.instruction_check.is_some());
+    assert!(overrides.agent_instructions_calls().is_empty());
 
     apply_guest_storage(&overrides, guest.path(), 0, None);
     assert!(!fs::symlink_metadata(&skill_dir).unwrap().is_symlink());
@@ -1667,7 +1720,9 @@ async fn instruction_reuse_with_parent_reconciliation(case: InstructionParentCas
         first.storage_fingerprints,
     )
     .await;
-    instruction_check(&overrides, guest.path(), "codex");
+    if !aliased_parent {
+        restored_instruction_check(&overrides, guest.path(), "codex");
+    }
     let first_storage = overrides.storage_manifest_calls().len();
     let first_exec = overrides.agent_instructions_calls().len();
     let (mut next, _) = execute_job_reuse(
