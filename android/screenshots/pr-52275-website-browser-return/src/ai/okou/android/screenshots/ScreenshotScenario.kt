@@ -62,8 +62,7 @@ class ScreenshotScenario {
 
             val before = scrollPreview(browser)
             launchBrowser()
-            assertTrue(device.pressBack())
-            assertFocused(browser)
+            returnFromBrowser()
             assertEquals(before, actionBounds(browser))
             node(By.text(fixture.site.title))
             node(cover)
@@ -95,8 +94,7 @@ class ScreenshotScenario {
                 } else respond(request)
             }
             try {
-                assertTrue(device.pressBack())
-                assertFocused(browser)
+                returnFromBrowser()
                 release.countDown()
                 node(By.text("You don’t have access to this artifact"))
                 assertFalse(device.hasObject(By.copy(browser).pkg(app.packageName)))
@@ -134,6 +132,12 @@ class ScreenshotScenario {
         await("Android opened $browserPackage from the website action") {
             device.currentPackageName == browserPackage
         }
+    }
+
+    private fun returnFromBrowser() {
+        // A successful return can outlive UiAutomator's window-event timeout.
+        device.pressBack()
+        assertFocused(browser)
     }
 
     private fun scrollPreview(selector: BySelector): android.graphics.Rect {
