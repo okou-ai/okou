@@ -63,6 +63,12 @@ class ScreenshotScenario {
                         device.awaitChatList(app)
                         findText(app.getString(R.string.for_you)).click()
                         findText(FIRST_SUGGESTION_TITLE)
+                        if (narrow) {
+                            val next = checkNotNull(device.findObject(By.pkg(app.packageName).desc(app.getString(R.string.for_you_next))))
+                            val start = next.visibleBounds.top - device.displayHeight / 25
+                            val x = device.displayWidth / 2
+                            check(device.swipe(x, start, x, start - device.displayHeight / 4, 30))
+                        }
                         val actions = listOf(R.string.for_you_write, R.string.for_you_later, R.string.for_you_feedback)
                             .map { findText(app.getString(it)) }
                         val rows = actions.map { it.visibleBounds }.groupBy { it.centerY() }.values
@@ -73,7 +79,7 @@ class ScreenshotScenario {
                         actions.last().click()
                         findText(app.getString(R.string.for_you_feedback_title))
                         findText(app.getString(R.string.settings_cancel)).click()
-                        findText(FIRST_SUGGESTION_TITLE)
+                        check(device.wait(Until.gone(By.pkg(app.packageName).text(app.getString(R.string.for_you_feedback_title))), 8_000))
                         findText(app.getString(R.string.for_you_later)).click()
                         findText(NEXT_SUGGESTION_TITLE)
                         check(fixture.feedback.size == 1)
