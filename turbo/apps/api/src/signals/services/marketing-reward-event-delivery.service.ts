@@ -23,33 +23,55 @@ import {
   MARKETING_REWARD_INVITATION_AUTHORITY_HANDLER_VERSION,
 } from "./marketing-reward-event-publication";
 
+import {
+  ATOM_WORKFLOW_EVENT_JOB_KIND,
+  atomWorkflowEventJobId,
+} from "./workflow-reward-source-publication";
+
+interface EventDestination {
+  readonly kind:
+    | typeof MARKETING_REWARD_EVENT_JOB_KIND
+    | typeof ATOM_WORKFLOW_EVENT_JOB_KIND;
+  readonly url: URL;
+  readonly secret: string;
+}
+
+export function atomWorkflowEventDestination(): EventDestination | undefined {
+  const origin = env("ATOM_WORKFLOW_EVENTS_ORIGIN");
+  const secret = env("ATOM_WORKFLOW_EVENTS_SECRET");
+  if (origin && secret) {
+    return {
+      kind: ATOM_WORKFLOW_EVENT_JOB_KIND,
+      url: new URL("/api/internal/workflow-events", origin),
+      secret,
+    };
+  }
+  return undefined;
+}
+
 const requestEventReceipt$ = command(
   async (
     _,
     args: {
       readonly event: MarketingRewardSourceEvent;
-      readonly origin: string;
-      readonly secret: string;
+      readonly destination: EventDestination;
     },
     signal: AbortSignal,
   ) => {
     const { event } = args;
-    const response = await fetch(
-      new URL("/api/internal/marketing/get-started/events", args.origin),
-      {
-        method: "POST",
-        redirect: "error",
-        headers: {
-          authorization: `Bearer ${args.secret}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify(event),
-        signal,
+    const response = await fetch(args.destination.url, {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        authorization: `Bearer ${args.destination.secret}`,
+        "content-type": "application/json",
       },
-    );
+      body: JSON.stringify(event),
+      signal,
+    });
     signal.throwIfAborted();
     if (response.status !== 200) {
-      throw new Error("Marketing did not acknowledge reward source storage");
+      throw new Error("Event destination did not acknowledge storage");
     }
     const receipt = marketingRewardEventReceiptSchema.parse(
       await response.json(),
@@ -60,9 +82,7 @@ const requestEventReceipt$ = command(
       receipt.environment !== event.environment ||
       receipt.hash !== marketingRewardEventHash(event)
     ) {
-      throw new Error(
-        "Marketing reward source receipt does not match the fact",
-      );
+      throw new Error("Event receipt does not match the fact");
     }
     return receipt;
   },
@@ -72,8 +92,7 @@ const deliverEventVersion$ = command(
   async (
     { set },
     args: {
-      readonly origin: string;
-      readonly secret: string;
+      readonly destination: EventDestination;
       readonly handlerVersion: 1 | 2 | 3 | 4 | 5 | 6;
       readonly jobId?: string;
       readonly maxJobs?: number;
@@ -85,7 +104,7 @@ const deliverEventVersion$ = command(
       const job = await set(
         claimBackgroundJob$,
         {
-          kind: MARKETING_REWARD_EVENT_JOB_KIND,
+          kind: args.destination.kind,
           handlerVersion: args.handlerVersion,
           jobId: args.jobId,
         },
@@ -96,9 +115,14 @@ const deliverEventVersion$ = command(
         break;
       }
       const event = marketingRewardSourceEventSchema.parse(job.input);
+      const matchesSource =
+        args.destination.kind === ATOM_WORKFLOW_EVENT_JOB_KIND
+          ? event.type === "workflow.run-completed" &&
+            atomWorkflowEventJobId(event.id) === job.id
+          : event.id === job.id;
       if (
         event.version !== job.handlerVersion ||
-        event.id !== job.id ||
+        !matchesSource ||
         event.orgId !== job.orgId ||
         event.userId !== job.userId ||
         event.environment !== env("ENV")
@@ -108,7 +132,7 @@ const deliverEventVersion$ = command(
       const attempt = await settle(
         set(
           requestEventReceipt$,
-          { event, origin: args.origin, secret: args.secret },
+          { event, destination: args.destination },
           AbortSignal.any([signal, AbortSignal.timeout(5000)]),
         ),
         signal,
@@ -123,7 +147,7 @@ const deliverEventVersion$ = command(
           job,
           {
             kind: "retry",
-            error: "Marketing reward source storage was not acknowledged",
+            error: "Event destination did not acknowledge storage",
             availableAt: new Date(
               nowDate().getTime() +
                 Math.min(
@@ -149,7 +173,7 @@ const deliverEventVersion$ = command(
       if (args.jobId && event.type === "invitation.attributed") {
         await set(
           captureAndDeliverInvitation$,
-          { claimId: event.claimId, origin: args.origin, secret: args.secret },
+          { claimId: event.claimId, destination: args.destination },
           signal,
         );
       }
@@ -163,8 +187,7 @@ const captureAndDeliverInvitation$ = command(
     { set },
     args: {
       readonly claimId: string;
-      readonly origin: string;
-      readonly secret: string;
+      readonly destination: EventDestination;
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -177,8 +200,7 @@ const captureAndDeliverInvitation$ = command(
       await set(
         deliverEventVersion$,
         {
-          origin: args.origin,
-          secret: args.secret,
+          destination: args.destination,
           handlerVersion: MARKETING_REWARD_INVITATION_AUTHORITY_HANDLER_VERSION,
           jobId,
         },
@@ -209,6 +231,11 @@ export const deliverMarketingRewardEvents$ = command(
         "Marketing reward event delivery is partially configured",
       );
     }
+    const destination: EventDestination = {
+      kind: MARKETING_REWARD_EVENT_JOB_KIND,
+      url: new URL("/api/internal/marketing/get-started/events", origin),
+      secret,
+    };
     const maxJobs = args.maxJobs ?? 10;
     if (!Number.isInteger(maxJobs) || maxJobs < 1 || maxJobs > 100) {
       throw new Error("Reward delivery batch must be between 1 and 100");
@@ -233,7 +260,7 @@ export const deliverMarketingRewardEvents$ = command(
         .map((handlerVersion) => {
           return set(
             deliverEventVersion$,
-            { origin, secret, handlerVersion, jobId: args.jobId, maxJobs },
+            { destination, handlerVersion, jobId: args.jobId, maxJobs },
             signal,
           );
         }),
@@ -244,5 +271,29 @@ export const deliverMarketingRewardEvents$ = command(
         return sum + result.processed;
       }, 0),
     };
+  },
+);
+
+export const deliverAtomWorkflowEvents$ = command(
+  async (
+    { set },
+    args: { readonly sourceEventId?: string },
+    signal: AbortSignal,
+  ) => {
+    const destination = atomWorkflowEventDestination();
+    if (!destination) {
+      return { processed: 0 };
+    }
+    return await set(
+      deliverEventVersion$,
+      {
+        destination,
+        handlerVersion: MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION,
+        jobId: args.sourceEventId
+          ? atomWorkflowEventJobId(args.sourceEventId)
+          : undefined,
+      },
+      signal,
+    );
   },
 );
