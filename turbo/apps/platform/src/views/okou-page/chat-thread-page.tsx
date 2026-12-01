@@ -4440,6 +4440,9 @@ function ThinkingIndicatorRow({ thread }: { thread: ChatPanelSignals }) {
 function FinishedStatusRow({ thread }: { thread: ChatPanelSignals }) {
   const switches = useLastResolved(featureSwitches$);
   const source = useGet(thread.composer.recommendedFollowupSource$);
+  const showPresentationActions =
+    source?.hasPresentationActions &&
+    switches?.[FeatureSwitchKey.PresentationDeliveryActions];
   return (
     // Completed content also mounts when reopening a historical thread. Keep it
     // opaque so the PWA page-transition snapshot and the live page agree.
@@ -4447,7 +4450,8 @@ function FinishedStatusRow({ thread }: { thread: ChatPanelSignals }) {
       <FinishedRunRow
         thread={thread}
         source={
-          switches?.[FeatureSwitchKey.FollowupPlaceholder] === false
+          switches?.[FeatureSwitchKey.FollowupPlaceholder] === false &&
+          !showPresentationActions
             ? source
             : null
         }

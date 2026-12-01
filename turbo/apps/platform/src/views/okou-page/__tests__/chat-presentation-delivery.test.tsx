@@ -87,7 +87,7 @@ test.each([3, 4])(
   async (receiptSequence) => {
     setMockFeatureSwitches({
       [FeatureSwitchKey.PresentationDeliveryActions]: true,
-      [FeatureSwitchKey.FollowupPlaceholder]: true,
+      [FeatureSwitchKey.FollowupPlaceholder]: receiptSequence === 3,
     });
     installRunChat({
       chatEvents: [
@@ -97,6 +97,15 @@ test.each([3, 4])(
           seqId: receiptSequence === 3 ? 4 : 3,
           runId: firstRunId,
         }),
+        {
+          id: "general-followups",
+          runId: firstRunId,
+          seqId: 5,
+          createdAt: "2026-12-01T10:00:05Z",
+          eventType: "output.followups",
+          content: null,
+          followups: [{ kind: "talk", prompt: "Create a handout" }],
+        },
       ],
     });
     await setupPage({ context, path: RUN_PATH });
@@ -114,6 +123,7 @@ test.each([3, 4])(
         return button.textContent;
       }),
     ).toStrictEqual(labels);
+    expect(screen.queryByText("Create a handout")).toBeNull();
     await userEvent.click(await findButton(labels[1]));
     expect(document.querySelector(".tiptap")).toHaveTextContent(firstFileId);
     expect(document.querySelector(".tiptap")).toHaveTextContent(

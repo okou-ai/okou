@@ -1,6 +1,7 @@
 import { computed, type Computed } from "ccstate";
 import {
   parsePresentationDelivery,
+  PRESENTATION_DELIVERY_ACTIONS,
   type PresentationDelivery,
 } from "@okouai/api-contracts/contracts/presentation-delivery";
 import {
@@ -33,6 +34,7 @@ import type { ChatRecommendedFollowup } from "@okouai/api-contracts/contracts/ch
 export interface RecommendedFollowupSource {
   readonly eventId: string;
   readonly followups: readonly ChatRecommendedFollowup[];
+  readonly hasPresentationActions?: boolean;
 }
 
 function latestRecommendedFollowupsFromGroups(
@@ -75,7 +77,20 @@ function latestRecommendedFollowupsFromGroups(
           },
         );
         if (followups.length > 0) {
-          return { eventId: event.id, followups };
+          const hasPresentationActions = group.events.some(
+            ({ event: candidate }) => {
+              if (candidate.eventType !== "output.followups") {
+                return false;
+              }
+              const presentation = parsePresentationDelivery(candidate.content);
+              return (
+                presentation !== null &&
+                presentation.completedActions.length <
+                  PRESENTATION_DELIVERY_ACTIONS.length
+              );
+            },
+          );
+          return { eventId: event.id, followups, hasPresentationActions };
         }
         return null;
       }
