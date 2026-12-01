@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.892.3](https://github.com/okou-ai/okou/compare/core-v8.892.2...core-v8.892.3) (2026-12-01)
+
+
+### Performance Improvements
+
+* retire legacy workflow bundle compatibility ([#52168](https://github.com/okou-ai/okou/issues/52168)) ([9649aa2](https://github.com/okou-ai/okou/commit/9649aa26baf363f575e45ab98c81a891ea7cbdec))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.149.1
+
 ## [8.892.2](https://github.com/okou-ai/okou/compare/core-v8.892.1...core-v8.892.2) (2026-12-01)
 
 
