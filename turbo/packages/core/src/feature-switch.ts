@@ -161,12 +161,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ProjectTitleReveal]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Show more of Project names with fading overflow and reveal them on hover or keyboard focus.",
-    enabled: true,
-  },
   [FeatureSwitchKey.OkouAnimatedAvatar]: {
     maintainer: "tongx@okou.ai",
     description:
