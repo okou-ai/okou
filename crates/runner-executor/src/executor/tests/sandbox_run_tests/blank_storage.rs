@@ -1,9 +1,11 @@
 use super::*;
-use crate::executor::reused_sandbox::prepare_blank_with_storage;
+use crate::executor::reused_sandbox::{ReusedStorageRestore, prepare_reused_with_storage};
 use crate::executor::tests::support::RUN_IN_SANDBOX_TEST_TIMEOUT;
 use crate::executor::{RunnerError, SandboxReuseDisposition, SandboxReuseTerminal};
 use crate::idle_pool::IdleSandboxKind;
+use guest_contracts::agent_instructions::{InstructionCheck, RestoredInstructionCheck};
 use runner_provider::RunCancellationHandle;
+use runner_types::storage_manifest::InstructionFile;
 use runner_types::types::{HomeReuseResult, SandboxStartupPath};
 use sandbox_mock::MockSandboxOverrides;
 use tokio::sync::oneshot;
@@ -51,6 +53,15 @@ fn blank_storage_context() -> runner_types::types::ExecutionContext {
 
 #[tokio::test]
 async fn blank_with_decoded_storage_restores_once_and_launches() {
+    reused_with_decoded_storage_restores_once_and_launches(IdleSandboxKind::Blank).await;
+}
+
+#[tokio::test]
+async fn exact_with_decoded_storage_consumes_fused_instruction_check() {
+    reused_with_decoded_storage_restores_once_and_launches(IdleSandboxKind::Exact).await;
+}
+
+async fn reused_with_decoded_storage_restores_once_and_launches(kind: IdleSandboxKind) {
     let dir = tempfile::tempdir().unwrap();
     let config = test_executor_config(dir.path()).await;
     let overrides = Arc::new(MockSandboxOverrides::new());
@@ -75,14 +86,53 @@ async fn blank_with_decoded_storage_restores_once_and_launches() {
         .unwrap();
     std::fs::remove_file(archive.join("archive.tar.gz")).unwrap();
 
-    let context = blank_storage_context();
+    let mut context = blank_storage_context();
+    let exact = kind == IdleSandboxKind::Exact;
+    if exact {
+        let mount = "/home/user/.vm0/agent-instructions/codex";
+        context.cli_agent_type = "codex".into();
+        context.instruction_file = Some(InstructionFile {
+            storage_mount: mount.into(),
+        });
+        context
+            .storage_manifest
+            .as_mut()
+            .unwrap()
+            .storages
+            .push(api_storage(
+                "instructions",
+                mount,
+                "v1",
+                "https://storage.example/instructions.tar.gz",
+            ));
+        overrides.push_guest_state_restore_result(Ok(ExecResult::new(
+            RestoredInstructionCheck::Current as i32,
+            Vec::new(),
+            Vec::new(),
+        )));
+    }
+    let mut previous = context.storage_fingerprints();
+    previous.storages.remove("/data");
+    let start = if exact {
+        RunStart {
+            restore_guest_state: true,
+            reuse_result: SandboxReuseResult::Reused,
+            home_reuse_result: HomeReuseResult::SandboxReused,
+            sandbox_startup_path: SandboxStartupPath::Sandbox,
+            prev_storage: Some(&previous),
+        }
+    } else {
+        blank_start()
+    };
     let mut telemetry = test_telemetry(&config, &context);
     let params = default_params();
+    let mut run = blank_run(&factory, &params, sandbox);
+    run.kind = kind;
     let outcome = execute_reused_sandbox(
-        blank_run(&factory, &params, sandbox),
+        run,
         &context,
         &config,
-        blank_start(),
+        start,
         &mut telemetry,
         PreparedRunInputs::new(
             RunControls::new(CancellationToken::new(), None),
@@ -92,7 +142,12 @@ async fn blank_with_decoded_storage_restores_once_and_launches() {
     .await;
 
     assert_eq!(outcome.exit_code(), 0, "{:?}", outcome.error());
-    assert_eq!(overrides.guest_state_restore_calls().len(), 1);
+    let restores = overrides.guest_state_restore_calls();
+    let [restore] = restores.as_slice() else {
+        panic!("expected one Guest restore");
+    };
+    assert_eq!(restore.instruction_check.is_some(), exact);
+    assert!(overrides.agent_instructions_calls().is_empty());
     assert_eq!(overrides.start_agent_process_calls().len(), 1);
     let manifests = overrides.storage_manifest_calls();
     let [manifest] = manifests.as_slice() else {
@@ -189,7 +244,7 @@ async fn invalid_blank_storage_is_rejected_before_proxy_registration() {
 }
 
 #[tokio::test]
-async fn blank_storage_failure_settles_admitted_guest_restore_and_unregisters() {
+async fn reused_storage_failure_settles_admitted_fused_restore_and_unregisters() {
     let dir = tempfile::tempdir().unwrap();
     let config = test_executor_config(dir.path()).await;
     let overrides = Arc::new(MockSandboxOverrides::new());
@@ -201,17 +256,20 @@ async fn blank_storage_failure_settles_admitted_guest_restore_and_unregisters() 
     let mut controls = RunControls::new(CancellationToken::new(), None);
     let mut telemetry = test_telemetry(&config, &context);
     let params = default_params();
-    let run = blank_run(&factory, &params, sandbox);
-    let start = blank_start();
+    let mut run = blank_run(&factory, &params, sandbox);
+    run.kind = IdleSandboxKind::Exact;
     let (release_lookup, lookup_pending) = oneshot::channel();
     let (failed_lookup, failure_ready) = oneshot::channel();
 
     let result = tokio::time::timeout(RUN_IN_SANDBOX_TEST_TIMEOUT, async {
-        let preparation = prepare_blank_with_storage(
+        let preparation = prepare_reused_with_storage(
             &run,
             &context,
             &config,
-            &start,
+            ReusedStorageRestore::Concurrent(Some(InstructionCheck {
+                framework: "codex".into(),
+                check_memory_root: false,
+            })),
             &mut controls,
             &mut telemetry,
             async |_, _| {

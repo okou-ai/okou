@@ -634,6 +634,25 @@ impl StoragePlan {
         self.storages.len() + self.artifacts.len()
     }
 
+    /// Whether any input still needs a new archive source selected on the host.
+    pub fn has_archive_downloads(&self) -> bool {
+        self.storages.iter().any(|entry| {
+            matches!(
+                entry.action,
+                StorageAction::Download {
+                    source: ArchiveSource::Remote(_)
+                }
+            )
+        }) || self.artifacts.iter().any(|entry| {
+            matches!(
+                entry.action,
+                ArtifactAction::Download {
+                    source: ArchiveSource::Remote(_)
+                }
+            )
+        })
+    }
+
     pub fn cleanup_path_count(&self) -> usize {
         self.cleanup_paths.len()
     }
