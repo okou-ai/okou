@@ -166,3 +166,4 @@ internal-callbacks-discord-048	^\[WARN\]\[DiscordRunTyping\] Discord typing indi
 discord-chat-write-compatibility-001	^\[WARN\]\[webhook:complete\] Run failed \{$	The signed Run completion deliberately reports failure; the Chat event and the native safe reply each occur once.
 pf-231	^\[WARN\]\[webhook:complete\] Run failed \{$	The authenticated sandbox deliberately fails before checking recovery of both frozen preferences.
 pf-209	^\[WARN\]\[webhook:complete\] Run failed \{$	The signed sandbox failure precedes recovery of the separately accepted prompt documents.
+webhooks-agent-firewall-auth-google-analytics-005	^\[WARN\]\[webhook:firewall-auth\] google-analytics token refresh failed \{$	The synthetic Google refresh endpoint returns the HTTP 503 outage that the public response classifies before the provider recovers.

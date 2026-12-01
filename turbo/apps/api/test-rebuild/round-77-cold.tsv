@@ -16,3 +16,11 @@ src/signals/routes/__tests__/connector-policy-public-run.test.ts	connector-check
 src/signals/routes/__tests__/connector-policy-public-run.test.ts	connector-check-022	held	955.4,895.7,897.8	897.8	955.4	-	3
 src/signals/routes/__tests__/connector-policy-public-run.test.ts	chat-connector-execution-006	first-sweep	749.3,793.0,819.7	793.0	819.7	1000	0
 src/signals/routes/__tests__/connector-policy-public-run.test.ts	mcp-connectors-002	first-sweep	920.4,771.5,784.3	784.3	920.4	1000	0
+src/signals/routes/__tests__/analytics-refresh-public-run.test.ts	webhooks-agent-firewall-auth-google-analytics-001	original-shape	958.4,958.4,1062.5	958.4	1062.5	-	0
+src/signals/routes/__tests__/analytics-refresh-public-run.test.ts	webhooks-agent-firewall-auth-google-analytics-002	original-shape	963.4,969.8,1001.9	969.8	1001.9	-	0
+src/signals/routes/__tests__/analytics-refresh-public-run.test.ts	webhooks-agent-firewall-auth-google-analytics-001 (1/2)	held	1005.3,907.2,894.1	907.2	1005.3	-	0
+src/signals/routes/__tests__/analytics-refresh-public-run.test.ts	webhooks-agent-firewall-auth-google-analytics-001 (2/2)	held	820.3,788.7,857.8	820.3	857.8	-	0
+src/signals/routes/__tests__/analytics-refresh-public-run.test.ts	webhooks-agent-firewall-auth-google-analytics-002 (1/2)	first-sweep	921.9,904.5,893.3	904.5	921.9	1000	0
+src/signals/routes/__tests__/analytics-refresh-public-run.test.ts	webhooks-agent-firewall-auth-google-analytics-002 (2/2)	first-sweep	814.5,801.8,741.3	801.8	814.5	1000	0
+src/signals/routes/__tests__/analytics-refresh-public-run.test.ts	webhooks-agent-firewall-auth-google-analytics-003	first-sweep	786.9,764.4,771.1	771.1	786.9	800	0
+src/signals/routes/__tests__/analytics-refresh-public-run.test.ts	webhooks-agent-firewall-auth-google-analytics-005	first-sweep	788.9,759.6,815.2	788.9	815.2	1000	0
