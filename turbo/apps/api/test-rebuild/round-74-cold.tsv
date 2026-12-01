@@ -32,3 +32,7 @@ src/signals/routes/__tests__/browser-viewer-display-public-run.test.ts	browser-d
 src/signals/routes/__tests__/browser-viewer-display-public-run.test.ts	browser-display-002	first-sweep	966.3,866.6,817.7	866.6	966.3	1000	0
 src/signals/routes/__tests__/browser-viewer-display-public-run.test.ts	browser-display-003	first-sweep	718.3,628.8,600.3	628.8	718.3	800	0
 src/signals/routes/__tests__/browser-viewer-display-public-run.test.ts	browser-context-008	first-sweep	838.3,764.2,759.0	764.2	838.3	1000	0
+src/signals/routes/__tests__/memory-publication-lifecycle-public-run.test.ts	memory-publication-authorization-001	first-sweep	852.2,838.8,866.2	852.2	866.2	1000	0
+src/signals/routes/__tests__/memory-publication-lifecycle-public-run.test.ts	memory-publication-authorization-004	first-sweep	894.1,911.6,901.4	901.4	911.6	1000	0
+src/signals/routes/__tests__/memory-publication-lifecycle-public-run.test.ts	memory-publication-authorization-010	first-sweep	1075.5,1120.3,1126.8	1120.3	1126.8	-	2
+src/signals/routes/__tests__/memory-publication-lifecycle-public-run.test.ts	member-memory-initialization-010	first-sweep	797.1,776.8,808.0	797.1	808.0	1000	0
