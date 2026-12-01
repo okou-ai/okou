@@ -139,7 +139,7 @@ abstract class SessionModelTestFixture {
                 temporary.newFolder(),
                 dispatcher,
             )
-        val cacheDirectory = temporary.newFolder().also(prepareCache)
+        val cacheDirectory = temporary.newFolder()
         val cache =
             ChatCacheStore(
                 ApplicationProvider.getApplicationContext(),
@@ -167,6 +167,7 @@ abstract class SessionModelTestFixture {
                 backgroundScope,
             )
         try {
+            prepareCache(cacheDirectory)
             preferencesCache.preparePreferences()
             val model =
                 ViewModelProvider(
