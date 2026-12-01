@@ -5355,8 +5355,7 @@
     "addDevice": "新增裝置",
     "addDeviceHelp": "在「{{devices}}」中選擇「{{add}}」，為裝置取一個在聊天時容易辨識的名稱。",
     "askInChat": "在聊天中向 Okou 提出要求",
-    "bannerDescription": "裝置、連線、私人網路和憑證都可以請 Okou 協助設定。",
-    "bannerTitle": "在聊天中請 Okou 幫你設定",
+    "bannerTitle": "如何使用遠端存取",
     "chatHelp": "設定裝置的存取權限，然後在要求中提到裝置名稱。如果 Okou 要求存取，請選擇「{{allow}}」。",
     "chooseConnection": "選擇連線方式",
     "connectionHelp": "開啟裝置並選擇「{{add}}」。使用 SSH 執行指令，或使用 VNC 控制螢幕。",
@@ -5377,8 +5376,7 @@
     "seeConnections": "查看所有連線類型",
     "setupPrompt": "請幫我透過 SSH 連接辦公室的電腦，它位於私人網路中。",
     "setupPromptLabel": "請 Okou 協助設定",
-    "title": "遠端存取指南",
-    "viewGuide": "查看指南"
+    "title": "遠端存取指南"
   },
   "remoteComputerSetup": {
     "addNetwork": "設定 Tailscale",

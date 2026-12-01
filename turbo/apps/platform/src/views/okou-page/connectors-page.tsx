@@ -242,7 +242,7 @@ function ConnectorsDirectoryToolbar() {
     // leaves its top edge. The 24px above the segment is the top-edge
     // clearance; below `md` the header hides and this padding owns all of it.
     <div className="shrink-0 px-4 pt-6 sm:px-6">
-      <div className="@container mx-auto flex w-full max-w-[900px] flex-col gap-3">
+      <div className="mx-auto flex w-full max-w-[900px] flex-col gap-3">
         <div className="min-w-0 overflow-x-auto">
           <ConnectorsScopeSegment />
         </div>

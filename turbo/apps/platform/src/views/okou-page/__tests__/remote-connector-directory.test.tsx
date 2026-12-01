@@ -27,6 +27,7 @@ import {
 import { fillComposer, mockChatLifecycle } from "./chat-test-helpers.ts";
 
 const context = testContext();
+const guideLabel = "How to use remote access";
 
 const path = "/connectors?scope=remote-control&type=ssh";
 
@@ -52,7 +53,7 @@ test("connectors-ssh-001 notifications update inventory while moving between dir
   await setupPage({ context, path });
   await screen.findByText(host.displayName);
   await screen.findByText(screenHost.displayName);
-  expect(queryFastControl("button", /View guide/)).toBeNull();
+  expect(queryFastControl("button", guideLabel)).toBeNull();
   click(await findFastControl("link", /^Private networks/i));
   await screen.findByText(gateway.name);
   let previousNetworkName = gateway.name;
@@ -339,8 +340,8 @@ test("the device guide stays in the search row across directories and keeps one 
     },
     { once: true },
   );
-  const trigger = await findFastControl("button", /View guide/);
-  expect(trigger).toHaveTextContent("Set up with Okou in chat");
+  const trigger = await findFastControl("button", guideLabel);
+  expect(trigger).toHaveAccessibleName(guideLabel);
   const height = getComputedStyle(trigger).height;
   const scrollArea = screen.getByTestId("connectors-scroll-viewport");
   expect(height).toBeTruthy();
@@ -356,7 +357,7 @@ test("the device guide stays in the search row across directories and keeps one 
   expect(toolbar).toContainElement(search);
   expect(getComputedStyle(search).height).toBe(height);
   await user.click(screen.getByTestId("connectors-scope-remote-access"));
-  await user.click(await findFastControl("button", /View guide/));
+  await user.click(await findFastControl("button", guideLabel));
   const dialog = await screen.findByRole("dialog", {
     name: "Remote access guide",
   });
@@ -389,7 +390,7 @@ test("the device guide stays in the search row across directories and keeps one 
   await user.click(await findFastControl("button", "Done", dialog));
   for (const section of [/^Private networks/i, /^Credentials/i]) {
     await user.click(await findFastControl("link", section));
-    await user.click(await findFastControl("button", /View guide/));
+    await user.click(await findFastControl("button", guideLabel));
     const reopened = await screen.findByRole("dialog", {
       name: "Remote access guide",
     });
@@ -424,7 +425,7 @@ test("each guide example opens a separate editable chat draft without sending a 
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   const user = userEvent.setup({ delay: null });
   async function openExample(label: string, prompt: string) {
-    await user.click(await findFastControl("button", /View guide/));
+    await user.click(await findFastControl("button", guideLabel));
     const example = await screen.findByRole("group", { name: label });
     await within(example).findByText(prompt);
     await user.click(

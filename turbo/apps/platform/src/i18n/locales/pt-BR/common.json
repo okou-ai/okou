@@ -5444,8 +5444,7 @@
     "addDevice": "Adicione seu dispositivo",
     "addDeviceHelp": "Em “{{devices}}”, escolha “{{add}}” e dê ao dispositivo um nome fácil de reconhecer no chat.",
     "askInChat": "Peça ao Okou no chat",
-    "bannerDescription": "Peça ajuda com dispositivos, conexões, redes privadas e credenciais.",
-    "bannerTitle": "Configure com o Okou pelo chat",
+    "bannerTitle": "Como usar o acesso remoto",
     "chatHelp": "Configure o acesso ao dispositivo e mencione o nome dele no pedido. Se o Okou solicitar acesso, escolha “{{allow}}”.",
     "chooseConnection": "Escolha uma conexão",
     "connectionHelp": "Abra o dispositivo e escolha “{{add}}”. Use SSH para executar comandos ou VNC para controlar a tela.",
@@ -5466,8 +5465,7 @@
     "seeConnections": "Ver todos os tipos de conexão",
     "setupPrompt": "Ajude a conectar meu computador de trabalho por SSH. Ele está em uma rede privada.",
     "setupPromptLabel": "Peça ajuda para configurar",
-    "title": "Guia de acesso remoto",
-    "viewGuide": "Ver guia"
+    "title": "Guia de acesso remoto"
   },
   "remoteComputerSetup": {
     "addNetwork": "Configurar Tailscale",

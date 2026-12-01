@@ -5355,8 +5355,7 @@
     "addDevice": "Tambahkan perangkat Anda",
     "addDeviceHelp": "Di “{{devices}}”, pilih “{{add}}” dan beri perangkat nama yang mudah dikenali dalam obrolan.",
     "askInChat": "Minta bantuan Okou di obrolan",
-    "bannerDescription": "Minta bantuan untuk perangkat, koneksi, jaringan privat, dan kredensial.",
-    "bannerTitle": "Siapkan bersama Okou di obrolan",
+    "bannerTitle": "Cara menggunakan akses jarak jauh",
     "chatHelp": "Atur akses perangkat, lalu sebutkan namanya dalam permintaan Anda. Jika Okou meminta akses, pilih “{{allow}}”.",
     "chooseConnection": "Pilih koneksi",
     "connectionHelp": "Buka perangkat dan pilih “{{add}}”. Gunakan SSH untuk menjalankan perintah atau VNC untuk mengendalikan layar.",
@@ -5377,8 +5376,7 @@
     "seeConnections": "Lihat semua jenis koneksi",
     "setupPrompt": "Bantu saya menghubungkan komputer kantor lewat SSH. Komputer itu berada di jaringan privat.",
     "setupPromptLabel": "Minta bantuan penyiapan",
-    "title": "Panduan akses jarak jauh",
-    "viewGuide": "Lihat panduan"
+    "title": "Panduan akses jarak jauh"
   },
   "remoteComputerSetup": {
     "addNetwork": "Siapkan Tailscale",

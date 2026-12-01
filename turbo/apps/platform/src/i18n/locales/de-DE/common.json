@@ -5378,8 +5378,7 @@
     "addDevice": "Gerät hinzufügen",
     "addDeviceHelp": "Wähle unter „{{devices}}“ die Option „{{add}}“. Gib dem Gerät einen Namen, den du im Chat wiedererkennst.",
     "askInChat": "Okou im Chat fragen",
-    "bannerDescription": "Hol dir Hilfe bei Geräten, Verbindungen, privaten Netzwerken und Zugangsdaten.",
-    "bannerTitle": "Mit Okou im Chat einrichten",
+    "bannerTitle": "So nutzt du den Fernzugriff",
     "chatHelp": "Lege den Zugriff am Gerät fest und nenne das Gerät in deiner Anfrage. Wenn Okou um Zugriff bittet, wähle „{{allow}}“.",
     "chooseConnection": "Verbindung auswählen",
     "connectionHelp": "Öffne das Gerät und wähle „{{add}}“. Mit SSH führst du Befehle aus, mit VNC steuerst du den Bildschirm.",
@@ -5400,8 +5399,7 @@
     "seeConnections": "Alle Verbindungstypen ansehen",
     "setupPrompt": "Hilf mir, meinen Arbeitsrechner per SSH zu verbinden. Er ist in einem privaten Netzwerk.",
     "setupPromptLabel": "Um Hilfe bei der Einrichtung bitten",
-    "title": "Anleitung zum Fernzugriff",
-    "viewGuide": "Anleitung öffnen"
+    "title": "Anleitung zum Fernzugriff"
   },
   "remoteComputerSetup": {
     "addNetwork": "Tailscale einrichten",

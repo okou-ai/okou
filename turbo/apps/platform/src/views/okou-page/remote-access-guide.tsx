@@ -3,7 +3,6 @@ import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
-  ArrowRight,
   BookOpenText,
   Cable,
   ChevronDown,
@@ -407,21 +406,10 @@ export function RemoteAccessGuide() {
         <span className="grid size-6 shrink-0 place-items-center rounded-md bg-nested-fill">
           <BookOpenText size={16} aria-hidden />
         </span>
-        <span className="min-w-0 truncate text-sm font-semibold @2xl:shrink-0">
+        <span className="min-w-0 truncate text-sm font-semibold">
           {t(($) => {
             return $.remoteAccessGuide.bannerTitle;
           })}
-        </span>
-        <span className="hidden min-w-0 truncate text-sm text-muted-foreground @2xl:block">
-          {t(($) => {
-            return $.remoteAccessGuide.bannerDescription;
-          })}
-        </span>
-        <span className="ml-auto flex shrink-0 items-center gap-1.5 text-sm font-medium">
-          {t(($) => {
-            return $.remoteAccessGuide.viewGuide;
-          })}
-          <ArrowRight size={14} aria-hidden />
         </span>
       </DialogTrigger>
       <DialogContent

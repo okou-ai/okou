@@ -5355,8 +5355,7 @@
     "addDevice": "デバイスを追加する",
     "addDeviceHelp": "「{{devices}}」で「{{add}}」を選び、チャットで識別しやすい名前を付けます。",
     "askInChat": "チャットで Okou に依頼する",
-    "bannerDescription": "デバイス、接続、プライベートネットワーク、認証情報の設定を Okou に相談できます。",
-    "bannerTitle": "チャットで Okou と設定する",
+    "bannerTitle": "リモートアクセスの使い方",
     "chatHelp": "デバイスのアクセス設定を行い、依頼にデバイス名を含めます。Okou からアクセスを求められたら「{{allow}}」を選びます。",
     "chooseConnection": "接続方法を選ぶ",
     "connectionHelp": "デバイスを開き、「{{add}}」を選びます。コマンドの実行には SSH、画面の操作には VNC を使います。",
@@ -5377,8 +5376,7 @@
     "seeConnections": "すべての接続タイプを見る",
     "setupPrompt": "仕事用のパソコンに SSH で接続するのを手伝って。パソコンはプライベートネットワーク上にあります。",
     "setupPromptLabel": "設定を手伝ってもらう",
-    "title": "リモートアクセスガイド",
-    "viewGuide": "ガイドを見る"
+    "title": "リモートアクセスガイド"
   },
   "remoteComputerSetup": {
     "addNetwork": "Tailscale を設定",

@@ -5376,8 +5376,7 @@
     "addDevice": "Add your device",
     "addDeviceHelp": "In {{devices}}, choose “{{add}}” and give your device a name you’ll recognize in chat.",
     "askInChat": "Ask Okou in chat",
-    "bannerDescription": "Get help with devices, connections, private networks, and credentials.",
-    "bannerTitle": "Set up with Okou in chat",
+    "bannerTitle": "How to use remote access",
     "chatHelp": "Set access on the device, then name it in your request. If Okou asks for access, choose “{{allow}}”.",
     "chooseConnection": "Choose a connection",
     "connectionHelp": "Open the device and choose “{{add}}”. Use SSH to run commands or VNC to control the screen.",
@@ -5398,8 +5397,7 @@
     "seeConnections": "See all connection types",
     "setupPrompt": "Help me connect my work computer over SSH. It’s on a private network.",
     "setupPromptLabel": "Ask for setup help",
-    "title": "Remote access guide",
-    "viewGuide": "View guide"
+    "title": "Remote access guide"
   },
   "remoteComputerSetup": {
     "addNetwork": "Set up Tailscale",

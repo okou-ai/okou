@@ -5355,8 +5355,7 @@
     "addDevice": "添加设备",
     "addDeviceHelp": "在「{{devices}}」中选择「{{add}}」，给设备起一个在聊天时容易辨认的名字。",
     "askInChat": "在聊天中向 Okou 提出请求",
-    "bannerDescription": "设备、连接、私有网络和凭据都可以请 Okou 帮忙设置。",
-    "bannerTitle": "在聊天中请 Okou 帮你配置",
+    "bannerTitle": "如何使用远程访问",
     "chatHelp": "设置设备的访问权限，然后在请求中提到设备名称。如果 Okou 请求访问，请选择「{{allow}}」。",
     "chooseConnection": "选择连接方式",
     "connectionHelp": "打开设备并选择「{{add}}」。用 SSH 运行命令，或用 VNC 控制屏幕。",
@@ -5377,8 +5376,7 @@
     "seeConnections": "查看所有连接类型",
     "setupPrompt": "帮我通过 SSH 连接办公室的电脑，它在私有网络里。",
     "setupPromptLabel": "请 Okou 帮忙配置",
-    "title": "远程访问指南",
-    "viewGuide": "查看指南"
+    "title": "远程访问指南"
   },
   "remoteComputerSetup": {
     "addNetwork": "设置 Tailscale",

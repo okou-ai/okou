@@ -5355,8 +5355,7 @@
     "addDevice": "기기 추가하기",
     "addDeviceHelp": "‘{{devices}}’에서 ‘{{add}}’을(를) 선택하고 채팅에서 알아보기 쉬운 이름을 지정하세요.",
     "askInChat": "채팅에서 Okou에게 요청하기",
-    "bannerDescription": "기기, 연결, 사설 네트워크, 자격 증명 설정을 도와드려요.",
-    "bannerTitle": "채팅에서 Okou와 함께 설정하기",
+    "bannerTitle": "원격 액세스 사용 방법",
     "chatHelp": "기기 접근 권한을 설정한 뒤 요청에 기기 이름을 포함하세요. Okou가 접근 권한을 요청하면 ‘{{allow}}’을(를) 선택하세요.",
     "chooseConnection": "연결 방법 선택하기",
     "connectionHelp": "기기를 열고 ‘{{add}}’을(를) 선택하세요. 명령을 실행하려면 SSH를, 화면을 제어하려면 VNC를 사용하세요.",
@@ -5377,8 +5376,7 @@
     "seeConnections": "모든 연결 유형 보기",
     "setupPrompt": "사설 네트워크에 있는 회사 컴퓨터에 SSH로 연결할 수 있게 도와줘.",
     "setupPromptLabel": "설정 도움 요청하기",
-    "title": "원격 액세스 가이드",
-    "viewGuide": "가이드 보기"
+    "title": "원격 액세스 가이드"
   },
   "remoteComputerSetup": {
     "addNetwork": "Tailscale 설정",
