@@ -50,6 +50,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -69,9 +70,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
+import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -132,8 +136,23 @@ internal class ConversationFindVisit(
         inputFocused = focused
     }
 
-    suspend fun search(dispatcher: CoroutineDispatcher = Dispatchers.Default) {
-        val textCache = ConversationFindTextCache()
+    suspend fun search(
+        cacheDirectory: File? = null,
+        dispatcher: CoroutineDispatcher =
+            if (cacheDirectory == null) Dispatchers.Default else Dispatchers.IO,
+    ) {
+        val textCache = ConversationFindTextCache(cacheDirectory)
+        try {
+            collectResults(dispatcher, textCache)
+        } finally {
+            withContext(NonCancellable + dispatcher) { textCache.close() }
+        }
+    }
+
+    private suspend fun collectResults(
+        dispatcher: CoroutineDispatcher,
+        textCache: ConversationFindTextCache,
+    ) {
         snapshotFlow { query }
             .combine(imageNames ?: flowOf(emptyMap())) { query, names -> query to names }
             .collectLatest { (request, names) ->
@@ -252,15 +271,18 @@ internal data class FindResult(
 
 private const val FindTextCacheBudget = 128 * 1024
 
-internal class ConversationFindTextCache {
+internal class ConversationFindTextCache(private val directory: File? = null) : AutoCloseable {
     private var imageNames: Map<String, String> = emptyMap()
     private var remaining = FindTextCacheBudget
     private val entries = mutableMapOf<String, FindText>()
+    private var spool: ConversationFindSpool? = null
+    private var canSpill = directory != null
 
     internal fun forImageNames(names: Map<String, String>) {
         if (imageNames == names) return
         imageNames = names
         entries.clear()
+        discardSpool()
         remaining = FindTextCacheBudget
     }
 
@@ -268,15 +290,46 @@ internal class ConversationFindTextCache {
         entries[id]?.let {
             return it
         }
+        if (spool != null)
+            useSpool { it.read(id) }
+                ?.let {
+                    return it
+                }
         val text = build()
         // Charge fixed entry and passage overhead as well as the copied text.
         val cost = 128L + text.value.length * 2L + text.passages.size * 64L
         if (cost <= remaining) {
             entries[id] = text
             remaining -= cost.toInt()
+        } else {
+            useSpool { it.write(id, text) }
         }
         return text
     }
+
+    private fun <T> useSpool(operation: (ConversationFindSpool) -> T): T? {
+        val folder = directory ?: return null
+        if (!canSpill) return null
+        return try {
+            operation(spool ?: ConversationFindSpool.open(folder).also { spool = it })
+        } catch (_: IOException) {
+            canSpill = false
+            discardSpool()
+            null
+        }
+    }
+
+    private fun discardSpool() {
+        val file = spool ?: return
+        spool = null
+        try {
+            file.close()
+        } catch (_: IOException) {
+            canSpill = false
+        }
+    }
+
+    override fun close() = discardSpool()
 }
 
 internal data class FindText(val value: String, val passages: List<FindPassage>)
@@ -423,6 +476,7 @@ private fun HistoryBlock.isFindAttachment(): Boolean {
 
 @Composable
 internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit) {
+    val cacheDirectory = LocalContext.current.cacheDir
     val colors = MaterialTheme.colorScheme
     val titleStyle = workspaceSearchTextStyle().copy(fontSize = 16.sp, lineHeight = 24.sp)
     val summaryStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 20.sp)
@@ -433,7 +487,7 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
     val focusColor = colors.onSurface
     val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val rowShape = RoundedCornerShape(8.dp)
-    LaunchedEffect(visit) { visit.search() }
+    LaunchedEffect(visit, cacheDirectory) { visit.search(cacheDirectory) }
     LaunchedEffect(visit) {
         snapshotFlow { visit.input.committedSearchText() }
             .filterNotNull()

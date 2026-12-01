@@ -11,9 +11,27 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ConversationFindTest {
+    @get:Rule val files = TemporaryFolder()
+
+    @Test
+    fun overflowIsReusedUntilImageNamesChangeAndLeavesNoFile() {
+        val folder = files.newFolder()
+        val before = FindText("😀".repeat(40_000), listOf(FindPassage(2, 0, 2, 1, "2/4")))
+        val after = FindText("replacement", emptyList())
+        ConversationFindTextCache(folder).use { cache ->
+            assertEquals(before, cache.text("reply") { before })
+            assertEquals(before, cache.text("reply") { error("Overflow text was parsed again") })
+            cache.forImageNames(mapOf("source" to "new name"))
+            assertEquals(after, cache.text("reply") { after })
+        }
+        assertTrue(folder.list().orEmpty().isEmpty())
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun returningToTheSameQueryInOneSnapshotRestoresResults() = runTest {
@@ -26,7 +44,7 @@ class ConversationFindTest {
         val visit = ConversationFindVisit(transcript, rows, false, false)
         visit.commitQuery("Native history")
         val dispatcher = StandardTestDispatcher(testScheduler)
-        backgroundScope.launch(dispatcher) { visit.search(dispatcher) }
+        backgroundScope.launch(dispatcher) { visit.search(dispatcher = dispatcher) }
         runCurrent()
         assertEquals(event.id, visit.results?.single()?.id)
 
