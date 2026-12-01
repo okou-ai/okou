@@ -9,6 +9,7 @@ struct OkouWidgetsBundle: WidgetBundle {
 
   var body: some Widget {
     OkouStatusWidget()
+    OkouTaskActivityWidget()
     OkouNewChatControl()
     OkouVoiceControl()
   }
