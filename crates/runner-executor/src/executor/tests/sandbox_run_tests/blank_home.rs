@@ -1,9 +1,12 @@
+use super::registry_observation::accept_application;
 use super::*;
 use crate::idle_pool::{
     IdlePool, IdlePoolConfig, IdleUnparkResult, ParkResult, ParkedIdleCandidate,
 };
 use httpmock::prelude::*;
 use runner_types::types::HomeReuseResult;
+use std::os::unix::fs::PermissionsExt;
+use tokio::net::UnixListener;
 use tokio_util::sync::CancellationToken;
 
 #[tokio::test]
@@ -12,7 +15,7 @@ async fn blank_reuses_selected_home_and_preserves_vm_identity() {
 }
 
 #[tokio::test]
-async fn failed_blank_home_replacement_never_starts_or_publishes() {
+async fn failed_blank_home_replacement_retires_proxy_registration() {
     exercise(true, false).await;
 }
 
@@ -50,13 +53,25 @@ async fn exercise(fail_replacement: bool, invalid_storage: bool) {
     let metadata = seed.parent().unwrap().join("metadata.json");
     let original_metadata = tokio::fs::read(&metadata).await.unwrap();
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
-    if fail_replacement {
+    let registration = fail_replacement.then(|| {
         overrides.push_home_drive_mount_result(Ok(ExecResult::new(
             64,
             Vec::new(),
             b"busy Home".to_vec(),
         )));
-    }
+        let gate = MockLifecycleGate::new();
+        overrides.set_home_drive_mount_lifecycle_gate(gate.clone());
+        let control_dir = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let listener = UnixListener::bind(control_dir.path().join("control.sock")).unwrap();
+        config.registry.set_control_target_for_test(
+            control_dir.path().to_path_buf(),
+            "blank-home-rebind".into(),
+        );
+        (gate, control_dir, listener)
+    });
     let factory = Arc::new(
         Box::new(MockSandboxFactory::with_overrides(overrides.clone())) as Box<dyn SandboxFactory>,
     );
@@ -105,17 +120,26 @@ async fn exercise(fail_replacement: bool, invalid_storage: bool) {
     else {
         panic!("blank must unpark");
     };
-    let (outcome, telemetry) = execute_job_reuse(
+    let params = JobParams {
+        home_disk_mb: 16,
+        ..default_params()
+    };
+    let execute = execute_job_reuse(
         *sandbox,
         context,
         &config,
-        &JobParams {
-            home_disk_mb: 16,
-            ..default_params()
-        },
+        &params,
         CancellationToken::new(),
-    )
-    .await;
+    );
+    let ((outcome, telemetry), ()) = tokio::join!(execute, async {
+        if let Some((gate, _control_dir, listener)) = registration {
+            gate.wait_entered(1, Duration::from_secs(2)).await.unwrap();
+            drop(accept_application(&listener).await);
+            assert!(overrides.start_agent_process_calls().is_empty());
+            gate.release_one();
+            drop(accept_application(&listener).await);
+        }
+    });
     assert_eq!(outcome.sandbox.as_ref().unwrap().id(), id.to_string());
     assert!(
         overrides.create_configs().is_empty(),
@@ -127,6 +151,10 @@ async fn exercise(fail_replacement: bool, invalid_storage: bool) {
         assert_ne!(outcome.exit_code(), 0);
         assert!(overrides.start_agent_process_calls().is_empty());
         assert_eq!(tokio::fs::read(metadata).await.unwrap(), original_metadata);
+        let registry = tokio::fs::read_to_string(dir.path().join("proxy-registry.json"))
+            .await
+            .unwrap();
+        assert_eq!(registry, r#"{"sandboxes":{},"updatedAt":0}"#);
     } else {
         assert_eq!(replacements.len(), 1);
         assert!(
@@ -141,6 +169,16 @@ async fn exercise(fail_replacement: bool, invalid_storage: bool) {
             assert!(overrides.start_agent_process_calls().is_empty());
             assert!(outcome.home_image.is_none());
             assert!(!outcome.sandbox_reuse_disposition.is_eligible());
+            assert!(outcome.network_log_session.is_none());
+            assert!(
+                !config
+                    .network_log_manager
+                    .append_for_ip(
+                        &outcome.source_ip,
+                        serde_json::json!({"event": "after-failed-rebind"}),
+                    )
+                    .await
+            );
         } else {
             assert_eq!(outcome.exit_code(), 0);
             assert_eq!(outcome.home_reuse_result, Some(HomeReuseResult::Reused));
@@ -154,6 +192,7 @@ async fn exercise(fail_replacement: bool, invalid_storage: bool) {
                             == Some(crate::telemetry::RunnerStartupPath::Home))
             );
         }
+        assert_proxy_registry_empty(dir.path()).await;
     }
     archive_get.assert_calls_async(0).await;
     config.background_fill.shutdown().await;
