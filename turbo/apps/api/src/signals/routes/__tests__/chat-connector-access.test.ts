@@ -256,6 +256,44 @@ describe("Chat connector account configuration", () => {
     ).toBeNull();
   });
 
+  it("guides a stale client to refresh while preserving the saved member policy", async () => {
+    const { actor, threadId } = await ownerWithThread();
+    const account = await addAccount(actor, "Work");
+    await setPolicy(account.id, false);
+
+    const api = client();
+    const override = await accept(
+      api.setThreadOverride({
+        headers,
+        params: { threadId, connectionId: account.id },
+        body: { target, enabled: true },
+      }),
+      [404],
+    );
+    const defaults = await accept(
+      api.updateAccountDefault({
+        headers,
+        params: { connectionId: account.id },
+        body: { target, enabled: false },
+      }),
+      [404],
+    );
+
+    expect(override.body.error.message).toContain("Refresh Okou");
+    expect(defaults.body.error.message).toContain("Refresh Okou");
+    await expect(threadAccess(threadId)).resolves.toMatchObject({
+      available: false,
+      accounts: [
+        {
+          connectionId: account.id,
+          defaultEnabled: true,
+          overrideEnabled: null,
+          enabled: false,
+        },
+      ],
+    });
+  });
+
   it("isolates overview reads by member, organization and Chat ownership", async () => {
     const owner = await ownerWithThread();
     await addAccount(owner.actor, "Owner");

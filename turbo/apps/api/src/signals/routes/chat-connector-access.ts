@@ -148,7 +148,9 @@ const currentHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
 // never change a member policy. Remove these responses with the old clients (#50170).
 const retiredAccessWrite$ = command(({ set }) => {
   set(setResHeader$, "Cache-Control", "no-store");
-  return missing;
+  return notFound(
+    "Connector account access is now managed across your chats. Refresh Okou to review the new settings.",
+  );
 });
 
 export const chatConnectorAccessRoutes: readonly RouteEntry[] = [
