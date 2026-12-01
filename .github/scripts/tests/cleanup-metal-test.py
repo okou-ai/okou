@@ -3,6 +3,7 @@
 
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import runpy
@@ -93,8 +94,8 @@ if args[:4]==['sudo','python3','-','inventory']:
   if failure=='malformed':print('{"9999":');sys.exit(0)
 elif args[:3]==['sudo','python3','-c'] and args[4:5]==['session']:
  with history.open('a') as log:log.write('session\n')
-elif args==['sudo','python3','-','maintain-locks']:
- with history.open('a') as log:log.write('maintain-locks\n')
+elif args==['sudo','python3','-','maintain-host']:
+ with history.open('a') as log:log.write('maintain-host\n')
 if os.environ.get('OFFLINE')==host:sys.exit(255)
 if len(args)==1 and args[0].startswith('sudo bash -c '):
  namespace=os.environ['JOB_REF'];lock=root/host/'var/lock'/f'vm0-runner-lifecycle-{namespace}.lock';lock.parent.mkdir(parents=True,exist_ok=True)
@@ -229,6 +230,7 @@ if os.environ.get('MUTATION_ERROR') and op in ('stop','disable','reset-failed'):
 if op=='list-units':
  import fnmatch
  patterns=[a for a in args[1:] if not a.startswith('-')]
+ if os.environ.get('STAGING_STATE_ERROR')==root.name and 'vm0-runner-staging*.service' in patterns:sys.exit(1)
  for name in sorted(states):
   if any(fnmatch.fnmatch(name,p) for p in patterns):print(name+' loaded inactive dead Fixture')
 elif op=='show':
@@ -252,6 +254,7 @@ elif op=='show':
  missing=False
  for name in names:
   state={'Id':name,'LoadState':'loaded' if name in files else 'not-found','ActiveState':'inactive','MainPID':'0','ControlGroup':'','FragmentPath':files.get(name,''),'Job':''};state.update(states.get(name,{}))
+  if any(a.startswith('--property=') and 'ExecStart' in a for a in args):state.setdefault('ExecStart','')
   missing=missing or state['LoadState']=='not-found'
   print('\n'.join(k+'='+str(v) for k,v in state.items()));print()
  if missing:sys.exit(4)
@@ -1029,7 +1032,7 @@ class CleanupTests(unittest.TestCase):
 
     def test_dry_run_and_missing_host_preserve_resources(self):
         config = self.resource("var/lib/vm0-runner/stripe/pr-42/config")
-        result = self.controller("--maintain-locks", DRY_RUN="true")
+        result = self.controller("--maintain-hosts", DRY_RUN="true")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(config.exists())
         self.assertIn('"candidates": [42]', result.stdout)
@@ -1058,7 +1061,7 @@ class CleanupTests(unittest.TestCase):
         with expired.open() as descriptor, busy.open() as held:
             inode = os.fstat(descriptor.fileno()).st_ino
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            result = self.controller("--maintain-locks")
+            result = self.controller("--maintain-hosts")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(descriptor.read(), "")
         self.assertEqual(expired.stat().st_ino, inode)
@@ -1068,11 +1071,93 @@ class CleanupTests(unittest.TestCase):
         for host in ("metal-a", "metal-b"):
             self.assertEqual(
                 (self.root / host / "ssh.log").read_text(),
-                "maintain-locks\ninventory\n",
+                "maintain-host\ninventory\n",
             )
 
+    def test_full_sweep_removes_only_retired_staging_runtime_directories(self):
+        runners = "/var/lib/vm0-runner/runners"
+        names = {
+            reason: f"staging-{index:012x}"
+            for index, reason in enumerate(
+                (
+                    "retired",
+                    "binary",
+                    "service",
+                    "lifecycle",
+                    "base",
+                    "workspace",
+                    "mount",
+                    "recent",
+                )
+            )
+        }
+        paths = {
+            reason: self.resource(f"{runners}/{name}/runner.yaml").parent
+            for reason, name in names.items()
+        }
+        other = self.resource(f"{runners}/staging-test/runner.yaml").parent
+        self.resource(f"var/lib/vm0-runner/bin/{names['binary']}/runner")
+        self.resource(f"{runners}/{names['workspace']}/workspaces/test/home.ext4")
+        self.state(
+            "vm0-runner-staging-1.service",
+            LoadState="loaded",
+            ActiveState="active",
+            MainPID="123",
+            ExecStart=f"{{ path=/obsolete/runner ; argv[]=/obsolete/runner start --config {runners}/{names['service']}/runner.yaml ; }}",
+        )
+        self.resource(
+            "proc/self/mountinfo",
+            contents=f"24 1 0:22 / {runners}/{names['mount']}/workspaces rw - tmpfs tmpfs rw\n",
+        )
+        other_host = self.resource(
+            f"{runners}/{names['retired']}/runner.yaml", host="metal-b"
+        ).parent
+        self.resource("proc/self/mountinfo", host="metal-b", contents="")
+        (self.root / "metal-b/var/lock").mkdir(parents=True)
+        lifecycle = self.resource(
+            f"var/lock/vm0-runner-lifecycle-{names['lifecycle']}.lock"
+        )
+        digest = hashlib.sha256(os.fsencode(paths["base"])).hexdigest()
+        base = self.resource(f"var/lib/vm0-runner/locks/base-dir-{digest}.lock")
+        for reason, path in paths.items():
+            if reason != "recent":
+                os.utime(path, (1, 1))
+        os.utime(other_host, (1, 1))
+        os.utime(other, (1, 1))
+
+        with lifecycle.open() as lifecycle_lock, base.open() as base_lock:
+            for lock in (lifecycle_lock, base_lock):
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = self.controller("--maintain-hosts")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for reason, path in paths.items():
+            self.assertEqual(path.exists(), reason != "retired", reason)
+        self.assertFalse(other_host.exists())
+        self.assertTrue(other.exists())
+        for host in ("metal-a", "metal-b"):
+            self.assertIn(
+                f"Metal staging on {host}: 1 retired directories removed", result.stderr
+            )
+
+    def test_bad_staging_inventory_preserves_staging_and_allows_pr_cleanup(self):
+        staging = self.resource(
+            "var/lib/vm0-runner/runners/staging-012345abcdef/runner.yaml"
+        ).parent
+        pr = self.resource("var/lib/vm0-runner/runners/pr-42/runner.yaml")
+        os.utime(staging, (1, 1))
+        for host in ("metal-a", "metal-b"):
+            (self.root / host / "var/lock").mkdir(parents=True)
+
+        result = self.controller("--maintain-hosts", STAGING_STATE_ERROR="metal-a")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Staging Runner cleanup unverified on metal-a", result.stderr)
+        self.assertTrue(staging.exists())
+        self.assertFalse(pr.exists())
+
     def test_targeted_sweep_writes_close_record_without_maintenance(self):
-        result = self.controller("--maintain-locks", RUNNER_PR_NUMBERS="42")
+        result = self.controller("--maintain-hosts", RUNNER_PR_NUMBERS="42")
         self.assertEqual(result.returncode, 0, result.stderr)
         for host in ("metal-a", "metal-b"):
             self.assertEqual(
