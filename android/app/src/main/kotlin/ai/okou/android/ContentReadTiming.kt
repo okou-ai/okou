@@ -48,6 +48,20 @@ internal fun rememberContentReadSkeleton(
     )
 }
 
+/** Call while the same destination is still waiting to present its first result. */
+@Composable
+internal fun rememberContentPresentationSkeleton(
+    startedAt: TimeMark?,
+    preparing: Boolean = false,
+): Boolean {
+    var firstStart by remember { mutableStateOf<TimeMark?>(null) }
+    val start = firstStart ?: startedAt ?: if (preparing) markContentReadStart() else null
+    if (firstStart == null && start != null) {
+        SideEffect { firstStart = start }
+    }
+    return rememberContentReadSkeleton(start)
+}
+
 /**
  * A null delay ends the round. A new start changes the pending deadline within the current scope
  * while feedback that was already shown stays visible.

@@ -1406,12 +1406,15 @@ function existingSendThreadUpdatePlan(
     events: [...modelEvents, ...accessEvents],
   };
 }
-/** An explicit model selection also becomes the member's default for new chats. */
+/** Ordinary sends can set the member default. A destination's model belongs to the new chat. */
 function userModelPreferencePlan(
   args: NormalSendArgs,
   runSettings: ThreadRunSettings,
 ) {
-  if (args.body.model === undefined) {
+  if (
+    args.body.model === undefined ||
+    args.firstInputDestination !== undefined
+  ) {
     return null;
   }
   // The captured selection: a replaced model is stored as its successor.

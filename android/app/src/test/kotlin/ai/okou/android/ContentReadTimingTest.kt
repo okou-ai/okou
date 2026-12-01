@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
+import kotlin.time.TimeMark
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -78,7 +79,7 @@ class ContentReadTimingTest {
     @Test
     fun lateMountUsesTheOwningReadDeadline() {
         val clock = TestTimeSource()
-        val start = mutableStateOf<kotlin.time.TimeMark?>(clock.markNow())
+        val start = mutableStateOf<TimeMark?>(clock.markNow())
         clock += ContentReadFeedbackDelayMillis.milliseconds
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -93,6 +94,51 @@ class ContentReadTimingTest {
         compose.mainClock.advanceTimeBy(320)
         skeleton.assertExists()
         updateRead { start.value = null }
+        skeleton.assertDoesNotExist()
+    }
+
+    @Test
+    fun firstPresentationRetainsItsDeadlineAndSkeletonAcrossDependencies() {
+        val clock = TestTimeSource()
+        val startedAt = mutableStateOf<TimeMark?>(clock.markNow())
+        val destination = mutableStateOf("first")
+        val pending = mutableStateOf(true)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            if (
+                pending.value &&
+                    key(destination.value) { rememberContentPresentationSkeleton(startedAt.value) }
+            ) {
+                Box(Modifier.size(24.dp).testTag("skeleton"))
+            }
+        }
+
+        val skeleton = compose.onNodeWithTag("skeleton")
+        compose.mainClock.advanceTimeBy(144)
+        skeleton.assertDoesNotExist()
+
+        clock += 144.milliseconds
+        updateRead { startedAt.value = clock.markNow() }
+        compose.mainClock.advanceTimeBy(144)
+        skeleton.assertExists()
+
+        updateRead { startedAt.value = null }
+        skeleton.assertExists()
+        updateRead { pending.value = false }
+        skeleton.assertDoesNotExist()
+
+        updateRead {
+            pending.value = true
+            startedAt.value = clock.markNow()
+        }
+        skeleton.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(304)
+        skeleton.assertExists()
+
+        updateRead {
+            destination.value = "second"
+            startedAt.value = clock.markNow()
+        }
         skeleton.assertDoesNotExist()
     }
 
