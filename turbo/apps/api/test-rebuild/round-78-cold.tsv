@@ -51,3 +51,4 @@ src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-007 (1/2)	f
 src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-007 (2/2)	first-sweep-original-shape	676.7,702.0,737.5	702.0	737.5	800	0
 src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-007 (1/2)	first-overlimit-held	971.2,1019.4,953.2	971.2	1019.4	split-or-slow-setup	0
 src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-007 (2/2)	first-overlimit-held	839.9,815.9,710.4	815.9	839.9	1000	0
+src/signals/routes/__tests__/slack-run-billing-recovery.test.ts	chat-callbacks.bdd-023	first-accepted	796.6,740.8,759.7	759.7	796.6	800	0
