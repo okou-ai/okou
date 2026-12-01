@@ -6,14 +6,14 @@ import {
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { getClientConfig, handleError } from "../core/client-factory";
 
-export async function listRunConnectorAccounts(includeApprovalScope = false) {
+export async function listRunConnectorAccounts() {
   const client = initClient(runConnectorAccountsContract, {
     ...(await getClientConfig()),
     validateResponse: true,
   });
   const result = await client.list({
     headers: {},
-    query: includeApprovalScope ? { includeApprovalScope: "true" } : {},
+    query: {},
   });
   if (result.status !== 200)
     handleError(result, "Failed to read this Run's Chat account access");

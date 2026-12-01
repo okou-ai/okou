@@ -123,7 +123,7 @@ describe("Chat connector account configuration", () => {
         externalUsername: null,
         externalEmail: null,
         isDefault: true,
-        defaultEnabled: true,
+        defaultEnabled: false,
         overrideEnabled: null,
         enabled: false,
       },
@@ -262,6 +262,11 @@ describe("Chat connector account configuration", () => {
     await setPolicy(account.id, false);
 
     const api = client();
+    const inventory = await accept(
+      api.accountDefaults({ headers, query: target }),
+      [200],
+    );
+    expect(inventory.body).toStrictEqual([]);
     const override = await accept(
       api.setThreadOverride({
         headers,
@@ -286,7 +291,7 @@ describe("Chat connector account configuration", () => {
       accounts: [
         {
           connectionId: account.id,
-          defaultEnabled: true,
+          defaultEnabled: false,
           overrideEnabled: null,
           enabled: false,
         },
