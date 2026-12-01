@@ -45,3 +45,5 @@ src/signals/routes/__tests__/runner-memory-publication.test.ts	memory-publicatio
 src/signals/routes/__tests__/runner-memory-publication.test.ts	run-reads.bdd-010	first-accepted	914.5,894.9,878.2	894.9	914.5	1000	0
 src/signals/routes/__tests__/runner-content-export.test.ts	user-export-publication-004	first-overlimit-held	1112.2,1028.7,1043.0	1043.0	1112.2	check-failures	3
 src/signals/routes/__tests__/runner-content-export.test.ts	user-export-publication-003	first-accepted	866.7,873.7,864.9	866.7	873.7	1000	0
+src/signals/routes/__tests__/vnc-gateway-recovery-public-run.test.ts	vnc-needs-rebind-002	first-accepted	894.9,843.6,862.9	862.9	894.9	1000	0
+src/signals/routes/__tests__/vnc-gateway-recovery-public-run.test.ts	vnc-needs-rebind-003	first-accepted	857.6,869.5,849.2	857.6	869.5	1000	0
