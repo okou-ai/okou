@@ -422,7 +422,7 @@ describe("run lifecycle and context", () => {
             throw new Error("Expected connected X account");
           }
 
-          await chatConnectorAccess.setDefault(
+          await chatConnectorAccess.setPolicy(
             actor,
             {
               target: { kind: "builtin", connectorSlug: "x" },

@@ -7,14 +7,10 @@ import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-i
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { connectors } from "@okouai/db/schema/connector";
-import { chatThreadConnectorAccessOverrides } from "@okouai/db/schema/chat-thread-connector-access";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { and, asc, eq, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import {
-  connectorAccountAllowedSql,
-  legacyChatConnectorAccountAllowedSql,
-} from "./member-connector-account-access";
+import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 
 export type ChatConnectorExecutionOwner = {
   readonly orgId: string;
@@ -24,11 +20,10 @@ export type ChatConnectorExecutionOwner = {
   | { readonly kind: "chat"; readonly chatThreadId: string }
 );
 
-/** Chat choices use live eligibility. Run callers can opt into the same rules. */
+/** Account metadata, live eligibility, and selection for an owned Chat or Run. */
 export function chatConnectorExecutionReadPlan(
   owner: ChatConnectorExecutionOwner,
   connectorSlug?: string,
-  readLiveEligibility = owner.kind === "chat",
 ) {
   return new QueryBuilder()
     .select({
@@ -42,10 +37,7 @@ export function chatConnectorExecutionReadPlan(
       customConnectorId: connectors.customConnectorId,
       displayName: connectors.displayName,
       isDefault: connectors.isDefault,
-      enabled: (readLiveEligibility
-        ? connectorAccountAllowedSql(owner)
-        : legacyChatConnectorAccountAllowedSql()
-      ).as("enabled"),
+      enabled: memberConnectorAccountAllowedSql().as("enabled"),
       selectedConnectionId: chatThreadConnectorSelections.connectorId,
     })
     .from(chatThreads)
@@ -70,13 +62,6 @@ export function chatConnectorExecutionReadPlan(
         connectorSlug === undefined
           ? undefined
           : eq(connectors.connectorSlug, connectorSlug),
-      ),
-    )
-    .leftJoin(
-      chatThreadConnectorAccessOverrides,
-      and(
-        eq(chatThreadConnectorAccessOverrides.chatThreadId, chatThreads.id),
-        eq(chatThreadConnectorAccessOverrides.connectorId, connectors.id),
       ),
     )
     .leftJoin(

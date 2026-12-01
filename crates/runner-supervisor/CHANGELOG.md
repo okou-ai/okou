@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.31.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.26...runner-supervisor-v0.31.0) (2026-12-01)
+
+
+### Features
+
+* implement release 1 run events, activity pull, and integration heartbeat ([#52348](https://github.com/okou-ai/okou/issues/52348)) ([a5bfba1](https://github.com/okou-ai/okou/commit/a5bfba1551a7147bfbec409df8e2fff9fbf3fc0b))
+
+## [0.30.26](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.25...runner-supervisor-v0.30.26) (2026-12-01)
+
+## [0.30.25](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.24...runner-supervisor-v0.30.25) (2026-12-01)
+
+## [0.30.24](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.23...runner-supervisor-v0.30.24) (2026-12-01)
+
 ## [0.30.23](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.22...runner-supervisor-v0.30.23) (2026-12-01)
 
 ## [0.30.22](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.21...runner-supervisor-v0.30.22) (2026-12-01)

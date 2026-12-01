@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.255.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.28...runner-rs-v0.255.0) (2026-12-01)
+
+
+### Features
+
+* implement release 1 run events, activity pull, and integration heartbeat ([#52348](https://github.com/okou-ai/okou/issues/52348)) ([a5bfba1](https://github.com/okou-ai/okou/commit/a5bfba1551a7147bfbec409df8e2fff9fbf3fc0b))
+
+
+### Documentation
+
+* **python:** clarify auth.base admission handoff at coroutine entry ([#52407](https://github.com/okou-ai/okou/issues/52407)) ([8a2a976](https://github.com/okou-ai/okou/commit/8a2a976b1f4acaee54933322c45fa05b16a538c1))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.254.28](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.27...runner-rs-v0.254.28) (2026-12-01)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.254.27](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.26...runner-rs-v0.254.27) (2026-12-01)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.254.26](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.25...runner-rs-v0.254.26) (2026-12-01)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.254.25](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.24...runner-rs-v0.254.25) (2026-12-01)
 
 

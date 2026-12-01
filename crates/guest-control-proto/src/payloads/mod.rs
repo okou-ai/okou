@@ -9,6 +9,7 @@ pub(crate) mod guest_storage_manifest;
 pub(crate) mod home_drive_mount;
 pub(crate) mod memory_snapshot;
 pub(crate) mod process_termination;
+pub(crate) mod run_activity_snapshot;
 pub(crate) mod write_file;
 
 use crate::{ExecCapturedOutput, ProtocolError};

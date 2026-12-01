@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { chatThreadByIdContract } from "@okouai/api-contracts/contracts/chat-threads";
@@ -133,7 +133,7 @@ test.each(["home", "thread"] as const)(
   },
 );
 
-test("Thread detail remains live after its first subscribed read", async () => {
+test("Thread detail follows new notifications after reconnect", async () => {
   const workspace = fixture();
   await setupPage({
     context,
@@ -141,7 +141,9 @@ test("Thread detail remains live after its first subscribed read", async () => {
     path: `/chats/${workspace.thread.id}`,
   });
   await expect(screen.findByText(RECOVERY_NOTICE)).resolves.toBeInTheDocument();
+  context.mocks.ably.triggerConnectionState("suspended");
   workspace.setRecoveryPending(false);
+  context.mocks.ably.triggerConnectionState("connected");
   context.mocks.ably.trigger(`chatThreadDetailChanged:${workspace.thread.id}`);
   await waitFor(() => {
     expect(screen.queryByText(RECOVERY_NOTICE)).not.toBeInTheDocument();
@@ -165,23 +167,6 @@ test("The first thread detail read includes changes made before realtime attache
   attachment.attach();
   await page.ready;
   await expect(screen.findByText(RECOVERY_NOTICE)).resolves.toBeInTheDocument();
-});
-
-test("A realtime continuity gap refreshes thread detail without a notification", async () => {
-  const workspace = fixture();
-  await setupPage({
-    context,
-    ...workspace.pageOptions,
-    path: `/chats/${workspace.thread.id}`,
-  });
-  await expect(screen.findByText(RECOVERY_NOTICE)).resolves.toBeInTheDocument();
-  workspace.setRecoveryPending(false);
-  act(() => {
-    context.mocks.ably.triggerChannelGap("user:chat-list-user-321");
-  });
-  await waitFor(() => {
-    expect(screen.queryByText(RECOVERY_NOTICE)).not.toBeInTheDocument();
-  });
 });
 
 test("A private chat keeps its stored message while only its own detail event refreshes the recovery notice", async () => {

@@ -1378,12 +1378,12 @@ await apiRequestsStarted.promise;
 assert.deepEqual(
   observedApiRequests
     .map(({ url }) => {
-      return url.pathname;
+      return url.pathname + url.search;
     })
     .sort(),
   [
     "/api/feature-switches",
-    "/api/feed/summary",
+    "/api/feed/summary?creditExpiry=1",
     "/api/onboarding/status",
     "/api/org",
     "/api/run-models",
@@ -1393,7 +1393,10 @@ assert.deepEqual(
 );
 for (const { headers, method, url } of observedApiRequests) {
   assert.equal(url.origin, previewOrigin);
-  assert.equal(url.search, "");
+  assert.equal(
+    url.search,
+    url.pathname === "/api/feed/summary" ? "?creditExpiry=1" : "",
+  );
   assert.equal(method, "GET");
   assert.equal(headers.get("Origin"), edgePreviewOrigin);
   assert.equal(
@@ -1514,10 +1517,10 @@ const timedOutPrefetch = await responseSnapshot(
 assert.match(timedOutPrefetch.body, /id="app-bootstrap-skeleton"/u);
 assert.deepEqual(prefetchedApiPaths(timedOutPrefetch.body).sort(), [
   "/api/feature-switches",
-  "/api/feed/summary",
+  "/api/feed/summary?creditExpiry=1",
 ]);
 assert.deepEqual(
-  prefetchedApiJson(timedOutPrefetch.body, "/api/feed/summary"),
+  prefetchedApiJson(timedOutPrefetch.body, "/api/feed/summary?creditExpiry=1"),
   {
     hasUnread: false,
     firstItem: null,

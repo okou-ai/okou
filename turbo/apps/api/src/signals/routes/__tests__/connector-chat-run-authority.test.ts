@@ -56,14 +56,14 @@ async function start(
   );
   if (options.disabled && account) {
     const disabled = await accept(
-      access.updateAccountDefault({
+      access.updateAccountPolicy({
         headers: session(actor),
         params: { connectionId: account.id },
-        body: { target: openai, enabled: false },
+        body: { target: openai, policy: "deny" },
       }),
       [200],
     );
-    expect(disabled.body).toMatchObject({ defaultEnabled: false });
+    expect(disabled.body).toMatchObject({ allowed: false });
   }
   const run = await owner.sendChatRun(actor, {
     prompt: "Check the available tools",
@@ -193,13 +193,10 @@ test(
       throw new Error("Expected the newly connected account");
     }
     const denied = await accept(
-      scene.access.setThreadOverride({
+      scene.access.updateAccountPolicy({
         headers: scene.headers,
-        params: {
-          threadId: scene.run.threadId,
-          connectionId: scene.account.id,
-        },
-        body: { target: openai, enabled: true },
+        params: { connectionId: scene.account.id },
+        body: { target: openai, policy: "allow-always" },
       }),
       [403],
     );
@@ -218,7 +215,6 @@ test(
       accounts: [
         expect.objectContaining({
           connectionId: scene.account.id,
-          defaultEnabled: false,
           enabled: false,
           overrideEnabled: null,
         }),

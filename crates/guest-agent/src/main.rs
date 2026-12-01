@@ -306,6 +306,10 @@ async fn run(runtime: GuestRuntime) -> i32 {
         runtime.config.run_id.clone(),
         shutdown.clone(),
         http.clone(),
+        heartbeat::HeartbeatOptions {
+            debug_run: runtime.config.debug_run,
+            integration_heartbeat: runtime.config.integration_heartbeat.clone(),
+        },
         heartbeat_status_tx,
     );
     log_info!(LOG_TAG, "Heartbeat started");
@@ -1046,11 +1050,12 @@ fn spawn_heartbeat(
     run_id: String,
     shutdown: CancellationToken,
     http: HttpClient,
+    options: heartbeat::HeartbeatOptions,
     status_tx: tokio::sync::oneshot::Sender<cli::HeartbeatStatus>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let heartbeat_task = AbortOnDropHandle::new(tokio::spawn(
-            heartbeat::heartbeat_loop_for_run(run_id, http, shutdown),
+            heartbeat::heartbeat_loop_for_run_with_config(run_id, http, shutdown, options),
         ));
         let status = match heartbeat_task.await {
             Ok(Ok(())) => cli::HeartbeatStatus::Stopped,

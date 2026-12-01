@@ -26,7 +26,7 @@ pub(super) enum HomeTrust {
 
 /// The only authority selecting an immutable generation image. All fields are
 /// required: this decoder is not a reader/migrator for any prior disk format.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct HomeCacheMetadata {
     pub(super) format_version: u32,

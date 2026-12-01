@@ -1,5 +1,52 @@
 # Changelog
 
+## [8.895.1](https://github.com/okou-ai/okou/compare/core-v8.895.0...core-v8.895.1) (2026-12-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.152.0
+
+## [8.895.0](https://github.com/okou-ai/okou/compare/core-v8.894.0...core-v8.895.0) (2026-12-01)
+
+
+### Features
+
+* roll out member-wide connector account access ([#52321](https://github.com/okou-ai/okou/issues/52321)) ([05a9370](https://github.com/okou-ai/okou/commit/05a9370cd5961e38f41d0356224d8eb49c740d2c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.151.1
+
+## [8.894.0](https://github.com/okou-ai/okou/compare/core-v8.893.1...core-v8.894.0) (2026-12-01)
+
+
+### Features
+
+* remind members before purchased credits expire ([#52247](https://github.com/okou-ai/okou/issues/52247)) ([bbd698a](https://github.com/okou-ai/okou/commit/bbd698a55c0f97acdc100e3c0dc614334bf20a14))
+* roll out hosted site custom domains ([#52342](https://github.com/okou-ai/okou/issues/52342)) ([8c0a526](https://github.com/okou-ai/okou/commit/8c0a526089f7d4d5b87247f027091a6866cb3f26))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.151.0
+
+## [8.893.1](https://github.com/okou-ai/okou/compare/core-v8.893.0...core-v8.893.1) (2026-12-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.150.0
+
 ## [8.893.0](https://github.com/okou-ai/okou/compare/core-v8.892.6...core-v8.893.0) (2026-12-01)
 
 

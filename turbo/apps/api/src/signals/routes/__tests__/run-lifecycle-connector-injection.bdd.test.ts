@@ -499,10 +499,10 @@ describe("RUN-02: stored connector injection into dispatched Runs", () => {
         (async () => {
           const xConnectionId = await connectOAuthAccount(actor, "x");
           await accept(
-            accessApi.updateAccountDefault({
+            accessApi.updateAccountPolicy({
               headers: signIn(actor),
               params: { connectionId: xConnectionId },
-              body: { target: X_TARGET, enabled: false },
+              body: { target: X_TARGET, policy: "deny" },
             }),
             [200],
           );
@@ -547,10 +547,10 @@ describe("RUN-02: stored connector injection into dispatched Runs", () => {
         (async () => {
           const slackConnectionId = await connectOAuthAccount(actor, "slack");
           await accept(
-            accessApi.updateAccountDefault({
+            accessApi.updateAccountPolicy({
               headers: signIn(actor),
               params: { connectionId: slackConnectionId },
-              body: { target: SLACK_TARGET, enabled: false },
+              body: { target: SLACK_TARGET, policy: "deny" },
             }),
             [200],
           );

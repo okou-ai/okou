@@ -2388,7 +2388,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       ]);
 
       await accept(
-        accessApi.updateAccountDefault({
+        accessApi.updateAccountPolicy({
           headers,
           params: { connectionId: disabledConn.body.connectionId },
           body: {
@@ -2396,7 +2396,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
               kind: "custom",
               customConnectorId: disabledCreated.body.id,
             },
-            enabled: false,
+            policy: "deny",
           },
         }),
         [200],
@@ -3570,10 +3570,10 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       ]);
 
       await accept(
-        accessApi.updateAccountDefault({
+        accessApi.updateAccountPolicy({
           headers: signIn(actor),
           params: { connectionId: gitlabConn.body.connectionId },
-          body: { target: GITLAB_TARGET, enabled: true },
+          body: { target: GITLAB_TARGET, policy: "allow-always" },
         }),
         [200],
       );

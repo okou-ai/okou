@@ -545,6 +545,10 @@ Textual Markdown uses `OkouMarkdownStyle` for links, code surfaces, headings, qu
   every detail line in subheadline `muted-foreground`. Callers never restyle the details, so a
   card uses at most three sizes. A paused run uses the same surface and single-line header
   (`circle-pause`, "Run paused — resume anytime.").
+- **Cards with a separate detail sheet** use `ChatCardSummary` for a fixed line
+  budget across request states. The card keeps its title, secondary label, and
+  status in two lines at standard sizes and reserves a separate status line at
+  accessibility sizes. The native sheet owns the full details and review actions.
 - **Card actions** use `ChatCardButtonStyle`: the web's small outline button (`gray-400`
   hairline on the background fill, 8 pt corner, the pressed state laid over the fill),
   `.primary` for the card's single committing action, `.detail` for a bare text action. A
@@ -748,6 +752,7 @@ Every shared view, in the same groups. Feature folders keep only views bound to 
 | Component                                                                     | Use / states                                                                                                                                                                         |
 | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ChatCardHeader` / `ChatCardButtonStyle` (`.standard`, `.detail`, `.primary`) | Web card heading (16 pt muted glyph, callout medium title, one detail style) and card actions (outline, primary, text; destructive role in red)                                      |
+| `OkouApprovalSheet` / `OkouSheetActionDock` / `OkouApprovalDetailRow`         | Native approval and action detail sheet: inset-grouped `List` (`okouGroupedBackground()`), trailing `OkouCloseToolbarItem`, and pinned bottom dock with concentric capsule actions (`OkouButtonStyle(isPrimary:isCapsule: true)`) |
 | `OkouInlineCodeChip`                                                          | Web-style inline code in Markdown: padding and a 4 pt corner, on the sentence's baseline without growing the line; short spans only, off under VoiceOver                             |
 | `OkouActionTile` / `OkouMediaThumbnail` / `OkouSelectionMark`                 | An 88 pt media-strip tile (Camera), a photo thumbnail with a hairline, and its pick mark (open ring, then amber with an ink check)                                                   |
 | `OkouResultCard` / `OkouResultTile` / `OkouPreviewState`                      | A result in the transcript: card heading over a 16:9 cover (website, slides, document) or a fixed 200 × 180 tile with the whole picture; loading pulse, picture, or the kind's glyph |
@@ -1115,8 +1120,9 @@ feature; the catalog shows each one.
 [`OkouDesignSystemCatalog.swift`](../../ios/Okou/DesignSystem/Catalog/OkouDesignSystemCatalog.swift)
 is a live SwiftUI reference with light, dark, and large-text previews. Its index lists
 the pages in this guide's order: Foundations (Color, Typography, Iconography, Materials &
-surfaces), Components (one page per group) and Patterns (Chat, Sidebar, Sign-in &
-account, Connectors). Each page shows its components' states with sample content; the
+surfaces), Components (one page per group) and Patterns (Chat, Message cards & sheets,
+Sidebar, Sign-in & account, Connectors). Each page shows its components' states with
+sample content; the
 Iconography page holds the complete registered icon set. In a Debug
 scheme, the `--mobile-design-system` launch argument opens this catalog without
 initializing authentication or product services. In a Debug build it is also
@@ -1129,9 +1135,15 @@ on its Chat page, at the composer.
 `--result-styles` opens only the results page (`ResultStylesGallery`): every way a
 result looks in a chat, each state under a caption, with a live website snapshot and
 Quick Look covers of a generated deck and document.
+**Patterns ▸ Message cards & sheets** (also linked from **Components ▸ Content**) opens
+`ChatCardsGallery`, which renders all native chat approval, action, and ZIP artifact
+cards with their Scheme A detail sheets against an isolated `.chat-cards.invalid` fixture;
+in Debug and Staging builds, `--chat-cards` opens this gallery directly without signing in.
+**Components ▸ Content** also includes standalone `ChatCardSummary` and `OkouApprovalSheet`
+specimens.
 
 Reusable views live in `ios/Okou/DesignSystem` even when their names carry `Chat`
-(`ChatCardSurface`, `ChatCardHeader`, `ChatActionCard`, `ChatCardButtonStyle`,
+(`ChatCardSurface`, `ChatCardHeader`, `ChatCardSummary`, `ChatActionCard`, `ChatCardButtonStyle`,
 `ChatFeedbackSurface`); feature folders keep only views bound to a store, such as
 `ChatFeedbackBanner`.
 

@@ -694,6 +694,53 @@ def test_registered_flow_metadata_guard_tracks_loop_carried_aliases(tmp_path):
 
 
 @pytest.mark.parametrize(
+    ("condition", "loop_statement", "reported_lines"),
+    [
+        ("True", "target = {}", [9]),
+        ("1", "pass", [8, 9]),
+        ("condition", "target = {}", [7, 8, 9]),
+    ],
+    ids=["rebound-alias", "preserved-alias", "unknown-condition"],
+)
+def test_metadata_key_scan_tracks_reachable_while_exits(
+    tmp_path, condition, loop_statement, reported_lines
+):
+    source_path = tmp_path / "while_exits.py"
+    source_path.write_text(
+        "def exercise(flow, condition):\n"
+        "    target = flow.metadata\n"
+        f"    while {condition}:\n"
+        f"        {loop_statement}\n"
+        "        break\n"
+        "    else:\n"
+        '        flow.metadata["sandbox_run_id"] = "else"\n'
+        '    target["sandbox_run_id"] = "target"\n'
+        '    flow.metadata["sandbox_run_id"] = "after break"\n',
+        encoding="utf-8",
+    )
+
+    violations = flow_metadata_key_linter.metadata_key_violations(source_path)
+
+    assert _normalized_violations(source_path, violations) == [
+        f"while_exits.py:{line}: use metadata_keys.SANDBOX_RUN_ID for flow.metadata access"
+        for line in reported_lines
+    ]
+
+
+def test_metadata_key_scan_stops_after_true_while_without_a_break(tmp_path):
+    source_path = tmp_path / "no_break.py"
+    source_path.write_text(
+        "def exercise(flow):\n"
+        "    while True:\n"
+        "        return\n"
+        '    flow.metadata["sandbox_run_id"] = "unreachable"\n',
+        encoding="utf-8",
+    )
+
+    assert flow_metadata_key_linter.metadata_key_violations(source_path) == []
+
+
+@pytest.mark.parametrize(
     ("iterable", "reaches_metadata"),
     [
         ("(None,)", False),

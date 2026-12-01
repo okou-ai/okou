@@ -76,6 +76,12 @@ fn message_type_wire_values_are_stable() {
             MSG_FILE_WRITE_STATUS_RESULT,
             0x21,
         ),
+        ("MSG_RUN_ACTIVITY_SNAPSHOT", MSG_RUN_ACTIVITY_SNAPSHOT, 0x28),
+        (
+            "MSG_RUN_ACTIVITY_SNAPSHOT_RESULT",
+            MSG_RUN_ACTIVITY_SNAPSHOT_RESULT,
+            0x29,
+        ),
     ];
 
     for (name, actual, expected) in message_types {

@@ -496,6 +496,10 @@ export function createRunsApi(context: TestContext) {
         bytes: string,
         encoding: string | null,
       ) => Response | Promise<Response>;
+      readonly activityReply?: (args: {
+        readonly runId: string;
+        readonly request: Request;
+      }) => Response | Promise<Response>;
     } = {},
   ) {
     const identity = options.runnerIdentity ?? {
@@ -543,6 +547,27 @@ export function createRunsApi(context: TestContext) {
             runId: envelope.executionContext.runId,
             disposition: "accepted",
           });
+        },
+      ),
+      http.get(
+        `https://${hostname}/runners/${identity.runnerId}/control/runs/:runId/activity`,
+        async ({ request, params }) => {
+          if (request.headers.get("authorization") !== authorization) {
+            return new HttpResponse(null, { status: 401 });
+          }
+          if (
+            request.headers.get("x-okou-runner-heartbeat-generation") !==
+            String(identity.heartbeatGeneration)
+          ) {
+            return new HttpResponse(null, { status: 404 });
+          }
+          if (options.activityReply) {
+            return await options.activityReply({
+              runId: String(params.runId),
+              request,
+            });
+          }
+          return new HttpResponse(null, { status: 404 });
         },
       ),
     );

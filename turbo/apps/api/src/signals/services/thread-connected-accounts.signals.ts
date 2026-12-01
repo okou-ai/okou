@@ -15,8 +15,6 @@ import {
   type ConnectorRuntimeBindingEntry,
 } from "@okouai/connectors/connector-auth-method";
 import { computed, type Computed } from "ccstate";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { badRequestMessage } from "../../lib/error";
 import { logger } from "../../lib/log";
@@ -220,36 +218,14 @@ function createConnectorMaterialization(
 type ConnectorInputSignals = ReturnType<typeof createConnectorInputSignals>;
 
 function createChatAccountInputSignals(
-  execution: Pick<
-    AgentRunContextSignals,
-    "connectors$" | "threadConnectorSources$" | "featureSwitches$"
-  >,
+  execution: Pick<AgentRunContextSignals, "connectors$">,
 ) {
-  const effectiveAccounts$ = computed(async (get) => {
-    const [snapshot, threadSources, features] = await joinAll([
-      get(execution.connectors$),
-      get(execution.threadConnectorSources$),
-      get(execution.featureSwitches$),
-    ]);
-    const accounts = snapshot.connectorAccounts;
-    const memberAccess = isFeatureEnabled(
-      FeatureSwitchKey.MemberConnectorAccountAccess,
-      features,
-    );
-    const enabledById = memberAccess
-      ? undefined
-      : new Map(
-          (threadSources?.accessOverrides ?? []).map((row) => {
-            return [row.connectorId, row.enabled];
-          }),
-        );
+  return computed(async (get) => {
+    const snapshot = await get(execution.connectors$);
     const at = nowDate();
-    return accounts
+    return snapshot.connectorAccounts
       .filter((account) => {
-        return memberAccess
-          ? memberConnectorAccountAllowed(account, at)
-          : (enabledById?.get(account.connectorId) ??
-              account.defaultEnabledForChats);
+        return memberConnectorAccountAllowed(account, at);
       })
       .sort((a, b) => {
         return (
@@ -258,7 +234,6 @@ function createChatAccountInputSignals(
         );
       });
   });
-  return effectiveAccounts$;
 }
 
 function createConnectorInputSignals(

@@ -181,7 +181,16 @@ pub(super) async fn execute_codex_app_server_for_runtime(
     log_info!(LOG_TAG, "Starting codex app-server execution...");
 
     let should_send_events = http.has_api();
-    let event_delivery = EventDeliveryRuntime::start(http.clone(), &runtime.run_id)?;
+    let event_delivery = EventDeliveryRuntime::start_with_options(
+        http.clone(),
+        &runtime.run_id,
+        super::event_delivery::EventDeliveryOptions {
+            debug_run: runtime.debug_run,
+            activity_snapshot_path: Some(std::path::PathBuf::from(
+                runtime.activity_snapshot_file.as_ref(),
+            )),
+        },
+    )?;
 
     let run_result = run_codex_app_server(
         masker,

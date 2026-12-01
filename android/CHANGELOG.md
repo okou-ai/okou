@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.79.0](https://github.com/okou-ai/okou/compare/android-v0.78.0...android-v0.79.0) (2026-12-01)
+
+
+### Features
+
+* roll out member-wide connector account access ([#52321](https://github.com/okou-ai/okou/issues/52321)) ([05a9370](https://github.com/okou-ai/okou/commit/05a9370cd5961e38f41d0356224d8eb49c740d2c))
+
+
+### Bug Fixes
+
+* **android:** align for you feedback row surfaces ([#52364](https://github.com/okou-ai/okou/issues/52364)) ([e90001b](https://github.com/okou-ai/okou/commit/e90001bec1e4c39b0286a6747e2a9c4dc01de418))
+* **android:** show covers for linked website previews ([#52357](https://github.com/okou-ai/okou/issues/52357)) ([696446a](https://github.com/okou-ai/okou/commit/696446ad5933184f3583c44fd29cad9c55aa309f))
+
+## [0.78.0](https://github.com/okou-ai/okou/compare/android-v0.77.2...android-v0.78.0) (2026-12-01)
+
+
+### Features
+
+* remind members before purchased credits expire ([#52247](https://github.com/okou-ai/okou/issues/52247)) ([bbd698a](https://github.com/okou-ai/okou/commit/bbd698a55c0f97acdc100e3c0dc614334bf20a14))
+
+
+### Bug Fixes
+
+* **android:** restore website focus after browser access loss ([#52282](https://github.com/okou-ai/okou/issues/52282)) ([22a0190](https://github.com/okou-ai/okou/commit/22a0190c2e3cf4792ea38f06cdc847f6f052eb29))
+* **android:** show for you when the inbox first becomes usable ([#52340](https://github.com/okou-ai/okou/issues/52340)) ([0f45e0a](https://github.com/okou-ai/okou/commit/0f45e0acc8045f2cc85dc81c97720a7e099e2f13))
+
+## [0.77.2](https://github.com/okou-ai/okou/compare/android-v0.77.1...android-v0.77.2) (2026-12-01)
+
+
+### Performance Improvements
+
+* **android:** warm the chat cache during authentication startup ([#52318](https://github.com/okou-ai/okou/issues/52318)) ([ec81054](https://github.com/okou-ai/okou/commit/ec810549932a7d446b45026c42862e47aa277309))
+
 ## [0.77.1](https://github.com/okou-ai/okou/compare/android-v0.77.0...android-v0.77.1) (2026-12-01)
 
 

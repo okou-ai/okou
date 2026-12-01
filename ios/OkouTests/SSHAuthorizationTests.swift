@@ -1,6 +1,7 @@
 import ChatData
 import ChatDataTestSupport
 import ChatDomain
+import SwiftUI
 import Synchronization
 import XCTest
 
@@ -8,6 +9,41 @@ import XCTest
 
 @MainActor
 final class SSHAuthorizationTests: XCTestCase {
+  func testAccessStateChangesKeepTheSameCardHeight() async throws {
+    let fixture = SSHAuthorizationFixture()
+    let card = try fixture.card()
+    card.activate()
+    defer { card.close() }
+    let pending = try await card.read()
+    await card.decide(.approve)
+    let approved = try await card.read()
+    await card.decide(.revoke)
+    let revoked = try await card.read()
+    XCTAssertEqual(approved.status, .approved)
+    XCTAssertEqual(revoked.status, .revoked)
+
+    for size in [DynamicTypeSize.large, .accessibility3] {
+      let loadingHeight = cardHeight(nil, action: card.action, size: size)
+      XCTAssertGreaterThan(loadingHeight, 0)
+      for request in [pending, approved, revoked] {
+        XCTAssertEqual(
+          cardHeight(request, action: card.action, size: size), loadingHeight, accuracy: 0.5)
+      }
+    }
+  }
+
+  private func cardHeight(
+    _ request: ChatSSHAuthorization?, action: ChatSSHAuthorizationAction, size: DynamicTypeSize
+  ) -> CGFloat {
+    let host = UIHostingController(
+      rootView: SSHAuthorizationCardContent(
+        action: action, request: request, loading: request == nil, working: false, error: nil,
+        decide: { _ in }, refresh: {}
+      )
+      .environment(\.dynamicTypeSize, size))
+    return host.sizeThatFits(in: CGSize(width: 340, height: CGFloat.greatestFiniteMagnitude)).height
+  }
+
   func testApprovalContinuesOnTheServerAndRevocationClosesOnlyThisHost() async throws {
     let fixture = SSHAuthorizationFixture()
     let card = try fixture.card()

@@ -645,7 +645,7 @@ test.each([
   { id: "049", state: "succeeded" as const, result: "Information added" },
   { id: "051", state: "stale" as const, result: "Fields changed" },
 ])(
-  "browser-user-action-page-$id the opening status check settles as $state",
+  "browser-user-action-page-$id a realtime status notification settles as $state",
   async ({ state, result }) => {
     const request = browserRequest([account], { state: "applying" });
     const subscription = context.mocks.ably.deferSubscribeOnChannel(
@@ -657,6 +657,7 @@ test.each([
     await subscription.started;
     request.record.state = state;
     subscription.attach();
+    request.announce();
     await screen.findByText(result);
     expect(screen.queryByRole("form")).not.toBeInTheDocument();
   },
@@ -683,6 +684,7 @@ test("browser-user-action-page-053 the target thread signals an uncertain outcom
     return respond(200, { ...request.record, state: "uncertain" });
   });
   subscription.attach();
+  request.announce();
   await initialCheck.promise;
   changed = true;
   request.announce();

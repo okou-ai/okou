@@ -769,3 +769,24 @@ Main was synchronized at `ec810549`. #52308 removed the Project Chat search cron
 CI 46608321931 found the older CIMD reauthorization fixture did not model public DNS for the alternate OAuth issuer after #52312. The fixture now supplies both provider destinations and keeps the existing reauthorization assertions and timeout. This correction is outside the first-sweep count. Its case passed the local gate at 641.7 ms. The first shuffle hit the adjacent builtin-mcp-discovery-001 600 ms timeout at 658 ms. The repeated full-file shuffle passed.
 
 #52323 landed during closeout. The upstream audit records the ordered WAV and FLAC MCP upload, send and playback behavior as pf-308. The merge preserves independent pf-094 coverage for WAV.
+
+### Round 79 public API journeys (in progress: 23 / 50 committed)
+
+Round 79 resumed from PR #50894 head `179ed887` with a deduplicated candidate table (`round-79-candidates.tsv`, 72 unique IDs across existing revisits, slow-setup Run cases, and reserves) targeting 50 distinct canonical IDs of effective improvements (both new rewrites and truly resolved old revisits). Pure probes, held/over-budget items, unchanged re-runs, and split rows are excluded from the count; `vnc-authorization-003` assertions and timing evidence remain untouched.
+
+This run completed, verified (Prettier, gate, scoped normal + type-aware Oxlint, scoped typecheck, and 1 no-CI shuffled Vitest run), committed, and pushed **23 / 50** unique canonical IDs across 8 new public test files:
+
+- `uploads-complete-public-run.test.ts`: `uploads-complete-004` (800 ms)
+- `workflow-execution-public-run.test.ts`: `workflows-002` (800 ms), `workflow-execution-distribution-005` (1000 ms)
+- `workflow-queue-public-run.test.ts`: `workflow-queue-003` (1000 ms), `workflow-queue-005` (800 ms), `workflow-queue-006` (1000 ms)
+- `feishu-branding-public-run.test.ts`: `feishu-branding-connection-004` (1000 ms), `feishu-branding-connection-017` (1000 ms), `feishu-shared-conversation-001` (1000 ms)
+- `telegram-whatsapp-public-run.test.ts`: `integrations-telegram-message-002` (600 ms), `integrations-telegram-post-009` (800 ms), `whatsapp-023` (800 ms), `whatsapp-032` (800 ms)
+- `suggestions-public-run.test.ts`: `suggestions-019` (1000 ms), `suggestions-023` (1000 ms)
+- `chat-validation-and-subscription-public.test.ts`: `chat-events-attachments-029` (non-Run, 178 ms warm), `personal-subscription-run-identity-032` (non-Run, 152 ms warm), `personal-subscription-run-identity-033` (non-Run, 151.3 ms warm)
+- `browser-public-run.test.ts`: `browser-extensions-001` (800 ms), `browser-viewer-acquisition-001` (800 ms), `browser-viewer-connection-001` (800 ms), `browser-expiry-001` (800 ms), `browser-admission-001` (800 ms)
+
+Accepted Round 79 execution rows by tier: 3 ordinary non-Run (no timeout, ≤200 ms warm), 1 at 600 ms, 11 at 800 ms, 8 at 1000 ms (0 at 400 ms). Two over-1000 ms candidates (`feishu-shared-conversation-004` at 966.8/1015.4/1056.5 ms and `suggestions-004` at 1136.0 ms) were recorded in `round-79-cold.tsv` as `r79-overlimit-held` and excluded from the 23/50 count. Frozen ledger counts moved to 3,134 rewritten, 203 revisit, 214 skipped (3,551 total). 47 continuable candidates remain in `round-79-candidates.tsv` for the next run to finish accumulating the remaining 27 IDs of Round 79.
+
+Stripe normal retest queue recorded 0 retests this run and remains at 129 pending execution rows across 9 files (67 at their original 400 ms tier).
+
+Main was synchronized at `08a73c76`. Upstream `#52321` rolled out member-wide connector account access unconditionally (retiring `MemberConnectorAccountAccess`, `updateAccountDefault`, `setThreadOverride`, and per-chat `approve`); rewritten connector/mail/webhook test suites were adapted to `updateAccountPolicy` / `approveMember` and `approvalScope: "member"`. Upstream `#52369` retired the storage prepare `force` flag (updated in `runner-memory-publication.test.ts`). Newly added upstream behaviors (`#52247` purchased credit expiry feed, `#52348` release 1 run events / integration heartbeat, `#52334` PPTX delivery actions, `#52368` voice chat titles) are registered in `upstream-changes.tsv` and `post-freeze-selection.tsv` (`pf-309` through `pf-316`). The API production source diff against `08a73c76` is empty.

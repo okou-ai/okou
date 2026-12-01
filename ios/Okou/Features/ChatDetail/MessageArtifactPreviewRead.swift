@@ -13,6 +13,7 @@ final class MessageArtifactPreviewRead: Identifiable {
     var contentURL: URL?
     var htmlExpiresAt: Date?
     var text: ArtifactTextContent?
+    var zipArchive: ArtifactZipArchive?
 
     func image(_ direction: Int) -> ChatArtifact? {
       guard let index = images.firstIndex(where: { $0.id == artifact.id }),
@@ -167,8 +168,11 @@ final class MessageArtifactPreviewRead: Identifiable {
     let (downloaded, file) = try await service.download(
       resolved, maximumSize: isText ? 2 * 1024 * 1024 : ChatAttachment.maximumSize)
     let text = isText ? try await ArtifactTextReader.shared.read(file, kind: kind) : nil
+    let zipArchive =
+      kind == .zip ? try await ArtifactZipReader.shared.readArchive(at: file.url) : nil
     try Task.checkCancellation()
-    return Content(artifact: downloaded, images: group, file: file, text: text)
+    return Content(
+      artifact: downloaded, images: group, file: file, text: text, zipArchive: zipArchive)
   }
 
   func start() throws {

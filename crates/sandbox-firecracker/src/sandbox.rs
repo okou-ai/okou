@@ -521,6 +521,48 @@ enum ProcessMonitorExit {
 /// instances through [`sandbox::SandboxFactory::destroy`]. `Drop` only provides
 /// best-effort emergency leak cleanup if explicit destruction is missed; it is
 /// not a substitute for successful factory destruction.
+struct FirecrackerActivityReader {
+    expected_run_id: String,
+    guest: Arc<tokio::sync::Mutex<Option<Arc<GuestControlClient>>>>,
+    park_coordinator: ParkCoordinator,
+    state: Arc<AtomicU8>,
+}
+
+#[async_trait]
+impl sandbox::GuestActivityReader for FirecrackerActivityReader {
+    async fn read_activity_snapshot(
+        &self,
+        runtime_dir: &str,
+        timeout: Duration,
+    ) -> io::Result<Vec<u8>> {
+        if SandboxState::from_u8(self.state.load(Ordering::Acquire)) != SandboxState::Running
+            || self.park_coordinator.state() != CoordinatorState::Open
+            || self
+                .park_coordinator
+                .ensure_run_control_matches(&self.expected_run_id)
+                .is_err()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "sandbox assignment is no longer active",
+            ));
+        }
+        let guest = {
+            let guard = self.guest.lock().await;
+            guard.clone()
+        };
+        let Some(guest) = guest else {
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "guest control connection unavailable",
+            ));
+        };
+        guest
+            .run_activity_snapshot(&self.expected_run_id, runtime_dir, timeout)
+            .await
+    }
+}
+
 pub struct FirecrackerSandbox {
     pub(crate) config: SandboxConfig,
     factory_config: FirecrackerConfig,
@@ -2734,6 +2776,21 @@ impl Sandbox for FirecrackerSandbox {
         self.guest_rpc_endpoint
             .as_ref()
             .map(|endpoint| endpoint.acceptor(expected_run_id))
+    }
+
+    fn activity_reader(
+        &self,
+        expected_run_id: &str,
+    ) -> Option<Arc<dyn sandbox::GuestActivityReader>> {
+        if expected_run_id.is_empty() {
+            return None;
+        }
+        Some(Arc::new(FirecrackerActivityReader {
+            expected_run_id: expected_run_id.to_owned(),
+            guest: Arc::clone(&self.guest),
+            park_coordinator: self.park_coordinator.clone(),
+            state: Arc::clone(&self.state),
+        }))
     }
 
     fn source_ip(&self) -> &str {

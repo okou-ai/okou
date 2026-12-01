@@ -1,6 +1,4 @@
 use crate::LOG_TAG;
-use crate::cleanup_directory::CleanupDirectory;
-use guest_contracts::storage_manifest::InstructionCleanupEntry;
 use guest_telemetry::log_info;
 use std::fs;
 use std::io;
@@ -68,30 +66,7 @@ impl InstructionFilename {
     }
 }
 
-pub(crate) fn cleanup_instruction_files(entries: &[InstructionCleanupEntry]) -> io::Result<()> {
-    for entry in entries {
-        let mount_path = Path::new(&entry.mount_path);
-        // Preserve the no-op behavior of an empty mount path.
-        if mount_path.as_os_str().is_empty() {
-            continue;
-        }
-        let directory = match CleanupDirectory::open(mount_path) {
-            Ok(directory) => directory,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error),
-        };
-        // Retain the opened directory through every leaf metadata check and unlink.
-        for filename in InstructionFilename::ALL {
-            remove_instruction_file_if_safe(
-                &directory.proc_path().join(filename.as_str()),
-                "Removed stale instructions file",
-            )?;
-        }
-    }
-    Ok(())
-}
-
-fn remove_instruction_file_if_safe(path: &Path, success_message: &str) -> io::Result<()> {
+fn remove_alternate_instruction_file(path: &Path) -> io::Result<()> {
     match lstat_instruction_path_state(path) {
         InstructionPathState::Missing => return Ok(()),
         InstructionPathState::Directory | InstructionPathState::OtherNonRegular => {
@@ -104,7 +79,7 @@ fn remove_instruction_file_if_safe(path: &Path, success_message: &str) -> io::Re
         InstructionPathState::MetadataError(error) => return Err(error),
     }
     fs::remove_file(path)?;
-    log_info!(LOG_TAG, "{success_message}");
+    log_info!(LOG_TAG, "Removed non-runtime instructions file");
     Ok(())
 }
 
@@ -272,10 +247,7 @@ fn remove_alternates_after_successful_copy(
 
     for candidate in InstructionFilename::ALL {
         if candidate != target_filename {
-            remove_instruction_file_if_safe(
-                &mount_path.join(candidate.as_str()),
-                "Removed non-runtime instructions file",
-            )?;
+            remove_alternate_instruction_file(&mount_path.join(candidate.as_str()))?;
         }
     }
     Ok(())

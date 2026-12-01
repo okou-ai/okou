@@ -45,6 +45,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -111,6 +112,7 @@ sealed interface OpeningWorkspace {
         val chats: ChatListModel,
         val projectExpansion: ProjectExpansionModel,
         val draftComposer: ChatComposerModel,
+        val forYou: ai.okou.android.foryou.ForYouModel?,
     ) : OpeningWorkspace
 
     data class Authorized(
@@ -126,6 +128,7 @@ sealed interface OpeningWorkspace {
         val chatArtifacts: ArtifactCatalogModel,
         val search: WorkspaceSearchModel,
         internal val namePresentation: WorkspaceNamePresentation,
+        val forYou: ai.okou.android.foryou.ForYouModel?,
     ) : OpeningWorkspace
 }
 
@@ -404,6 +407,7 @@ class SessionModel(
             }
             var preferencesRead =
                 initialIdentity?.takeIf { mutable.value.opening != null }?.let(::restorePreferences)
+            val forYouComposer = CompletableDeferred<ChatComposerModel>()
             try {
                 val initialEntry = initialIdentity == null && checkingFrom == null
                 val cached =
@@ -416,14 +420,16 @@ class SessionModel(
                         val gate = CompletableDeferred<Unit>(currentCoroutineContext()[Job])
                         val owner = createWorkspace(preparedIdentity, ticket, snapshot, gate)
                         val store = checkNotNull(presentation)
+                        val chats = store.chatList(owner, preparedIdentity, ticket, snapshot, gate)
                         val cached =
                             OpeningWorkspace.Cached(
                                 preparedIdentity,
-                                store.chatList(owner, preparedIdentity, ticket, snapshot, gate),
+                                chats,
                                 store.workspaceModel {
                                     ProjectExpansionModel(projectExpansionStore, preparedIdentity)
                                 },
                                 checkNotNull(draftComposer),
+                                store.forYou(owner, chats, forYouComposer, ticket, snapshot),
                             )
                         cached.chats.restoreStartupCache(checkNotNull(preparation))
                         preparation = null
@@ -540,9 +546,10 @@ class SessionModel(
                         recovery,
                         chats.history,
                         chats,
-                        owner.connectors,
                     )
                 }
+                val forYou =
+                    cached?.forYou ?: store.forYou(owner, chats, forYouComposer, ticket, snapshot)
                 var clearWorkspaceArtifacts: () -> Unit = {}
                 val chatArtifacts =
                     store.workspaceModel("chat-artifacts") {
@@ -594,6 +601,7 @@ class SessionModel(
                             )
                         },
                         store.workspaceModel { WorkspaceNamePresentation() },
+                        forYou,
                     )
                 entrySelection = null
                 mutable.value =
@@ -605,6 +613,7 @@ class SessionModel(
                         checkingWorkspace = false,
                         entryFailure = null,
                     )
+                forYouComposer.complete(composer)
                 preferencesRead = preferencesRead ?: restorePreferences(identity)
                 preparation?.let(chats::restoreStartupCache)
                 // The list owns restoration after handoff, including during bootstrap retries.
@@ -653,6 +662,7 @@ class SessionModel(
                     )
                 }
             } finally {
+                forYouComposer.cancel()
                 preferencesRead?.cancel()
                 preparation?.cancel()
             }
@@ -717,6 +727,25 @@ class SessionModel(
             initiallyInForeground = foreground.value,
         )
     }
+
+    private fun ViewModelStore.forYou(
+        owner: WorkspaceSession,
+        chats: ChatListModel,
+        composer: Deferred<ChatComposerModel>,
+        ticket: Long,
+        snapshot: AuthenticationState,
+    ) =
+        owner.forYou?.let { service ->
+            workspaceModel {
+                ai.okou.android.foryou.ForYouModel(
+                    service,
+                    chats,
+                    composer,
+                    { current(ticket, snapshot) },
+                    { workspaceFailure(ticket, snapshot, it) },
+                )
+            }
+        }
 
     private suspend fun readEntryMemberships(
         ticket: Long,
@@ -893,18 +922,6 @@ class SessionModel(
                     )
                 }
             }
-        val forYou =
-            owner.forYou?.let { service ->
-                store.workspaceModel {
-                    ai.okou.android.foryou.ForYouModel(
-                        service,
-                        opened.chats,
-                        opened.composer,
-                        { current(ticket, snapshot) },
-                        { workspaceFailure(ticket, snapshot, it) },
-                    )
-                }
-            }
         mutable.value =
             mutable.value.copy(
                 stage = SessionStage.Ready,
@@ -926,7 +943,7 @@ class SessionModel(
                         connectors = connectors,
                         search = opened.search,
                         namePresentation = opened.namePresentation,
-                        forYou = forYou,
+                        forYou = opened.forYou,
                     ),
                 working = false,
                 cachedPreferences = null,

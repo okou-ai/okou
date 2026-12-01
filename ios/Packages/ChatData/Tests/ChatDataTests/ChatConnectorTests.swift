@@ -60,17 +60,17 @@ final class ChatConnectorTests: XCTestCase {
     XCTAssertEqual(action.id, value)
   }
   func testAccountConfirmationValidatesExactTargetAndRequiresCallback() throws {
-    let path = "/connectors/accounts/\(FixtureData.accountID)/select"
+    let path = "/connectors/accounts/\(FixtureData.accountID)/member-approval"
     let valid =
       path
-      + "?kind=custom&customConnectorId=\(FixtureData.customID)&threadId=\(FixtureData.threadID)&callbackPrompt=Continue"
+      + "?kind=custom&customConnectorId=\(FixtureData.customID)&threadId=\(FixtureData.threadID)&requestId=\(FixtureData.attemptID)&callbackPrompt=Continue"
     XCTAssertEqual(
       ChatConnectorAction.parse(
         valid, webURL: webURL, threadID: FixtureData.threadID)?
         .kind, .select(target: .custom(FixtureData.customID), connectionID: FixtureData.accountID))
     for suffix in [
       "?kind=builtin&connectorSlug=slack",
-      "?kind=custom&customConnectorId=\(FixtureData.customID)&connectorSlug=slack&threadId=\(FixtureData.threadID)&callbackPrompt=Continue"
+      "?kind=custom&customConnectorId=\(FixtureData.customID)&connectorSlug=slack&threadId=\(FixtureData.threadID)&requestId=\(FixtureData.attemptID)&callbackPrompt=Continue"
     ] {
       XCTAssertEqual(
         ChatConnectorAction.parse(
@@ -78,6 +78,13 @@ final class ChatConnectorTests: XCTestCase {
           threadID: FixtureData.threadID)?.kind,
         .unavailable)
     }
+  }
+  func testOldChatApprovalCannotRequestMemberAccess() {
+    let link =
+      "/connectors/accounts/\(FixtureData.accountID)/select?kind=builtin&connectorSlug=slack&threadId=\(FixtureData.threadID)&callbackPrompt=Continue"
+    XCTAssertEqual(
+      ChatConnectorAction.parse(link, webURL: webURL, threadID: FixtureData.threadID)?.kind,
+      .unavailable)
   }
   func testExactReconnectUsesOwnedAccountAndTargetNotDefaultAccount() async throws {
     let fixture = ChatHTTPFixture { request in

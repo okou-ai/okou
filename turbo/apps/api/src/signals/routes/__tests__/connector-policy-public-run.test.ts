@@ -311,10 +311,10 @@ test(
     await accept(
       setupApp({ context, routes: chatConnectorAccessRoutes })(
         chatConnectorAccessContract,
-      ).setThreadOverride({
+      ).updateAccountPolicy({
         headers: session(scene.actor),
-        params: { threadId: scene.run.threadId, connectionId },
-        body: { target: scene.target, enabled: false },
+        params: { connectionId },
+        body: { target: scene.target, policy: "deny" },
       }),
       [200],
     );

@@ -725,14 +725,19 @@ async function deniedFirstAndDeletedSecondGmail() {
     throw new Error("Expected both Gmail connections and automation thread");
   }
   const firstEmail = defaultConn.externalEmail;
-  const overridden = await accept(
-    chatConnectorAccessApi.setThreadOverride({
+  await accept(
+    chatConnectorAccessApi.updateAccountPolicy({
       headers: admin.authenticate(),
-      params: {
-        threadId: automation.body.chatThreadId,
-        connectionId: defaultConn.id,
-      },
-      body: { target: GMAIL_TARGET, enabled: false },
+      params: { connectionId: defaultConn.id },
+      body: { target: GMAIL_TARGET, policy: "deny" },
+    }),
+    [200],
+  );
+  const overridden = await accept(
+    chatConnectorAccessApi.getThread({
+      headers: admin.authenticate(),
+      params: { threadId: automation.body.chatThreadId },
+      query: GMAIL_TARGET,
     }),
     [200],
   );

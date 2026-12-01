@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import overload
@@ -423,6 +423,14 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             for snapshot in snapshots:
                 aliases.update(snapshot[scope_index])
 
+    @contextmanager
+    def _exception_alias_scope(self, collector: _AliasExitState | None) -> Iterator[None]:
+        self._exception_alias_scopes.append(collector)
+        try:
+            yield
+        finally:
+            self._exception_alias_scopes.pop()
+
     def _record_exception_aliases(self, aliases: set[str] | None = None) -> None:
         if not self._exception_alias_scopes:
             return
@@ -469,9 +477,8 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
     ) -> None:
         shadowed = set() if shadowed_names is None else shadowed_names
         # Deferred evaluation discards modeled exceptions at this boundary.
-        self._exception_alias_scopes.append(None)
-        self._visit_definition_expression(node, shadowed)
-        self._exception_alias_scopes.pop()
+        with self._exception_alias_scope(None):
+            self._visit_definition_expression(node, shadowed)
 
     def _visit_annotation_target(self, node: ast.AST) -> None:
         if isinstance(node, ast.Attribute):
@@ -502,9 +509,8 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         self, body: list[ast.stmt], aliases: set[str]
     ) -> tuple[set[str], bool, _AliasExitState]:
         exception_state = _AliasExitState()
-        self._exception_alias_scopes.append(exception_state)
-        result_aliases, falls_through = self._visit_branch_body(body, aliases)
-        self._exception_alias_scopes.pop()
+        with self._exception_alias_scope(exception_state):
+            result_aliases, falls_through = self._visit_branch_body(body, aliases)
         return result_aliases, falls_through, exception_state
 
     def _visit_finally_body_state_only(
@@ -529,16 +535,15 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         if transfer is None:
             exception_state = _AliasExitState()
             loop_control_state = _LoopControlAliasState()
-            self._exception_alias_scopes.append(exception_state)
-            if key.in_loop:
-                self._loop_control_alias_scopes.append(loop_control_state)
-            previous_state_only = self._state_only
-            self._state_only = True
-            result_aliases, falls_through = self._visit_branch_body(body, aliases)
-            self._state_only = previous_state_only
-            if key.in_loop:
-                self._loop_control_alias_scopes.pop()
-            self._exception_alias_scopes.pop()
+            with self._exception_alias_scope(exception_state):
+                if key.in_loop:
+                    self._loop_control_alias_scopes.append(loop_control_state)
+                previous_state_only = self._state_only
+                self._state_only = True
+                result_aliases, falls_through = self._visit_branch_body(body, aliases)
+                self._state_only = previous_state_only
+                if key.in_loop:
+                    self._loop_control_alias_scopes.pop()
             transfer = _FinallyTransfer(
                 aliases=frozenset(result_aliases),
                 falls_through=falls_through,
@@ -574,9 +579,8 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         self, handler: ast.ExceptHandler, aliases: set[str]
     ) -> tuple[set[str], bool, _AliasExitState]:
         exception_state = _AliasExitState()
-        self._exception_alias_scopes.append(exception_state)
-        result_aliases, falls_through = self._visit_except_handler_branch(handler, aliases)
-        self._exception_alias_scopes.pop()
+        with self._exception_alias_scope(exception_state):
+            result_aliases, falls_through = self._visit_except_handler_branch(handler, aliases)
         if handler.name is not None:
             exception_state.discard(handler.name)
         return result_aliases, falls_through, exception_state
@@ -651,9 +655,10 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             body_base_aliases = self._nested_function_base_aliases()
             body_base_aliases.difference_update(body_global_names)
             body_base_aliases.update(self._metadata_alias_scopes[0] & body_global_names)
-            self._exception_alias_scopes.append(None)
-            self._visit_scoped_body(node.body, shadowed_names, metadata_defaults, body_base_aliases)
-            self._exception_alias_scopes.pop()
+            with self._exception_alias_scope(None):
+                self._visit_scoped_body(
+                    node.body, shadowed_names, metadata_defaults, body_base_aliases
+                )
         if node.decorator_list:
             self._record_implicit_exception_aliases()
         self._metadata_aliases.discard(node.name)
@@ -669,14 +674,14 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         metadata_defaults = self._visit_argument_defaults(node.args)
         if not _contains_registered_key([node.body]):
             return
-        self._exception_alias_scopes.append(None)
-        self._visit_scoped_expression(
-            node.body,
-            (_argument_names(node.args) | _expression_bound_names(node.body)) - metadata_defaults,
-            metadata_defaults,
-            self._nested_function_base_aliases(),
-        )
-        self._exception_alias_scopes.pop()
+        with self._exception_alias_scope(None):
+            self._visit_scoped_expression(
+                node.body,
+                (_argument_names(node.args) | _expression_bound_names(node.body))
+                - metadata_defaults,
+                metadata_defaults,
+                self._nested_function_base_aliases(),
+            )
 
     def visit_ClassDef(self, node: ast.ClassDef) -> bool:
         for decorator in node.decorator_list:
@@ -698,11 +703,10 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         )
         class_failure_aliases = set(self._metadata_aliases)
         class_exception_state = _AliasExitState()
-        self._exception_alias_scopes.append(class_exception_state)
-        self._class_nested_scope_alias_scopes.append(outer_aliases)
-        body_falls_through = self._visit_scoped_body(node.body, base_aliases=class_body_aliases)
-        self._class_nested_scope_alias_scopes.pop()
-        self._exception_alias_scopes.pop()
+        with self._exception_alias_scope(class_exception_state):
+            self._class_nested_scope_alias_scopes.append(outer_aliases)
+            body_falls_through = self._visit_scoped_body(node.body, base_aliases=class_body_aliases)
+            self._class_nested_scope_alias_scopes.pop()
         if class_exception_state.aliases is not None:
             outer_visible_names = (
                 (class_failure_aliases | class_exception_state.aliases)
@@ -1147,14 +1151,14 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
     def visit_While(self, node: ast.While) -> bool:
         self.visit(node.test)
         self._record_truth_test_exception(node.test)
-        base_aliases = set(self._metadata_aliases)
-        if _static_truth_value(node.test) is False:
+        test_truth = _static_truth_value(node.test)
+        entry_aliases = set(self._metadata_aliases)
+        if test_truth is False:
             orelse_aliases, orelse_falls_through = self._visit_branch_body(
-                node.orelse, base_aliases
+                node.orelse, entry_aliases
             )
             self._replace_current_aliases(orelse_aliases)
             return orelse_falls_through
-        entry_aliases = set(base_aliases)
         loop_control_state = _LoopControlAliasState()
         while True:
             backedge_aliases, may_repeat, body_control_state = self._visit_loop_body(
@@ -1170,6 +1174,10 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             if later_test_aliases <= entry_aliases:
                 break
             entry_aliases.update(later_test_aliases)
+        if test_truth is True:
+            breaks = loop_control_state.breaks
+            self._replace_current_aliases(breaks.collected_aliases())
+            return breaks.aliases is not None
         return self._visit_loop_else_and_join_exits(node.orelse, entry_aliases, loop_control_state)
 
     def _visit_with_items(self, items: list[ast.withitem], body: list[ast.stmt]) -> bool:
@@ -1178,17 +1186,18 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         body_aliases = set(self._metadata_aliases)
         self._metadata_alias_scopes.append(body_aliases)
         exception_state = _AliasExitState()
-        self._exception_alias_scopes.append(exception_state)
-        if item.optional_vars is not None:
-            if _target_requires_unpacking(item.optional_vars):
-                self._record_implicit_exception_aliases()
-            self._visit_assignment_target(item.optional_vars, direct_value_is_metadata_alias=False)
-        protected_region_falls_through = (
-            self._visit_with_items(remaining_items, body)
-            if remaining_items
-            else self._visit_current_scope_body(body)
-        )
-        self._exception_alias_scopes.pop()
+        with self._exception_alias_scope(exception_state):
+            if item.optional_vars is not None:
+                if _target_requires_unpacking(item.optional_vars):
+                    self._record_implicit_exception_aliases()
+                self._visit_assignment_target(
+                    item.optional_vars, direct_value_is_metadata_alias=False
+                )
+            protected_region_falls_through = (
+                self._visit_with_items(remaining_items, body)
+                if remaining_items
+                else self._visit_current_scope_body(body)
+            )
         body_result_aliases = set(self._metadata_aliases)
         self._metadata_alias_scopes.pop()
         exit_aliases = body_result_aliases if protected_region_falls_through else set()
@@ -1303,31 +1312,32 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
                 finalbody_scan_aliases.update(try_loop_control_state.breaks.collected_aliases())
                 finalbody_scan_aliases.update(try_loop_control_state.continues.collected_aliases())
             finalbody_exception_state = _AliasExitState()
-            self._exception_alias_scopes.append(finalbody_exception_state)
-            if self._state_only:
-                finalbody_scan_result, finalbody_falls_through = (
-                    self._visit_finally_body_state_only(node.finalbody, finalbody_scan_aliases)
-                )
-            else:
-                finalbody_scan_result, finalbody_falls_through = self._visit_branch_body(
-                    node.finalbody, finalbody_scan_aliases
-                )
-            falls_through = has_normal_exit and finalbody_falls_through
-            if finalbody_scan_aliases == exit_aliases:
-                exit_aliases = finalbody_scan_result
-            elif has_normal_exit:
-                exit_aliases = self._visit_finally_body_state_only(node.finalbody, exit_aliases)[0]
-            if exception_state.aliases is not None and finalbody_falls_through:
-                exception_state.aliases = (
-                    finalbody_scan_result
-                    if finalbody_scan_aliases == exception_state.aliases
-                    else self._visit_finally_body_state_only(
-                        node.finalbody, exception_state.aliases
+            with self._exception_alias_scope(finalbody_exception_state):
+                if self._state_only:
+                    finalbody_scan_result, finalbody_falls_through = (
+                        self._visit_finally_body_state_only(node.finalbody, finalbody_scan_aliases)
+                    )
+                else:
+                    finalbody_scan_result, finalbody_falls_through = self._visit_branch_body(
+                        node.finalbody, finalbody_scan_aliases
+                    )
+                falls_through = has_normal_exit and finalbody_falls_through
+                if finalbody_scan_aliases == exit_aliases:
+                    exit_aliases = finalbody_scan_result
+                elif has_normal_exit:
+                    exit_aliases = self._visit_finally_body_state_only(
+                        node.finalbody, exit_aliases
                     )[0]
-                )
-            else:
-                exception_state = _AliasExitState()
-            self._exception_alias_scopes.pop()
+                if exception_state.aliases is not None and finalbody_falls_through:
+                    exception_state.aliases = (
+                        finalbody_scan_result
+                        if finalbody_scan_aliases == exception_state.aliases
+                        else self._visit_finally_body_state_only(
+                            node.finalbody, exception_state.aliases
+                        )[0]
+                    )
+                else:
+                    exception_state = _AliasExitState()
             if not finalbody_falls_through:
                 exit_aliases = set()
             exception_state.merge(finalbody_exception_state)
@@ -1505,12 +1515,9 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         self._metadata_alias_scopes.append(self._nested_function_base_aliases())
         self._named_expr_target_scope_indexes.append(named_expr_target_scope_index)
         self._implicit_exception_alias_scope_projections.append((outer_scope_index, local_names))
-        if deferred:
-            self._exception_alias_scopes.append(None)
-        creation_snapshot = self._alias_scope_snapshot() if deferred else None
-        self._visit_comprehension_iterations(generators, body_expressions)
-        if deferred:
-            self._exception_alias_scopes.pop()
+        with self._exception_alias_scope(None) if deferred else nullcontext():
+            creation_snapshot = self._alias_scope_snapshot() if deferred else None
+            self._visit_comprehension_iterations(generators, body_expressions)
         if creation_snapshot is not None:
             self._merge_alias_scope_snapshots([creation_snapshot, self._alias_scope_snapshot()])
         self._implicit_exception_alias_scope_projections.pop()

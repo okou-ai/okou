@@ -1,11 +1,9 @@
 use crate::download::DownloadTask;
 use crate::manifest::{ArtifactEntry, Manifest, StorageEntry};
-use guest_contracts::storage_manifest::InstructionCleanupEntry;
 use std::path::Path;
 
 pub(crate) struct RunPlan<'input> {
     pub(crate) cleanup_paths: Vec<String>,
-    pub(crate) instruction_cleanups: &'input [InstructionCleanupEntry],
     pub(crate) preserved_paths: Vec<String>,
     pub(crate) empty_artifacts: Vec<EmptyArtifactPreparation>,
     pub(crate) download_tasks: Vec<DownloadTask<'input>>,
@@ -109,7 +107,6 @@ impl<'input> RunPlan<'input> {
 
         Self {
             cleanup_paths: manifest.cleanup_paths.clone(),
-            instruction_cleanups: &manifest.instruction_cleanups,
             preserved_paths,
             empty_artifacts,
             download_tasks,

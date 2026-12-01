@@ -133,7 +133,6 @@ fn run_plan_skips_cached_artifact_when_mount_root_exists() {
             missing_root_policy: None,
         }],
         cleanup_paths: vec![],
-        instruction_cleanups: Vec::new(),
     };
 
     let plan = RunPlan::from_manifest(&manifest);
@@ -160,7 +159,6 @@ fn run_plan_downloads_cached_storage_when_mount_root_exists() {
         }],
         artifacts: vec![],
         cleanup_paths: vec![],
-        instruction_cleanups: Vec::new(),
     };
 
     let plan = RunPlan::from_manifest(&manifest);
@@ -201,7 +199,6 @@ fn run_plan_downloads_cached_artifact_when_mount_root_is_missing() {
             missing_root_policy: None,
         }],
         cleanup_paths: vec![],
-        instruction_cleanups: Vec::new(),
     };
 
     let plan = RunPlan::from_manifest(&manifest);

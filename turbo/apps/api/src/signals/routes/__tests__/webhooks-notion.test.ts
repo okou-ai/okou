@@ -8,7 +8,6 @@ import {
   workflowAutomationsContract,
   workflowsCollectionContract,
 } from "@okouai/api-contracts/contracts/workflows";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -22,7 +21,6 @@ import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -176,17 +174,8 @@ async function setupNotionChatAutomation(
   const indices = Array.from({ length: accountCount }, (_unused, offset) => {
     return offset + 1;
   });
-  const [thread, _featureUpdate, ...states] = await Promise.all([
+  const [thread, ...states] = await Promise.all([
     accept(chatThreads.create({ headers, body: { model: null } }), [201]),
-    options.enableAccountAccessSwitch
-      ? updateFeatureSwitchesForUser(
-          context,
-          { userId, orgId },
-          { [FeatureSwitchKey.MemberConnectorAccountAccess]: true },
-        ).then(() => {
-          createRouteMocks(context).clerk.session(userId, orgId, "org:member");
-        })
-      : Promise.resolve(),
     ...indices.map((index) => {
       return startNotionOauth(index);
     }),
@@ -295,15 +284,23 @@ describe("POST /api/webhooks/notion", () => {
       throw new Error("Expected two Notion accounts");
     }
 
-    const override = await accept(
-      chatConnectorAccess.setThreadOverride({
+    await accept(
+      chatConnectorAccess.updateAccountPolicy({
         headers,
-        params: { threadId, connectionId: firstAccount },
-        body: { target: NOTION_TARGET, enabled: false },
+        params: { connectionId: firstAccount },
+        body: { target: NOTION_TARGET, policy: "deny" },
       }),
       [200],
     );
-    expect(override.body.currentConnectionId).toBe(secondAccount);
+    const afterDeny = await accept(
+      chatConnectorAccess.getThread({
+        headers,
+        params: { threadId },
+        query: NOTION_TARGET,
+      }),
+      [200],
+    );
+    expect(afterDeny.body.currentConnectionId).toBe(secondAccount);
 
     await accept(
       connectorAccounts.delete({
@@ -511,10 +508,10 @@ describe("POST /api/webhooks/notion", () => {
     }
 
     await accept(
-      chatConnectorAccess.setThreadOverride({
+      chatConnectorAccess.updateAccountPolicy({
         headers,
-        params: { threadId, connectionId: firstAccount },
-        body: { target: NOTION_TARGET, enabled: false },
+        params: { connectionId: firstAccount },
+        body: { target: NOTION_TARGET, policy: "deny" },
       }),
       [200],
     );
@@ -540,10 +537,10 @@ describe("POST /api/webhooks/notion", () => {
     }
 
     await accept(
-      chatConnectorAccess.setThreadOverride({
+      chatConnectorAccess.updateAccountPolicy({
         headers,
-        params: { threadId, connectionId: firstAccount },
-        body: { target: NOTION_TARGET, enabled: false },
+        params: { connectionId: firstAccount },
+        body: { target: NOTION_TARGET, policy: "deny" },
       }),
       [200],
     );

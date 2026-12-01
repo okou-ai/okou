@@ -295,9 +295,7 @@ export function createChatConnectorOverviewSignals(threadId?: string) {
       {
         topic: "connector:changed",
         loopCommand$: changed$,
-        initializeCommand$: refreshAll$,
         options: {
-          runOnSubscribe: false,
           onSubscribed: () => {
             return ready.resolve();
           },
@@ -322,7 +320,6 @@ export function createChatConnectorOverviewSignals(threadId?: string) {
     notifications$,
     open$,
     reload$,
-    refreshTarget$,
     retry$,
     targetRevision(target: ConnectorAccountTarget) {
       return targetRevision(target, version$, patches$);

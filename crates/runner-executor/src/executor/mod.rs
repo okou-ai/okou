@@ -198,6 +198,7 @@ pub struct ExecutorConfig {
     pub mitm_jsonl_flush: Option<MitmJsonlFlushHandle>,
     pub connector_runtime_sync: Option<runner_provider::ConnectorRuntimeSyncHandle>,
     pub guest_rpc: Option<crate::guest_rpc::Runtime>,
+    pub active_runs: Option<runner_lifecycle::active_runs::ActiveRuns>,
     pub fresh_archive_delivery: crate::storage_cache::FreshArchiveDeliveryAdmission,
     pub background_fill: crate::storage_cache::StorageCacheBackgroundFillCoordinator,
     pub decoded_cache: crate::storage_cache::decoded::DecodedCache,

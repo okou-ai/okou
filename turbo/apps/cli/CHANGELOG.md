@@ -1,5 +1,54 @@
 # Changelog
 
+## [10.48.5](https://github.com/okou-ai/okou/compare/cli-v10.48.4...cli-v10.48.5) (2026-12-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.152.0
+    * @okouai/core bumped to 8.895.1
+    * @okouai/pi-agent-runtime bumped to 1.52.135
+
+## [10.48.4](https://github.com/okou-ai/okou/compare/cli-v10.48.3...cli-v10.48.4) (2026-12-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.151.1
+    * @okouai/core bumped to 8.895.0
+    * @okouai/pi-agent-runtime bumped to 1.52.134
+
+## [10.48.3](https://github.com/okou-ai/okou/compare/cli-v10.48.2...cli-v10.48.3) (2026-12-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.151.0
+    * @okouai/core bumped to 8.894.0
+    * @okouai/pi-agent-runtime bumped to 1.52.133
+
+## [10.48.2](https://github.com/okou-ai/okou/compare/cli-v10.48.1...cli-v10.48.2) (2026-12-01)
+
+
+### Refactoring
+
+* **connectors:** finish cloudflare access switch cleanup ([#52330](https://github.com/okou-ai/okou/issues/52330)) ([63cdb84](https://github.com/okou-ai/okou/commit/63cdb84069ba1c931b31fcdda7c5ba9e5d9cf79b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.150.0
+    * @okouai/core bumped to 8.893.1
+    * @okouai/pi-agent-runtime bumped to 1.52.132
+
 ## [10.48.1](https://github.com/okou-ai/okou/compare/cli-v10.48.0...cli-v10.48.1) (2026-12-01)
 
 

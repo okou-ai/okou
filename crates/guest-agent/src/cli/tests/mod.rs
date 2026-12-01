@@ -1,8 +1,8 @@
 use super::termination::{CliTerminationRuntime, PostResultCleanupPolicy};
 use super::{
-    CliExitObservation, CliFailureDiagnostic, CliRuntimeConfig, child_env,
+    CliExitObservation, CliExitState, CliFailureDiagnostic, CliRuntimeConfig, child_env,
     claude_initial_prompt_frame, cli_exit_summary_from_status, command, exec_boundary,
-    pi_child_env_values, record_cli_exit, select_failure_diagnostic, set_cli_current_dir,
+    pi_child_env_values, select_failure_diagnostic, set_cli_current_dir,
     with_carried_failure_reason, write_pi_launch_payload_file,
 };
 use crate::active_input::ActiveInputRuntime;
@@ -31,6 +31,8 @@ fn guest_config_for_cli_test(user_env: HashMap<String, String>) -> env::GuestCon
         native_continuation: None,
         resume_session_id: String::new(),
         api_start_time: String::new(),
+        debug_run: None,
+        integration_heartbeat: None,
         agent_execution_timeout: None,
         secret_values: String::new(),
         disallowed_tools: String::new(),
@@ -120,6 +122,8 @@ fn runtime_for_command_test<'a>(
         ),
         agent_log_file: Cow::Borrowed("/tmp/agent.log"),
         session_id_file: Cow::Borrowed("/tmp/session-id"),
+        activity_snapshot_file: Cow::Borrowed("/tmp/run-activity-snapshot.json"),
+        debug_run: None,
         session_history_launch_source: match framework {
             env::Framework::ClaudeCode => SessionHistoryLaunchSource::ClaudeCode {
                 config_dir: Some("/tmp/home/.claude".to_string()),
@@ -581,20 +585,13 @@ async fn cli_exit_observation_distinguishes_stdout_drain_from_loop_completion() 
     );
     assert!(runtime.arm_post_result_cleanup(false, termination_deadline.as_mut()));
 
-    let mut child_exit = None;
+    let mut exit_state = CliExitState::new(drain_deadline);
     let status = std::process::ExitStatus::from_raw(0);
     let before_observation = Instant::now();
-    let observation = record_cli_exit(
-        status,
-        &mut child_exit,
-        &controller,
-        &mut runtime,
-        false,
-        drain_deadline.as_mut(),
-    );
+    let observation = exit_state.record(status, &controller, &mut runtime);
 
     assert_eq!(observation, CliExitObservation::ExitedDrainingStdout);
-    let child_exit = child_exit.expect("recorded exit");
+    let child_exit = exit_state.observed.expect("recorded exit");
     assert_eq!(child_exit.status, status);
     assert!(child_exit.observed_at >= before_observation);
     assert!(child_exit.observed_at <= Instant::now());

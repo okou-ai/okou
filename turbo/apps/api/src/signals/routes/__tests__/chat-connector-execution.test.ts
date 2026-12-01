@@ -15,7 +15,6 @@ import {
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -33,7 +32,6 @@ import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set
 import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { manualHttpCustomConnectorCreateBody } from "./helpers/api-bdd-connectors";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -203,20 +201,6 @@ describe("Chat connector execution", () => {
     );
 
     const authHeaders = signIn(setup.ownerId, setup.orgId);
-    await accept(
-      runConnectorAccountsApi.approveMember({
-        headers: authHeaders,
-        params: { threadId: setup.requestingChatId },
-        body: setup.requestedSelection,
-      }),
-      [404],
-    );
-
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: setup.ownerId, orgId: setup.orgId, orgRole: "org:admin" },
-      { [FeatureSwitchKey.MemberConnectorAccountAccess]: true },
-    );
 
     const denied = await accept(
       accessApi.updateAccountPolicy({
@@ -259,11 +243,6 @@ describe("Chat connector execution", () => {
 
   it("chat-connector-execution-002 (2/3) approves the exact account member-wide with 1h expiry and selects it only in the requesting Chat", async () => {
     const setup = await setupMcpAccounts(true);
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: setup.ownerId, orgId: setup.orgId, orgRole: "org:admin" },
-      { [FeatureSwitchKey.MemberConnectorAccountAccess]: true },
-    );
     const authHeaders = signIn(setup.ownerId, setup.orgId);
     await accept(
       accessApi.updateAccountPolicy({
@@ -339,11 +318,6 @@ describe("Chat connector execution", () => {
 
   it("chat-connector-execution-002 (3/3) preserves an existing 24-hour policy on subsequent approval", async () => {
     const setup = await setupMcpAccounts(false);
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: setup.ownerId, orgId: setup.orgId, orgRole: "org:admin" },
-      { [FeatureSwitchKey.MemberConnectorAccountAccess]: true },
-    );
     const authHeaders = signIn(setup.ownerId, setup.orgId);
 
     const allow24h = await accept(
@@ -466,7 +440,7 @@ describe("Chat connector execution", () => {
     );
   });
 
-  it("chat-thread-connector-selection.ownership-001 (3/6) drops disabled accounts until their overrides are removed", async () => {
+  it("chat-thread-connector-selection.ownership-001 (3/6) drops disabled accounts until their policies are re-enabled", async () => {
     const setup = await selectOwnedBoth(false);
     const { owner, threadId, openai, custom, initial } = setup;
 
@@ -474,21 +448,17 @@ describe("Chat connector execution", () => {
     expect(
       disabled.map((response) => {
         if (response.status !== 200) {
-          throw new Error("Expected the override to be saved");
+          throw new Error("Expected the policy to be saved");
         }
-        return response.body.currentConnectionId;
+        return response.body.allowed;
       }),
-    ).toStrictEqual([null, null]);
-    await expect(readThreadSelections(owner, threadId)).resolves.toStrictEqual({
-      selections: [],
-      descriptions: [],
-    });
+    ).toStrictEqual([false, false]);
     await Promise.all(
       [openai, custom].map((selection) => {
         return setOwnedCurrent(owner, threadId, selection, 400);
       }),
     );
-    await setOwnedOverrides(setup, null);
+    await setOwnedOverrides(setup, true);
     await expect(readThreadSelections(owner, threadId)).resolves.toStrictEqual(
       initial,
     );
@@ -637,17 +607,20 @@ async function setOwnedCurrent(
 
 async function setOwnedOverride(
   actor: ApiTestUser,
-  threadId: string,
+  _threadId: string,
   selection: ConnectorAccountSelection,
   enabled: boolean | null,
   status: 200 | 404,
 ) {
   signInUser(actor);
   return await accept(
-    accessApi.setThreadOverride({
+    accessApi.updateAccountPolicy({
       headers,
-      params: { threadId, connectionId: selection.connectionId },
-      body: { target: selection.target, enabled },
+      params: { connectionId: selection.connectionId },
+      body: {
+        target: selection.target,
+        policy: enabled === false ? "deny" : "allow-always",
+      },
     }),
     [status],
   );
@@ -724,7 +697,7 @@ type OwnedSelectedChat = Awaited<ReturnType<typeof selectOwnedBoth>>;
 
 async function setOwnedOverrides(
   setup: OwnedSelectedChat,
-  enabled: false | null,
+  enabled: boolean | null,
 ) {
   return await Promise.all(
     [setup.openai, setup.custom].map((selection) => {

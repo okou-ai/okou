@@ -484,6 +484,7 @@ async fn stopping_heartbeat_monitor_closes_inflight_request() {
         "heartbeat-monitor-cancel".to_string(),
         CancellationToken::new(),
         http,
+        heartbeat::HeartbeatOptions::default(),
         status_tx,
     ));
 

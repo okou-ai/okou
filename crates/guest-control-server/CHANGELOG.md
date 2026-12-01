@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.25.0](https://github.com/okou-ai/okou/compare/guest-control-server-v0.24.175...guest-control-server-v0.25.0) (2026-12-01)
+
+
+### Features
+
+* implement release 1 run events, activity pull, and integration heartbeat ([#52348](https://github.com/okou-ai/okou/issues/52348)) ([a5bfba1](https://github.com/okou-ai/okou/commit/a5bfba1551a7147bfbec409df8e2fff9fbf3fc0b))
+
+## [0.24.175](https://github.com/okou-ai/okou/compare/guest-control-server-v0.24.174...guest-control-server-v0.24.175) (2026-12-01)
+
+## [0.24.174](https://github.com/okou-ai/okou/compare/guest-control-server-v0.24.173...guest-control-server-v0.24.174) (2026-12-01)
+
 ## [0.24.173](https://github.com/okou-ai/okou/compare/guest-control-server-v0.24.172...guest-control-server-v0.24.173) (2026-12-01)
 
 

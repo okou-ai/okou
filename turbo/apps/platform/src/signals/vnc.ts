@@ -182,8 +182,6 @@ export const subscribeVncObservations$ = command(
       {
         topic: "vnc:observations-changed",
         loopCommand$: onVncObservationChanged$,
-        initializeCommand$: invalidateVncObservations$,
-        options: { runOnSubscribe: true },
       },
       signal,
     );

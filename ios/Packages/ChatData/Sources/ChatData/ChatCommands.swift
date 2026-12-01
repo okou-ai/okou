@@ -52,18 +52,6 @@ public actor ChatCommands {
       projectId: projectID)
     let created: CreatedThread = try await client.request(
       "/api/chat-threads", method: "POST", body: JSONEncoder().encode(body))
-    if let options = composerOptions {
-      let access = ChatComposerAccess(client: client)
-      for choice in options.initialConnectorAccessOverrides {
-        try await access.setConnectorAccess(
-          target: choice.target, connectionID: choice.connectionId,
-          threadID: created.id, enabled: choice.enabled)
-      }
-      for selection in options.connectorSelections {
-        try await access.setCurrentAccount(
-          target: selection.target, connectionID: selection.connectionId, threadID: created.id)
-      }
-    }
     return ChatThread(
       id: created.id, title: created.title ?? "", projectId: projectID,
       selectedModel: created.selectedModel, createdAt: created.createdAt,

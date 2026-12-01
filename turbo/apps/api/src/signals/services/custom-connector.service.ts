@@ -1850,7 +1850,7 @@ function randomShortId(): string {
 }
 
 type PersistCustomConnectorCreateArgs = {
-  readonly networkBindingChange?: PreparedCustomConnectorNetworkBinding;
+  readonly networkBindingChange: PreparedCustomConnectorNetworkBinding;
   readonly connectorId: string;
   readonly orgId: string;
   readonly userId: string;
@@ -2046,7 +2046,7 @@ const persistCustomConnectorCreate$ = command(
           .returning(definitionColumns),
       );
     const createdCtes: WithSubquery[] = [created];
-    if (args.networkBindingChange?.kind === "bind") {
+    if (args.networkBindingChange.kind === "bind") {
       const change = args.networkBindingChange;
       createdCtes.push(
         db.$with("created_connector_network_binding").as(
@@ -2334,7 +2334,7 @@ function nextOAuthConfigForUpdate(args: {
 }
 
 interface PersistCustomConnectorUpdateArgs {
-  readonly networkBindingChange?: PreparedCustomConnectorNetworkBinding;
+  readonly networkBindingChange: PreparedCustomConnectorNetworkBinding;
   readonly orgId: string;
   readonly id: string;
   readonly definition: ValidatedDefinition;
@@ -2495,7 +2495,7 @@ const failedCustomConnectorUpdate$ = command(
 function publishedCustomConnectorUpdate(
   row: CustomConnectorDefinitionRow | null,
   oauthConfig: CustomConnectorOAuthConfigRow | null,
-  networkBindingChange: PreparedCustomConnectorNetworkBinding | undefined,
+  networkBindingChange: PreparedCustomConnectorNetworkBinding,
 ) {
   if (!row) {
     throw new Error("Expected locked custom connector to be updated");
@@ -2738,8 +2738,7 @@ const persistCustomConnectorUpdateAndPublishRuntimeWakeup$ = command(
     );
     if (
       args.grantConfigurationChanged ||
-      (args.networkBindingChange !== undefined &&
-        args.networkBindingChange.kind !== "preserve") ||
+      args.networkBindingChange.kind !== "preserve" ||
       connector.storageVersion !== args.existing.storageVersion
     ) {
       // eslint-disable-next-line api/signal-check-await -- Preserve the committed wakeup outcome for the caller to propagate cancellation.

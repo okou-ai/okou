@@ -401,10 +401,10 @@ describe("Chat events connectors", () => {
       ).toStrictEqual([]);
 
       await accept(
-        accessApi.updateAccountDefault({
+        accessApi.updateAccountPolicy({
           headers: ownerHeaders,
           params: { connectionId: defaultOpenAiId },
-          body: { target: OPENAI_TARGET, enabled: false },
+          body: { target: OPENAI_TARGET, policy: "deny" },
         }),
         [200],
       );
@@ -453,10 +453,10 @@ describe("Chat events connectors", () => {
       );
 
       await accept(
-        accessApi.updateAccountDefault({
+        accessApi.updateAccountPolicy({
           headers: ownerHeaders,
           params: { connectionId: openAiId },
-          body: { target: OPENAI_TARGET, enabled: false },
+          body: { target: OPENAI_TARGET, policy: "deny" },
         }),
         [200],
       );
@@ -477,10 +477,10 @@ describe("Chat events connectors", () => {
       await Promise.all([
         completeRunOk(disabledRun),
         accept(
-          accessApi.updateAccountDefault({
+          accessApi.updateAccountPolicy({
             headers: ownerHeaders,
             params: { connectionId: openAiId },
-            body: { target: OPENAI_TARGET, enabled: true },
+            body: { target: OPENAI_TARGET, policy: "allow-always" },
           }),
           [200],
         ),

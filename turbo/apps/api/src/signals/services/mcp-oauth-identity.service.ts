@@ -371,7 +371,7 @@ export async function discoverStaticCustomOAuthUserInfo(
     readonly clientId: string;
     readonly accessToken: string;
     readonly idToken: string | null;
-    readonly fetchFn?: FetchLike;
+    readonly fetchFn: FetchLike;
   },
   signal: AbortSignal,
 ): Promise<McpAutomaticOAuthUserInfo | null> {

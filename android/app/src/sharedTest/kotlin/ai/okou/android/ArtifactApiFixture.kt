@@ -197,7 +197,8 @@ internal class ArtifactApiFixture(
                             .build()
                     requestedSiteGrants.add(grant.toString())
                     beforeSitePreview()
-                    jsonResponse("""{"url":"$grant","expiresAt":null}""")
+                    val cover = siteCoverUrl?.let { ""","previewImageUrl":"$it"""" }.orEmpty()
+                    jsonResponse("""{"url":"$grant","expiresAt":null$cover}""")
                 }
                 "/artifact-bytes/site" ->
                     MockResponse()

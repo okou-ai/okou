@@ -83,7 +83,8 @@ def _fail_start_and_recover(error_type: type[BaseException], failed_worker: int)
 
 
 def _interrupt_release_and_recover() -> None:
-    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+    # Non-interactive Bash background jobs can pass down SIG_IGN.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     pools: list[ThreadPoolExecutor] = []
     interruptions: list[KeyboardInterrupt] = []
     event_set = threading.Event.set

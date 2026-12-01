@@ -323,9 +323,7 @@ final class ChatModelSelectionStore {
       service: models.connectorAccess, authorizationService: models.connectorAuthorization,
       webURL: models.webURL, graph: models.stateStore, threadID: threadID,
       remoteDevices: models.remoteDevices,
-      memberAccessEnabled: { [weak models] in
-        models?.lastKnownFeatureSwitches?.usesMemberConnectorAccess == true
-      }, readRetrySleep: models.readRetrySleep,
+      readRetrySleep: models.readRetrySleep,
       didFail: models.report)
     self.threadID = threadID
     let status = CCState.State(Status(stored: cachedSelection, hasLoaded: threadID == nil))

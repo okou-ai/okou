@@ -329,6 +329,8 @@ pub(super) struct CliRuntimeConfig<'a> {
     post_result_cleanup_policy: PostResultCleanupPolicy,
     agent_log_file: Cow<'a, str>,
     session_id_file: Cow<'a, str>,
+    activity_snapshot_file: Cow<'a, str>,
+    debug_run: Option<bool>,
     session_history_launch_source: SessionHistoryLaunchSource,
     claude_append_system_prompt_file: Cow<'a, str>,
     pi_session_id: Cow<'a, str>,
@@ -426,6 +428,8 @@ impl<'a> CliRuntimeConfig<'a> {
             ),
             agent_log_file: Cow::Borrowed(paths.agent_log_file()),
             session_id_file: Cow::Borrowed(paths.session_id_file()),
+            activity_snapshot_file: Cow::Borrowed(paths.activity_snapshot_file()),
+            debug_run: config.debug_run,
             session_history_launch_source: SessionHistoryLaunchSource::for_config(config),
             claude_append_system_prompt_file: Cow::Borrowed(
                 paths.claude_append_system_prompt_file(),
@@ -843,7 +847,16 @@ impl<'a> CliEventPipeline<'a> {
         initial_sequence: u32,
         pi_startup: Option<&'a PiStartupTiming>,
     ) -> Result<Self, AgentError> {
-        let delivery = EventDeliveryRuntime::start(http.clone(), &runtime.run_id)?;
+        let delivery = EventDeliveryRuntime::start_with_options(
+            http.clone(),
+            &runtime.run_id,
+            event_delivery::EventDeliveryOptions {
+                debug_run: runtime.debug_run,
+                activity_snapshot_path: Some(std::path::PathBuf::from(
+                    runtime.activity_snapshot_file.as_ref(),
+                )),
+            },
+        )?;
         let ingestor = CliEventIngestor::new_with_session_metadata(
             runtime,
             CliStartupTiming {
@@ -1270,19 +1283,17 @@ async fn execute_cli_inner(
     let mut reader = tokio::io::BufReader::new(stdout);
     let mut stdout_partial_line = Vec::new();
     let mut stdout_discarding_record = false;
-    let mut stdout_closed = false;
 
     // Capture the process group ID before wait() reaps the child, since
     // child.id() returns None after the process has been reaped.
     let process_group = ChildProcessGroup::from_group_leader_child_id(child.id());
-
-    let mut child_exit = None;
 
     // Drain deadline: after child.wait() fires, allow up to N seconds for
     // stdout EOF before breaking the loop.  Prevents indefinite hangs when
     // orphaned child processes hold the stdout fd open.
     let drain_deadline = tokio::time::sleep(Duration::MAX);
     tokio::pin!(drain_deadline);
+    let mut exit_state = CliExitState::new(drain_deadline);
 
     // Forced termination: some conditions require reaping the CLI process
     // group before returning. For Claude Code --print mode, post-result
@@ -1348,14 +1359,11 @@ async fn execute_cli_inner(
     let mut post_result_cleanup_jsonl_result = None;
     let event_result: Result<(), AgentError> = loop {
         tokio::select! {
-            () = user_cancellation.cancelled(), if !user_cancellation_handled && child_exit.is_none() => {
-                match try_observe_cli_exit(
+            () = user_cancellation.cancelled(), if !user_cancellation_handled && exit_state.observed.is_none() => {
+                match exit_state.try_observe(
                     &mut child,
-                    &mut child_exit,
                     &active_input_controller,
                     &mut termination_runtime,
-                    stdout_closed,
-                    drain_deadline.as_mut(),
                 )? {
                     CliExitObservation::NoNewExit => {}
                     CliExitObservation::ExitedDrainingStdout => {
@@ -1378,14 +1386,11 @@ async fn execute_cli_inner(
                     termination_deadline.as_mut(),
                 );
             }
-            () = &mut agent_execution_deadline, if agent_execution_deadline_armed && child_exit.is_none() => {
-                match try_observe_cli_exit(
+            () = &mut agent_execution_deadline, if agent_execution_deadline_armed && exit_state.observed.is_none() => {
+                match exit_state.try_observe(
                     &mut child,
-                    &mut child_exit,
                     &active_input_controller,
                     &mut termination_runtime,
-                    stdout_closed,
-                    drain_deadline.as_mut(),
                 )? {
                     CliExitObservation::NoNewExit => {}
                     CliExitObservation::ExitedDrainingStdout => {
@@ -1424,20 +1429,17 @@ async fn execute_cli_inner(
                 }
             }, if stdin_write_handle.is_some() => {
                 stdin_write_handle = None;
-                match try_observe_cli_exit(
+                match exit_state.try_observe(
                     &mut child,
-                    &mut child_exit,
                     &active_input_controller,
                     &mut termination_runtime,
-                    stdout_closed,
-                    drain_deadline.as_mut(),
                 )? {
                     CliExitObservation::NoNewExit => {}
                     CliExitObservation::ExitedDrainingStdout => continue,
                     CliExitObservation::ExitedAndStdoutClosed => break Ok(()),
                 }
                 let can_terminate_for_stdin_error = termination_runtime
-                    .can_begin_initial_prompt_stdin_control_failure(child_exit.is_some());
+                    .can_begin_initial_prompt_stdin_control_failure(exit_state.observed.is_some());
                 match stdin_write_result {
                     Some(Ok(Ok(()))) => {}
                     Some(Ok(Err(error))) if can_terminate_for_stdin_error => {
@@ -1484,7 +1486,7 @@ async fn execute_cli_inner(
                     ORDINARY_CLI_STDOUT_MAX_LINE_BYTES,
                 )
                 .await
-            }, if !stdout_closed => {
+            }, if !exit_state.stdout_closed => {
                 match line_result {
                     Ok(Some(line)) => {
                         if line.trim().is_empty() {
@@ -1516,7 +1518,7 @@ async fn execute_cli_inner(
                                                 active_input_controller.close_terminal();
                                                 if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                                     error,
-                                                    child_exit.is_some(),
+                                                    exit_state.observed.is_some(),
                                                     termination_deadline.as_mut(),
                                                 ) {
                                                     break Err(error);
@@ -1535,7 +1537,7 @@ async fn execute_cli_inner(
                                             active_input_controller.close_terminal();
                                             if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                                 error,
-                                                child_exit.is_some(),
+                                                exit_state.observed.is_some(),
                                                 termination_deadline.as_mut(),
                                             ) {
                                                 break Err(error);
@@ -1561,7 +1563,7 @@ async fn execute_cli_inner(
                                         active_input_controller.close_terminal();
                                         if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                             error,
-                                            child_exit.is_some(),
+                                            exit_state.observed.is_some(),
                                             termination_deadline.as_mut(),
                                         ) {
                                             break Err(error);
@@ -1605,7 +1607,7 @@ async fn execute_cli_inner(
                                 active_input_controller.close_terminal();
                                 if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                     error,
-                                    child_exit.is_some(),
+                                    exit_state.observed.is_some(),
                                     termination_deadline.as_mut(),
                                 ) {
                                     break Err(error);
@@ -1638,13 +1640,10 @@ async fn execute_cli_inner(
                                     .and_then(serde_json::Value::as_str)
                                     != Some("task-notification");
                             if post_result_cleanup_was_armed || is_terminal_result_event {
-                                match try_observe_cli_exit(
+                                match exit_state.try_observe(
                                     &mut child,
-                                    &mut child_exit,
                                     &active_input_controller,
                                     &mut termination_runtime,
-                                    stdout_closed,
-                                    drain_deadline.as_mut(),
                                 )? {
                                     CliExitObservation::NoNewExit
                                     | CliExitObservation::ExitedDrainingStdout => {}
@@ -1709,7 +1708,7 @@ async fn execute_cli_inner(
                                 // pending.
                                 if active_input_idle
                                     && termination_runtime.arm_post_result_cleanup(
-                                        child_exit.is_some(),
+                                        exit_state.observed.is_some(),
                                         termination_deadline.as_mut(),
                                     )
                                 {
@@ -1735,7 +1734,7 @@ async fn execute_cli_inner(
                                 event_pipeline.delivery.sender(),
                             ) {
                                 should_send_events = false;
-                                if child_exit.is_some() {
+                                if exit_state.observed.is_some() {
                                     break Err(error);
                                 }
                                 let error_log = error.to_string();
@@ -1757,7 +1756,7 @@ async fn execute_cli_inner(
                             active_input_controller.close_terminal();
                             if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                 error,
-                                child_exit.is_some(),
+                                exit_state.observed.is_some(),
                                 termination_deadline.as_mut(),
                             ) {
                                 break Err(error);
@@ -1767,8 +1766,7 @@ async fn execute_cli_inner(
                         }
                     }
                     Ok(None) => {
-                        stdout_closed = true;
-                        active_input_controller.close_terminal();
+                        exit_state.mark_stdout_closed(&active_input_controller);
                         if pi_rpc_startup_boundary
                             .as_ref()
                             .is_some_and(pi_rpc::PiRpcStartupBoundary::requires_boundary)
@@ -1780,14 +1778,14 @@ async fn execute_cli_inner(
                             let error = pi_rpc::PiRpcStartupBoundary::missing_error();
                             if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                 error,
-                                child_exit.is_some(),
+                                exit_state.observed.is_some(),
                                 termination_deadline.as_mut(),
                             ) {
                                 break Err(error);
                             }
                             continue;
                         }
-                        if child_exit.is_some() {
+                        if exit_state.observed.is_some() {
                             break Ok(());
                         }
                     }
@@ -1815,8 +1813,7 @@ async fn execute_cli_inner(
                                 continue;
                             }
                         }
-                        stdout_closed = true;
-                        active_input_controller.close_terminal();
+                        exit_state.mark_stdout_closed(&active_input_controller);
                         let error = match error {
                             line_reader::BoundedLineError::Io(error) => AgentError::Io(error),
                             line_reader::BoundedLineError::TooLong => {
@@ -1850,19 +1847,14 @@ async fn execute_cli_inner(
                             }
                         };
 
-                        if child_exit.is_none() {
-                            try_observe_cli_exit(
-                                &mut child,
-                                &mut child_exit,
-                                &active_input_controller,
-                                &mut termination_runtime,
-                                stdout_closed,
-                                drain_deadline.as_mut(),
-                            )?;
-                        }
+                        exit_state.try_observe(
+                            &mut child,
+                            &active_input_controller,
+                            &mut termination_runtime,
+                        )?;
                         if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                             error,
-                            child_exit.is_some(),
+                            exit_state.observed.is_some(),
                             termination_deadline.as_mut(),
                         ) {
                             break Err(error);
@@ -1870,17 +1862,14 @@ async fn execute_cli_inner(
                     }
                 }
             }
-            status = child.wait(), if child_exit.is_none() => {
+            status = child.wait(), if exit_state.observed.is_none() => {
                 match status {
                     Ok(s) => {
                         if matches!(
-                            record_cli_exit(
+                            exit_state.record(
                                 s,
-                                &mut child_exit,
                                 &active_input_controller,
                                 &mut termination_runtime,
-                                stdout_closed,
-                                drain_deadline.as_mut(),
                             ),
                             CliExitObservation::ExitedAndStdoutClosed
                         ) {
@@ -1890,14 +1879,11 @@ async fn execute_cli_inner(
                     Err(e) => break Err(AgentError::Io(e)),
                 }
             }
-            () = &mut termination_deadline, if termination_runtime.has_pending_deadline() && child_exit.is_none() => {
-                match try_observe_cli_exit(
+            () = &mut termination_deadline, if termination_runtime.has_pending_deadline() && exit_state.observed.is_none() => {
+                match exit_state.try_observe(
                     &mut child,
-                    &mut child_exit,
                     &active_input_controller,
                     &mut termination_runtime,
-                    stdout_closed,
-                    drain_deadline.as_mut(),
                 )? {
                     CliExitObservation::NoNewExit => {}
                     CliExitObservation::ExitedDrainingStdout => continue,
@@ -1905,7 +1891,7 @@ async fn execute_cli_inner(
                 }
                 termination_runtime.handle_deadline(termination_deadline.as_mut());
             }
-            () = &mut drain_deadline, if child_exit.is_some() => {
+            () = &mut exit_state.drain_deadline, if exit_state.observed.is_some() => {
                 log_warn!(
                     LOG_TAG,
                     "Stdout drain deadline reached after {}s, possible orphaned child process",
@@ -1913,19 +1899,16 @@ async fn execute_cli_inner(
                 );
                 break Ok(());
             }
-            _ = stuck_tool_check.tick(), if child_exit.is_none() => {
+            _ = stuck_tool_check.tick(), if exit_state.observed.is_none() => {
                 let timeout_secs = runtime.stuck_tool_timeout_secs;
                 // Find the oldest network tool that has exceeded the timeout.
                 let stuck = stuck_tool_tracker.oldest_expired(timeout_secs);
                 if let Some((name, elapsed)) = stuck
                 {
-                    match try_observe_cli_exit(
+                    match exit_state.try_observe(
                         &mut child,
-                        &mut child_exit,
                         &active_input_controller,
                         &mut termination_runtime,
-                        stdout_closed,
-                        drain_deadline.as_mut(),
                     )? {
                         CliExitObservation::NoNewExit => {}
                         CliExitObservation::ExitedDrainingStdout => continue,
@@ -1945,14 +1928,11 @@ async fn execute_cli_inner(
                     );
                 }
             }
-            heartbeat_result = wait_for_heartbeat(&mut heartbeat_monitor), if heartbeat_monitor.is_some() && child_exit.is_none() => {
-                match try_observe_cli_exit(
+            heartbeat_result = wait_for_heartbeat(&mut heartbeat_monitor), if heartbeat_monitor.is_some() && exit_state.observed.is_none() => {
+                match exit_state.try_observe(
                     &mut child,
-                    &mut child_exit,
                     &active_input_controller,
                     &mut termination_runtime,
-                    stdout_closed,
-                    drain_deadline.as_mut(),
                 )? {
                     CliExitObservation::NoNewExit => {}
                     CliExitObservation::ExitedDrainingStdout => continue,
@@ -2089,7 +2069,7 @@ async fn execute_cli_inner(
     let ObservedChildExit {
         status,
         observed_at,
-    } = match child_exit {
+    } = match exit_state.observed {
         Some(exit) => exit,
         None => {
             let status = child.wait().await?;
@@ -2199,63 +2179,74 @@ enum CliExitObservation {
     ExitedAndStdoutClosed,
 }
 
-fn try_observe_cli_exit(
-    child: &mut tokio::process::Child,
-    child_exit: &mut Option<ObservedChildExit>,
-    active_input_controller: &ActiveInputController,
-    termination_runtime: &mut CliTerminationRuntime,
+struct CliExitState<'a> {
+    observed: Option<ObservedChildExit>,
     stdout_closed: bool,
-    drain_deadline: Pin<&mut Sleep>,
-) -> Result<CliExitObservation, AgentError> {
-    if child_exit.is_some() {
-        return Ok(CliExitObservation::NoNewExit);
-    }
-
-    let Some(status) = child.try_wait().map_err(AgentError::Io)? else {
-        return Ok(CliExitObservation::NoNewExit);
-    };
-
-    Ok(record_cli_exit(
-        status,
-        child_exit,
-        active_input_controller,
-        termination_runtime,
-        stdout_closed,
-        drain_deadline,
-    ))
+    drain_deadline: Pin<&'a mut Sleep>,
 }
 
-fn record_cli_exit(
-    status: ExitStatus,
-    child_exit: &mut Option<ObservedChildExit>,
-    active_input_controller: &ActiveInputController,
-    termination_runtime: &mut CliTerminationRuntime,
-    stdout_closed: bool,
-    mut drain_deadline: Pin<&mut Sleep>,
-) -> CliExitObservation {
-    debug_assert!(child_exit.is_none(), "CLI exit recorded more than once");
-    let observed_at = Instant::now();
-    log_info!(
-        LOG_TAG,
-        "CLI process exited (status: {status}), draining stdout"
-    );
-    *child_exit = Some(ObservedChildExit {
-        status,
-        observed_at,
-    });
-    active_input_controller.close_terminal();
-    // CLI exited on its own (possibly in response to our SIGTERM). Park the
-    // termination FSM so it can't re-arm on late result/control events while
-    // stdout is draining.
-    termination_runtime.mark_child_exited();
-    if stdout_closed {
-        return CliExitObservation::ExitedAndStdoutClosed;
+impl<'a> CliExitState<'a> {
+    fn new(drain_deadline: Pin<&'a mut Sleep>) -> Self {
+        Self {
+            observed: None,
+            stdout_closed: false,
+            drain_deadline,
+        }
     }
 
-    drain_deadline.as_mut().reset(
-        tokio::time::Instant::now() + Duration::from_secs(constants::STDOUT_DRAIN_DEADLINE_SECS),
-    );
-    CliExitObservation::ExitedDrainingStdout
+    fn mark_stdout_closed(&mut self, active_input_controller: &ActiveInputController) {
+        self.stdout_closed = true;
+        active_input_controller.close_terminal();
+    }
+
+    fn try_observe(
+        &mut self,
+        child: &mut tokio::process::Child,
+        active_input_controller: &ActiveInputController,
+        termination_runtime: &mut CliTerminationRuntime,
+    ) -> Result<CliExitObservation, AgentError> {
+        if self.observed.is_some() {
+            return Ok(CliExitObservation::NoNewExit);
+        }
+
+        let Some(status) = child.try_wait().map_err(AgentError::Io)? else {
+            return Ok(CliExitObservation::NoNewExit);
+        };
+
+        Ok(self.record(status, active_input_controller, termination_runtime))
+    }
+
+    fn record(
+        &mut self,
+        status: ExitStatus,
+        active_input_controller: &ActiveInputController,
+        termination_runtime: &mut CliTerminationRuntime,
+    ) -> CliExitObservation {
+        debug_assert!(self.observed.is_none(), "CLI exit recorded more than once");
+        let observed_at = Instant::now();
+        log_info!(
+            LOG_TAG,
+            "CLI process exited (status: {status}), draining stdout"
+        );
+        self.observed = Some(ObservedChildExit {
+            status,
+            observed_at,
+        });
+        active_input_controller.close_terminal();
+        // CLI exited on its own (possibly in response to our SIGTERM). Park the
+        // termination FSM so it can't re-arm on late result/control events while
+        // stdout is draining.
+        termination_runtime.mark_child_exited();
+        if self.stdout_closed {
+            return CliExitObservation::ExitedAndStdoutClosed;
+        }
+
+        self.drain_deadline.as_mut().reset(
+            tokio::time::Instant::now()
+                + Duration::from_secs(constants::STDOUT_DRAIN_DEADLINE_SECS),
+        );
+        CliExitObservation::ExitedDrainingStdout
+    }
 }
 
 fn set_cli_current_dir(cmd: &mut tokio::process::Command, path: &str) -> Result<(), AgentError> {

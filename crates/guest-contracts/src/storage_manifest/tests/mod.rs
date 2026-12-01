@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{ArtifactEntry, InstructionCleanupEntry, Manifest, StorageEntry};
+use super::{ArtifactEntry, Manifest, StorageEntry};
 
 #[test]
 fn explicit_archive_readiness_round_trips_and_rejects_invalid_bindings() {
@@ -86,9 +86,6 @@ fn canonical_manifest_preserves_wire_shape() {
             missing_root_policy: Some("preserveParentVersion".into()),
         }],
         cleanup_paths: vec!["/data".into()],
-        instruction_cleanups: vec![InstructionCleanupEntry {
-            mount_path: "/home/user/.codex".into(),
-        }],
     };
 
     assert_eq!(
@@ -114,10 +111,7 @@ fn canonical_manifest_preserves_wire_shape() {
                     "writeback": true
                 }
             ],
-            "cleanupPaths": ["/data"],
-            "instructionCleanups": [{
-                "mountPath": "/home/user/.codex"
-            }]
+            "cleanupPaths": ["/data"]
         })
     );
 }

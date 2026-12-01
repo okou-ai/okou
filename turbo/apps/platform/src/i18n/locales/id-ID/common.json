@@ -1976,15 +1976,12 @@
       "modelForThisChat": "Model untuk chat ini",
       "placeholder": "Minta saya mengotomatiskan alur kerja, mengelola tugas...",
       "presentationFormatSetup": {
-        "htmlDescription": "Simpan sebagai default dan kirim",
         "htmlLabel": "Slide web",
         "openSettings": "Buka Pengaturan",
-        "pptxDescription": "Simpan sebagai default dan kirim",
         "pptxLabel": "PowerPoint",
         "savedDefault": "Format presentasi default disimpan.",
         "saveFailed": "Format default tidak dapat disimpan. Coba lagi.",
         "saving": "Menyimpan…",
-        "settingsHint": "Disimpan untuk Anda di ruang kerja ini. Ubah di Pengaturan → Chat.",
         "title": "Pilih format presentasi default Anda"
       },
       "selectedModelUnavailable": "Model yang dipilih tidak tersedia. Konfigurasikan sebelum mengirim.",
@@ -2064,7 +2061,6 @@
       "memberScope": "Izinkan di semua chat Anda. Pilih akun ini di sini.",
       "reconnectRequired": "Perlu menghubungkan kembali. Proses berikutnya mungkin menggunakan cadangan yang ada.",
       "selected": "Beralih ke {{account}}",
-      "switch": "Beralih",
       "switching": "Beralih...",
       "title": "Beralih ke {{account}}?",
       "unavailableDescription": "Akun ini tidak ada atau tidak tersedia untuk konektor ini.",
@@ -2438,6 +2434,11 @@
       "startTask": "Kirim tugas berikutnya",
       "startTaskDescription": "Setelah mengizinkan akses, kirim pesan baru di sini. Pastikan iPhone tetap online dan tidak terkunci.",
       "yourPhone": "Ponsel Anda"
+    },
+    "presentationActions": {
+      "animation": "Tambahkan animasi",
+      "notes": "Tambahkan catatan pembicara",
+      "video": "Konversi ke video"
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
@@ -3004,14 +3005,11 @@
   },
   "connectorChatAccess": {
     "accountAccess": "Akses {{account}}",
-    "accountsInChat": "Pilih akun yang aktif dalam chat ini.",
-    "enableByDefault": "Aktifkan {{account}} secara default",
     "manageAccounts": "Kelola akun",
     "memberPolicyLoadFailed": "Akses akun tidak dapat dimuat.",
     "memberSettingsDescription": "Pilih akun {{connector}} yang dapat digunakan Okou di semua chat Anda.",
     "permissions": "Izin",
     "permissionsDescription": "Aturan ini berlaku untuk konektor ini di semua chat dan akun Anda.",
-    "settingsDescription": "Pilih akun {{connector}} yang dapat digunakan Okou di chat Anda. Anda dapat mengubah akses di setiap chat.",
     "totalAccounts": "{{value}} akun"
   },
   "connectors": {
@@ -4013,6 +4011,14 @@
       "unavailable": "Otomatisasi tidak ditemukan atau Anda tidak memiliki akses",
       "viewAutomation": "Lihat otomatisasi",
       "workspaceFallback": "Ruang kerja asal"
+    },
+    "creditExpiry": {
+      "acknowledge": "Mengerti",
+      "dismissFailed": "Pengingat tidak dapat ditutup. Coba lagi.",
+      "expiresAt": "Waktu kedaluwarsa",
+      "expiringCredits": "Kredit yang akan kedaluwarsa",
+      "lastDay": "Kredit yang dibeli akan kedaluwarsa dalam 24 jam",
+      "week": "Kredit yang dibeli akan kedaluwarsa dalam 7 hari"
     },
     "retry": "Coba lagi"
   },

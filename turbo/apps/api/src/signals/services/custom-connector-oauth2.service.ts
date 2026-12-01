@@ -110,7 +110,6 @@ import {
   type ConnectorRuntimeWakeupBusinessArgs,
 } from "./connector-runtime-wakeup.service";
 import type { CapturedConnectorClientInvalidationAbort } from "./connector-client-invalidation.service";
-import { mcpOAuthSafeFetch } from "./mcp-oauth-safe-fetch.service";
 import {
   customConnectorAutomaticOAuthErrorCode,
   prepareCustomConnectorAutomaticOAuthAuthorization$,
@@ -385,7 +384,7 @@ function tokenRequestAuthentication(args: {
 
 async function requestToken(
   args: {
-    readonly fetchFn?: FetchLike;
+    readonly fetchFn: FetchLike;
     readonly config: CustomConnectorOAuthConfigRow;
     readonly clientSecret: string;
     readonly form: URLSearchParams;
@@ -395,7 +394,7 @@ async function requestToken(
   const authorization = tokenRequestAuthentication(args);
   const result = await settle(
     accept(
-      (args.fetchFn ?? mcpOAuthSafeFetch)(args.config.tokenUrl, {
+      args.fetchFn(args.config.tokenUrl, {
         method: "POST",
         headers: {
           accept: "application/json",
@@ -477,9 +476,20 @@ function throwCustomConnectorFeishuOAuthError(error: unknown): never {
   );
 }
 
-export async function exchangeCustomConnectorOAuth2Code(
+export async function exchangeCustomConnectorFeishuOAuthCode(
+  args: Parameters<typeof exchangeFeishuOAuthCode>[0],
+  signal: AbortSignal,
+): Promise<CustomConnectorOAuthTokenResult> {
+  const result = await settle(exchangeFeishuOAuthCode(args, signal), signal);
+  if (!result.ok) {
+    throwCustomConnectorFeishuOAuthError(result.error);
+  }
+  return feishuOAuthTokenResult(result.value);
+}
+
+export async function exchangeStandardCustomConnectorOAuth2Code(
   args: {
-    readonly fetchFn?: FetchLike;
+    readonly fetchFn: FetchLike;
     readonly config: CustomConnectorOAuthConfigRow;
     readonly clientSecret: string;
     readonly code: string;
@@ -488,25 +498,6 @@ export async function exchangeCustomConnectorOAuth2Code(
   },
   signal: AbortSignal,
 ): Promise<CustomConnectorOAuthTokenResult> {
-  if (args.config.providerAdapter === "feishu") {
-    const result = await settle(
-      exchangeFeishuOAuthCode(
-        {
-          appId: args.config.clientId,
-          platform: feishuPlatformFromTokenUrl(args.config.tokenUrl),
-          appSecret: args.clientSecret,
-          code: args.code,
-          redirectUri: args.redirectUri,
-        },
-        signal,
-      ),
-      signal,
-    );
-    if (!result.ok) {
-      throwCustomConnectorFeishuOAuthError(result.error);
-    }
-    return feishuOAuthTokenResult(result.value);
-  }
   const form = new URLSearchParams({
     grant_type: "authorization_code",
     code: args.code,
@@ -534,7 +525,7 @@ export async function exchangeCustomConnectorOAuth2Code(
 
 async function refreshCustomConnectorOAuth2Token(
   args: {
-    readonly fetchFn?: FetchLike;
+    readonly fetchFn: FetchLike;
     readonly config: CustomConnectorOAuthConfigRow;
     readonly clientSecret: string;
     readonly refreshToken: string;
@@ -2593,7 +2584,6 @@ const refreshAutomaticOAuthAccessToken$ = command(
           redirectUri: okouRedirectUri,
           cimdClientId: okouClientMetadata.client_id,
           fetchFn: network.fetch,
-          networkSnapshot: network.snapshot,
           refreshToken,
           featureContext: args.featureContext,
         },

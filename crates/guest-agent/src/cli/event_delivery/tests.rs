@@ -172,3 +172,129 @@ async fn backoff_expiry_retries_while_execution_continues() {
     assert!(report.diagnostic.is_none());
     recovered.assert_calls_async(1).await;
 }
+
+#[test]
+fn non_debug_event_whitelist_admits_only_required_events() {
+    assert!(should_deliver_event_in_non_debug_mode(&json!({
+        "type": "thread.started",
+        "thread_id": "thread-1"
+    })));
+    assert!(should_deliver_event_in_non_debug_mode(&json!({
+        "type": "system",
+        "subtype": "init",
+        "session_id": "sess-1"
+    })));
+    assert!(!should_deliver_event_in_non_debug_mode(&json!({
+        "type": "system",
+        "subtype": "status"
+    })));
+    assert!(should_deliver_event_in_non_debug_mode(&json!({
+        "type": "assistant",
+        "message": { "content": [{ "type": "text", "text": "hello" }] }
+    })));
+    assert!(!should_deliver_event_in_non_debug_mode(&json!({
+        "type": "assistant",
+        "message": { "content": [{ "type": "text", "text": "   " }] }
+    })));
+    assert!(!should_deliver_event_in_non_debug_mode(&json!({
+        "type": "assistant",
+        "message": { "content": [{ "type": "tool_use", "id": "c1", "name": "bash", "input": {} }] }
+    })));
+    assert!(!should_deliver_event_in_non_debug_mode(&json!({
+        "type": "user",
+        "message": { "content": [{ "type": "tool_result", "tool_use_id": "c1", "content": "ok" }] }
+    })));
+    assert!(should_deliver_event_in_non_debug_mode(&json!({
+        "type": "item.completed",
+        "item": { "type": "agent_message", "text": "done" }
+    })));
+    assert!(!should_deliver_event_in_non_debug_mode(&json!({
+        "type": "item.completed",
+        "item": { "type": "command_execution", "command": "ls" }
+    })));
+    assert!(should_deliver_event_in_non_debug_mode(&json!({
+        "type": "result",
+        "result": "final text"
+    })));
+    assert!(should_deliver_event_in_non_debug_mode(&json!({
+        "type": "result",
+        "eventData": { "result": "nested final" }
+    })));
+    assert!(!should_deliver_event_in_non_debug_mode(&json!({
+        "type": "result",
+        "result": "   "
+    })));
+}
+
+#[tokio::test]
+async fn non_debug_mode_filters_tool_events_from_http_while_updating_local_activity() {
+    let server = MockServer::start_async().await;
+    let delivered = server.mock(|when, then| {
+        when.method(POST).path("/api/webhooks/run/events");
+        then.status(200);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let snapshot_path = dir.path().join("activity-snapshot.json");
+    let http =
+        HttpClient::with_api_config(server.base_url(), "test-token", "test-session", RETRY_DELAY)
+            .unwrap();
+    let runtime = EventDeliveryRuntime::start_with_options(
+        http,
+        "non-debug-filter",
+        EventDeliveryOptions {
+            debug_run: Some(false),
+            activity_snapshot_path: Some(snapshot_path.clone()),
+        },
+    )
+    .unwrap();
+    let masker = SecretMasker::from_raw("");
+
+    // Filtered out from HTTP, but captured in local activity-snapshot.json.
+    runtime
+        .sender()
+        .try_send_for_framework(
+            1,
+            json!({
+                "type": "assistant",
+                "message": {
+                    "content": [{
+                        "type": "tool_use",
+                        "id": "call-1",
+                        "name": "bash",
+                        "input": { "command": "echo hi" }
+                    }]
+                }
+            }),
+            Framework::ClaudeCode,
+            &masker,
+        )
+        .unwrap();
+    // Delivered over HTTP AND captured in local activity-snapshot.json.
+    runtime
+        .sender()
+        .try_send_for_framework(
+            2,
+            json!({
+                "type": "assistant",
+                "message": { "content": [{ "type": "text", "text": "visible reply" }] }
+            }),
+            Framework::ClaudeCode,
+            &masker,
+        )
+        .unwrap();
+
+    let report = time::timeout(IO_TIMEOUT, runtime.finish())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(report.last_acknowledged_sequence, Some(2));
+    delivered.assert_calls_async(1).await;
+
+    let snapshot: crate::activity_snapshot::ActivitySnapshot =
+        serde_json::from_slice(&std::fs::read(&snapshot_path).unwrap()).unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    assert_eq!(snapshot.entries[0].sequence, 1);
+    assert_eq!(snapshot.entries[0].name, "bash");
+    assert_eq!(snapshot.entries[1].sequence, 2);
+    assert_eq!(snapshot.entries[1].excerpt, "visible reply");
+}

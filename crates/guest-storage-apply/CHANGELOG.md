@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.33.8](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.7...guest-storage-apply-v0.33.8) (2026-12-01)
+
+## [0.33.7](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.6...guest-storage-apply-v0.33.7) (2026-12-01)
+
+## [0.33.6](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.5...guest-storage-apply-v0.33.6) (2026-12-01)
+
+
+### Refactoring
+
+* **storage:** remove legacy home instruction cleanup ([#52322](https://github.com/okou-ai/okou/issues/52322)) ([5080f8f](https://github.com/okou-ai/okou/commit/5080f8f56817954b81d3bad3a5615c3dae186b88))
+
 ## [0.33.5](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.4...guest-storage-apply-v0.33.5) (2026-12-01)
 
 ## [0.33.4](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.3...guest-storage-apply-v0.33.4) (2026-12-01)

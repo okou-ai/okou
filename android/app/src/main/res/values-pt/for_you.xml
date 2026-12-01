@@ -46,4 +46,8 @@
         <item quantity="many">Pausada após %d de falhas consecutivas.</item>
         <item quantity="other">Pausada após %d falhas consecutivas.</item>
     </plurals>
+    <string name="for_you_credit_expiry_week">Os créditos comprados expiram em até 7 dias</string>
+    <string name="for_you_credit_expiry_last_day">Os créditos comprados expiram em até 24 horas</string>
+    <string name="for_you_credit_expiry_acknowledge">Entendi</string>
+    <string name="for_you_credit_expiry_balance">Seu saldo a expirar é de %1$s créditos. Use-o até %2$s.</string>
 </resources>

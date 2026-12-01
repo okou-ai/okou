@@ -426,6 +426,9 @@ test("markdown-table-export-017 a newly connected Drive account serves both dest
     return expect(popup.location.href).toBe(auth);
   });
   access.needsConnection = false;
+  context.mocks.ably.trigger("connector:changed", {
+    connectorSlug: "google-drive",
+  });
   await savedLink("original", destination.links.original);
   destination.links.google = "https://sheets.example.org/converted";
   await saveTo("google");

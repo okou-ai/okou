@@ -20,8 +20,7 @@
 //! | Empty artifact | `PrepareEmpty { cached: true }` | `PrepareEmpty { cached: false }` |
 //!
 //! On a reused filesystem, changed and removed storage or artifact mounts are cleaned
-//! before materializing their replacements. Removed tainted framework-home storage fingerprints
-//! require managed-file-only cleanup, preserving the surrounding native framework home.
+//! before materializing their replacements.
 //!
 //! ## Cache and guest boundary
 //!
@@ -35,17 +34,12 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use api_contracts::generated::{
-    constants::runners::paths::{
-        CANONICAL_CLAUDE_CONFIG_DIR, CANONICAL_CODEX_HOME_DIR, PI_AGENT_DIR,
-    },
-    types::runners::storage::ArtifactEntryMissingRootPolicy,
-};
+use api_contracts::generated::types::runners::storage::ArtifactEntryMissingRootPolicy;
 use guest_contracts::storage_manifest as wire;
 use guest_contracts::storage_paths::normalize_path;
 
 use crate::error::{StorageError as RunnerError, StorageResult as RunnerResult};
-use crate::storage_fingerprints::{StorageFingerprint, StorageFingerprints};
+use crate::storage_fingerprints::StorageFingerprints;
 
 use runner_types::storage_manifest::StorageManifest;
 
@@ -59,7 +53,6 @@ pub struct StoragePlan {
     storages: Vec<StoragePlanEntry>,
     artifacts: Vec<ArtifactPlanEntry>,
     cleanup_paths: Vec<String>,
-    instruction_cleanups: Vec<wire::InstructionCleanupEntry>,
     reused_entries: usize,
     decoded_prepared: bool,
     decoded_mount_conflicts: OnceLock<HashSet<usize>>,
@@ -246,7 +239,6 @@ pub fn build_storage_plan(
     previous: Option<&StorageFingerprints>,
 ) -> RunnerResult<StoragePlan> {
     let mut cleanup_paths = Vec::new();
-    let mut instruction_cleanups = Vec::new();
     let mut reused_entries = 0;
     let storages = manifest
         .storages
@@ -336,17 +328,16 @@ pub fn build_storage_plan(
         .collect::<RunnerResult<Vec<_>>>()?;
 
     if let Some(previous) = previous {
-        record_removed_storages(
-            previous,
+        record_removed_mounts(
+            previous.storages.keys(),
             manifest
                 .storages
                 .iter()
                 .map(|entry| entry.mount_path.as_str()),
             &mut cleanup_paths,
-            &mut instruction_cleanups,
         );
-        record_removed_artifacts(
-            previous,
+        record_removed_mounts(
+            previous.artifacts.keys(),
             manifest
                 .artifacts
                 .iter()
@@ -359,7 +350,6 @@ pub fn build_storage_plan(
         storages,
         artifacts,
         cleanup_paths,
-        instruction_cleanups,
         reused_entries,
         decoded_prepared: false,
         decoded_mount_conflicts: OnceLock::new(),
@@ -392,7 +382,7 @@ impl StoragePlan {
     /// Resolve relative paths against the Guest helper's absolute working directory.
     /// Keep the Guest's lexical path identities for preserved cached mounts:
     /// relative and absolute cleanup paths have distinct preservation rules.
-    /// Downloads and instruction cleanup can still replace a file.
+    /// Downloads can also replace a file.
     /// A safely present descendant proves an unchanged artifact root exists,
     /// so its missing-root repair cannot replace that file. Empty artifacts
     /// only create directories after the normal cleanup phase.
@@ -416,18 +406,11 @@ impl StoragePlan {
             !preserved
                 .iter()
                 .any(|mount| entry.starts_with(mount) || mount.starts_with(&entry))
-        }) || self
-            .instruction_cleanups
-            .iter()
-            .any(|cleanup| contains(&cleanup.mount_path))
-            || self.storages.iter().any(|entry| {
-                contains(&entry.mount_path)
-                    && matches!(&entry.action, StorageAction::Download { .. })
-            })
-            || self.artifacts.iter().any(|entry| {
-                contains(&entry.mount_path)
-                    && matches!(&entry.action, ArtifactAction::Download { .. })
-            })
+        }) || self.storages.iter().any(|entry| {
+            contains(&entry.mount_path) && matches!(&entry.action, StorageAction::Download { .. })
+        }) || self.artifacts.iter().any(|entry| {
+            contains(&entry.mount_path) && matches!(&entry.action, ArtifactAction::Download { .. })
+        })
     }
 
     pub(crate) fn decoded_prepared(&self) -> bool {
@@ -471,7 +454,6 @@ impl StoragePlan {
                     storages: vec![entry.clone().into_guest_entry()],
                     artifacts: Vec::new(),
                     cleanup_paths: Vec::new(),
-                    instruction_cleanups: Vec::new(),
                 }
             }
             ArchiveKind::Artifact => {
@@ -486,7 +468,6 @@ impl StoragePlan {
                     storages: Vec::new(),
                     artifacts: vec![entry.clone().into_guest_entry()],
                     cleanup_paths: Vec::new(),
-                    instruction_cleanups: Vec::new(),
                 }
             }
         };
@@ -639,7 +620,6 @@ impl StoragePlan {
 
     fn has_storage_work(&self) -> bool {
         !self.cleanup_paths.is_empty()
-            || !self.instruction_cleanups.is_empty()
             || self
                 .storages
                 .iter()
@@ -654,12 +634,27 @@ impl StoragePlan {
         self.storages.len() + self.artifacts.len()
     }
 
-    pub fn cleanup_path_count(&self) -> usize {
-        self.cleanup_paths.len()
+    /// Whether any input still needs a new archive source selected on the host.
+    pub fn has_archive_downloads(&self) -> bool {
+        self.storages.iter().any(|entry| {
+            matches!(
+                entry.action,
+                StorageAction::Download {
+                    source: ArchiveSource::Remote(_)
+                }
+            )
+        }) || self.artifacts.iter().any(|entry| {
+            matches!(
+                entry.action,
+                ArtifactAction::Download {
+                    source: ArchiveSource::Remote(_)
+                }
+            )
+        })
     }
 
-    pub fn instruction_cleanup_count(&self) -> usize {
-        self.instruction_cleanups.len()
+    pub fn cleanup_path_count(&self) -> usize {
+        self.cleanup_paths.len()
     }
 
     /// Return remote archives eligible for runner-side delivery.
@@ -774,7 +769,6 @@ impl StoragePlan {
                 .map(ArtifactPlanEntry::into_guest_entry)
                 .collect(),
             cleanup_paths: self.cleanup_paths,
-            instruction_cleanups: self.instruction_cleanups,
         }
     }
 
@@ -803,48 +797,17 @@ impl StoragePlan {
     }
 }
 
-fn record_removed_storages<'a>(
-    previous: &StorageFingerprints,
-    current_paths: impl IntoIterator<Item = &'a str>,
-    cleanup_paths: &mut Vec<String>,
-    instruction_cleanups: &mut Vec<wire::InstructionCleanupEntry>,
-) {
-    let current_paths = current_paths.into_iter().collect::<HashSet<_>>();
-    for (path, fingerprint) in &previous.storages {
-        if current_paths.contains(path.as_str()) {
-            continue;
-        }
-        if is_tainted_framework_home(path, fingerprint) {
-            instruction_cleanups.push(wire::InstructionCleanupEntry {
-                mount_path: path.clone(),
-            });
-        } else {
-            cleanup_paths.push(path.clone());
-        }
-    }
-}
-
-fn record_removed_artifacts<'a>(
-    previous: &StorageFingerprints,
+fn record_removed_mounts<'a>(
+    previous_paths: impl IntoIterator<Item = &'a String>,
     current_paths: impl IntoIterator<Item = &'a str>,
     cleanup_paths: &mut Vec<String>,
 ) {
     let current_paths = current_paths.into_iter().collect::<HashSet<_>>();
-    for path in previous.artifacts.keys() {
+    for path in previous_paths {
         if !current_paths.contains(path.as_str()) {
             cleanup_paths.push(path.clone());
         }
     }
-}
-
-fn is_framework_home_path(path: &str) -> bool {
-    matches!(
-        path,
-        CANONICAL_CLAUDE_CONFIG_DIR | CANONICAL_CODEX_HOME_DIR | PI_AGENT_DIR
-    )
-}
-fn is_tainted_framework_home(path: &str, fingerprint: &StorageFingerprint) -> bool {
-    is_framework_home_path(path) && fingerprint.is_tainted()
 }
 
 fn missing_root_policy_wire_value(policy: ArtifactEntryMissingRootPolicy) -> String {

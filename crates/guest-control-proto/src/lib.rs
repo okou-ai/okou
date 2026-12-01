@@ -20,8 +20,8 @@
 //!
 //! ## Message Types
 //!
-//! Active non-error message types occupy `0x00..=0x21` and `0x26..=0x27`. The retired compressed
-//! file-stream assignments `0x22..=0x25` must not be reused; `0x28` is the next
+//! Active non-error message types occupy `0x00..=0x21` and `0x26..=0x29`. The retired compressed
+//! file-stream assignments `0x22..=0x25` must not be reused; `0x2A` is the next
 //! available non-error assignment.
 //! Existing values are stable wire assignments: do not renumber or reuse them.
 //! Allocate new non-error messages at the next unused value below `0xFF`, even
@@ -67,6 +67,8 @@
 //! | 0x21 | G→H       | file_write_status_result | `[4B latest_write_seq][1B stage]`; see [`FileWriteStatus`] |
 //! | 0x26 | H→G       | guest_agent_instructions | `[1B action][guest_storage_manifest context]`; action 0=check, 1=apply; metadata bounded to 64/4 KiB respectively |
 //! | 0x27 | G→H       | guest_agent_instructions_result | same payload as `exec_result`, both streams captured and bounded to 64 KiB each |
+//! | 0x28 | H→G       | run_activity_snapshot | `[2B run_id_len][run_id][2B runtime_dir_len][runtime_dir]`; read-only, available while quiescing |
+//! | 0x29 | G→H       | run_activity_snapshot_result | `[4B json_len][snapshot_json]`; bounded UTF-8 JSON `{ "revision", "entries" }` |
 //! | 0xFF | G→H       | error             | `[2B error_len][error]` |
 //!
 //! Request-scoped operation messages must use non-zero sequence numbers. This
@@ -109,11 +111,13 @@
 //! - `0x00`: one-shot.
 //! - `0x01`: supervised.
 //!
-//! `process_role` values:
+//! Supported `process_role` values:
 //!
 //! - `0x00`: ordinary contained workload.
 //! - `0x01`: controlled Agent operation.
-//! - `0x02`: fixed one-shot session-history identity verifier with disabled control.
+//!
+//! The retired `process_role` values `0x02` and `0x03` remain unassigned and are
+//! rejected during decoding.
 //!
 //! `lifecycle`, `process_role`, and `control_policy` are validated as one
 //! process contract. See [`ExecStartEncodeRequest`] for the complete matrix;
@@ -280,6 +284,13 @@ pub use payloads::home_drive_mount::{
 pub use payloads::memory_snapshot::{
     MEMORY_SNAPSHOT_PAYLOAD_SIZE, MemorySnapshot, decode_memory_snapshot,
 };
+pub use payloads::run_activity_snapshot::{
+    DecodedRunActivitySnapshotRequest, DecodedRunActivitySnapshotResult,
+    RUN_ACTIVITY_SNAPSHOT_MAX_JSON_BYTES, RUN_ACTIVITY_SNAPSHOT_MAX_RUN_ID_BYTES,
+    RUN_ACTIVITY_SNAPSHOT_MAX_RUNTIME_DIR_BYTES, decode_run_activity_snapshot_request,
+    decode_run_activity_snapshot_result, encode_run_activity_snapshot_request,
+    encode_run_activity_snapshot_result,
+};
 pub use payloads::write_file::{
     WriteFileBatchEntry, WriteFilesFrame, decode_write_file, decode_write_file_result,
     decode_write_files, decode_write_files_result, encode_private_write_file,
@@ -298,7 +309,8 @@ pub use wire::{
     MSG_GUEST_STORAGE_MANIFEST, MSG_GUEST_STORAGE_MANIFEST_RESULT, MSG_HOME_DRIVE_MOUNT,
     MSG_HOME_DRIVE_MOUNT_RESULT, MSG_MEMORY_SNAPSHOT, MSG_MEMORY_SNAPSHOT_RESULT,
     MSG_OPERATIONS_QUIESCED, MSG_OPERATIONS_RESUMED, MSG_PING, MSG_PONG, MSG_QUIESCE_OPERATIONS,
-    MSG_READY, MSG_RESUME_OPERATIONS, MSG_SHUTDOWN, MSG_SHUTDOWN_ACK, MSG_WRITE_FILE,
-    MSG_WRITE_FILE_RESULT, MSG_WRITE_FILES, MSG_WRITE_FILES_RESULT, MSG_WRITE_PRIVATE_FILES,
-    VSOCK_PORT, WRITE_FILE_FLAG_APPEND, WRITE_FILE_FLAG_PRIVATE, WRITE_FILE_FLAG_SUDO,
+    MSG_READY, MSG_RESUME_OPERATIONS, MSG_RUN_ACTIVITY_SNAPSHOT, MSG_RUN_ACTIVITY_SNAPSHOT_RESULT,
+    MSG_SHUTDOWN, MSG_SHUTDOWN_ACK, MSG_WRITE_FILE, MSG_WRITE_FILE_RESULT, MSG_WRITE_FILES,
+    MSG_WRITE_FILES_RESULT, MSG_WRITE_PRIVATE_FILES, VSOCK_PORT, WRITE_FILE_FLAG_APPEND,
+    WRITE_FILE_FLAG_PRIVATE, WRITE_FILE_FLAG_SUDO,
 };

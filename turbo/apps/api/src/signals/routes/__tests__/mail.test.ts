@@ -843,18 +843,18 @@ describe("POST /api/mail/drafts/link", () => {
     });
   });
 
-  it("mail-025 (2/2) links only after a thread override allows Gmail disabled by default", async () => {
+  it("mail-025 (2/2) links only after the account policy re-allows Gmail disabled by policy", async () => {
     const { actor, gmail, thread } = await gmailMember();
     mockGmail(gmail.token, { "r-draft": gmailJson("r-draft") });
     const selection = {
       connectionId: gmail.connectionId,
       target: GMAIL_TARGET,
     };
-    await access.setDefault(actor, selection, false);
+    await access.setPolicy(actor, selection, false);
     await expect(link(actor, thread.id, "r-draft")).resolves.toMatchObject({
       status: 409,
     });
-    await access.setThreadOverride(actor, thread.id, selection, true);
+    await access.setPolicy(actor, selection, true);
     await expect(link(actor, thread.id, "r-draft")).resolves.toMatchObject({
       status: 200,
     });

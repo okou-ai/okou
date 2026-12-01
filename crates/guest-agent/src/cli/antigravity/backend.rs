@@ -111,7 +111,16 @@ pub(in crate::cli) async fn execute_antigravity_acp_for_runtime(
     log_info!(LOG_TAG, "Starting antigravity acp execution...");
 
     let should_send_events = http.has_api();
-    let event_delivery = EventDeliveryRuntime::start(http.clone(), &runtime.run_id)?;
+    let event_delivery = EventDeliveryRuntime::start_with_options(
+        http.clone(),
+        &runtime.run_id,
+        crate::cli::event_delivery::EventDeliveryOptions {
+            debug_run: runtime.debug_run,
+            activity_snapshot_path: Some(std::path::PathBuf::from(
+                runtime.activity_snapshot_file.as_ref(),
+            )),
+        },
+    )?;
 
     let run_result = run_antigravity_acp(
         masker,

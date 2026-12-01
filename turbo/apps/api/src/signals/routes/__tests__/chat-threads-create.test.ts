@@ -430,10 +430,10 @@ describe("POST /api/chat-threads", () => {
 
     for (const selection of targets) {
       await accept(
-        connectorAccessApi.setThreadOverride({
+        connectorAccessApi.updateAccountPolicy({
           headers: authHeaders,
-          params: { threadId, connectionId: selection.connectionId },
-          body: { target: selection.target, enabled: false },
+          params: { connectionId: selection.connectionId },
+          body: { target: selection.target, policy: "deny" },
         }),
         [200],
       );
@@ -453,14 +453,18 @@ describe("POST /api/chat-threads", () => {
       });
     }
 
-    const disallowed = await accept(
-      selectionsApi.get({
-        headers: authHeaders,
-        params: { id: threadId },
-      }),
-      [200],
-    );
-    expect(disallowed.body.selections).toStrictEqual([]);
+    for (const selection of targets) {
+      const access = await accept(
+        connectorAccessApi.getThread({
+          headers: authHeaders,
+          params: { threadId },
+          query: selection.target,
+        }),
+        [200],
+      );
+      expect(access.body.available).toBeFalsy();
+      expect(access.body.currentConnectionId).toBeNull();
+    }
   });
 
   it("chat-threads-create-006 (2/2) restores builtin and custom selections after re-allowing them in the Chat", async () => {
@@ -469,18 +473,18 @@ describe("POST /api/chat-threads", () => {
 
     for (const selection of targets) {
       await accept(
-        connectorAccessApi.setThreadOverride({
+        connectorAccessApi.updateAccountPolicy({
           headers: authHeaders,
-          params: { threadId, connectionId: selection.connectionId },
-          body: { target: selection.target, enabled: false },
+          params: { connectionId: selection.connectionId },
+          body: { target: selection.target, policy: "deny" },
         }),
         [200],
       );
       await accept(
-        connectorAccessApi.setThreadOverride({
+        connectorAccessApi.updateAccountPolicy({
           headers: authHeaders,
-          params: { threadId, connectionId: selection.connectionId },
-          body: { target: selection.target, enabled: true },
+          params: { connectionId: selection.connectionId },
+          body: { target: selection.target, policy: "allow-always" },
         }),
         [200],
       );
@@ -502,7 +506,16 @@ describe("POST /api/chat-threads", () => {
       }),
       [200],
     );
-    expect(final.body).toStrictEqual(initial);
+    expect(final.body.selections).toStrictEqual(initial.selections);
+    expect(
+      final.body.selectedConnections.map(({ updatedAt: _u, ...rest }) => {
+        return rest;
+      }),
+    ).toStrictEqual(
+      initial.selectedConnections.map(({ updatedAt: _u, ...rest }) => {
+        return rest;
+      }),
+    );
   });
 
   it(

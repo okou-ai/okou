@@ -221,7 +221,6 @@ async fn prepare_finalization_impl(
         cli_agent_session_history_disposition:
             complete::RequestCompletionCliAgentSessionHistoryDisposition::NativeOnly,
         storage_outputs: storage_outputs.outputs,
-        volume_versions_snapshot: None,
     };
     Ok(PreparedFinalizationParts {
         request,

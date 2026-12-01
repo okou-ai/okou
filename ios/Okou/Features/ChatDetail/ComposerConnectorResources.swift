@@ -18,16 +18,14 @@ final class ComposerConnectorResources {
 
   private let threadID: String?
   private let includesRemote: Bool
-  private let memberAccessEnabled: @MainActor () -> Bool
   private let sleep: @Sendable (Duration) async throws -> Void
   private let didLoadConnected: @MainActor ([ChatComposerConnector]) -> Void
   private let didInspect: @MainActor (Set<String>) -> Void
   private let didLoadRemote: @MainActor (Remote) -> Void
   private let didFail: @MainActor (Error) -> Void
-  private let options: CCState.State<ChatComposerOptions>
   private let revision = CCState.State(0)
   private let lifetime = CCState.State(true)
-  private let reload: Command<Void, ChatComposerOptions>
+  private let reload: Command<Void, Void>
   private var overviewTask: Task<[ChatComposerConnector], Error>?
   private var inspectionTask: Task<[ChatComposerConnector], Error>?
   private var remoteTask: Task<Remote, Error>?
@@ -35,8 +33,7 @@ final class ComposerConnectorResources {
 
   init(
     service: ChatComposerAccess, graph: CCState.Store, threadID: String?,
-    options: ChatComposerOptions, includesRemote: Bool = true,
-    memberAccessEnabled: @escaping @MainActor () -> Bool,
+    includesRemote: Bool = true,
     sleep: @escaping @Sendable (Duration) async throws -> Void,
     didLoadConnected: @escaping @MainActor ([ChatComposerConnector]) -> Void,
     didInspect: @escaping @MainActor (Set<String>) -> Void,
@@ -47,17 +44,13 @@ final class ComposerConnectorResources {
     store = graph
     self.threadID = threadID
     self.includesRemote = includesRemote
-    self.memberAccessEnabled = memberAccessEnabled
     self.sleep = sleep
     self.didLoadConnected = didLoadConnected
     self.didInspect = didInspect
     self.didLoadRemote = didLoadRemote
     self.didFail = didFail
-    let options = CCState.State(options)
-    self.options = options
     let revision = revision
-    reload = Command { context, value in
-      try context.set(options, value)
+    reload = Command { context in
       try context.set(revision, update: { $0 + 1 })
     }
   }
@@ -68,18 +61,15 @@ final class ComposerConnectorResources {
     Computed { [weak self] get, options in
       guard let self, !closed, try get(lifetime) else { throw CancellationError() }
       _ = try get(revision)
-      let pending = try get(self.options)
       let signal = options.signal
       let task = Task { @MainActor [weak self, service, threadID] in
         guard let self else { throw CancellationError() }
-        let memberAccess = memberAccessEnabled()
         do {
           let value = try await read {
             if !includesRemote {
-              return try await service.managedConnectorOverview(memberAccess: memberAccess)
+              return try await service.managedConnectorOverview()
             }
-            return try await service.connectors(
-              threadID: threadID, options: pending, memberAccess: memberAccess)
+            return try await service.connectors(threadID: threadID)
           }
           try Task.checkCancellation()
           try signal.checkCancellation()
@@ -178,12 +168,12 @@ final class ComposerConnectorResources {
     return (connected, remote)
   }
 
-  func invalidate(options: ChatComposerOptions) throws {
+  func invalidate() throws {
     guard !closed else { throw CancellationError() }
     overviewTask?.cancel()
     inspectionTask?.cancel()
     remoteTask?.cancel()
-    try store.set(reload, options)
+    try store.set(reload)
   }
 
   /// Keep the existing bounded read recovery, including one transport-cancellation retry.

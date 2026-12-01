@@ -22,8 +22,8 @@
 //! ## Compatibility behavior
 //!
 //! `storageMounts` is required, so a legacy object containing only `storages` and/or `artifacts`
-//! does not deserialize. Missing `cleanupPaths` and `instructionCleanups` arrays default to empty.
-//! Serialization always includes `cleanupPaths` and omits `instructionCleanups` when it is empty.
+//! does not deserialize. A missing `cleanupPaths` array defaults to empty.
+//! Serialization always includes `cleanupPaths`.
 //! Unknown top-level and mount fields are ignored during deserialization so future fields can be
 //! added compatibly.
 //!
@@ -82,8 +82,6 @@ pub struct Manifest {
     pub artifacts: Vec<ArtifactEntry>,
     /// Paths to remove before materializing changed entries.
     pub cleanup_paths: Vec<String>,
-    /// Instruction-specific cleanup operations.
-    pub instruction_cleanups: Vec<InstructionCleanupEntry>,
     /// Optional publication gates for local archives in this operation.
     pub archive_readiness: Option<ArchiveReadiness>,
 }
@@ -95,8 +93,6 @@ struct ManifestWire {
     #[serde(default)]
     cleanup_paths: Vec<String>,
     #[serde(default)]
-    instruction_cleanups: Vec<InstructionCleanupEntry>,
-    #[serde(default)]
     archive_readiness: Option<ArchiveReadiness>,
 }
 
@@ -105,8 +101,6 @@ struct ManifestWire {
 struct CanonicalManifest<'a> {
     storage_mounts: BorrowedStorageMounts<'a>,
     cleanup_paths: &'a [String],
-    #[serde(skip_serializing_if = "instruction_cleanup_slice_is_empty")]
-    instruction_cleanups: &'a [InstructionCleanupEntry],
     #[serde(skip_serializing_if = "Option::is_none")]
     archive_readiness: &'a Option<ArchiveReadiness>,
 }
@@ -134,10 +128,6 @@ impl Serialize for BorrowedStorageMounts<'_> {
     }
 }
 
-fn instruction_cleanup_slice_is_empty(value: &&[InstructionCleanupEntry]) -> bool {
-    value.is_empty()
-}
-
 impl Serialize for Manifest {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -149,7 +139,6 @@ impl Serialize for Manifest {
                 artifacts: &self.artifacts,
             },
             cleanup_paths: &self.cleanup_paths,
-            instruction_cleanups: &self.instruction_cleanups,
             archive_readiness: &self.archive_readiness,
         }
         .serialize(serializer)
@@ -162,12 +151,8 @@ impl<'de> Deserialize<'de> for Manifest {
         D: serde::Deserializer<'de>,
     {
         let wire = ManifestWire::deserialize(deserializer)?;
-        let mut manifest = Self::from_storage_mounts(
-            wire.storage_mounts,
-            wire.cleanup_paths,
-            wire.instruction_cleanups,
-        )
-        .map_err(serde::de::Error::custom)?;
+        let mut manifest = Self::from_storage_mounts(wire.storage_mounts, wire.cleanup_paths)
+            .map_err(serde::de::Error::custom)?;
         manifest.archive_readiness = wire.archive_readiness;
         if let Some(readiness) = &manifest.archive_readiness {
             readiness
@@ -182,7 +167,6 @@ impl Manifest {
     fn from_storage_mounts(
         storage_mounts: Vec<StorageMountEntry>,
         cleanup_paths: Vec<String>,
-        instruction_cleanups: Vec<InstructionCleanupEntry>,
     ) -> Result<Self, String> {
         validate_unique_mount_paths(storage_mounts.iter().map(|mount| mount.mount_path.as_str()))?;
 
@@ -230,7 +214,6 @@ impl Manifest {
             storages,
             artifacts,
             cleanup_paths,
-            instruction_cleanups,
             archive_readiness: None,
         })
     }
@@ -401,14 +384,6 @@ impl<'a> BorrowedStorageMountEntry<'a> {
             template_guidance: None,
         }
     }
-}
-
-/// Instruction-specific cleanup operation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InstructionCleanupEntry {
-    /// Guest filesystem path containing the instruction content.
-    pub mount_path: String,
 }
 
 fn is_false(value: &bool) -> bool {

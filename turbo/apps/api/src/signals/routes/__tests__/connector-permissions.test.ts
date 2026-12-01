@@ -212,7 +212,7 @@ describe("member connector permissions", () => {
     expect(selected.body.currentConnectionId).toBe(second.connectionId);
     await expect(readGrants(member, target)).resolves.toStrictEqual(deny);
 
-    await access.setDefault(member, second, false);
+    await access.setPolicy(member, second, false);
     const removed = await accept(
       setupApp({ context, routes: connectorAccountRoutes })(
         connectorAccountsContract,
@@ -223,7 +223,7 @@ describe("member connector permissions", () => {
       }),
       [200],
     );
-    expect(removed.body.promotedDefaultConnectionId).toBeNull();
+    expect(removed.body.promotedDefaultConnectionId).toBe(second.connectionId);
     await expect(readGrants(member, target)).resolves.toStrictEqual(deny);
 
     const allow = [
@@ -253,18 +253,17 @@ describe("member connector permissions", () => {
     ).toBeFalsy();
   });
 
-  it("connector-permissions-002 (1/2) shares the saved Slack rules across Chats while one Chat disables the account", async () => {
-    const { owner, secondChat, saved, overridden } =
+  it("connector-permissions-002 (1/2) shares the saved Slack rules across Chats while member policy denies the account", async () => {
+    const { owner, firstChat, secondChat, saved } =
       await slackRulesWithFirstChatDisabled();
 
     expect(byPermission(saved.grants)).toStrictEqual(INITIAL_SLACK_GRANTS);
-    expect(overridden.available).toBeFalsy();
-    const secondAccess = await readThreadAccess(
-      owner,
-      secondChat.id,
-      slackTarget,
-    );
-    expect(secondAccess.available).toBeTruthy();
+    const [firstAccess, secondAccess] = await Promise.all([
+      readThreadAccess(owner, firstChat.id, slackTarget),
+      readThreadAccess(owner, secondChat.id, slackTarget),
+    ]);
+    expect(firstAccess.available).toBeFalsy();
+    expect(secondAccess.available).toBeFalsy();
     expect(byPermission(await readGrants(owner, slackTarget))).toStrictEqual(
       INITIAL_SLACK_GRANTS,
     );
@@ -364,13 +363,12 @@ async function slackRulesWithFirstChatDisabled() {
       { permission: FALLBACK, action: "deny" },
     ],
   });
-  const overridden = await access.setThreadOverride(
+  await access.setPolicy(
     owner,
-    firstChat.id,
     { target: slackTarget, connectionId: account.id },
     false,
   );
-  return { owner, secondChat, saved, overridden };
+  return { owner, firstChat, secondChat, saved };
 }
 
 async function patchLaterChatWrite(owner: ApiTestUser) {

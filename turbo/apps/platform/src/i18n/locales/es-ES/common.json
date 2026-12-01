@@ -2012,15 +2012,12 @@
       "modelForThisChat": "Modelo para este chat",
       "placeholder": "Pídeme que automatice flujos de trabajo, gestione tareas...",
       "presentationFormatSetup": {
-        "htmlDescription": "Guardar como predeterminado y enviar",
         "htmlLabel": "Diapositivas web",
         "openSettings": "Abrir ajustes",
-        "pptxDescription": "Guardar como predeterminado y enviar",
         "pptxLabel": "PowerPoint",
         "savedDefault": "Formato predeterminado de presentación guardado.",
         "saveFailed": "No se pudo guardar el formato predeterminado. Inténtalo de nuevo.",
         "saving": "Guardando…",
-        "settingsHint": "Se guarda para ti en este espacio de trabajo. Puedes cambiarlo en Ajustes → Chat.",
         "title": "Elige tu formato de presentación predeterminado"
       },
       "selectedModelUnavailable": "El modelo seleccionado no está disponible. Configúralo antes de enviar.",
@@ -2100,7 +2097,6 @@
       "memberScope": "Permite el acceso en todos tus chats. Selecciona esta cuenta aquí.",
       "reconnectRequired": "Es necesario volver a conectar. Es posible que las ejecuciones posteriores usen la alternativa existente.",
       "selected": "Se cambió a {{account}}",
-      "switch": "Cambiar",
       "switching": "Cambiando...",
       "title": "¿Cambiar a {{account}}?",
       "unavailableDescription": "Esta cuenta no existe o no está disponible para este conector.",
@@ -2485,6 +2481,11 @@
       "startTask": "Enviar tu próxima tarea",
       "startTaskDescription": "Tras permitir el acceso, envía un nuevo mensaje aquí. Mantén tu iPhone en línea y desbloqueado.",
       "yourPhone": "Tu teléfono"
+    },
+    "presentationActions": {
+      "animation": "Añadir animaciones",
+      "notes": "Añadir notas del orador",
+      "video": "Convertir en vídeo"
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
@@ -3073,14 +3074,11 @@
   },
   "connectorChatAccess": {
     "accountAccess": "Acceso de {{account}}",
-    "accountsInChat": "Elige qué cuentas están activadas en este chat.",
-    "enableByDefault": "Activar {{account}} de forma predeterminada",
     "manageAccounts": "Gestionar cuentas",
     "memberPolicyLoadFailed": "No se pudo cargar el acceso a las cuentas.",
     "memberSettingsDescription": "Elige qué cuentas de {{connector}} puede usar Okou en tus chats.",
     "permissions": "Permisos",
     "permissionsDescription": "Estas reglas se aplican a este conector en todos tus chats y cuentas.",
-    "settingsDescription": "Elige qué cuentas de {{connector}} puede usar Okou en tus chats. Puedes cambiar el acceso en cada chat.",
     "totalAccounts": "{{value}} cuentas"
   },
   "connectors": {
@@ -4089,6 +4087,14 @@
       "unavailable": "No se encontró la automatización o no tienes acceso",
       "viewAutomation": "Ver automatización",
       "workspaceFallback": "Espacio de trabajo original"
+    },
+    "creditExpiry": {
+      "acknowledge": "Entendido",
+      "dismissFailed": "No se pudo descartar el recordatorio. Inténtalo de nuevo.",
+      "expiresAt": "Fecha de vencimiento",
+      "expiringCredits": "Créditos que caducan",
+      "lastDay": "Tus créditos comprados caducan en las próximas 24 horas",
+      "week": "Tus créditos comprados caducan en los próximos 7 días"
     },
     "retry": "Reintentar"
   },

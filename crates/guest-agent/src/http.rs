@@ -386,6 +386,22 @@ impl HttpClient {
         Ok(&self.api_config()?.urls.heartbeat)
     }
 
+    pub(crate) fn integration_heartbeat_url(
+        &self,
+        channel_type: api_contracts::generated::types::runners::runs::IntegrationHeartbeatConfigType,
+    ) -> Result<String, AgentError> {
+        let segment = match channel_type {
+            api_contracts::generated::types::runners::runs::IntegrationHeartbeatConfigType::Telegram => "telegram",
+            api_contracts::generated::types::runners::runs::IntegrationHeartbeatConfigType::Agentphone => "agentphone",
+            api_contracts::generated::types::runners::runs::IntegrationHeartbeatConfigType::Wechat => "wechat",
+            api_contracts::generated::types::runners::runs::IntegrationHeartbeatConfigType::Discord => "discord",
+        };
+        Ok(urls::integration_heartbeat_url(
+            &self.api_config()?.base_url,
+            segment,
+        ))
+    }
+
     pub(crate) fn telemetry_url(&self) -> Result<&str, AgentError> {
         Ok(&self.api_config()?.urls.telemetry)
     }

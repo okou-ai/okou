@@ -497,7 +497,6 @@ fn empty_storage_manifest() -> Manifest {
         storages: Vec::new(),
         artifacts: Vec::new(),
         cleanup_paths: Vec::new(),
-        instruction_cleanups: Vec::new(),
     }
 }
 
@@ -532,13 +531,12 @@ fn storage_inputs(
     manifest.storages = ordinary_storages;
     manifest.artifacts = ordinary_artifacts;
     let mut inputs = Vec::new();
-    // All cleanup, reused paths, instructions and unselected artifacts stay
+    // All cleanup, reused paths and unselected mounts stay
     // together and run before any decoded writes. Subsequent batches never
     // repeat cleanup.
     if !manifest.storages.is_empty()
         || !manifest.artifacts.is_empty()
         || !manifest.cleanup_paths.is_empty()
-        || !manifest.instruction_cleanups.is_empty()
     {
         inputs.push(PreparedStorageInput::Json(manifest_json(&manifest)?));
     }

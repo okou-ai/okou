@@ -83,6 +83,7 @@ class RuntimeInputs(unittest.TestCase):
         self.runtime.mkdir(mode=0o700)
 
     def inputs(self, multiarch="x86_64-linux-gnu", full_qemu=False):
+        """Write the runtime files and return the manifest for the caller to save."""
         files = {}
         libraries = ("libgssapi_krb5.so.2", "libkrb5.so.3", "libk5crypto.so.3", "libkrb5support.so.0")
         if full_qemu:
@@ -113,7 +114,6 @@ class RuntimeInputs(unittest.TestCase):
             packages["libgnutls30t64"] = {"version": "3.8.3-1.1ubuntu3.6", "architecture": architecture}
         baseline = {"mitVersion": "1.20.1-6ubuntu2", "multiarch": multiarch,
                     "architecture": architecture, "packages": packages, "files": files}
-        self.save(baseline)
         return baseline
 
     def save(self, baseline):
@@ -128,7 +128,7 @@ class RuntimeInputs(unittest.TestCase):
                 with self.subTest(multiarch=multiarch, full_qemu=full_qemu):
                     self.runtime = self.root / (multiarch + str(full_qemu))
                     self.runtime.mkdir(mode=0o700)
-                    self.inputs(multiarch, full_qemu)
+                    self.save(self.inputs(multiarch, full_qemu))
                     self.verify(full_qemu, multiarch)
 
     def test_manifest_architecture_must_match_selected_layout(self):
@@ -178,7 +178,9 @@ class RuntimeInputs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reviewed native producer pins"):
             qemu_gssapi.verify_runtime(self.runtime, "x86_64-linux-gnu", True, True)
 
-    def full_private_inputs(self):
+    def full_private_files(self):
+        # A full-private inventory covers every runtime path. Its manifest
+        # is created outside the runtime when the case needs one.
         baseline = self.inputs(full_qemu=True)
         baseline["aliases"] = {str(path.relative_to(self.runtime)): str(path.readlink())
                                for path in self.runtime.rglob("*") if path.is_symlink()}
@@ -194,16 +196,17 @@ class RuntimeInputs(unittest.TestCase):
         digest = hashlib.sha256(header).hexdigest()
         baseline['files'][role] = digest
         baseline['requiredBuildInputs'] = {role: {'file': role, 'sha256': digest, 'mode': 0o755}}
-        # Complete source-built measurement has NO skipped provider path.
-        # Its descriptor lives outside this public staging tree.
-        (self.runtime / 'provider.json').unlink()
+        return baseline
+
+    def full_private_inputs(self):
+        baseline = self.full_private_files()
         baseline['immutableTree'] = qemu_gssapi.measure_immutable_tree(self.runtime)
         return baseline
 
     def local_source_inputs(self):
         # Public non-loadable ELF/header data models preflight only. No source
         # build, native program, signature, authentication or PNG is invented.
-        baseline = self.full_private_inputs()
+        baseline = self.full_private_files()
         recipe = qemu_gssapi.REPO / 'crates/rfb-client/tests/fixtures/prepare-qemu-gssapi-fixture.py'
         pins = qemu_gssapi.runpy.run_path(str(recipe))
         binary = self.runtime / 'usr/bin/qemu-system-x86_64'
@@ -216,6 +219,7 @@ class RuntimeInputs(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b'public nonexecuted runtime-data canary: ' + name.encode())
             baseline['files'][str(path.relative_to(self.runtime))] = hashlib.sha256(path.read_bytes()).hexdigest()
+        baseline['immutableTree'] = qemu_gssapi.measure_immutable_tree(self.runtime)
         baseline['fullQemuProvider'] = 'source-pinned-private-noble-v2'
         baseline['snapshot'] = pins['SNAPSHOT']
         baseline['signedIndexOrigin'] = pins['SNAPSHOT_ORIGIN']
@@ -226,7 +230,6 @@ class RuntimeInputs(unittest.TestCase):
             'recipeSha256': hashlib.sha256(recipe.read_bytes()).hexdigest(),
             'binarySha256': digest, 'secondBuildSha256': digest,
         }
-        baseline['immutableTree'] = qemu_gssapi.measure_immutable_tree(self.runtime)
         contract = self.root / 'contract'
         contract.mkdir(mode=0o700)
         (contract / 'provider.json').write_text(json.dumps(baseline))
@@ -602,7 +605,7 @@ class RuntimeInputs(unittest.TestCase):
         self.assertEqual(set(self.root.iterdir()), {self.runtime})
 
     def test_full_mode_refuses_changed_private_kdc_bytes(self):
-        self.inputs(full_qemu=True)
+        self.save(self.inputs(full_qemu=True))
         (self.runtime / "usr/sbin/krb5kdc").write_bytes(b"changed public canary")
         with self.assertRaises(ValueError):
             self.verify(full_qemu=True)
@@ -622,7 +625,7 @@ class RuntimeInputs(unittest.TestCase):
             self.verify(full_qemu=True)
 
     def test_full_mode_refuses_escaped_cyrus_plugin_alias(self):
-        self.inputs(full_qemu=True)
+        self.save(self.inputs(full_qemu=True))
         alias = self.runtime / "usr/lib/x86_64-linux-gnu/sasl2/libgssapiv2.so.2"
         alias.unlink()
         outside = self.root / "outside.canary"
@@ -651,7 +654,7 @@ class RuntimeInputs(unittest.TestCase):
 
     def test_full_cli_checks_private_digest_before_qemu_or_provisioning(self):
         multiarch = {"x86_64": "x86_64-linux-gnu", "aarch64": "aarch64-linux-gnu"}[platform.machine()]
-        self.inputs(multiarch, full_qemu=True)
+        self.save(self.inputs(multiarch, full_qemu=True))
         (self.runtime / "usr/sbin/krb5kdc").write_bytes(b"changed public canary")
         work_root = qemu_gssapi.REPO / "codex-work/tmp/issue-37612-native-fixture"
         before = work_root.exists()
@@ -667,7 +670,6 @@ class RuntimeInputs(unittest.TestCase):
 
     def test_full_mode_requires_a_manifest(self):
         self.inputs(full_qemu=True)
-        (self.runtime / "provider.json").unlink()
         with self.assertRaises(ValueError):
             self.verify(full_qemu=True)
 
@@ -679,7 +681,7 @@ class RuntimeInputs(unittest.TestCase):
             self.verify(full_qemu=True)
 
     def test_manifest_file_cannot_be_a_symlink(self):
-        self.inputs()
+        self.save(self.inputs())
         manifest = self.runtime / "provider.json"
         outside = self.root / "outside.json"
         manifest.rename(outside)

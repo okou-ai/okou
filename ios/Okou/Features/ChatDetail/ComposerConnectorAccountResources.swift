@@ -6,9 +6,6 @@ import Foundation
 @MainActor
 final class ComposerConnectorAccountResources {
   enum Action: Sendable {
-    case access(String, Bool?)
-    case defaultAccount(String)
-    case defaultEnabled(String, Bool)
     case policy(String, ChatConnectorAccountPolicyChoice)
     case rename(String, String?)
     case disconnect(String)
@@ -18,13 +15,7 @@ final class ComposerConnectorAccountResources {
     let accounts: [ChatConnectorAccount]
     let nextCursor: String?
     let access: ChatConnectorAccess
-    let defaults: [ChatConnectorAccountDefault]
-    let policies: [ChatConnectorAccountPolicy]?
-  }
-
-  private enum Controls: Sendable {
-    case legacy([ChatConnectorAccountDefault])
-    case member([ChatConnectorAccountPolicy])
+    let policies: [ChatConnectorAccountPolicy]
   }
 
   /// Pagination accumulation is canonical returned data, not a second request phase.
@@ -35,7 +26,7 @@ final class ComposerConnectorAccountResources {
 
   let connector: ChatComposerConnector
 
-  let managesDefaults: Bool
+  let managesAccounts: Bool
   /// The composer's Store, the workspace session's in production.
   let store: CCState.Store
   let search: Computed<String>
@@ -69,17 +60,17 @@ final class ComposerConnectorAccountResources {
   private var catalogTask: Task<ChatCatalogConnector, Error>?
   private var impactTask: Task<ChatConnectorDeletionImpact?, Error>?
   private var firstTask: Task<ChatConnectorAccounts, Error>?
-  private var detailsTask: Task<Controls, Error>?
+  private var detailsTask: Task<[ChatConnectorAccountPolicy], Error>?
   private var moreTask: Task<Void, Error>?
   private var pinnedTask: Task<ChatConnectorAccount?, Error>?
 
   init(
     composer: ComposerConnectorStore, connector: ChatComposerConnector,
-    managesDefaults: Bool, didFail: @escaping @MainActor (Error) -> Void
+    managesAccounts: Bool, didFail: @escaping @MainActor (Error) -> Void
   ) {
     self.composer = composer
     self.connector = connector
-    self.managesDefaults = managesDefaults
+    self.managesAccounts = managesAccounts
     store = composer.graph
     service = composer.service
     self.didFail = didFail
@@ -169,27 +160,21 @@ final class ComposerConnectorAccountResources {
 
   private lazy var details = makeDetails()
 
-  private func makeDetails() -> Computed<Task<Controls, Error>> {
+  private func makeDetails() -> Computed<Task<[ChatConnectorAccountPolicy], Error>> {
     Computed { [weak self] get, options in
       guard let self, !isClosed, try get(lifetime) else { throw CancellationError() }
       _ = try get(revision)
       _ = try get(contextRevision)
       let signal = options.signal
       let target = connector.target
-      let memberAccess = composer?.usesMemberAccess == true
-      let task: Task<Controls, Error> =
+      let task: Task<[ChatConnectorAccountPolicy], Error> =
         Task { @MainActor [weak self, service] in
           do {
             try Task.checkCancellation()
-            let controls: Controls
-            if memberAccess {
-              controls = .member(try await service.accountPolicies(target: target))
-            } else {
-              controls = .legacy(try await service.accountDefaults(target: target))
-            }
+            let policies = try await service.accountPolicies(target: target)
             try Task.checkCancellation()
             try signal.checkCancellation()
-            return controls
+            return policies
           } catch {
             if let self, !isClosed, !Task.isCancelled, !signal.isCancelled { didFail(error) }
             throw error
@@ -212,18 +197,17 @@ final class ComposerConnectorAccountResources {
       let search = try get(keyword)
       let tail = try get(tail)
       let first = try get(first)
-      let memberAccess = composer.usesMemberAccess
-      let details = managesDefaults || memberAccess ? try get(details) : nil
+      let details = try get(details)
       let current = composer.connectors.first(where: { $0.target == connector.target })
-      guard managesDefaults || current != nil else {
+      guard managesAccounts || current != nil else {
         throw APIClientError.http(status: 404, message: "Connector unavailable.")
       }
-      let (result, controls) = try await (first.value, details?.value)
+      let (result, policies) = try await (first.value, details.value)
       try Task.checkCancellation()
       try options.signal.checkCancellation()
       guard !isClosed else { throw CancellationError() }
       var accounts = result.connections + (tail?.accounts ?? [])
-      if !managesDefaults, search.isEmpty, let id = current?.access.currentConnectionId,
+      if !managesAccounts, search.isEmpty, let id = current?.access.currentConnectionId,
         !accounts.contains(where: { $0.id == id })
       {
         // Keep the selected account visible even when it falls outside the loaded pages.
@@ -246,25 +230,12 @@ final class ComposerConnectorAccountResources {
         access = current.access
       } else {
         access = try await service.connectorAccess(
-          target: connector.target, threadID: nil, memberAccess: memberAccess)
+          target: connector.target, threadID: nil)
         try Task.checkCancellation()
         try options.signal.checkCancellation()
       }
-      let defaults: [ChatConnectorAccountDefault]
-      let policies: [ChatConnectorAccountPolicy]?
-      switch controls {
-      case .member(let value):
-        policies = value
-        defaults = []
-      case .legacy(let value):
-        policies = nil
-        defaults = value
-      case nil:
-        policies = nil
-        defaults = []
-      }
       return Page(
-        accounts: accounts, nextCursor: cursor, access: access, defaults: defaults,
+        accounts: accounts, nextCursor: cursor, access: access,
         policies: policies)
     }
   }

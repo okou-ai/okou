@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.54.0](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.171...sandbox-firecracker-v0.54.0) (2026-12-01)
+
+
+### Features
+
+* implement release 1 run events, activity pull, and integration heartbeat ([#52348](https://github.com/okou-ai/okou/issues/52348)) ([a5bfba1](https://github.com/okou-ai/okou/commit/a5bfba1551a7147bfbec409df8e2fff9fbf3fc0b))
+
+## [0.53.171](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.170...sandbox-firecracker-v0.53.171) (2026-12-01)
+
+## [0.53.170](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.169...sandbox-firecracker-v0.53.170) (2026-12-01)
+
 ## [0.53.169](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.168...sandbox-firecracker-v0.53.169) (2026-12-01)
 
 ## [0.53.168](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.167...sandbox-firecracker-v0.53.168) (2026-12-01)

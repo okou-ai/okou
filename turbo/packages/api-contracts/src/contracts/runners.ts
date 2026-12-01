@@ -834,6 +834,18 @@ const storedSkillBundleSchema = contentBundleSchema
   })
   .strict();
 
+export const integrationHeartbeatTypeSchema = zEnum([
+  "telegram",
+  "agentphone",
+  "wechat",
+  "discord",
+]);
+
+export const integrationHeartbeatConfigSchema = object({
+  type: integrationHeartbeatTypeSchema,
+  intervalSeconds: number().int().min(3).max(10),
+});
+
 /**
  * Complete API-owned runtime preparation, assembled before direct dispatch.
  */
@@ -865,6 +877,10 @@ const preparedExecutionContextObjectSchema = object({
   // Capture HTTP header names, selected safe header values, request bodies, and response bodies
   // in network logs
   captureNetworkBodies: boolean().optional(),
+  // Static evaluation of FeatureSwitchKey.OkouDebug captured at run admission.
+  debugRun: boolean().optional(),
+  // Static external-channel typing heartbeat schedule for runs with typing targets.
+  integrationHeartbeat: integrationHeartbeatConfigSchema.nullable().optional(),
   // Dispatch timestamp for E2E timing metrics, as Unix epoch milliseconds
   apiStartTime: apiStartTimeSchema.optional(),
   // Firewall entries for proxy-side token replacement. Built-ins stay compact;
@@ -951,6 +967,10 @@ const executionContextObjectSchema = object({
   // Capture HTTP header names, selected safe header values, request bodies, and response bodies
   // in network logs
   captureNetworkBodies: boolean().optional(),
+  // Static evaluation of FeatureSwitchKey.OkouDebug captured at run admission.
+  debugRun: boolean().optional(),
+  // Static external-channel typing heartbeat schedule for runs with typing targets.
+  integrationHeartbeat: integrationHeartbeatConfigSchema.nullable().optional(),
   // Dispatch timestamp for E2E timing metrics, as Unix epoch milliseconds
   apiStartTime: apiStartTimeSchema.optional(),
   // User's timezone preference (IANA format, e.g., "Asia/Shanghai")
@@ -1301,4 +1321,10 @@ export type SecretConnectorMetadata = zInfer<
 export type StorageMountEntry = zInfer<typeof storageMountEntrySchema>;
 export type StoredStorageMountEntry = zInfer<
   typeof storedStorageMountEntrySchema
+>;
+export type IntegrationHeartbeatType = zInfer<
+  typeof integrationHeartbeatTypeSchema
+>;
+export type IntegrationHeartbeatConfig = zInfer<
+  typeof integrationHeartbeatConfigSchema
 >;

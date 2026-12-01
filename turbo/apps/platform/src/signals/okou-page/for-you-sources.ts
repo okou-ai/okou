@@ -31,12 +31,15 @@ export const forYouSources$ = computed(async (get) => {
 export const forYouSummary$ = computed(async (get) => {
   get(get(sourceState$).summaryVersion$);
   const result = await accept(
-    get(apiClient$)(feedContract).summary(),
+    get(apiClient$)(feedContract).summary({ query: { creditExpiry: "1" } }),
     [200],
     undefined,
     { showErrorToast: false },
   );
-  return result.body;
+  return {
+    ...result.body,
+    firstItem: result.body.firstCreditExpiryReminder ?? result.body.firstItem,
+  };
 });
 
 export const forYouEntryVisible$ = computed(async (get) => {
@@ -56,7 +59,7 @@ export const reloadForYouSources$ = command(({ get, set }) => {
   // A feed change can arrive before the chat list reads its Worker summary.
   discardApiBootstrapResponse(
     feedContract.summary.method,
-    feedContract.summary.path,
+    `${feedContract.summary.path}?creditExpiry=1`,
   );
   const state = get(sourceState$);
   set(state.version$, (version) => {

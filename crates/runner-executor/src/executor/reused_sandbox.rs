@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
+use guest_contracts::agent_instructions::InstructionCheck;
 use sandbox::{Sandbox, SandboxFactory};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
@@ -14,9 +15,10 @@ use super::agent_run::{
 use super::sandbox_run::{
     DiskReplacement, FreshPreparation, NewSandboxHooks, PreparedSandboxRun,
     SANDBOX_PROXY_REGISTER_FAILED, StoragePreparation, cancel_prepared_storage,
-    execute_new_sandbox_with_prepared_notifier, execute_prepared_sandbox_attempt, prepare_storage,
-    register_proxy, replace_disk_full_sandbox, unregister_proxy_registry,
+    execute_new_sandbox_with_prepared_notifier, execute_prepared_sandbox_attempt, register_proxy,
+    replace_disk_full_sandbox, unregister_proxy_registry,
 };
+use super::storage::{InstructionReusePlan, plan_instruction_reuse};
 use super::{
     ExecuteOutcome, ExecutionFailure, ExecutorConfig, JobParams, NewSandboxDispatch, RunnerResult,
 };
@@ -24,7 +26,7 @@ use crate::error::RunnerError;
 use crate::home_image_cache::HomeImageLease;
 use crate::idle_pool::IdleSandboxKind;
 use crate::network_log_manager::NetworkLogSession;
-use crate::storage_cache::PreparedStorage;
+use crate::storage_cache::{FreshArchiveDelivery, PreparedStorage};
 use crate::telemetry::JobTelemetry;
 use runner_types::types::{ExecutionContext, SandboxStartupPath};
 
@@ -40,6 +42,48 @@ pub(super) struct ReusedSandboxRun<'a> {
     pub(super) kind: IdleSandboxKind,
 }
 
+pub(super) enum ReusedStorageRestore {
+    AfterStorage,
+    Concurrent(Option<InstructionCheck>),
+}
+
+fn overlapping_restore(
+    kind: IdleSandboxKind,
+    context: &ExecutionContext,
+    start: &RunStart<'_>,
+    disk_recovery: bool,
+    storage: &StoragePreparation,
+) -> Option<ReusedStorageRestore> {
+    if disk_recovery || !start.restore_guest_state {
+        return None;
+    }
+    match kind {
+        IdleSandboxKind::Blank
+            if start.sandbox_startup_path == SandboxStartupPath::Blank
+                && start.prev_storage.is_none()
+                && StoragePreparation::has_archive_inputs(context) =>
+        {
+            Some(ReusedStorageRestore::Concurrent(None))
+        }
+        IdleSandboxKind::Exact if storage.plan().has_archive_downloads() => {
+            if context.instruction_file.is_none() {
+                return Some(ReusedStorageRestore::Concurrent(None));
+            }
+            // The host lookup selects delivery sources. Mounts, cleanup and
+            // the previous fingerprints used by the check are already fixed.
+            let restore =
+                match plan_instruction_reuse(context, start.prev_storage, Some(storage.plan())) {
+                    Ok(InstructionReusePlan::Check(check)) => {
+                        ReusedStorageRestore::Concurrent(Some(check))
+                    }
+                    _ => ReusedStorageRestore::AfterStorage,
+                };
+            Some(restore)
+        }
+        _ => None,
+    }
+}
+
 pub(super) async fn execute_reused_sandbox(
     mut run: ReusedSandboxRun<'_>,
     context: &ExecutionContext,
@@ -51,90 +95,75 @@ pub(super) async fn execute_reused_sandbox(
     let disk_recovery = inputs.controls.disk_recovery;
     info!(run_id = %context.run_id, sandbox_id = %run.sandbox.id(), "reusing kept-alive sandbox");
     let prepare_started = Instant::now();
-    let preparation = if run.kind == IdleSandboxKind::Blank
-        && start.sandbox_startup_path == SandboxStartupPath::Blank
-        && start.restore_guest_state
-        && start.prev_storage.is_none()
-        && !disk_recovery
-        && StoragePreparation::has_archive_inputs(context)
-    {
-        match StoragePreparation::new(context, start.prev_storage, telemetry) {
-            Ok(storage) => {
-                Box::pin(prepare_blank_with_storage(
-                    &run,
-                    context,
-                    config,
-                    &start,
-                    &mut inputs.controls,
-                    telemetry,
-                    async |cancel, telemetry| storage.prepare(config, cancel, telemetry).await,
-                ))
-                .await
-            }
-            Err(error) => Err(error),
+    let storage = StoragePreparation::new(context, start.prev_storage, telemetry);
+    let overlap = storage
+        .as_ref()
+        .ok()
+        .and_then(|storage| overlapping_restore(run.kind, context, &start, disk_recovery, storage));
+    let preparation = match (storage, overlap) {
+        (Ok(storage), Some(restore)) => {
+            Box::pin(prepare_reused_with_storage(
+                &run,
+                context,
+                config,
+                restore,
+                &mut inputs.controls,
+                telemetry,
+                async |cancel, telemetry| storage.prepare(config, cancel, telemetry).await,
+            ))
+            .await
         }
-    } else {
-        let prepared_storage = prepare_storage(
-            context,
-            start.prev_storage,
-            config,
-            &inputs.controls.cancel,
-            telemetry,
-        )
-        .await;
-        match prepared_storage {
-            Ok(storage) => {
-                inputs.controls.prepared_storage = storage;
-                // Validate all storage inputs before consuming a selected Home.
-                // The same lease retains source pins, fingerprints and history proof.
-                if run.kind == IdleSandboxKind::Blank
-                    && let Some(lease) =
-                        run.home_image.as_mut().filter(|lease| lease.is_cache_hit())
-                {
-                    let started = Instant::now();
-                    let replacement = async {
-                        let drive = lease
-                            .home_drive_config()
-                            .await
-                            .map_err(|error| error.to_string())?
-                            .ok_or_else(|| "cached Home has no drive configuration".to_string())?;
-                        run.sandbox
-                            .replace_home_drive(&drive)
-                            .await
-                            .map_err(|error| error.to_string())
-                    }
-                    .await;
-                    telemetry.record(
-                        "runner_blank_home_rebind",
-                        started.elapsed(),
-                        replacement.is_ok(),
-                        replacement
-                            .as_ref()
-                            .err()
-                            .map(|_| "blank_home_rebind_failed"),
-                    );
-                    if let Err(error) = replacement {
-                        cancel_prepared_storage(&mut inputs.controls, telemetry).await;
-                        telemetry.record(
-                            "runner_reused_sandbox_prepare",
-                            prepare_started.elapsed(),
-                            false,
-                            Some("blank_home_rebind_failed"),
-                        );
-                        return ExecuteOutcome::reused_sandbox_failure(
-                            ExecutionFailure::from_error(error),
-                            run.sandbox,
-                            run.source_ip,
-                            None,
-                        );
-                    }
+        (Ok(storage), None) => {
+            let prepared_storage = storage
+                .prepare(config, &inputs.controls.cancel, telemetry)
+                .await;
+            match prepared_storage {
+                Ok(mut storage) => {
+                    // Validate all storage inputs before consuming a selected Home.
+                    // The same lease retains source pins, fingerprints and history proof.
+                    let registration = if run.kind == IdleSandboxKind::Blank
+                        && let Some(lease) =
+                            run.home_image.as_mut().filter(|lease| lease.is_cache_hit())
+                    {
+                        match rebind_home_and_register_proxy(
+                            run.sandbox.as_mut(),
+                            lease,
+                            config,
+                            context,
+                            &run.source_ip,
+                            &storage.delivery,
+                            telemetry,
+                        )
+                        .await
+                        {
+                            Ok(session) => Ok(session),
+                            Err(ReboundHomeError::Proxy(error)) => Err(error),
+                            Err(ReboundHomeError::Replacement(error)) => {
+                                storage.delivery.cancel_and_drain(telemetry).await;
+                                telemetry.record(
+                                    "runner_reused_sandbox_prepare",
+                                    prepare_started.elapsed(),
+                                    false,
+                                    Some("blank_home_rebind_failed"),
+                                );
+                                return ExecuteOutcome::reused_sandbox_failure(
+                                    ExecutionFailure::from_error(error),
+                                    run.sandbox,
+                                    run.source_ip,
+                                    None,
+                                );
+                            }
+                        }
+                    } else {
+                        register_reused_proxy(config, context, &run.source_ip, telemetry).await
+                    };
+                    inputs.controls.prepared_storage = Some(storage);
+                    registration.map(|session| (session, None, Instant::now()))
                 }
-                register_reused_proxy(config, context, &run.source_ip, telemetry)
-                    .await
-                    .map(|session| (session, None, Instant::now()))
+                Err(error) => Err(error),
             }
-            Err(error) => Err(error),
         }
+        (Err(error), _) => Err(error),
     };
     let (network_log_session, mut restored_runtime, prepare_completed) = match preparation {
         Ok(prepared) => prepared,
@@ -188,7 +217,7 @@ pub(super) async fn execute_reused_sandbox(
         Utc::now() - prepare_completed.elapsed(),
     );
 
-    if matches!(restored_runtime, Some(PreparedGuestRuntime::Ready(..))) {
+    if matches!(restored_runtime, Some(PreparedGuestRuntime::Ready(_, None))) {
         inputs.controls = inputs.controls.with_guest_state_prepared(true);
         restored_runtime = None;
     }
@@ -284,14 +313,94 @@ async fn register_reused_proxy(
     registration
 }
 
-/// The original Blank Home needs no rebind or cached Instructions check.
-/// Restore can start after registration while the validated host plan selects
-/// its sources. Optional prefetch still waits for both owners to settle.
-pub(super) async fn prepare_blank_with_storage(
+enum ReboundHomeError {
+    Replacement(String),
+    Proxy(RunnerError),
+}
+
+async fn rebind_home_and_register_proxy(
+    sandbox: &mut dyn Sandbox,
+    lease: &mut HomeImageLease,
+    config: &ExecutorConfig,
+    context: &ExecutionContext,
+    source_ip: &str,
+    archive_delivery: &FreshArchiveDelivery,
+    telemetry: &mut JobTelemetry,
+) -> Result<NetworkLogSession, ReboundHomeError> {
+    let started = Instant::now();
+    let record_rebind = |telemetry: &mut JobTelemetry, success: bool| {
+        telemetry.record(
+            "runner_blank_home_rebind",
+            started.elapsed(),
+            success,
+            (!success).then_some("blank_home_rebind_failed"),
+        );
+    };
+    let drive = lease
+        .home_drive_config()
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|drive| drive.ok_or_else(|| "cached Home has no drive configuration".into()));
+    let drive = match drive {
+        Ok(drive) => drive,
+        Err(error) => {
+            record_rebind(telemetry, false);
+            return Err(ReboundHomeError::Replacement(error));
+        }
+    };
+
+    let (replacement, registration) = {
+        let mut phase = telemetry.concurrent_phase();
+        let (home_telemetry, proxy_telemetry) = phase.collectors();
+        // The selected image is now owned by this run. Registration uses the
+        // bound IP of the unused Blank VM while its local Home swap runs.
+        // Settle both operations so a failed swap can retire a published entry.
+        tokio::join!(
+            async {
+                let result = sandbox.replace_home_drive(&drive).await;
+                let success = result.is_ok();
+                record_rebind(home_telemetry, success);
+                if !success {
+                    // Release archive fetches while proxy publication and cleanup settle.
+                    archive_delivery.cancellation_token().cancel();
+                }
+                result
+            },
+            register_reused_proxy(config, context, source_ip, proxy_telemetry),
+        )
+    };
+    if let Err(error) = replacement {
+        if let Ok(session) = registration {
+            retire_abandoned_reused_registration(config, context, source_ip, session).await;
+        }
+        return Err(ReboundHomeError::Replacement(error.to_string()));
+    }
+    registration.map_err(ReboundHomeError::Proxy)
+}
+
+async fn retire_abandoned_reused_registration(
+    config: &ExecutorConfig,
+    context: &ExecutionContext,
+    source_ip: &str,
+    session: NetworkLogSession,
+) {
+    if let Err(error) = unregister_proxy_registry(config, source_ip, context.run_id).await {
+        warn!(run_id = %context.run_id, %error,
+            "failed to unregister reused Sandbox after preparation failed");
+    }
+    session
+        .close_for_upload(context.run_id, &config.network_log_drain)
+        .await;
+}
+
+/// Join source selection with activation for a Home that is already mounted.
+/// Restore follows registration when the Instructions decision is ready.
+/// Optional prefetch and Storage application wait for both owners.
+pub(super) async fn prepare_reused_with_storage(
     run: &ReusedSandboxRun<'_>,
     context: &ExecutionContext,
     config: &ExecutorConfig,
-    start: &RunStart<'_>,
+    restore: ReusedStorageRestore,
     controls: &mut RunControls,
     telemetry: &mut JobTelemetry,
     prepare_storage: impl AsyncFnOnce(
@@ -328,19 +437,19 @@ pub(super) async fn prepare_blank_with_storage(
                 )
                 .await?;
                 let registered = Instant::now();
-                let restored = if controls.guest_state_prepared {
-                    None
-                } else {
-                    Some(
+                let restored = match restore {
+                    ReusedStorageRestore::Concurrent(check) if !controls.guest_state_prepared => Some(
                         PreparedGuestRuntime::prepare_without_codex_model_catalog_prefetch(
                             run.sandbox.as_ref(),
                             context,
-                            start.restore_guest_state,
+                            true,
+                            check,
                             PreparationCancellation::new(&activation_cancel, &controls.hard_cancel),
                             activation_telemetry,
                         )
                         .await,
-                    )
+                    ),
+                    _ => None,
                 };
                 Ok((session, restored, registered))
             },
@@ -355,14 +464,7 @@ pub(super) async fn prepare_blank_with_storage(
         }
         Err(error) => {
             if let Ok((session, _, _)) = activation {
-                if let Err(cleanup_error) =
-                    unregister_proxy_registry(config, &run.source_ip, context.run_id).await
-                {
-                    warn!(run_id = %context.run_id, error = %cleanup_error,
-                        "failed to unregister Blank Sandbox after Storage preparation failed");
-                }
-                session
-                    .close_for_upload(context.run_id, &config.network_log_drain)
+                retire_abandoned_reused_registration(config, context, &run.source_ip, session)
                     .await;
             }
             Err(error)

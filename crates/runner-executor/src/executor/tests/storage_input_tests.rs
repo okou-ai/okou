@@ -131,12 +131,6 @@ fn apply_guest_storage(
         for path in &mut manifest.cleanup_paths {
             *path = guest_path(root, path).to_str().unwrap().into();
         }
-        for cleanup in &mut manifest.instruction_cleanups {
-            cleanup.mount_path = guest_path(root, &cleanup.mount_path)
-                .to_str()
-                .unwrap()
-                .into();
-        }
         for group in &mut files {
             group.mount_path = guest_path(root, &group.mount_path).to_str().unwrap().into();
         }
@@ -1428,102 +1422,98 @@ async fn home_restored_instruction_reuse_checks_target_and_repairs_missing_or_ta
 
 #[tokio::test]
 async fn instruction_reuse_reapplies_after_storage_reconciles_its_parent() {
-    use runner_types::storage_fingerprints::StorageFingerprint;
-
-    for changed_parent in [true, false] {
-        let directory = tempfile::tempdir().unwrap();
-        let (config, _api) = test_executor_config_with_startup_api(directory.path()).await;
-        let guest = tempfile::tempdir().unwrap();
-        let instructions = archive(&[(SOURCE_FILENAME, b"published instructions")]);
-        let hash = hex::encode(Sha256::digest(&instructions));
-        let settings = archive(&[
-            ("config.toml", b"settings"),
-            ("native-history", b"preserved"),
-        ]);
-        for (name, version, bytes) in [
-            (INSTRUCTION_STORAGE_NAME, hash.as_str(), &instructions),
-            ("framework-settings", "v1", &settings),
-            ("framework-settings", "v2", &settings),
-        ] {
-            let cache = config.home.storage_cache_dir(name, version);
-            fs::create_dir_all(&cache).unwrap();
-            fs::write(cache.join("archive.tar.gz"), bytes).unwrap();
-        }
-        let make_context = |version: Option<&str>| {
-            let mut current =
-                instruction_context(&hash, instructions.len() as u64, "codex", "instructions");
-            current.run_id = runner_types::ids::RunId::new_v4();
-            if let Some(version) = version {
-                current.storage_manifest.as_mut().unwrap().storages.push(
-                    super::support::api_storage(
-                        "framework-settings",
-                        "/home/user/.codex",
-                        version,
-                        "https://unreachable.invalid/settings",
-                    ),
-                );
-            }
-            current
-        };
-        let overrides = Arc::new(MockSandboxOverrides::new());
-        let factory = MockSandboxFactory::with_overrides(Arc::clone(&overrides));
-        let (mut first, _) = execute_job(
-            &factory,
-            make_context(Some("v1")),
-            NewSandboxDispatch {
-                id: SandboxId::new_v4(),
-                reuse_result: SandboxReuseResult::NoReuseKey,
-            },
-            &config,
-            &default_params(),
-            CancellationToken::new(),
-        )
-        .await;
-        assert_eq!(first.exit_code(), 0, "{:?}", first.error());
-        if let Some(report) = first.startup_report.take() {
-            report.finish().await;
-        }
-        apply_guest_storage(&overrides, guest.path(), 0, None);
-        apply_guest_instructions(&overrides, guest.path(), 0);
-        let target = guest_path(guest.path(), "/home/user/.codex/AGENTS.md");
-        assert_eq!(fs::read(&target).unwrap(), b"published instructions");
-        let mut previous = first.storage_fingerprints;
-        if !changed_parent {
-            previous
-                .storages
-                .insert("/home/user/.codex".into(), StorageFingerprint::tainted());
-        }
-        let (idle, _lease) = make_reusable_idle_sandbox_with_fingerprints(
-            first.sandbox.take().unwrap(),
-            first.source_ip,
-            "instruction-parent-reconciliation",
-            previous,
-        )
-        .await;
-        let first_storage = overrides.storage_manifest_calls().len();
-        let first_exec = overrides.agent_instructions_calls().len();
-        let (mut next, _) = execute_job_reuse(
-            idle,
-            make_context(changed_parent.then_some("v2")),
-            &config,
-            &default_params(),
-            CancellationToken::new(),
-        )
-        .await;
-        assert_eq!(next.exit_code(), 0, "{:?}", next.error());
-        if let Some(report) = next.startup_report.take() {
-            report.finish().await;
-        }
-        apply_guest_storage(&overrides, guest.path(), first_storage, None);
-        apply_guest_instructions(&overrides, guest.path(), first_exec);
-        assert_eq!(fs::read(&target).unwrap(), b"published instructions");
-        assert_eq!(
-            fs::read(target.parent().unwrap().join("native-history")).unwrap(),
-            b"preserved"
-        );
-        config.background_fill.shutdown().await;
-        config.decoded_cache.shutdown().await;
+    let directory = tempfile::tempdir().unwrap();
+    let (config, _api) = test_executor_config_with_startup_api(directory.path()).await;
+    let guest = tempfile::tempdir().unwrap();
+    let instructions = archive(&[(SOURCE_FILENAME, b"published instructions")]);
+    let hash = hex::encode(Sha256::digest(&instructions));
+    let settings_v1 = archive(&[("config.toml", b"previous settings")]);
+    let settings_v2 = archive(&[
+        ("config.toml", b"current settings"),
+        ("native-history", b"preserved"),
+    ]);
+    for (name, version, bytes) in [
+        (INSTRUCTION_STORAGE_NAME, hash.as_str(), &instructions),
+        ("framework-settings", "v1", &settings_v1),
+        ("framework-settings", "v2", &settings_v2),
+    ] {
+        let cache = config.home.storage_cache_dir(name, version);
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(cache.join("archive.tar.gz"), bytes).unwrap();
     }
+    let make_context = |version: &str| {
+        let mut current =
+            instruction_context(&hash, instructions.len() as u64, "codex", "instructions");
+        current.run_id = runner_types::ids::RunId::new_v4();
+        current
+            .storage_manifest
+            .as_mut()
+            .unwrap()
+            .storages
+            .push(super::support::api_storage(
+                "framework-settings",
+                "/home/user/.codex",
+                version,
+                "https://unreachable.invalid/settings",
+            ));
+        current
+    };
+    let overrides = Arc::new(MockSandboxOverrides::new());
+    let factory = MockSandboxFactory::with_overrides(Arc::clone(&overrides));
+    let (mut first, _) = execute_job(
+        &factory,
+        make_context("v1"),
+        NewSandboxDispatch {
+            id: SandboxId::new_v4(),
+            reuse_result: SandboxReuseResult::NoReuseKey,
+        },
+        &config,
+        &default_params(),
+        CancellationToken::new(),
+    )
+    .await;
+    assert_eq!(first.exit_code(), 0, "{:?}", first.error());
+    if let Some(report) = first.startup_report.take() {
+        report.finish().await;
+    }
+    apply_guest_storage(&overrides, guest.path(), 0, None);
+    apply_guest_instructions(&overrides, guest.path(), 0);
+    let target = guest_path(guest.path(), "/home/user/.codex/AGENTS.md");
+    assert_eq!(fs::read(&target).unwrap(), b"published instructions");
+    let (idle, _lease) = make_reusable_idle_sandbox_with_fingerprints(
+        first.sandbox.take().unwrap(),
+        first.source_ip,
+        "instruction-parent-reconciliation",
+        first.storage_fingerprints,
+    )
+    .await;
+    let first_storage = overrides.storage_manifest_calls().len();
+    let first_exec = overrides.agent_instructions_calls().len();
+    let (mut next, _) = execute_job_reuse(
+        idle,
+        make_context("v2"),
+        &config,
+        &default_params(),
+        CancellationToken::new(),
+    )
+    .await;
+    assert_eq!(next.exit_code(), 0, "{:?}", next.error());
+    if let Some(report) = next.startup_report.take() {
+        report.finish().await;
+    }
+    apply_guest_storage(&overrides, guest.path(), first_storage, None);
+    apply_guest_instructions(&overrides, guest.path(), first_exec);
+    assert_eq!(
+        fs::read(target.parent().unwrap().join("config.toml")).unwrap(),
+        b"current settings"
+    );
+    assert_eq!(fs::read(&target).unwrap(), b"published instructions");
+    assert_eq!(
+        fs::read(target.parent().unwrap().join("native-history")).unwrap(),
+        b"preserved"
+    );
+    config.background_fill.shutdown().await;
+    config.decoded_cache.shutdown().await;
 }
 
 #[tokio::test]

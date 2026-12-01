@@ -440,7 +440,10 @@ internal interface CanonicalApi {
     ): Response<SuggestionFeedSources>
 
     @GET("/api/feed/summary")
-    suspend fun `forYouSummary`(@Header("Authorization") token: String): Response<ForYouSummary>
+    suspend fun `forYouSummaryWire`(
+        @Header("Authorization") token: String,
+        @QueryMap parameters: Map<String, String>,
+    ): Response<ForYouSummary>
 
     @GET("/api/feed/items")
     suspend fun `forYouCardsWire`(
@@ -1319,6 +1322,28 @@ internal fun WorkflowsQuery.toQueryParameters(): Map<String, String> {
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
+internal suspend fun CanonicalApi.`forYouSummary`(
+    token: String,
+    query: ForYouSummaryQuery,
+): Response<ForYouSummary> = `forYouSummaryWire`(token, query.toQueryParameters())
+
+internal fun ForYouSummaryQuery.toQueryParameters(): Map<String, String> {
+    val value = Json.encodeToJsonElement(ForYouSummaryQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all { it in setOf("creditExpiry") } &&
+                    (!value.containsKey("creditExpiry") ||
+                        value["creditExpiry"].let { field ->
+                            (field is JsonPrimitive && field.isString && field.content == "1")
+                        })),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid ForYouSummaryQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
+}
+
 internal suspend fun CanonicalApi.`forYouCards`(
     token: String,
     query: ForYouCardsQuery,
@@ -1328,12 +1353,16 @@ internal fun ForYouCardsQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ForYouCardsQuery.serializer(), this) as JsonObject
     require(
         listOf(
-                (value.keys.all { it in setOf("type", "cursor") } &&
+                (value.keys.all { it in setOf("type", "creditExpiry", "cursor") } &&
                     (!value.containsKey("type") ||
                         value["type"].let { field ->
                             (field is JsonPrimitive &&
                                 field.isString &&
                                 field.content in setOf("suggestion", "event"))
+                        }) &&
+                    (!value.containsKey("creditExpiry") ||
+                        value["creditExpiry"].let { field ->
+                            (field is JsonPrimitive && field.isString && field.content == "1")
                         }) &&
                     (!value.containsKey("cursor") ||
                         value["cursor"].let { field ->

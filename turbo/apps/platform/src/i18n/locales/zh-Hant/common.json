@@ -1976,15 +1976,12 @@
       "modelForThisChat": "本次對話使用的模型",
       "placeholder": "讓我自動化工作流、管理任務…",
       "presentationFormatSetup": {
-        "htmlDescription": "儲存為預設格式並傳送",
         "htmlLabel": "網頁簡報",
         "openSettings": "開啟設定",
-        "pptxDescription": "儲存為預設格式並傳送",
         "pptxLabel": "PowerPoint",
         "savedDefault": "已儲存預設簡報格式。",
         "saveFailed": "無法儲存預設格式，請重試。",
         "saving": "正在儲存…",
-        "settingsHint": "僅儲存為你在此工作區的預設設定，可在「設定 → 聊天」中變更。",
         "title": "選擇你的預設簡報格式"
       },
       "selectedModelUnavailable": "所選模型當前不可用。配置好之後再傳送。",
@@ -2064,7 +2061,6 @@
       "memberScope": "允許在你的所有聊天中使用，並在此聊天中選擇此帳號。",
       "reconnectRequired": "需要重新連線。之後的執行可能會繼續使用現有的備用帳戶。",
       "selected": "已切換到 {{account}}",
-      "switch": "切換",
       "switching": "正在切換…",
       "title": "切換到 {{account}}？",
       "unavailableDescription": "這個帳戶不存在，或者在這個連接器下不可用。",
@@ -2438,6 +2434,11 @@
       "startTask": "傳送下一個任務",
       "startTaskDescription": "授權後，在這裡傳送一則新訊息。保持 iPhone 上線且處於解鎖狀態。",
       "yourPhone": "你的手機"
+    },
+    "presentationActions": {
+      "animation": "增加動效",
+      "notes": "增加演講稿",
+      "video": "轉成影片"
     },
     "promptDocumentTitle": "提示詞",
     "queue": {
@@ -3004,14 +3005,11 @@
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的存取權限",
-    "accountsInChat": "選擇在此對話中開啟哪些帳號。",
-    "enableByDefault": "預設啟用 {{account}}",
     "manageAccounts": "管理帳號",
     "memberPolicyLoadFailed": "無法載入帳號存取權限。",
     "memberSettingsDescription": "選擇 Okou 可在你的所有聊天中使用的 {{connector}} 帳號。",
     "permissions": "權限",
     "permissionsDescription": "這些規則適用於你所有聊天和帳號中的此連接器。",
-    "settingsDescription": "選擇 Okou 可以在你的對話中使用哪些 {{connector}} 帳號。你可以在每個對話中單獨調整。",
     "totalAccounts": "{{value}} 個帳號"
   },
   "connectors": {
@@ -4013,6 +4011,14 @@
       "unavailable": "找不到此自動化，或你無權存取",
       "viewAutomation": "查看自動化",
       "workspaceFallback": "原工作區"
+    },
+    "creditExpiry": {
+      "acknowledge": "知道了",
+      "dismissFailed": "無法關閉提醒，請再試一次。",
+      "expiresAt": "到期時間",
+      "expiringCredits": "即將到期的點數",
+      "lastDay": "已購點數將在 24 小時內到期",
+      "week": "已購點數將在 7 天內到期"
     },
     "retry": "重試"
   },

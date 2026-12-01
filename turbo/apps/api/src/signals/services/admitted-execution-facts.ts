@@ -1,4 +1,7 @@
-import type { NativeContinuation } from "@okouai/api-contracts/contracts/runners";
+import type {
+  IntegrationHeartbeatConfig,
+  NativeContinuation,
+} from "@okouai/api-contracts/contracts/runners";
 import type { PaidToolId } from "@okouai/api-contracts/contracts/paid-tools";
 import type { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type {
@@ -31,6 +34,8 @@ export interface AdmittedExecutionFacts {
   readonly connectorEnvironment: Environment;
   readonly integration: string | undefined;
   readonly captureNetworkBodies: boolean;
+  readonly debugRun: boolean;
+  readonly integrationHeartbeat: IntegrationHeartbeatConfig | null;
   /** First accepted source and compiled environment, including its Pi configuration. */
   readonly modelProvider: ResolvedModelProviderEnvironment;
   /** Pure policy for the same accepted provider. */

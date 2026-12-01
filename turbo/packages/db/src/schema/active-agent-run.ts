@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   index,
   jsonb,
@@ -51,6 +52,7 @@ export const activeAgentRuns = pgTable(
     nextAttemptAt: timestamp("next_attempt_at"),
     claimId: uuid("claim_id"),
     claimExpiresAt: timestamp("claim_expires_at"),
+    debugRun: boolean("debug_run"),
   },
   (table) => {
     return [

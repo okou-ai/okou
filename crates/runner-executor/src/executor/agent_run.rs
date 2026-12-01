@@ -930,6 +930,7 @@ impl PreparedGuestRuntime {
         sandbox: &dyn Sandbox,
         context: &ExecutionContext,
         restore_guest_state: bool,
+        instruction_check: Option<InstructionCheck>,
         cancellation: PreparationCancellation<'_>,
         telemetry: &mut JobTelemetry,
     ) -> Self {
@@ -937,7 +938,7 @@ impl PreparedGuestRuntime {
             sandbox,
             context,
             restore_guest_state,
-            None,
+            instruction_check,
             cancellation,
             telemetry,
         )
@@ -1411,12 +1412,6 @@ fn record_storage_plan_state(
         info!(
             count = plan.cleanup_path_count(),
             "computed cleanup paths for stale file removal"
-        );
-    }
-    if plan.instruction_cleanup_count() > 0 {
-        info!(
-            count = plan.instruction_cleanup_count(),
-            "computed instruction cleanup entries for stale file removal"
         );
     }
 }

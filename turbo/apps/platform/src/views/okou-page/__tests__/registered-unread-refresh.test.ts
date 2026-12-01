@@ -1,3 +1,4 @@
+import { changeChatIndicators } from "../../../mocks/mock-helpers.ts";
 import { ApiError } from "../../../lib/api-error.ts";
 import { HttpResponse } from "msw";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
@@ -77,10 +78,7 @@ async function refreshUnreadHistory(outcome: "available" | "upgrade required") {
   });
   await openUnreadHistory();
   refreshing = true;
-  const { user, organization } = pageOptions.auth;
-  context.mocks.ably.triggerChannelGap(
-    "user-org:" + user.id + ":" + organization?.activeOrg?.id,
-  );
+  changeChatIndicators();
   try {
     await admitted.promise;
     expect(screen.getByText("No unread chats")).toBeVisible();

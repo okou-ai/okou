@@ -174,7 +174,6 @@ test(
         {
           ...writeback,
           files: candidate.files,
-          force: true,
         },
         original.headers,
         [200],

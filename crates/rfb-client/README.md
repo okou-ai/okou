@@ -17,17 +17,34 @@ a server certificate identity, one exact **certificate-free client**
 validate its saved destination, profile and authorization before opening that
 stream. This crate never resolves a hostname or opens a second socket.
 
-`authenticate_with_client_certificate` is a separate **engine-only** entry point
-requiring an in-memory `ClientIdentity` for either X509None (260, no inner RFB
-credential) or X509Vnc (261, classic password). It does not reinterpret any
-existing saved X509None or X509Vnc profile or expose a new Runner profile.
-`ClientIdentity::from_pkcs8_der`
-accepts 1–8 DER certificates totaling at most 64 KiB and an unencrypted,
-nonempty PKCS#8 key of at most 16 KiB; key/certificate match must be provable.
-PEM decoding, encrypted-key passphrases, owner rotation, at-rest encryption and
-product authorization remain for [#37375](https://github.com/okou-ai/okou/issues/37375).
-Do not pass a TLS trust root as a substitute for the client's key or reverse the
-original target name merely because an SSH tunnel carries the supplied stream.
+`authenticate_with_client_certificate` requires an in-memory `ClientIdentity`.
+`ClientIdentity::from_pkcs8_der` accepts 1–8 DER certificates totaling at most
+64 KiB and a matching, nonempty, unencrypted PKCS#8 key of at most 16 KiB.
+
+The owner binds a client identity credential to a saved VNC connection using
+one of these exact profiles.
+
+| Authentication method             | Security type | VeNCrypt subtype | Inner RFB credential |
+| --------------------------------- | ------------- | ---------------- | -------------------- |
+| `client_certificate`              | `x509_none`   | X509None (260)   | None                 |
+| `client_certificate_vnc_password` | `x509_vnc`    | X509Vnc (261)    | Classic VNC password |
+
+The `none` / `x509_none` and `vnc_password` / `x509_vnc` pairs remain
+certificate-free and use `authenticate`.
+
+The Owner API validates the PEM certificate chain and matching unencrypted
+PKCS#8 key. It stores the normalized identity with KMS-backed encryption and
+encrypts the classic VNC password separately when required. Owner and Agent
+inventory responses provide metadata only.
+
+For a session, the private authority API checks current Run and transport
+authorization and the assigned Runner's exact authentication, security, and
+transport capability before decrypting the credential. It rechecks authority
+and configuration after decryption and returns the base64-encoded DER chain
+and PKCS#8 key, with the classic password when required, in a
+`Cache-Control: no-store` response to that Runner. Runner constructs the
+`ClientIdentity` and calls `authenticate_with_client_certificate` with the
+saved server name and trust roots, including over an SSH tunnel.
 
 `authenticate_qemu_gssapi` is a separate **engine-only** verified-X509263
 entry point with explicit same-realm Kerberos identities and ticket/password/keytab
@@ -102,13 +119,13 @@ are erased on drop and Debug output is redacted. The exact username and password
 lengths and bytes are sent only after verified TLS, then erased before waiting for
 SecurityResult. Product configuration may impose a tighter username limit.
 
-The opt-in `X509Authentication::QemuScramSha256` engine profile has **no saved
-Owner/Runner/App method**. It requires verified TLS root and server identity
-before offering credentials, selects only SCRAM-SHA-256 and never a different
-SASL mechanism or non-TLS subtype. `QemuScramCredentials` accepts 1–255
-printable ASCII username bytes excluding comma/equals and 1–1023 printable
-ASCII password bytes (spaces retained, no normalization/truncation); this is
-not the classic eight-byte VNC password. Its owned credentials are redacted and
+`X509Authentication::QemuScramSha256` is the engine profile for the
+[saved QEMU SCRAM login method](#qemu-scram-product-integration). The engine
+verifies the TLS certificate chain and server identity before selecting
+SCRAM-SHA-256 as the sole SASL mechanism.
+`QemuScramCredentials` accepts 1–255 printable non-space ASCII username bytes
+excluding comma and equals, and 1–1023 printable ASCII password bytes.
+It preserves all password bytes. Its owned credentials are redacted and
 erased on drop, although the SASL library's internal derived-key copies are not
 guaranteed erasable. The server-first salt/iteration cost is checked before
 running synchronous PBKDF2 on the blocking pool. The client requires a final
@@ -146,6 +163,26 @@ for its authenticated records. Other profiles start no task. The owned transport
 is fixed at authentication: verified TLS for X509, RSA-AES EAX for full RSA modes,
 or the separately selected supplied raw stream for Apple and RSA `ne`.
 No fallback changes that variant.
+
+## QEMU SCRAM product integration
+
+In the [Owner editor](../../turbo/apps/platform/src/views/okou-page/vnc-fields.tsx),
+select **QEMU SCRAM-SHA-256 (X509SASL)** as the desktop's login method. The
+saved desktop pairs a `qemu_scram_sha256` username/password credential with
+`qemu_x509_sasl` security. Select the server certificate trust (public roots
+or a custom CA). Set **VNC certificate name** to the certificate identity when
+it differs from the saved desktop host. Cloudflare Access connections require
+an explicit name. When the field is omitted, Runner verifies the certificate
+against the saved desktop host.
+
+For an authorized Run, the [private Runner API](../../turbo/apps/api/src/signals/services/runner-vnc.service.ts)
+checks Runner's support for the exact authentication, security and transport
+combination before decrypting the password. The `resolved_transport` handoff
+includes the resolved certificate name, trust and credentials.
+[Runner admission](../runner-remote/src/vnc/authority.rs) validates the pair and
+constructs `X509Authentication::QemuScramSha256`.
+[Session startup](../runner-remote/src/vnc/sessions.rs) passes that profile,
+the server name and the trust roots to `rfb_client::authenticate`.
 
 ## RSA-AES product integration
 

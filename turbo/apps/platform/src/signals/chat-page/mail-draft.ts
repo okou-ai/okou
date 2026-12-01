@@ -267,10 +267,6 @@ function createMailDraftResourceSignals(
       return false;
     },
   );
-  const reloadAfterResync$ = command(({ set }): boolean => {
-    set(reloadDraft$);
-    return false;
-  });
   const subscribeChanges$ = command(({ set }, signal: AbortSignal) => {
     set(
       setAblyInvalidationLoop$,
@@ -278,8 +274,6 @@ function createMailDraftResourceSignals(
         scope: "credential",
         topic: mailDraftChangedEvent(descriptor.mailDraftId),
         invalidations: [reloadDraft$],
-        // Catch a revision made between the first read and channel attachment.
-        options: { runOnSubscribe: true },
       },
       signal,
     );
@@ -288,10 +282,6 @@ function createMailDraftResourceSignals(
       {
         topic: "connector:changed",
         loopCommand$: reloadOnConnectorChange$,
-        initializeCommand$: reloadAfterResync$,
-        // The draft is read when the card renders; only a continuity gap
-        // needs another read.
-        options: { runOnSubscribe: false },
       },
       signal,
     );

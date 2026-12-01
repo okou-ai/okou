@@ -25,8 +25,6 @@
     <string name="connector_no_permissions">अनुरोध की जा सकने वाली कोई अनुमति सूची में नहीं है।</string>
     <string name="connector_account_connected">कनेक्ट किया गया</string>
     <string name="connector_account_unknown">सेव किया गया खाता</string>
-    <string name="connector_default_status">कनेक्ट किया गया · डिफ़ॉल्ट रूप से चालू</string>
-    <string name="connector_default_enabled">डिफ़ॉल्ट रूप से चालू करें</string>
     <string name="connector_needs_auth">फिर से अनुमति देना ज़रूरी है</string>
     <string name="connector_needs_permissions">अनुमतियाँ अपडेट करना ज़रूरी है</string>
     <string name="connector_needs_attention">कुछ खातों पर ध्यान देने की ज़रूरत है</string>
@@ -110,14 +108,11 @@
     <string name="chat_options_title">चैट के विकल्प</string>
     <string name="chat_options_settings">बातचीत की सेटिंग</string>
     <string name="chat_options_model">मॉडल</string>
-    <string name="chat_connector_scope">यह इस चैट पर लागू होता है। शुरुआत में वर्कस्पेस के डिफ़ॉल्ट खातों का उपयोग होता है।</string>
     <string name="chat_connector_manage">कनेक्टर प्रबंधित करें</string>
-    <string name="chat_connector_restore_defaults">सभी कनेक्टर की डिफ़ॉल्ट सेटिंग बहाल करें</string>
     <string name="chat_connector_policy_remaining">%1$s शेष</string>
     <string name="chat_connector_policies_failed">पहुँच नीतियाँ लोड नहीं हो सकीं।</string>
     <string name="chat_connector_saving">कनेक्टर का चुनाव सेव हो रहा है…</string>
     <string name="chat_connector_save_failed">कनेक्टर का चुनाव सेव नहीं हो सका।</string>
-    <string name="chat_connector_first_send_failed">कनेक्टर के चुनाव लागू नहीं हो सके। चैट के विकल्पों में उनकी जाँच करें और फिर यह मैसेज भेजने की कोशिश करें।</string>
     <string name="connector_device_denied">सेवा प्रदाता ने अनुमति देने से मना कर दिया।</string>
     <string name="connector_device_expired">डिवाइस कोड की समय-सीमा समाप्त हो गई। अनुमति की प्रक्रिया फिर शुरू करें।</string>
     <string name="connector_device_failed">डिवाइस को अनुमति देने की प्रक्रिया पूरी नहीं हो सकी।</string>

@@ -3,10 +3,7 @@ import {
   type ApplyConnectorPermissions,
 } from "@okouai/api-contracts/contracts/connector-permissions";
 import { connectorPermissionsRoutes } from "../../connector-permissions";
-import {
-  chatConnectorAccessContract,
-  type ChatConnectorAccess,
-} from "@okouai/api-contracts/contracts/chat-connector-access";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import type {
   ConnectorAccountSelection,
   ConnectorAccountTarget,
@@ -40,37 +37,23 @@ export function createChatConnectorAccessApi(context: TestContext) {
       mocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
       return (await accept(rules.apply({ headers, body }), [200])).body;
     },
-    async setDefault(
+    async setPolicy(
       actor: ApiTestUser,
       selection: ConnectorAccountSelection,
       enabled: boolean,
     ): Promise<void> {
       mocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
       await accept(
-        client.updateAccountDefault({
+        client.updateAccountPolicy({
           headers,
           params: { connectionId: selection.connectionId },
-          body: { target: selection.target, enabled },
+          body: {
+            target: selection.target,
+            policy: enabled ? "allow-always" : "deny",
+          },
         }),
         [200],
       );
-    },
-    async setThreadOverride(
-      actor: ApiTestUser,
-      threadId: string,
-      selection: ConnectorAccountSelection,
-      enabled: boolean | null,
-    ): Promise<ChatConnectorAccess> {
-      mocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
-      const result = await accept(
-        client.setThreadOverride({
-          headers,
-          params: { threadId, connectionId: selection.connectionId },
-          body: { target: selection.target, enabled },
-        }),
-        [200],
-      );
-      return result.body;
     },
   };
 }

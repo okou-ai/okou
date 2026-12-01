@@ -411,6 +411,10 @@ export const clientDescriptorManifest = [
     contracts: ["integrationsGithubContract"],
   },
   {
+    module: "integrations-heartbeat",
+    contracts: ["integrationsHeartbeatContract"],
+  },
+  {
     module: "integrations-slack-read",
     contracts: ["integrationsSlackReadContract"],
   },

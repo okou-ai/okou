@@ -191,9 +191,12 @@ export const suggestionReceiptSchema = feedItemBaseSchema.extend({
 });
 export type SuggestionReceipt = zInfer<typeof suggestionReceiptSchema>;
 export type Suggestion = zInfer<typeof suggestionSchema>;
-export const platformEventSchema = feedItemBaseSchema.extend({
+const platformEventBaseSchema = feedItemBaseSchema.extend({
   type: literal("event"),
   sourceType: literal("platform-event"),
+  state: object({ status: zEnum(["active", "dismissed"]) }).strict(),
+});
+const automationDisabledEventSchema = platformEventBaseSchema.extend({
   content: object({
     eventType: literal("automation-disabled"),
     automationId: uuid(),
@@ -205,8 +208,25 @@ export const platformEventSchema = feedItemBaseSchema.extend({
     consecutiveFailures: number().int().positive(),
     recoveryScheduled: boolean(),
   }),
-  state: object({ status: zEnum(["active", "dismissed"]) }).strict(),
 });
+export type AutomationDisabledEvent = zInfer<
+  typeof automationDisabledEventSchema
+>;
+export const purchasedCreditExpiryContentSchema = object({
+  eventType: literal("purchased-credit-expiry"),
+  daysBeforeExpiry: literal(7).or(literal(1)),
+  creditExpiresAt: iso.datetime(),
+  remainingCredits: number().int().positive(),
+});
+const purchasedCreditExpiryEventSchema = platformEventBaseSchema.extend({
+  content: purchasedCreditExpiryContentSchema,
+});
+export type PurchasedCreditExpiryEvent = zInfer<
+  typeof purchasedCreditExpiryEventSchema
+>;
+export const platformEventSchema = automationDisabledEventSchema.or(
+  purchasedCreditExpiryEventSchema,
+);
 export type PlatformEvent = zInfer<typeof platformEventSchema>;
 // Member cards expose the existing dismissal receipt to installed clients. The
 // optional marker preserves the exact signed history when a card is sent back.
@@ -237,8 +257,19 @@ const suggestionSnapshotSchema = suggestionSchema.extend({
     feedbacks: array(snapshotFeedbackSchema).max(100),
   }),
 });
-const activeFeedItemSchema = cardSuggestionSchema.or(platformEventSchema);
-export type ActiveFeedItem = zInfer<typeof activeFeedItemSchema>;
+const legacyFeedCardSchema = cardSuggestionSchema.or(
+  automationDisabledEventSchema,
+);
+export type ActiveFeedItem =
+  zInfer<typeof legacyFeedCardSchema> | PurchasedCreditExpiryEvent;
+export function isPurchasedCreditExpiryEvent(
+  item: ActiveFeedItem,
+): item is PurchasedCreditExpiryEvent {
+  return (
+    item.type === "event" &&
+    item.content.eventType === "purchased-credit-expiry"
+  );
+}
 export type FeedItem = Suggestion | SuggestionReceipt | PlatformEvent;
 export const feedSourcesSchema = object({
   suggestions: boolean(),
@@ -314,11 +345,13 @@ export const feedContract = c.router({
     method: "GET",
     path: "/api/feed/summary",
     headers: authHeadersSchema,
+    query: object({ creditExpiry: literal("1").optional() }),
     responses: {
       200: object({
         unreadCount: number().int().nonnegative(),
         hasUnread: boolean(),
-        firstItem: activeFeedItemSchema.nullable().optional(),
+        firstItem: legacyFeedCardSchema.nullable().optional(),
+        firstCreditExpiryReminder: purchasedCreditExpiryEventSchema.optional(),
       }),
       ...errors,
     },
@@ -357,11 +390,26 @@ export const feedContract = c.router({
     headers: authHeadersSchema,
     query: object({
       type: feedItemTypeSchema.optional(),
+      // Installed clients opt in once they can render the billing event.
+      creditExpiry: literal("1").optional(),
       cursor: string().min(1).max(256).optional(),
     }),
     responses: {
       200: object({
-        items: array(activeFeedItemSchema).max(FEED_PAGE_SIZE),
+        items: array(legacyFeedCardSchema).max(FEED_PAGE_SIZE),
+        // Ordered positions in the combined page. Keep installed readers' item
+        // envelopes intact and send each signed suggestion snapshot only once.
+        creditExpiryReminders: array(
+          object({
+            position: number()
+              .int()
+              .min(0)
+              .max(FEED_PAGE_SIZE - 1),
+            item: purchasedCreditExpiryEventSchema,
+          }),
+        )
+          .max(FEED_PAGE_SIZE)
+          .optional(),
         nextCursor: string().optional(),
         receipts: array(cardReceiptSchema).optional(),
       }),

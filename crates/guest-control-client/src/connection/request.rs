@@ -5,8 +5,10 @@ use std::time::Duration;
 use guest_control_proto::{
     FileWriteStatus, MSG_ERROR, MSG_FILE_WRITE_STATUS, MSG_FILE_WRITE_STATUS_RESULT,
     MSG_MEMORY_SNAPSHOT, MSG_MEMORY_SNAPSHOT_RESULT, MSG_OPERATIONS_QUIESCED,
-    MSG_OPERATIONS_RESUMED, MSG_QUIESCE_OPERATIONS, MSG_RESUME_OPERATIONS, MSG_SHUTDOWN,
-    MSG_SHUTDOWN_ACK, MemorySnapshot, RawMessage,
+    MSG_OPERATIONS_RESUMED, MSG_QUIESCE_OPERATIONS, MSG_RESUME_OPERATIONS,
+    MSG_RUN_ACTIVITY_SNAPSHOT, MSG_RUN_ACTIVITY_SNAPSHOT_RESULT, MSG_SHUTDOWN, MSG_SHUTDOWN_ACK,
+    MemorySnapshot, RawMessage, decode_run_activity_snapshot_result,
+    encode_run_activity_snapshot_request,
 };
 use sandbox::RequestTiming;
 use tokio::sync::oneshot;
@@ -71,6 +73,32 @@ impl GuestControlClient {
         }
         FileWriteStatus::decode_payload(&response.payload)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+
+    /// Read the bounded local activity snapshot JSON for a running run.
+    ///
+    /// This read-only control query does not acquire normal-operation ownership
+    /// or alter the quiesce fence. The caller's budget covers frame write and
+    /// response.
+    pub async fn run_activity_snapshot(
+        &self,
+        run_id: &str,
+        runtime_dir: &str,
+        timeout: Duration,
+    ) -> io::Result<Vec<u8>> {
+        let payload = encode_run_activity_snapshot_request(run_id, runtime_dir)
+            .map_err(protocol_error::invalid_input)?;
+        let response =
+            request_on_shared(&self.shared, MSG_RUN_ACTIVITY_SNAPSHOT, &payload, timeout).await?;
+        if response.msg_type != MSG_RUN_ACTIVITY_SNAPSHOT_RESULT {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "unexpected run activity snapshot response",
+            ));
+        }
+        let decoded = decode_run_activity_snapshot_result(&response.payload)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        Ok(decoded.snapshot_json.to_vec())
     }
 }
 

@@ -430,7 +430,7 @@ describe("Chat connector execution runs", () => {
       ]);
 
       expect(initialInventory.body.chatThreadId).toBe(threadId);
-      expect(initialInventory.body.approvalScope).toBe("chat");
+      expect(initialInventory.body.approvalScope).toBe("member");
       expect(initialInventory.body.accounts).toContainEqual({
         target: MANUAL_MCP_TARGET,
         connectionId: accountB,
@@ -684,10 +684,10 @@ describe("Chat connector execution runs", () => {
       );
 
       await accept(
-        accessApi.setThreadOverride({
+        accessApi.updateAccountPolicy({
           headers: ownerHeaders,
-          params: { threadId, connectionId: accountB },
-          body: { target: MANUAL_MCP_TARGET, enabled: false },
+          params: { connectionId: accountB },
+          body: { target: MANUAL_MCP_TARGET, policy: "deny" },
         }),
         [200],
       );
@@ -733,7 +733,7 @@ describe("Chat connector execution runs", () => {
           [400],
         ),
         accept(
-          runConnectorAccountsApi.approve({
+          runConnectorAccountsApi.approveMember({
             headers: agentHeaders,
             params: { threadId },
             body: { target: MANUAL_MCP_TARGET, connectionId: accountB },
@@ -741,7 +741,7 @@ describe("Chat connector execution runs", () => {
           [403],
         ),
         accept(
-          runConnectorAccountsApi.approve({
+          runConnectorAccountsApi.approveMember({
             headers: signIn(foreign),
             params: { threadId },
             body: { target: MANUAL_MCP_TARGET, connectionId: foreignAccount },
@@ -760,7 +760,7 @@ describe("Chat connector execution runs", () => {
       });
 
       const approved = await accept(
-        runConnectorAccountsApi.approve({
+        runConnectorAccountsApi.approveMember({
           headers: signIn(actor),
           params: { threadId },
           body: { target: MANUAL_MCP_TARGET, connectionId: accountB },
@@ -796,7 +796,7 @@ describe("Chat connector execution runs", () => {
         connectionId: accountB,
         displayName: "B",
         defaultEnabled: true,
-        overrideEnabled: true,
+        overrideEnabled: null,
         enabled: true,
         isDefault: false,
       });
@@ -919,7 +919,6 @@ describe("Chat connector execution runs", () => {
         const {
           ownerHeaders,
           threadId,
-          openAiDefaultId,
           openAiSelectedId,
           runtimeAccountId,
           openAiDefaultSecret,
@@ -990,12 +989,12 @@ describe("Chat connector execution runs", () => {
             [200],
           ),
           accept(
-            accessApi.setThreadOverride({
+            accessApi.updateAccountPolicy({
               headers: ownerHeaders,
-              params: { threadId, connectionId: openAiSelectedId },
+              params: { connectionId: openAiSelectedId },
               body: {
                 target: { kind: "builtin", connectorSlug: "openai" },
-                enabled: false,
+                policy: "deny",
               },
             }),
             [200],
@@ -1005,7 +1004,10 @@ describe("Chat connector execution runs", () => {
           "x-openai": `Bearer ${openAiSelectedSecret}`,
           "x-runtime": `Bearer ${runtimeInitialSecret}`,
         });
-        expect(disabledOpenAi.body.currentConnectionId).toBe(openAiDefaultId);
+        expect(disabledOpenAi.body).toMatchObject({
+          connectionId: openAiSelectedId,
+          allowed: false,
+        });
 
         const [updatedSelections, activeRunAfterDisable] = await Promise.all([
           accept(
@@ -1032,10 +1034,6 @@ describe("Chat connector execution runs", () => {
             [200],
           ),
         ]);
-        expect(updatedSelections.body.selections).not.toContainEqual({
-          target: { kind: "builtin", connectorSlug: "openai" },
-          connectionId: openAiSelectedId,
-        });
         expect(updatedSelections.body.selections).toStrictEqual(
           expect.arrayContaining([
             {
@@ -1097,12 +1095,12 @@ describe("Chat connector execution runs", () => {
             [201],
           ),
           accept(
-            accessApi.setThreadOverride({
+            accessApi.updateAccountPolicy({
               headers: ownerHeaders,
-              params: { threadId, connectionId: openAiSelectedId },
+              params: { connectionId: openAiSelectedId },
               body: {
                 target: { kind: "builtin", connectorSlug: "openai" },
-                enabled: false,
+                policy: "deny",
               },
             }),
             [200],
@@ -1123,7 +1121,10 @@ describe("Chat connector execution runs", () => {
             [200],
           ),
         ]);
-        expect(disabledOpenAi.body.currentConnectionId).toBe(openAiDefaultId);
+        expect(disabledOpenAi.body).toMatchObject({
+          connectionId: openAiSelectedId,
+          allowed: false,
+        });
 
         const [updatedSelections] = await Promise.all([
           accept(
@@ -1141,10 +1142,6 @@ describe("Chat connector execution runs", () => {
             [200],
           ),
         ]);
-        expect(updatedSelections.body.selections).not.toContainEqual({
-          target: { kind: "builtin", connectorSlug: "openai" },
-          connectionId: openAiSelectedId,
-        });
         expect(updatedSelections.body.selections).toStrictEqual(
           expect.arrayContaining([
             {

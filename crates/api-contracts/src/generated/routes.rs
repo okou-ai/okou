@@ -6,6 +6,45 @@
 //! Do not edit by hand; regenerate with `cd turbo && pnpm -F @okouai/api-contracts generate:rust`.
 //! Route descriptions are generated from TypeScript contract summaries.
 
+/// Generated route bindings under `integrations`.
+pub mod integrations {
+    /// Generated route bindings under `integrations::by_type`.
+    pub mod by_type {
+        /// Generated route bindings under `integrations::by_type::heartbeat`.
+        pub mod heartbeat {
+            /// Refresh typing indicator for an active external-channel run.
+            /// Route contract: `POST /api/integrations/:type/heartbeat`.
+            pub const SEND: crate::RouteTemplate = crate::RouteTemplate {
+                method: crate::Method::Post,
+                path: "/api/integrations/:type/heartbeat",
+            };
+
+            /// Path parameters for `POST /api/integrations/:type/heartbeat`.
+            #[derive(Debug, Clone, Copy)]
+            pub struct Params<'a> {
+                /// Value for the `:type` path parameter.
+                pub type_: &'a str,
+            }
+
+            /// Build the concrete path for `POST /api/integrations/:type/heartbeat`.
+            /// Percent-encodes each path parameter as a URL path segment.
+            #[must_use]
+            pub fn path(params: Params<'_>) -> String {
+                format!(
+                    "/api/integrations/{}/heartbeat",
+                    crate::route::encode_path_segment(params.type_),
+                )
+            }
+
+            /// Build a resolved route for `POST /api/integrations/:type/heartbeat`.
+            #[must_use]
+            pub fn route(params: Params<'_>) -> crate::ResolvedRoute {
+                crate::ResolvedRoute::new(SEND.method, path(params))
+            }
+        }
+    }
+}
+
 /// Generated route bindings under `runners`.
 pub mod runners {
     /// Generated route bindings under `runners::builtin_firewalls`.

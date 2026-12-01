@@ -196,6 +196,21 @@ const expectedBindings = [
     rustTypeName: "Response",
     direction: "response",
   },
+  {
+    rustModulePath: ["runners", "runs"],
+    rustTypeName: "IntegrationHeartbeatConfig",
+    direction: "response",
+  },
+  {
+    rustModulePath: ["integrations", "heartbeat"],
+    rustTypeName: "Request",
+    direction: "request",
+  },
+  {
+    rustModulePath: ["integrations", "heartbeat"],
+    rustTypeName: "Response",
+    direction: "response",
+  },
 ] as const;
 
 const exampleRootDoc = ["Example generated DTOs."] as const;
@@ -434,14 +449,8 @@ describe("Rust type bindings", () => {
     expect(firstRender).toMatch(
       /pub missing_root_policy:\s+Option<RequestCompletionStorageOutputMissingRootPolicy>,/,
     );
-    expect(firstRender).toContain(
-      "pub volume_versions_snapshot: Option<RequestCompletionVolumeVersionsSnapshot>,",
-    );
     expect(firstRender).toMatch(
       /pub cli_agent_session_history_disposition:\s+RequestCompletionCliAgentSessionHistoryDisposition,/,
-    );
-    expect(firstRender).toContain(
-      "pub versions: std::collections::BTreeMap<String, String>,",
     );
     expect(firstRender).toContain("pub struct RequestCompletion {");
     expect(firstRender).toContain("pub exit_code: i32,");

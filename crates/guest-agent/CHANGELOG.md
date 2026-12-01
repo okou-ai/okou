@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.116.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.18...guest-agent-v0.116.0) (2026-12-01)
+
+
+### Features
+
+* implement release 1 run events, activity pull, and integration heartbeat ([#52348](https://github.com/okou-ai/okou/issues/52348)) ([a5bfba1](https://github.com/okou-ai/okou/commit/a5bfba1551a7147bfbec409df8e2fff9fbf3fc0b))
+
+## [0.115.18](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.17...guest-agent-v0.115.18) (2026-12-01)
+
+
+### Refactoring
+
+* **api:** retire the run completion volume snapshot ([#52355](https://github.com/okou-ai/okou/issues/52355)) ([56475ab](https://github.com/okou-ai/okou/commit/56475abdfb14cbfd1169dce71c875d287f3901dd))
+
+## [0.115.17](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.16...guest-agent-v0.115.17) (2026-12-01)
+
+
+### Refactoring
+
+* **guest-agent:** own ordinary cli exit and stdout drain state ([#52349](https://github.com/okou-ai/okou/issues/52349)) ([cefa5ef](https://github.com/okou-ai/okou/commit/cefa5ef906c3ebc6c82564a654adce0c46553d00))
+
+## [0.115.16](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.15...guest-agent-v0.115.16) (2026-12-01)
+
 ## [0.115.15](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.14...guest-agent-v0.115.15) (2026-12-01)
 
 ## [0.115.14](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.13...guest-agent-v0.115.14) (2026-12-01)

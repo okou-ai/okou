@@ -57,8 +57,13 @@ interface AcceptedAgentEvents {
   readonly payload: EventConsumerPayload;
   readonly chatProjection: MaterializedChatProjection | null;
   readonly typingDelivery: RunTypingDelivery;
+  readonly debugRun: boolean | null;
 }
 
+// Release 1 -> Release 2 rollout compatibility (surface: POST /api/webhooks/run/events,
+// gate: draining pre-Release 1 Runners that still stream tool/activity events and rely on
+// event-driven Telegram/AgentPhone typing). Remove in Release 2 once Release 1 Runners have
+// rolled out and drained for >= 2 hours.
 const OPTIONAL_EVENT_CONSUMERS: readonly DispatchableConsumer[] = [
   { name: "activity-snapshot", command$: captureRunActivity$ },
   {
@@ -139,7 +144,9 @@ export const dispatchOptionalAgentEventConsumers$ = command(
     const startedAt = now();
     const { payload } = accepted;
     const axiomTrace = tapError(
-      set(ingestAxiomEvents$, payload, signal),
+      set(ingestAxiomEvents$, payload, signal, {
+        debugRun: accepted.debugRun,
+      }),
       (error) => {
         L.error("Optional Axiom trace delivery failed", {
           runId: payload.runId,
@@ -293,6 +300,7 @@ export const receiveAgentEvents$ = command(
         payload: projectionResult.value.payload,
         chatProjection: projectionResult.value.chatProjection,
         typingDelivery: projectionResult.value.ownership.typingDelivery,
+        debugRun: projectionResult.value.debugRun,
       },
     };
   },

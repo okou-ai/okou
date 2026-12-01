@@ -1,0 +1,390 @@
+#if DEBUG || STAGING
+  import Foundation
+  import Synchronization
+
+  /// Isolated local HTTP fixture backing `ChatCardsGallery` (`.chat-cards.invalid` only).
+  final class ChatCardsPreviewTransport: URLProtocol, @unchecked Sendable {
+    static let threadID = "75000000-0000-4000-8000-000000000000"
+    private static let states = Mutex<[String: [String: String]]>([:])
+
+    static func retire(host: String) { _ = states.withLock { $0.removeValue(forKey: host) } }
+
+    override static func canInit(with request: URLRequest) -> Bool {
+      request.url?.host()?.hasSuffix(".chat-cards.invalid") == true
+    }
+
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+      guard let url = request.url, let host = url.host() else {
+        client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+        return
+      }
+      if url.path == "/artifacts/previewzip.zip" || url.path == "/download/previewzip.zip" {
+        sendBinary(url: url, contentType: "application/zip", data: Self.sampleZipData())
+        return
+      }
+      let json = responseJSON(for: url, host: host)
+      sendJSON(url: url, body: json)
+    }
+
+    override func stopLoading() {}
+
+    private func responseJSON(for url: URL, host: String) -> String {
+      let parts = url.path.split(separator: "/").map(String.init)
+      guard parts.first == "api" else { return "{}" }
+      let segments = Array(parts.dropFirst())
+      if let computer = computerAuthorizationResponseJSON(segments: segments, host: host) {
+        return computer
+      }
+      if let existing = existingCardsResponseJSON(url: url, segments: segments, host: host) {
+        return existing
+      }
+      if let remote = remoteAccessResponseJSON(segments: segments, host: host) { return remote }
+      return accountAndArtifactResponseJSON(segments: segments, host: host)
+    }
+
+    private func computerAuthorizationResponseJSON(segments: [String], host: String) -> String? {
+      guard segments.count >= 3, segments[1] == "authorization-requests",
+        segments[0] == "computer-use" || segments[0] == "browser"
+      else { return nil }
+      let isBrowser = segments[0] == "browser"
+      let key = isBrowser ? "browser-auth" : "computer-auth"
+      let status = Self.states.withLock { map -> String in
+        if request.httpMethod == "POST" {
+          map[host, default: [:]][key] =
+            segments.last == "deny"
+            ? "denied"
+            : segments.last == "revoke" ? "revoked" : "approved"
+        }
+        return map[host]?[key] ?? "pending"
+      }
+      let completion = status == "approved" ? "\"2026-12-01T08:00:00Z\"" : "null"
+      let hostID = "75000000-0000-4000-8000-000000000053"
+      if isBrowser {
+        return """
+          {"id":"75000000-0000-4000-8000-000000000062","chatThreadId":"\(Self.threadID)",
+          "expiresAt":"2099-01-01T00:00:00Z","completedAt":\(completion),
+          "cloudBrowserEnabled":\(status == "approved")}
+          """
+      }
+      return """
+        {"id":"75000000-0000-4000-8000-000000000063","source":"chat",
+        "chatThreadId":"\(Self.threadID)","expiresAt":"2099-01-01T00:00:00Z",
+        "completedAt":\(completion),"computerUseHostId":"\(hostID)",
+        "hosts":[{"id":"\(hostID)","displayName":"Ethan’s MacBook Pro","status":"online"}]}
+        """
+    }
+
+    private func existingCardsResponseJSON(url: URL, segments: [String], host: String) -> String? {
+      if segments.count >= 3, segments[0] == "mail", segments[1] == "drafts" {
+        return mailDraftJSON(id: segments[2], isSend: segments.last == "send", host: host)
+      }
+      if segments == ["connector-permissions"] {
+        let slug =
+          URLComponents(url: url, resolvingAgainstBaseURL: false)?
+          .queryItems?.first(where: { $0.name == "connectorSlug" })?.value ?? "github"
+        return """
+          {"target":{"kind":"builtin","connectorSlug":"\(slug)","customConnectorId":null},
+          "grants":[]}
+          """
+      }
+      if segments.count == 3, segments[0] == "connector-catalog", segments[2] == "permissions" {
+        return permissionMetadataJSON(slug: segments[1])
+      }
+      if segments == ["connector-catalog", "github"] {
+        return githubCatalogJSON()
+      }
+      if segments == ["connector-accounts", "connections"] {
+        return "{\"connections\":[],\"nextCursor\":null,\"defaultConnection\":null}"
+      }
+      if segments == ["remote-devices", "directory"] {
+        return """
+          {"devices":[{"id":"75000000-0000-4000-8000-000000000051",
+          "displayName":"Ethan’s MacBook Pro","accessAllowed":false,"accessExpiresAt":null,
+          "connections":[
+            {"id":"75000000-0000-4000-8000-000000000053","kind":"desktop","displayName":"MacBook Pro Desktop","lastSeenAt":"2026-12-01T08:00:00Z"},
+            {"id":"75000000-0000-4000-8000-000000000054","kind":"ssh","displayName":"MacBook Pro SSH","lastSeenAt":"2026-12-01T08:00:00Z"}
+          ]}]}
+          """
+      }
+      if segments.count >= 4, segments[0] == "computer-use", segments[1] == "shell",
+        segments[2] == "authorizations"
+      {
+        let id = segments[3]
+        let status = Self.states.withLock { map -> String in
+          if request.httpMethod == "POST" {
+            map[host, default: [:]][id] = segments.last == "revoke" ? "revoked" : "approved"
+          }
+          return map[host]?[id] ?? "pending"
+        }
+        return """
+          {"id":"\(id)","chatThreadId":"\(Self.threadID)",
+          "computerUseHostId":"75000000-0000-4000-8000-000000000053",
+          "computerName":"Ethan’s MacBook Pro",
+          "reason":"Run xcodebuild test and capture verification screenshots in this chat.",
+          "status":"\(status)","approvalBlockedReason":null,
+          "requestExpiresAt":"2099-01-01T00:00:00Z","grantExpiresAt":null}
+          """
+      }
+      if segments == ["chat-threads", Self.threadID, "metadata"] {
+        return """
+          {"id":"\(Self.threadID)","title":"Chat cards preview","selectedModel":null,
+          "computerUseHostId":null,"cloudBrowserEnabled":true,"modelSettings":null,"serviceTier":null}
+          """
+      }
+      return nil
+    }
+
+    private func mailDraftJSON(id: String, isSend: Bool, host: String) -> String {
+      let status = Self.states.withLock { map -> String in
+        if request.httpMethod == "POST", isSend {
+          map[host, default: [:]][id] = "sent"
+        }
+        return map[host]?[id] ?? "draft"
+      }
+      return """
+        {"mailDraft":{"provider":"gmail","from":"ethan@okou.ai","fromName":"Ethan Zhang",
+        "to":["design@okou.ai","ios@okou.ai"],"cc":["pm@okou.ai"],"bcc":[],
+        "subject":"iOS Chat Cards & Scheme A Approval Sheet Review",
+        "body":"Hi team,\\n\\nAll iOS chat approval drawers now use Scheme A with inset grouped rows and a pinned concentric capsule CTA.\\n\\nBest,\\nEthan",
+        "status":"\(status)","detailAvailable":true,"accessStatus":null,
+        "attachments":[{"filename":"scheme-a-spec.pdf","size":245760}],
+        "outlookWebLink":null,"gmailThreadId":null}}
+        """
+    }
+
+    private func permissionMetadataJSON(slug: String) -> String {
+      if slug == "slack" {
+        return """
+          {"permissions":{"connectorSlug":"slack","label":"Slack",
+          "permissions":[{"name":"message:write","description":"Post messages and thread replies in authorized Slack channels."}],
+          "defaultPolicy":{"permissionDefault":"ask","permissionOverrides":null,"unknownPolicy":"ask"},
+          "categories":null}}
+          """
+      }
+      return """
+        {"permissions":{"connectorSlug":"github","label":"GitHub",
+        "permissions":[{"name":"pull_request:write","description":"Create and update pull requests in authorized repositories."}],
+        "defaultPolicy":{"permissionDefault":"ask","permissionOverrides":null,"unknownPolicy":"ask"},
+        "categories":null}}
+        """
+    }
+
+    private func githubCatalogJSON() -> String {
+      """
+      {"connector":{"slug":"github","label":"GitHub",
+      "description":"Read repositories, create pull requests, and review CI checks.",
+      "authMethods":[
+        {"id":"oauth","label":"OAuth","description":"Sign in with your GitHub account.",
+        "grantKind":"oauth","manualFields":[],"startOptions":[]},
+        {"id":"pat","label":"Personal access token","description":"Connect with a fine-grained token.",
+        "grantKind":"manual",
+        "manualFields":[{"id":"token","label":"Personal access token","required":true,"placeholder":"github_pat_...","inputType":"password"}],
+        "startOptions":[]}
+      ],
+      "connectNotice":"Connect GitHub to let Okou inspect pull requests and CI runs."}}
+      """
+    }
+
+    private func remoteAccessResponseJSON(segments: [String], host: String) -> String? {
+      if segments.count >= 3, segments[0] == "ssh", segments[1] == "authorizations" {
+        let id = segments[2]
+        let status = Self.states.withLock { map -> String in
+          if request.httpMethod == "POST" {
+            map[host, default: [:]][id] = segments.last == "revoke" ? "revoked" : "approved"
+          }
+          return map[host]?[id] ?? "pending"
+        }
+        return """
+          {"id":"\(id)","chatThreadId":"\(Self.threadID)",
+          "connectionId":"75000000-0000-4000-8000-000000000011",
+          "displayName":"staging Mac","username":"staging","host":"mac.example.com","port":22,
+          "reason":"Compile the iOS app and run lint and regression tests on staging Mac.",
+          "status":"\(status)","requestExpiresAt":"2099-01-01T00:00:00Z",
+          "enabled":\(status == "approved"),"continuationPending":false,
+          "approvalBlockedReason":null,"requiredPermissions":[]}
+          """
+      }
+      if segments.count >= 3, segments[0] == "vnc", segments[1] == "authorizations" {
+        let id = segments[2]
+        let status = Self.states.withLock { map -> String in
+          if request.httpMethod == "POST" {
+            map[host, default: [:]][id] = segments.last == "revoke" ? "revoked" : "approved"
+          }
+          return map[host]?[id] ?? "pending"
+        }
+        return """
+          {"id":"\(id)","chatThreadId":"\(Self.threadID)",
+          "connectionId":"75000000-0000-4000-8000-000000000012",
+          "displayName":"design Mac Studio","host":"studio.example.com","port":5900,
+          "reason":"Inspect iOS Simulator layout and capture Scheme A verification screenshots.",
+          "status":"\(status)","requestExpiresAt":"2099-01-01T00:00:00Z",
+          "enabled":\(status == "approved"),"continuationPending":false,
+          "approvalBlockedReason":null,"requiredPermissions":[],
+          "requiredSshHosts":[{"connectionId":"75000000-0000-4000-8000-000000000011","displayName":"staging Mac","enabled":true}]}
+          """
+      }
+      if segments.count >= 3, segments[0] == "browser", segments[1] == "user-actions" {
+        let token = segments[2]
+        let state = Self.states.withLock { map -> String in
+          if segments.last == "apply" { map[host, default: [:]][token] = "succeeded" }
+          if segments.last == "cancel" { map[host, default: [:]][token] = "cancelled" }
+          return map[host]?[token] ?? "pending"
+        }
+        return """
+          {"requestToken":"\(token)","state":"\(state)","completedAt":null,
+          "threadId":"\(Self.threadID)",
+          "callbackIds":{"success":{"clientEventId":"75000000-0000-4000-8000-000000000021","chatThreadSortEventId":"75000000-0000-4000-8000-000000000022"},
+          "cancellation":{"clientEventId":"75000000-0000-4000-8000-000000000023","chatThreadSortEventId":"75000000-0000-4000-8000-000000000024"}},
+          "callbackDelivered":\(state != "pending"),"kind":"input",
+          "title":"Sign in to Stripe Billing","reason":"Enter your billing credentials to download Q4 invoices.",
+          "siteOrigin":"https://billing.stripe.com",
+          "fields":[
+            {"key":"email","label":"Work email","description":"Account used for Okou billing","fieldKind":"username","required":true,"control":{"tagName":"INPUT","inputType":"email"}},
+            {"key":"password","label":"Password","fieldKind":"password","required":true,"control":{"tagName":"INPUT","inputType":"password"}}
+          ]}
+          """
+      }
+      if segments.count >= 3, segments[0] == "chat-threads", segments[2] == "browser" {
+        return """
+          {"browser":{"threadId":"\(Self.threadID)","name":"Release verification",
+          "status":"active","viewerUrl":"https://\(host)/browsers/\(Self.threadID)",
+          "liveUrl":"https://\(host)/browsers/\(Self.threadID)","screenshotUrl":null,
+          "timeoutMinutes":10,"idleExpiresAt":"2099-01-01T00:00:00Z",
+          "suspendedAt":null,"suspensionReason":null,
+          "createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T00:00:00Z"}}
+          """
+      }
+      return nil
+    }
+
+    private func accountAndArtifactResponseJSON(segments: [String], host: String) -> String {
+      if segments.first == "banking" {
+        return """
+          {"connection":{"id":"75000000-0000-4000-8000-000000000031","status":"active",
+          "accounts":[{"id":"75000000-0000-4000-8000-000000000032","name":"Operating Checking","institutionName":"Mercury","type":"checking","last4":"4821","repairRequired":false}],
+          "repairInstitutions":[]},"session":null,"grant":null}
+          """
+      }
+      if segments == ["wallet", "spend", "status"] { return "{\"status\":\"pending\"}" }
+      if segments.count >= 3, segments[0] == "me", segments[1] == "subscriptions" {
+        return """
+          {"id":"75000000-0000-4000-8000-000000000009","type":"codex-oauth-token",
+          "accountEmail":"ethan@okou.ai","planType":"pro","needsReconnect":false,
+          "subscriptionResetSupported":true,"subscriptionResetCredits":2,
+          "subscriptionUsage":{"fiveHour":{"remainingPercent":20,"resetAt":"2099-01-01T00:00:00Z"}}}
+          """
+      }
+      if segments == ["billing", "status"] {
+        return "{\"canBuyCredits\":true,\"credits\":420.5,\"tier\":\"pro\"}"
+      }
+      if segments == ["artifacts", "by-url"] {
+        return """
+          {"filename":"release-bundle.zip","contentType":"application/zip",
+          "size":\(Self.sampleZipData().count),"preview":{"kind":"zip","imageUrl":null}}
+          """
+      }
+      if segments.first == "artifact-references" {
+        return """
+          {"url":"https://\(host)/download/previewzip.zip",
+          "downloadUrl":"https://\(host)/download/previewzip.zip",
+          "filename":"release-bundle.zip","contentType":"application/zip",
+          "previewImageUrl":null,"expiresAt":null,"target":null}
+          """
+      }
+      return "{}"
+    }
+
+    private func sendJSON(url: URL, body: String) {
+      guard
+        let response = HTTPURLResponse(
+          url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+          headerFields: ["Content-Type": "application/json"])
+      else { return }
+      client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+      client?.urlProtocol(self, didLoad: Data(body.utf8))
+      client?.urlProtocolDidFinishLoading(self)
+    }
+
+    private func sendBinary(url: URL, contentType: String, data: Data) {
+      guard
+        let response = HTTPURLResponse(
+          url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+          headerFields: ["Content-Type": contentType])
+      else { return }
+      client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+      client?.urlProtocol(self, didLoad: data)
+      client?.urlProtocolDidFinishLoading(self)
+    }
+
+    static func sampleZipData() -> Data {
+      let files: [(String, Data)] = [
+        ("README.md", Data("# Release Bundle\n\nScheme A native approval sheets verified.\n".utf8)),
+        ("metrics.csv", Data("card,height_pt,status\nSSH,81,verified\nVNC,81,verified\n".utf8)),
+        ("config.json", Data("{\"scheme\":\"A\",\"capsule\":true}".utf8))
+      ]
+      var output = Data()
+      var central = Data()
+      for (name, content) in files {
+        let nameData = Data(name.utf8)
+        let localOffset = UInt32(output.count)
+        let size = UInt32(content.count)
+        appendUInt32(&output, 0x0403_4b50)
+        appendUInt16(&output, 20)
+        appendUInt16(&output, 0)
+        appendUInt16(&output, 0)
+        appendUInt16(&output, 0)
+        appendUInt16(&output, 0)
+        appendUInt32(&output, 0)
+        appendUInt32(&output, size)
+        appendUInt32(&output, size)
+        appendUInt16(&output, UInt16(nameData.count))
+        appendUInt16(&output, 0)
+        output.append(nameData)
+        output.append(content)
+        appendUInt32(&central, 0x0201_4b50)
+        appendUInt16(&central, 20)
+        appendUInt16(&central, 20)
+        appendUInt16(&central, 0)
+        appendUInt16(&central, 0)
+        appendUInt16(&central, 0)
+        appendUInt16(&central, 0)
+        appendUInt32(&central, 0)
+        appendUInt32(&central, size)
+        appendUInt32(&central, size)
+        appendUInt16(&central, UInt16(nameData.count))
+        appendUInt16(&central, 0)
+        appendUInt16(&central, 0)
+        appendUInt16(&central, 0)
+        appendUInt16(&central, 0)
+        appendUInt32(&central, 0)
+        appendUInt32(&central, localOffset)
+        central.append(nameData)
+      }
+      let centralOffset = UInt32(output.count)
+      output.append(central)
+      appendUInt32(&output, 0x0605_4b50)
+      appendUInt16(&output, 0)
+      appendUInt16(&output, 0)
+      appendUInt16(&output, UInt16(files.count))
+      appendUInt16(&output, UInt16(files.count))
+      appendUInt32(&output, UInt32(central.count))
+      appendUInt32(&output, centralOffset)
+      appendUInt16(&output, 0)
+      return output
+    }
+
+    private static func appendUInt16(_ data: inout Data, _ value: UInt16) {
+      data.append(UInt8(value & 0xff))
+      data.append(UInt8((value >> 8) & 0xff))
+    }
+
+    private static func appendUInt32(_ data: inout Data, _ value: UInt32) {
+      data.append(UInt8(value & 0xff))
+      data.append(UInt8((value >> 8) & 0xff))
+      data.append(UInt8((value >> 16) & 0xff))
+      data.append(UInt8((value >> 24) & 0xff))
+    }
+  }
+#endif

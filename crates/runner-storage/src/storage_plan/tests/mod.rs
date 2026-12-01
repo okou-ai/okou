@@ -495,14 +495,11 @@ fn fresh_artifact_is_cache_eligible_without_changing_repair_semantics() {
 }
 
 #[test]
-fn canonical_framework_home_is_not_enough_for_narrow_cleanup() {
+fn removed_storage_and_artifact_schedule_stale_cleanup() {
     let previous = StorageFingerprints {
-        storages: HashMap::from([(
-            "/home/user/.claude".into(),
-            StorageFingerprint::new("ordinary-storage", "v1"),
-        )]),
+        storages: HashMap::from([("/stale-storage".into(), StorageFingerprint::tainted())]),
         artifacts: HashMap::from([(
-            "/home/user/.codex".into(),
+            "/stale-artifact".into(),
             StorageFingerprint::new("artifact", "v1"),
         )]),
     };
@@ -516,27 +513,6 @@ fn canonical_framework_home_is_not_enough_for_narrow_cleanup() {
 
     assert_eq!(
         cleanup_paths,
-        HashSet::from(["/home/user/.claude", "/home/user/.codex"])
+        HashSet::from(["/stale-storage", "/stale-artifact"])
     );
-    assert!(plan.instruction_cleanups.is_empty());
-}
-
-#[test]
-fn tainted_framework_home_uses_narrow_cleanup() {
-    for home in [
-        "/home/user/.codex",
-        "/home/user/.claude",
-        "/home/user/.pi/agent",
-    ] {
-        let previous = StorageFingerprints {
-            storages: HashMap::from([(home.into(), StorageFingerprint::tainted())]),
-            artifacts: HashMap::new(),
-        };
-
-        let plan = build_storage_plan(&manifest(Vec::new(), Vec::new()), Some(&previous)).unwrap();
-
-        assert!(plan.cleanup_paths.is_empty(), "{home}");
-        assert_eq!(plan.instruction_cleanups.len(), 1);
-        assert_eq!(plan.instruction_cleanups[0].mount_path, home);
-    }
 }

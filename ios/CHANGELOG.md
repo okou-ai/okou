@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.80.0](https://github.com/okou-ai/okou/compare/ios-v0.79.0...ios-v0.80.0) (2026-12-01)
+
+
+### Features
+
+* roll out member-wide connector account access ([#52321](https://github.com/okou-ai/okou/issues/52321)) ([05a9370](https://github.com/okou-ai/okou/commit/05a9370cd5961e38f41d0356224d8eb49c740d2c))
+
+## [0.79.0](https://github.com/okou-ai/okou/compare/ios-v0.78.0...ios-v0.79.0) (2026-12-01)
+
+
+### Features
+
+* remind members before purchased credits expire ([#52247](https://github.com/okou-ai/okou/issues/52247)) ([bbd698a](https://github.com/okou-ai/okou/commit/bbd698a55c0f97acdc100e3c0dc614334bf20a14))
+
+## [0.78.0](https://github.com/okou-ai/okou/compare/ios-v0.77.0...ios-v0.78.0) (2026-12-01)
+
+
+### Features
+
+* **ios:** refine the task live activity layouts ([#52329](https://github.com/okou-ai/okou/issues/52329)) ([2801121](https://github.com/okou-ai/okou/commit/2801121334101ff19e059d68f76048922d575efd))
+
 ## [0.77.0](https://github.com/okou-ai/okou/compare/ios-v0.76.1...ios-v0.77.0) (2026-12-01)
 
 

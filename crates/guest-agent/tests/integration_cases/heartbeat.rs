@@ -446,3 +446,98 @@ async fn heartbeat_recovery_resets_counter() {
             .all(|cycle| cycle.attempts.len() == 1)
     );
 }
+
+#[tokio::test]
+async fn integration_heartbeat_uses_dedicated_endpoint_and_stops_when_inactive() {
+    use api_contracts::generated::types::runners::runs::{
+        IntegrationHeartbeatConfig, IntegrationHeartbeatConfigType,
+    };
+
+    const CONTROL_INTERVAL: Duration = Duration::from_secs(60);
+    const INTEGRATION_INTERVAL_SECS: u64 = 3;
+
+    let api = SharedApiMock::new().await;
+    let server = api.server();
+    let logs = tempfile::tempdir().expect("create heartbeat log directory");
+    let system_log = logs.path().join("system.log");
+    let _system_log_guard = SystemLogOverrideGuard::set(&system_log);
+    let main_observer = MockCallObserver::default();
+    let main_observer_for_mock = main_observer.clone();
+    let integration_observer = MockCallObserver::default();
+    let integration_observer_for_mock = integration_observer.clone();
+
+    let main_mock = server.mock(|when, then| {
+        when.method(POST).path("/api/webhooks/run/heartbeat");
+        then.respond_with(move |_req| {
+            main_observer_for_mock.record();
+            // Even if an API returned typingRefreshIntervalSeconds, the static
+            // integration heartbeat mode must ignore it on the main endpoint.
+            json_http_response(200, json!({"ok": true, "typingRefreshIntervalSeconds": 3}))
+        });
+    });
+    let integration_mock = server.mock(|when, then| {
+        when.method(POST)
+            .path("/api/integrations/telegram/heartbeat")
+            .json_body(json!({"runId": TEST_RUN_ID}));
+        then.respond_with(move |_req| match integration_observer_for_mock.record() {
+            1 => json_http_response(500, json!({"error": {"message": "transient"}})),
+            2 => json_http_response(200, json!({"ok": true, "active": true})),
+            _ => json_http_response(200, json!({"ok": true, "active": false})),
+        });
+    });
+
+    let shutdown = CancellationToken::new();
+    let shutdown_clone = shutdown.clone();
+    let heartbeat = guest_agent::heartbeat::heartbeat_loop_for_run_with_options(
+        TEST_RUN_ID.to_string(),
+        http_client!(),
+        shutdown_clone,
+        CONTROL_INTERVAL,
+        guest_agent::heartbeat::HeartbeatOptions {
+            debug_run: Some(false),
+            integration_heartbeat: Some(IntegrationHeartbeatConfig {
+                type_: IntegrationHeartbeatConfigType::Telegram,
+                interval_seconds: INTEGRATION_INTERVAL_SECS,
+            }),
+        },
+    );
+    tokio::pin!(heartbeat);
+
+    tokio::select! {
+        result = &mut heartbeat => panic!("heartbeat exited early: {result:?}"),
+        ready = crate::common::wait_for_file_contains(
+            &system_log,
+            "[sandbox:guest-agent] Heartbeat sent (initial)\n",
+            MOCK_CALL_TIMEOUT,
+        ) => ready.expect("initial control heartbeat should succeed"),
+    }
+
+    for expected in 1..=3 {
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(INTEGRATION_INTERVAL_SECS)).await;
+        tokio::time::resume();
+
+        tokio::select! {
+            result = &mut heartbeat => panic!("heartbeat exited during integration tick {expected}: {result:?}"),
+            () = integration_observer.wait_for(expected, MOCK_CALL_TIMEOUT, "integration typing tick") => {},
+        }
+    }
+
+    // After active=false on call 3, another 3s advance must not issue call 4,
+    // and main /run/heartbeat stays at exactly 1 call (60s cadence).
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(INTEGRATION_INTERVAL_SECS * 2)).await;
+    tokio::time::resume();
+    settle_runnable_tasks().await;
+
+    assert_eq!(integration_observer.calls(), 3);
+    assert_eq!(main_observer.calls(), 1);
+
+    shutdown.cancel();
+    let result = tokio::time::timeout(Duration::from_secs(5), &mut heartbeat)
+        .await
+        .expect("heartbeat should stop cleanly on cancel");
+    main_mock.delete_async().await;
+    integration_mock.delete_async().await;
+    assert!(result.is_ok());
+}

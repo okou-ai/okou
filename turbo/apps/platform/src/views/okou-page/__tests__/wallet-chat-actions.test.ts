@@ -405,7 +405,7 @@ test("wallet-action-card-002 Authorization alone leaves the conversation untouch
   });
   expect(location.pathname).toBe("/chats/" + ATTACHMENT_THREAD_ID);
 });
-test("wallet-action-card-001 Authorization that finishes during subscription attachment continues the owning chat once", async () => {
+test("wallet-action-card-001 An authorization notification after subscription attachment continues the owning chat once", async () => {
   const remote = wallet();
   const joining = context.mocks.ably.deferSubscribeOnChannel(
     "user:test-user-123",
@@ -439,7 +439,7 @@ test("wallet-action-card-001 Authorization that finishes during subscription att
   }
 });
 
-test("wallet-action-card-019 A suspended purchase subscription reloads the continued purchase on reconnection", async () => {
+test("wallet-action-card-019 A new purchase notification after reconnect updates the continued purchase", async () => {
   const provider = wallet({ status: "pending" }, "pending");
   await readConversation(purchase);
   await findFastControl("link", "Review purchase");
@@ -457,6 +457,7 @@ test("wallet-action-card-019 A suspended purchase subscription reloads the conti
   context.mocks.ably.triggerConnectionState("suspended");
   provider.approval = "continued";
   context.mocks.ably.triggerConnectionState("connected");
+  change("org_default");
   await screen.findByText("Purchase request continued");
   expect(queryFastControl("button", "Status recorded")).toBeDisabled();
 });

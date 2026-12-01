@@ -16,7 +16,7 @@ import { tapError } from "../utils";
 
 const L = logger("event-consumer:telegram-typing");
 
-interface TelegramTypingTarget {
+export interface TelegramTypingTarget {
   readonly installationId: string;
   readonly chatId: string;
 }
@@ -37,7 +37,7 @@ function parseTelegramTypingTarget(
   return { installationId: data.installationId, chatId: data.chatId };
 }
 
-function telegramTypingTargetForCallback(args: {
+export function telegramTypingTargetForCallback(args: {
   readonly internalKind: ReturnType<typeof internalRunCallbackKindForRecord>;
   readonly payload: unknown;
 }): TelegramTypingTarget | undefined {

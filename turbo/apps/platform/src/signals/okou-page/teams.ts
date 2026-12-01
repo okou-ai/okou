@@ -232,7 +232,6 @@ const watchCurrentTeamsConnection$ = command(
       {
         topic: "teams:changed",
         loopCommand$: status.refresh$,
-        options: { runOnSubscribe: true },
       },
       signal,
     );

@@ -453,6 +453,10 @@ pub(super) struct StoragePreparation {
 }
 
 impl StoragePreparation {
+    pub(super) fn plan(&self) -> &StoragePlan {
+        &self.plan
+    }
+
     pub(super) fn has_archive_inputs(context: &ExecutionContext) -> bool {
         context.storage_manifest.as_ref().is_some_and(|manifest| {
             !manifest.storages.is_empty()
@@ -1260,6 +1264,7 @@ async fn create_started_sandbox(
                     sandbox.as_ref(),
                     context,
                     params.restore_guest_state,
+                    None,
                     PreparationCancellation::new(cancel, hard_cancel),
                     telemetry,
                 )
@@ -1980,6 +1985,12 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
         .guest_rpc
         .as_ref()
         .and_then(|runtime| runtime.install(sandbox.as_ref(), context, &cleanup_cancel));
+    let _activity_reader_guard = config.active_runs.as_ref().and_then(|active_runs| {
+        let run_id_str = context.run_id.to_string();
+        let reader = sandbox.activity_reader(&run_id_str)?;
+        let runtime_dir = super::guest_runtime_dir(context.run_id).ok()?;
+        active_runs.attach_activity_reader(context.run_id, runtime_dir, reader)
+    });
     let reuse_result = start.reuse_result;
     let home_reuse_result = start.home_reuse_result;
     let previous_storage = start.prev_storage;
@@ -2002,6 +2013,7 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
         Some(guest_rpc) => guest_rpc.shutdown().await,
         None => Ok(()),
     };
+    drop(_activity_reader_guard);
 
     let collect_pre_process_diagnostics = result
         .as_ref()

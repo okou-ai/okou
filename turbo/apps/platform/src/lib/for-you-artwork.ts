@@ -400,57 +400,37 @@ export const forYouCompleteIllustration = platformStaticAssetUrl(
   "views/for-you/assets/take-a-breather-fc0fc8a8ff33.webp",
 );
 
+// The originals are tightly cropped. Sparse drawings use the full square, and
+// densely drawn subjects have a little more inset to balance their visual weight.
+function cardIllustration(
+  filename: string,
+  insetClassName: "p-0" | "p-[7%]" | "p-[14%]" = "p-[7%]",
+) {
+  return {
+    src: platformStaticAssetUrl(`views/for-you/assets/${filename}`),
+    insetClassName,
+  };
+}
+
 export const forYouIllustrations = [
-  platformStaticAssetUrl(
-    "views/for-you/assets/unlock-opportunities-5872dbf43f59.webp",
-  ),
-  platformStaticAssetUrl("views/for-you/assets/set-the-pace-5fc2e4182e11.webp"),
-  platformStaticAssetUrl(
-    "views/for-you/assets/nurture-growth-d3db0a894266.webp",
-  ),
-  platformStaticAssetUrl(
-    "views/for-you/assets/build-bridges-8fe967b85524.webp",
-  ),
-  platformStaticAssetUrl(
-    "views/for-you/assets/weigh-options-1689837de7b5.webp",
-  ),
-  platformStaticAssetUrl(
-    "views/for-you/assets/safeguard-work-de4b41889059.webp",
-  ),
-  platformStaticAssetUrl(
-    "views/for-you/assets/set-priorities-d973ec9b2749.webp",
-  ),
-  platformStaticAssetUrl("views/for-you/assets/create-ideas-05ae08e5ccc8.webp"),
-  platformStaticAssetUrl("views/for-you/assets/launch-plans-e2c1963bbbd9.webp"),
-  platformStaticAssetUrl(
-    "views/for-you/assets/connect-the-dots-0c26a5aa7266.webp",
-  ),
-  platformStaticAssetUrl(
-    "views/for-you/assets/move-work-forward-a96629f67aed.webp",
-  ),
-  platformStaticAssetUrl(
-    "views/for-you/assets/bring-clarity-92972af14a40.webp",
-  ),
-  platformStaticAssetUrl(
-    "views/for-you/assets/read-and-review-1265cd702475.webp",
-  ),
-  platformStaticAssetUrl(
-    "views/for-you/assets/sort-the-inbox-fcaa91dcdd3b.webp",
-  ),
-  platformStaticAssetUrl(
-    "views/for-you/assets/deliver-results-2c6b5d3b55ca.webp",
-  ),
-  platformStaticAssetUrl("views/for-you/assets/find-the-way-1319abfe9fd6.webp"),
-  platformStaticAssetUrl(
-    "views/for-you/assets/organize-threads-f64528a49aff.webp",
-  ),
-  platformStaticAssetUrl(
-    "views/for-you/assets/take-a-breather-fc0fc8a8ff33.webp",
-  ),
-  platformStaticAssetUrl(
-    "views/for-you/assets/share-insights-f3ae2febde35.webp",
-  ),
-  platformStaticAssetUrl(
-    "views/for-you/assets/investigate-details-2340a6b01547.webp",
-  ),
+  cardIllustration("unlock-opportunities-5872dbf43f59.webp", "p-[14%]"),
+  cardIllustration("set-the-pace-5fc2e4182e11.webp"),
+  cardIllustration("nurture-growth-d3db0a894266.webp"),
+  cardIllustration("build-bridges-8fe967b85524.webp"),
+  cardIllustration("weigh-options-1689837de7b5.webp"),
+  cardIllustration("safeguard-work-de4b41889059.webp", "p-0"),
+  cardIllustration("set-priorities-d973ec9b2749.webp", "p-[14%]"),
+  cardIllustration("create-ideas-05ae08e5ccc8.webp", "p-[14%]"),
+  cardIllustration("launch-plans-e2c1963bbbd9.webp", "p-0"),
+  cardIllustration("connect-the-dots-0c26a5aa7266.webp"),
+  cardIllustration("move-work-forward-a96629f67aed.webp"),
+  cardIllustration("bring-clarity-92972af14a40.webp"),
+  cardIllustration("read-and-review-1265cd702475.webp", "p-[14%]"),
+  cardIllustration("sort-the-inbox-fcaa91dcdd3b.webp"),
+  cardIllustration("deliver-results-2c6b5d3b55ca.webp"),
+  cardIllustration("find-the-way-1319abfe9fd6.webp"),
+  cardIllustration("organize-threads-f64528a49aff.webp"),
+  cardIllustration("take-a-breather-fc0fc8a8ff33.webp", "p-0"),
+  cardIllustration("share-insights-f3ae2febde35.webp", "p-0"),
+  cardIllustration("investigate-details-2340a6b01547.webp"),
 ] as const;

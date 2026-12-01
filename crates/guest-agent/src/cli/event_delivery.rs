@@ -5,6 +5,7 @@
 //! continued retries during execution, and bounded final draining. Acknowledgement
 //! records the highest successful sequence, allowing gaps after discarded events.
 
+use crate::activity_snapshot::ActivitySnapshotStore;
 use crate::error::AgentError;
 use crate::events;
 use crate::http::{HttpAttemptFinished, HttpAttemptObserver, HttpAttemptStarted, HttpClient};
@@ -18,12 +19,70 @@ use guest_contracts::diagnostics::{
 };
 use guest_telemetry::{log_info, log_warn};
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
+
+/// Per-run options for event whitelist filtering and local activity snapshot persistence.
+#[derive(Clone, Debug, Default)]
+pub(super) struct EventDeliveryOptions {
+    /// Static per-run debug flag (`Some(false)` filters non-whitelisted events;
+    /// `Some(true)` or `None` streams all events for debug / API rollback compat).
+    pub(super) debug_run: Option<bool>,
+    /// Optional path to persist the bounded local activity snapshot JSON.
+    pub(super) activity_snapshot_path: Option<PathBuf>,
+}
+
+/// Non-debug event delivery whitelist.
+///
+/// Only events consumed by required API projections (`captureRunNativeSession$`,
+/// `assistantEventItems`, `resultText`) are pushed over HTTP when `debug_run == Some(false)`.
+pub(crate) fn should_deliver_event_in_non_debug_mode(event: &serde_json::Value) -> bool {
+    let Some(event_type) = event.get("type").and_then(serde_json::Value::as_str) else {
+        return false;
+    };
+    match event_type {
+        "thread.started" => true,
+        "system" => event.get("subtype").and_then(serde_json::Value::as_str) == Some("init"),
+        "assistant" => event
+            .get("message")
+            .and_then(|message| message.get("content"))
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|blocks| {
+                blocks.iter().any(|block| {
+                    block.get("type").and_then(serde_json::Value::as_str) == Some("text")
+                        && block
+                            .get("text")
+                            .and_then(serde_json::Value::as_str)
+                            .is_some_and(|text| !text.trim().is_empty())
+                })
+            }),
+        "item.completed" => event.get("item").is_some_and(|item| {
+            item.get("type").and_then(serde_json::Value::as_str) == Some("agent_message")
+                && item
+                    .get("text")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|text| !text.trim().is_empty())
+        }),
+        "result" => {
+            let direct = event
+                .get("result")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|text| !text.trim().is_empty());
+            let nested = event
+                .get("eventData")
+                .and_then(|data| data.get("result"))
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|text| !text.trim().is_empty());
+            direct || nested
+        }
+        _ => false,
+    }
+}
 
 use super::record_labels::EventLabels;
 use super::{CliExecutionResult, LOG_TAG};
@@ -49,6 +108,8 @@ pub(super) struct EventDeliverySender {
     byte_budget: Arc<Semaphore>,
     pressure: Arc<DeliveryPressure>,
     payload_envelope: Arc<events::EventPayloadEnvelope>,
+    debug_run: Option<bool>,
+    activity_snapshot: Arc<Mutex<ActivitySnapshotStore>>,
 }
 
 #[derive(Default)]
@@ -97,6 +158,22 @@ impl EventDeliverySender {
         masker: &SecretMasker,
     ) -> Result<(), AgentError> {
         let event = events::prepare_event_for_delivery(event, sequence, masker);
+        // All masked canonical events feed the local activity ring buffer so
+        // the Runner can answer live activity queries even when non-debug runs
+        // suppress tool/result HTTP event streaming.
+        {
+            let mut store = self
+                .activity_snapshot
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            store.record_event(sequence, &event);
+        }
+        // Release 1 -> Release 2 rollback compatibility (surface: guest-agent event delivery,
+        // gate: OKOU_DEBUG_RUN unset -> debug_run == None streams all events when launched by
+        // an older pre-Release 1 API). Only explicit `Some(false)` applies the whitelist.
+        if self.debug_run == Some(false) && !should_deliver_event_in_non_debug_mode(&event) {
+            return Ok(());
+        }
         let framework = match framework {
             crate::env::Framework::ClaudeCode => {
                 super::bounded_event_delivery::Framework::ClaudeCode
@@ -228,7 +305,16 @@ pub(super) struct EventDeliveryRuntime {
 }
 
 impl EventDeliveryRuntime {
+    #[cfg(test)]
     pub(super) fn start(http: HttpClient, run_id: &str) -> Result<Self, AgentError> {
+        Self::start_with_options(http, run_id, EventDeliveryOptions::default())
+    }
+
+    pub(super) fn start_with_options(
+        http: HttpClient,
+        run_id: &str,
+        options: EventDeliveryOptions,
+    ) -> Result<Self, AgentError> {
         let queue = Arc::new(EventQueue::default());
         let pressure = Arc::new(DeliveryPressure::default());
         let progress = Arc::new(Mutex::new(DeliveryProgress::default()));
@@ -238,6 +324,10 @@ impl EventDeliveryRuntime {
             byte_budget: Arc::new(Semaphore::new(EVENT_DELIVERY_MAX_BYTES)),
             pressure: Arc::clone(&pressure),
             payload_envelope: Arc::clone(&payload_envelope),
+            debug_run: options.debug_run,
+            activity_snapshot: Arc::new(Mutex::new(ActivitySnapshotStore::new(
+                options.activity_snapshot_path,
+            ))),
         };
         let worker = AbortOnDropHandle::new(tokio::spawn(run_event_sender(
             queue,

@@ -85,10 +85,10 @@ describe("builtin MCP account surfaces", () => {
     };
     const setOverride = (enabled: boolean) => {
       return accept(
-        app(chatConnectorAccessContract).setThreadOverride({
+        app(chatConnectorAccessContract).updateAccountPolicy({
           headers,
-          params: { threadId, connectionId },
-          body: { target, enabled },
+          params: { connectionId },
+          body: { target, policy: enabled ? "allow-always" : "deny" },
         }),
         [200],
       );
@@ -123,10 +123,16 @@ describe("builtin MCP account surfaces", () => {
     expect(inspection.body.results[0]?.kind).toBe("available");
 
     await setOverride(false);
-    await expect(readSelections()).resolves.toStrictEqual({
-      selections: [],
-      selectedConnections: [],
-    });
+    const disabledAccess = await accept(
+      app(chatConnectorAccessContract).getThread({
+        headers,
+        params: { threadId },
+        query: target,
+      }),
+      [200],
+    );
+    expect(disabledAccess.body.available).toBeFalsy();
+    expect(disabledAccess.body.currentConnectionId).toBeNull();
 
     await setOverride(true);
     await select();

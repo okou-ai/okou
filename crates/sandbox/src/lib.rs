@@ -26,6 +26,7 @@ mod error;
 mod exec_env;
 mod factory;
 mod file_write_timing;
+mod guest_activity;
 mod guest_rpc;
 pub mod helper_exec;
 mod home_drive_pressure;
@@ -59,6 +60,7 @@ pub use factory::{
     SandboxNbdCowCreateStage, SandboxNbdNetlinkConnectStage,
 };
 pub use file_write_timing::{FileWriteRequestTiming, FileWriteTiming};
+pub use guest_activity::GuestActivityReader;
 pub use guest_rpc::{AcceptedGuestRpc, GuestRpcAcceptor, GuestRpcStream};
 pub use home_drive_pressure::{
     HOME_DRIVE_RECLAIM_OBSERVATION, HomeDrivePressureFuture, HomeDrivePressurePolicy,

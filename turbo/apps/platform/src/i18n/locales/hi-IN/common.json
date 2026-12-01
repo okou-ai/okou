@@ -1982,15 +1982,12 @@
       "modelForThisChat": "इस चैट के लिए मॉडल",
       "placeholder": "मुझसे वर्कफ़्लो ऑटोमेट करने और टास्क मैनेज करने के लिए कहें...",
       "presentationFormatSetup": {
-        "htmlDescription": "डिफ़ॉल्ट के रूप में सेव करें और भेजें",
         "htmlLabel": "वेब स्लाइड्स",
         "openSettings": "सेटिंग खोलें",
-        "pptxDescription": "डिफ़ॉल्ट के रूप में सेव करें और भेजें",
         "pptxLabel": "PowerPoint",
         "savedDefault": "प्रेज़ेंटेशन का डिफ़ॉल्ट फ़ॉर्मैट सेव हो गया।",
         "saveFailed": "डिफ़ॉल्ट फ़ॉर्मैट सेव नहीं हो सका। फिर से कोशिश करें।",
         "saving": "सेव हो रहा है…",
-        "settingsHint": "इस वर्कस्पेस में आपके लिए सेव किया जाता है। इसे सेटिंग → चैट में बदलें।",
         "title": "अपने प्रेज़ेंटेशन का डिफ़ॉल्ट फ़ॉर्मैट चुनें"
       },
       "selectedModelUnavailable": "चयनित मॉडल उपलब्ध नहीं है. भेजने से पहले इसे कॉन्फ़िगर करें.",
@@ -2070,7 +2067,6 @@
       "memberScope": "अपनी सभी चैट में अनुमति दें। यहाँ यह खाता चुनें।",
       "reconnectRequired": "फिर से कनेक्ट करना आवश्यक है। बाद के रन मौजूदा फ़ॉलबैक का उपयोग कर सकते हैं।",
       "selected": "{{account}} पर स्विच किया गया",
-      "switch": "स्विच करें",
       "switching": "स्विच हो रहा है...",
       "title": "{{account}} पर स्विच करें?",
       "unavailableDescription": "यह खाता मौजूद नहीं है या इस कनेक्टर के लिए उपलब्ध नहीं है।",
@@ -2447,6 +2443,11 @@
       "startTask": "अपना अगला कार्य भेजें",
       "startTaskDescription": "एक्सेस की अनुमति देने के बाद, यहाँ एक नया संदेश भेजें। अपने iPhone को ऑनलाइन और अनलॉक रखें।",
       "yourPhone": "आपका फ़ोन"
+    },
+    "presentationActions": {
+      "animation": "ऐनिमेशन जोड़ें",
+      "notes": "प्रस्तुतकर्ता के नोट जोड़ें",
+      "video": "वीडियो में बदलें"
     },
     "promptDocumentTitle": "प्रॉम्प्ट",
     "queue": {
@@ -3021,14 +3022,11 @@
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} की पहुँच",
-    "accountsInChat": "चुनें कि इस चैट में कौन-से खाते चालू हैं।",
-    "enableByDefault": "{{account}} को डिफ़ॉल्ट रूप से चालू करें",
     "manageAccounts": "खाते प्रबंधित करें",
     "memberPolicyLoadFailed": "खातों की पहुँच लोड नहीं हो सकी।",
     "memberSettingsDescription": "चुनें कि Okou आपकी चैट में किन {{connector}} खातों का उपयोग कर सकता है।",
     "permissions": "अनुमतियाँ",
     "permissionsDescription": "ये नियम आपकी सभी चैट और खातों में इस कनेक्टर पर लागू होते हैं।",
-    "settingsDescription": "चुनें कि Okou आपकी चैट में कौन-से {{connector}} खाते इस्तेमाल कर सकता है। आप हर चैट में ऐक्सेस बदल सकते हैं।",
     "totalAccounts": "{{value}} खाते"
   },
   "connectors": {
@@ -4031,6 +4029,14 @@
       "unavailable": "ऑटोमेशन नहीं मिला या आपको एक्सेस नहीं है",
       "viewAutomation": "ऑटोमेशन देखें",
       "workspaceFallback": "मूल वर्कस्पेस"
+    },
+    "creditExpiry": {
+      "acknowledge": "ठीक है",
+      "dismissFailed": "रिमाइंडर बंद नहीं हो सका। फिर से कोशिश करें।",
+      "expiresAt": "समाप्ति का समय",
+      "expiringCredits": "समाप्त होने वाले क्रेडिट",
+      "lastDay": "खरीदे गए क्रेडिट 24 घंटों के भीतर समाप्त हो जाएंगे",
+      "week": "खरीदे गए क्रेडिट 7 दिनों के भीतर समाप्त हो जाएंगे"
     },
     "retry": "फिर कोशिश करें"
   },

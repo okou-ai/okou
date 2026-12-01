@@ -57,7 +57,6 @@ final class ComposerConnectorStore {
   static let noStatus = Computed { _ in Status() }
   private let readRetrySleep: @Sendable (Duration) async throws -> Void
   let authorizationService: ChatConnectorService
-  private let memberAccessEnabled: @MainActor () -> Bool
   private let didFail: @MainActor (Error) -> Void
   private var generation = UUID()
   private(set) var resources: ComposerConnectorResources?
@@ -85,7 +84,6 @@ final class ComposerConnectorStore {
     service: ChatComposerAccess, authorizationService: ChatConnectorService, webURL: URL,
     graph: CCState.Store, threadID: String? = nil, includesRemote: Bool = true,
     remoteDevices: RemoteDeviceResources? = nil,
-    memberAccessEnabled: @escaping @MainActor () -> Bool = { false },
     readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
       try await Task.sleep(for: $0)
     },
@@ -99,7 +97,6 @@ final class ComposerConnectorStore {
     self.threadID = threadID
     self.includesRemote = includesRemote
     self.remoteDevices = remoteDevices
-    self.memberAccessEnabled = memberAccessEnabled
     self.didFail = didFail
     let snapshotState = snapshotState
     snapshotValue = Computed { try $0(snapshotState) }
@@ -129,15 +126,7 @@ final class ComposerConnectorStore {
   }
 
   var canSend: Bool { status.canSend }
-  var usesMemberAccess: Bool { memberAccessEnabled() }
-  var submissionOptions: ChatComposerOptions {
-    guard usesMemberAccess else { return pendingOptions }
-    var options = pendingOptions
-    // The only client-written selections currently come from legacy draft overrides.
-    options.initialConnectorAccessOverrides = []
-    options.connectorSelections = []
-    return options
-  }
+  var submissionOptions: ChatComposerOptions { pendingOptions }
   // This Task owns write-confirmation orchestration, not the Views’ resource phase.
   var isRefreshing: Bool { status.isRefreshing }
   var isUpdatingAccounts: Bool { status.isUpdatingAccounts }
@@ -170,7 +159,7 @@ final class ComposerConnectorStore {
         refreshAgain = false
         let readRevision = confirmationRevision
         do {
-          try resources.invalidate(options: pendingOptions)
+          try resources.invalidate()
           let connected: Result<[ChatComposerConnector], Error>
           let remoteConfirmed: Bool
           if includesRemote {
@@ -205,22 +194,12 @@ final class ComposerConnectorStore {
   private func makeResources() -> ComposerConnectorResources? {
     let request = generation
     return ComposerConnectorResources(
-      service: service, graph: graph, threadID: threadID, options: pendingOptions,
-      includesRemote: includesRemote, memberAccessEnabled: memberAccessEnabled,
+      service: service, graph: graph, threadID: threadID,
+      includesRemote: includesRemote,
       sleep: readRetrySleep,
       didLoadConnected: { [weak self] entries in
         guard let self, !closed, request == generation else { return }
-        // Drafts and account actions act on these confirmed values; views resolve the snapshot.
-        publish { snapshot in
-          snapshot.connectedServices = entries
-          guard threadID == nil && !usesMemberAccess else { return }
-          let touched = Set(
-            pendingOptions.connectorSelections.map { $0.target.key }
-              + pendingOptions.initialConnectorAccessOverrides.map { $0.target.key })
-          for connector in entries where touched.contains(connector.target.key) {
-            updatePendingAccess(target: connector.target, in: &snapshot)
-          }
-        }
+        publish { $0.connectedServices = entries }
         for page in accountPages { page.reconcile() }
       },
       didInspect: { [weak self] ids in
@@ -331,50 +310,6 @@ final class ComposerConnectorStore {
       pendingOptions.computerAccess = value
     }
   }
-  func setAccountAccess(
-    target: ChatConnectorTarget, connectionID: String, enabled: Bool?
-  ) async {
-    guard !closed, !isSaving, !usesMemberAccess else { return }
-    if let threadID {
-      await perform {
-        try await service.setConnectorAccess(
-          target: target, connectionID: connectionID, threadID: threadID, enabled: enabled)
-      }
-      return
-    }
-    if !pendingOptions.connectorSelections.contains(where: { $0.target == target }),
-      let current = connectors.first(where: { $0.target == target })?.access.currentConnectionId
-    {
-      pendingOptions.connectorSelections.append(
-        ChatConnectorSelection(target: target, connectionId: current))
-    }
-    pendingOptions.initialConnectorAccessOverrides.removeAll {
-      $0.target == target && $0.connectionId == connectionID
-    }
-    if let enabled {
-      pendingOptions.initialConnectorAccessOverrides.append(
-        ChatConnectorAccessOverride(target: target, connectionId: connectionID, enabled: enabled))
-    }
-    if connectors.contains(where: { $0.target == target }) {
-      publish { updatePendingAccess(target: target, in: &$0) }
-    }
-    await refresh()
-  }
-
-  private func updatePendingAccess(target: ChatConnectorTarget, in snapshot: inout Snapshot) {
-    guard let index = snapshot.connectors.firstIndex(where: { $0.target == target }) else {
-      return
-    }
-    let next = snapshot.connectors[index].access.pending(
-      overrides: pendingOptions.initialConnectorAccessOverrides,
-      selections: pendingOptions.connectorSelections)
-    pendingOptions.connectorSelections.removeAll { $0.target == target }
-    if let id = next.currentConnectionId {
-      pendingOptions.connectorSelections.append(
-        ChatConnectorSelection(target: target, connectionId: id))
-    }
-    snapshot.connectedServices?[index].access = next
-  }
   func connect(_ connector: ChatCatalogConnector) {
     if connector.authMethods.contains(where: { $0.grantKind != "managed" }) {
       connect(target: .builtin(connector.slug))
@@ -462,12 +397,12 @@ final class ComposerConnectorStore {
   }
 
   func openAccounts(
-    _ connector: ChatComposerConnector, managesDefaults: Bool = false
+    _ connector: ChatComposerConnector, managesAccounts: Bool = false
   ) -> ComposerConnectorAccountResources? {
     guard !closed else { return nil }
     let page = ComposerConnectorAccountResources(
       composer: self, connector: connector,
-      managesDefaults: managesDefaults, didFail: didFail)
+      managesAccounts: managesAccounts, didFail: didFail)
     accountPages.append(page)
     return page
   }
@@ -494,23 +429,13 @@ final class ComposerConnectorStore {
       defer { if request == generation { accountWrite = nil } }
       guard !closed, !Task.isCancelled, request == generation else { return }
       switch action {
-      case .access(let id, let enabled):
-        await setAccountAccess(target: target, connectionID: id, enabled: enabled)
-      case .defaultAccount(let id):
-        await perform { try await service.setDefaultAccount(target: target, connectionID: id) }
       case .rename(let id, let name):
         await perform {
           try await service.renameAccount(target: target, connectionID: id, displayName: name)
         }
       case .disconnect(let id):
         await perform { try await service.disconnectAccount(target: target, connectionID: id) }
-      case .defaultEnabled(let id, let enabled):
-        guard !usesMemberAccess else { return }
-        await perform {
-          try await service.setDefaultEnabled(target: target, connectionID: id, enabled: enabled)
-        }
       case .policy(let id, let policy):
-        guard usesMemberAccess else { return }
         await perform {
           try await service.setAccountPolicy(target: target, connectionID: id, policy: policy)
         }

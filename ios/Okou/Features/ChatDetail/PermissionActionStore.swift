@@ -30,6 +30,13 @@ final class PermissionActionStore {
         && lhs.needsContinuation == rhs.needsContinuation
     }
 
+    func displayedSnapshot(_ loaded: ChatPermissionSnapshot?, loading: Bool)
+      -> ChatPermissionSnapshot?
+    {
+      if isBusy, let snapshot { return snapshot }
+      return loaded ?? (loading ? snapshot : nil)
+    }
+
     func canConfirm(_ action: ChatPermissionAction, reviewing snapshot: ChatPermissionSnapshot?)
       -> Bool
     {
