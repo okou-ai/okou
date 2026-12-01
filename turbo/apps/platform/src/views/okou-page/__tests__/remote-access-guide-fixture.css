@@ -1,4 +1,6 @@
-/* Expose the shared dialog geometry to happy-dom outside cascade layers. */
+/* Expose the toolbar and dialog geometry to happy-dom outside cascade layers. */
 @reference "../../css/index.css";
 @tailwind utilities source(none);
 @source "../../../../../../packages/ui/src/components/ui/dialog.tsx";
+@source "../remote-access-guide.tsx";
+@source "../../../../../../packages/ui/src/components/ui/input.tsx";

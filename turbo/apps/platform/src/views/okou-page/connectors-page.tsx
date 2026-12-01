@@ -118,6 +118,7 @@ import {
 } from "@okouai/ui";
 import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
 import { ConnectorAccountNameDialog } from "./components/settings/connector-account-name-dialog.tsx";
+import { RemoteAccessGuide } from "./remote-access-guide.tsx";
 import { RemoteAccessDirectory } from "./remote-access-directory.tsx";
 import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -241,7 +242,7 @@ function ConnectorsDirectoryToolbar() {
     // leaves its top edge. The 24px above the segment is the top-edge
     // clearance; below `md` the header hides and this padding owns all of it.
     <div className="shrink-0 px-4 pt-6 sm:px-6">
-      <div className="mx-auto flex w-full max-w-[900px] flex-col gap-3">
+      <div className="@container mx-auto flex w-full max-w-[900px] flex-col gap-3">
         <div className="min-w-0 overflow-x-auto">
           <ConnectorsScopeSegment />
         </div>
@@ -253,7 +254,25 @@ function ConnectorsDirectoryToolbar() {
 
 function DirectoryControlsPresence() {
   const scope = useGet(connectorsScope$);
-  return isRemoteAccessScope(scope) ? null : <DirectoryControls />;
+  return isRemoteAccessScope(scope) ? (
+    <RemoteGuideSlot />
+  ) : (
+    <DirectoryControls />
+  );
+}
+
+function RemoteGuideSlot() {
+  const session = useGet(authenticatedSessionKey$);
+  const enabled = useLastLoadable(remoteDevicesEnabled$);
+  if (!session) {
+    return null;
+  }
+  if (enabled.state === "loading") {
+    return <div aria-hidden className="h-9" />;
+  }
+  return enabled.state === "hasData" && enabled.data ? (
+    <RemoteAccessGuide key={session} />
+  ) : null;
 }
 
 function DirectoryControls() {
@@ -284,7 +303,7 @@ function DirectoryControls() {
           }}
         />
       )}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <div className="flex min-w-0 items-center gap-2 [&>button]:max-w-1/2">
         <ConnectorDirectorySearch
           id="connector-directory-search"
           label={t(($) => {
@@ -901,12 +920,9 @@ function ConnectorCatalogHeader() {
 
   const count = useLastLoadable(connectorDirectoryPageSignals.catalogCount$);
   const connectorCatalogCount = count.state === "hasData" ? count.data : null;
-  const scope = useGet(connectorsScope$);
-  const description = isRemoteAccessScope(scope)
-    ? t(($) => {
-        return $.remoteControlSetup.catalogDescription;
-      })
-    : connectorCatalogCount !== null
+  const remote = isRemoteAccessScope(useGet(connectorsScope$));
+  const catalogDescription =
+    connectorCatalogCount !== null
       ? t(
           ($) => {
             return $.connectors.catalog.myOkouDescriptionWithCount;
@@ -925,7 +941,23 @@ function ConnectorCatalogHeader() {
               return $.connectors.catalog.title;
             })}
           </h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
+          {/* Both descriptions size the row so translated text can wrap without shifting the toolbar. */}
+          <p className="mt-0.5 grid text-sm text-muted-foreground">
+            <span
+              aria-hidden={remote}
+              className="col-start-1 row-start-1 aria-hidden:invisible"
+            >
+              {catalogDescription}
+            </span>
+            <span
+              aria-hidden={!remote}
+              className="col-start-1 row-start-1 aria-hidden:invisible"
+            >
+              {t(($) => {
+                return $.remoteControlSetup.catalogDescription;
+              })}
+            </span>
+          </p>
         </div>
       </div>
     </header>

@@ -1,11 +1,15 @@
+import {
+  chatThreadByIdContract,
+  type UserMessageInputDocument,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import guideStyles from "./remote-access-guide-fixture.css?inline";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import userEvent from "@testing-library/user-event";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
-import { screen, within } from "@testing-library/react";
-import { test, expect } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import { test, expect, vi } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -15,9 +19,12 @@ import {
   REMOTE_TIMESTAMP,
 } from "./connectors-remote-control-test-helpers.ts";
 import {
+  findComposer,
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
+
+import { fillComposer, mockChatLifecycle } from "./chat-test-helpers.ts";
 
 const context = testContext();
 
@@ -289,7 +296,7 @@ test("one Remote access tab keeps each resource's search, protocol and actions i
   subscription.attach();
 });
 
-test("the device guide stays available across directories and keeps one dialog while reading", async () => {
+function mockDeviceGuide() {
   const switches = { [FeatureSwitchKey.RemoteDevices]: true };
   context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
     return respond(200, { switches, effectiveSwitches: switches });
@@ -316,6 +323,10 @@ test("the device guide stays available across directories and keeps one dialog w
     });
   });
   mockRemoteInventory(context);
+}
+
+test("the device guide stays in the search row across directories and keeps one dialog while reading", async () => {
+  mockDeviceGuide();
   const user = userEvent.setup({ delay: null });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   const sheet = document.createElement("style");
@@ -330,7 +341,22 @@ test("the device guide stays available across directories and keeps one dialog w
   );
   const trigger = await findFastControl("button", /View guide/);
   expect(trigger).toHaveTextContent("Set up with Okou in chat");
-  await user.click(trigger);
+  const height = getComputedStyle(trigger).height;
+  const scrollArea = screen.getByTestId("connectors-scroll-viewport");
+  expect(height).toBeTruthy();
+  expect(scrollArea).not.toContainElement(trigger);
+  const toolbar = trigger.parentElement;
+  expect(toolbar).toContainElement(
+    screen.getByTestId("connectors-scope-connected"),
+  );
+  await user.click(screen.getByTestId("connectors-scope-connected"));
+  const search = await screen.findByRole("textbox", {
+    name: "Find connected connectors",
+  });
+  expect(toolbar).toContainElement(search);
+  expect(getComputedStyle(search).height).toBe(height);
+  await user.click(screen.getByTestId("connectors-scope-remote-access"));
+  await user.click(await findFastControl("button", /View guide/));
   const dialog = await screen.findByRole("dialog", {
     name: "Remote access guide",
   });
@@ -347,20 +373,8 @@ test("the device guide stays available across directories and keeps one dialog w
     "Help me connect my work computer over SSH. It’s on a private network.";
   const setupExample = guide.getByRole("group", { name: "Ask for setup help" });
   expect(within(setupExample).getByText(setupPrompt)).toBeVisible();
-  await user.click(
-    await findFastControl("button", "Copy prompt", setupExample),
-  );
-  await expect(navigator.clipboard.readText()).resolves.toBe(setupPrompt);
   const example = "Check free disk space on Build Mac.";
   await guide.findByText(example);
-  await user.click(
-    await findFastControl(
-      "button",
-      "Copy prompt",
-      guide.getByRole("group", { name: "Try asking" }),
-    ),
-  );
-  await expect(navigator.clipboard.readText()).resolves.toBe(example);
   await user.click(
     await findFastControl("button", "See all connection types", dialog),
   );
@@ -384,6 +398,85 @@ test("the device guide stays available across directories and keeps one dialog w
     ).resolves.toHaveAttribute("aria-selected", "true");
     await user.keyboard("{Escape}");
   }
+});
+
+test("each guide example opens a separate editable chat draft without sending a message", async () => {
+  mockDeviceGuide();
+  const created = vi.fn<(body: { clientThreadId?: string }) => void>();
+  const send = vi.fn<() => void>();
+  const save =
+    vi.fn<(id: string, draft: UserMessageInputDocument | null) => void>();
+  const firstSave = context.mocks.deferred<void>();
+  mockChatLifecycle(context, {
+    onThreadCreate: created,
+    onRunCreate: send,
+    onSendRequest: send,
+    onQueuedEventAppend: send,
+  });
+  context.mocks.api(
+    chatThreadByIdContract.patch,
+    async ({ params, body, respond }) => {
+      save(params.id, body.draftUserMessage);
+      await firstSave.promise;
+      return respond(204);
+    },
+  );
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  const user = userEvent.setup({ delay: null });
+  async function openExample(label: string, prompt: string) {
+    await user.click(await findFastControl("button", /View guide/));
+    const example = await screen.findByRole("group", { name: label });
+    await within(example).findByText(prompt);
+    await user.click(
+      await findFastControl("button", "Open in new chat", example),
+    );
+  }
+
+  async function editNewDraft(prompt: string) {
+    const editor = await findComposer();
+    await waitFor(() => {
+      expect(editor).toHaveTextContent(prompt);
+    });
+    const url = new URL(window.location.href);
+    const id = url.pathname.slice("/chats/".length);
+    expect(url.pathname).toMatch(/^\/chats\/[^/]+$/u);
+    expect(url.search).toBe("");
+    expect(created).toHaveBeenCalledWith(
+      expect.objectContaining({ clientThreadId: id }),
+    );
+    expect(save).toHaveBeenCalledWith(id, {
+      version: 1,
+      parts: [{ type: "text", text: prompt }],
+    });
+    await fillComposer(editor, "My edited request");
+    expect(send).not.toHaveBeenCalled();
+    return id;
+  }
+
+  const setupPrompt =
+    "Help me connect my work computer over SSH. It’s on a private network.";
+  const taskPrompt = "Check free disk space on Build Mac.";
+  await openExample("Ask for setup help", setupPrompt);
+  await waitFor(() => {
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+  const taskExample = await screen.findByRole("group", { name: "Try asking" });
+  const taskButton = await findFastControl(
+    "button",
+    "Open in new chat",
+    taskExample,
+  );
+  expect(taskButton).toBeDisabled();
+  await user.click(taskButton);
+  expect(created).toHaveBeenCalledTimes(1);
+  firstSave.resolve();
+  const setupId = await editNewDraft(setupPrompt);
+
+  window.history.back();
+  await openExample("Try asking", taskPrompt);
+  const taskId = await editNewDraft(taskPrompt);
+  expect(taskId).not.toBe(setupId);
+  expect(created).toHaveBeenCalledTimes(2);
 });
 
 test("switching credential protocols keeps one dialog, keyboard focus and each draft until dismissal", async () => {

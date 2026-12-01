@@ -50,7 +50,6 @@ import {
   PrivateNetworkPanel,
   RemoteControlPanel,
 } from "./connectors-remote-panels.tsx";
-import { RemoteAccessGuide } from "./remote-access-guide.tsx";
 import { RemoteCredentialsPanel } from "./remote-credentials-page.tsx";
 
 function Count({ value }: { readonly value?: number }) {
@@ -229,7 +228,6 @@ function OwnerDirectory({
   readonly covered: boolean;
 }) {
   const { t } = useTranslation();
-  const devicesEnabled = useLastResolved(remoteDevicesEnabled$);
   const items = useResourceLabels();
   const current = items.find((item) => {
     return item.value === scope;
@@ -240,9 +238,8 @@ function OwnerDirectory({
     return $.connectors.catalog.remoteAccess;
   });
   return (
-    <div className="@container grid gap-4">
-      {devicesEnabled && <RemoteAccessGuide />}
-      <div className="grid min-w-0 gap-3 border-t border-divider pt-5 @2xl:grid-cols-[11.5rem_minmax(0,1fr)] @2xl:items-start @2xl:gap-6">
+    <div className="@container border-t border-divider pt-5">
+      <div className="grid min-w-0 gap-3 @2xl:grid-cols-[11.5rem_minmax(0,1fr)] @2xl:items-start @2xl:gap-6">
         <nav
           aria-label={label}
           className="sticky top-0 hidden min-w-0 grid-cols-[minmax(0,1fr)] gap-1 border-r border-divider pr-3 @2xl:grid"

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
   ArrowRight,
@@ -11,12 +12,12 @@ import {
   MessageSquareText,
   Network,
   ShieldCheck,
+  SquarePen,
   type LucideIcon,
 } from "lucide-react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   Button,
-  CopyButton,
   Dialog,
   DialogBody,
   DialogClose,
@@ -34,9 +35,12 @@ import {
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import {
+  openRemoteAccessGuideChat$,
   remoteAccessGuideTab$,
   selectRemoteAccessGuideTab$,
 } from "../../signals/remote-access-guide.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { onDomEventFn } from "../../signals/utils.ts";
 import { RemoteDialogFooter } from "./remote-form-footer.tsx";
 
 function GuideStep({
@@ -67,10 +71,17 @@ function GuideStep({
   );
 }
 
+interface GuideChatAction {
+  readonly opening: boolean;
+  readonly openChat: (text: string) => void;
+}
+
 function GuidePrompt({
   label,
   text,
-}: {
+  opening,
+  openChat,
+}: GuideChatAction & {
   readonly label: string;
   readonly text: string;
 }) {
@@ -79,7 +90,7 @@ function GuidePrompt({
     <div
       role="group"
       aria-label={label}
-      className="flex items-center justify-between gap-3 rounded-xl border border-divider bg-gray-50 p-3"
+      className="flex flex-col items-start gap-2 rounded-xl border border-divider bg-gray-50 p-3 @sm:flex-row @sm:items-center @sm:justify-between @sm:gap-3"
     >
       <div className="min-w-0">
         <p className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
@@ -88,18 +99,26 @@ function GuidePrompt({
         </p>
         <p className="text-sm wrap-anywhere">{text}</p>
       </div>
-      <CopyButton
-        text={text}
-        showTooltip={false}
-        aria-label={t(($) => {
-          return $.onboarding.sourcesFirst.skills.copyPrompt;
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-auto min-h-8 max-w-full shrink-0 gap-1.5 whitespace-normal py-1 text-left"
+        disabled={opening}
+        onClick={() => {
+          openChat(text);
+        }}
+      >
+        <SquarePen aria-hidden />
+        {t(($) => {
+          return $.remoteAccessGuide.openInNewChat;
         })}
-      />
+      </Button>
     </div>
   );
 }
 
-function QuickStart() {
+function QuickStart({ opening, openChat }: GuideChatAction) {
   const { t } = useTranslation();
   const selectTab = useSet(selectRemoteAccessGuideTab$);
   const devices = useLastResolved(remoteDeviceDirectory$);
@@ -121,8 +140,10 @@ function QuickStart() {
     },
   );
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <GuidePrompt
+        opening={opening}
+        openChat={openChat}
         label={t(($) => {
           return $.remoteAccessGuide.setupPromptLabel;
         })}
@@ -130,7 +151,7 @@ function QuickStart() {
           return $.remoteAccessGuide.setupPrompt;
         })}
       />
-      <ol className="grid gap-4">
+      <ol className="grid min-w-0 grid-cols-1 gap-4">
         <GuideStep
           number={1}
           title={t(($) => {
@@ -169,7 +190,7 @@ function QuickStart() {
           <Button
             variant="quiet"
             size="sm"
-            className="mt-1 -ml-2 h-auto gap-1 px-2 py-1 text-xs"
+            className="mt-1 -ml-2 h-auto max-w-full gap-1 whitespace-normal px-2 py-1 text-left text-xs"
             onClick={() => {
               return selectTab("reference");
             }}
@@ -198,6 +219,8 @@ function QuickStart() {
         />
       </ol>
       <GuidePrompt
+        opening={opening}
+        openChat={openChat}
         label={t(($) => {
           return $.remoteAccessGuide.exampleLabel;
         })}
@@ -359,6 +382,8 @@ const guideTabClassName =
 export function RemoteAccessGuide() {
   const { t } = useTranslation();
   const tab = useGet(remoteAccessGuideTab$);
+  const pageSignal = useGet(pageSignal$);
+  const [chat, openChat] = useLoadableSet(openRemoteAccessGuideChat$);
   const selectTab = useSet(selectRemoteAccessGuideTab$);
   const title = t(($) => {
     return $.remoteAccessGuide.title;
@@ -374,19 +399,20 @@ export function RemoteAccessGuide() {
       <DialogTrigger
         className={surfaceVariants({
           interactive: true,
+          radius: "compact",
           className:
-            "flex min-h-12 w-full items-center gap-3 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring",
+            "flex h-9 w-full min-w-0 items-center gap-2 px-3 text-left focus-visible:ring-2 focus-visible:ring-ring",
         })}
       >
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-nested-fill">
-          <BookOpenText size={18} aria-hidden />
+        <span className="grid size-6 shrink-0 place-items-center rounded-md bg-nested-fill">
+          <BookOpenText size={16} aria-hidden />
         </span>
-        <span className="min-w-0 text-sm font-semibold">
+        <span className="min-w-0 truncate text-sm font-semibold @2xl:shrink-0">
           {t(($) => {
             return $.remoteAccessGuide.bannerTitle;
           })}
         </span>
-        <span className="hidden text-sm text-muted-foreground @2xl:inline">
+        <span className="hidden min-w-0 truncate text-sm text-muted-foreground @2xl:block">
           {t(($) => {
             return $.remoteAccessGuide.bannerDescription;
           })}
@@ -402,7 +428,7 @@ export function RemoteAccessGuide() {
         maxWidth={560}
         height={600}
         scrollable={false}
-        contentClassName="flex flex-col p-4 sm:p-6"
+        contentClassName="@container flex flex-col p-4 sm:p-6"
         closeLabel={t(($) => {
           return $.actions.close;
         })}
@@ -445,7 +471,19 @@ export function RemoteAccessGuide() {
             render={<DialogBody />}
             className="[scrollbar-gutter:stable]"
           >
-            <QuickStart />
+            {chat.state === "hasError" && (
+              <p role="alert" className="mb-3 text-sm text-destructive">
+                {t(($) => {
+                  return $.remoteAccessGuide.openChatFailed;
+                })}
+              </p>
+            )}
+            <QuickStart
+              opening={chat.state === "loading"}
+              openChat={onDomEventFn((text: string) => {
+                return openChat(text, pageSignal);
+              })}
+            />
           </TabsContent>
           <TabsContent
             value="reference"
