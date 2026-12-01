@@ -174,14 +174,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.TikTokOAuthConnector]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Connect a TikTok account with automatically refreshed read-only access.",
-    enabled: true,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
-  },
   [FeatureSwitchKey.ComputerUseAppStateDirectTransfer]: {
     maintainer: "lancy@okou.ai",
     description:

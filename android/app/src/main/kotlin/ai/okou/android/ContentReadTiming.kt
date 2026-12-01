@@ -23,14 +23,13 @@ internal fun contentReadCacheIsStale(confirmedAt: Long, startedAt: Long): Boolea
     confirmedAt < startedAt - ContentReadFreshnessMillis
 
 @Composable
-internal fun rememberContentReadSkeleton(
-    hasContent: Boolean = false,
-    awaitingRead: Boolean = true,
-    readScope: Any? = null,
+internal fun rememberPreparationSkeleton(
+    preparing: Boolean,
+    preparationScope: Any? = null,
 ): Boolean =
     rememberContentReadFeedbackAfter(
-        ContentReadFeedbackDelayMillis.takeIf { awaitingRead && !hasContent },
-        readScope,
+        ContentReadFeedbackDelayMillis.takeIf { preparing },
+        preparationScope,
     )
 
 @Composable

@@ -23,7 +23,6 @@ export enum FeatureSwitchKey {
   DesktopShell = "desktopShell",
   Dummy = "_dummy",
   AppStoreConnect = "appStoreConnect",
-  TikTokOAuthConnector = "tiktokOAuthConnector",
   DocuSignConnector = "docusignConnector",
   PayPalConnector = "payPalConnector",
   RampConnector = "rampConnector",
