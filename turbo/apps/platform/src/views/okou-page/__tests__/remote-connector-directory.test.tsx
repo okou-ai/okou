@@ -1,3 +1,4 @@
+import guideStyles from "./remote-access-guide-fixture.css?inline";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -44,6 +45,7 @@ test("connectors-ssh-001 notifications update inventory while moving between dir
   await setupPage({ context, path });
   await screen.findByText(host.displayName);
   await screen.findByText(screenHost.displayName);
+  expect(queryFastControl("button", /View guide/)).toBeNull();
   click(await findFastControl("link", /^Private networks/i));
   await screen.findByText(gateway.name);
   let previousNetworkName = gateway.name;
@@ -285,6 +287,88 @@ test("one Remote access tab keeps each resource's search, protocol and actions i
     findFastControl("link", "Renamed screen login"),
   ).resolves.toBeVisible();
   subscription.attach();
+});
+
+test("the device guide stays available across directories and keeps one dialog while reading", async () => {
+  const switches = { [FeatureSwitchKey.RemoteDevices]: true };
+  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
+    return respond(200, { switches, effectiveSwitches: switches });
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: crypto.randomUUID(),
+          displayName: "Build Mac",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: crypto.randomUUID(),
+              kind: "ssh",
+              displayName: "Build shell",
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+          ],
+        },
+      ],
+    });
+  });
+  mockRemoteInventory(context);
+  const user = userEvent.setup({ delay: null });
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  const sheet = document.createElement("style");
+  sheet.textContent = guideStyles;
+  document.head.append(sheet);
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      return sheet.remove();
+    },
+    { once: true },
+  );
+  const trigger = await findFastControl("button", /View guide/);
+  await user.click(trigger);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Remote access guide",
+  });
+  const guide = within(dialog);
+  const checkLayout = () => {
+    const frame = getComputedStyle(dialog);
+    expect(frame.height).toBe("600px");
+    expect(frame.maxWidth).toBe("560px");
+    expect(frame.maxHeight).toBe("100%");
+    expect(getComputedStyle(guide.getByRole("tabpanel")).overflow).toBe("auto");
+  };
+  checkLayout();
+  const example = "Check free disk space on Build Mac.";
+  await guide.findByText(example);
+  await user.click(await findFastControl("button", "Copy prompt", dialog));
+  await expect(navigator.clipboard.readText()).resolves.toBe(example);
+  await user.click(
+    await findFastControl("button", "See all connection types", dialog),
+  );
+  await expect(
+    findFastControl("tab", "Reference", dialog),
+  ).resolves.toHaveAttribute("aria-selected", "true");
+  await user.click(guide.getByText("Device access"));
+  expect(guide.getByText(/approve a one-hour request in chat/)).toBeVisible();
+  checkLayout();
+  await user.click(await findFastControl("tab", "Quick start", dialog));
+  expect(guide.getByText(example)).toBeVisible();
+  await user.click(await findFastControl("button", "Done", dialog));
+  for (const section of [/^Private networks/i, /^Credentials/i]) {
+    await user.click(await findFastControl("link", section));
+    await user.click(await findFastControl("button", /View guide/));
+    const reopened = await screen.findByRole("dialog", {
+      name: "Remote access guide",
+    });
+    await expect(
+      findFastControl("tab", "Quick start", reopened),
+    ).resolves.toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Escape}");
+  }
 });
 
 test("switching credential protocols keeps one dialog, keyboard focus and each draft until dismissal", async () => {
