@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.115.18](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.17...guest-agent-v0.115.18) (2026-12-01)
+
+
+### Refactoring
+
+* **api:** retire the run completion volume snapshot ([#52355](https://github.com/okou-ai/okou/issues/52355)) ([56475ab](https://github.com/okou-ai/okou/commit/56475abdfb14cbfd1169dce71c875d287f3901dd))
+
 ## [0.115.17](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.16...guest-agent-v0.115.17) (2026-12-01)
 
 
