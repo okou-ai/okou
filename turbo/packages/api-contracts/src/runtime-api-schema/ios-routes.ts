@@ -3,11 +3,16 @@ import { feedContract } from "../contracts/feed";
 import { composerDraftContract } from "../contracts/composer-draft";
 import { artifactCatalogContract } from "../contracts/artifact-catalog";
 import { artifactReferencesContract } from "../contracts/artifact-references";
+import { bankingWorkspaceContract } from "../contracts/banking";
 import {
   billingStatusContract,
   billingUsagePackCreditsContract,
 } from "../contracts/billing";
-import { browserAuthorizationRequestsContract } from "../contracts/browser";
+import {
+  browserAuthorizationRequestsContract,
+  browserContract,
+} from "../contracts/browser";
+import { browserUserActionsContract } from "../contracts/browser-user-actions";
 import { chatEventsContract } from "../contracts/chat-event-send";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { chatRemoteAccessContract } from "../contracts/chat-remote-access";
@@ -70,7 +75,10 @@ import { instructionsContract } from "../contracts/instructions";
 import { iosPushRegistrationsContract } from "../contracts/ios-push-registrations";
 import { modelCatalogContract } from "../contracts/model-catalog";
 import { orgContract } from "../contracts/org-routes";
-import { personalModelProviderAccountsByIdContract } from "../contracts/personal-model-providers";
+import {
+  personalModelProviderAccountsByIdContract,
+  personalSubscriptionsContract,
+} from "../contracts/personal-model-providers";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { projectsContract } from "../contracts/projects";
 import { remoteDevicesContract } from "../contracts/remote-devices";
@@ -81,7 +89,9 @@ import { thirdPartySubscriptionsMainContract } from "../contracts/third-party-su
 import { uploadsContract } from "../contracts/uploads";
 import { userModelPreferenceContract } from "../contracts/user-model-preference";
 import { userPreferencesContract } from "../contracts/user-preferences";
+import { vncAuthorizationContract } from "../contracts/vnc-authorization";
 import { vncConnectionsContract } from "../contracts/vnc-connections";
+import { walletUserContract } from "../contracts/wallet";
 import { webFilesContract } from "../contracts/web-files";
 import { voiceIoQuotaContract } from "../contracts/voice-io-quota";
 import { voiceIoTranscribeContract } from "../contracts/voice-io-transcribe";
@@ -662,6 +672,68 @@ export const iosClientContracts: readonly {
   {
     id: "ios.sharedThreadVisibilityContract.create",
     route: sharedThreadVisibilityContract.create,
+  },
+  {
+    id: "ios.bankingWorkspaceContract.accessRequestStatus",
+    route: bankingWorkspaceContract.accessRequestStatus,
+  },
+  {
+    id: "ios.bankingWorkspaceContract.createConnectSession",
+    route: bankingWorkspaceContract.createConnectSession,
+  },
+  {
+    id: "ios.bankingWorkspaceContract.saveGrant",
+    route: bankingWorkspaceContract.saveGrant,
+  },
+  {
+    id: "ios.bankingWorkspaceContract.revokeGrant",
+    route: bankingWorkspaceContract.revokeGrant,
+  },
+  { id: "ios.browserContract.get", route: browserContract.get },
+  { id: "ios.browserContract.open", route: browserContract.open },
+  {
+    id: "ios.browserContract.leaseByThread",
+    route: browserContract.leaseByThread,
+  },
+  {
+    id: "ios.browserUserActionsContract.get",
+    route: browserUserActionsContract.get,
+  },
+  {
+    id: "ios.browserUserActionsContract.preflight",
+    route: browserUserActionsContract.preflight,
+  },
+  {
+    id: "ios.browserUserActionsContract.apply",
+    route: browserUserActionsContract.apply,
+  },
+  {
+    id: "ios.browserUserActionsContract.cancel",
+    route: browserUserActionsContract.cancel,
+  },
+  {
+    id: "ios.personalSubscriptionsContract.get",
+    route: personalSubscriptionsContract.get,
+  },
+  {
+    id: "ios.vncAuthorizationContract.get",
+    route: vncAuthorizationContract.get,
+  },
+  {
+    id: "ios.vncAuthorizationContract.approve",
+    route: vncAuthorizationContract.approve,
+  },
+  {
+    id: "ios.vncAuthorizationContract.revoke",
+    route: vncAuthorizationContract.revoke,
+  },
+  {
+    id: "ios.walletUserContract.connectStatus",
+    route: walletUserContract.connectStatus,
+  },
+  {
+    id: "ios.walletUserContract.spendStatus",
+    route: walletUserContract.spendStatus,
   },
 ];
 

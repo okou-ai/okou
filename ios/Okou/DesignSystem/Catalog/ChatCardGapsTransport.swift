@@ -31,19 +31,21 @@
     override func stopLoading() {}
 
     private func responseJSON(for url: URL, host: String) -> String {
-      let path = url.path
-      if let existing = existingCardsResponseJSON(url: url, path: path, host: host) {
+      let parts = url.path.split(separator: "/").map(String.init)
+      guard parts.first == "api" else { return "{}" }
+      let segments = Array(parts.dropFirst())
+      if let existing = existingCardsResponseJSON(url: url, segments: segments, host: host) {
         return existing
       }
-      if let remote = remoteAccessResponseJSON(path: path, host: host) { return remote }
-      return accountAndArtifactResponseJSON(path: path, host: host)
+      if let remote = remoteAccessResponseJSON(segments: segments, host: host) { return remote }
+      return accountAndArtifactResponseJSON(segments: segments, host: host)
     }
 
-    private func existingCardsResponseJSON(url: URL, path: String, host: String) -> String? {
-      if path.hasPrefix("/api/mail/drafts/") {
-        return mailDraftJSON(path: path, host: host)
+    private func existingCardsResponseJSON(url: URL, segments: [String], host: String) -> String? {
+      if segments.count >= 3, segments[0] == "mail", segments[1] == "drafts" {
+        return mailDraftJSON(id: segments[2], isSend: segments.last == "send", host: host)
       }
-      if path == "/api/connector-permissions" {
+      if segments == ["connector-permissions"] {
         let slug =
           URLComponents(url: url, resolvingAgainstBaseURL: false)?
           .queryItems?.first(where: { $0.name == "connectorSlug" })?.value ?? "github"
@@ -52,17 +54,16 @@
           "grants":[]}
           """
       }
-      if path.hasPrefix("/api/connector-catalog/") && path.hasSuffix("/permissions") {
-        let slug = String(path.split(separator: "/")[2])
-        return permissionMetadataJSON(slug: slug)
+      if segments.count == 3, segments[0] == "connector-catalog", segments[2] == "permissions" {
+        return permissionMetadataJSON(slug: segments[1])
       }
-      if path == "/api/connector-catalog/github" {
+      if segments == ["connector-catalog", "github"] {
         return githubCatalogJSON()
       }
-      if path == "/api/connector-accounts/connections" {
+      if segments == ["connector-accounts", "connections"] {
         return "{\"connections\":[],\"nextCursor\":null,\"defaultConnection\":null}"
       }
-      if path == "/api/remote-devices/directory" {
+      if segments == ["remote-devices", "directory"] {
         return """
           {"devices":[{"id":"75000000-0000-4000-8000-000000000051",
           "displayName":"Ethan’s MacBook Pro","accessAllowed":false,"accessExpiresAt":null,
@@ -72,11 +73,13 @@
           ]}]}
           """
       }
-      if path.hasPrefix("/api/computer-use/shell/authorizations/") {
-        let id = String(path.split(separator: "/")[4])
+      if segments.count >= 4, segments[0] == "computer-use", segments[1] == "shell",
+        segments[2] == "authorizations"
+      {
+        let id = segments[3]
         let status = Self.states.withLock { map -> String in
           if request.httpMethod == "POST" {
-            map[host, default: [:]][id] = path.hasSuffix("/revoke") ? "revoked" : "approved"
+            map[host, default: [:]][id] = segments.last == "revoke" ? "revoked" : "approved"
           }
           return map[host]?[id] ?? "pending"
         }
@@ -89,7 +92,7 @@
           "requestExpiresAt":"2099-01-01T00:00:00Z","grantExpiresAt":null}
           """
       }
-      if path == "/api/chat-threads/\(Self.threadID)/metadata" {
+      if segments == ["chat-threads", Self.threadID, "metadata"] {
         return """
           {"id":"\(Self.threadID)","title":"Card gaps preview","selectedModel":null,
           "computerUseHostId":null,"cloudBrowserEnabled":true,"modelSettings":null,"serviceTier":null}
@@ -98,10 +101,9 @@
       return nil
     }
 
-    private func mailDraftJSON(path: String, host: String) -> String {
-      let id = String(path.split(separator: "/")[3])
+    private func mailDraftJSON(id: String, isSend: Bool, host: String) -> String {
       let status = Self.states.withLock { map -> String in
-        if request.httpMethod == "POST", path.hasSuffix("/send") {
+        if request.httpMethod == "POST", isSend {
           map[host, default: [:]][id] = "sent"
         }
         return map[host]?[id] ?? "draft"
@@ -150,12 +152,12 @@
       """
     }
 
-    private func remoteAccessResponseJSON(path: String, host: String) -> String? {
-      if path.hasPrefix("/api/ssh/authorizations/") {
-        let id = String(path.split(separator: "/")[3])
+    private func remoteAccessResponseJSON(segments: [String], host: String) -> String? {
+      if segments.count >= 3, segments[0] == "ssh", segments[1] == "authorizations" {
+        let id = segments[2]
         let status = Self.states.withLock { map -> String in
           if request.httpMethod == "POST" {
-            map[host, default: [:]][id] = path.hasSuffix("/revoke") ? "revoked" : "approved"
+            map[host, default: [:]][id] = segments.last == "revoke" ? "revoked" : "approved"
           }
           return map[host]?[id] ?? "pending"
         }
@@ -169,11 +171,11 @@
           "approvalBlockedReason":null,"requiredPermissions":[]}
           """
       }
-      if path.hasPrefix("/api/vnc/authorizations/") {
-        let id = String(path.split(separator: "/")[3])
+      if segments.count >= 3, segments[0] == "vnc", segments[1] == "authorizations" {
+        let id = segments[2]
         let status = Self.states.withLock { map -> String in
           if request.httpMethod == "POST" {
-            map[host, default: [:]][id] = path.hasSuffix("/revoke") ? "revoked" : "approved"
+            map[host, default: [:]][id] = segments.last == "revoke" ? "revoked" : "approved"
           }
           return map[host]?[id] ?? "pending"
         }
@@ -188,11 +190,11 @@
           "requiredSshHosts":[{"connectionId":"75000000-0000-4000-8000-000000000011","displayName":"staging Mac","enabled":true}]}
           """
       }
-      if path.hasPrefix("/api/browser/user-actions/") {
-        let token = String(path.split(separator: "/")[3])
+      if segments.count >= 3, segments[0] == "browser", segments[1] == "user-actions" {
+        let token = segments[2]
         let state = Self.states.withLock { map -> String in
-          if path.hasSuffix("/apply") { map[host, default: [:]][token] = "succeeded" }
-          if path.hasSuffix("/cancel") { map[host, default: [:]][token] = "cancelled" }
+          if segments.last == "apply" { map[host, default: [:]][token] = "succeeded" }
+          if segments.last == "cancel" { map[host, default: [:]][token] = "cancelled" }
           return map[host]?[token] ?? "pending"
         }
         return """
@@ -209,7 +211,7 @@
           ]}
           """
       }
-      if path.hasPrefix("/api/chat-threads/") && path.contains("/browser") {
+      if segments.count >= 3, segments[0] == "chat-threads", segments[2] == "browser" {
         return """
           {"browser":{"threadId":"\(Self.threadID)","name":"Release verification",
           "status":"active","viewerUrl":"https://\(host)/browsers/\(Self.threadID)",
@@ -222,16 +224,16 @@
       return nil
     }
 
-    private func accountAndArtifactResponseJSON(path: String, host: String) -> String {
-      if path.hasPrefix("/api/banking/") {
+    private func accountAndArtifactResponseJSON(segments: [String], host: String) -> String {
+      if segments.first == "banking" {
         return """
           {"connection":{"id":"75000000-0000-4000-8000-000000000031","status":"active",
           "accounts":[{"id":"75000000-0000-4000-8000-000000000032","name":"Operating Checking","institutionName":"Mercury","type":"checking","last4":"4821","repairRequired":false}],
           "repairInstitutions":[]},"session":null,"grant":null}
           """
       }
-      if path == "/api/wallet/spend/status" { return "{\"status\":\"pending\"}" }
-      if path.hasPrefix("/api/me/subscriptions/") {
+      if segments == ["wallet", "spend", "status"] { return "{\"status\":\"pending\"}" }
+      if segments.count >= 3, segments[0] == "me", segments[1] == "subscriptions" {
         return """
           {"id":"75000000-0000-4000-8000-000000000009","type":"codex-oauth-token",
           "accountEmail":"ethan@okou.ai","planType":"pro","needsReconnect":false,
@@ -239,16 +241,16 @@
           "subscriptionUsage":{"fiveHour":{"remainingPercent":20,"resetAt":"2099-01-01T00:00:00Z"}}}
           """
       }
-      if path == "/api/billing/status" {
+      if segments == ["billing", "status"] {
         return "{\"canBuyCredits\":true,\"credits\":420.5,\"tier\":\"pro\"}"
       }
-      if path == "/api/artifacts/by-url" {
+      if segments == ["artifacts", "by-url"] {
         return """
           {"filename":"release-bundle.zip","contentType":"application/zip",
           "size":\(Self.sampleZipData().count),"preview":{"kind":"zip","imageUrl":null}}
           """
       }
-      if path.hasPrefix("/api/artifact-references/") {
+      if segments.first == "artifact-references" {
         return """
           {"url":"https://\(host)/download/previewzip.zip",
           "downloadUrl":"https://\(host)/download/previewzip.zip",
