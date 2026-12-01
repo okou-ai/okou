@@ -1,9 +1,15 @@
+import { integrationsDiscordContract } from "@okouai/api-contracts/contracts/integrations-discord";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
-import { testContext } from "../../../__tests__/test-context";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { integrationsDiscordRoutes } from "../integrations-discord";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import { executionEnvironment } from "./helpers/chat-events-fixture";
+import { createRouteMocks } from "./helpers/route-test";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import {
@@ -28,7 +34,7 @@ const currentText = "Check the deployment window again.";
 const viewAndSend = (1n << 10n) | (1n << 11n) | (1n << 38n);
 const readHistory = 1n << 16n;
 
-async function queuedDiscordInput(
+async function queuedDiscordScene(
   source: "public" | "private" = "public",
   includePriorHistory = true,
 ) {
@@ -95,7 +101,15 @@ async function queuedDiscordInput(
     await flushWaitUntilForTest();
   }
 
-  const first = (await readInput()).input;
+  return { linked, provider, thread, running, readInput, finish };
+}
+
+async function queuedDiscordInput(
+  source: Parameters<typeof queuedDiscordScene>[0] = "public",
+  includePriorHistory = true,
+) {
+  const scene = await queuedDiscordScene(source, includePriorHistory);
+  const first = (await scene.readInput()).input;
   if (!first) {
     throw new Error("Expected the Discord follow-up to be steerable");
   }
@@ -104,15 +118,109 @@ async function queuedDiscordInput(
 
   async function acknowledge() {
     const receipt = await runs.declareSteeredInput(
-      running.sandboxToken,
-      running.runId,
+      scene.running.sandboxToken,
+      scene.running.runId,
       eventId,
     );
     expect(receipt.outcome).toBe("steered");
   }
 
-  return { linked, provider, thread, first, readInput, finish, acknowledge };
+  return { ...scene, first, acknowledge };
 }
+
+async function readQueuedThread(
+  scene: Awaited<ReturnType<typeof queuedDiscordScene>>,
+) {
+  const threadId = executionEnvironment(scene.running).OKOU_CHAT_THREAD_ID;
+  if (!threadId) {
+    throw new Error("Expected the Discord Run to identify its Chat");
+  }
+  const chat = createChatFilesBddApi(context);
+  return (await chat.listThreadEvents(scene.linked.actor, threadId)).events;
+}
+
+function pendingFollowup(events: Awaited<ReturnType<typeof readQueuedThread>>) {
+  const followup = events.find((event) => {
+    return (
+      event.eventType === "input.prompt" &&
+      event.runId === undefined &&
+      event.userMessage?.parts.some((part) => {
+        return part.type === "text" && part.text.includes(currentText);
+      })
+    );
+  });
+  if (!followup) {
+    throw new Error("Expected the original Discord follow-up without a Run");
+  }
+  return followup;
+}
+
+test(
+  "internal-callbacks-discord-025 rejects a disconnected follow-up only after the active Run completes",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await queuedDiscordScene("public", false);
+    const pending = pendingFollowup(await readQueuedThread(scene));
+    const { actor } = scene.linked;
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    const integrations = setupApp({
+      context,
+      routes: integrationsDiscordRoutes,
+    })(integrationsDiscordContract);
+    await accept(
+      integrations.disconnect({
+        headers: { authorization: "Bearer clerk-session" },
+        query: {},
+      }),
+      [200],
+    );
+
+    await expect(scene.readInput()).resolves.toStrictEqual({ input: null });
+    await expect(scene.readInput()).resolves.toStrictEqual({ input: null });
+    const activeEvents = await readQueuedThread(scene);
+    expect(pendingFollowup(activeEvents).id).toBe(pending.id);
+    expect(
+      activeEvents.filter((event) => {
+        return event.eventType === "input.rejected";
+      }),
+    ).toStrictEqual([]);
+
+    await scene.finish();
+    const events = await readQueuedThread(scene);
+    const rejections = events.filter((event) => {
+      return event.eventType === "input.rejected";
+    });
+    expect(rejections).toStrictEqual([
+      expect.objectContaining({
+        revokesEventId: pending.id,
+        error: "discord_access_revoked",
+      }),
+    ]);
+    expect(rejections[0]?.runId).toBeUndefined();
+    const errors = events.filter((event) => {
+      return event.eventType === "output.error";
+    });
+    expect(errors).toStrictEqual([
+      expect.objectContaining({
+        error: "discord_access_revoked",
+        content: "Oops, something went wrong. Please try again later.",
+      }),
+    ]);
+    expect(errors[0]?.runId).toBeUndefined();
+    expect(
+      new Set(
+        events.flatMap((event) => {
+          return event.runId ? [event.runId] : [];
+        }),
+      ),
+    ).toStrictEqual(new Set([scene.running.runId]));
+    expect(scene.provider.sentMessages).toStrictEqual([]);
+  },
+);
 
 test(
   "internal-callbacks-discord-033 revokes active input when the member leaves the workspace",
