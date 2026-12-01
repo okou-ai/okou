@@ -120,6 +120,12 @@ async function invoke(actor: ApiTestUser, workflowId: string) {
 }
 
 test("retains the creator separately from the executor and the complete lineage after Workflow deletion", async () => {
+  // The retry cron drains due jobs for every organization.
+  const cronApp = await setupApp({
+    context,
+    routes: cronProcessBackgroundJobsRoutes,
+    isolatePg: true,
+  });
   const received = capture();
   const atom = captureAtom(true);
   // Keep retry availability earlier than the database clock.
@@ -214,9 +220,7 @@ test("retains the creator separately from the executor and the complete lineage 
   });
   expect(atom).toStrictEqual([completionFact]);
   // A mismatching Atom receipt retries only Atom. Both survive a repeated Run callback.
-  const cron = setupApp({ context, routes: cronProcessBackgroundJobsRoutes })(
-    cronProcessBackgroundJobsContract,
-  );
+  const cron = cronApp(cronProcessBackgroundJobsContract);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await accept(
       cron.process({
