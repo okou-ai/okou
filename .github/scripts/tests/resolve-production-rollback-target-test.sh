@@ -406,6 +406,8 @@ case "${1:-}" in
       [ "${MOCK_OFFICIAL_STORAGE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "1658165816581658165816581658165816581658" ]; then
       [ "${MOCK_ARTIFACT_STORAGE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+    elif [ "${3:-}" = "1660166016601660166016601660166016601660" ]; then
+      [ "${MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "5151515151515151515151515151515151515151" ]; then
       [ "${MOCK_SSH_NEEDS_REBIND_INDEPENDENT_FLOOR_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "5757575757575757575757575757575757575757" ]; then
@@ -520,6 +522,8 @@ case "${1:-}" in
       printf '%s\n' '1638163816381638163816381638163816381638'
     elif [[ "$*" == *1658_drop_retired_artifact_tables_and_rename_shares.sql* ]]; then
       printf '%s\n' "${MOCK_ARTIFACT_STORAGE_RETIREMENT_COMMIT-1658165816581658165816581658165816581658}"
+    elif [[ "$*" == *1660_retire_legacy_workflow_attachment_ownership.sql* ]]; then
+      printf '%s\n' "${MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_COMMIT-1660166016601660166016601660166016601660}"
     elif [[ "$*" == *1386_drop_official_result_email_storage.sql* ]]; then
       printf '%s\n' '5050505050505050505050505050505050505050'
     elif [[ "$*" == *.github/rollback-floors/project-wire-contracts* ]]; then
@@ -1690,6 +1694,20 @@ grep -Fq '1658165816581658165816581658165816581658' "${tmp_dir}/failure.err" || 
 [ ! -s "${tmp_dir}/artifact-storage-retirement-floor.output" ] || fail "API that queries artifact_user_shares must not publish rollback outputs"
 if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
   fail "Artifact retirement floor must fail before artifact or host access"
+fi
+
+: >"${tmp_dir}/boundaries.log"
+assert_failure "Cannot resolve the merged Workflow backfill runtime retirement on main" \
+  run_resolver "${tmp_dir}/workflow-backfill-runtime-history.output" MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_COMMIT=invalid
+[ ! -s "${tmp_dir}/workflow-backfill-runtime-history.output" ] || fail "invalid Workflow backfill history must not publish rollback outputs"
+
+: >"${tmp_dir}/boundaries.log"
+assert_failure "Rollback target predates the Workflow backfill runtime retirement" \
+  run_resolver "${tmp_dir}/workflow-backfill-runtime-floor.output" MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_FLOOR_VALID=0
+grep -Fq '1660166016601660166016601660166016601660' "${tmp_dir}/failure.err" || fail "Workflow backfill rejection must identify the canonical main commit"
+[ ! -s "${tmp_dir}/workflow-backfill-runtime-floor.output" ] || fail "API that queries the backfill table must not publish rollback outputs"
+if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
+  fail "Workflow backfill floor must fail before artifact or host access"
 fi
 
 : >"${tmp_dir}/boundaries.log"
