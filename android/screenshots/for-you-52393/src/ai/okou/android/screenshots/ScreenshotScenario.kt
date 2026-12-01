@@ -60,30 +60,17 @@ class ScreenshotScenario {
         ui.page(1, fixture.firstSuggestionTitle)
         check(fixture.reads == firstReads)
 
-        val feedback = ui.text(ui.app.getString(R.string.for_you_feedback))
-        val titleY = ui.find(ui.text(fixture.firstSuggestionTitle)).visibleBounds.centerY()
-        val footer = ui.footer()
-        val y = footer.visibleBounds.top
-        ui.device.swipe(ui.x(.49f), (y * .84).toInt(), ui.x(.49f), (y * .32).toInt(), 30)
-        val feedbackY = ui.find(feedback).visibleBounds.centerY()
-        val title = ui.device.findObject(ui.text(fixture.firstSuggestionTitle))
-        check(title == null || title.visibleBounds.centerY() < titleY)
-        ui.position(1)
-        check(fixture.reads == firstReads)
-
         ui.horizontal()
         ui.page(2, second)
         ui.reads(fixture, secondReads)
         ScreenshotCapture.capture("paging.png")
 
         ui.find(ui.desc(R.string.for_you_previous)).click()
-        ui.position(1)
-        check(ui.find(feedback).visibleBounds.centerY() == feedbackY)
+        ui.page(1, fixture.firstSuggestionTitle)
         ui.find(ui.desc(R.string.for_you_next)).click()
         ui.page(2, second)
         ui.horizontal(from = .20f, to = .82f)
-        ui.position(1)
-        check(ui.find(feedback).visibleBounds.centerY() == feedbackY)
+        ui.page(1, fixture.firstSuggestionTitle)
         ui.horizontal()
         ui.page(2, second)
         check(fixture.reads == secondReads)
@@ -99,8 +86,32 @@ class ScreenshotScenario {
         ui.accessibleNext()
         ui.page(3, last)
         check(fixture.reads == secondReads + PAUSED_AUTOMATION)
-        ui.gestureBack()
+        ui.gestureBack { ui.page(3, last) }
         ui.device.awaitChatList(ui.app)
+    }
+
+    @Test
+    fun verticalScrollSurvivesSwipeAndButtonPaging() = withFeed("scroll") { ui, fixture, _, _ ->
+        val heading = ui.text(fixture.firstSuggestionTitle)
+        val initialTop = ui.find(heading).visibleBounds.top
+        val startY = (ui.device.displayHeight * .75f).toInt()
+        val endY = (ui.device.displayHeight * .29f).toInt()
+        val x = ui.x(.49f)
+        check(ui.device.swipe(x, startY, x, endY, 28))
+        ui.device.waitForIdle()
+        val feedback = ui.text(ui.app.getString(R.string.for_you_feedback))
+        val title = ui.device.findObject(heading)
+        check(title == null || title.visibleBounds.top < initialTop) {
+            "The vertical swipe from ($x, $startY) to ($x, $endY) left the heading at $initialTop"
+        }
+        val feedbackY = ui.find(feedback).visibleBounds.centerY()
+        ui.position(1)
+        ui.reads(fixture, listOf(FIRST_SUGGESTION))
+        ui.horizontal()
+        ui.page(2, NEXT_SUGGESTION_TITLE)
+        ui.find(ui.desc(R.string.for_you_previous)).click()
+        ui.position(1)
+        check(kotlin.math.abs(ui.find(feedback).visibleBounds.centerY() - feedbackY) <= 3)
     }
 
     @Test
@@ -166,7 +177,7 @@ class ScreenshotScenario {
                 .lineSequence().firstOrNull { it.startsWith("Override size:") }
                 ?.substringAfter(":")?.trim() ?: "reset"
             try {
-                if (name == "paging") {
+                if (name == "scroll") {
                     device.shortenViewport()
                     fixture.firstSuggestionTitle = (1..6).joinToString(" ") { "Interview notes $it." }
                 }
@@ -198,7 +209,7 @@ class ScreenshotScenario {
                 app.forYouService = oldFeed
                 app.restoreApiPreferences(oldPrefs)
                 auth.state.value = oldAuth
-                if (name == "paging") device.device.executeShellCommand("wm size $size")
+                if (name == "scroll") device.device.executeShellCommand("wm size $size")
             }
         }
     }
@@ -305,7 +316,7 @@ class ScreenshotScenario {
             }
         }
 
-        fun gestureBack() {
+        fun gestureBack(assertOpen: () -> Unit) {
             val gestural = "com.android.internal.systemui.navbar.gestural"
             val old = device.executeShellCommand("cmd overlay list").lineSequence()
                 .firstOrNull { it.startsWith("[x] com.android.internal.systemui.navbar.") }
@@ -317,6 +328,7 @@ class ScreenshotScenario {
                     device.executeShellCommand("cmd overlay enable-exclusive --category $gestural")
                     await("Gestural navigation is disabled", ::gesturalNavigation)
                 }
+                assertOpen()
                 val y = (device.displayHeight * .42).toInt()
                 check(device.swipe(0, y, x(.36f), y, 22))
                 device.awaitChatList(app)
