@@ -107,11 +107,16 @@ class ScreenshotScenario {
     fun tallKeyboardInRegularHeightWindow() =
         captureConstrainedIme("tight-ime", 490, 1f, withAttachment = true)
 
+    @Test
+    fun visibleCardEdgeBelowTheRetainedToolbar() =
+        captureConstrainedIme("visible-edge", 590, 1f, withAttachment = true, compact = false)
+
     private fun captureConstrainedIme(
         name: String,
         heightDp: Int,
         fontScale: Float,
         withAttachment: Boolean = false,
+        compact: Boolean = true,
     ) =
         captureScenario(name) {
             device.executeShellCommand("cmd uimode night yes")
@@ -125,8 +130,11 @@ class ScreenshotScenario {
                 configuration.fontScale == fontScale && device.displayHeight == height && isDark(it)
             }
             openDirection("Personal chat", mayScroll = true)
-            if (withAttachment) addUnreadableAttachment()
-            checkCompactToolbar(hidden = true)
+            if (withAttachment) {
+                addUnreadableAttachment()
+                if (compact) checkCompactAttachment()
+            }
+            checkCompactToolbar(hidden = compact)
             checkEditorBelowClose()
             ScreenshotCapture.capture("$name.png")
             dismissKeyboard()
@@ -260,13 +268,22 @@ class ScreenshotScenario {
 
         fun addUnreadableAttachment() {
             val selection = Uri.parse("content://unavailable-test-document/unavailable.txt")
+            var added = false
             waitForActivity { activity ->
                 val workspace = readyState(activity) ?: return@waitForActivity false
                 val direction = workspace.forYou?.state?.value?.direction ?: return@waitForActivity false
                 val target = ComposerTarget(suggestionId = direction.cardId)
-                workspace.composer.addAttachments(target.key, target.key, listOf(selection))
-                true
+                if (!added) {
+                    workspace.composer.addAttachments(target.key, target.key, listOf(selection))
+                    added = true
+                }
+                workspace.composer.uiState.value.attachments(target).any {
+                    it.filename == "unavailable.txt" && it.failure != null
+                }
             }
+        }
+
+        fun checkCompactAttachment() {
             node(By.pkg(app.packageName).desc(app.getString(R.string.chat_attachment_count, 1)))
         }
 
