@@ -1,6 +1,6 @@
 package ai.okou.android.screenshots
 
-import ai.okou.android.FIRST_SUGGESTION_TITLE
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ForYouApiFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.NEXT_SUGGESTION_TITLE
@@ -12,6 +12,8 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.awaitChatList
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.foryou.ForYouCard
+import ai.okou.android.jsonResponse
 import ai.okou.android.testAuthenticationState
 import android.content.res.Configuration
 import androidx.core.view.ViewCompat
@@ -21,6 +23,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
@@ -37,45 +40,58 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ScreenshotScenario {
     @Test
-    fun matchingDestinations() = captureScenario("matching") {
-        device.executeShellCommand("cmd uimode night no")
-        launch()
-        openDirection("Personal chat")
-        val viewport = device.displayWidth to device.displayHeight
+    fun matchingDestinations() {
+        var viewport = 0 to 0
         var keyboardInset = 0
-        waitForActivity {
-            keyboardInset = imeBottom(it)
-            keyboardInset > 0
-        }
-        checkEditorBelowClose()
-        ScreenshotCapture.capture("with-source.png")
+        captureScenario("with-source") {
+            device.executeShellCommand("cmd uimode night no")
+            launch()
+            openDirection("Personal chat")
+            viewport = device.displayWidth to device.displayHeight
+            checkEditorBelowClose()
+            waitForActivity {
+                keyboardInset = imeBottom(it)
+                keyboardInset > 0
+            }
+            ScreenshotCapture.capture("with-source.png")
 
-        editor().text = SUGGESTION_NOTE
-        awaitNote()
-        dismissKeyboard()
-        button(R.string.for_you_hide_editor).click()
-        openDirection("Personal chat")
-        awaitNote()
-        dismissKeyboard()
-        button(R.string.for_you_hide_editor).click()
-        button(R.string.for_you_next).click()
-        text(NEXT_SUGGESTION_TITLE)
-        openDirection(label(R.string.composer_new))
-        check((device.displayWidth to device.displayHeight) == viewport)
-        waitForActivity { imeBottom(it) == keyboardInset }
-        ScreenshotCapture.capture("without-source.png")
-        dismissKeyboard()
+            editor().text = SUGGESTION_NOTE
+            awaitNote()
+            dismissKeyboard()
+            button(R.string.for_you_hide_editor).click()
+            openDirection("Personal chat")
+            awaitNote()
+            dismissKeyboard()
+        }
+        captureScenario("without-source") {
+            device.executeShellCommand("cmd uimode night no")
+            useSourceFreeCard()
+            launch()
+            waitForActivity { activity ->
+                val card = readyState(activity)?.forYou?.state?.value?.current
+                card is ForYouCard.Suggestion && card.source == null
+            }
+            openDirection(label(R.string.composer_new))
+            checkEditorBelowClose()
+            check((device.displayWidth to device.displayHeight) == viewport)
+            waitForActivity { imeBottom(it) == keyboardInset }
+            ScreenshotCapture.capture("without-source.png")
+            dismissKeyboard()
+        }
     }
 
     @Test
     fun darkThemeAtLargeFontScale() = captureScenario("dark-large") {
         device.executeShellCommand("cmd uimode night yes")
         device.executeShellCommand("settings put system font_scale 2.0")
+        val title = "Interview notes, onboarding decisions, and the rollout checklist for next quarter"
+        setSourceTitle(title)
         launch()
         waitForActivity { it.resources.configuration.fontScale == 2f && isDark(it) }
-        openDirection("Personal chat", mayScroll = true)
+        openDirection(title, mayScroll = true)
         checkEditorBelowClose()
         ScreenshotCapture.capture("dark-large.png")
+        verifyAccessibleDestination(title)
         dismissKeyboard()
         checkEditorBelowClose()
     }
@@ -93,9 +109,11 @@ class ScreenshotScenario {
             configuration.fontScale == 1f && configuration.screenHeightDp < 480 && isDark(it)
         }
         openDirection("Personal chat", mayScroll = true)
+        checkCompactToolbar(hidden = true)
         checkEditorBelowClose()
         ScreenshotCapture.capture("short.png")
         dismissKeyboard()
+        checkCompactToolbar(hidden = false)
         checkEditorBelowClose()
     }
 
@@ -127,6 +145,23 @@ class ScreenshotScenario {
         private val fixture = ForYouApiFixture()
         private var scenario: ActivityScenario<MainActivity>? = null
 
+        fun useSourceFreeCard() {
+            fixture.firstSuggestionTitle = NEXT_SUGGESTION_TITLE
+            fixture.firstDirectionThread = null
+            fixture.firstPresetThread = null
+        }
+
+        fun setSourceTitle(title: String) {
+            val chats = fixture.composer.chats
+            val previous = chats.commandResponse
+            chats.commandResponse = { request ->
+                val path = checkNotNull(request.requestUrl).encodedPath
+                if (path.endsWith("/$CHAT_PERSONAL/metadata")) {
+                    jsonResponse("""{"id":"$CHAT_PERSONAL","title":"$title"}""")
+                } else previous(request)
+            }
+        }
+
         fun launch() {
             app.chatService = fixture.composer.service
             app.composerService = fixture.composer.service
@@ -135,7 +170,7 @@ class ScreenshotScenario {
             scenario = ActivityScenario.launch(MainActivity::class.java)
             device.awaitChatList(app)
             text(label(R.string.for_you)).click()
-            text(FIRST_SUGGESTION_TITLE)
+            text(fixture.firstSuggestionTitle)
         }
 
         fun label(id: Int) = app.getString(id)
@@ -144,7 +179,7 @@ class ScreenshotScenario {
         fun text(value: String) = node(By.pkg(app.packageName).text(value))
         fun button(id: Int) = node(By.pkg(app.packageName).desc(label(id)))
         fun editor() = node(By.pkg(app.packageName).clazz("android.widget.EditText").enabled(true))
-        private fun ready(activity: MainActivity) =
+        fun readyState(activity: MainActivity) =
             ViewModelProvider(activity)[SessionModel::class.java].uiState.value.ready
 
         fun waitForActivity(test: (MainActivity) -> Boolean) {
@@ -181,7 +216,7 @@ class ScreenshotScenario {
                 Configuration.UI_MODE_NIGHT_YES
 
         fun awaitNote() = waitForActivity { activity ->
-            val workspace = ready(activity) ?: return@waitForActivity false
+            val workspace = readyState(activity) ?: return@waitForActivity false
             val direction = workspace.forYou?.state?.value?.direction
             direction != null &&
                 workspace.composer.uiState.value
@@ -198,7 +233,7 @@ class ScreenshotScenario {
             }
             node(action).click()
             waitForActivity { activity ->
-                val direction = ready(activity)?.forYou?.state?.value?.direction
+                val direction = readyState(activity)?.forYou?.state?.value?.direction
                 direction != null && (direction.chat?.title ?: label(R.string.composer_new)) == name
             }
             editor().click()
@@ -211,11 +246,25 @@ class ScreenshotScenario {
             check(close.bottom <= input.top && input.height() > 0)
         }
 
+        fun checkCompactToolbar(hidden: Boolean) {
+            val title = By.pkg(app.packageName).text(label(R.string.for_you))
+            if (hidden) check(device.wait(Until.gone(title), 10_000)) else node(title)
+        }
+
+        fun verifyAccessibleDestination(name: String) {
+            TestStorage().openOutputFile("destination-a11y.xml").use {
+                device.dumpWindowHierarchy(it)
+            }
+            val description =
+                app.getString(R.string.composer_project_destination, label(R.string.for_you_note), name)
+            node(By.pkg(app.packageName).desc(description))
+        }
+
         override fun close() {
             try {
                 var jobs: List<Job> = emptyList()
                 scenario?.onActivity { activity ->
-                    jobs = ready(activity)?.let {
+                    jobs = readyState(activity)?.let {
                         listOfNotNull(
                             it.forYou?.viewModelScope?.coroutineContext?.get(Job),
                             it.composer.viewModelScope.coroutineContext[Job],
