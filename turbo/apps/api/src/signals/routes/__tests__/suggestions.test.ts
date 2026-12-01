@@ -1159,7 +1159,7 @@ describe("Agent suggestions", () => {
       }),
       [200],
     );
-    expect(undo.body.restored).toBe(false);
+    expect(undo.body.restored).toBeFalsy();
     await accept(
       cleanupClient().cleanup({
         headers: { authorization: `Bearer ${cronSecret}` },

@@ -15,7 +15,7 @@ import { serializeFeedbackNote } from "./chat-user-message.service";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
 import { isDeepStrictEqual } from "node:util";
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import {
   and,
   arrayContains,
@@ -130,15 +130,13 @@ export function selectSuggestionPresetSql(
     RETURNING ${feedItems.id}`;
 }
 
-export const readSuggestionPresetReceipt$ = command(
-  async (
-    { get },
-    owner: Owner,
-    preset: SuggestionPresetSelection,
-    threadId: string,
-    eventId: string,
-    signal: AbortSignal,
-  ) => {
+export function suggestionPresetReceipt(
+  owner: Owner,
+  preset: SuggestionPresetSelection,
+  threadId: string,
+  eventId: string,
+) {
+  return computed(async (get) => {
     const [event] = await get(db$)
       .select({ createdAt: chatEvents.createdAt })
       .from(chatEvents)
@@ -159,10 +157,9 @@ export const readSuggestionPresetReceipt$ = command(
         ),
       )
       .limit(1);
-    signal.throwIfAborted();
     return event?.createdAt;
-  },
-);
+  });
+}
 
 export const suggestionAccess$ = command(
   async ({ get, set }, signal: AbortSignal) => {

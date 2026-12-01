@@ -169,7 +169,7 @@ final class ForYouStore {
         }
         do {
           _ = try await commands.sendSuggestionPreset(
-            cardID: card.id, optionID: option.id, title: title, document: document,
+            .init(cardID: card.id, optionID: option.id, title: title), document: document,
             clientThreadID: attempt.newThreadID, clientEventID: attempt.messageID,
             chatThreadEventID: attempt.sortID)
         } catch APIClientError.http(409, _, "SUGGESTION_PRESET_UNAVAILABLE", _) {

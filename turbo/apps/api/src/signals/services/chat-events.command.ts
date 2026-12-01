@@ -39,7 +39,6 @@ import {
 } from "./chat-run-preparation-snapshot.signals";
 
 import type { ChatInputModelSelection } from "@okouai/api-contracts/contracts/chat-input-model";
-import type { SuggestionPresetSelection } from "@okouai/api-contracts/contracts/chat-event-send";
 import { selectSuggestionPresetSql } from "./agent-suggestions.service";
 import {
   presentationPreferenceContextPart,
@@ -113,7 +112,9 @@ import { now, nowDate } from "../../lib/time";
 import type { AuthContext } from "../../types/auth";
 import {
   chatEventsContract,
+  type ChatEventSendBody as SendBody,
   type ProjectFirstInputDestination,
+  type SuggestionPresetSelection,
 } from "@okouai/api-contracts/contracts/chat-event-send";
 import { waitUntil } from "../context/wait-until";
 import { publishThreadListChangedSafely } from "../external/realtime";
@@ -230,8 +231,6 @@ export const chatEnqueueTiming$ = computed((get) => {
     : undefined;
 });
 
-type SendBody =
-  import("@okouai/api-contracts/contracts/chat-event-send").ChatEventSendBody;
 interface NormalSendBody {
   readonly prompt: string;
   readonly threadId?: string;

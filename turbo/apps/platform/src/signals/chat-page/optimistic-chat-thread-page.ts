@@ -92,6 +92,8 @@ interface SendNewThreadMessageRequest {
   suggestionPreset?: {
     readonly selection: SuggestionPresetSelection;
     readonly onUnavailable: () => Promise<void>;
+    readonly onPrepared: (prepared: PreparedNewThreadMessage) => void;
+    readonly prepared?: PreparedNewThreadMessage;
   };
   /** Send from an isolated draft without clearing the Agent's saved composer. */
   preserveWorkspaceDraft?: boolean;
@@ -759,23 +761,21 @@ function requiresThreadBeforeSend(
   );
 }
 
-const sendNewThreadMessage$ = command(
+const prepareNewThreadMessage$ = command(
   async (
     { get, set },
     request: SendNewThreadMessageRequest,
     signal: AbortSignal,
-  ): Promise<{
-    readonly threadId: string;
-    readonly sendResult: Promise<void>;
-  } | null> => {
-    const { prompt, suggestionPreset } = request;
-    const { computerUseHostId, cloudBrowserEnabled } = request;
+  ) => {
     const draft = request.draft ?? get(talkDraft$);
     const direction = get(draft.suggestionDirection$);
-    const submittedInput = get(draft.input$);
-    const submittedDocument = set(draft.readEditorDocument$);
-    const submittedAttachments = get(draft.attachments$);
-    const submittedTemplate = get(draft.generationTemplate$);
+    const draftSnapshot = {
+      draft,
+      submittedInput: get(draft.input$),
+      submittedDocument: set(draft.readEditorDocument$),
+      submittedAttachments: get(draft.attachments$),
+      submittedTemplate: get(draft.generationTemplate$),
+    };
     const resolved = await set(
       resolveNewThreadModelSelection$,
       request.modelSelection,
@@ -784,11 +784,10 @@ const sendNewThreadMessage$ = command(
     if (!resolved) {
       return null;
     }
-    const resolvedModelSelection = resolved.modelSelection;
     const prepared = await set(
       prepareUserMessageFromDraft$,
       draft,
-      prompt,
+      request.prompt,
       signal,
     );
     if (!prepared) {
@@ -796,81 +795,122 @@ const sendNewThreadMessage$ = command(
     }
     const features = await get(featureSwitches$);
     signal.throwIfAborted();
-    const annotatedUserMessage = withSelectedModelAnnotation(
+    const { modelSelection } = resolved;
+    const userMessage = withSelectedModelAnnotation(
       userMessageForNewThread(request, prepared),
-      resolvedModelSelection.selectedModel,
-      apiServiceTierFromSelection(resolvedModelSelection) ?? undefined,
+      modelSelection.selectedModel,
+      apiServiceTierFromSelection(modelSelection) ?? undefined,
     );
-    const { threadId, clientEventId, chatThreadEventId, customDirection } =
-      await set(
-        reserveNewThreadSubmissionIdentity$,
-        {
-          request,
-          draft,
-          userMessage: annotatedUserMessage,
-          modelSelection: resolvedModelSelection,
-        },
-        signal,
-      );
-    const createClient = get(apiClient$);
-    L.debug("sendNewThreadMessage$ POST chat-threads start", { threadId });
+    const identity = await set(
+      reserveNewThreadSubmissionIdentity$,
+      { request, draft, userMessage, modelSelection },
+      signal,
+    );
     const creation = newThreadRecordOptions({
-      createClient,
+      createClient: get(apiClient$),
       request,
-      identity: { threadId, chatThreadEventId },
+      identity,
       resolved,
       codexExecution: features[FeatureSwitchKey.CodexExecution],
     });
+    const sendBody = newThreadSendBody({
+      threadId: identity.threadId,
+      clientEventId: identity.clientEventId,
+      prepared,
+      modelSelection,
+      realAgentInPreviewEnabled:
+        features[FeatureSwitchKey.RealAgentInPreview] ?? false,
+      userMessage,
+      computerUseHostId: request.computerUseHostId,
+      cloudBrowserEnabled: request.cloudBrowserEnabled,
+      sourceRunId: request.forward?.runId,
+    });
+    return {
+      identity,
+      draftSnapshot,
+      direction,
+      modelSelection,
+      userMessage,
+      creation,
+      sendBody,
+    };
+  },
+);
+
+export type PreparedNewThreadMessage = NonNullable<
+  Awaited<ReturnType<(typeof prepareNewThreadMessage$)["write"]>>
+>;
+
+const sendNewThreadMessage$ = command(
+  async (
+    { set },
+    request: SendNewThreadMessageRequest,
+    signal: AbortSignal,
+  ): Promise<{
+    readonly threadId: string;
+    readonly sendResult: Promise<void>;
+  } | null> => {
+    // A receipt replay uses the prepared message even if model or file state changed.
+    const captured =
+      request.suggestionPreset?.prepared ??
+      (await set(prepareNewThreadMessage$, request, signal));
+    signal.throwIfAborted();
+    if (!captured) {
+      return null;
+    }
+    const {
+      identity,
+      draftSnapshot,
+      direction,
+      modelSelection,
+      userMessage,
+      creation,
+      sendBody,
+    } = captured;
+    const { threadId, clientEventId, chatThreadEventId, customDirection } =
+      identity;
+    const { createClient } = creation;
+    const { draft } = draftSnapshot;
+    const { suggestionPreset } = request;
+    L.debug("sendNewThreadMessage$ POST chat-threads start", { threadId });
     const createResult =
       !suggestionPreset && requiresThreadBeforeSend(request, customDirection)
         ? createNewThreadRecord(creation, signal)
         : null;
-    // Explicit Chat access must be accepted before publishing an
-    // optimistic chat or clearing its composer. A rejected creation leaves the
-    // entire draft and its pending access preferences in place.
+    // Accept explicit Chat access before publishing an optimistic chat or clearing its composer.
     if (createResult) {
       await createResult;
       signal.throwIfAborted();
     }
-    const sendBody = newThreadSendBody({
-      threadId,
-      clientEventId,
-      prepared,
-      modelSelection: resolvedModelSelection,
-      realAgentInPreviewEnabled:
-        features[FeatureSwitchKey.RealAgentInPreview] ?? false,
-      userMessage: annotatedUserMessage,
-      computerUseHostId,
-      cloudBrowserEnabled,
-      sourceRunId: request.forward?.runId,
-    });
     if (suggestionPreset) {
       const selectedEffort = requestedNewThreadReasoningEffort(
-        resolvedModelSelection,
-        resolved.models.models.find((entry) => {
-          return entry.model === resolvedModelSelection.selectedModel;
+        modelSelection,
+        creation.models.models.find((entry) => {
+          return entry.model === modelSelection.selectedModel;
         }),
-        resolved.catalog,
+        creation.catalog,
         creation.codexExecution,
       );
+      const body = {
+        ...sendBody,
+        threadId: undefined,
+        clientThreadId: threadId,
+        chatThreadEventId,
+        suggestionPreset: suggestionPreset.selection,
+        model: modelSelection.selectedModel,
+        ...(selectedEffort === undefined
+          ? {}
+          : {
+              runOptions: {
+                ...sendBody.runOptions,
+                reasoningEffort: selectedEffort,
+              },
+            }),
+      };
+      suggestionPreset.onPrepared(captured);
       const accepted = await sendChatEvent(
         createClient,
-        {
-          ...sendBody,
-          threadId: undefined,
-          clientThreadId: threadId,
-          chatThreadEventId,
-          suggestionPreset: suggestionPreset.selection,
-          model: resolvedModelSelection.selectedModel,
-          ...(selectedEffort === undefined
-            ? {}
-            : {
-                runOptions: {
-                  ...sendBody.runOptions,
-                  reasoningEffort: selectedEffort,
-                },
-              }),
-        },
+        body,
         signal,
         direction,
       );
@@ -890,8 +930,8 @@ const sendNewThreadMessage$ = command(
       request,
       { threadId, clientEventId, chatThreadEventId },
       {
-        modelSelection: resolvedModelSelection,
-        userMessage: annotatedUserMessage,
+        modelSelection,
+        userMessage,
       },
       signal,
     );
@@ -901,14 +941,7 @@ const sendNewThreadMessage$ = command(
     request.onOptimisticSend?.(threadId);
     const clearDraftResult = set(
       clearSubmittedNewThreadDraft$,
-      {
-        request,
-        draft,
-        submittedInput,
-        submittedDocument,
-        submittedAttachments,
-        submittedTemplate,
-      },
+      { request, ...draftSnapshot },
       signal,
     );
     const sendResult = (async (): Promise<void> => {

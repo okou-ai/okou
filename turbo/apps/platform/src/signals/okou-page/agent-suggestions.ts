@@ -1,9 +1,6 @@
 import type { SuggestionPreset } from "@okouai/api-contracts/validators/chat-threads";
 import { withoutPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
-import {
-  captureSuggestionCard,
-  type SuggestionDirection,
-} from "../../lib/posthog.ts";
+import { captureSuggestionCard } from "../../lib/posthog.ts";
 import { command, computed, state } from "ccstate";
 import type {
   Suggestion,
@@ -25,6 +22,7 @@ import {
 import { sendNewThreadWithoutNavigation$ } from "../chat-page/optimistic-chat-thread-page.ts";
 import {
   type AgentSuggestionEntry,
+  type SuggestionPresetAttempt,
   type SuggestionDirectionSession,
   suggestionDirectionSession$,
   linkAgentSuggestionThread$,
@@ -299,11 +297,10 @@ const sendAgentSuggestionOption$ = command(
   async (
     { get, set },
     entry: AgentSuggestionEntry,
-    option: SuggestionOption,
-    direction: SuggestionDirection,
-    pageSignal: AbortSignal,
+    attempt: SuggestionPresetAttempt,
     signal: AbortSignal,
   ): Promise<void> => {
+    const { option, direction, prepared } = attempt;
     const preparedMessage = option.draft.draftUserMessage;
     if (!preparedMessage) {
       throw new Error("Missing suggestion composer document");
@@ -314,20 +311,22 @@ const sendAgentSuggestionOption$ = command(
       throw new Error("Invalid suggestion composer document");
     }
     const draft = entry.optionDraft;
-    await set(
-      draft.seed$,
-      {
-        content: prompt,
-        suggestionDirection: direction,
-        userMessage,
-        generationTemplate: undefined,
-        attachments: (option.draft.draftAttachments ?? []).map(
-          createRestoredAttachment,
-        ),
-      },
-      signal,
-    );
-    signal.throwIfAborted();
+    if (!prepared) {
+      await set(
+        draft.seed$,
+        {
+          content: prompt,
+          suggestionDirection: direction,
+          userMessage,
+          generationTemplate: undefined,
+          attachments: (option.draft.draftAttachments ?? []).map(
+            createRestoredAttachment,
+          ),
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+    }
     const sent = await set(
       sendNewThreadWithoutNavigation$,
       {
@@ -338,12 +337,14 @@ const sendAgentSuggestionOption$ = command(
             optionId: option.id,
             title: entry.item.content.title,
           },
+          prepared,
           onUnavailable: async () => {
             set(entry.unavailable$, true);
             set(closeSettledSuggestion$, entry);
-            if (!pageSignal.aborted) {
-              await set(refreshAfterUnavailableSuggestion$, entry, pageSignal);
-            }
+            await set(refreshAfterUnavailableSuggestion$, entry, signal);
+          },
+          onPrepared: (prepared) => {
+            set(entry.presetRetry$, { ...attempt, prepared });
           },
         },
         draft,
@@ -370,17 +371,13 @@ const sendSuggestionPreset$ = command(
   (
     { get, set },
     entry: AgentSuggestionEntry,
-    option: SuggestionOption,
-    direction: Extract<SuggestionDirection, { direction_type: "preset" }>,
-    pageSignal: AbortSignal,
+    attempt: SuggestionPresetAttempt,
   ) => {
-    set(entry.presetRetry$, { option, direction });
+    set(entry.presetRetry$, attempt);
     const sending = set(
       sendAgentSuggestionOption$,
       entry,
-      option,
-      direction,
-      pageSignal,
+      attempt,
       get(rootSignal$),
     );
     set(entry.sending$, sending);
@@ -395,15 +392,9 @@ export const retrySuggestionPreset$ = command(
     pageSignal: AbortSignal,
   ) => {
     pageSignal.throwIfAborted();
-    const retry = get(entry.presetRetry$);
-    if (retry) {
-      await set(
-        sendSuggestionPreset$,
-        entry,
-        retry.option,
-        retry.direction,
-        pageSignal,
-      );
+    const attempt = get(entry.presetRetry$);
+    if (attempt) {
+      await set(sendSuggestionPreset$, entry, attempt);
     }
   },
 );
@@ -482,7 +473,7 @@ export const startAgentSuggestion$ = command(
         { type: "sent", threadId: null },
         pageSignal,
       );
-      await set(sendSuggestionPreset$, entry, option, direction, pageSignal);
+      await set(sendSuggestionPreset$, entry, { option, direction });
       return;
     }
     set(entry.hidden$, true);

@@ -43,14 +43,14 @@ import {
 import {
   validateSuggestionFollowup$,
   recordAcceptedSuggestionFollowup$,
-  readSuggestionPresetReceipt$,
+  suggestionPresetReceipt,
 } from "../services/agent-suggestions.service";
 
 const sendEventBody$ = bodyResultOf(chatEventsContract.send);
 
 const replaySuggestionPreset$ = command(
   async (
-    { get, set },
+    { get },
     attempt: {
       readonly preset: SuggestionPresetSelection;
       readonly threadId: string;
@@ -59,14 +59,15 @@ const replaySuggestionPreset$ = command(
     signal: AbortSignal,
   ) => {
     const auth = get(organizationAuthContext$);
-    const createdAt = await set(
-      readSuggestionPresetReceipt$,
-      auth,
-      attempt.preset,
-      attempt.threadId,
-      attempt.eventId,
-      signal,
+    const createdAt = await get(
+      suggestionPresetReceipt(
+        auth,
+        attempt.preset,
+        attempt.threadId,
+        attempt.eventId,
+      ),
     );
+    signal.throwIfAborted();
     if (!createdAt) {
       return undefined;
     }
@@ -76,6 +77,38 @@ const replaySuggestionPreset$ = command(
       status: 201 as const,
       body: { threadId: attempt.threadId, createdAt: createdAt.toISOString() },
     };
+  },
+);
+
+const prepareSuggestionPreset$ = command(
+  async (
+    { get, set },
+    data: ChatEventSendBody,
+    preset: SuggestionPresetSelection,
+    signal: AbortSignal,
+  ) => {
+    if (get(organizationAuthContext$).tokenType !== "session") {
+      return resourceUnavailable("Only members can start a suggestion preset");
+    }
+    const { clientThreadId, clientEventId, threadId, revokesEventId } = data;
+    if (
+      !clientThreadId ||
+      !clientEventId ||
+      threadId !== undefined ||
+      revokesEventId !== undefined
+    ) {
+      return badRequestMessage(
+        "A suggestion preset requires a new chat and an input identity",
+      );
+    }
+    const attempt = {
+      preset,
+      threadId: clientThreadId,
+      eventId: clientEventId,
+    };
+    const replay = await set(replaySuggestionPreset$, attempt, signal);
+    signal.throwIfAborted();
+    return replay ?? attempt;
   },
 );
 
@@ -143,31 +176,12 @@ export const sendValidatedChatEvent$ = command(
     }
     const preset =
       "suggestionPreset" in data ? data.suggestionPreset : undefined;
-    const { clientThreadId, clientEventId } = data;
-    const presetAttempt =
-      preset && clientThreadId && clientEventId
-        ? { preset, threadId: clientThreadId, eventId: clientEventId }
-        : undefined;
-    if (preset) {
-      if (auth.tokenType !== "session") {
-        return resourceUnavailable(
-          "Only members can start a suggestion preset",
-        );
-      }
-      if (
-        !presetAttempt ||
-        data.threadId !== undefined ||
-        data.revokesEventId !== undefined
-      ) {
-        return badRequestMessage(
-          "A suggestion preset requires a new chat and an input identity",
-        );
-      }
-      const replay = await set(replaySuggestionPreset$, presetAttempt, signal);
-      signal.throwIfAborted();
-      if (replay) {
-        return replay;
-      }
+    const presetAttempt = preset
+      ? await set(prepareSuggestionPreset$, data, preset, signal)
+      : undefined;
+    signal.throwIfAborted();
+    if (presetAttempt && "status" in presetAttempt) {
+      return presetAttempt;
     }
     const timing = get(chatEnqueueTiming$);
     const referenceRead = measureChatEnqueue(timing, "references", () => {

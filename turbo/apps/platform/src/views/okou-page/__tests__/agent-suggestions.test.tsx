@@ -1,6 +1,7 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
+import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { suggestionContextPart } from "@okouai/api-contracts/contracts/suggestion-context";
 import {
@@ -1359,6 +1360,22 @@ test("agent-suggestions-012 a suggested dispatch goes into the running conversat
 
 test("agent-suggestions-013 an unconfirmed new-chat preset retries the same input and chat identity", async () => {
   const item = proposal("Confirm the Baltic crossing");
+  const file = {
+    id: crypto.randomUUID(),
+    url: "https://files.example.test/manifest.txt",
+    filename: "manifest.txt",
+    contentType: "text/plain",
+    size: 24,
+  };
+  const part = {
+    type: "file" as const,
+    fileId: file.id,
+    filenameSnapshot: file.filename,
+    contentType: file.contentType,
+  };
+  const option = item.content.options[0]!;
+  option.draft.draftAttachments = [file];
+  option.draft.draftUserMessage!.parts.push(part);
   feed([item]);
   const requests: unknown[] = [];
   createChatRunFixtures(context).installRunChat({
@@ -1392,9 +1409,18 @@ test("agent-suggestions-013 an unconfirmed new-chat preset retries the same inpu
       await activeCard(item),
     ),
   );
-  click(await findFastControl("button", "Try again"));
+  const retry = await findFastControl("button", "Try again");
+  context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "File removed" },
+    });
+  });
+  click(retry);
   await screen.findByText("Sent to a new chat");
   expect(requests).toHaveLength(2);
+  expect(requests[0]).toMatchObject({
+    userMessage: { parts: expect.arrayContaining([part]) },
+  });
   expect(requests[1]).toStrictEqual(requests[0]);
   expect(location.pathname).toBe("/for-you");
 });

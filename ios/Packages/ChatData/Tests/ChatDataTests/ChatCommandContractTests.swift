@@ -454,7 +454,7 @@ final class ChatCommandContractTests: XCTestCase {
     ])
     func send() async throws -> SendReceipt {
       try await service.sendSuggestionPreset(
-        cardID: cardID, optionID: "review", title: "Review the update", document: draft,
+        .init(cardID: cardID, optionID: "review", title: "Review the update"), document: draft,
         clientThreadID: fixtureThread, clientEventID: fixtureRun, chatThreadEventID: createdID)
     }
     do {

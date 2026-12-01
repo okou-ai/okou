@@ -145,21 +145,21 @@ public actor ChatCommands {
   }
 
   public func sendSuggestionPreset(
-    cardID: String, optionID: String, title: String, document: ChatDraftDocument,
+    _ selection: SuggestionPresetSelection, document: ChatDraftDocument,
     clientThreadID: String, clientEventID: String, chatThreadEventID: String
   ) async throws -> SendReceipt {
     try await send(
       destination: .preset(
-        clientThreadID, creationEventID: chatThreadEventID,
-        selection: SuggestionPresetSelection(cardId: cardID, optionId: optionID, title: title)),
-      text: document.text, attachments: [], document: document, clientEventID: clientEventID,
-      modelSelection: nil, reasoningEffort: nil, computerAccess: nil, sourceRunID: nil)
+        clientThreadID, creationEventID: chatThreadEventID, selection: selection),
+      text: document.text, document: document, clientEventID: clientEventID)
   }
 
   private func send(
-    destination: SendDestination, text: String, attachments: [ChatAttachment],
-    document: ChatDraftDocument?, clientEventID: String, modelSelection: ChatModelSelection?,
-    reasoningEffort: String?, computerAccess: ChatComputerAccess?, sourceRunID: String?
+    destination: SendDestination, text: String, attachments: [ChatAttachment] = [],
+    document: ChatDraftDocument? = nil, clientEventID: String,
+    modelSelection: ChatModelSelection? = nil,
+    reasoningEffort: String? = nil, computerAccess: ChatComputerAccess? = nil,
+    sourceRunID: String? = nil
   ) async throws -> SendReceipt {
     let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let document = document?.trimmingWhitespace()
@@ -417,10 +417,16 @@ public actor ChatCommands {
         composerOptions?.initialRemoteAccessOverrides, forKey: .initialRemoteAccessOverrides)
     }
   }
-  private struct SuggestionPresetSelection: Encodable {
+  public struct SuggestionPresetSelection: Encodable, Sendable {
     let cardId: String
     let optionId: String
     let title: String
+
+    public init(cardID: String, optionID: String, title: String) {
+      cardId = cardID
+      optionId = optionID
+      self.title = title
+    }
   }
 
   private enum SendDestination {

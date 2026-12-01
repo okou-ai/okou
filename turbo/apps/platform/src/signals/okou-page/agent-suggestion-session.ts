@@ -31,12 +31,22 @@ import {
   waitForToken,
 } from "../utils.ts";
 import { createDraftSignals } from "./chat-draft.ts";
+import type { PreparedNewThreadMessage } from "../chat-page/optimistic-chat-thread-page.ts";
 import { createPlatformEventEntry } from "./platform-feed-events.ts";
 import {
   activeSuggestionImpression$,
   createForYouReadRef,
   forYouSummary$,
 } from "./for-you-sources.ts";
+
+export interface SuggestionPresetAttempt {
+  readonly option: SuggestionOption;
+  readonly direction: Extract<
+    SuggestionDirection,
+    { direction_type: "preset" }
+  >;
+  readonly prepared?: PreparedNewThreadMessage;
+}
 
 type SuggestionMutation =
   | {
@@ -206,13 +216,7 @@ function createSuggestionEntry(item: Suggestion) {
   const optionDraft = createDraftSignals();
   // The chosen action's send, whose progress and failure its sent row shows.
   const sending$ = state<Promise<void> | undefined>(undefined);
-  const presetRetry$ = state<{
-    readonly option: SuggestionOption;
-    readonly direction: Extract<
-      SuggestionDirection,
-      { direction_type: "preset" }
-    >;
-  } | null>(null);
+  const presetRetry$ = state<SuggestionPresetAttempt | null>(null);
   return {
     item,
     ...createSuggestionImpression(item),
