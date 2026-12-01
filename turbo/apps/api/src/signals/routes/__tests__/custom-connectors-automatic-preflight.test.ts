@@ -1,8 +1,11 @@
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { http } from "msw";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
+import { server } from "../../../mocks/server";
+import { createDeferredPromise } from "../../utils";
 import { mockEnv } from "../../../lib/env";
 import {
   createConnectorBddApi,
@@ -398,4 +401,84 @@ describe("Automatic custom connector preflight", () => {
       connectors.listCustomConnectorAccounts(admin, connector.id),
     ).resolves.toStrictEqual([]);
   });
+  it.each(["cimd", "dcr", "none"] as const)(
+    "pf-307 stops %s discovery if the owner changes the definition before consent",
+    async (registration) => {
+      const admin = bdd.user();
+      const previous = installProvider(registration);
+      const connector = await createAutomaticConnector(
+        admin,
+        previous.endpoint,
+      );
+      const nextEndpoint = `https://${uniqueHost("changed-mcp")}/server`;
+      const entered = createDeferredPromise<void>(context.signal);
+      const release = createDeferredPromise<void>(context.signal);
+      onTestFinished(() => {
+        if (!release.settled()) {
+          release.resolve();
+        }
+      });
+      server.use(
+        http.post(previous.endpoint, async () => {
+          if (!entered.settled()) {
+            entered.resolve();
+          }
+          await release.promise;
+        }),
+      );
+
+      const pending = connectors.requestStartCustomConnectorOAuth2(
+        admin,
+        connector.id,
+        [502],
+      );
+      await Promise.race([
+        entered.promise,
+        pending.then(() => {
+          throw new Error("Expected discovery to enter the previous provider");
+        }),
+      ])
+        .then(async () => {
+          await connectors.updateCustomConnector(admin, connector.id, {
+            kind: "mcp",
+            displayName: connector.displayName,
+            endpoint: nextEndpoint,
+            transport: "streamable-http",
+            authMode: "automatic",
+            fields: [],
+            headerInjections: [],
+            queryInjections: [],
+          });
+        })
+        .finally(() => {
+          release.resolve();
+        });
+      const stopped = await pending;
+      expect(stopped.body).toMatchObject({
+        error: { code: "MCP_OAUTH_PROVIDER_UNAVAILABLE" },
+      });
+      expect(previous.registrationBodies).toStrictEqual([]);
+      expect(previous.tokenBodies).toStrictEqual([]);
+      await expect(
+        connectors.listCustomConnectorAccounts(admin, connector.id),
+      ).resolves.toStrictEqual([]);
+
+      const current = installProvider(registration, { endpoint: nextEndpoint });
+      const connectionId = await connectAccount(
+        current,
+        admin,
+        connector.id,
+        { intent: "add" },
+        registration,
+      );
+      expect([...new Set(current.endpointRequests)]).toStrictEqual([
+        nextEndpoint,
+      ]);
+      await expect(
+        connectors.listCustomConnectorAccounts(admin, connector.id),
+      ).resolves.toMatchObject([
+        { id: connectionId, connectionStatus: "connected" },
+      ]);
+    },
+  );
 });
