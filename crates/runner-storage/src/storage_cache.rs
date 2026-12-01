@@ -42,11 +42,10 @@
 //!
 //! Entries above `CACHE_MAX_SIZE`, entries without a content key, and
 //! reuse/repair actions pass through untouched.
-//! For a post-spawn background fill, if the probe says an entry is cache-eligible
-//! but the full response exceeds `CACHE_MAX_SIZE`, the cache rejects publication
-//! and reports a background-fill failure. The original URL has already been handed
-//! to the guest; this failure does not revoke it or retroactively fail storage
-//! application.
+//! A post-spawn background fill downloads only entries with a known,
+//! cache-eligible archive size. A response that exceeds `CACHE_MAX_SIZE`
+//! fails the fill before it can publish. The guest still owns the original
+//! download URL and its storage application result.
 //!
 //! Runtime contract: `file://` URLs produced here identify runner-owned
 //! archives staged under `GUEST_STAGE_DIR` or attached to the apply request.
@@ -2761,16 +2760,6 @@ async fn fetch_cache_target(
     let Some(size) = archive_size else {
         return Ok(CacheFetchOutcome::Skipped);
     };
-    if size > CACHE_MAX_SIZE {
-        info!(
-            name = %target.name,
-            version = %target.version,
-            size,
-            r2_key = crate::r2_download::key_from_url(&target.archive_url).as_deref(),
-            "storage_cache: entry over size limit, passthrough"
-        );
-        return Ok(CacheFetchOutcome::Skipped);
-    }
 
     let body = download_tarball(http, &target.archive_url, Some(size), CACHE_MAX_SIZE).await;
     let bytes = match body {
