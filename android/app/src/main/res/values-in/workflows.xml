@@ -54,6 +54,16 @@
     <string name="workflow_keep_editing">Lanjutkan pengeditan</string>
     <string name="workflow_rules_load_failed">Aturan pemicu tidak dapat dimuat.</string>
     <string name="workflow_mail_from_contains">Pengirim berisi %1$s</string>
+    <string name="workflow_mail_field_body">Isi pesan</string>
+    <string name="workflow_mail_field_cc">Cc</string>
+    <string name="workflow_mail_field_from">Pengirim</string>
+    <string name="workflow_mail_field_subject">Subjek</string>
+    <string name="workflow_mail_field_to">Penerima</string>
+    <string name="workflow_mail_match_contains">%1$s mengandung %2$s</string>
+    <string name="workflow_mail_match_contains_any">%1$s mengandung salah satu dari %2$s</string>
+    <string name="workflow_mail_match_excludes">%1$s tidak mengandung %2$s</string>
+    <string name="workflow_mail_match_excludes_all_terms">%1$s tidak mengandung salah satu dari %2$s</string>
+    <string name="workflow_mail_thread_id">ID thread adalah %1$s</string>
     <string name="workflow_mail_labeled">Label Gmail diterapkan</string>
     <string name="workflow_mail_received">Pesan Gmail diterima</string>
     <string name="workflow_mail_subject_contains">Pesan Gmail · Subjek berisi %1$s</string>

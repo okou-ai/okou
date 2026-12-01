@@ -246,6 +246,14 @@ pub async fn write_private_file(path: &Path, content: &[u8]) -> HostResult<()> {
         .map_err(|e| HostError::Config(e.to_string()))
 }
 
+/// Publish a private file synchronously while the caller retains write authority.
+/// Use this off async workers when authority must cover the physical rename
+/// even if the task observing its result is cancelled.
+pub fn write_private_file_blocking(path: &Path, content: &[u8]) -> HostResult<()> {
+    crate::host_file::write_private_atomic_blocking(path, content, "private file")
+        .map_err(|e| HostError::Config(e.to_string()))
+}
+
 #[cfg(unix)]
 fn ensure_private_dir_exists_without_symlinks(
     path: &Path,

@@ -52,6 +52,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -583,8 +584,9 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
     )
     if (event.recoveryScheduled)
         ForYouParagraph(stringResource(R.string.for_you_automation_recovery))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(
+    val actionSpacing = Arrangement.spacedBy(8.dp)
+    FlowRow(horizontalArrangement = actionSpacing, verticalArrangement = actionSpacing) {
+        Button(
             onClick = { model.act(card.id, ForYouAction.EnableAutomation) },
             enabled = !state.busy,
         ) {

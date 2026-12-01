@@ -192,7 +192,8 @@ internal fun WorkflowRuleRow(
                 else "$nextRun · $label"
             WorkflowSecondary(schedule, small = true)
         } else {
-            ruleDescription(rule)?.let { WorkflowSecondary(it, small = true) }
+            if (rule is WorkflowAutomationVariant3) WorkflowGmailConditions(rule.eventConfig)
+            else ruleDescription(rule)?.let { WorkflowSecondary(it, small = true) }
             if (nextRun != null) WorkflowSecondary(nextRun, small = true)
         }
         if (connectionRequired) {
@@ -357,10 +358,6 @@ private fun ruleDescription(rule: WorkflowAutomation): String? =
     when (rule) {
         is WorkflowAutomationVariant1 -> null
         is WorkflowAutomationVariant2 -> rule.eventConfig.outputPattern
-        is WorkflowAutomationVariant3 ->
-            rule.eventConfig.match?.from?.contains?.let {
-                stringResource(R.string.workflow_mail_from_contains, it)
-            }
         is WorkflowAutomationVariant4 -> rule.eventConfig.labelName
         is WorkflowAutomationVariant11 -> rule.eventConfig.calendarId
         is WorkflowAutomationVariant12 -> rule.eventConfig.calendarId

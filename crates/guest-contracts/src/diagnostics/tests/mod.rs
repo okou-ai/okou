@@ -786,8 +786,6 @@ fn failure_diagnostic_round_trips_bounded_event_delivery_details() {
         drain_timeout: Some(EventDeliveryDrainTimeoutDiagnostic {
             queued_events: 0,
             queued_bytes: 0,
-            carried_events: 0,
-            carried_bytes: 0,
             active_batch: Some(EventDeliveryActiveBatchDiagnostic {
                 first_sequence: 16,
                 last_sequence: 39,

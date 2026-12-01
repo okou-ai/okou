@@ -770,7 +770,7 @@ CI 46608321931 found the older CIMD reauthorization fixture did not model public
 
 #52323 landed during closeout. The upstream audit records the ordered WAV and FLAC MCP upload, send and playback behavior as pf-308. The merge preserves independent pf-094 coverage for WAV.
 
-### Round 79 public API journeys (in progress: 31 / 50 committed)
+### Round 79 public API journeys (in progress, 44 of 50 verified)
 
 Round 79 resumed from PR #50894 head `179ed887` with a deduplicated candidate table (`round-79-candidates.tsv`, 72 unique IDs across existing revisits, slow-setup Run cases, and reserves) targeting 50 distinct canonical IDs of effective improvements (both new rewrites and truly resolved old revisits). Pure probes, held/over-budget items, unchanged re-runs, and split rows are excluded from the count; `vnc-authorization-003` assertions and timing evidence remain untouched.
 
@@ -802,3 +802,9 @@ The second main synchronization carries #52510 into the affected tests. Typing a
 The 23 IDs accepted in the first segment still map to the same executable cases. After the second synchronization they passed a no-CI shuffled rerun. The Feishu delivery readback and callback now overlap, Telegram waits for the real Runner receipts and issues the membership test credential through a shorter public setup, and the suggestion check uses the first Run's own thread. Timeout constants stay at their original tiers. A passing Telegram queue replay recorded 837.1 ms including fixture work at the existing 800 ms tier; cold timing remains sensitive to the sandbox.
 
 The final synchronization includes release metadata through `913da07e`.
+
+The third segment recovered 15 distinct IDs from the existing follow-up pool. Three cover artifact access and snapshots, eleven cover Browser restart, expiry and recovery, and one covers refreshing a Discord attachment without exposing signed URLs or private history. Four use an 800 ms local tier and eleven use a 1000 ms local tier. The authorized restart and disabled-Run denial settle one Browser ID together. Its two tests have independent Givens and both passed. The two provider outage tests only allow their case-specific, expected `BrowserReconcile` warning in the local gate.
+
+The frozen ledger now records 3,157 rewrites, 181 follow-ups and 213 skips. Round 79 has 46 committed rewrites and 44 verified IDs toward the current target. The Claude and Codex subscription removal tests continue to pass their assertions and remain outside the 44 after the ordinary-case timing recheck (248 ms and 229 ms). Six verified IDs remain in the same batch. The cold ledger preserves the Discord cancellation, auto-archive, moved-DM replay and Slack Browser holds.
+
+This segment synchronized main through `6921719e`. The upstream changes added no API source, contract or database differences. The file-size check for temporary inventory files and the Knip cleanup remain part of the final sweep.

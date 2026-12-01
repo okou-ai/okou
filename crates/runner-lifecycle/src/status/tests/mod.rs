@@ -229,6 +229,78 @@ async fn atomic_write_timeout_keeps_ordering_and_coalesces_newer_generation() {
 }
 
 #[tokio::test]
+async fn retained_shutdown_status_keeps_base_dir_lock_through_handoff() {
+    use runner_host::lock::{self, TryLock};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("status.json");
+    let lock_path = dir.path().join("base-dir.lock");
+    let owner_lock = Arc::new(lock::try_acquire(lock_path.clone()).await.unwrap());
+    let started = Arc::new(Notify::new());
+    let release = Arc::new(Semaphore::new(0));
+    let mut predecessor =
+        StatusTracker::new_with_base_dir_lock(path.clone(), 4, None, None, &owner_lock);
+    predecessor.write_gate = Some(StatusWriteGate {
+        generation: 3,
+        phase: StatusWriteGatePhase::AtomicWrite,
+        started: Arc::clone(&started),
+        release: Arc::clone(&release),
+    });
+    let predecessor = Arc::new(predecessor);
+    predecessor.write_initial().await.unwrap();
+    predecessor.set_mode(RunnerMode::Running).await.unwrap();
+
+    tokio::time::pause();
+    let slow_write = tokio::spawn({
+        let predecessor = Arc::clone(&predecessor);
+        async move { predecessor.set_mode(RunnerMode::Stopping).await }
+    });
+    started.notified().await;
+    tokio::time::advance(STATUS_PERSISTENCE_TIMEOUT).await;
+    assert!(matches!(
+        slow_write.await.unwrap(),
+        Err(StatusPersistenceError::Timeout { .. })
+    ));
+    assert!(matches!(
+        predecessor.set_mode(RunnerMode::Stopped).await,
+        Err(StatusPersistenceError::Timeout { .. })
+    ));
+    assert!(matches!(
+        predecessor.retry_unpublished_snapshot().await,
+        Err(StatusPersistenceError::Timeout { .. })
+    ));
+    tokio::time::resume();
+
+    drop(owner_lock);
+    assert!(matches!(
+        lock::try_acquire_or_busy(lock_path.clone()).await.unwrap(),
+        TryLock::Busy
+    ));
+    assert_eq!(read_status(&path)["mode"], "running");
+
+    let settled = predecessor.persistence.settled.notified();
+    release.add_permits(1);
+    tokio::time::timeout(STATUS_PERSISTENCE_TIMEOUT, settled)
+        .await
+        .unwrap();
+    let successor_lock = Arc::new(lock::try_acquire(lock_path).await.unwrap());
+    assert_eq!(read_status(&path)["mode"], "stopped");
+    remove_stale_status_file(&path).await.unwrap();
+    let successor =
+        StatusTracker::new_with_base_dir_lock(path.clone(), 7, None, None, &successor_lock);
+    successor.set_mode(RunnerMode::Running).await.unwrap();
+    let running = read_status(&path);
+    assert_eq!(running["mode"], "running");
+    assert_eq!(running["max_concurrent"], 7);
+
+    assert!(matches!(
+        predecessor.set_mode(RunnerMode::Stopped).await,
+        Err(StatusPersistenceError::Write { .. })
+    ));
+    assert_eq!(read_status(&path), running);
+}
+
+#[tokio::test]
 async fn atomic_write_task_abort_keeps_ordering_and_coalesces_newer_generation() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("status.json");

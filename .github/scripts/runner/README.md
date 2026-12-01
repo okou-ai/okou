@@ -250,6 +250,14 @@ without acquiring lifecycle locks or mutating resources. Each host's inventory
 allows one retry on SSH exit 255 within its original 180-second deadline.
 An incomplete host inventory fails even in dry-run mode.
 
+Full scheduled sweeps pass `--maintain-hosts` to maintain lifecycle lock storage
+and reclaim old `runners/staging-<SHA>` directories. A staging directory is
+eligible after three days once its matching binary directory has aged out.
+The host keeps directories referenced by systemd, mounted or populated
+workspaces, and generations with held lifecycle or Runner base-directory locks.
+The scheduled job reports the number removed per host. A staging inventory
+failure preserves the affected directories and allows the PR sweep to continue.
+
 The controller starts one ephemeral worker per host for small sorted batches.
 An SSH exit 255 before a complete readiness frame permits one reacquisition on
 that host within the original 70-second deadline. Each worker holds the namespace

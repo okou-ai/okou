@@ -335,19 +335,24 @@ private fun WorkspaceSettingsContent(
         WorkspaceSettingsFeedback(settings, ready?.preferences, snackbar, destination)
     }
     val rowFocus = remember { SettingsDestination.entries.associateWith { FocusRequester() } }
+    val emailFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf<SettingsDestination?>(null) }
     var restore by rememberSettingsReturnFocus()
+    var restoreEmail by rememberSettingsFlag()
     fun focusFor(page: SettingsDestination) =
         Modifier.focusRequester(rowFocus.getValue(page)).onFocusChanged {
             if (it.isFocused) focused = page else if (focused == page) focused = null
         }
     fun openPage(page: SettingsDestination) {
+        restoreEmail = false
         restore = page.takeIf { it == focused }
         open(page)
     }
     LaunchedEffect(destination) {
         if (destination == SettingsDestination.Overview) {
-            restore?.let { page -> rowFocus.getValue(page).requestFocus() }
+            if (restoreEmail) emailFocus.requestFocus()
+            else restore?.let { page -> rowFocus.getValue(page).requestFocus() }
+            restoreEmail = false
             restore = null
         }
     }
@@ -478,10 +483,13 @@ private fun WorkspaceSettingsContent(
                             HorizontalDivider()
                             EmailSubscriptionSetting(
                                 settings?.emailSubscription,
+                                modifier = Modifier.focusRequester(emailFocus),
                                 actionsEnabled = actionsEnabled,
                                 startupReadFailed = startupReadFailed,
-                            ) {
-                                openPage(SettingsDestination.Account)
+                            ) { restoreEmailFocus ->
+                                restore = null
+                                restoreEmail = restoreEmailFocus
+                                open(SettingsDestination.Account)
                             }
                         }
                     }

@@ -54,6 +54,16 @@
     <string name="workflow_keep_editing">Continua a modificare</string>
     <string name="workflow_rules_load_failed">Impossibile caricare le regole di attivazione.</string>
     <string name="workflow_mail_from_contains">Il mittente contiene %1$s</string>
+    <string name="workflow_mail_field_body">Corpo del messaggio</string>
+    <string name="workflow_mail_field_cc">CC</string>
+    <string name="workflow_mail_field_from">Mittente</string>
+    <string name="workflow_mail_field_subject">Oggetto</string>
+    <string name="workflow_mail_field_to">Destinatario</string>
+    <string name="workflow_mail_match_contains">%1$s contiene %2$s</string>
+    <string name="workflow_mail_match_contains_any">%1$s contiene uno qualsiasi di %2$s</string>
+    <string name="workflow_mail_match_excludes">%1$s non contiene %2$s</string>
+    <string name="workflow_mail_match_excludes_all_terms">%1$s non contiene nessuno di %2$s</string>
+    <string name="workflow_mail_thread_id">L\'ID della discussione è %1$s</string>
     <string name="workflow_mail_labeled">Etichetta Gmail applicata</string>
     <string name="workflow_mail_received">Messaggio Gmail ricevuto</string>
     <string name="workflow_mail_subject_contains">Messaggio Gmail · L’oggetto contiene %1$s</string>

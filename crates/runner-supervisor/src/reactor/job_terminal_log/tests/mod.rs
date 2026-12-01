@@ -953,8 +953,6 @@ fn diagnostic_failure_logs_bounded_event_delivery_fields() {
         drain_timeout: Some(EventDeliveryDrainTimeoutDiagnostic {
             queued_events: 5,
             queued_bytes: 256,
-            carried_events: 6,
-            carried_bytes: 129,
             active_batch: Some(EventDeliveryActiveBatchDiagnostic {
                 first_sequence: 19,
                 last_sequence: 42,
@@ -1033,8 +1031,6 @@ fn diagnostic_failure_logs_bounded_event_delivery_fields() {
     assert_field_eq(&event, "event_delivery_drain_timeout", "true");
     assert_field_eq(&event, "event_delivery_drain_queued_events", "5");
     assert_field_eq(&event, "event_delivery_drain_queued_bytes", "256");
-    assert_field_eq(&event, "event_delivery_drain_carried_events", "6");
-    assert_field_eq(&event, "event_delivery_drain_carried_bytes", "129");
     assert_field_eq(&event, "event_delivery_drain_active_first_sequence", "19");
     assert_field_eq(&event, "event_delivery_drain_active_last_sequence", "42");
     assert_field_eq(&event, "event_delivery_drain_active_event_count", "24");
@@ -1070,7 +1066,6 @@ fn diagnostic_failure_logs_bounded_event_delivery_fields() {
         "event_delivery_first_failure_final_attempt_number",
         "event_delivery_first_failure_final_attempt_elapsed_ms",
         "event_delivery_drain_queued_bytes",
-        "event_delivery_drain_carried_bytes",
         "event_delivery_drain_active_last_sequence",
         "event_delivery_drain_active_event_count",
         "event_delivery_drain_active_conservative_bytes",

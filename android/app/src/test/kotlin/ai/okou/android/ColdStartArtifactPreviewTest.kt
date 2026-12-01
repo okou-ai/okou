@@ -2,19 +2,27 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactContent
+import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactsRoute
 import android.os.Looper
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -22,8 +30,11 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.core.view.allViews
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
@@ -31,6 +42,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -47,6 +59,7 @@ class ColdStartArtifactPreviewTest {
     @Test
     fun restoredSearchPreviewCanCloseWhileWaitingForTheWorkspace() {
         var closed = false
+        var recovering by mutableStateOf(false)
         compose.setContent {
             OkouTheme(false) {
                 ArtifactsRoute(
@@ -56,14 +69,27 @@ class ColdStartArtifactPreviewTest {
                     onClose = { closed = true },
                     onSource = {},
                     searchArtifactId = "restored-artifact",
+                    startupRecovery = if (recovering) ({ Text("Retry workspace") }) else null,
                 )
             }
         }
         val close = compose.onNodeWithContentDescription("Close artifact preview")
         close.assertIsDisplayed().assertIsEnabled()
+        val toolbar = compose.onNodeWithTag("artifact_image_toolbar")
+        val scope = compose.onNodeWithTag("artifact_preview_scope_title")
+        toolbar.assertHeightIsEqualTo(64.dp)
+        scope.assertTextEquals("Search results")
+        val backTouch = close.fetchSemanticsNode().touchBoundsInRoot
+        val minimumAction = with(compose.density) { 48.dp.roundToPx() }
+        assertTrue(backTouch.width >= minimumAction && backTouch.height >= minimumAction)
+        val originalScope = scope.getUnclippedBoundsInRoot()
         compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
         compose.onNodeWithTag("artifact_preview_loading").assertIsDisplayed()
         compose.onNodeWithTag("artifact_catalog").assertDoesNotExist()
+        compose.runOnIdle { recovering = true }
+        compose.onNodeWithText("Retry workspace").assertIsDisplayed()
+        scope.assertTextEquals("Search results")
+        assertEquals(originalScope, scope.getUnclippedBoundsInRoot())
         close.performClick()
         compose.runOnIdle { assertTrue(closed) }
     }
@@ -71,9 +97,9 @@ class ColdStartArtifactPreviewTest {
     @Test
     @OptIn(ExperimentalTestApi::class)
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun restoredWidePreviewKeepsBackFocusWhenTheModelAttaches() {
+    fun restoredWideFileImageKeepsItsOpeningScopeInsetsAndBackFocus() {
         ChatListApiFixture().use { api ->
-            val fixture = ArtifactApiFixture(api).apply { install() }
+            val fixture = ArtifactApiFixture(api, includeGalleryImages = true).apply { install() }
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             instrumentation.setInTouchMode(false)
             try {
@@ -95,24 +121,109 @@ class ColdStartArtifactPreviewTest {
                 var model by mutableStateOf<ArtifactCatalogModel?>(warm)
                 val restoration = StateRestorationTester(compose)
                 restoration.setContent {
+                    // Restoring the Activity saves warm state before releasing the scoped owner.
+                    DisposableEffect(Unit) { onDispose { model = null } }
                     OkouTheme(false) {
                         ArtifactsRoute(model, emptyList(), 360, onClose = {}, onSource = {})
                     }
                 }
-                val artifact = hasTestTag("artifact_row") and hasText(fixture.summary.title)
+                compose.onNodeWithText("Files").performClick()
+                val opened = fixture.galleryImages.first()
+                compose.onNodeWithTag("artifact_query").performTextReplacement(opened.title)
+                val artifact = hasTestTag("artifact_row") and hasText(opened.title)
                 compose.waitUntilExactlyOneExists(artifact, 10_000)
                 compose.onNode(artifact).performClick()
+                val expand = hasContentDescription("Expand image viewer")
+                compose.waitUntilExactlyOneExists(expand, 10_000)
                 val back = compose.onNodeWithContentDescription("Back to artifacts")
                 back.assertIsDisplayed()
-                compose.runOnIdle { model = null }
+                val startingBack = back.getUnclippedBoundsInRoot()
+                val scope = compose.onNodeWithTag("artifact_preview_scope_title")
+                scope.assertTextEquals("Files")
+                val startingScope = scope.getUnclippedBoundsInRoot()
+                compose.onNodeWithText("All").performClick()
+                compose.onNodeWithTag("artifact_query").performTextReplacement("checklist")
+                compose.waitUntilExactlyOneExists(
+                    hasTestTag("artifact_row") and hasText(fixture.checklist.title),
+                    10_000,
+                )
                 restoration.emulateSavedInstanceStateRestore()
 
+                scope.assertTextEquals("Files")
+                assertEquals(startingScope, scope.getUnclippedBoundsInRoot())
+                assertEquals(startingBack, back.getUnclippedBoundsInRoot())
+                compose.onNode(expand).assertDoesNotExist()
                 back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
                 back.assertIsFocused()
                 compose.runOnIdle { model = scoped }
-                compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview_title"), 10_000)
+                compose.waitUntil(10_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    scoped.state.value.preview(opened.id)?.info?.item?.kind == ArtifactKind.Image
+                }
+                compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
+                back.assertIsFocused()
+                scope.assertTextEquals("Files")
+                assertEquals(startingScope, scope.getUnclippedBoundsInRoot())
+                assertEquals(startingBack, back.getUnclippedBoundsInRoot())
+                compose.onNode(expand).assertIsDisplayed()
+
+                restoration.emulateSavedInstanceStateRestore()
+                back.performClick()
+                compose.onNodeWithText("Files").assertIsSelected()
+                compose.onNodeWithTag("artifact_query").assertTextEquals(opened.title)
+                compose.runOnIdle { model = scoped }
+                compose.waitUntilExactlyOneExists(artifact, 10_000)
+                compose.onNode(artifact).assertIsFocused()
+            } finally {
+                instrumentation.resetInTouchMode()
+            }
+        }
+    }
+
+    @Test
+    fun restoredImageKeepsBackFocusedDuringItsInitialRead() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api, imageDownloadAllowed = true).apply { install() }
+            val imageResponse = CountDownLatch(1)
+            val respond = fixture.imageResponse
+            fixture.imageResponse = {
+                check(imageResponse.await(10, TimeUnit.SECONDS))
+                respond()
+            }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.setInTouchMode(false)
+            try {
+                compose.activityRule.scenario.recreate()
+                val owner = artifactOwner(api)
+                var model by mutableStateOf<ArtifactCatalogModel?>(null)
+                compose.setContent {
+                    OkouTheme(false) {
+                        ArtifactsRoute(
+                            model,
+                            threads = emptyList(),
+                            listWidth = null,
+                            onClose = {},
+                            onSource = {},
+                            searchArtifactId = fixture.image.id,
+                        )
+                    }
+                }
+                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                compose.runOnIdle { model = owner }
+                compose.waitUntilExactlyOneExists(
+                    hasTestTag("artifact_image_loading_skeleton"),
+                    10_000,
+                )
+
+                val back = compose.onNodeWithContentDescription("Close artifact preview")
+                back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                back.assertIsFocused()
+                imageResponse.countDown()
+
+                compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
                 back.assertIsFocused()
             } finally {
+                imageResponse.countDown()
                 instrumentation.resetInTouchMode()
             }
         }
@@ -122,14 +233,7 @@ class ColdStartArtifactPreviewTest {
     fun restoredPresentationKeepsBackFocusAndLoadingThroughTheScopedRead() {
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api).apply { install() }
-            val owner = compose.runOnIdle {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer { ArtifactCatalogModel(api.service.artifacts) { throw it } }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
+            val owner = artifactOwner(api)
             val grantResponse = CountDownLatch(1)
             fixture.beforeSitePreview = { check(grantResponse.await(10, TimeUnit.SECONDS)) }
             var model by mutableStateOf<ArtifactCatalogModel?>(null)
@@ -200,5 +304,14 @@ class ColdStartArtifactPreviewTest {
                 instrumentation.resetInTouchMode()
             }
         }
+    }
+
+    private fun artifactOwner(api: ChatListApiFixture): ArtifactCatalogModel = compose.runOnIdle {
+        ViewModelProvider(
+            compose.activity,
+            viewModelFactory {
+                initializer { ArtifactCatalogModel(api.service.artifacts) { throw it } }
+            },
+        )[ArtifactCatalogModel::class.java]
     }
 }

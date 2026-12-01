@@ -115,18 +115,14 @@ async fn event_delivery_aborts_after_the_global_drain_deadline()
         .ok_or_else(|| io::Error::other("drain scenario omitted active batch"))?;
     assert_eq!(drain.queued_events, 0);
     assert_eq!(drain.queued_bytes, 0);
-    assert_eq!(drain.carried_events, 0);
-    assert_eq!(drain.carried_bytes, 0);
     assert_eq!(
         usize::try_from(failed_batch.event_count)?
             + usize::try_from(drain.queued_events)?
-            + usize::try_from(drain.carried_events)?
             + usize::try_from(active_batch.event_count)?,
         EVENT_COUNT,
         "the exhausted batch and drain snapshot must account for every event"
     );
     assert_eq!(drain.queued_events > 0, drain.queued_bytes > 0);
-    assert_eq!(drain.carried_events > 0, drain.carried_bytes > 0);
     assert!(active_batch.conservative_bytes > 0);
     assert_eq!(
         active_batch.response_state,

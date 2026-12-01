@@ -379,10 +379,6 @@ pub struct EventDeliveryDrainTimeoutDiagnostic {
     pub queued_events: u32,
     /// Conservative bytes still waiting in the bounded queue.
     pub queued_bytes: u64,
-    /// Events held outside the channel for the next batch.
-    pub carried_events: u32,
-    /// Conservative bytes held outside the channel for the next batch.
-    pub carried_bytes: u64,
     /// Logical batch active at the deadline, when one was active.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_batch: Option<EventDeliveryActiveBatchDiagnostic>,

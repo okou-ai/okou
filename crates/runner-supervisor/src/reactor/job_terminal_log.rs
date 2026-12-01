@@ -177,10 +177,6 @@ fn log_job_execution_failed(
                 event_delivery_drain_queued_events =
                     event_delivery_fields.drain_queued_events,
                 event_delivery_drain_queued_bytes = event_delivery_fields.drain_queued_bytes,
-                event_delivery_drain_carried_events =
-                    event_delivery_fields.drain_carried_events,
-                event_delivery_drain_carried_bytes =
-                    event_delivery_fields.drain_carried_bytes,
                 event_delivery_drain_active_first_sequence =
                     event_delivery_fields.drain_active_first_sequence,
                 event_delivery_drain_active_last_sequence =
@@ -318,8 +314,6 @@ struct JobEventDeliveryLogFields<'a> {
     drain_timeout: Option<bool>,
     drain_queued_events: Option<u32>,
     drain_queued_bytes: Option<u64>,
-    drain_carried_events: Option<u32>,
-    drain_carried_bytes: Option<u64>,
     drain_active_first_sequence: Option<u32>,
     drain_active_last_sequence: Option<u32>,
     drain_active_event_count: Option<u32>,
@@ -422,8 +416,6 @@ impl<'a> From<Option<&'a EventDeliveryDiagnostic>> for JobEventDeliveryLogFields
             drain_timeout: drain.map(|_| true),
             drain_queued_events: drain.map(|drain| drain.queued_events),
             drain_queued_bytes: drain.map(|drain| drain.queued_bytes),
-            drain_carried_events: drain.map(|drain| drain.carried_events),
-            drain_carried_bytes: drain.map(|drain| drain.carried_bytes),
             drain_active_first_sequence: drain_active.map(|active| active.first_sequence),
             drain_active_last_sequence: drain_active.map(|active| active.last_sequence),
             drain_active_event_count: drain_active.map(|active| active.event_count),

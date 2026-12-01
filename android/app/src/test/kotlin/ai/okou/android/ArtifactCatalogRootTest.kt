@@ -66,6 +66,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -1028,9 +1029,25 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             try {
                 openChatResources(fixture.sourceTitle)
                 awaitText(fixture.summary.title)
+                val chatResources = ready.chatArtifacts
+                // The related-chats skeleton also changes the list's scroll limit.
+                compose.waitUntil("held append and confirmed related chats", 10_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    val related = chatResources.state.value.relatedChats.confirmed
+                    appendRequests.get() == 1 &&
+                        related?.created != null &&
+                        related.communicating != null
+                }
                 val list = compose.onNodeWithTag("chat_resources_list")
-                list.performScrollToNode(hasTestTag("artifact_row_skeleton"))
-                list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 500f) }
+                list.performScrollToKey("resource-page-feedback")
+                compose.waitUntil("chat resources list reaches the bottom", 10_000) {
+                    val axis =
+                        list
+                            .fetchSemanticsNode()
+                            .config[SemanticsProperties.VerticalScrollAxisRange]
+                    val offset = axis.value()
+                    offset > 0f && offset == axis.maxValue()
+                }
                 retained.assertIsDisplayed().getUnclippedBoundsInRoot()
             } finally {
                 releaseFailure.countDown()

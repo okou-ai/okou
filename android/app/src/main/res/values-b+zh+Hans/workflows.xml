@@ -54,6 +54,16 @@
     <string name="workflow_keep_editing">继续编辑</string>
     <string name="workflow_rules_load_failed">暂时无法加载触发规则。</string>
     <string name="workflow_mail_from_contains">发件人包含%1$s</string>
+    <string name="workflow_mail_field_body">正文</string>
+    <string name="workflow_mail_field_cc">抄送</string>
+    <string name="workflow_mail_field_from">发件人</string>
+    <string name="workflow_mail_field_subject">标题</string>
+    <string name="workflow_mail_field_to">收件人</string>
+    <string name="workflow_mail_match_contains">%1$s包含%2$s</string>
+    <string name="workflow_mail_match_contains_any">%1$s包含%2$s中的任一项</string>
+    <string name="workflow_mail_match_excludes">%1$s不包含%2$s</string>
+    <string name="workflow_mail_match_excludes_all_terms">%1$s不包含%2$s中的任何一项</string>
+    <string name="workflow_mail_thread_id">会话 ID 为%1$s</string>
     <string name="workflow_mail_labeled">邮件添加标签</string>
     <string name="workflow_mail_received">收到邮件</string>
     <string name="workflow_mail_subject_contains">收到邮件 · 标题包含%1$s</string>

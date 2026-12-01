@@ -486,14 +486,14 @@ def inventory_hosts(hosts, user, numbers):
     return results
 
 
-def maintain_host_locks(hosts, user):
+def maintain_hosts(hosts, user):
     source = (HERE / "cleanup-metal-resources.py").read_text()
-    success = True
+    locks_ok = staging_ok = True
     with ThreadPoolExecutor(max_workers=min(len(hosts), 2)) as pool:
         futures = {
             host: pool.submit(
                 run,
-                ["ssh", f"{user}@{host}", "sudo", "python3", "-", "maintain-locks"],
+                ["ssh", f"{user}@{host}", "sudo", "python3", "-", "maintain-host"],
                 input=source,
                 timeout=180,
             )
@@ -505,6 +505,7 @@ def maintain_host_locks(hosts, user):
                 capacity = report["capacity_bytes"]
                 available = report["available_bytes"]
                 expired = report["expired"]
+                staging_removed = report["staging_dirs_removed"]
                 if (
                     any(
                         type(value) is not int
@@ -513,6 +514,10 @@ def maintain_host_locks(hosts, user):
                     or not 0 <= available <= capacity
                     or capacity <= 0
                     or expired < 0
+                    or (
+                        staging_removed is not None
+                        and (type(staging_removed) is not int or staging_removed < 0)
+                    )
                 ):
                     raise ValueError("invalid metal lock maintenance result")
             except (
@@ -523,10 +528,10 @@ def maintain_host_locks(hosts, user):
                 subprocess.SubprocessError,
             ) as error:
                 print(
-                    f"::error::Metal lock maintenance unverified on {host}: {error}",
+                    f"::error::Metal host maintenance unverified on {host}: {error}",
                     file=sys.stderr,
                 )
-                success = False
+                locks_ok = False
                 continue
             print(
                 f"Metal locks on {host}: {available}/{capacity} bytes available, "
@@ -538,7 +543,18 @@ def maintain_host_locks(hosts, user):
                     f"::warning::Metal lock storage below 20% free on {host}",
                     file=sys.stderr,
                 )
-    return success
+            if staging_removed is None:
+                staging_ok = False
+                print(
+                    f"::error::Staging Runner cleanup unverified on {host}",
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    f"Metal staging on {host}: {staging_removed} retired directories removed",
+                    file=sys.stderr,
+                )
+    return locks_ok, staging_ok
 
 
 def reconcile_batch(github, hosts, user, numbers):
@@ -738,9 +754,9 @@ def summarize(decisions):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--maintain-locks",
+        "--maintain-hosts",
         action="store_true",
-        help="maintain lock storage before a full sweep",
+        help="maintain lock storage and reclaim retired staging directories before a full sweep",
     )
     args = parser.parse_args()
     for name in (
@@ -773,13 +789,11 @@ def main():
         parser.error("RUNNER_PR_NUMBERS must be comma-separated positive PR numbers")
     selection = {int(value) for value in requested.split(",")} if requested else None
     dry_run = os.environ.get("DRY_RUN", "false") == "true"
-    if (
-        args.maintain_locks
-        and selection is None
-        and not dry_run
-        and not maintain_host_locks(hosts, user)
-    ):
-        return 1
+    staging_ok = True
+    if args.maintain_hosts and selection is None and not dry_run:
+        locks_ok, staging_ok = maintain_hosts(hosts, user)
+        if not locks_ok:
+            return 1
     started = time.monotonic()
     inventory = inventory_hosts(hosts, user, sorted(selection) if selection else [])
     print(
@@ -832,7 +846,7 @@ def main():
             decisions.update(reconcile_batch(github, hosts, user, batch))
         finally:
             signal.alarm(0)
-    return int(summarize(decisions) or incomplete)
+    return int(summarize(decisions) or not staging_ok)
 
 
 if __name__ == "__main__":

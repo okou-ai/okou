@@ -54,6 +54,16 @@
     <string name="workflow_keep_editing">संपादन जारी रखें</string>
     <string name="workflow_rules_load_failed">ट्रिगर के नियम लोड नहीं हो सके।</string>
     <string name="workflow_mail_from_contains">भेजने वाले में %1$s है</string>
+    <string name="workflow_mail_field_body">संदेश का मुख्य भाग</string>
+    <string name="workflow_mail_field_cc">प्रतिलिपि</string>
+    <string name="workflow_mail_field_from">प्रेषक</string>
+    <string name="workflow_mail_field_subject">विषय</string>
+    <string name="workflow_mail_field_to">प्राप्तकर्ता</string>
+    <string name="workflow_mail_match_contains">%1$s में %2$s शामिल है</string>
+    <string name="workflow_mail_match_contains_any">%1$s में %2$s में से कम से कम एक शामिल है</string>
+    <string name="workflow_mail_match_excludes">%1$s में %2$s शामिल नहीं है</string>
+    <string name="workflow_mail_match_excludes_all_terms">%1$s में %2$s में से कोई भी शामिल नहीं है</string>
+    <string name="workflow_mail_thread_id">थ्रेड ID %1$s है</string>
     <string name="workflow_mail_labeled">Gmail लेबल लगा</string>
     <string name="workflow_mail_received">Gmail संदेश मिला</string>
     <string name="workflow_mail_subject_contains">Gmail संदेश · विषय में %1$s है</string>

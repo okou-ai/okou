@@ -24,6 +24,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -34,9 +36,10 @@ import androidx.lifecycle.compose.currentStateAsState
 @Composable
 internal fun EmailSubscriptionSetting(
     model: EmailSubscriptionSettings?,
+    modifier: Modifier = Modifier,
     actionsEnabled: Boolean = true,
     startupReadFailed: Boolean = false,
-    openAccount: () -> Unit,
+    openAccount: (restoreEmailFocus: Boolean) -> Unit,
 ) {
     val title = stringResource(R.string.settings_email_updates)
     SettingsTrigger(
@@ -50,11 +53,11 @@ internal fun EmailSubscriptionSetting(
                 startupReadFailed,
             )
         },
-    ) { modifier, open ->
+    ) { triggerModifier, open ->
         SettingsRow(
             title,
             leading = { SettingsIcon(R.drawable.ic_mail) },
-            modifier = modifier,
+            modifier = modifier.then(triggerModifier),
             onClick = open,
         )
     }
@@ -65,10 +68,11 @@ private fun EmailSubscriptionSheet(
     title: String,
     model: EmailSubscriptionSettings?,
     dismiss: () -> Unit,
-    openAccount: () -> Unit,
+    openAccount: (restoreEmailFocus: Boolean) -> Unit,
     actionsEnabled: Boolean,
     startupReadFailed: Boolean,
 ) {
+    val inputMode = LocalInputModeManager.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val active = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     val modelState = model?.state?.collectAsStateWithLifecycle()
@@ -148,8 +152,9 @@ private fun EmailSubscriptionSheet(
                 )
                 TextButton(
                     onClick = {
+                        val restoreEmailFocus = inputMode.inputMode == InputMode.Keyboard
                         close()
-                        openAccount()
+                        openAccount(restoreEmailFocus)
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurface),
                 ) {

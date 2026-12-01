@@ -442,6 +442,7 @@ async fn run_start_observed(
             );
         }
     }
+    let base_dir_lock = Arc::new(base_dir_lock);
     let paths = RunnerPaths::new(runner_config.base_dir.clone());
     remove_stale_status_file(&paths.status()).await?;
 
@@ -677,11 +678,12 @@ async fn run_start_observed(
         dns_handle.drain_producer(),
     ]);
 
-    let status = Arc::new(StatusTracker::new(
+    let status = Arc::new(StatusTracker::new_with_base_dir_lock(
         paths.status(),
         estimated_capacity,
         Some(mitm.port()),
         Some(dns_handle.port()),
+        &base_dir_lock,
     ));
 
     // Create provider — handles discovery + claim + complete
