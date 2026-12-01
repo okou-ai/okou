@@ -29,7 +29,7 @@ src/signals/routes/__tests__/vnc-cache-public-run.test.ts	vnc-authority-cache-00
 src/signals/routes/__tests__/vnc-cache-public-run.test.ts	vnc-authority-cache-001 (2/2)	first-accepted	851.0,856.6,876.1	856.6	876.1	1000	0
 src/signals/routes/__tests__/vnc-cache-public-run.test.ts	vnc-authority-cache-002	first-accepted	929.6,912.2,995.7	929.6	995.7	1000	0
 src/signals/routes/__tests__/ssh-live-inventory-public-run.test.ts	ssh-access-001	first-held	-	-	-	-	-
-src/signals/routes/__tests__/ssh-live-inventory-public-run.test.ts	ssh-access-003	first-accepted	619.7,644.0,709.6	644.0	709.6	800	0
+src/signals/routes/__tests__/ssh-live-inventory-public-run.test.ts	ssh-access-003	old-follow-up-accepted	619.7,644.0,709.6	644.0	709.6	800	0
 src/signals/routes/__tests__/ssh-live-inventory-public-run.test.ts	ssh-access-005	first-accepted	683.8,666.2,671.1	671.1	683.8	800	0
 src/signals/routes/__tests__/ssh-live-inventory-public-run.test.ts	ssh-access-006	first-accepted	914.1,912.7,925.0	914.1	925.0	1000	0
 src/signals/routes/__tests__/vnc-rsa-profile-public-run.test.ts	vnc-rsa-aes-001	first-accepted	784.8,678.1,699.9	699.9	784.8	800	0
@@ -39,7 +39,7 @@ src/signals/routes/__tests__/runner-memory-publication.test.ts	memory-publicatio
 src/signals/routes/__tests__/runner-memory-publication.test.ts	memory-publication-authorization-007 (2/2)	first-sweep-original-shape	934.3,927.3,937.2	934.3	937.2	1000	0
 src/signals/routes/__tests__/runner-memory-publication.test.ts	memory-publication-authorization-002	first-overlimit-held	1113.3,1099.8,1126.8	1113.3	1126.8	check-failures	3
 src/signals/routes/__tests__/runner-memory-publication.test.ts	memory-publication-authorization-002	first-overlimit-held	989.3,1070.3,1064.4	1064.4	1070.3	split-or-slow-setup	0
-src/signals/routes/__tests__/runner-memory-publication.test.ts	memory-publication-authorization-006	first-accepted	791.5,804.5,784.6	791.5	804.5	1000	0
+src/signals/routes/__tests__/runner-memory-publication.test.ts	memory-publication-authorization-006	old-follow-up-accepted	791.5,804.5,784.6	791.5	804.5	1000	0
 src/signals/routes/__tests__/runner-memory-publication.test.ts	memory-publication-authorization-007 (1/2)	first-accepted	890.7,877.4,871.9	877.4	890.7	1000	0
 src/signals/routes/__tests__/runner-memory-publication.test.ts	memory-publication-authorization-007 (2/2)	first-accepted	910.0,898.7,914.4	910.0	914.4	1000	0
 src/signals/routes/__tests__/runner-memory-publication.test.ts	run-reads.bdd-010	first-accepted	914.5,894.9,878.2	894.9	914.5	1000	0

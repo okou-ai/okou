@@ -752,15 +752,15 @@ Main was synchronized at bdea7fa7. #52288 extends assertions in existing Runner 
 
 ### Round 78 public API journeys
 
-Round 78 opens with 17 carried candidates and 33 reserves across Chat, public Run reads, billing, Workflows, message integrations and device access. The opening table excludes earlier cold runs, completed probes, pass2-hard rows and completed audits. One canonical ID represents all of its split execution rows.
+Round 78 opens with 17 carried candidates and 33 reserves across Chat, public Run reads, billing, Workflows, message integrations and device access. The opening table was screened against earlier cold runs, pass2-hard rows and completed audits. The closeout removed two older B04 probes from first-sweep accounting. One canonical ID represents all of its split execution rows.
 
 Main was synchronized at f37d5441. #52269 makes first input and initial Project publication atomic through the public Chat send route. The nine inherited tests passed in one no-CI API run, at 176–571 ms sequential durations. Eight independent business outcomes are queued under pf-294 through pf-301 for qualification. The mixed validation case is recorded under pf-302. The inherited tests remain unchanged and are separate from first-sweep accounting.
 
 The old VNC approval case vnc-authorization-003 failed all three isolated 800 ms runs with samples of 965.3/964.7/983.2 ms. At 1000 ms the first set recorded 1032.6/946.0/806.3 ms with one failure. The second set recorded 803.7/735.4/855.1 ms with no failures, and the full VNC approval file passed 5/5 at seed 27182 while probing the 1000 ms tier. The earlier 885.3 ms probe is preserved in the round 77 evidence. A stable allowed tier remains unconfirmed, so the existing constant and assertions were retained.
 
-At T+40, 12 unique IDs had been handled (8 rewritten and 4 held). The next batches moved to the VNC and SSH reserves. At T+80, the first sweep covered 31 of 50 unique IDs. 23 passed rewrite and 8 were recorded for follow-up. The frozen ledger has 3111 rewrites, 226 revisits and 214 skips.
+At T+40, 12 unique IDs had been handled (8 rewritten and 4 held). The next batches moved to the VNC and SSH reserves. The final historical cross-check confirmed 29 first-sweep IDs against the target of 50. 21 passed rewrite and 8 were recorded for follow-up. The successful rewrites of the B04 Memory publication and SSH first-host cases count as two older follow-ups. The frozen ledger has 3111 rewrites, 226 revisits and 214 skips.
 
-Accepted Run execution rows by tier were 0 at 400 ms, 0 at 600 ms, 8 at 800 ms and 17 at 1000 ms. The comparable outstanding pool moved from 248 to 232 after adding 13 upstream selections. The separate pool above 1000 ms moved from 43 to 49. The cold ledger preserves the original and independent Given samples.
+Accepted first-sweep Run execution rows by tier were 0 at 400 ms, 0 at 600 ms, 8 at 800 ms and 15 at 1000 ms. Two older follow-up execution rows used 1000 ms. The comparable outstanding pool moved from 248 to 232 after adding 13 upstream selections and settling both older open cases. The separate pool above 1000 ms moved from 43 to 49. The cold ledger preserves the original and independent Given samples.
 
 The existing VNC approval was rechecked separately. Stripe had zero retests and retains 129 pending execution rows across nine files, including 67 at their original 400 ms tier. The two TikTok timing samples and the ledger entries for X pricing, retired routes, VNC status and Atom retry remain available.
 

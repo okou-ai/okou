@@ -23,7 +23,7 @@ connector-account-default-wakeups-001	previous-reserve	run-slow-setup	src/signal
 connector-runtime-wakeups-001	previous-reserve	run-slow-setup	src/signals/routes/__tests__/connector-runtime-wakeups.test.ts
 discord-ingress-007	previous-reserve	unresolved-audit	src/signals/routes/__tests__/discord-ingress.test.ts
 memory-publication-authorization-002	previous-reserve	run-slow-setup	src/signals/routes/__tests__/memory-publication-authorization.test.ts
-memory-publication-authorization-006	previous-reserve	run-slow-setup	src/signals/routes/__tests__/memory-publication-authorization.test.ts
+memory-publication-authorization-006	previous-reserve	reclassified as older B04 follow-up	src/signals/routes/__tests__/memory-publication-authorization.test.ts
 memory-publication-authorization-007	previous-reserve	run-slow-setup	src/signals/routes/__tests__/memory-publication-authorization.test.ts
 phone-use-010	previous-reserve	run-slow-setup	src/signals/routes/__tests__/phone-use.test.ts
 pf-200	previous-reserve	post-freeze	src/signals/routes/__tests__/shared-thread-attachments.test.ts
@@ -41,7 +41,7 @@ webhooks-callbacks.bdd-059	previous-reserve	run-slow-setup	src/signals/routes/__
 webhooks-callbacks.bdd-061	previous-reserve	run-slow-setup	src/signals/routes/__tests__/webhooks-callbacks.bdd.test.ts
 image-io-generate-009	frozen-reserve	run-slow-setup	src/signals/routes/__tests__/image-io-generate.test.ts
 ssh-access-001	frozen-reserve	run-slow-setup	src/signals/routes/__tests__/ssh-access.test.ts
-ssh-access-003	frozen-reserve	run-slow-setup	src/signals/routes/__tests__/ssh-access.test.ts
+ssh-access-003	frozen-reserve	reclassified as older B04 follow-up	src/signals/routes/__tests__/ssh-access.test.ts
 ssh-access-005	frozen-reserve	run-slow-setup	src/signals/routes/__tests__/ssh-access.test.ts
 ssh-access-006	frozen-reserve	run-slow-setup	src/signals/routes/__tests__/ssh-access.test.ts
 vnc-rsa-aes-001	frozen-reserve	run-slow-setup	src/signals/routes/__tests__/vnc-rsa-aes.test.ts
