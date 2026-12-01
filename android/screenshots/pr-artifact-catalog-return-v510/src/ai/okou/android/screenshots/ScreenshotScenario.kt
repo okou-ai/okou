@@ -20,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -129,10 +130,12 @@ class ScreenshotScenario {
         tap(By.text("Files"))
         setQuery("launch")
         val first = node(By.text(fixture.summary.title)).visibleBounds
+        val catalogRight = node(editor).visibleBounds.right
         val openingItem = fixture.allItems.single { it.title == "Launch reference 11" }
         val openingRow = By.text(openingItem.title)
         repeat(3) {
-            if ((device.findObject(scoped(openingRow))?.visibleBounds?.height() ?: 0) < 48) {
+            val bounds = device.findObject(scoped(openingRow))?.visibleBounds
+            if (bounds == null || bounds.height() < first.height()) {
                 val x = first.centerX()
                 assertTrue(device.swipe(x, device.displayHeight - 90, x, first.bottom + 30, 35))
                 device.waitForIdle()
@@ -145,7 +148,19 @@ class ScreenshotScenario {
         fixture.removedCatalogIds = setOf(openingItem.id)
         scenario.moveToState(Lifecycle.State.CREATED)
         scenario.moveToState(Lifecycle.State.RESUMED)
-        assertTrue(device.wait(Until.gone(scoped(openingRow)), 10_000))
+        assertTrue(
+            "The opening row leaves the catalog while its preview stays open",
+            device.wait(
+                object : Condition<UiDevice, Boolean> {
+                    override fun apply(device: UiDevice): Boolean =
+                        device.findObjects(scoped(openingRow)).none {
+                            it.visibleBounds.centerX() < catalogRight
+                        }
+                },
+                10_000,
+            ),
+        )
+        node(openingRow)
 
         setQuery("checklist")
         node(By.text(fixture.checklist.title))
