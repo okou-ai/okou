@@ -1,4 +1,4 @@
-use crate::binary_logging::BinaryLoggingFixture;
+use crate::binary_logging::{BinaryLoggingFixture, assert_stale_cleanup};
 use crate::process::CommandExecution;
 use crate::support::create_tar_gz;
 use cli_test_support::directory_permissions::DirectoryPermissions;
@@ -62,6 +62,15 @@ fn input_permission_failures_exit_nonzero_without_removing_existing_inputs() {
             b"alternate instructions",
             "{phase}"
         );
+        if phase == "stale-cleanup" {
+            let ops = fixture.ops_entries().unwrap();
+            assert_stale_cleanup(&ops, false, "requested_1");
+            let total = ops
+                .iter()
+                .find(|op| op["action_type"] == "guest_storage_apply_cleanup")
+                .expect("missing cleanup total");
+            assert_eq!(total["success"], false);
+        }
     }
 }
 

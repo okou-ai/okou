@@ -143,7 +143,7 @@ pub(super) fn assert_action_types_present(actions: &[String], expected_actions: 
     }
 }
 
-fn assert_stale_cleanup(ops: &[Value], success: bool, requested: &str) {
+pub(super) fn assert_stale_cleanup(ops: &[Value], success: bool, requested: &str) {
     let assert_operation = |name: &str, is_wall: bool| {
         let matching: Vec<_> = ops.iter().filter(|op| op["action_type"] == name).collect();
         assert_eq!(matching.len(), 1, "expected one {name}: {ops:?}");
