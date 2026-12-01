@@ -11,12 +11,15 @@ use crate::tailscale::{
 use std::{
     collections::VecDeque,
     future::Future,
-    pin::Pin,
+    pin::{Pin, pin},
     sync::{Arc, Mutex},
     task::{Context, Poll},
     time::{Duration, Instant},
 };
-use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::{
+    io::{AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    time,
+};
 use tokio_util::{
     codec::{Encoder, Framed},
     sync::CancellationToken,
@@ -204,46 +207,77 @@ impl Shared {
     }
     pub(super) async fn pump(&mut self) {
         std::future::poll_fn(|cx| {
-            assert!(
-                Pin::new(&mut self.driver).poll(cx).is_pending(),
-                "actual retained relay driver stopped"
-            );
-            for service in &mut self.services {
-                service.poll(cx, self.node, &mut self.sides);
-            }
-            let active = self
-                .services
-                .iter()
-                .rposition(|service| service.frames.is_some());
-            for side in &mut self.sides {
-                let packets = side.pump(self.epoch.elapsed().as_millis() as i64);
-                if let Some(active) = active {
-                    for packet in packets {
-                        self.services[active].enqueue(side.key, packet);
-                    }
-                }
-                // No absent/old transport packet is replayed into a replacement.
-                // Original SDK TCP/WireGuard owners retain protocol retries.
-            }
-            for service in &mut self.services {
-                service.flush(cx);
-            }
-            assert!(Pin::new(&mut self.driver).poll(cx).is_pending());
+            self.poll_peers(cx);
             Poll::Ready(())
         })
         .await;
     }
+    fn poll_peers(&mut self, cx: &mut Context<'_>) {
+        assert!(
+            Pin::new(&mut self.driver).poll(cx).is_pending(),
+            "actual retained relay driver stopped"
+        );
+        for service in &mut self.services {
+            service.poll(cx, self.node, &mut self.sides);
+        }
+        let active = self
+            .services
+            .iter()
+            .rposition(|service| service.frames.is_some());
+        for side in &mut self.sides {
+            let packets = side.pump(self.epoch.elapsed().as_millis() as i64);
+            if let Some(active) = active {
+                for packet in packets {
+                    self.services[active].enqueue(side.key, packet);
+                }
+            }
+            // No absent/old transport packet is replayed into a replacement.
+            // Original SDK TCP/WireGuard owners retain protocol retries.
+        }
+        for service in &mut self.services {
+            service.flush(cx);
+        }
+    }
     pub(super) async fn finish<F: Future>(&mut self, future: F) -> F::Output {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        let mut future = Box::pin(future);
-        loop {
-            self.pump().await;
-            tokio::select! { biased; result=&mut future=>return result, _=tokio::task::yield_now()=>{} }
+        let deadline = time::Instant::now() + Duration::from_secs(5);
+        let mut timer = pin!(time::sleep_until(deadline));
+        let mut future = pin!(future);
+        let mut a_commands = pin!(self.sides[0].wait_for_cmd());
+        let mut b_commands = pin!(self.sides[1].wait_for_cmd());
+        std::future::poll_fn(|cx| {
+            // The caller can enqueue listen, accept, read or write commands
+            // on either peer. Register both receivers before polling it.
+            for (side, mut commands) in self
+                .sides
+                .iter_mut()
+                .zip([a_commands.as_mut(), b_commands.as_mut()])
+            {
+                while let Poll::Ready(request) = commands.as_mut().poll(cx) {
+                    side.process_one_cmd(request.expect("peer netstack retains its sender"));
+                    commands.as_mut().set(side.wait_for_cmd());
+                }
+            }
+            self.poll_peers(cx);
+            if let Poll::Ready(result) = future.as_mut().poll(cx) {
+                return Poll::Ready(result);
+            }
             assert!(
-                tokio::time::Instant::now() < deadline,
+                time::Instant::now() < deadline,
                 "actual shared TLS/DERP/TCP deadline"
             );
-        }
+            let wake_at = self
+                .sides
+                .iter_mut()
+                .filter_map(|side| side.next_deadline(self.epoch))
+                .map(time::Instant::from_std)
+                .fold(deadline, std::cmp::min);
+            timer.as_mut().reset(wake_at);
+            if timer.as_mut().poll(cx).is_ready() {
+                cx.waker().wake_by_ref();
+            }
+            Poll::Pending
+        })
+        .await
     }
     pub(super) async fn transfer(
         &mut self,
