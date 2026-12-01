@@ -597,6 +597,58 @@ test(
 );
 
 test(
+  "internal-callbacks-teams-001 steers a Teams personal follow-up with the current activity context",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled();
+    const firstId = "deployment-first";
+    const followupId = "deployment-followup";
+    const prompt = "Include the deployment owners";
+    const run = await fixture.receive(
+      inbox.personal("Review the deployment", firstId),
+    );
+    const { runId, sandboxToken } = run;
+    await expect(
+      runs.nextSteerableInput(sandboxToken, runId),
+    ).resolves.toStrictEqual({ input: null });
+    await fixture.owner.run(() => {
+      return deliver(inbox.personal(prompt, followupId));
+    });
+    const { input } = await runs.nextSteerableInput(sandboxToken, runId);
+    if (!input) {
+      throw new Error("Expected the queued Teams follow-up");
+    }
+    const events = await canonical(run, inbox.actor);
+    expect(events).toContainEqual(
+      expect.objectContaining({ id: input.eventId, eventType: "input.prompt" }),
+    );
+    for (const expected of [
+      prompt,
+      `Tenant ID: ${inbox.installation.teamsTenantId}`,
+      `Conversation ID: a:personal-${inbox.installation.fixtureId}`,
+      "Conversation type: personal",
+      `Activity ID: ${followupId}`,
+      `Thread ID: ${followupId}`,
+    ]) {
+      expect(input.prompt).toContain(expected);
+    }
+    expect(input.prompt).not.toContain(`Activity ID: ${firstId}`);
+    expect(input.prompt).not.toMatch(/Team ID:|Channel ID:/u);
+    await expect(
+      runs.declareSteeredInput(sandboxToken, runId, input.eventId),
+    ).resolves.toStrictEqual({ outcome: "steered" });
+    await expect(
+      runs.nextSteerableInput(sandboxToken, runId),
+    ).resolves.toStrictEqual({ input: null });
+    await complete(run);
+    await expect(runs.readRun(inbox.actor, runId)).resolves.toMatchObject({
+      status: "completed",
+    });
+  },
+);
+
+test(
   "teams-bot-026 accepts ordinary work between Teams connection commands",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
