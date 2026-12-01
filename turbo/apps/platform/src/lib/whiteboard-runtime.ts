@@ -29,9 +29,11 @@ export interface WhiteboardEditorProps {
 export async function loadWhiteboardEditor(): Promise<{
   default: ComponentType<WhiteboardEditorProps>;
 }> {
+  const assetPath = new URL(import.meta.env.BASE_URL, window.location.href)
+    .pathname;
   window.EXCALIDRAW_ASSET_PATH = new URL(
     "assets/whiteboard-assets-v0.18.1/",
-    new URL(import.meta.env.BASE_URL, window.location.href),
+    new URL(assetPath, window.location.origin),
   ).href;
   return await import("../views/okou-page/whiteboard-editor.tsx");
 }

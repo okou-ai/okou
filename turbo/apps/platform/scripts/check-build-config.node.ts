@@ -522,7 +522,7 @@ await test("only the whiteboard runtime may dynamically load the exact editor ta
   );
 });
 
-await test("workers and Pandoc stay on the app origin and PDF fonts use the default asset URL", async () => {
+await test("workers, Pandoc, and whiteboard assets stay on the app origin while PDF fonts keep the default URL", async () => {
   const loaded = await productionConfigPromise;
 
   assert.ok(loaded);
@@ -545,6 +545,14 @@ await test("workers and Pandoc stay on the app origin and PDF fonts use the defa
   assert.deepEqual(renderBuiltUrl("assets/pandoc-AbCd1234.wasm", context), {
     runtime: 'location.origin + "/okou-app/assets/pandoc-AbCd1234.wasm"',
   });
+  for (const filename of [
+    "assets/whiteboard-editor-AbCd1234.js",
+    "assets/whiteboard-editor-AbCd1234.css",
+  ]) {
+    assert.deepEqual(renderBuiltUrl(filename, context), {
+      runtime: `location.origin + "/okou-app/${filename}"`,
+    });
+  }
   for (const filename of [
     "assets/NotoSansCJKsc-Regular-AbCd1234.otf",
     "assets/index-AbCd1234.js",
@@ -1264,6 +1272,13 @@ async function assertWhiteboardAssets(
     );
   });
   assert.ok(whiteboard?.type === "chunk");
+  const entry = outputs.find((item) => {
+    return item.type === "chunk" && item.isEntry;
+  });
+  assert.ok(entry?.type === "chunk");
+  assert.ok(
+    entry.code.includes(`location.origin + "/okou-app/${whiteboard.fileName}"`),
+  );
   assert.ok(whiteboard.moduleIds);
   assert.ok(
     whiteboard.moduleIds.some((id) => {
