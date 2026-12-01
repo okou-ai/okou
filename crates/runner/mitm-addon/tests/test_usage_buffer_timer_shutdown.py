@@ -178,6 +178,57 @@ def test_timer_flush_reschedules_when_flush_owner_is_busy(tmp_path):
     )
 
 
+@pytest.mark.parametrize("owner_busy", [False, True], ids=["available-owner", "busy-owner"])
+def test_superseded_timer_leaves_final_retry_to_replacement(tmp_path, owner_busy):
+    enqueue = RecordingEnqueue(return_value=False)
+    flush_owner_lock = _InstrumentedFlushOwnerLock()
+    timers = install_recording_usage_timer(
+        enqueue_webhook=enqueue,
+        flush_owner_lock=flush_owner_lock,
+    )
+    control_root = tmp_path / "delivery-control"
+    usage.buffer_source_usage_events(
+        "https://api.test/api/webhooks/run/usage-event",
+        "token-a",
+        "run-1",
+        [event(source_key="source-1", quantity=10)],
+        str(tmp_path / "proxy.jsonl"),
+    )
+    retry_budget = usage_buffer.MAX_RETAINED_USAGE_BATCH_RETRIES
+    for _ in range(retry_budget - 1):
+        assert usage.flush_usage_events(trigger="runner") == 0
+
+    superseded = timers[-1]
+    assert usage.flush_usage_events(trigger="runner") == 0
+    replacement = timers[-1]
+    assert superseded.cancelled
+    assert replacement is not superseded
+
+    if owner_busy:
+        flush_owner_lock.occupy()
+    try:
+        # Model a timer thread that passed its cancellation check before replacement.
+        superseded.callback()
+    finally:
+        if owner_busy:
+            flush_owner_lock.relinquish()
+
+    assert enqueue.call_count == retry_budget
+    assert replacement.started
+    assert not replacement.cancelled
+    assert timers[-1] is replacement
+    assert_pending(control_root, flows=0, buffered=1, reports=0)
+    # Even briefly taking ownership would make the replacement defer its own flush.
+    assert flush_owner_lock.acquire_modes == [True] * retry_budget
+
+    enqueue.return_value = True
+    replacement.callback()
+
+    assert enqueue.call_count == retry_budget + 1
+    assert enqueue.last_call.payload == enqueue.payloads[0]
+    assert_pending(control_root, flows=0, buffered=0, reports=0)
+
+
 def test_shutdown_flush_waits_for_active_timer_flush_and_drains_live_usage(tmp_path):
     flush_owner_lock = _InstrumentedFlushOwnerLock()
     timer_enqueue_started = threading.Event()
