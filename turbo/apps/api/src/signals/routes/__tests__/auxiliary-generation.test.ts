@@ -1,3 +1,4 @@
+import { mcpSendChatMessageOutputSchema } from "@okouai/api-contracts/contracts/mcp-chat-tools";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { sanitizeArtifactFilename } from "../../../lib/file-url";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -10,6 +11,7 @@ import { testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -24,6 +26,7 @@ import {
   mockGoogleText,
   vertexTextResponse,
 } from "./helpers/google-text";
+import { createMcpWebApi } from "./helpers/mcp-web-api";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
@@ -162,6 +165,16 @@ describe("auxiliary generation outcomes", () => {
       run: owner.run,
     };
   }
+
+  it(
+    "pf-316 titles an MCP voice chat from its recordings when the input also has source metadata",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(readVoiceTitles("mcp")).resolves.toStrictEqual([
+        "Quarterly renewal voice memo",
+      ]);
+    },
+  );
 
   it(
     "auxiliary-generation-002 titles the thread from a usable completion",
@@ -468,147 +481,194 @@ describe("auxiliary generation outcomes", () => {
     },
   );
 
+  async function readVoiceTitles(source: "web" | "mcp") {
+    const fixture = createChatEventsFixture(context);
+    const member = await createBuiltInChatMember(fixture);
+    const privateBucket = env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
+    if (!privateBucket) {
+      throw new Error("Expected R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
+    }
+
+    const uploadPrivateClip = async (
+      filename: string,
+      contentType: string,
+      bytes: Buffer,
+    ) => {
+      const prepared = await fixture.chat.prepareUpload(member.actor, {
+        filename,
+        contentType,
+        size: bytes.byteLength,
+      });
+      member.storage.addObject({
+        bucket: privateBucket,
+        key: `private-artifacts/${prepared.id}/${sanitizeArtifactFilename(filename)}`,
+        body: bytes,
+        contentType,
+        size: bytes.byteLength,
+      });
+      await fixture.chat.completeUpload(member.actor, { id: prepared.id });
+      return {
+        id: prepared.id,
+        mimeType: contentType,
+        base64: bytes.toString("base64"),
+      };
+    };
+
+    const [uploadedFirst, uploadedSecond] = await Promise.all([
+      uploadPrivateClip(
+        "clip-one.wav",
+        "audio/wav",
+        Buffer.from("RIFF-first-voice-recording-payload"),
+      ),
+      uploadPrivateClip(
+        "clip-two.webm",
+        "audio/webm",
+        Buffer.from("WEBM-second-voice-recording-payload"),
+      ),
+    ]);
+    // Order clips descending by id so SQL/UUID ordering cannot mask clip order.
+    const orderedClips =
+      uploadedFirst.id.toLowerCase() > uploadedSecond.id.toLowerCase()
+        ? [uploadedFirst, uploadedSecond]
+        : [uploadedSecond, uploadedFirst];
+
+    const capturedAudio: {
+      readonly mimeType: string;
+      readonly data: string;
+    }[] = [];
+    let capturedUserPrompt = "";
+
+    mockGoogleText();
+    server.use(
+      http.post(VERTEX_TEXT_URL, async ({ request }) => {
+        const body = parseVoiceTitleRequest(await request.json());
+        const userContent = body.contents.find((entry) => {
+          return entry.role === "user";
+        });
+        const textParts: string[] = [];
+        const audioParts: {
+          readonly mimeType: string;
+          readonly data: string;
+        }[] = [];
+        for (const part of userContent?.parts ?? []) {
+          if ("text" in part) {
+            textParts.push(part.text);
+          } else {
+            audioParts.push(part.inlineData);
+          }
+        }
+        capturedUserPrompt = textParts.join("\n");
+        capturedAudio.push(...audioParts);
+
+        const matchesExpectedOrder =
+          audioParts.length === 2 &&
+          audioParts[0]?.mimeType === orderedClips[0]?.mimeType &&
+          audioParts[0]?.data === orderedClips[0]?.base64 &&
+          audioParts[1]?.mimeType === orderedClips[1]?.mimeType &&
+          audioParts[1]?.data === orderedClips[1]?.base64;
+
+        return vertexTextResponse(
+          matchesExpectedOrder
+            ? "Quarterly renewal voice memo"
+            : "Unexpected clip ordering",
+        );
+      }),
+    );
+
+    const userMessage = {
+      version: 1 as const,
+      parts: [
+        {
+          type: "voice" as const,
+          clips: orderedClips.map(({ id: fileId }) => {
+            return { fileId };
+          }),
+        },
+      ],
+    };
+    const threadId = await member.run(async () => {
+      if (source === "mcp") {
+        const mcp = createMcpWebApi(context);
+        const sent = await mcp.call(
+          mcp.authorize(member.actor)(),
+          "send_chat_message",
+          { userMessage },
+        );
+        expect(
+          sent.isError,
+          JSON.stringify(sent.structuredContent),
+        ).toBeFalsy();
+        return mcpSendChatMessageOutputSchema.parse(sent.structuredContent)
+          .threadId;
+      }
+      const sent = await fixture.chat.requestSendEvent(
+        member.actor,
+        {
+          prompt: "[Voice message: 2 clips]",
+          model: null,
+          userMessage,
+          hasTextContent: true,
+        },
+        [201],
+      );
+      if (sent.status !== 201) {
+        throw new Error("Expected voice-only chat send to be accepted");
+      }
+      return sent.body.threadId;
+    });
+
+    await flushWaitUntilForTest();
+
+    const events = await readThreadLifecycleEvents(
+      fixture,
+      member.actor,
+      threadId,
+    );
+    if (source === "mcp") {
+      const { events: messages } = await fixture.chat.listThreadEvents(
+        member.actor,
+        threadId,
+      );
+      expect(messages).toContainEqual(
+        expect.objectContaining({
+          eventType: "input.prompt",
+          runId: expect.any(String),
+          userMessage: expect.objectContaining({
+            parts: expect.arrayContaining([
+              expect.objectContaining({
+                type: "voice",
+                clips: orderedClips.map(({ id: fileId }) => {
+                  return expect.objectContaining({ fileId });
+                }),
+              }),
+              expect.objectContaining({
+                kind: "mcp",
+                type: "source",
+                clientId: "mcp_test_client",
+              }),
+            ]),
+          }),
+        }),
+      );
+    }
+    expect(capturedUserPrompt).toContain(
+      "Listen to the attached voice clips in order",
+    );
+    expect(capturedAudio).toStrictEqual(
+      orderedClips.map((clip) => {
+        return { mimeType: clip.mimeType, data: clip.base64 };
+      }),
+    );
+    return renamedTitles(events);
+  }
+
   it(
     "pf-059 titles a voice-only conversation from its private recordings in order",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const fixture = createChatEventsFixture(context);
-      const member = await createBuiltInChatMember(fixture);
-      const privateBucket = env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
-      if (!privateBucket) {
-        throw new Error("Expected R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
-      }
-
-      const uploadPrivateClip = async (
-        filename: string,
-        contentType: string,
-        bytes: Buffer,
-      ) => {
-        const prepared = await fixture.chat.prepareUpload(member.actor, {
-          filename,
-          contentType,
-          size: bytes.byteLength,
-        });
-        member.storage.addObject({
-          bucket: privateBucket,
-          key: `private-artifacts/${prepared.id}/${sanitizeArtifactFilename(filename)}`,
-          body: bytes,
-          contentType,
-          size: bytes.byteLength,
-        });
-        await fixture.chat.completeUpload(member.actor, { id: prepared.id });
-        return {
-          id: prepared.id,
-          mimeType: contentType,
-          base64: bytes.toString("base64"),
-        };
-      };
-
-      const [uploadedFirst, uploadedSecond] = await Promise.all([
-        uploadPrivateClip(
-          "clip-one.wav",
-          "audio/wav",
-          Buffer.from("RIFF-first-voice-recording-payload"),
-        ),
-        uploadPrivateClip(
-          "clip-two.webm",
-          "audio/webm",
-          Buffer.from("WEBM-second-voice-recording-payload"),
-        ),
-      ]);
-      // Order clips descending by id so SQL/UUID ordering cannot mask clip order.
-      const orderedClips =
-        uploadedFirst.id.toLowerCase() > uploadedSecond.id.toLowerCase()
-          ? [uploadedFirst, uploadedSecond]
-          : [uploadedSecond, uploadedFirst];
-
-      const capturedAudio: {
-        readonly mimeType: string;
-        readonly data: string;
-      }[] = [];
-      let capturedUserPrompt = "";
-
-      mockGoogleText();
-      server.use(
-        http.post(VERTEX_TEXT_URL, async ({ request }) => {
-          const body = parseVoiceTitleRequest(await request.json());
-          const userContent = body.contents.find((entry) => {
-            return entry.role === "user";
-          });
-          const textParts: string[] = [];
-          const audioParts: {
-            readonly mimeType: string;
-            readonly data: string;
-          }[] = [];
-          for (const part of userContent?.parts ?? []) {
-            if ("text" in part) {
-              textParts.push(part.text);
-            } else {
-              audioParts.push(part.inlineData);
-            }
-          }
-          capturedUserPrompt = textParts.join("\n");
-          capturedAudio.push(...audioParts);
-
-          const matchesExpectedOrder =
-            audioParts.length === 2 &&
-            audioParts[0]?.mimeType === orderedClips[0]?.mimeType &&
-            audioParts[0]?.data === orderedClips[0]?.base64 &&
-            audioParts[1]?.mimeType === orderedClips[1]?.mimeType &&
-            audioParts[1]?.data === orderedClips[1]?.base64;
-
-          return vertexTextResponse(
-            matchesExpectedOrder
-              ? "Quarterly renewal voice memo"
-              : "Unexpected clip ordering",
-          );
-        }),
-      );
-
-      const sent = await member.run(() => {
-        return fixture.chat.requestSendEvent(
-          member.actor,
-          {
-            prompt: "[Voice message: 2 clips]",
-            model: null,
-            userMessage: {
-              version: 1,
-              parts: [
-                {
-                  type: "voice",
-                  clips: orderedClips.map((clip) => {
-                    return { fileId: clip.id };
-                  }),
-                },
-              ],
-            },
-            hasTextContent: true,
-          },
-          [201],
-        );
-      });
-      if (sent.status !== 201) {
-        throw new Error("Expected voice-only chat send to be accepted");
-      }
-
-      await flushWaitUntilForTest();
-
-      const events = await readThreadLifecycleEvents(
-        fixture,
-        member.actor,
-        sent.body.threadId,
-      );
-      expect(renamedTitles(events)).toStrictEqual([
+      await expect(readVoiceTitles("web")).resolves.toStrictEqual([
         "Quarterly renewal voice memo",
       ]);
-      expect(capturedUserPrompt).toContain(
-        "Listen to the attached voice clips in order",
-      );
-      expect(capturedAudio).toStrictEqual(
-        orderedClips.map((clip) => {
-          return { mimeType: clip.mimeType, data: clip.base64 };
-        }),
-      );
     },
   );
 });
