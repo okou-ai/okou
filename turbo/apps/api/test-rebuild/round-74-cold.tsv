@@ -12,3 +12,12 @@ src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	artifac
 src/signals/routes/__tests__/chat-source-permalinks-public-run.test.ts	chat-event-annotations-001	first-sweep	1044.0,808.4,790.3	808.4	1044.0	-	1
 src/signals/routes/__tests__/chat-source-permalinks-public-run.test.ts	chat-event-annotations-005	first-sweep	667.0,683.4,657.4	667.0	683.4	800	0
 src/signals/routes/__tests__/chat-source-permalinks-public-run.test.ts	chat-event-annotations-001	first-sweep	749.0,713.7,763.4	749.0	763.4	-	0
+src/signals/routes/__tests__/native-chat-read-state-public-run.test.ts	chat-thread-read-cursor-001	first-sweep	707.8,660.9,638.6	660.9	707.8	800	0
+src/signals/routes/__tests__/native-chat-read-state-public-run.test.ts	chat-thread-read-cursor-006	first-sweep	612.2,595.2,611.2	611.2	612.2	800	0
+src/signals/routes/__tests__/native-chat-read-state-public-run.test.ts	ios-notifications-001	first-sweep	903.7,886.4,870.9	886.4	903.7	1000	0
+src/signals/routes/__tests__/native-chat-read-state-public-run.test.ts	ios-notifications-002	first-sweep	749.3,735.8,759.1	749.3	759.1	800	0
+src/signals/routes/__tests__/native-chat-read-state-public-run.test.ts	ios-notifications-007	first-sweep	743.2,737.1,731.7	737.1	743.2	800	0
+src/signals/routes/__tests__/native-chat-read-state-public-run.test.ts	ios-notifications-003 (1/2)	first-sweep	801.4,833.0,848.7	833.0	848.7	1000	0
+src/signals/routes/__tests__/native-chat-read-state-public-run.test.ts	ios-notifications-003 (2/2)	first-sweep	790.9,755.2,808.5	790.9	808.5	1000	0
+src/signals/routes/__tests__/native-chat-read-state-public-run.test.ts	ios-notifications-006 (1/2)	first-sweep	879.9,819.5,818.9	819.5	879.9	1000	0
+src/signals/routes/__tests__/native-chat-read-state-public-run.test.ts	ios-notifications-006 (2/2)	first-sweep	667.2,639.4,657.4	657.4	667.2	800	0
