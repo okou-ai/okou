@@ -175,12 +175,7 @@ test("keeps connected accounts visible without offering to add another", async (
   await openModels(false);
   const group = await providerGroup("Google AI");
   await group.findByText("pilot@gmail.com");
-  expect(
-    within(screen.getByRole("region", { name: "Google AI" })).queryByRole(
-      "button",
-      { name: "Connect account" },
-    ),
-  ).toBeNull();
+  expect(group.queryByText("Connect account")).toBeNull();
 });
 
 function catalogWithGemini() {
