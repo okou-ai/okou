@@ -2,7 +2,10 @@ import { command, computed, state, type Computed } from "ccstate";
 import { animationFrame } from "signal-timers";
 import { artifactReferencesContract } from "@okouai/api-contracts/client/artifact-references";
 import { artifactCatalogContract } from "@okouai/api-contracts/client/artifact-catalog";
-import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
+import type {
+  ArtifactDetail,
+  ArtifactSummary,
+} from "@okouai/api-contracts/contracts/artifact-catalog";
 import { toast } from "@okouai/ui/components/ui/sonner";
 
 import { accept } from "../lib/accept.ts";
@@ -21,7 +24,7 @@ type PreviewDeletionIdentity = Computed<
 >;
 
 export const emptyArtifactDeletionDetail$ = computed(() => {
-  return Promise.resolve<ArtifactSummary | null>(null);
+  return Promise.resolve<ArtifactDetail | null>(null);
 });
 
 const internalArtifactCatalogRevision$ = state(0);
@@ -86,7 +89,7 @@ function createArtifactDeletionDetails(
     | ((
         createClient: ApiClientFactory,
         identity: ArtifactDeletionIdentity,
-      ) => Promise<ArtifactSummary | null>)
+      ) => Promise<ArtifactDetail | null>)
     | null
   >(null);
   // Shared pages carry source resource IDs. Only an owner-scoped catalog read
