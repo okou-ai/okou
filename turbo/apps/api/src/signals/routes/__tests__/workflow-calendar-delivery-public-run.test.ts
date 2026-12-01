@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { webhookGoogleCalendarContract } from "@okouai/api-contracts/contracts/webhooks";
 import {
@@ -18,10 +19,12 @@ import {
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { webhooksGoogleCalendarRoutes } from "../webhooks-google-calendar";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
+import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import {
@@ -85,7 +88,11 @@ function threadOf(execution: RunnerExecutionInput) {
 
 function calendarProvider(requestedAt: number) {
   const watches: { id: string; token: string; resource: string }[] = [];
-  const state: { items: object[] } = { items: [] };
+  const state: {
+    items: object[];
+    stopStatus: number;
+    stops: (string | null)[];
+  } = { items: [], stopStatus: 204, stops: [] };
   server.use(
     http.get(`${origin}/calendars/:id`, () => {
       return HttpResponse.json({ id: "primary" });
@@ -107,8 +114,9 @@ function calendarProvider(requestedAt: number) {
         expiration: String(requestedAt + 7 * 86_400_000),
       });
     }),
-    http.post(`${origin}/channels/stop`, () => {
-      return new HttpResponse(null, { status: 204 });
+    http.post(`${origin}/channels/stop`, ({ request }) => {
+      state.stops.push(request.headers.get("authorization"));
+      return new HttpResponse(null, { status: state.stopStatus });
     }),
   );
   function event(summary: string, revision: number) {
@@ -123,8 +131,8 @@ function calendarProvider(requestedAt: number) {
       end: { dateTime: new Date(requestedAt + 90_000_000).toISOString() },
     };
   }
-  function push(number: number) {
-    const [watch] = watches;
+  function push(number: number, watchIndex = 0) {
+    const watch = watches[watchIndex];
     if (!watch) {
       throw new Error("Expected the Calendar watch");
     }
@@ -139,7 +147,7 @@ function calendarProvider(requestedAt: number) {
       },
     });
   }
-  return { state, event, push };
+  return { state, event, push, pushWatch: push };
 }
 
 type CalendarEvent =
@@ -480,5 +488,80 @@ test(
       }),
     );
     expect(linked).toStrictEqual(new Set([rootRun.runId, firstRun.runId]));
+  },
+);
+
+test(
+  "webhooks-google-calendar-009 retires the old watch when Google rejects stop and dispatches the selected account",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const flow = await calendarWorkflow();
+    await flow.create("google-calendar-event-created");
+    flow.state.stopStatus = 500;
+    await flow.owner.run(() => {
+      mockGoogleCalendarConnectorOAuth({
+        subject: "selected-calendar-member",
+        email: "selected-calendar@example.test",
+        accessToken: "selected-calendar-token",
+      });
+      return reads.connectConnector(flow.actor, "google-calendar");
+    });
+    const headers = session(flow.actor);
+    const [accounts, thread] = await Promise.all([
+      createConnectorBddApi(context).listBuiltinConnectorAccounts(
+        flow.actor,
+        "google-calendar",
+      ),
+      accept(
+        workflows.chatThread({
+          headers,
+          params: { workflowId: flow.workflowId },
+        }),
+        [200],
+      ),
+    ]);
+    expect(accounts).toHaveLength(2);
+    const selected = accounts.find(({ isDefault }) => {
+      return !isDefault;
+    });
+    if (!selected) {
+      throw new Error("Expected a distinct Calendar account");
+    }
+    const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
+      chatConnectorAccessContract,
+    );
+    await accept(
+      access.setThreadCurrent({
+        headers,
+        params: { threadId: thread.body.chatThreadId },
+        body: {
+          target: { kind: "builtin", connectorSlug: "google-calendar" },
+          connectionId: selected.id,
+        },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+    expect(flow.state.stops).toStrictEqual(["Bearer calendar-access-token"]);
+
+    const title = "Review the upcoming release";
+    flow.state.items = [flow.event(title, 1)];
+    const retired = await accept(flow.pushWatch(1), [401]);
+    expect(retired.body).toStrictEqual({ error: "Unauthorized" });
+    expect(runners.receivedDispatches(flow.owner.runnerGroup)).toStrictEqual(
+      [],
+    );
+
+    const redirected = await accept(flow.pushWatch(1, 1), [200]);
+    expect(redirected.body).toStrictEqual(dispatchedOnce);
+    const execution = await flow.next();
+    expect(
+      execution.secretConnectorMetadataMap?.GOOGLE_CALENDAR_TOKEN,
+    ).toStrictEqual({
+      sourceType: "connector",
+      sourceId: selected.id,
+    });
+    expect(threadOf(execution)).toBe(thread.body.chatThreadId);
+    expect(execution.prompt).toContain(title);
   },
 );
