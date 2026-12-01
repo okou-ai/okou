@@ -902,15 +902,19 @@ class ConnectorModel(
             throw ApiFailure.IncompatibleResponse()
         }
         updateAction {
-            val externalCodeSessionId =
+            val authorization =
                 when (val previous = it.authorization) {
-                    is ConnectorAuthorization.External -> previous.sessionId
-                    is ConnectorAuthorization.Receipt -> previous.externalCodeSessionId
-                    else -> null
+                    is ConnectorAuthorization.Browser ->
+                        ConnectorAuthorization.Receipt(receipt, fromBrowser = true)
+                    is ConnectorAuthorization.External ->
+                        ConnectorAuthorization.Receipt(
+                            receipt,
+                            externalCodeSessionId = previous.sessionId,
+                        )
+                    is ConnectorAuthorization.Receipt -> previous
+                    else -> ConnectorAuthorization.Receipt(receipt)
                 }
-            it.copy(
-                authorization = ConnectorAuthorization.Receipt(receipt, externalCodeSessionId),
-            )
+            it.copy(authorization = authorization)
         }
         val connected = service.accountIsConnected(target.slug, receipt)
         val accounts = service.accounts(target.slug)

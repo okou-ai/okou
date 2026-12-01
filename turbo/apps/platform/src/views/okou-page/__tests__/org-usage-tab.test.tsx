@@ -16,7 +16,7 @@ import {
 } from "./workspace-billing-fixtures.ts";
 const context = testContext();
 
-test("org-usage-tab-001 Finance's credit history shows the grant date, addition and remaining amount together", async () => {
+test("org-usage-tab-001 Finance sees when each credit addition expires, including permanent credits", async () => {
   setBilling(context, () => {
     return billing("pro", {
       credits: 12_000,
@@ -30,6 +30,15 @@ test("org-usage-tab-001 Finance's credit history shows the grant date, addition 
           createdAt: "2026-03-01T12:00:00Z",
           expiresAt: april,
         },
+        {
+          id: "purchased-grant",
+          source: "credit_purchase",
+          label: "Pay as you go",
+          amount: 4000,
+          remaining: 4000,
+          createdAt: "2026-03-01T12:00:00Z",
+          expiresAt: "2999-12-31T00:00:00Z",
+        },
       ],
     });
   });
@@ -39,8 +48,11 @@ test("org-usage-tab-001 Finance's credit history shows the grant date, addition 
   expect(within(card).getByText("12,000")).toBeInTheDocument();
   const grant = within(card).getByTestId("credit-grants-march-grant");
   expect(grant).toHaveTextContent("Mar 1, 2026");
+  expect(within(grant).getByText("Apr 1, 2026")).toBeInTheDocument();
   expect(grant).toHaveTextContent("+10,000");
   expect(grant).toHaveTextContent("8,000");
+  const purchased = within(card).getByTestId("credit-grants-purchased-grant");
+  expect(within(purchased).getByText("Never expires")).toBeInTheDocument();
   for (const label of [
     "March internal grant",
     "Pro credits",

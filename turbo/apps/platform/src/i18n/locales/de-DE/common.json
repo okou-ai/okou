@@ -1442,6 +1442,7 @@
       "grantsTable": {
         "credits": "Credits",
         "date": "Datum",
+        "expires": "Gültig bis",
         "left": "Übrig"
       },
       "member": "Mitglied",

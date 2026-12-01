@@ -119,13 +119,16 @@ function settings(role: "member" | "admin", section = "usage", origin = "/") {
     },
   });
 }
-test("personal-usage-tab-001 Theo sees his own purchased and bonus additions with remaining balances", async () => {
+test("personal-usage-tab-001 Theo sees each purchased and bonus addition with its expiry and remaining balance", async () => {
   balances({
     purchasedCredits: 20_000,
     totalCredits: 20_400,
     bonusCredits: 400,
     hasUsagePack: true,
-    creditGrants: [grant("purchased", 25_000, 20_000), grant("bonus", 400)],
+    creditGrants: [
+      grant("purchased", 25_000, 20_000),
+      { ...grant("bonus", 400), expiresAt: "2026-03-28T12:00:00Z" },
+    ],
   });
   setBilling(context, () => {
     return billing("pro", { credits: 12_500 });
@@ -137,17 +140,22 @@ test("personal-usage-tab-001 Theo sees his own purchased and bonus additions wit
     within(card).getByTestId("usage-pack-credit-purchased"),
   ).toHaveAccessibleName(/Purchased.*20,000/u);
   expect(within(card).getByText("Credit additions")).toBeInTheDocument();
-  for (const label of ["Date", "Credits", "Left"]) {
-    expect(within(card).getByText(label)).toBeInTheDocument();
-  }
-  for (const [id, amount, left] of [
-    ["purchased-march", "+25,000", "20,000"],
-    ["bonus-march", "+400", "400"],
+  const table = within(card).getByRole("table", { name: "Credit additions" });
+  expect(
+    queryAllByRoleFast("columnheader", table).map((header) => {
+      return header.textContent;
+    }),
+  ).toStrictEqual(["Date", "Expires", "Credits", "Left"]);
+  for (const [id, expires, amount, left] of [
+    ["purchased-march", "Apr 1, 2026", "+25,000", "20,000"],
+    ["bonus-march", "Mar 28, 2026", "+400", "400"],
   ]) {
-    const row = within(card).getByTestId("usage-pack-credit-grants-" + id);
-    for (const text of ["Mar 2, 2026", amount, left]) {
-      expect(within(row).getByText(text)).toBeInTheDocument();
-    }
+    const row = within(table).getByTestId("usage-pack-credit-grants-" + id);
+    expect(
+      queryAllByRoleFast("cell", row).map((cell) => {
+        return cell.textContent;
+      }),
+    ).toStrictEqual(["Mar 2, 2026", expires, amount, left]);
   }
   expect(screen.queryByTestId("credit-balance-info")).toBeNull();
   expect(screen.queryByTestId("credit-balance-see-usage")).toBeNull();
@@ -272,6 +280,7 @@ test("personal-usage-tab-009 Mira can distinguish a funded member, an unfunded m
   const entry = row.parentElement!;
   expect(within(entry).getByText("20,000")).toBeInTheDocument();
   expect(within(entry).getByText("Mar 2, 2026")).toBeInTheDocument();
+  expect(within(entry).getByText("Apr 1, 2026")).toBeInTheDocument();
   entry.focus();
   await screen.findByText("Purchased", {
     selector: "[data-slot=tooltip-content] *",

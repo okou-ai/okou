@@ -1438,6 +1438,7 @@
       "grantsTable": {
         "credits": "积分",
         "date": "日期",
+        "expires": "到期日期",
         "left": "剩余"
       },
       "member": "成员",

@@ -304,6 +304,41 @@ PY
     std::fs::set_permissions(path, perms).unwrap();
 }
 
+fn write_control_only_mitmdump(path: &Path) {
+    // The lifecycle tests hold the TCP listener. The direct child serves real
+    // addon control requests without having to rebind the readiness port.
+    std::fs::write(
+        path,
+        with_addon_python(
+            r#"#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n%s\n' "$TMPDIR" "$OKOU_MITMDUMP_RUNTIME_DIR" > "$0.env"
+exec @ADDON_PYTHON@ - "$@" <<'PY'
+import signal
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(sys.argv[sys.argv.index("--scripts") + 1]).parent))
+from runner_control import ControlServer
+@ADDON_REGISTRY_OWNER@
+control = ControlServer(
+    Path(option("okou_control_socket_dir")),
+    option("okou_usage_state_id"),
+    registry_owner,
+)
+control.start()
+while True:
+    signal.pause()
+PY
+"#,
+        ),
+    )
+    .unwrap();
+    let mut perms = std::fs::metadata(path).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(path, perms).unwrap();
+}
+
 fn write_forking_ready_mitmdump(path: &Path) {
     std::fs::write(
         path,
@@ -1149,7 +1184,7 @@ async fn spawn_mitmdump_kills_child_when_handle_is_dropped() {
     let home = HomePaths::with_root(dir.path().join("home"));
     prepare_test_ca(&home).await;
     let fake_mitmdump = dir.path().join("fake-mitmdump");
-    write_fake_listening_mitmdump(&fake_mitmdump);
+    write_control_only_mitmdump(&fake_mitmdump);
 
     let config = ProxyConfig {
         mitmdump_bin: fake_mitmdump.clone(),
@@ -1167,13 +1202,14 @@ async fn spawn_mitmdump_kills_child_when_handle_is_dropped() {
     };
     let (crash_tx, _crash_rx) = mpsc::channel(1);
     let stopping = Arc::new(AtomicBool::new(false));
-    let port = find_available_port().unwrap();
+    let readiness_listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let readiness_port = readiness_listener.local_addr().unwrap().port();
 
     let runtime = acquire_test_runtime(&config).await;
     let child = spawn_mitmdump(
         &config,
         &runtime,
-        port,
+        readiness_port,
         &crash_tx,
         &stopping,
         "usage-state-test",
@@ -1205,7 +1241,7 @@ fn dropped_mitmdump_without_current_runtime_preserves_launch_for_recovery() {
     let dir = tempfile::tempdir().unwrap();
     let home = HomePaths::with_root(dir.path().join("home"));
     let fake_mitmdump = dir.path().join("fake-mitmdump");
-    write_fake_listening_mitmdump(&fake_mitmdump);
+    write_control_only_mitmdump(&fake_mitmdump);
     let config = test_proxy_config(dir.path(), &home, fake_mitmdump.clone());
     let tokio_runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -1216,10 +1252,12 @@ fn dropped_mitmdump_without_current_runtime_preserves_launch_for_recovery() {
         let runtime = acquire_test_runtime(&config).await;
         let (crash_tx, _crash_rx) = mpsc::channel(1);
         let stopping = Arc::new(AtomicBool::new(false));
+        let readiness_listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let readiness_port = readiness_listener.local_addr().unwrap().port();
         let child = spawn_mitmdump(
             &config,
             &runtime,
-            find_available_port().unwrap(),
+            readiness_port,
             &crash_tx,
             &stopping,
             "usage-state-test",

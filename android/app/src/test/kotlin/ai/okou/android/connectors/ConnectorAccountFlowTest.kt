@@ -471,7 +471,33 @@ class ConnectorAccountFlowTest {
                 reopen.assertIsEnabled().performClick()
                 check.assertIsEnabled()
                 fixture.reauthorizeCalendar()
-                check.performClick()
+                val releaseReceipt = CountDownLatch(1)
+                val releaseAccount = CountDownLatch(1)
+                fixture.oauthCompletionReplyGate = releaseReceipt
+                fixture.calendarReadbackReplyGate = releaseAccount
+                try {
+                    check.performClick()
+                    awaitText("Checking…")
+                    val checking = compose.onNodeWithText("Checking…")
+                    checking.assertIsNotEnabled()
+                    assertEquals(checkBounds, checking.getUnclippedBoundsInRoot())
+                    compose.onNodeWithText("Checking account…").assertDoesNotExist()
+                    reopen.assertIsNotEnabled()
+                    compose.onNodeWithText("Cancel").assertIsNotEnabled()
+                    compose.onNode(hasText("协作日历") and onSheet).assertIsDisplayed()
+
+                    releaseReceipt.countDown()
+                    compose.waitUntil(10_000) {
+                        compose.runOnIdle { fixture.calendarReadbackStarted.count == 0L }
+                    }
+                    reopen.assertIsNotEnabled()
+                    checking.assertIsNotEnabled()
+                    assertEquals(checkBounds, checking.getUnclippedBoundsInRoot())
+                    compose.onNode(hasText("协作日历") and onSheet).assertIsDisplayed()
+                } finally {
+                    releaseReceipt.countDown()
+                    releaseAccount.countDown()
+                }
                 awaitText("Enable by default")
                 compose.onNode(hasText("协作日历") and onSheet).assertIsDisplayed()
                 compose.onNode(hasText("team@example.com") and onSheet).assertIsDisplayed()

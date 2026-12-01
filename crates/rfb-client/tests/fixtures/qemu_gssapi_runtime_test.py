@@ -517,10 +517,11 @@ class RuntimeInputs(unittest.TestCase):
 
     def test_inventory_cli_real_default_node_limit_and_first_excess(self):
         # Actual production-default boundary, not a fake provider/native run.
-        parent = os.fspath(self.runtime)
+        parent_fd = os.open(self.runtime, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, parent_fd)
         directory_indices = range(qemu_gssapi.IMMUTABLE_NODE_LIMIT - 1)
         for index in directory_indices:
-            os.mkdir(f"{parent}/n{index:05d}")
+            os.mkdir(f"n{index:05d}", dir_fd=parent_fd)
         command = [sys.executable, '-I', '-S', '-B', str(qemu_gssapi.__file__),
                    '--runtime-dir', str(self.runtime), '--inventory-only']
         output = self.root / 'public-measurement.json'
@@ -543,7 +544,7 @@ class RuntimeInputs(unittest.TestCase):
         # directory. The temporary root still handles any remaining contents.
         with contextlib.suppress(OSError):
             for index in directory_indices:
-                os.rmdir(f"{parent}/n{index:05d}")
+                os.rmdir(f"n{index:05d}", dir_fd=parent_fd)
 
     def test_regular_size_budget_refuses_before_reading_sparse_data(self):
         path = self.runtime / 'sparse-public.canary'

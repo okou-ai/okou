@@ -203,6 +203,7 @@ readonly OFFICIAL_RESULT_EMAIL_RUNTIME_RETIREMENT_PATH=turbo/packages/db/src/mig
 readonly OFFICIAL_RESULT_EMAIL_STORAGE_CONTRACTION_PATH=turbo/packages/db/src/migrations/1386_drop_official_result_email_storage.sql
 readonly OFFICIAL_WORKFLOW_STORAGE_RETIREMENT_PATH=turbo/packages/db/src/migrations/1638_retire_official_workflow_installation_state.sql
 readonly ARTIFACT_STORAGE_RETIREMENT_PATH=turbo/packages/db/src/migrations/1658_drop_retired_artifact_tables_and_rename_shares.sql
+readonly WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_PATH=turbo/packages/db/src/migrations/1660_retire_legacy_workflow_attachment_ownership.sql
 readonly SSH_NEEDS_REBIND_INDEPENDENT_PATH=turbo/packages/db/src/runtime/ssh-connection.ts
 
 fail() {
@@ -802,6 +803,16 @@ if [[ ! "$artifact_storage_retirement_commit" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 if ! git merge-base --is-ancestor "$artifact_storage_retirement_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates the Artifact storage retirement: ${artifact_storage_retirement_commit}."
+fi
+
+# The 1660 release removed the cron and staff route that read the dropped table.
+workflow_backfill_runtime_retirement_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_PATH" | sed -n '1p')
+if [[ ! "$workflow_backfill_runtime_retirement_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged Workflow backfill runtime retirement on main."
+fi
+if ! git merge-base --is-ancestor "$workflow_backfill_runtime_retirement_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Workflow backfill runtime retirement: ${workflow_backfill_runtime_retirement_commit}."
 fi
 
 # The first API release with archive readers only prepares storage. Physical
