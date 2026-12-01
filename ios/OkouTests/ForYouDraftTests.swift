@@ -81,6 +81,85 @@ final class ForYouDraftTests: XCTestCase {
     XCTAssertEqual(sent.userMessage, document)
   }
 
+  func testPresetReplaysUncertainInputAndUsesRefreshedCardAfterRejection() async throws {
+    let cardID = "74000000-0000-4000-8000-000000000004"
+    let original = "Summarize the report"
+    let revised = "Summarize the revised report"
+    let conflict = "First input identity is already in use"
+    let sends = Mutex<[MessageJSON]>([])
+    let fixture = ChatHTTPFixture { request in
+      switch (request.httpMethod, request.url?.path) {
+      case ("GET", "/api/feed/items"):
+        let prompt = sends.withLock { $0.count < 2 ? original : revised }
+        return ChatHTTPResponse(
+          body: """
+            {"items":[{"id":"\(cardID)","type":"suggestion","priority":0,
+              "createdAt":"\(storeDate)","updatedAt":"\(storeDate)","expiresAt":"2026-12-07T08:00:00Z",
+              "state":{"status":"active","selectedOptionId":null,"feedbacks":[]},
+              "content":{"title":"Report ready","rationale":"There is a new report",
+                "options":[{"id":"summarize","label":"Summarize","description":"Read the report",
+                  "threadId":null,"draft":{"draftUserMessage":{"version":1,"parts":[
+                    {"type":"text","text":"\(prompt)"}]},"draftAttachments":null}}],
+                "customOption":{"id":"custom","threadId":null,"draft":{"draftUserMessage":{
+                  "version":1,"parts":[{"type":"feedback","quote":"There is a new report","note":[]}]},
+                  "draftAttachments":null}}}}]}
+            """)
+      case ("POST", "/api/chat/events"):
+        let input = try JSONDecoder().decode(MessageJSON.self, from: chatRequestBody(request))
+        let count = sends.withLock {
+          $0.append(input)
+          return $0.count
+        }
+        if count == 1 { throw URLError(.networkConnectionLost) }
+        guard input["prompt"]?.string == revised else {
+          return ChatHTTPResponse(
+            status: 409,
+            body: #"{"error":{"code":"CONFLICT","message":"\#(conflict)"}}"#)
+        }
+        guard let threadID = input["clientThreadId"]?.string else {
+          throw URLError(.cannotParseResponse)
+        }
+        return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(threadID)\"}")
+      case ("GET", "/api/feed/summary"):
+        return ChatHTTPResponse(body: #"{"hasUnread":false}"#)
+      case ("GET", "/api/chat-threads/snapshot"):
+        return threadSnapshot(title: "No chats", threadIDs: [])
+      case ("GET", "/api/chat-threads/events"):
+        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+      default: throw URLError(.unsupportedURL)
+      }
+    }
+    let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
+    addTeardownBlock { @MainActor in await workspace.close().value }
+
+    let store = workspace.forYou
+    await store.beginVisit()
+    let first = try XCTUnwrap(store.current)
+    guard case .suggestion(let offered) = first.content else {
+      return XCTFail("Expected the original preset")
+    }
+    let option = try XCTUnwrap(offered.options.first)
+    _ = await store.choose(first, option: option)
+    _ = await store.choose(first, option: option)
+    XCTAssertEqual(store.error, conflict)
+
+    await store.load()
+    let refreshed = try XCTUnwrap(store.current)
+    guard case .suggestion(let updated) = refreshed.content else {
+      return XCTFail("Expected the refreshed preset")
+    }
+    let updatedOption = try XCTUnwrap(updated.options.first)
+    _ = await store.choose(refreshed, option: updatedOption)
+    XCTAssertNil(store.current)
+    let requests = sends.withLock { $0 }
+    XCTAssertEqual(requests.count, 3)
+    let originalRequest = try XCTUnwrap(requests.first)
+    XCTAssertEqual(requests.dropFirst().first, originalRequest)
+    XCTAssertEqual(requests.last?["prompt"]?.string, revised)
+    XCTAssertNotEqual(requests.last?["clientEventId"], originalRequest["clientEventId"])
+    XCTAssertNotEqual(requests.last?["clientThreadId"], originalRequest["clientThreadId"])
+  }
+
   func testSuggestionKeepsItsSourceWhenTheOriginalDraftHasAChatMention() async throws {
     let mention = MessageJSON.object([
       "type": .string("chat_thread"), "threadId": .string(storeThreadID),

@@ -165,6 +165,7 @@ final class ForYouStore {
         }
       case .newChat(let title, let draft):
         guard let document = draft.draftUserMessage, document.isSupported else {
+          selections[card.id] = nil
           throw ChatError.composerUnavailable
         }
         do {
@@ -176,6 +177,12 @@ final class ForYouStore {
           remove(card)
           refresh = true
           return
+        } catch let failure as APIClientError {
+          if let status = failure.statusCode, [400, 403, 404, 409, 422].contains(status) {
+            // A rejected input leaves the card available for a new selection.
+            selections[card.id] = nil
+          }
+          throw failure
         }
         try Task.checkCancellation()
         workspace?.requestRefresh(.threadList)
