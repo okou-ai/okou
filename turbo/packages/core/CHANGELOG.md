@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.895.0](https://github.com/okou-ai/okou/compare/core-v8.894.0...core-v8.895.0) (2026-12-01)
+
+
+### Features
+
+* roll out member-wide connector account access ([#52321](https://github.com/okou-ai/okou/issues/52321)) ([05a9370](https://github.com/okou-ai/okou/commit/05a9370cd5961e38f41d0356224d8eb49c740d2c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.151.1
+
 ## [8.894.0](https://github.com/okou-ai/okou/compare/core-v8.893.1...core-v8.894.0) (2026-12-01)
 
 
