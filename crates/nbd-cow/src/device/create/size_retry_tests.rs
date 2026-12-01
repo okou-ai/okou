@@ -368,13 +368,14 @@ async fn size_retry_transfers_only_the_successful_attempt() {
     assert_eq!(lease.index(), second.index);
     assert_eq!(device.0.device_index(), second.index);
     assert_eq!(device.0.cow_file(), cow);
-    assert!(!device.0.shutdown.is_cancelled());
+    assert!(!device.0.dispatch.shutdown.is_cancelled());
     assert!(!device.0.disconnected);
-    assert_eq!(device.0.server_handles.len(), NUM_CONNECTIONS);
+    assert_eq!(device.0.dispatch.handles.len(), NUM_CONNECTIONS);
     assert!(
         device
             .0
-            .server_handles
+            .dispatch
+            .handles
             .iter()
             .all(|handle| !handle.is_finished())
     );

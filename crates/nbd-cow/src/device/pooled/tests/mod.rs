@@ -5,7 +5,6 @@ use std::sync::{
 };
 
 use crate::{BLOCK_SIZE, DEFAULT_FLUSH_THRESHOLD, cow, cow_io, pool};
-use tokio_util::sync::CancellationToken;
 
 use super::*;
 
@@ -58,8 +57,7 @@ impl PooledDestroyHarness {
                 device_path: PathBuf::from(format!("/dev/nbd{TEST_DEVICE_INDEX}")),
                 cow_file: cow_file.clone(),
                 cow: cow_io::CowIo::new(cow),
-                server_handles: Vec::new(),
-                shutdown: CancellationToken::new(),
+                dispatch: Default::default(),
                 disconnected: true,
                 connection_id: uuid::Uuid::nil(),
             },
