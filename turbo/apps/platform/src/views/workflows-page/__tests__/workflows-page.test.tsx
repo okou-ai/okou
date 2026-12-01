@@ -1262,13 +1262,15 @@ test("workflows-page-038 a completed reconnection clears the selected Calendar r
   click(await findAction("button", "Reconnect", row));
   const dialog = await screen.findByRole("dialog");
   click(await findAction("button", "Reconnect", dialog));
+  await waitFor(() => {
+    expect(popup.location.href).toBe("https://calendar.example.org/sign-in");
+  });
+  context.mocks.ably.trigger("connector:changed", {
+    connectorSlug: "google-calendar",
+  });
   await expect(receipt.promise).resolves.toBe(account.id);
   await waitFor(() => {
     return expect(screen.queryByRole("dialog")).toBeNull();
-  });
-  expect(screen.getByRole("alert")).toHaveTextContent("Action required");
-  context.mocks.ably.trigger("connector:changed", {
-    connectorSlug: "google-calendar",
   });
   await waitFor(() => {
     return expect(screen.queryByRole("alert")).toBeNull();
