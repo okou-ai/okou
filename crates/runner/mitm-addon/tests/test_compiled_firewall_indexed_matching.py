@@ -712,17 +712,22 @@ def test_indexed_matches_linear_for_ambiguous_cross_firewall_denials():
     assert selected.permissions == ("items-read",)
 
 
-def test_indexed_matching_skips_unrelated_static_authority_base_checks(monkeypatch):
-    firewalls = [
-        firewall_entry(
-            f"unrelated-{index}",
-            firewall_api(
-                f"https://api-{index}.example.com",
-                [firewall_permission(f"items-read-{index}", "GET /items/{id}")],
-            ),
+@pytest.mark.parametrize("unrelated_count", [0, 200])
+def test_indexed_matching_skips_unrelated_static_authority_base_checks(
+    monkeypatch, unrelated_count
+):
+    firewalls = []
+    for index in range(unrelated_count):
+        base_path = "/v1/{tenant}" if index % 2 else ""
+        firewalls.append(
+            firewall_entry(
+                f"unrelated-{index}",
+                firewall_api(
+                    f"https://api-{index}.example.com{base_path}",
+                    [firewall_permission(f"items-read-{index}", "GET /items/{id}")],
+                ),
+            )
         )
-        for index in range(200)
-    ]
     firewalls.append(
         firewall_entry(
             "target",
@@ -737,14 +742,22 @@ def test_indexed_matching_skips_unrelated_static_authority_base_checks(monkeypat
         for firewall in firewalls
     }
     compiled = compile_firewalls_or_fail(firewalls)
+    authority_match_count = 0
     base_match_count = 0
+    original_match_authority = matching._match_compiled_base_authority
     original_match_base = matching._match_compiled_base_url_parts
+
+    def counting_match_authority(url_parts, base):
+        nonlocal authority_match_count
+        authority_match_count += 1
+        return original_match_authority(url_parts, base)
 
     def counting_match_base(url_parts, base):
         nonlocal base_match_count
         base_match_count += 1
         return original_match_base(url_parts, base)
 
+    monkeypatch.setattr(matching, "_match_compiled_base_authority", counting_match_authority)
     monkeypatch.setattr(matching, "_match_compiled_base_url_parts", counting_match_base)
 
     result = matching.match_compiled_firewall_request(
@@ -756,6 +769,19 @@ def test_indexed_matching_skips_unrelated_static_authority_base_checks(monkeypat
 
     assert isinstance(result, matching.FirewallAllow)
     assert result.name == "target"
+    assert authority_match_count == 0
+    assert base_match_count == 1
+
+    miss = matching.match_compiled_firewall_request(
+        "https://unknown.example.com/items/123",
+        "GET",
+        compiled,
+        policies,
+    )
+
+    assert miss is None
+    assert authority_match_count == 0
+    # The miss adds no full-base checks.
     assert base_match_count == 1
 
 
@@ -961,6 +987,26 @@ def test_indexed_matches_linear_when_encoded_slash_changes_resource_structure():
     assert isinstance(result, matching.FirewallBlock)
     assert result.reason == "unsafe_path"
     assert result.path == "/repos/acme%2Fteam/project"
+
+
+def test_indexed_keeps_same_authority_bases_outside_the_raw_path_prefix():
+    firewalls = wrap_firewalls(
+        [
+            firewall_api(
+                f"https://api.example.com/{version}",
+                [firewall_permission("items-read", "GET /items/{id}")],
+            )
+            for version in ("v1", "v2")
+        ],
+        name="example",
+    )
+    policies = {"example": network_policy(allow=["items-read"])}
+
+    # The request is outside both raw prefixes. Its decoded path falls under v2.
+    url = "https://api.example.com/v%32/items/123"
+    result = _assert_indexed_matches_linear(url, "GET", firewalls, policies)
+
+    assert result == matching.FirewallInvalidInput("GET", "/v%32/items/123")
 
 
 def test_indexed_matching_long_path_bounds_rule_candidate_segment_work(monkeypatch):
