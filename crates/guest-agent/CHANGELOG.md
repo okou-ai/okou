@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.115.12](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.11...guest-agent-v0.115.12) (2026-12-01)
+
+
+### Bug Fixes
+
+* **guest-agent:** retry artifact manifest uploads on HTTP 500 ([#52238](https://github.com/okou-ai/okou/issues/52238)) ([dc635a5](https://github.com/okou-ai/okou/commit/dc635a58120c4038a0483553ba7e048a1b3698f7))
+
 ## [0.115.11](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.10...guest-agent-v0.115.11) (2026-12-01)
 
 ## [0.115.10](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.9...guest-agent-v0.115.10) (2026-12-01)

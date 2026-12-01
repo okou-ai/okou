@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.20](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.19...runner-executor-v0.27.20) (2026-12-01)
+
+
+### Performance Improvements
+
+* **runner:** skip redundant apply for reused empty memory ([#52230](https://github.com/okou-ai/okou/issues/52230)) ([acfe576](https://github.com/okou-ai/okou/commit/acfe576c932ab382bae23110ca318daa5cb52d07))
+
 ## [0.27.19](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.18...runner-executor-v0.27.19) (2026-12-01)
 
 

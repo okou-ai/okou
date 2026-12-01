@@ -1334,7 +1334,7 @@ function usagePackCatalog() {
 }
 
 /** A workspace that bought the legacy Pro Plan before usage packs existed. */
-async function legacyProWorkspace() {
+async function legacyMigrationWorkspace(sourceTier: "pro" | "team" = "pro") {
   const owner = admin();
   const customerId = apiTestStripeCustomerId(owner.orgId);
   const subscriptionId = `sub_${randomUUID()}`;
@@ -1342,7 +1342,7 @@ async function legacyProWorkspace() {
   await postSubscriptionInvoicePaid(context.signal, {
     orgId: owner.orgId,
     userId: owner.userId,
-    tier: "pro",
+    tier: sourceTier,
     customerId,
     subscriptionId,
     currentPeriodEnd: new Date(periodEnd * 1000),
@@ -1366,7 +1366,7 @@ async function legacyProWorkspace() {
         {
           id: "si_legacy_plan",
           price: {
-            id: LEGACY_PRO_PRICE,
+            id: sourceTier === "team" ? "price_test_team" : LEGACY_PRO_PRICE,
             recurring: { interval: "month", interval_count: 1 },
           },
           quantity: 1,
@@ -1423,8 +1423,61 @@ async function legacyProWorkspace() {
 }
 
 describe("legacy subscription migration", () => {
+  it("pf-293 (1/2) rejects a Team-to-Pro conversion with no paid package", async () => {
+    const legacy = await legacyMigrationWorkspace("team");
+    const client = legacy.migration();
+    const rejected = await accept(
+      client.preview({
+        headers,
+        body: {
+          targetTier: "pro",
+          memberUsagePacks: [
+            { memberId: legacy.owner.userId, usagePackUsd: 0 },
+          ],
+        },
+      }),
+      [400],
+    );
+    expect(rejected.body.error.message).toContain(
+      "At least one member must have a paid usage pack",
+    );
+    const state = await accept(client.get({ headers }), [200]);
+    expect(state.body).toMatchObject({
+      tier: "team",
+      status: "eligible",
+      migrationId: null,
+    });
+  });
+
+  it("pf-293 (2/2) keeps the paid package after rejecting an all-free schedule revision", async () => {
+    const legacy = await legacyMigrationWorkspace("team");
+    const { migrationId } = await legacy.preview("pro");
+    expect((await legacy.confirm(migrationId)).body.status).toBe("scheduled");
+    const client = legacy.migration();
+    const rejected = await accept(
+      client.previewRevision({
+        headers,
+        params: { migrationId },
+        body: {
+          targetTier: "pro",
+          memberUsagePacks: [
+            { memberId: legacy.owner.userId, usagePackUsd: 0 },
+          ],
+        },
+      }),
+      [400],
+    );
+    expect(rejected.body.error.message).toContain(
+      "At least one member must have a paid usage pack",
+    );
+    const state = await accept(client.get({ headers }), [200]);
+    expect(state.body.configuration?.memberUsagePacks).toEqual([
+      { memberId: legacy.owner.userId, usagePackUsd: 20 },
+    ]);
+  });
+
   it("billing-usage-pack-subscriptions-004 hides a scheduled migration once Stripe reports the source canceled", async () => {
-    const legacy = await legacyProWorkspace();
+    const legacy = await legacyMigrationWorkspace();
     const previewed = await legacy.preview();
     const { scheduleId } = await legacy.confirm(previewed.migrationId);
     context.mocks.stripe.subscriptions.retrieve.mockResolvedValue({
@@ -1448,7 +1501,7 @@ describe("legacy subscription migration", () => {
   });
 
   it("billing-usage-pack-subscriptions-007 makes the workspace eligible again after Stripe cancels the migration schedule", async () => {
-    const legacy = await legacyProWorkspace();
+    const legacy = await legacyMigrationWorkspace();
     const previewed = await legacy.preview();
     const { scheduleId } = await legacy.confirm(previewed.migrationId);
     context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(
@@ -1478,7 +1531,7 @@ describe("legacy subscription migration", () => {
   });
 
   it("billing-usage-pack-subscriptions-002 drops a previewed migration when Stripe deletes the legacy Plan and lets the admin buy a Team Plan", async () => {
-    const legacy = await legacyProWorkspace();
+    const legacy = await legacyMigrationWorkspace();
     stripeConcurrencyPrice();
     const previewed = await legacy.preview("team");
     const canceled = { ...legacy.subscription, status: "canceled" };
@@ -1622,7 +1675,7 @@ describe("legacy subscription migration", () => {
   });
 
   it("billing-usage-pack-subscriptions-001 schedules only the previewed configuration when a member joins after the preview", async () => {
-    const legacy = await legacyProWorkspace();
+    const legacy = await legacyMigrationWorkspace();
     const statusBefore = await readStatus(legacy.owner);
     const creditsBefore = await ownCreditGrants(legacy.owner);
     const previewed = await legacy.preview();

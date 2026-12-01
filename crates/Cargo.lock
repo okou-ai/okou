@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.115.11"
+version = "0.115.12"
 dependencies = [
  "aho-corasick",
  "api-contracts",
@@ -2082,7 +2082,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -4160,7 +4160,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.254.19"
+version = "0.254.21"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4234,7 +4234,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.27.19"
+version = "0.27.20"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4307,7 +4307,7 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.18.67"
+version = "0.18.68"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4516,7 +4516,7 @@ dependencies = [
 
 [[package]]
 name = "runner-storage"
-version = "0.12.50"
+version = "0.12.51"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4561,7 +4561,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.30.20"
+version = "0.30.21"
 dependencies = [
  "api-contracts",
  "async-trait",

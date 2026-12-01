@@ -32,10 +32,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import java.io.InputStream
-import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -58,7 +58,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowSystemClock
 
 class ForYouRootApplication : TestOkouApplication() {
     internal val feed = ForYouApiFixture()
@@ -186,18 +185,22 @@ class ForYouRootTest {
             compose.waitUntil(10_000) { entry.fetchSemanticsNodeOrNull() != null }
             entry.performClick()
             compose.waitUntil(10_000) { requested.count == 0L }
+            val startedAt = compose.runOnIdle {
+                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                val state = checkNotNull(session.uiState.value.ready?.forYou).state.value
+                checkNotNull(state.initialReadStartedAt)
+            }
             compose.onNodeWithContentDescription(label(R.string.back)).performClick()
             entry.assertIsDisplayed()
             skeleton.assertDoesNotExist()
 
-            compose.runOnIdle {
-                ShadowSystemClock.advanceBy(Duration.ofMillis(ContentReadFeedbackDelayMillis))
-            }
+            // The read's monotonic clock advances independently of the test clocks.
+            val deadline = startedAt + ContentReadFeedbackDelayMillis.milliseconds
+            compose.waitUntil(10_000) { deadline.hasPassedNow() }
             compose.mainClock.autoAdvance = false
             entry.performClick()
-            compose.mainClock.advanceTimeUntil(128) {
-                skeleton.fetchSemanticsNodeOrNull() != null
-            }
+            // Keep the reentry window shorter than a fresh skeleton delay.
+            compose.mainClock.advanceTimeBy(128)
             skeleton.assertIsDisplayed()
             assertEquals(1, fixture.listVisits)
         } finally {

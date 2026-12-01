@@ -11,6 +11,44 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.152.1](https://github.com/okou-ai/okou/compare/api-v2.152.0...api-v2.152.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **billing:** require a paid member package for legacy plan conversions ([#52239](https://github.com/okou-ai/okou/issues/52239)) ([cdf12f0](https://github.com/okou-ai/okou/commit/cdf12f0c35200a909b095471e680b581e4a0401e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.149.2
+    * @okouai/core bumped to 8.892.5
+    * @okouai/db bumped to 2.74.20
+    * @okouai/pi-agent-runtime bumped to 1.52.129
+
+## [2.152.0](https://github.com/okou-ai/okou/compare/api-v2.151.5...api-v2.152.0) (2026-12-01)
+
+
+### Features
+
+* **api:** deliver workflow completions independently to atom ([#52063](https://github.com/okou-ai/okou/issues/52063)) ([ce8388b](https://github.com/okou-ai/okou/commit/ce8388b89fcc4858c38e2d25c77c05becc439f83))
+
+
+### Refactoring
+
+* remove tiktok oauth connector feature switch ([#52229](https://github.com/okou-ai/okou/issues/52229)) ([b2a9ccc](https://github.com/okou-ai/okou/commit/b2a9ccca11a564fec1a586f41b998c161c824671))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.892.4
+    * @okouai/db bumped to 2.74.19
+    * @okouai/pi-agent-runtime bumped to 1.52.128
+
 ## [2.151.5](https://github.com/okou-ai/okou/compare/api-v2.151.4...api-v2.151.5) (2026-12-01)
 
 

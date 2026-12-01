@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.76.2](https://github.com/okou-ai/okou/compare/android-v0.76.1...android-v0.76.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **android:** align settings row keyboard focus with design ([#52218](https://github.com/okou-ai/okou/issues/52218)) ([ca74498](https://github.com/okou-ai/okou/commit/ca74498167931d3162e6436c9435540d502c6841))
+* **android:** align workspace entry progress color with design ([#52221](https://github.com/okou-ai/okou/issues/52221)) ([95631f2](https://github.com/okou-ai/okou/commit/95631f2bbb04f2b7dad22e1591ab3d79100bef7b))
+* **android:** anchor for you skeletons to the feed read ([#52227](https://github.com/okou-ai/okou/issues/52227)) ([41ceedb](https://github.com/okou-ai/okou/commit/41ceedbd587ed2a9abe651fe39b0c7dc0032d973))
+* **android:** keep automation conditions visible during connector recovery ([#52225](https://github.com/okou-ai/okou/issues/52225)) ([ed20cce](https://github.com/okou-ai/okou/commit/ed20cce1a2adbf8aea3b394d44a01db94c956d6a))
+* **android:** retain search pagination feedback timing ([#52220](https://github.com/okou-ai/okou/issues/52220)) ([fa80033](https://github.com/okou-ai/okou/commit/fa800335f297f158031ceef9ee17741b0f604bae))
+* **android:** show connector verification progress on the action ([#52222](https://github.com/okou-ai/okou/issues/52222)) ([2b98938](https://github.com/okou-ai/okou/commit/2b98938026c0bdb77eccfdd2ba058dc842dc5c93))
+
 ## [0.76.1](https://github.com/okou-ai/okou/compare/android-v0.76.0...android-v0.76.1) (2026-12-01)
 
 
