@@ -47,7 +47,12 @@ data class ConversationUiState(
 )
 
 /** A completed network read, distinct from both selection identity and the event cursor. */
-data class HistoryConfirmation(val generation: Long, val revision: Long, val cursor: HistoryCursor)
+data class HistoryConfirmation(
+    val generation: Long,
+    val revision: Long,
+    val cursor: HistoryCursor,
+    internal val readThrough: String? = null,
+)
 
 /** Workspace-retained confirmed data. A visible visit owns its separate read session. */
 class ConversationHistoryModel(
@@ -60,7 +65,11 @@ class ConversationHistoryModel(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val precedingReadWrite: (String) -> Job? = { null },
     private val wallMillis: () -> Long = System::currentTimeMillis,
-    private val markRead: suspend (String) -> Unit = { service.markRead(it) },
+    private val markRead: suspend (String, HistoryConfirmation) -> Boolean = { id, _ ->
+        service.markRead(id)
+        true
+    },
+    private val projectRead: (String, HistoryConfirmation) -> (() -> Unit)? = { _, _ -> null },
 ) {
     private val mutable = MutableStateFlow(ConversationUiState())
     val uiState = mutable.asStateFlow()
@@ -78,6 +87,7 @@ class ConversationHistoryModel(
     private var job: Job? = null
     private var detailJob: Job? = null
     private var visit: ConversationReadSession? = null
+    private val readAttempts = mutableMapOf<String, AutomaticReadAttempt>()
 
     private data class ConfirmedTimeline(
         val history: CachedHistory,
@@ -185,6 +195,8 @@ class ConversationHistoryModel(
                 onRead,
                 { precedingReadWrite(threadId) },
                 markRead,
+                { projectRead(threadId, it) },
+                readAttempts,
             )
             .also {
                 visit = it
@@ -204,6 +216,14 @@ class ConversationHistoryModel(
 
     internal fun readSessionFor(threadId: String): ConversationReadSession? = visit?.takeIf {
         mutable.value.thread?.id == threadId
+    }
+
+    internal fun automaticReadSubmission(threadId: String): Job? =
+        readAttempts[threadId]?.submission
+
+    internal fun stopAutomaticRead(threadId: String) {
+        readSessionFor(threadId)?.stopAutomaticRead()
+        readAttempts[threadId]?.stopped = true
     }
 
     fun refresh() {
@@ -298,7 +318,12 @@ class ConversationHistoryModel(
                         consecutiveReadFailures = 0,
                         // Equal rows still complete a new read; StateFlow may conflate phases.
                         confirmation =
-                            HistoryConfirmation(ticket, ++revision, next.checkpoint.cursor),
+                            HistoryConfirmation(
+                                ticket,
+                                ++revision,
+                                next.checkpoint.cursor,
+                                transcript.readThrough,
+                            ),
                     ),
                 )
             } catch (cancelled: CancellationException) {
@@ -512,6 +537,7 @@ class ConversationHistoryModel(
         detailJob?.cancel()
         visit?.close()
         visit = null
+        readAttempts.values.toList().forEach { it.job.cancel() }
         confirmed = null
         recent.clear()
         dirty.clear()

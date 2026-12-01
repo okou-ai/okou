@@ -386,6 +386,9 @@ class ConversationRouteTest {
         compose.waitUntil(10_000) { compose.runOnIdle { fixture.readRequests.get() >= 3 } }
         assertEquals(3, fixture.readRequests.get())
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.runOnIdle { model.history.refresh() }
+        compose.waitForIdle()
+        assertEquals(3, fixture.readRequests.get())
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.waitUntil(10_000) { compose.runOnIdle { fixture.readRequests.get() >= 4 } }
         assertEquals(4, fixture.readRequests.get())

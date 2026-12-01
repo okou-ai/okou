@@ -22,20 +22,28 @@ enum class HistoryReadState {
 
 internal data class RunActivityText(val runId: String, val text: String)
 
+internal class AutomaticReadAttempt(val job: Job) {
+    var submission: Job? = null
+    var stopped = false
+}
+
 /** One visible visit, not a workspace cache or a second history synchronizer. */
 class ConversationReadSession
 internal constructor(
     private val threadId: String,
     private val service: ConversationHistoryService,
-    parent: CoroutineScope,
+    private val workspaceScope: CoroutineScope,
     private val authorizedSelection: () -> Boolean,
     private val currentConfirmation: () -> HistoryConfirmation?,
     private val onFailure: (Exception) -> Unit,
     private val onRead: () -> Unit,
     private val precedingReadWrite: () -> Job?,
-    private val markRead: suspend (String) -> Unit,
+    private val markRead: suspend (String, HistoryConfirmation) -> Boolean,
+    private val projectRead: (HistoryConfirmation) -> (() -> Unit)? = { null },
+    private val readAttempts: MutableMap<String, AutomaticReadAttempt> = mutableMapOf(),
 ) : AutoCloseable {
-    private val scope = CoroutineScope(parent.coroutineContext + Job(parent.coroutineContext[Job]))
+    private val scope =
+        CoroutineScope(workspaceScope.coroutineContext + Job(workspaceScope.coroutineContext[Job]))
     private val mutable = MutableStateFlow(HistoryReadState.Idle)
     val readState = mutable.asStateFlow()
     private val activity = MutableStateFlow<RunActivityText?>(null)
@@ -49,8 +57,8 @@ internal constructor(
     private var lastMarked: HistoryCursor? = null
     private var request: Job? = null
     // Explicit unread waits for a submission already in flight. A retry delay must leave it free.
-    internal var pendingAutomaticRead: Job? = null
-        private set
+    internal val pendingAutomaticRead: Job?
+        get() = readAttempts[threadId]?.submission
 
     private fun current() = !closed && authorizedSelection()
 
@@ -67,6 +75,7 @@ internal constructor(
 
     internal fun stopAutomaticRead() {
         automaticRead = false
+        readAttempts[threadId]?.stopped = true
     }
 
     internal fun showRunActivity(runId: String?) {
@@ -109,48 +118,63 @@ internal constructor(
             return
         attempted = confirmation
         // Join a write that was already pending when this display was confirmed.
-        val preceding = precedingReadWrite()
+        val preceding = precedingReadWrite() ?: readAttempts[threadId]?.job
         // Register ownership before even an immediately completing service can run its finalizer.
+        // A submitted write settles in the workspace even if the reader closes in the meantime.
         val next =
-            scope.launch(start = CoroutineStart.LAZY) {
+            workspaceScope.launch(start = CoroutineStart.LAZY) {
+                val job = checkNotNull(currentCoroutineContext()[Job])
+                var discardProjection: (() -> Unit)? = null
                 try {
                     preceding?.join()
+                    currentCoroutineContext().ensureActive()
+                    if (
+                        !current() ||
+                            confirmation != currentConfirmation() ||
+                            !automaticRead ||
+                            threadId in readAttempts ||
+                            precedingReadWrite()?.isActive == true
+                    )
+                        return@launch
+                    val read = AutomaticReadAttempt(job)
+                    readAttempts[threadId] = read
+                    discardProjection = projectRead(confirmation)
+                    mutable.value = HistoryReadState.Pending
                     val marked =
                         ChatWriteRetries().run {
-                            requireCurrent()
+                            currentCoroutineContext().ensureActive()
                             if (
-                                confirmation != currentConfirmation() ||
-                                    !automaticRead ||
+                                read.stopped ||
+                                    current() && confirmation != currentConfirmation() ||
                                     precedingReadWrite()?.isActive == true
                             )
                                 return@run false
-                            mutable.value = HistoryReadState.Pending
                             val submission = CompletableDeferred<Unit>()
-                            pendingAutomaticRead = submission
+                            read.submission = submission
                             try {
-                                markRead(threadId)
+                                markRead(threadId, confirmation)
                             } finally {
-                                pendingAutomaticRead = null
+                                read.submission = null
                                 submission.complete(Unit)
                             }
-                            true
                         }
-                    requireCurrent()
-                    if (!marked) {
-                        mutable.value = HistoryReadState.Idle
-                        return@launch
+                    currentCoroutineContext().ensureActive()
+                    if (current()) {
+                        if (marked) lastMarked = confirmation.cursor
+                        mutable.value =
+                            if (marked) HistoryReadState.Confirmed else HistoryReadState.Idle
                     }
-                    lastMarked = confirmation.cursor
-                    mutable.value = HistoryReadState.Confirmed
-                    onRead()
+                    if (marked) onRead()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    requireCurrent()
+                    currentCoroutineContext().ensureActive()
                     onFailure(error)
                     if (current()) mutable.value = HistoryReadState.Failed
                 } finally {
-                    if (current() && request === currentCoroutineContext()[Job]) {
+                    discardProjection?.invoke()
+                    if (readAttempts[threadId]?.job === job) readAttempts.remove(threadId)
+                    if (current() && request === job) {
                         request = null
                         // A newer displayed revision waits behind the request. An identical failed
                         // attempt cannot hot-loop. A new history confirmation can try again.
@@ -165,6 +189,7 @@ internal constructor(
     override fun close() {
         closed = true
         displayed = null
+        request?.takeUnless { readAttempts[threadId]?.job === it }?.cancel()
         scope.cancel()
     }
 }

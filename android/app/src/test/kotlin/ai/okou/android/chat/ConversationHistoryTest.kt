@@ -1274,7 +1274,10 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 {},
                 {},
                 { preceding },
-                markRead = { service.markRead(it) },
+                markRead = { id, _ ->
+                    service.markRead(id)
+                    true
+                },
             )
         try {
             visit.confirmDisplayed(expected)
@@ -1315,7 +1318,10 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 {},
                 {},
                 { preceding },
-                markRead = { service.markRead(it) },
+                markRead = { id, _ ->
+                    service.markRead(id)
+                    true
+                },
             )
         try {
             visit.confirmDisplayed(expected)
