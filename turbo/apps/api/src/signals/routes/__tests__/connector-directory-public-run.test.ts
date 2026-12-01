@@ -17,6 +17,8 @@ import { connectorCheckRoutes } from "../connector-check";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
 import { createRunsApi } from "./helpers/api-bdd-runs";
+import { readExecutionContentBundle } from "./helpers/execution-content-bundle";
+import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
@@ -275,5 +277,157 @@ test(
       outcome: "resolved",
       connector: { target: secondTarget },
     });
+  },
+);
+
+test("connected-connectors-005 (1/2) lists one saved connector brief through account rename, default change and removal", async () => {
+  const actor = api.user();
+  await expect(saved(session(actor))).resolves.toStrictEqual(empty);
+  const definition = await createLookup(actor, "Prepared release lookup");
+  await expect(saved(session(actor))).resolves.toStrictEqual(empty);
+  const [first] = await Promise.all([
+    addGitlab(actor),
+    connectors.setCustomConnectorValues(actor, definition.id, []),
+  ]);
+  const second = await addGitlab(actor);
+  const before = await saved(session(actor));
+  expectDirectory(before, definition);
+  const renamed = await accept(
+    accounts.rename({
+      headers: session(actor),
+      params: { connectionId: second.id },
+      body: { target: gitlab, displayName: "Release tools" },
+    }),
+    [200],
+  );
+  expect(renamed.body.displayName).toBe("Release tools");
+  const selected = await connectors.setDefaultBuiltinConnectorAccount(
+    actor,
+    "gitlab",
+    second.id,
+  );
+  expect(selected.isDefault).toBeTruthy();
+  await expect(saved(session(actor))).resolves.toStrictEqual(before);
+  await connectors.deleteBuiltinConnectorAccount(actor, "gitlab", first.id);
+  await expect(saved(session(actor))).resolves.toStrictEqual(before);
+  await connectors.deleteBuiltinConnectorAccount(actor, "gitlab", second.id);
+  await expect(saved(session(actor))).resolves.toStrictEqual({
+    builtinConnectors: [],
+    customConnectors: [brief(definition)],
+  });
+});
+
+test("connected-connectors-005 (2/2) preserves the saved directory for its member and current workspace", async () => {
+  const actor = api.user();
+  const [definition] = await Promise.all([
+    saveLookup(actor, "Private release lookup"),
+    addGitlab(actor),
+  ]);
+  expectDirectory(await saved(session(actor)), definition);
+  const teammate = api.user({ orgId: actor.orgId });
+  const secondWorkspace = api.user({ userId: actor.userId });
+  await expect(saved(session(teammate))).resolves.toStrictEqual(empty);
+  await expect(saved(session(secondWorkspace))).resolves.toStrictEqual(empty);
+  expectDirectory(await saved(session(actor)), definition);
+});
+
+test(
+  "connector-skill-bundles-001 dispatches the reconnected account and its updated base with the authored Skill bundle",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const fixture: { connectorId?: string } = {};
+    const owner = await publicChatActor(context, {
+      beforeWorkspaceCleanup: async (actor) => {
+        if (fixture.connectorId) {
+          await connectors.deleteCustomConnector(actor, fixture.connectorId);
+        }
+      },
+    });
+    const { actor } = owner;
+    const { objects } = installWorkflowVolumeS3Fixture(context, new Map(), {
+      bundlesOnly: true,
+    });
+    const base = "https://original-release-catalog.example.test/v1/";
+    const latest = "https://updated-release-catalog.example.test/v2/";
+    const authored =
+      "Read the release catalog and include the version number in the summary.";
+    const definition = {
+      kind: "http",
+      displayName: "Release catalog",
+      authMode: "none",
+      prefixTemplates: [base],
+      fields: [],
+      headerInjections: [],
+      queryInjections: [],
+      skillMarkdown: authored,
+    } satisfies Parameters<typeof connectors.createCustomConnector>[1];
+    const created = await owner.run(() => {
+      return connectors.createCustomConnector(actor, definition);
+    });
+    fixture.connectorId = created.id;
+    const account = await connectors.setCustomConnectorValues(
+      actor,
+      created.id,
+      [],
+    );
+    const waiting = await owner.queueChatRun(actor, {
+      prompt: "Review the latest release notes",
+      model: "claude-fable-5-1",
+    });
+
+    await connectors.updateCustomConnector(actor, created.id, {
+      ...definition,
+      prefixTemplates: [latest],
+    });
+    const reconnected = await connectors.setCustomConnectorValues(
+      actor,
+      created.id,
+      [],
+      {
+        intent: "reconnect",
+        connectionId: account.connectionId,
+      },
+    );
+    expect(reconnected.connectionId).toBe(account.connectionId);
+    const launched = await waiting.launch();
+    const dispatch = runs
+      .receivedDispatches(owner.runnerGroup)
+      .find((envelope) => {
+        return envelope.executionContext.runId === launched.runId;
+      });
+    if (!dispatch) {
+      throw new Error("Expected delivery to the registered Runner");
+    }
+    const run = dispatch.executionContext;
+    expect(run.cliAgentType).toBe("claude-code");
+    const matching = run.firewalls?.filter((entry) => {
+      return entry.kind === "inline" && entry.customConnectorId === created.id;
+    });
+    expect(matching).toStrictEqual([
+      expect.objectContaining({
+        firewall: expect.objectContaining({
+          apis: [expect.objectContaining({ base: latest })],
+        }),
+      }),
+    ]);
+    expect(run.connectorRuntimeTargets).toContainEqual(
+      expect.objectContaining({
+        kind: "custom",
+        customConnectorId: created.id,
+        sourceId: account.connectionId,
+      }),
+    );
+    const name = `custom-${created.slug.slice(1, 49)}-${created.id.replaceAll("-", "").slice(0, 8)}`;
+    const mount = run.startupInputs.contentBundles.skills.find((entry) => {
+      return entry.name === name;
+    });
+    if (!mount) {
+      throw new Error("Expected the reconnected connector's Claude Skill");
+    }
+    expect(
+      readExecutionContentBundle(objects, mount.bundle)
+        .get("SKILL.md")
+        ?.toString("utf8"),
+    ).toContain(authored);
   },
 );
