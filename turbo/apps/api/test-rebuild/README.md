@@ -920,3 +920,42 @@ The evidence ledger records this continuation's holds for `workflows-032`, `imag
 - **Connectors and runtime** · `connector-account-default-wakeups-001`, `connector-runtime-wakeups-001`, `phone-use-010`.
 
 Further candidates include `pf-294`, `pf-295`, `pf-296`, `pf-297`, `pf-298`, `pf-299`, `pf-300`, `pf-301`, `pf-309`, `pf-310`, `pf-311`, `pf-331`, `pf-333`, `artifact-catalog-drive-002`, `chat-activity-summary-023`, `storage-presigned-url-cache-015`.
+
+#### Round 81 checkpoint from f0c66723
+
+Round 81 has 18 of 50 verified and pushed, with 32 to go. This segment accepted 8 frozen IDs and 10 post-freeze IDs. The frozen inventory records 3,202 rewrites, 152 follow-ups, and 197 skips. The broader first sweep remains open. [Round 81 evidence](round-81-evidence.tsv)
+
+Each accepted file passed the public-route gate, Prettier, lint, types and no-CI shuffle before its own push. The Round 80 evidence and its 50 accepted ID records were preserved.
+
+| Distinct ID                    | Local tier |               Measurement |
+| ------------------------------ | ---------: | ------------------------: |
+| `pf-311`                       |     200 ms |  87.6 ms non-first median |
+| `pf-294`                       |     200 ms | 128.1 ms non-first median |
+| `pf-296`                       |     200 ms |  57.9 ms non-first median |
+| `pf-297`                       |     200 ms | 168.8 ms non-first median |
+| `pf-299`                       |     200 ms | 189.7 ms non-first median |
+| `pf-300`                       |     200 ms | 121.7 ms non-first median |
+| `pf-301`                       |     200 ms |  92.8 ms non-first median |
+| `projects-006`                 |     600 ms |        595.2 ms cold peak |
+| `image-io-generate-027`        |     800 ms |        734.4 ms cold peak |
+| `teams-bot-compose-owner-001`  |     800 ms |        784.6 ms cold peak |
+| `pf-204`                       |    1000 ms |        899.3 ms cold peak |
+| `pf-307`                       |     200 ms | 133.7 ms non-first median |
+| `connected-connectors-005`     |     200 ms | 188.6 ms non-first median |
+| `connector-skill-bundles-001`  |    1000 ms |        862.3 ms cold peak |
+| `chat-activity-summary-023`    |     800 ms |        655.4 ms cold peak |
+| `pf-295`                       |     200 ms | 134.3 ms non-first median |
+| `chat-event-annotations-001`   |    1000 ms |        839.9 ms cold peak |
+| `internal-callbacks-teams-011` |     800 ms |        780.6 ms cold peak |
+
+This segment recorded 7 holds in the evidence ledger. Two original reserves remain untried, `connector-runtime-wakeups-001` and `phone-use-010`. The former needs a five-group active fan-out plus two exclusion Runs. The latter requires distinct dispatched credentials across grant replacement, stop and re-registration.
+
+The untried post-freeze pool includes MCP audio playback (`pf-308`), Telegram typing and completion (`pf-313`), voice title generation (`pf-316`), and the Run feedback lifecycle and isolation (`pf-331`, `pf-333`).
+
+Other follow-up candidates in the ledgers include `webhooks-google-forms-005`, `webhooks-google-forms-016`, `internal-callbacks-teams-012`, `internal-callbacks-teams-013`, `internal-callbacks-discord-001`, `integration-model-recovery-teams-001`, `org-member-cleanup-automations.bdd-002`.
+
+##### Production dependency audit
+
+The [handoff PR SCA job](https://github.com/okou-ai/okou/actions/runs/46731057039/job/142942493052) reported four advisories against production dependencies. On December 2 at approximately 04:00 CST, both an archived `main` tree at `85775b1e` and PR tree at `f0c66723` were audited against the same registry with pnpm 12.25.1 and `pnpm audit --prod --ignore-registry-errors`. Both exited 1 and their textual outputs were byte-for-byte identical (SHA-256 `c1832339dcfcc98b8811e39c7a39c838cd6c6ad7f1ef49a218f3436d57668b3d`). Both resolve `minimatch@11.0.3` and `ws@8.21.3` on the affected production dependency paths.
+
+The results were two high and two moderate findings across `GHSA-cf2h-pxjq-68xw`, `GHSA-37g9-w4hg-h9qr`, `GHSA-c859-jr93-m5j4`, and `GHSA-hqmv-qgp3-jx75`. The branch lockfile delta is an existing API test-only `htmlparser2` importer reference. The earlier [main SCA job](https://github.com/okou-ai/okou/actions/runs/46712441172/job/142875598185) passed against the advisory feed available when it ran at 18:15 UTC on December 1. This segment changes no dependency manifests, lockfiles or SCA policy.
