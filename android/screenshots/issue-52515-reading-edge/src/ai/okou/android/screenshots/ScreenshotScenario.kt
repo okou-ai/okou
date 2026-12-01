@@ -17,6 +17,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
@@ -47,7 +48,15 @@ class ScreenshotScenario {
         val oldNight = device.executeShellCommand("cmd uimode night").substringAfterLast(":").trim()
         val density = app.resources.displayMetrics.density
         fun node(selector: BySelector) =
-            checkNotNull(device.wait(Until.findObject(selector), 10_000)) { "Missing ${selector}" }
+            checkNotNull(device.wait(Until.findObject(selector), 10_000)) {
+                runCatching {
+                    ScreenshotCapture.capture("reading-edge-diagnostic.png")
+                    TestStorage().openOutputFile("reading-edge-diagnostic.xml").use {
+                        device.dumpWindowHierarchy(it)
+                    }
+                }
+                "Missing $selector"
+            }
         fun text(value: String) = By.pkg(app.packageName).text(value)
         fun description(id: Int) = By.pkg(app.packageName).desc(app.getString(id))
 
@@ -58,7 +67,7 @@ class ScreenshotScenario {
                     request.requestUrl?.encodedPath ==
                         "/api/chat-threads/$CHAT_PERSONAL/mark-unread"
                 )
-                    MockResponse().setResponseCode(403)
+                    MockResponse().setResponseCode(400)
                 else null
             }
             fixture.setHistoryEvents(
