@@ -24,6 +24,7 @@ import {
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createDeferredPromise } from "../../utils";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { chatEventsRoutes } from "../chat-events";
@@ -430,5 +431,96 @@ test(
       [200],
     );
     expect(peerShares.body.artifacts).toStrictEqual([]);
+  },
+);
+
+test(
+  "pf-200 finishes publishing a private attachment snapshot while the original is removed from Library",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { owner, headers } = await memberWithStore();
+    const filename = "release-draft.pdf";
+    const content = "Original attachment selected for the share";
+    const file = await upload(
+      headers,
+      filename,
+      "application/pdf",
+      content,
+      "artifact",
+    );
+    const { threadId, eventId } = await sendChat(
+      owner,
+      [file],
+      "Review the release draft",
+    );
+    const original = await accept(
+      references.ownerArtifact({
+        headers,
+        params: { reference: referenceFrom(file.url) },
+      }),
+      [200],
+    );
+
+    const copying = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    const objectStore = context.mocks.s3.send.getMockImplementation();
+    if (!objectStore) {
+      throw new Error("Expected the signed object-storage fixture");
+    }
+    context.mocks.s3.send.mockImplementation(async (request) => {
+      if (
+        request instanceof CopyObjectCommand &&
+        request.input.Key?.includes("/thread-shares/")
+      ) {
+        copying.resolve();
+        await release.promise;
+      }
+      return await objectStore(request);
+    });
+    const publishing = publish(owner.actor, threadId, eventId);
+    await Promise.race([
+      copying.promise,
+      publishing.then(() => {
+        throw new Error(
+          "Expected a private copy before completing publication",
+        );
+      }),
+    ])
+      .then(async () => {
+        await accept(
+          catalog.delete({
+            headers,
+            params: { artifactId: original.body.artifactId },
+          }),
+          [200],
+        );
+      })
+      .finally(() => {
+        release.resolve();
+      });
+    const created = await publishing;
+    const after = await accept(
+      catalog.list({
+        headers,
+        query: { kind: "file", keyword: filename },
+      }),
+      [200],
+    );
+    expect(after.body.artifacts).toStrictEqual([]);
+
+    const read = await accept(
+      share.get({ params: { id: created.body.id } }),
+      [200],
+    );
+    expect(read.body.messages).toHaveLength(1);
+    const [attachment] = read.body.messages[0]?.attachments ?? [];
+    expect(attachment).toMatchObject({
+      filename,
+      contentType: "application/pdf",
+    });
+    if (!attachment) {
+      throw new Error("Expected the shared attachment after Library deletion");
+    }
+    await expect(privateBytes(attachment.url)).resolves.toBe(content);
   },
 );
