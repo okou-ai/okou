@@ -171,7 +171,7 @@ test("delivers each stage once to the credit owner and counts only supported, un
   });
 });
 
-test("uses the unspent purchased balance and skips disabled sources even when the week was missed", async () => {
+test("pf-310 uses the unspent purchased balance and skips disabled sources even when the week was missed", async () => {
   const { owner, peer } = await purchase();
   await accept(
     feed.updateSources({
@@ -205,7 +205,7 @@ test("uses the unspent purchased balance and skips disabled sources even when th
   await expect(cards(owner)).resolves.toStrictEqual([]);
 });
 
-test("skips a member whose only expiring balance is a check-in bonus", async () => {
+test("pf-311 skips a member whose only expiring balance is a check-in bonus", async () => {
   mockEnv("ENV", "development");
   mockEnv("CRON_SECRET", "expiry-test");
   mockNow(purchaseTime);
@@ -231,6 +231,15 @@ test("skips a member whose only expiring balance is a check-in bonus", async () 
     expect(balance.bonusCredits).toBeGreaterThan(0);
     expect(balance.purchasedCredits).toBe(0);
     await deliver();
-    await expect(cards(owner)).resolves.toStrictEqual([]);
+    const [reminders, summary] = await Promise.all([
+      cards(owner),
+      accept(feed.summary({ headers: headers(owner), query: optIn }), [200]),
+    ]);
+    expect(reminders).toStrictEqual([]);
+    expect(summary.body).toStrictEqual({
+      unreadCount: 0,
+      hasUnread: false,
+      firstItem: null,
+    });
   }
 });
