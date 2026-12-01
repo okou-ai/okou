@@ -196,6 +196,21 @@ const expectedBindings = [
     rustTypeName: "Response",
     direction: "response",
   },
+  {
+    rustModulePath: ["runners", "runs"],
+    rustTypeName: "IntegrationHeartbeatConfig",
+    direction: "response",
+  },
+  {
+    rustModulePath: ["integrations", "heartbeat"],
+    rustTypeName: "Request",
+    direction: "request",
+  },
+  {
+    rustModulePath: ["integrations", "heartbeat"],
+    rustTypeName: "Response",
+    direction: "response",
+  },
 ] as const;
 
 const exampleRootDoc = ["Example generated DTOs."] as const;

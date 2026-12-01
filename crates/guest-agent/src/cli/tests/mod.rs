@@ -31,6 +31,8 @@ fn guest_config_for_cli_test(user_env: HashMap<String, String>) -> env::GuestCon
         native_continuation: None,
         resume_session_id: String::new(),
         api_start_time: String::new(),
+        debug_run: None,
+        integration_heartbeat: None,
         agent_execution_timeout: None,
         secret_values: String::new(),
         disallowed_tools: String::new(),
@@ -120,6 +122,8 @@ fn runtime_for_command_test<'a>(
         ),
         agent_log_file: Cow::Borrowed("/tmp/agent.log"),
         session_id_file: Cow::Borrowed("/tmp/session-id"),
+        activity_snapshot_file: Cow::Borrowed("/tmp/run-activity-snapshot.json"),
+        debug_run: None,
         session_history_launch_source: match framework {
             env::Framework::ClaudeCode => SessionHistoryLaunchSource::ClaudeCode {
                 config_dir: Some("/tmp/home/.claude".to_string()),

@@ -6,6 +6,30 @@
 //! Do not edit by hand; regenerate with `cd turbo && pnpm -F @okouai/api-contracts generate:rust`.
 //! These types preserve the TypeScript wire contract for Rust runner and guest-agent code.
 
+/// External integration DTOs exchanged with sandboxes.
+pub mod integrations {
+    /// DTOs for independent external-channel typing heartbeats.
+    pub mod heartbeat {
+        /// Request body for refreshing an external-channel typing indicator.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct Request {
+            /// Agent run identifier bound to the sandbox token.
+            pub run_id: String,
+        }
+
+        /// Response body returned after refreshing an external-channel typing indicator.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct Response {
+            /// Whether the heartbeat request was accepted.
+            pub ok: bool,
+            /// Whether the run still has active typing targets and should keep refreshing.
+            pub active: bool,
+        }
+    }
+}
+
 /// Runner-facing DTOs generated from TypeScript API contracts.
 pub mod runners {
     /// Actual sandbox startup resource after preparation settles.
@@ -49,6 +73,34 @@ pub mod runners {
             /// Optional opaque Codex model catalog supplied by the API.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             pub model_catalog: Option<serde_json::Value>,
+        }
+
+        /// External integration channels supporting typing refresh.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+        pub enum IntegrationHeartbeatConfigType {
+            /// Official Telegram bot channel.
+            #[serde(rename = "telegram")]
+            Telegram,
+            /// AgentPhone iMessage or WhatsApp channel.
+            #[serde(rename = "agentphone")]
+            Agentphone,
+            /// WeChat channel.
+            #[serde(rename = "wechat")]
+            Wechat,
+            /// Discord channel.
+            #[serde(rename = "discord")]
+            Discord,
+        }
+
+        /// Static external-channel typing heartbeat schedule for an active run.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct IntegrationHeartbeatConfig {
+            /// External integration channel type.
+            #[serde(rename = "type")]
+            pub type_: IntegrationHeartbeatConfigType,
+            /// Typing refresh cadence in seconds.
+            pub interval_seconds: u64,
         }
 
         /// API-owned launch configuration forwarded to Pi in the sandbox.

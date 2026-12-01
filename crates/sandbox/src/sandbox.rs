@@ -644,6 +644,16 @@ pub trait Sandbox: Send + Sync + Any {
         None
     }
 
+    /// Optional read-only Guest activity snapshot reader for this exact
+    /// host-derived Run assignment. Providers without live guest control return
+    /// `None`.
+    fn activity_reader(
+        &self,
+        _expected_run_id: &str,
+    ) -> Option<Arc<dyn crate::GuestActivityReader>> {
+        None
+    }
+
     // -- lifecycle --
 
     /// Boot the guest and make the sandbox ready to serve operations.

@@ -1,3 +1,4 @@
+import { integrationsHeartbeatContract } from "../contracts/integrations-heartbeat";
 import { runnerRealtimeTokenContract } from "../contracts/realtime";
 import { runnerAppStateContract } from "../contracts/computer-use";
 import { runnerSshContract } from "../contracts/runner-ssh";
@@ -171,5 +172,10 @@ export const rustRouteBindings = [
     route: webhookMemoryArchiveContract.read,
     rustModulePath: ["webhooks", "run", "storages", "memory_archive"],
     rustConstName: "READ",
+  },
+  {
+    route: integrationsHeartbeatContract.send,
+    rustModulePath: ["integrations", "by_type", "heartbeat"],
+    rustConstName: "SEND",
   },
 ] as const satisfies readonly RustRouteBinding[];

@@ -1,5 +1,5 @@
 {
-  "id": "05cbb868-f66c-4ffe-8e4d-1423f2e2a3fb",
+  "id": "3a90a902-e7d0-4ea7-be62-3eaa4df52f45",
   "prevId": "0b0c6b16-94b8-4190-9593-a469b7cdb912",
   "version": "7",
   "dialect": "postgresql",
@@ -79,6 +79,12 @@
         "claim_expires_at": {
           "name": "claim_expires_at",
           "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "debug_run": {
+          "name": "debug_run",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         }
@@ -7064,151 +7070,6 @@
         "chat_relations_shape": {
           "name": "chat_relations_shape",
           "value": "(\"chat_relations\".\"type\" = 'created' AND \"chat_relations\".\"message_event_id\" IS NULL AND \"chat_relations\".\"target_run_id\" IS NULL) OR (\"chat_relations\".\"type\" = 'message' AND \"chat_relations\".\"message_event_id\" IS NOT NULL)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.chat_response_feedback": {
-      "name": "chat_response_feedback",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rating": {
-          "name": "rating",
-          "type": "chat_response_feedback_rating",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reasons": {
-          "name": "reasons",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "comment": {
-          "name": "comment",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "chat_response_feedback_run_idx": {
-          "name": "chat_response_feedback_run_idx",
-          "columns": [
-            {
-              "expression": "run_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "chat_response_feedback_thread_user_idx": {
-          "name": "chat_response_feedback_thread_user_idx",
-          "columns": [
-            {
-              "expression": "thread_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "chat_response_feedback_thread_id_chat_threads_id_fk": {
-          "name": "chat_response_feedback_thread_id_chat_threads_id_fk",
-          "tableFrom": "chat_response_feedback",
-          "tableTo": "chat_threads",
-          "columnsFrom": [
-            "thread_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_response_feedback_run_id_agent_runs_id_fk": {
-          "name": "chat_response_feedback_run_id_agent_runs_id_fk",
-          "tableFrom": "chat_response_feedback",
-          "tableTo": "agent_runs",
-          "columnsFrom": [
-            "run_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "chat_response_feedback_user_id_run_id_pk": {
-          "name": "chat_response_feedback_user_id_run_id_pk",
-          "columns": [
-            "user_id",
-            "run_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chat_response_feedback_reasons_check": {
-          "name": "chat_response_feedback_reasons_check",
-          "value": "\"chat_response_feedback\".\"reasons\" <@ ARRAY['inaccurate', 'instructions', 'incomplete', 'formatting', 'slow', 'other']::text[]"
-        },
-        "chat_response_feedback_comment_check": {
-          "name": "chat_response_feedback_comment_check",
-          "value": "char_length(\"chat_response_feedback\".\"comment\") <= 2000"
         }
       },
       "isRLSEnabled": false
@@ -37998,14 +37859,6 @@
     }
   },
   "enums": {
-    "public.chat_response_feedback_rating": {
-      "name": "chat_response_feedback_rating",
-      "schema": "public",
-      "values": [
-        "up",
-        "down"
-      ]
-    },
     "public.chat_thread_event_kind": {
       "name": "chat_thread_event_kind",
       "schema": "public",

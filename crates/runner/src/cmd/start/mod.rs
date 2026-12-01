@@ -757,6 +757,8 @@ async fn run_start_observed(
     if let Some(telemetry) = &host_telemetry {
         home_cache = home_cache.with_telemetry(telemetry.reporter());
     }
+    let reuse_state_notify = Arc::new(tokio::sync::Notify::new());
+    let active_runs = ActiveRuns::new(Arc::clone(&reuse_state_notify));
     let exec_config = Arc::new(ExecutorConfig {
         api_url: server.url,
         runner_hostname: hostname,
@@ -769,6 +771,7 @@ async fn run_start_observed(
         mitm_jsonl_flush: Some(mitm.jsonl_flush_handle()),
         connector_runtime_sync,
         guest_rpc,
+        active_runs: Some(active_runs.clone()),
         fresh_archive_delivery: crate::storage_cache::FreshArchiveDeliveryAdmission::new(),
         decoded_cache: crate::storage_cache::decoded::DecodedCache::new(home.clone()),
         background_fill,
@@ -799,8 +802,6 @@ async fn run_start_observed(
         )
         .await?;
 
-    let reuse_state_notify = Arc::new(tokio::sync::Notify::new());
-    let active_runs = ActiveRuns::new(Arc::clone(&reuse_state_notify));
     let config = RunConfig {
         ingress,
         ingress_service_probe: if observe_ingress_service {

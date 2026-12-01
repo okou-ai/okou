@@ -618,6 +618,9 @@ test("A run keeps its rating and one open feedback draft when later output group
   const disliked = await findEnabledButton("Remove dislike", actions);
   expect(disliked).toHaveAttribute("aria-pressed", "true");
   await expectDialogClosed();
+  await waitFor(() => {
+    expect(disliked).toHaveFocus();
+  });
 
   const intermediateActions = await responseActions(intermediateResponse);
   expect(queryButton("Copy message", intermediateActions)).toBeEnabled();

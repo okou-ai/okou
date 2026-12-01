@@ -1,7 +1,8 @@
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { command } from "ccstate";
 
@@ -156,20 +157,24 @@ export interface RunContentOwnership {
 export interface PreparedRunOutputOwnership {
   readonly ownership: RunContentOwnership;
   readonly modelProvider: string | null;
+  readonly debugRun: boolean | null;
 }
 
 /** Preserve timeout disposition before potentially remote history preparation.
- * One primary-key run read, then the thread owner, outside any transaction.
- * The append holds no run lock, so a timeout committed after this read may
- * still admit one batch.
+ * One primary-key run read (left-joining active_agent_runs for debug_run), then
+ * the thread owner only when the batch carries assistant messages, outside any
+ * transaction. The append holds no run lock, so a timeout committed after this
+ * read may still admit one batch.
  */
 export const prepareRunOutputOwnership$ = command(
   (
     { get },
     runId: string,
     diagnostics?: RunOutputDiagnostics,
+    options?: { readonly includeThread?: boolean },
   ): Promise<PreparedRunOutputOwnership | undefined> => {
     const db = get(db$);
+    const includeThread = options?.includeThread ?? true;
     return (async () => {
       return await observeOutputFailure(
         (async () => {
@@ -212,8 +217,10 @@ export const prepareRunOutputOwnership$ = command(
               typingChannels: sql`(${typingDelivery})`.mapWith(
                 pgIntegerDecoder,
               ),
+              debugRun: activeAgentRuns.debugRun,
             })
             .from(agentRuns)
+            .leftJoin(activeAgentRuns, eq(activeAgentRuns.runId, agentRuns.id))
             .where(eq(agentRuns.id, runId));
           if (!run) {
             throw new AgentEventRunNotFoundError(runId);
@@ -221,16 +228,17 @@ export const prepareRunOutputOwnership$ = command(
           if (run.status === "timeout") {
             return undefined;
           }
-          const [thread] = run.chatThreadId
-            ? await db
-                .select({
-                  chatThreadId: chatThreads.id,
-                  userId: chatThreads.userId,
-                })
-                .from(chatThreads)
-                .where(eq(chatThreads.id, run.chatThreadId))
-            : [];
-          if (run.chatThreadId && !thread) {
+          const [thread] =
+            includeThread && run.chatThreadId
+              ? await db
+                  .select({
+                    chatThreadId: chatThreads.id,
+                    userId: chatThreads.userId,
+                  })
+                  .from(chatThreads)
+                  .where(eq(chatThreads.id, run.chatThreadId))
+              : [];
+          if (includeThread && run.chatThreadId && !thread) {
             throw new RunContentOwnershipChangedError();
           }
           return {
@@ -245,6 +253,7 @@ export const prepareRunOutputOwnership$ = command(
               thread: thread ? Object.freeze(thread) : null,
             }),
             modelProvider: run.modelProvider,
+            debugRun: run.debugRun ?? null,
           };
         })(),
         diagnostics,

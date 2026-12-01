@@ -499,6 +499,8 @@ export {
   CONNECTOR_RUNTIME_SYNC_TARGETS_MAX,
   storageMountEntrySchema,
   storedStorageMountEntrySchema,
+  integrationHeartbeatTypeSchema,
+  integrationHeartbeatConfigSchema,
   type RunnersConnectorRuntimeSyncContract,
   type RunnersBuiltinFirewallsResolveContract,
   type RunnersHeartbeatContract,
@@ -515,7 +517,17 @@ export {
   type StoredStorageMountEntry,
   type RunnerBuiltinFirewallsResolveBody,
   type RunnerBuiltinFirewallsResolveResponse,
+  type IntegrationHeartbeatType,
+  type IntegrationHeartbeatConfig,
 } from "./runners";
+export {
+  integrationHeartbeatBodySchema,
+  integrationHeartbeatResponseSchema,
+  integrationsHeartbeatContract,
+  type IntegrationHeartbeatBody,
+  type IntegrationHeartbeatResponse,
+  type IntegrationsHeartbeatContract,
+} from "./integrations-heartbeat";
 
 export {
   ablyTokenRequestSchema,

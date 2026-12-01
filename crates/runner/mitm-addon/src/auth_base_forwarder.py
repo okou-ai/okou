@@ -624,14 +624,18 @@ async def forward_request(
 ) -> tuple[int, bytes, http.Headers]:
     """Forward an auth.base request within one absolute worker lifetime.
 
-    When this coroutine starts, it reserves admission capacity unless `admission` is supplied.
-    A supplied admission is consumed: it is resized to the actual request body or released if
-    validation or resizing fails. The caller must not release or reuse it after scheduling or
-    awaiting this coroutine.
+    This coroutine takes ownership of a supplied `admission` lease when it starts executing.
+    It validates the body size and resizes the lease to match, releasing it if either step fails.
+    If no lease is supplied, it reserves admission capacity after body validation.
+
+    Prefer awaiting this coroutine directly when passing a lease. If you schedule it as a separate
+    task, call `release_forward_request_admission()` if the coroutine never starts, such as when
+    the task is cancelled before its first execution.
 
     One monotonic deadline covers active-slot waiting, DNS, connect, TLS, request, and response
-    work. Deadline expiry cancels async resolution or aborts the request's active socket. After
-    worker submission, only the worker future's completion callback releases admission and
+    work. Deadline expiry cancels async resolution or aborts the request's active socket. If the
+    coroutine exits before worker submission, it releases any lease and concurrency slot it owns.
+    After submission, only the worker future's completion callback releases admission and
     concurrency capacity.
 
     After asynchronous preparation, an optional synchronous guard runs on the event-loop thread

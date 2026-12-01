@@ -124,8 +124,17 @@ function collectorEvidence(stage: "initial" | "sample" | "cleanup" | "tasks") {
   return oomEvidenceSchema.parse(fixture[stage]);
 }
 
-async function createEventWebhookRun(prompt: string) {
+async function createEventWebhookRun(
+  prompt: string,
+  options?: { readonly debug?: boolean },
+) {
   const owned = await publicChatActor(context);
+  if (options?.debug) {
+    owned.ownsFeatureSwitches();
+    await createBillingMediaApi(context).updateFeatureSwitches(owned.actor, {
+      [FeatureSwitchKey.OkouDebug]: true,
+    });
+  }
   const run = await owned.sendChatRun(owned.actor, {
     prompt,
   });
@@ -1204,14 +1213,14 @@ describe("WHCB-04: internal callback and event-consumer boundaries", () => {
     const owned = await publicChatActor(context);
     owned.ownsFeatureSwitches();
     const { actor } = owned;
+    await createBillingMediaApi(context).updateFeatureSwitches(actor, {
+      [FeatureSwitchKey.OkouDebug]: true,
+    });
     const run = await owned.sendChatRun(actor, {
       prompt: "emit events to Axiom",
     });
     const { sandboxHeaders: headers } = await owned.runExecution(run.runId);
     await owned.run(async () => {
-      await createBillingMediaApi(context).updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.OkouDebug]: true,
-      });
       const body = {
         runId: run.runId,
         events: [
@@ -1287,17 +1296,15 @@ describe("WHCB-04: internal callback and event-consumer boundaries", () => {
 
   it("acknowledges the event batch while optional Axiom ingestion is pending", async () => {
     const {
-      actor,
       runId,
       headers,
       run: own,
       ownsFeatureSwitches,
-    } = await createEventWebhookRun("best-effort Axiom background ingestion");
+    } = await createEventWebhookRun("best-effort Axiom background ingestion", {
+      debug: true,
+    });
     ownsFeatureSwitches();
     await own(async () => {
-      await createBillingMediaApi(context).updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.OkouDebug]: true,
-      });
       const submittedPayloadValue = `private-pending-value-${randomUUID()}`;
       const axiomToken = `xaat-pending-${randomUUID()}`;
       mockOptionalEnv("AXIOM_TOKEN_SESSIONS", axiomToken);
