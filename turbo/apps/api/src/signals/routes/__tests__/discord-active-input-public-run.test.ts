@@ -1,0 +1,195 @@
+import { http, HttpResponse } from "msw";
+import { expect, test } from "vitest";
+import { testContext } from "../../../__tests__/test-context";
+import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import {
+  mockDiscordApplication,
+  mockDiscordMemberships,
+  uniqueDiscordSnowflake,
+} from "./helpers/discord";
+import {
+  discordMessageForTest,
+  mockDiscordProvider,
+  postDiscordMessage,
+  setupConnectedDiscordActor,
+} from "./helpers/discord-fixture";
+import { captureConnectorExternalState } from "./helpers/public-connector-actor";
+import { publicRunOwner } from "./helpers/public-run-owner";
+
+const context = testContext();
+const runs = createRunsApi(context);
+const callbacks = createWebhookCallbackApi(context);
+const priorText = "The prior release approved a Tuesday deployment.";
+const currentText = "Check the deployment window again.";
+const viewAndSend = (1n << 10n) | (1n << 11n) | (1n << 38n);
+const readHistory = 1n << 16n;
+
+async function queuedDiscordInput(source: "public" | "private" = "public") {
+  const linked = await setupConnectedDiscordActor(context);
+  const provider = mockDiscordProvider(linked);
+  mockDiscordApplication(1 << 18);
+  provider.state.everyonePermissions = String(viewAndSend | readHistory);
+  const thread = provider.createThread(uniqueDiscordSnowflake());
+  if (source === "private") {
+    thread.type = 12;
+  }
+  const owner = publicRunOwner(context, linked.actor, {
+    restoreEnvironment: captureConnectorExternalState(context, [
+      "DISCORD_APPLICATION_ID",
+      "DISCORD_BOT_TOKEN",
+      "DISCORD_GATEWAY_SECRET",
+      "DISCORD_PUBLIC_KEY",
+    ]),
+  });
+  const original = discordMessageForTest(linked, {
+    channelId: thread.id,
+    content: `<@${linked.botUserId}> Verify the release status`,
+  });
+  const running = await owner.run(async () => {
+    const receipt = await postDiscordMessage(context, original);
+    expect(receipt.body.outcome).toBe("accepted");
+    const execution = await runs.nextReceivedExecution(linked.runnerGroup);
+    owner.rememberExecution(execution.runId, execution.sandboxToken);
+    return execution;
+  });
+  const queued = discordMessageForTest(linked, {
+    channelId: thread.id,
+    content: `<@${linked.botUserId}> ${currentText}`,
+  });
+  const prior = discordMessageForTest(linked, {
+    id: String(BigInt(queued.id) - 1n),
+    channelId: thread.id,
+    content: priorText,
+  });
+  provider.messages.set(prior.id, prior);
+  const receipt = await postDiscordMessage(context, queued);
+  expect(receipt.body.outcome).toBe("accepted");
+  await flushWaitUntilForTest();
+
+  function readInput() {
+    return runs.nextSteerableInput(running.sandboxToken, running.runId);
+  }
+  async function finish() {
+    await callbacks.requestAgentComplete(
+      {
+        runId: running.runId,
+        exitCode: 0,
+        completion: {
+          cliAgentType: "claude-code",
+          cliAgentSessionId: `discord-steer-${running.runId}`,
+          cliAgentSessionHistoryDisposition: "native_only",
+        },
+      },
+      { authorization: `Bearer ${running.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+  }
+
+  const first = (await readInput()).input;
+  if (!first) {
+    throw new Error("Expected the Discord follow-up to be steerable");
+  }
+  expect(first.prompt).toContain(currentText);
+  const eventId = first.eventId;
+
+  async function acknowledge() {
+    const receipt = await runs.declareSteeredInput(
+      running.sandboxToken,
+      running.runId,
+      eventId,
+    );
+    expect(receipt.outcome).toBe("steered");
+  }
+
+  return { linked, provider, thread, first, readInput, finish, acknowledge };
+}
+
+test(
+  "internal-callbacks-discord-033 revokes active input when the member leaves the workspace",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await queuedDiscordInput();
+    mockDiscordMemberships(context, []);
+    expect(await scene.readInput()).toStrictEqual({ input: null });
+    mockDiscordMemberships(context, [scene.linked]);
+    await scene.acknowledge();
+    await scene.finish();
+  },
+);
+
+test(
+  "internal-callbacks-discord-034 revokes active input when the sender leaves the guild",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await queuedDiscordInput();
+    scene.provider.deniedMembers.add(scene.linked.discordUserId);
+    expect(await scene.readInput()).toStrictEqual({ input: null });
+    scene.provider.deniedMembers.delete(scene.linked.discordUserId);
+    await scene.acknowledge();
+    await scene.finish();
+  },
+);
+
+test(
+  "internal-callbacks-discord-036 revokes active input when private Discord thread membership is lost",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await queuedDiscordInput("private");
+    const membership = http.get(
+      `https://discord.com/api/v10/channels/${scene.thread.id}/thread-members/${scene.linked.discordUserId}`,
+      () => {
+        return HttpResponse.json(
+          { message: "Unknown member", code: 10007 },
+          { status: 404 },
+        );
+      },
+    );
+    const baseline = server.listHandlers();
+    server.use(membership);
+    expect(await scene.readInput()).toStrictEqual({ input: null });
+    server.resetHandlers(...baseline);
+    await scene.acknowledge();
+    await scene.finish();
+  },
+);
+
+test(
+  "internal-callbacks-discord-037 retains the current input and removes history after losing the history permission",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await queuedDiscordInput();
+    expect(scene.first.prompt).toContain(priorText);
+    scene.provider.state.everyonePermissions = String(viewAndSend);
+    const next = await scene.readInput();
+    expect(next.input?.eventId).toBe(scene.first.eventId);
+    expect(next.input?.prompt).toContain(currentText);
+    expect(next.input?.prompt).toContain(
+      "unavailable under current Discord permissions",
+    );
+    expect(next.input?.prompt).not.toContain(priorText);
+    await scene.acknowledge();
+    await scene.finish();
+  },
+);
+
+test(
+  "internal-callbacks-discord-038 retains the current input and removes history when Message Content is revoked",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await queuedDiscordInput();
+    expect(scene.first.prompt).toContain(priorText);
+    mockDiscordApplication(0);
+    const next = await scene.readInput();
+    expect(next.input?.eventId).toBe(scene.first.eventId);
+    expect(next.input?.prompt).toContain(currentText);
+    expect(next.input?.prompt).toContain("MESSAGE_CONTENT is unavailable");
+    expect(next.input?.prompt).not.toContain(priorText);
+    await scene.acknowledge();
+    await scene.finish();
+  },
+);
