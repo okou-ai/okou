@@ -94,7 +94,6 @@ internal class ConversationFindVisit(
 ) {
     private val messages = transcript?.messages.orEmpty()
     private val pendingInputIds = transcript?.pendingInputIds.orEmpty()
-    private val textCache = ConversationFindTextCache()
     private var resultImageNames: Map<String, String>? = null
 
     val hasLoadedMessages: Boolean
@@ -130,6 +129,7 @@ internal class ConversationFindVisit(
     }
 
     suspend fun search() {
+        val textCache = ConversationFindTextCache()
         snapshotFlow { keyword }
             .combine(imageNames ?: flowOf(emptyMap())) { query, names -> query to names }
             .collectLatest { (query, names) ->
@@ -240,19 +240,22 @@ internal data class FindResult(
     val text: String,
     val attachmentOnly: Boolean = false,
     val match: Int = 0,
+    val matchEnd: Int = 0,
     val passage: FindPassage? = null,
 )
 
+private const val FindTextCacheBudget = 128 * 1024
+
 internal class ConversationFindTextCache {
     private var imageNames: Map<String, String> = emptyMap()
-    private var remaining = 128 * 1024
+    private var remaining = FindTextCacheBudget
     private val entries = mutableMapOf<String, FindText>()
 
     internal fun forImageNames(names: Map<String, String>) {
         if (imageNames == names) return
         imageNames = names
         entries.clear()
-        remaining = 128 * 1024
+        remaining = FindTextCacheBudget
     }
 
     internal fun text(id: String, build: () -> FindText): FindText {
@@ -385,7 +388,10 @@ private fun HistoryMessage.excerpt(
     val last = passage?.end ?: text.length
     val start = text.codePointBoundary((match - 24).coerceAtLeast(first))
     val endOfMatch = match + matchLength
-    val end = text.codePointBoundary(endOfMatch + minOf(160, last - endOfMatch))
+    val visibleMatchEnd = text.codePointBoundary(match + minOf(matchLength, FindPromptPreviewChars))
+    val end =
+        if (visibleMatchEnd < endOfMatch) visibleMatchEnd
+        else text.codePointBoundary(endOfMatch + minOf(160, last - endOfMatch))
     val prefix = if (start > first) "…" else ""
     val suffix = if (end < last) "…" else ""
     return FindResult(
@@ -393,6 +399,7 @@ private fun HistoryMessage.excerpt(
         role,
         prefix + text.substring(start, end) + suffix,
         match = prefix.length + match - start,
+        matchEnd = prefix.length + visibleMatchEnd - start,
         passage = passage,
     )
 }
@@ -577,7 +584,7 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                                     ),
                                     style = titleStyle,
                                 )
-                                FindExcerpt(result, keyword.length, summaryStyle)
+                                FindExcerpt(result, summaryStyle)
                             }
                         }
                     }
@@ -588,14 +595,14 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
 }
 
 @Composable
-private fun FindExcerpt(result: FindResult, matchLength: Int, style: TextStyle) {
+private fun FindExcerpt(result: FindResult, style: TextStyle) {
     val colors = MaterialTheme.colorScheme
     val windowSize = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
-    var startAtMatch by remember(result, matchLength, windowSize, density) { mutableStateOf(false) }
+    var startAtMatch by remember(result, windowSize, density) { mutableStateOf(false) }
     val text = result.text
     val start = if (startAtMatch) result.match else 0
-    val end = result.match + matchLength
+    val end = result.matchEnd
     val snippet = buildAnnotatedString {
         append(text, start, result.match)
         withStyle(SpanStyle(color = colors.onSurface, fontWeight = FontWeight.Bold)) {

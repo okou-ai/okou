@@ -45,9 +45,15 @@ class ConversationFindTest {
         assertEquals(listOf(newer.id, older.id), results.map { it.id })
         val replyHit = results.first()
         assertEquals(1, replyHit.passage?.index)
-        assertEquals("chosen phrase", replyHit.text.substring(replyHit.match, replyHit.match + 13))
+        assertEquals("chosen phrase", replyHit.text.substring(replyHit.match, replyHit.matchEnd))
         assertTrue(replyHit.text.length < 200)
         assertFalse(replyHit.text.contains("**"))
+        val longQuery = "filler ".repeat(300).trim()
+        val longMatch =
+            conversationFindResults(messages, rows, emptySet(), false, emptyMap(), longQuery)
+                .first()
+        assertTrue(longMatch.text.length <= 538)
+        assertEquals(512, longMatch.matchEnd - longMatch.match)
         val prompt =
             conversationFindResults(messages, rows, emptySet(), false, emptyMap(), "").single()
         assertEquals(older.id, prompt.id)
