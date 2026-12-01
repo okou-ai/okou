@@ -92,6 +92,7 @@ internal fun ForYouScreen(
     attachmentPicker: ChatAttachmentPicker?,
     cardPositions: RecentPageState,
     wide: Boolean,
+    compactEditor: Boolean,
 ) {
     val card = state.current
     val snackbar = remember { SnackbarHostState() }
@@ -147,6 +148,7 @@ internal fun ForYouScreen(
                     direction,
                     width.heightIn(max = editorHeight),
                     snackbar,
+                    compactEditor,
                 )
             } else if (card != null) {
                 ForYouPager(model, state, card.id, width)
@@ -454,6 +456,7 @@ private fun ForYouDirectionEditor(
     direction: ForYouDirection,
     modifier: Modifier,
     snackbar: SnackbarHostState,
+    compact: Boolean,
 ) {
     val composerState by composer.uiState.collectAsStateWithLifecycle()
     val target = ComposerTarget(threadId = direction.chat?.id, suggestionId = direction.cardId)
@@ -475,7 +478,8 @@ private fun ForYouDirectionEditor(
             IconButton(
                 onClick = { model.closeDirection(direction.cardId) },
                 enabled = !state.busy,
-                modifier = Modifier.size(closeSize),
+                modifier =
+                    Modifier.size(width = closeSize, height = if (compact) 32.dp else closeSize),
             ) {
                 Icon(
                     painterResource(R.drawable.ic_close),
