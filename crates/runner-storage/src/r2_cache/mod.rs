@@ -53,8 +53,9 @@
 //! slot is free, then moves the same buffer into the upload task. Total
 //! process memory also includes compression and SDK overhead.
 //!
-//! Image size limit: `PART_SIZE * 10000 ≈ 160 GiB` (S3 multipart hard limit).
-//! Current images are well under 30 GiB; revisit if `PART_SIZE` decreases.
+//! R2 allows up to 10,000 parts per multipart upload. With the current 16 MiB
+//! part size, the compressed `.tar.zst` archive is limited to 156.25 GiB
+//! (10,000 × 16 MiB). Estimate part count from the compressed archive size.
 //!
 //! ## R2 object lifecycle
 //!
@@ -103,7 +104,8 @@
 //! `template.ext4` tar member and the standard two-block tar trailer. The member
 //! may be regular or old-GNU sparse: the uploader keeps tar's sparse detection
 //! enabled because `build-template.sh` creates the ext4 image with `truncate`.
-//! Its declared and materialized logical size must equal `rootfs_disk_mb`.
+//! The profile's `rootfs_disk_mb` specifies the logical rootfs size in MiB.
+//! The declared and materialized sizes of `template.ext4` must match it.
 //! PAX/long-name indirection, nested or extra members, continuous files, links,
 //! devices, and trailing compressed or decompressed data are invalid.
 //!
