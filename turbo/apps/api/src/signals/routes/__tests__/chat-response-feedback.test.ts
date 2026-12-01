@@ -38,11 +38,15 @@ import { cronRetainChatEventsRoutes } from "../cron-retain-chat-events";
 import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
 import { sharedThreadRoutes } from "../shared-threads";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { settleIncludingAbort } from "../../utils";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import {
+  deleteFeatureSwitchesForUser,
+  updateFeatureSwitchesForUser,
+} from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
@@ -734,110 +738,114 @@ describe("chat response feedback", () => {
     },
   );
 
-  it("isolates actual runs across threads, users, and organizations without changing their feedback", async () => {
-    const fixture = await completedResponse();
-    const { actor } = fixture.owned;
-    const anotherThread = await fixture.owned.run(async () => {
-      const run = await runs.createThreadRun(actor, {
-        prompt: "Respond in another owned chat",
-        model: "claude-fable-5-1",
-      });
-      return await completeResponseRun(fixture.owned, run);
-    });
-    const peer = await completedResponse({
-      actor: bdd.user({ orgId: actor.orgId }),
-    });
-    const otherWorkspace = await completedResponse({
-      actor: bdd.user({
-        userId: actor.userId,
-        orgId: `org_${randomUUID()}`,
-      }),
-    });
-    const targets = [fixture, anotherThread, peer, otherWorkspace];
-    for (const target of targets) {
-      await target.owned.run(async () => {
-        await accept(
-          client().upsert({
-            headers: authenticate(target.owned.actor),
-            params: { threadId: target.threadId, runId: target.runId },
-            body: positive,
-          }),
-          [200],
-        );
-      });
-    }
+  it(
+    "pf-333 keeps real Run ratings attached to their own Chat",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const first = await completedResponse();
+      const { actor } = first.owned;
+      await first.owned.run(async () => {
+        const second = await runs.createThreadRun(actor, {
+          prompt: "Review a different document in a new Chat",
+          model: "claude-fable-5-1",
+        });
+        await first.owned.executionInput(second.runId);
+        expect(second.threadId).not.toBe(first.threadId);
 
-    await fixture.owned.run(async () => {
-      const params = { threadId: fixture.threadId, runId: fixture.runId };
-      const negative: ChatResponseFeedbackRequest = {
-        rating: "down",
-        reasons: ["other"],
-        comment: "An unauthorized replacement must not be saved.",
-      };
-      for (const viewer of [peer.owned.actor, otherWorkspace.owned.actor]) {
-        await expectDenied(authenticate(viewer), params, 404, negative);
-      }
-      for (const target of [anotherThread, peer, otherWorkspace]) {
-        for (const mismatch of [
+        const firstRating = {
+          ...positive,
+          comment: "Useful for the first document.",
+        };
+        const secondRating: ChatResponseFeedbackRequest = {
+          rating: "down",
+          reasons: ["incomplete"],
+          comment: "The second document needs more detail.",
+        };
+        const pairs = [
+          { threadId: first.threadId, runId: first.runId, rating: firstRating },
           {
-            requester: actor,
-            params: { threadId: fixture.threadId, runId: target.runId },
+            threadId: second.threadId,
+            runId: second.runId,
+            rating: secondRating,
           },
-          {
-            requester: target.owned.actor,
-            params: { threadId: target.threadId, runId: fixture.runId },
-          },
-        ]) {
+        ];
+        const api = client();
+        const headers = authenticate(actor);
+        for (const { threadId, runId, rating } of pairs) {
           await accept(
-            client().upsert({
-              headers: authenticate(mismatch.requester),
-              params: mismatch.params,
-              body: negative,
-            }),
-            [404],
-          );
-          await accept(
-            client().remove({
-              headers: authenticate(mismatch.requester),
-              params: mismatch.params,
-            }),
-            [404],
+            api.upsert({ headers, params: { threadId, runId }, body: rating }),
+            [200],
           );
         }
-      }
-      const missingRun = { threadId: fixture.threadId, runId: randomUUID() };
-      await accept(
-        client().upsert({
-          headers: authenticate(actor),
-          params: missingRun,
-          body: positive,
-        }),
-        [404],
-      );
-      await accept(
-        client().remove({
-          headers: authenticate(actor),
-          params: missingRun,
-        }),
-        [404],
-      );
-    });
+        for (const params of [
+          { threadId: first.threadId, runId: second.runId },
+          { threadId: second.threadId, runId: first.runId },
+          { threadId: first.threadId, runId: randomUUID() },
+        ]) {
+          await accept(api.upsert({ headers, params, body: positive }), [404]);
+          await accept(api.remove({ headers, params }), [404]);
+        }
+        for (const { threadId, runId, rating } of pairs) {
+          await expect(
+            accept(api.list({ headers, params: { threadId } }), [200]),
+          ).resolves.toMatchObject({
+            body: { feedback: [{ runId, ...rating }] },
+          });
+        }
+      });
+    },
+  );
 
-    for (const target of targets) {
-      await target.owned.run(async () => {
-        const current = await accept(
-          client().list({
-            headers: authenticate(target.owned.actor),
-            params: { threadId: target.threadId },
+  it(
+    "pf-333 keeps saved Run feedback private across signed-in members and workspaces",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { owned, threadId, runId } = await completedResponse();
+      const { actor } = owned;
+      const viewers = [
+        bdd.user({ orgId: actor.orgId }),
+        bdd.user({ userId: actor.userId, orgId: `org_${randomUUID()}` }),
+      ];
+      const params = { threadId, runId };
+      const saved = {
+        ...positive,
+        comment: "Keep the existing explanation.",
+      };
+      await owned.run(async () => {
+        await accept(
+          client().upsert({
+            headers: authenticate(actor),
+            params,
+            body: saved,
           }),
           [200],
         );
-        expect(current.body).toStrictEqual({
-          feedback: [{ runId: target.runId, ...positive }],
-        });
+        for (const viewer of viewers) {
+          const { orgId } = viewer;
+          if (!orgId) {
+            throw new Error("Expected a workspace for the separate viewer");
+          }
+          await enableFeedback(viewer);
+          const denied = await settleIncludingAbort(() => {
+            return expectDenied(authenticate(viewer), params, 404, {
+              rating: "down",
+              reasons: ["other"],
+              comment: "This unrelated feedback must not replace the rating.",
+            });
+          });
+          await deleteFeatureSwitchesForUser(context, { ...viewer, orgId });
+          if (!denied.ok) {
+            throw denied.error;
+          }
+        }
+        const result = await accept(
+          client().list({ headers: authenticate(actor), params: { threadId } }),
+          [200],
+        );
+        expect(result.body).toStrictEqual({ feedback: [{ runId, ...saved }] });
       });
-    }
-  });
+    },
+  );
 
   it(
     "pf-334 shares an assistant reply without sharing its saved rating or write access",
