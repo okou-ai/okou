@@ -766,6 +766,7 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
         onDismiss = dismiss,
         scroll = SettingsSheetScroll.Panel,
         dismissible = !state.busy,
+        snackbar = snackbar,
         progress =
             if (state.busy) {
                 { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -795,7 +796,6 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
                 }
             }
         }
-        WorkspaceFeedbackHost(snackbar, Modifier)
     }
 }
 
