@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   integrationsFeishuDownloadFileContract,
   integrationsFeishuMessageContract,
+  integrationsLarkMessageContract,
   integrationsFeishuUploadCompleteContract,
   integrationsFeishuUploadInitContract,
   type SendFeishuMessageBody,
@@ -16,12 +17,14 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { integrationsFeishuFileRoutes } from "../integrations-feishu-files";
 import { integrationsFeishuMessageRoutes } from "../integrations-feishu-message";
 import { createBddApi } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { installHostedUploadTransport } from "./helpers/api-bdd-host-files";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { createArtifactFeishuInstaller } from "./helpers/feishu-artifact-install";
 import { deleteFeatureSwitchesForUser } from "./helpers/feature-switches";
@@ -36,6 +39,7 @@ const parent = "om_original_report";
 const reportBytes = "%PDF-1.4\nRelease status\n%%EOF";
 
 interface WorkspaceOptions {
+  readonly platform?: "feishu" | "lark";
   readonly connected?: boolean;
   readonly callerMember?: boolean;
   readonly botMember?: boolean;
@@ -48,7 +52,8 @@ interface WorkspaceOptions {
 }
 
 async function feishuSender(options: WorkspaceOptions = {}) {
-  const orgId = `org_feishu_outbound_${randomUUID()}`;
+  const platform = options.platform ?? "feishu";
+  const orgId = `org_${platform}_outbound_${randomUUID()}`;
   const actor = { ...bdd.user({ orgId }), orgId };
   type Installation = Awaited<ReturnType<typeof installer.install>>;
   const lifecycle: { installation?: Installation } = {};
@@ -66,7 +71,7 @@ async function feishuSender(options: WorkspaceOptions = {}) {
     },
   });
   const installation = await owner.run(() => {
-    return installer.install(actor, "feishu", {
+    return installer.install(actor, platform, {
       botName: "Release notifier",
       bindOwner: options.connected !== false,
     });
@@ -222,7 +227,11 @@ async function feishuSender(options: WorkspaceOptions = {}) {
   const message = setupApp({
     context,
     routes: integrationsFeishuMessageRoutes,
-  })(integrationsFeishuMessageContract);
+  })(
+    platform === "lark"
+      ? integrationsLarkMessageContract
+      : integrationsFeishuMessageContract,
+  );
   const files = setupApp({ context, routes: integrationsFeishuFileRoutes });
   return {
     installation,
@@ -231,6 +240,22 @@ async function feishuSender(options: WorkspaceOptions = {}) {
     memberPages,
     resources,
     uploads,
+    async finish() {
+      await createWebhookCallbackApi(context).requestAgentComplete(
+        {
+          runId: execution.runId,
+          exitCode: 0,
+          completion: {
+            cliAgentType: "claude-code",
+            cliAgentSessionId: `outbound-${execution.runId}`,
+            cliAgentSessionHistoryDisposition: "native_only",
+          },
+        },
+        { authorization: `Bearer ${execution.sandboxToken}` },
+        [200],
+      );
+      await flushWaitUntilForTest();
+    },
     send(body: SendFeishuMessageBody, status: 200 | 400 | 403 | 502 = 200) {
       return accept(
         message.sendMessage({ headers, body: { ...body, installationId } }),
@@ -288,8 +313,8 @@ async function feishuSender(options: WorkspaceOptions = {}) {
   };
 }
 
-async function sendCards() {
-  const sender = await feishuSender();
+async function sendCards(platform: "feishu" | "lark") {
+  const sender = await feishuSender({ platform });
   const current = sender.installation.ownerOpenId;
   const first = await sender.send({ chat: group, text: "Release is approved" });
   expect(first.body).toStrictEqual({
@@ -378,13 +403,22 @@ async function sendCards() {
   expect(content.parse(sender.replies[0]?.body).content).toContain(
     "Triggered by",
   );
+  await sender.finish();
 }
 
 test(
   "integrations-feishu-message-002 sends attributed Feishu group text, private cards and a thread reply",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    await expect(sendCards()).resolves.toBeUndefined();
+    await expect(sendCards("feishu")).resolves.toBeUndefined();
+  },
+);
+
+test(
+  "integrations-feishu-message-003 delivers attributed Lark group text, private cards and a thread reply",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(sendCards("lark")).resolves.toBeUndefined();
   },
 );
 
