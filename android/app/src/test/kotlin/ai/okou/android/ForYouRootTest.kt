@@ -194,12 +194,16 @@ class ForYouRootTest {
         root.performTouchInput { click(tap) }
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(pagerBounds, next.getUnclippedBoundsInRoot())
+        compose.waitUntil(10_000) {
+            next.fetchSemanticsNodeOrNull()?.config?.contains(SemanticsProperties.Disabled) == false
+        }
         root.performTouchInput { click(tap) }
         compose.onNodeWithTag("for_you_card_title").assertTextContains(NEXT_SUGGESTION_TITLE)
         next.performClick()
         awaitText(label(R.string.for_you_automation_paused, "Interview summary"))
         assertTrue(feed.consumes.isEmpty())
         assertTrue(feed.feedback.isEmpty())
+        assertTrue(feed.composer.inputs.isEmpty())
     }
 
     @Test

@@ -25,9 +25,13 @@ import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.state.ForYouFocusReturn
 import ai.okou.android.state.RecentPageState
 import ai.okou.android.state.rememberForYouFocusReturn
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -62,6 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -69,8 +74,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
@@ -96,6 +104,41 @@ import java.text.NumberFormat
 import java.util.Date
 
 internal val ForYouDirectionMinHeight = 144.dp
+
+private data class CreditTap(val cardId: String, val position: Offset, val releasedAt: Long)
+
+/** A second touch at the acknowledged reminder's action must not act on its successor. */
+@Composable
+private fun Modifier.guardAcknowledgementTap(state: ForYouState): Modifier {
+    val card = state.current
+    val revealedAt = remember(card?.id) { SystemClock.uptimeMillis() }
+    var creditTap by remember { mutableStateOf<CreditTap?>(null) }
+    return pointerInput(card?.id) {
+        // Paging keeps the credit reminder in the deck. Only a settled reminder arms the guard.
+        val previous = creditTap?.takeIf { tap ->
+            state.cards.orEmpty().none { it.id == tap.cardId }
+        }
+        creditTap = null
+        if (card !is ForYouCard.CreditExpiry && previous == null) return@pointerInput
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
+            if ((up.position - down.position).getDistance() > viewConfiguration.touchSlop)
+                return@awaitEachGesture
+            val repeatWindow = viewConfiguration.doubleTapTimeoutMillis
+            if (
+                previous != null &&
+                    (down.uptimeMillis - previous.releasedAt in 0..repeatWindow ||
+                        SystemClock.uptimeMillis() - revealedAt <= repeatWindow) &&
+                    (up.position - previous.position).getDistance() <= viewConfiguration.touchSlop
+            ) {
+                up.consume()
+            } else if (card is ForYouCard.CreditExpiry) {
+                creditTap = CreditTap(card.id, up.position, up.uptimeMillis)
+            }
+        }
+    }
+}
 
 @Composable
 internal fun ForYouScreen(
@@ -134,7 +177,7 @@ internal fun ForYouScreen(
     }
     val cardNotice = state.notice?.takeUnless { state.feedbackOpen && it.value.inPanel }
     ForYouFeedbackMessage(model, snackbar, cardNotice)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().guardAcknowledgementTap(state)) {
         val editorHeight =
             (maxHeight * .65f).coerceIn(minOf(ForYouDirectionMinHeight, maxHeight), maxHeight)
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
