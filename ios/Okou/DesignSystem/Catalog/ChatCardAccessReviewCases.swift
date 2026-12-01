@@ -4,6 +4,98 @@
     static let json = #"""
       [
         {
+          "key": "computer",
+          "title": "Computer Use · requested",
+          "threadID": "74000000-0000-4000-8000-000000000010",
+          "link": "/computer-use/authorize/cu-card-request-931",
+          "replies": [
+            {
+              "path": "/api/computer-use/authorization-requests/cu-card-request-931",
+              "body": {
+                "id": "74000000-0000-4000-8000-000000000101",
+                "chatThreadId": "74000000-0000-4000-8000-000000000010",
+                "source": "chat",
+                "expiresAt": "2099-01-01T00:00:00Z",
+                "completedAt": null,
+                "computerUseHostId": "74000000-0000-4000-8000-000000000102",
+                "hosts": [
+                  {
+                    "id": "74000000-0000-4000-8000-000000000102",
+                    "displayName": "Preview Mac",
+                    "status": "online"
+                  }
+                ]
+              },
+              "status": 200
+            }
+          ]
+        },
+        {
+          "key": "computer-done",
+          "title": "Computer Use · approved",
+          "threadID": "74000000-0000-4000-8000-000000000011",
+          "link": "/computer-use/authorize/cu-card-request-931",
+          "replies": [
+            {
+              "path": "/api/computer-use/authorization-requests/cu-card-request-931",
+              "body": {
+                "id": "74000000-0000-4000-8000-000000000101",
+                "chatThreadId": "74000000-0000-4000-8000-000000000011",
+                "source": "chat",
+                "expiresAt": "2099-01-01T00:00:00Z",
+                "completedAt": "2026-12-01T10:00:00Z",
+                "computerUseHostId": "74000000-0000-4000-8000-000000000102",
+                "hosts": [
+                  {
+                    "id": "74000000-0000-4000-8000-000000000102",
+                    "displayName": "Preview Mac",
+                    "status": "online"
+                  }
+                ]
+              },
+              "status": 200
+            }
+          ]
+        },
+        {
+          "key": "browser-auth",
+          "title": "Cloud Browser authorization · requested",
+          "threadID": "74000000-0000-4000-8000-000000000012",
+          "link": "/browser/authorize/vm0_browser_authorization_request_test",
+          "replies": [
+            {
+              "path": "/api/browser/authorization-requests/vm0_browser_authorization_request_test",
+              "body": {
+                "id": "74000000-0000-4000-8000-000000000101",
+                "chatThreadId": "74000000-0000-4000-8000-000000000012",
+                "expiresAt": "2099-01-01T00:00:00Z",
+                "completedAt": null,
+                "cloudBrowserEnabled": false
+              },
+              "status": 200
+            }
+          ]
+        },
+        {
+          "key": "browser-auth-done",
+          "title": "Cloud Browser authorization · approved",
+          "threadID": "74000000-0000-4000-8000-000000000013",
+          "link": "/browser/authorize/vm0_browser_authorization_request_test",
+          "replies": [
+            {
+              "path": "/api/browser/authorization-requests/vm0_browser_authorization_request_test",
+              "body": {
+                "id": "74000000-0000-4000-8000-000000000101",
+                "chatThreadId": "74000000-0000-4000-8000-000000000013",
+                "expiresAt": "2099-01-01T00:00:00Z",
+                "completedAt": "2026-12-01T10:00:00Z",
+                "cloudBrowserEnabled": true
+              },
+              "status": 200
+            }
+          ]
+        },
+        {
           "key": "shell",
           "title": "Desktop Shell · requested",
           "threadID": "74000000-0000-4000-8000-000000000014",
