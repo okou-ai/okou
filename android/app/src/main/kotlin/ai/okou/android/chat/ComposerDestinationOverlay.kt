@@ -29,6 +29,7 @@ import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -41,6 +42,9 @@ import androidx.compose.ui.unit.dp
 
 private val CardTop = HorizontalAlignmentLine(::minOf)
 private val DestinationExit = tween<Float>(150, easing = CubicBezierEasing(0.3f, 0f, 1f, 1f))
+private val DestinationGap = 6.dp
+private val DestinationVerticalPadding = 3.dp
+private val DestinationIconSize = 16.dp
 private val CardAnchor = Modifier.layout { measurable, constraints ->
     val card = measurable.measure(constraints)
     layout(card.width, card.height, mapOf(CardTop to 0)) { card.placeRelative(0, 0) }
@@ -51,6 +55,18 @@ internal data class ComposerDestination(
     @DrawableRes val icon: Int,
     val endInset: Dp = 0.dp,
 )
+
+@Composable
+internal fun composerDestinationHeadroom(): Dp {
+    val type = MaterialTheme.typography
+    return with(LocalDensity.current) {
+        maxOf(
+            type.bodyLarge.lineHeight.toDp(),
+            type.labelLarge.lineHeight.toDp(),
+            DestinationIconSize,
+        ) + DestinationVerticalPadding * 2 + DestinationGap
+    }
+}
 
 @Composable
 internal fun ComposerDestinationOverlay(
@@ -92,7 +108,7 @@ internal fun ComposerDestinationOverlay(
         layout(card.width, card.height) {
             card.placeRelative(0, 0)
             if (hint != null && top != AlignmentLine.Unspecified) {
-                hint.placeRelative(0, top - hint.height - 6.dp.roundToPx())
+                hint.placeRelative(0, top - hint.height - DestinationGap.roundToPx())
             }
         }
     }
@@ -106,7 +122,7 @@ private fun DestinationLabel(destination: ComposerDestination, modifier: Modifie
             .testTag("composer_destination")
             .clearAndSetSemantics { hideFromAccessibility() }
             .background(colors.surfaceContainerLow, RoundedCornerShape(12.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(horizontal = 8.dp, vertical = DestinationVerticalPadding),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -120,7 +136,7 @@ private fun DestinationLabel(destination: ComposerDestination, modifier: Modifie
         Icon(
             painterResource(destination.icon),
             contentDescription = null,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(DestinationIconSize),
             tint = colors.onSurfaceVariant,
         )
         Text(

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -387,6 +388,30 @@ class ForYouRootTest {
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h470dp")
     fun theDirectionEditorStaysVisibleWhenTheImeFillsAShortWindow() {
+        assertDirectionEditorAvoidsTallIme()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h490dp")
+    fun theDirectionEditorStaysVisibleWhenTheImeLeavesLittleSpaceInARegularWindow() {
+        assertDirectionEditorAvoidsTallIme()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h470dp")
+    fun theLargeDirectionDestinationStaysBelowTheStatusBarWithTheImeOpen() {
+        val fontScale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
+            assertDirectionEditorAvoidsTallIme()
+        } finally {
+            RuntimeEnvironment.setFontScale(fontScale)
+        }
+    }
+
+    private fun assertDirectionEditorAvoidsTallIme() {
         openFeed()
         compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
         awaitDestination("Personal chat")
@@ -413,9 +438,17 @@ class ForYouRootTest {
         }
 
         setImeVisible(true)
+        input.assertIsDisplayed()
         toolbar.assertDoesNotExist()
         awaitDestination("Personal chat")
-        input.assertIsDisplayed()
+        val destination = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
+        val destinationBounds = destination.getUnclippedBoundsInRoot()
+        val inputCard = compose.onNodeWithTag("chat_input_card").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Destination crosses the status bar: $destinationBounds",
+            destinationBounds.top >= 24.dp,
+        )
+        assertEquals(6f, (inputCard.top - destinationBounds.bottom).value, 1f)
         close.assertIsDisplayed()
 
         setImeVisible(false)
