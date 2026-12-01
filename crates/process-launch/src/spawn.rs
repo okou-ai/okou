@@ -278,7 +278,9 @@ pub(super) fn spawn_with_admission<G>(
         restore?;
         return Err(error);
     }
-    let mut child = Child::direct(pid as libc::pid_t);
+    // SAFETY: successful clone3 returns a positive pid_t in the parent.
+    let pid = unsafe { rustix::process::Pid::from_raw_unchecked(pid as libc::pid_t) };
+    let mut child = Child::direct(pid);
     child.stdin = stdin.parent.map(Into::into);
     child.stdout = stdout.parent.map(Into::into);
     child.stderr = stderr.parent.map(Into::into);
