@@ -64,7 +64,7 @@
     case color, typography, iconography, materials
     case actions, selectionAndInput, listsAndRows, navigationAndSearch, statusAndFeedback
     case content, identity
-    case chat, sidebar, signInAndAccount, connectors
+    case chat, chatCards, sidebar, signInAndAccount, connectors
 
     enum Group: CaseIterable {
       case foundations, components, patterns
@@ -99,7 +99,7 @@
       case .actions, .selectionAndInput, .listsAndRows, .navigationAndSearch, .statusAndFeedback,
         .content, .identity:
         .components
-      case .chat, .sidebar, .signInAndAccount, .connectors: .patterns
+      case .chat, .chatCards, .sidebar, .signInAndAccount, .connectors: .patterns
       }
     }
 
@@ -117,6 +117,7 @@
       case .content: "Content"
       case .identity: "Identity"
       case .chat: "Chat"
+      case .chatCards: "Message cards & sheets"
       case .sidebar: "Sidebar"
       case .signInAndAccount: "Sign-in & account"
       case .connectors: "Connectors"
@@ -137,6 +138,7 @@
       case .content: "file-text"
       case .identity: "users"
       case .chat: "message-circle"
+      case .chatCards: "panels-top-left"
       case .sidebar: "menu"
       case .signInAndAccount: "circle-user-round"
       case .connectors: "plug"
@@ -155,9 +157,12 @@
       case .navigationAndSearch: "The search button and the search sheet built on it."
       case .statusAndFeedback:
         "Running, loading, failed reads, banners, chat feedback, empty states and usage."
-      case .content: "Markdown, transcript cards, media tiles and results in a chat."
+      case .content:
+        "Markdown, transcript cards, approval sheets, media tiles and results in a chat."
       case .identity: "Okou and its moods, people, workspaces and partner logos."
       case .chat: "The chat header, composer, suggestions, dictation, Add to chat and the greeting."
+      case .chatCards:
+        "All chat approval, action and artifact cards with their native detail sheets."
       case .sidebar: "Workspace switcher, chats, and the bottom bar."
       case .signInAndAccount: "The one sign-in screen and the Settings account card."
       case .connectors: "The connector directory: segments, category chips and cards."
@@ -179,6 +184,11 @@
       case .content: OkouCatalogContentPage(close: close)
       case .identity: OkouCatalogIdentityPage(close: close)
       case .chat: OkouCatalogChatPage(close: close)
+      case .chatCards:
+        ChatCardsGallery()
+          .toolbar {
+            if let close { OkouCloseToolbarItem(action: close) }
+          }
       case .sidebar: OkouCatalogSidebarPage(close: close)
       case .signInAndAccount: OkouCatalogSignInPage(close: close)
       case .connectors: OkouCatalogConnectorsPage(close: close)
