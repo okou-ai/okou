@@ -116,13 +116,16 @@ struct SSHAuthorizationCardContent: View {
     }
   }
 
-  private func summaryStatus(_ status: ChatSSHAuthorization.Status?) -> String {
+  private func summaryStatus(_ status: ChatSSHAuthorization.Status?) -> String? {
     if working { return String(localized: "Updating access…") }
     if loading { return String(localized: "Loading request…") }
     if error != nil { return String(localized: "Check request status") }
     if request == nil { return String(localized: "SSH request unavailable") }
-    if status == .pending { return String(localized: "Waiting for your confirmation") }
-    return String(localized: "This host · This chat only")
+    if status == .pending { return String(localized: "Review access") }
+    if status == .approved && request?.continuationPending == true {
+      return String(localized: "Continue task")
+    }
+    return nil
   }
 
   private func title(_ status: ChatSSHAuthorization.Status?) -> String {
