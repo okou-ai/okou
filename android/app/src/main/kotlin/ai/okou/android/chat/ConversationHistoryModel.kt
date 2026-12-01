@@ -47,7 +47,15 @@ data class ConversationUiState(
 )
 
 /** A completed network read, distinct from both selection identity and the event cursor. */
-data class HistoryConfirmation(val generation: Long, val revision: Long, val cursor: HistoryCursor)
+data class HistoryConfirmation(
+    val generation: Long,
+    val revision: Long,
+    val cursor: HistoryCursor,
+    internal val readThrough: String? = null,
+) {
+    internal fun covers(terminalAt: String?): Boolean =
+        terminalAt == null || readThrough != null && terminalAt <= readThrough
+}
 
 /** Workspace-retained confirmed data. A visible visit owns its separate read session. */
 class ConversationHistoryModel(
@@ -60,7 +68,11 @@ class ConversationHistoryModel(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val precedingReadWrite: (String) -> Job? = { null },
     private val wallMillis: () -> Long = System::currentTimeMillis,
-    private val markRead: suspend (String) -> Unit = { service.markRead(it) },
+    private val markRead: suspend (String, HistoryConfirmation) -> Boolean = { id, _ ->
+        service.markRead(id)
+        true
+    },
+    private val projectRead: (String, HistoryConfirmation) -> (() -> Unit)? = { _, _ -> null },
 ) {
     private val mutable = MutableStateFlow(ConversationUiState())
     val uiState = mutable.asStateFlow()
@@ -78,6 +90,7 @@ class ConversationHistoryModel(
     private var job: Job? = null
     private var detailJob: Job? = null
     private var visit: ConversationReadSession? = null
+    private val readQueues = mutableMapOf<String, AutomaticReadQueue>()
 
     private data class ConfirmedTimeline(
         val history: CachedHistory,
@@ -185,6 +198,8 @@ class ConversationHistoryModel(
                 onRead,
                 { precedingReadWrite(threadId) },
                 markRead,
+                { projectRead(threadId, it) },
+                readQueues,
             )
             .also {
                 visit = it
@@ -204,6 +219,13 @@ class ConversationHistoryModel(
 
     internal fun readSessionFor(threadId: String): ConversationReadSession? = visit?.takeIf {
         mutable.value.thread?.id == threadId
+    }
+
+    internal fun automaticReadSubmission(threadId: String): Job? = readQueues[threadId]?.submission
+
+    internal fun stopAutomaticRead(threadId: String) {
+        val visiting = readSessionFor(threadId)
+        if (visiting != null) visiting.stopAutomaticRead() else readQueues[threadId]?.stop()
     }
 
     fun refresh() {
@@ -285,6 +307,7 @@ class ConversationHistoryModel(
                         ?: withContext(dispatcher) { projectHistory(next.checkpoint) }
                 requireCurrent(ticket)
                 confirmed = ConfirmedTimeline(next, transcript)
+                readQueues[thread.id]?.observeHistory(transcript.readThrough)
                 accessEvictions.remove(thread.id)
                 publish(
                     mutable.value.copy(
@@ -298,7 +321,12 @@ class ConversationHistoryModel(
                         consecutiveReadFailures = 0,
                         // Equal rows still complete a new read; StateFlow may conflate phases.
                         confirmation =
-                            HistoryConfirmation(ticket, ++revision, next.checkpoint.cursor),
+                            HistoryConfirmation(
+                                ticket,
+                                ++revision,
+                                next.checkpoint.cursor,
+                                transcript.readThrough,
+                            ),
                     ),
                 )
             } catch (cancelled: CancellationException) {
@@ -397,6 +425,7 @@ class ConversationHistoryModel(
     }
 
     private fun missing(threadId: String, ticket: Long, error: Exception) {
+        readQueues[threadId]?.stop()
         confirmed = null
         recent.remove(threadId)
         dirty.remove(threadId)
@@ -512,6 +541,11 @@ class ConversationHistoryModel(
         detailJob?.cancel()
         visit?.close()
         visit = null
+        readQueues.values.toList().forEach { queue ->
+            queue.job.cancel()
+            queue.discardNext()
+        }
+        readQueues.clear()
         confirmed = null
         recent.clear()
         dirty.clear()

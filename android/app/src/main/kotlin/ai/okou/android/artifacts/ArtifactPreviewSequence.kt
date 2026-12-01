@@ -70,6 +70,7 @@ internal class ArtifactPreviewVisit(
     start: Int,
     val query: ArtifactQuery? = null,
     cursor: String? = null,
+    val openingRowOffset: Int? = null,
 ) {
     val initialLink = entries[start].source
     val readingHistory = ArtifactPreviewPageHistory()
@@ -134,6 +135,7 @@ internal fun List<ArtifactItem>.artifactVisit(
     selectedId: String,
     query: ArtifactQuery? = null,
     cursor: String? = null,
+    openingRowOffset: Int? = null,
 ): ArtifactPreviewVisit? {
     val start = indexOfFirst { it.id == selectedId }
     return if (start < 0) null
@@ -144,6 +146,7 @@ internal fun List<ArtifactItem>.artifactVisit(
             start,
             query,
             cursor,
+            openingRowOffset,
         )
 }
 

@@ -5,6 +5,7 @@ import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.api.retryAfterDelayMillis
+import androidx.annotation.MainThread
 import java.io.Closeable
 import java.io.EOFException
 import java.io.File
@@ -20,11 +21,13 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -38,6 +41,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+
+private val updateCheckInterval = 10.minutes
 
 enum class UpdateCheck {
     Unknown,
@@ -193,7 +198,7 @@ interface UpdateService : Closeable {
     suspend fun download(release: AndroidUpdatesRelease, progress: (Long) -> Unit): File
 }
 
-/** Application-owned policy and transfer; no account, Activity, or saved-state ownership. */
+/** Application-owned discovery and transfer, shared across visible activities. */
 class AppUpdates(
     private val service: UpdateService,
     private val store: UpdateStore,
@@ -210,7 +215,10 @@ class AppUpdates(
     private val initialized = CompletableDeferred<Unit>()
     private val persistence = Mutex()
     private var checkedAt = 0L
-    private var automaticCheckAfter: TimeMark? = null
+    private var nextVisibleCheck: TimeMark? = null
+    private var serverRetryAfter: TimeMark? = null
+    private var visibleWindows = 0
+    private var windowCheckJob: Job? = null
     private var checkJob: Job? = null
     private var transferJob: Job? = null
     private val checkRetry = RetryDelay()
@@ -259,56 +267,98 @@ class AppUpdates(
                     else it.withDownloadFailure(selected, failure)
                 }
             } finally {
+                val elapsed = now() - checkedAt
+                // A restored mandatory update still needs discovery when no usable release is
+                // known.
+                if (
+                    checkedAt > 0 &&
+                        elapsed in 0 until updateCheckInterval.inWholeMilliseconds &&
+                        !mutable.value.needsRequiredRelease
+                ) {
+                    nextVisibleCheck =
+                        clock.markNow() + (updateCheckInterval - elapsed.milliseconds)
+                }
                 initialized.complete(Unit)
             }
         }
     }
 
-    fun check(manual: Boolean = true) {
-        val pendingCheck = checkJob
-        if (pendingCheck?.isActive == true) {
-            if (!manual) return
-            if (initialized.isCompleted) {
-                checkRetry.advance()
-                return
+    @MainThread
+    internal fun windowStarted() {
+        visibleWindows++
+        if (visibleWindows == 1) scheduleVisibleCheck()
+    }
+
+    @MainThread
+    internal fun windowStopped() {
+        visibleWindows--
+        if (visibleWindows == 0) cancelVisibleCheck()
+    }
+
+    private fun scheduleVisibleCheck() {
+        if (visibleWindows == 0 || checkJob != null) return
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                initialized.await()
+                val deadline = nextVisibleCheck
+                while (deadline?.hasNotPassedNow() == true) {
+                    delay(-deadline.elapsedNow())
+                }
+                windowCheckJob = null
+                startCheck()
             }
-            // No request has started yet. Preserve the manual action through initialization.
-            pendingCheck.cancel()
+        windowCheckJob = job
+        job.start()
+    }
+
+    private fun cancelVisibleCheck() {
+        windowCheckJob?.cancel()
+        windowCheckJob = null
+    }
+
+    @MainThread
+    fun check() {
+        if (checkJob == null) startCheck() else checkRetry.advance()
+    }
+
+    private fun startCheck() {
+        cancelVisibleCheck()
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    initialized.await()
+                    discoverRelease()
+                } finally {
+                    checkJob = null
+                }
+                scheduleVisibleCheck()
+            }
+        checkJob = job
+        job.start()
+    }
+
+    private suspend fun discoverRelease() {
+        val info = readRelease() ?: return
+        val floor = higherMinimum(mutable.value.minimum, info.minimumSupportedVersion)
+        val blocked =
+            mutable.value.required ||
+                floor?.let { checkNotNull(compareAndroidVersions(it, version)) > 0 } == true
+        checkedAt = now()
+        nextVisibleCheck = clock.markNow() + updateCheckInterval
+        mutable.update {
+            it.copy(info = info, minimum = floor, required = blocked, check = UpdateCheck.Checked)
+                .withoutObsoleteFailure(it.candidate)
         }
-        checkJob = scope.launch {
-            initialized.await()
-            if (!manual) {
-                if (automaticCheckAfter?.hasNotPassedNow() == true) return@launch
-                val recentlyChecked =
-                    checkedAt > 0 && now() - checkedAt in 0 until 10.minutes.inWholeMilliseconds
-                if (recentlyChecked && !mutable.value.needsRequiredRelease) return@launch
-            }
-            val info = readRelease() ?: return@launch
-            val floor = higherMinimum(mutable.value.minimum, info.minimumSupportedVersion)
-            val blocked =
-                mutable.value.required ||
-                    floor?.let { checkNotNull(compareAndroidVersions(it, version)) > 0 } == true
-            checkedAt = now()
-            mutable.update {
-                it.copy(
-                        info = info,
-                        minimum = floor,
-                        required = blocked,
-                        check = UpdateCheck.Checked,
-                    )
-                    .withoutObsoleteFailure(it.candidate)
-            }
-            retireUnsuitableTransfer()
-            try {
-                persist()
-            } catch (error: Exception) {
-                reportStorageFailure(error)
-            }
+        retireUnsuitableTransfer()
+        try {
+            persist()
+        } catch (error: Exception) {
+            reportStorageFailure(error)
         }
     }
 
     private suspend fun readRelease(): AndroidUpdates? {
-        automaticCheckAfter = null
+        serverRetryAfter = null
         var retries = 0
         while (true) {
             mutable.update { it.copy(check = UpdateCheck.Checking) }
@@ -319,9 +369,11 @@ class AppUpdates(
                 classify(error, UpdateProblem.Check)
                 val retryable = error.isTemporaryNetworkFailure()
                 if (!retryable || retries == 2) {
-                    if (retryable) {
-                        automaticCheckAfter = error.retryAfter()?.let { clock.markNow() + it }
-                    }
+                    val finishedAt = clock.markNow()
+                    val retryAfter = error.retryAfter()
+                    nextVisibleCheck =
+                        finishedAt + maxOf(updateCheckInterval, retryAfter ?: updateCheckInterval)
+                    if (retryable) serverRetryAfter = retryAfter?.let { finishedAt + it }
                     mutable.update { it.copy(check = UpdateCheck.Failed) }
                     return null
                 }
@@ -349,7 +401,13 @@ class AppUpdates(
             } catch (error: Exception) {
                 reportStorageFailure(error)
             }
-            if (mutable.value.needsRequiredRelease) check(manual = false)
+            if (
+                mutable.value.needsRequiredRelease &&
+                    checkJob == null &&
+                    serverRetryAfter?.hasNotPassedNow() != true
+            ) {
+                startCheck()
+            }
         }
     }
 

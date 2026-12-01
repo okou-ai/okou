@@ -721,3 +721,21 @@ The round handled 1 older follow-up IDs. Accepted old follow-up tiers were 800 m
 Main was synchronized at `dbeea02e`. #52229 removed the TikTok OAuth switch fixture and added no API test IDs. Both existing TikTok native journeys and the web fallback remain present. The old test timings peaked at 215.6 ms for native add in the gate and 206.7 ms for native reconnect in the shuffle. #52063 added independent Atom completion delivery. The new signed workflow event journey is `pf-292`. Atom retry after a rejected receipt remains in the upstream evidence. #52235 dropped the retired workflow backfill state and added no API test IDs.
 
 The retired catalog publisher and per-Run Chat artifact inventory have entries with their current public routes or explicit compatibility behavior. X observations passed functional probes but lacked shared-fixture pricing for `posts.read`. The previous PDF replay, Browser health check and Teams contract evidence remains recorded. Each accepted file passed its gate, scoped lint, test type check and one shuffle. The five whole-pool shuffles are due after the first sweep. File-size and Knip cleanup remain on the closeout list.
+
+### Round 76 public API journeys
+
+The opening candidates covered Chat, integration delivery, workspaces, billing and connector authority. At T+40, 10 first-sweep IDs were committed and four were in verification. The opening Discord work included previously swept pass2-hard rows. Those rows were moved to older follow-up accounting, and subsequent choices favored smaller public fixtures.
+
+The first sweep covered 35 of 50 IDs, including 26 frozen IDs and 9 upstream IDs. 32 rewrites passed and 3 remain recorded for follow-up. Accepted first-sweep Run execution tiers were 800 ms (20), 1000 ms (15). The two ordinary pf-293 rows measured 127.7 and 150.7 ms in isolated no-CI runs. The frozen ledger has 3,060 rewritten, 207 revisit and 284 skipped.
+
+The round handled 13 older follow-up IDs, with 11 rewrites, 2 still held, and accepted Run execution tiers of 800 ms (2), 1000 ms (10). The comparable outstanding pool moved from 328 to 285. The separate pool above 1000 ms moved from 38 to 39. The internal-callbacks-discord-001 case still exceeded the cap after the independent typing and reply-thread Givens were separated. The round-76-cold.tsv ledger keeps the original measurements, accepted split samples and the grouped timeout for Discord workspace-membership loss.
+
+The Stripe retest queue recorded zero retests. It still lists 129 execution rows across 9 files, including 67 at their original 400 ms tier.
+
+Main was synchronized at fa7b950e. #52239 produced pf-293 and the billing test conflict was resolved in the earlier sync. The later main sync contained no API test changes. The API production source comparison against main had zero changed paths.
+
+The current connector check derives Run scope from issued authority. The retired Discord materialization endpoint and the empty compatibility artifact list still block the frozen delivery assertions. The shared pricing seed omits the selected legacy image price. Previous X pricing, VNC, TikTok cold timing and Atom retry evidence stays in the earlier round notes and ledgers.
+
+The hosted-artifact rewrite covers the member's previous access, the owner's latest deployment, denial through the old URL and redaction in the favorites list. A separate explicit re-share and member read-back probe stopped at the mocked mail-provider response and remains available for follow-up.
+
+The updated lint group passed plain and type-aware Oxlint plus ESLint. Its one-worker shuffle passed 76 of 76 rows after narrowing the Discord workspace-membership Given. Each later accepted file passed its gate, types and one shuffle. The five whole-pool shuffles are due after the first sweep. File-size and Knip cleanup remain open with their existing audit evidence.

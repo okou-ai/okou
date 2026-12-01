@@ -212,16 +212,25 @@ does not automatically download attachments or open links. Interactive viewers
 remain later work.
 
 An authorized, resumed conversation marks read after the latest confirmed content
-is visible at the reading edge. This calls the existing server mark-read POST
-and refreshes independent indicators; cached display, hidden navigation and held
-requests do not mark read. Local caches never establish server freshness.
-The workspace retains synchronization and confirmed content. Each visible visit
-owns a separate read session, including request cancellation, read errors and
-within-visit deduplication. Hiding the reader, backgrounding or changing selection
-ends that session; reopening creates a fresh one even when event rows are unchanged.
-Display acknowledgments identify a captured network confirmation, not whatever
-state is newest when an effect runs. The existing server API selects its current
-run-finish watermark; it does not accept a displayed event cursor.
+is visible at the reading edge. The workspace immediately projects that read
+through the displayed terminal timestamp for the unread dot, Unread filter and
+Project summary. The projection lives in memory while confirmed indicators and
+their cache continue to update. A failed or uncertain write silently withdraws the
+projection to reveal the latest confirmed state. An earlier manual read can
+settle independently, and a manual unread action takes precedence.
+
+The visible visit owns admission and deduplication. Cached display, hidden
+navigation and background visits cannot initiate a read. When indicators report
+a newer unread terminal, the client waits for that history to be displayed. A
+newer displayed terminal can update the projection while an earlier submission
+is pending. Submissions for that chat stay ordered. An admitted read can settle
+with bounded retries in its originating workspace after navigation. Refreshing
+the same terminal keeps the current retry budget. Newer synchronized terminal
+history stops an older retry. A success applies its receipt up to the displayed
+terminal timestamp and refreshes independent indicators. The server chooses its
+current run-finish watermark when processing the POST, so later server snapshots
+can include a run the reader had yet to display.
+
 An older reading position is stored as a message identifier and viewport offset
 for the local account, workspace and conversation. Returning to the latest
 content clears that anchor.

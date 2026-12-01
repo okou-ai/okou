@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchGroupHeading
@@ -76,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -104,6 +106,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.TimeZone
+import kotlin.math.abs
 
 private data class ArtifactCatalogListState(
     val page: ArtifactPage?,
@@ -127,7 +130,7 @@ internal fun ArtifactCatalogList(
     modifier: Modifier = Modifier,
 ) {
     val filter = query.filter
-    val restoreRow = returnFocus.pending?.rowKey
+    val returnRequest = returnFocus.pending
     val current = state.takeIf { it.query == query }
     val listState = ArtifactCatalogListState(current?.page, current?.failedRead, current?.reading)
     val (page, failure, reading) =
@@ -160,9 +163,15 @@ internal fun ArtifactCatalogList(
     val rowFocus = remember { FocusRequester() }
     val rowStartPadding =
         ListItemDefaults.ContentPadding.calculateStartPadding(LocalLayoutDirection.current)
-    val hasReturnRow = restoreRow != null && page?.items?.any { it.id == restoreRow } == true
+    val returnRow = returnRequest?.let { request ->
+        request.refreshFocusKey?.let { groups.returnRow(it, null) }
+            ?: groups.returnRow(
+                request.rowKey,
+                request.previousIndex.takeIf { request.rowOffset != null },
+            )
+    }
     val canChooseAlternative =
-        restoreRow != null && !hasReturnRow && page?.items?.isNotEmpty() == true
+        returnRequest != null && returnRow == null && page?.items?.isNotEmpty() == true
 
     LaunchedEffect(model, page, failure, reading) {
         if (page?.nextCursor != null && failure == null && reading == null) {
@@ -183,10 +192,12 @@ internal fun ArtifactCatalogList(
                 position,
                 rowFocus,
                 searchFocus,
-                rowEnabled = hasReturnRow,
+                rowEnabled = returnRow != null,
                 requestMissingRowAlternative = { request ->
                     returnFocus.requestNearestVisibleRow(position, request.previousIndex)
                 },
+                revealRow = returnRow,
+                refreshInProgress = reading == ArtifactCatalogRead.Refreshing,
             )
             .testTag("artifact_catalog"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -267,8 +278,25 @@ internal fun ArtifactCatalogList(
                     items(rows, key = { it.id }) { item ->
                         val focusModifier =
                             when {
-                                item.id == restoreRow ->
+                                returnRequest != null && item.id == returnRow?.key ->
                                     PreserveCatalogRowPosition.focusRequester(rowFocus)
+                                        .onFocusChanged {
+                                            if (
+                                                !it.hasFocus &&
+                                                    returnRequest.refreshFocusKey == item.id
+                                            ) {
+                                                val latest = model.state.value
+                                                // A removed row still needs a focus handoff.
+                                                if (
+                                                    latest.query == query &&
+                                                        latest.page?.items?.any { row ->
+                                                            row.id == item.id
+                                                        } == true
+                                                ) {
+                                                    returnFocus.finish(returnRequest)
+                                                }
+                                            }
+                                        }
                                 canChooseAlternative ->
                                     with(returnFocus) {
                                         PreserveCatalogRowPosition.alternativeRow(item.id)
@@ -289,7 +317,15 @@ internal fun ArtifactCatalogList(
                             val visit =
                                 groups.values
                                     .flatten()
-                                    .artifactVisit(item.id, query, page?.nextCursor)
+                                    .artifactVisit(
+                                        item.id,
+                                        query,
+                                        page?.nextCursor,
+                                        openingRowOffset =
+                                            position.layoutInfo.visibleItemsInfo
+                                                .firstOrNull { it.key == item.id }
+                                                ?.offset,
+                                    )
                             onSelect(item, visit)
                         }
                     }
@@ -307,6 +343,29 @@ internal fun ArtifactCatalogList(
             ArtifactRefreshFeedback(refreshSnackbar, Modifier.align(Alignment.BottomCenter))
         }
     }
+}
+
+private fun Map<ArtifactDay, List<ArtifactItem>>.returnRow(
+    openingKey: String,
+    openingIndex: Int?,
+): RowPosition? {
+    var firstRowIndex = 0
+    var nearest: RowPosition? = null
+    for ((day, rows) in this) {
+        if (day != ArtifactDay.Search) firstRowIndex++
+        val index = rows.indexOfFirst { it.id == openingKey }
+        if (index >= 0) return RowPosition(openingKey, firstRowIndex + index)
+        if (openingIndex != null) {
+            val candidate = openingIndex.coerceIn(firstRowIndex, firstRowIndex + rows.lastIndex)
+            if (
+                nearest == null || abs(candidate - openingIndex) < abs(nearest.index - openingIndex)
+            ) {
+                nearest = RowPosition(rows[candidate - firstRowIndex].id, candidate)
+            }
+        }
+        firstRowIndex += rows.size
+    }
+    return nearest
 }
 
 // Return targets are already visible. Keep their position until the focus request is consumed.

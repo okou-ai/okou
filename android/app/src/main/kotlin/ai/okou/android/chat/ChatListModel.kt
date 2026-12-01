@@ -223,6 +223,7 @@ data class ChatListUiState(
     internal val markAllReadResults: List<ChatMarkAllReadResult> = emptyList(),
     internal val cachedUnread: CachedUnread? = null,
     internal val readIntents: Map<String, ChatReadIntent> = emptyMap(),
+    internal val automaticReadIntents: Map<String, ChatReadIntent> = emptyMap(),
     internal val confirmedThreads: List<ConfirmedChat> = emptyList(),
     internal val threadsByRecency: List<ConfirmedChat> = emptyList(),
     internal val acceptedNewChats: List<ProvisionalChat> = emptyList(),
@@ -355,14 +356,17 @@ private fun ChatListUiState.clearRefreshFailures() =
 
 internal fun ChatListUiState.isUnread(threadId: String): Boolean {
     val serverUnreadAt = displayUnreadAt?.get(threadId)
-    return readIntents[threadId]?.isUnread(serverUnreadAt) ?: (serverUnreadAt != null)
+    val manual = readIntents[threadId]
+    if (manual?.action == ChatRowAction.MarkUnread) return true
+    val unread = manual?.isUnread(serverUnreadAt) ?: (serverUnreadAt != null)
+    return unread && automaticReadIntents[threadId]?.isUnread(serverUnreadAt) != false
 }
 
 internal fun ChatListUiState.unreadChatIds(): Set<String> {
     val serverUnread = displayUnreadAt.orEmpty().keys
-    if (readIntents.isEmpty()) return serverUnread
+    if (readIntents.isEmpty() && automaticReadIntents.isEmpty()) return serverUnread
     return serverUnread.toMutableSet().apply {
-        for (id in readIntents.keys) {
+        for (id in readIntents.keys + automaticReadIntents.keys) {
             if (isUnread(id)) add(id) else remove(id)
         }
     }
@@ -487,7 +491,8 @@ class ChatListModel(
             dispatcher,
             precedingReadWrite = { readWrites[it] },
             wallMillis = wallMillis,
-            markRead = ::markReadWithReceipt,
+            markRead = ::acknowledgeDisplayedRead,
+            projectRead = ::projectAutomaticRead,
         )
     private val sync = ChatListSync(service, dispatcher)
     private var confirmed: CachedChats? = null
@@ -1189,9 +1194,9 @@ class ChatListModel(
             )
                 ChatRowUndo(threadId, action, ++undoSequence, fromConversation = fromConversation)
             else null
-        val readSession =
-            if (action == ChatRowAction.MarkUnread) history.readSessionFor(threadId) else null
-        val acknowledgement = readSession?.pendingAutomaticRead
+        val acknowledgement =
+            if (action == ChatRowAction.MarkUnread) history.automaticReadSubmission(threadId)
+            else null
         val intent =
             if (!action.updatesChat) {
                 ChatReadIntent(action, state.displayUnreadAt?.get(threadId), undoRequest)
@@ -1284,7 +1289,7 @@ class ChatListModel(
                     }
                     // New acknowledgements wait behind this write. Stop the original visit only
                     // once the inverse is going to be sent.
-                    readSession?.stopAutomaticRead()
+                    if (action == ChatRowAction.MarkUnread) history.stopAutomaticRead(threadId)
                     if (intent != null) {
                         confirmation =
                             writeReadIntent(
@@ -1596,11 +1601,48 @@ class ChatListModel(
         }
     }
 
-    private suspend fun markReadWithReceipt(threadId: String) {
+    private fun projectAutomaticRead(
+        threadId: String,
+        confirmation: HistoryConfirmation,
+    ): (() -> Unit)? {
+        val through = confirmation.readThrough ?: return null
+        val state = mutable.value
+        val intent = ChatReadIntent(ChatRowAction.MarkRead, through)
+        mutable.value =
+            state.copy(automaticReadIntents = state.automaticReadIntents + (threadId to intent))
+        return {
+            val latest = mutable.value
+            if (latest.automaticReadIntents[threadId] === intent) {
+                mutable.value =
+                    latest.copy(automaticReadIntents = latest.automaticReadIntents - threadId)
+            }
+        }
+    }
+
+    private suspend fun acknowledgeDisplayedRead(
+        threadId: String,
+        displayed: HistoryConfirmation,
+    ): Boolean {
+        val unreadAt = mutable.value.displayUnreadAt?.get(threadId)
+        // Wait for the newer history to be displayed when indicators are already ahead of it.
+        if (!displayed.covers(unreadAt)) return false
+        markReadWithReceipt(threadId, displayed)
+        return true
+    }
+
+    private suspend fun markReadWithReceipt(
+        threadId: String,
+        displayed: HistoryConfirmation? = null,
+    ) {
+        requireCurrent()
         val previous = readConfirmations[threadId]
         val lastReadAt = service.markRead(threadId).lastReadAt
         requireCurrent()
-        val watermark = lastReadAt?.let(::chatTimestamp) ?: return
+        val receipt = lastReadAt?.let(::chatTimestamp) ?: return
+        // The server may have acknowledged a terminal event beyond the displayed history.
+        val watermark =
+            if (displayed == null) receipt
+            else minOf(receipt, displayed.readThrough?.let(::chatTimestamp) ?: return)
         var state = mutable.value
         val undo = previous?.intent?.undoRequest
         if (previous != null && undo != null && readConfirmations[threadId] === previous) {

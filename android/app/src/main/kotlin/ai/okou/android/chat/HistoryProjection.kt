@@ -95,6 +95,7 @@ internal constructor(
     val pendingInputIds: Set<String> = emptySet(),
     val revocableInputIds: Set<String> = emptySet(),
     internal val resources: ChatResourceReferences? = null,
+    internal val readThrough: String? = null,
 ) {
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
         it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
@@ -311,6 +312,8 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         pending,
         controls.revocableInputIds,
         chatResourceReferences(checkpoint.rows),
+        // The history and indicator endpoints use the same fixed-width UTC timestamps.
+        checkpoint.rows.asSequence().mapNotNull(HistoryEvent::terminalReadAt).maxOrNull(),
     )
 }
 
