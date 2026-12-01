@@ -527,9 +527,9 @@ test("Saved ratings restore per run and replacing or removing one rating leaves 
   const restoredActions = await responseActions();
   const restoredLike = await findEnabledButton("Remove like", restoredActions);
   expect(restoredLike).toHaveAttribute("aria-pressed", "true");
-  expect(
-    await findEnabledButton("Remove like", restoredEarlierActions),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    findEnabledButton("Remove like", restoredEarlierActions),
+  ).resolves.toHaveAttribute("aria-pressed", "true");
 
   click(restoredLike);
   const unselected = await findEnabledButton("Like response", restoredActions);
