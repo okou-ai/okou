@@ -7,6 +7,7 @@
 use crate::constants;
 use crate::error::AgentError;
 use crate::http::{HttpAttemptFinished, HttpAttemptObserver, HttpAttemptStarted, HttpClient};
+use api_contracts::generated::types::runners::runs::IntegrationHeartbeatConfig;
 use guest_contracts::diagnostics::{
     HeartbeatFailedCycleDiagnostic, HeartbeatFailureDiagnostic, HttpCompletedAttemptDiagnostic,
 };
@@ -16,6 +17,16 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
+
+/// Static per-run options controlling main and integration typing heartbeats.
+#[derive(Clone, Debug, Default)]
+pub struct HeartbeatOptions {
+    /// Static per-run debug flag (`None` when the API omitted `debugRun`,
+    /// indicating a Release 1 rollback against an older API).
+    pub debug_run: Option<bool>,
+    /// Static external-channel typing heartbeat schedule derived at run startup.
+    pub integration_heartbeat: Option<IntegrationHeartbeatConfig>,
+}
 
 const LOG_TAG: &str = "sandbox:guest-agent";
 
@@ -86,11 +97,29 @@ pub async fn heartbeat_loop_for_run(
     http: HttpClient,
     shutdown: CancellationToken,
 ) -> Result<(), HeartbeatFailure> {
-    heartbeat_loop_for_run_with_interval(
+    heartbeat_loop_for_run_with_options(
         run_id,
         http,
         shutdown,
         Duration::from_secs(constants::HEARTBEAT_INTERVAL_SECS),
+        HeartbeatOptions::default(),
+    )
+    .await
+}
+
+/// Run the heartbeat loop with explicit per-run options.
+pub async fn heartbeat_loop_for_run_with_config(
+    run_id: String,
+    http: HttpClient,
+    shutdown: CancellationToken,
+    options: HeartbeatOptions,
+) -> Result<(), HeartbeatFailure> {
+    heartbeat_loop_for_run_with_options(
+        run_id,
+        http,
+        shutdown,
+        Duration::from_secs(constants::HEARTBEAT_INTERVAL_SECS),
+        options,
     )
     .await
 }
@@ -118,6 +147,25 @@ pub async fn heartbeat_loop_for_run_with_interval(
     shutdown: CancellationToken,
     interval: Duration,
 ) -> Result<(), HeartbeatFailure> {
+    heartbeat_loop_for_run_with_options(
+        run_id,
+        http,
+        shutdown,
+        interval,
+        HeartbeatOptions::default(),
+    )
+    .await
+}
+
+/// Like [`heartbeat_loop_for_run_with_interval`] with explicit per-run
+/// integration typing heartbeat options.
+pub async fn heartbeat_loop_for_run_with_options(
+    run_id: String,
+    http: HttpClient,
+    shutdown: CancellationToken,
+    interval: Duration,
+    options: HeartbeatOptions,
+) -> Result<(), HeartbeatFailure> {
     // No API token → local/test mode; heartbeat has no server to reach.
     if !http.has_api() {
         shutdown.cancelled().await;
@@ -134,9 +182,26 @@ pub async fn heartbeat_loop_for_run_with_interval(
     let mut interval = tokio::time::interval(interval);
     // Drop timer debt after slow HTTP cycles and restore a full-period cadence.
     interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    // The API opts iMessage runs into a separate best-effort cadence. Its
-    // failures must never count as control-path heartbeat failures.
-    let mut typing_interval: Option<tokio::time::Interval> = None;
+
+    // Independent best-effort integration typing heartbeat when statically
+    // configured at launch. Failures never count as control-path failures.
+    let mut integration_typing: Option<(String, tokio::time::Interval)> = options
+        .integration_heartbeat
+        .filter(|cfg| (3..=10).contains(&cfg.interval_seconds))
+        .and_then(|cfg| {
+            let url = http.integration_heartbeat_url(cfg.type_).ok()?;
+            let duration = Duration::from_secs(cfg.interval_seconds);
+            let mut timer = tokio::time::interval_at(Instant::now() + duration, duration);
+            timer.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            Some((url, timer))
+        });
+
+    // Release 1 -> Release 2 rollback compatibility (surface: guest-agent heartbeat loop,
+    // gate: OKOU_INTEGRATION_HEARTBEAT and OKOU_DEBUG_RUN are both absent, meaning an
+    // older pre-Release 1 API launched this run without static heartbeat configuration).
+    // Remove in Release 2 once Release 1 API is permanently deployed and old Runners drained >= 2h.
+    let allow_legacy_typing_hint = integration_typing.is_none() && options.debug_run.is_none();
+    let mut legacy_typing_interval: Option<tokio::time::Interval> = None;
     let mut is_first = true;
     let mut consecutive_failures: u32 = 0;
     let mut failed_cycles = Vec::new();
@@ -145,7 +210,24 @@ pub async fn heartbeat_loop_for_run_with_interval(
         tokio::select! {
             _ = shutdown.cancelled() => return Ok(()),
             _ = async {
-                if let Some(timer) = typing_interval.as_mut() {
+                if let Some((_, timer)) = integration_typing.as_mut() {
+                    let _ = timer.tick().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {
+                if let Some((url, _)) = integration_typing.as_ref() {
+                    let payload = json!({ "runId": run_id.as_str() });
+                    if let Ok(Some(value)) = http.post_json(url, &payload, 1).await
+                        && value.get("active").and_then(serde_json::Value::as_bool) == Some(false)
+                    {
+                        log_info!(LOG_TAG, "Integration typing heartbeat stopped (active=false)");
+                        integration_typing = None;
+                    }
+                }
+            }
+            _ = async {
+                if let Some(timer) = legacy_typing_interval.as_mut() {
                     let _ = timer.tick().await;
                 } else {
                     std::future::pending::<()>().await;
@@ -169,7 +251,7 @@ pub async fn heartbeat_loop_for_run_with_interval(
                 let attempts = collector.into_attempts();
                 match heartbeat_result {
                     Ok(response) => {
-                        if typing_interval.is_none() {
+                        if allow_legacy_typing_hint && legacy_typing_interval.is_none() {
                             let refresh_seconds = response.as_ref()
                                 .and_then(|value| value.get("typingRefreshIntervalSeconds"))
                                 .and_then(serde_json::Value::as_u64)
@@ -181,7 +263,7 @@ pub async fn heartbeat_loop_for_run_with_interval(
                                     duration,
                                 );
                                 timer.set_missed_tick_behavior(MissedTickBehavior::Delay);
-                                typing_interval = Some(timer);
+                                legacy_typing_interval = Some(timer);
                             }
                         }
                         if is_first {

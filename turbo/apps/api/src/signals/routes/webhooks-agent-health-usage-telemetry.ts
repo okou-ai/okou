@@ -611,6 +611,10 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
 
+  // Release 1 -> Release 2 rollout compatibility (surface: POST /api/webhooks/run/heartbeat,
+  // gate: draining pre-Release 1 Runners that rely on typingRefreshIntervalSeconds and
+  // heartbeat-triggered progress callbacks instead of POST /api/integrations/:type/heartbeat).
+  // Remove in Release 2 once Release 1 Runners have rolled out and drained for >= 2 hours.
   const typingRefreshIntervalSeconds = await settle(
     set(
       typingRefreshIntervalSecondsForRun$,

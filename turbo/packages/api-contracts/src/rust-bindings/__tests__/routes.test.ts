@@ -169,6 +169,12 @@ const expectedBindings = [
     rustModulePath: ["webhooks", "run", "storages", "memory_archive"],
     rustConstName: "READ",
   },
+  {
+    method: "POST",
+    path: "/api/integrations/:type/heartbeat",
+    rustModulePath: ["integrations", "by_type", "heartbeat"],
+    rustConstName: "SEND",
+  },
 ] as const;
 
 function validBinding(

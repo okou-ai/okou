@@ -33,6 +33,10 @@ use uuid::Uuid;
 pub const CANONICAL_GUEST_RUNTIME_DIR_ENV: &str = "OKOU_GUEST_RUNTIME_DIR";
 /// Fixed fallback path used when a storage manifest exceeds the stdin limit.
 pub const STORAGE_MANIFEST_PATH: &str = "/tmp/storage-manifest.json";
+/// Run-root filename storing the bounded local activity snapshot JSON.
+pub const ACTIVITY_SNAPSHOT_FILENAME: &str = "activity-snapshot.json";
+/// Maximum serialized byte size of the local activity snapshot JSON envelope.
+pub const ACTIVITY_SNAPSHOT_MAX_BYTES: usize = 24 * 1024;
 const DEFAULT_RUNTIME_PARENT: &str = ".vm0/guest-agent/runs";
 #[cfg(unix)]
 const PRIVATE_DIR_MODE: libc::mode_t = 0o700;
@@ -190,6 +194,11 @@ pub fn final_session_history_identity_file(run_dir: impl AsRef<Path>) -> PathBuf
 /// Return the run-root `failure-diagnostic.json` file.
 pub fn failure_diagnostic_file(run_dir: impl AsRef<Path>) -> PathBuf {
     file(run_dir, "failure-diagnostic.json")
+}
+
+/// Return the run-root `activity-snapshot.json` file.
+pub fn activity_snapshot_file(run_dir: impl AsRef<Path>) -> PathBuf {
+    file(run_dir, ACTIVITY_SNAPSHOT_FILENAME)
 }
 
 /// Return the private Pi launch payload file written for the Pi CLI child.

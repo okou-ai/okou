@@ -30,9 +30,12 @@ function ingested() {
   });
 }
 
-async function traceRun() {
+async function traceRun(options?: { readonly debug?: boolean }) {
   const owned = await publicChatActor(context);
   owned.ownsFeatureSwitches();
+  if (options?.debug !== false) {
+    await enableDebug(owned);
+  }
   const run = await owned.sendChatRun(owned.actor, {
     prompt: "deliver an optional diagnostic trace",
   });

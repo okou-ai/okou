@@ -1064,6 +1064,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "integrations-heartbeat",
+    contracts: ["integrationsHeartbeatContract"],
+    bindings: [],
+  },
+  {
     module: "integrations-slack",
     contracts: ["integrationsSlackContract"],
     bindings: [],

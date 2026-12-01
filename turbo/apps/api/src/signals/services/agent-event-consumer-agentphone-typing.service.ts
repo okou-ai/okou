@@ -13,7 +13,7 @@ import { sendAgentPhoneRunTyping } from "./agentphone-run-typing.service";
 
 const L = logger("event-consumer:agentphone-typing");
 
-interface AgentPhoneTypingTarget {
+export interface AgentPhoneTypingTarget {
   readonly conversationId: string;
 }
 
@@ -45,6 +45,19 @@ function parseCanonicalAgentPhoneTypingTarget(
   return parseAgentPhoneTypingTarget(
     (payload as Record<string, unknown>).agentphoneDelivery,
   );
+}
+
+export function agentPhoneTypingTargetForCallback(args: {
+  readonly internalKind: ReturnType<typeof internalRunCallbackKindForRecord>;
+  readonly payload: unknown;
+}): AgentPhoneTypingTarget | undefined {
+  if (args.internalKind === "chat") {
+    return parseCanonicalAgentPhoneTypingTarget(args.payload);
+  }
+  if (args.internalKind === "agentphone:chat") {
+    return parseAgentPhoneTypingTarget(args.payload);
+  }
+  return undefined;
 }
 
 const agentPhoneTypingTargetsForRun$ = command(

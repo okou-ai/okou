@@ -5,6 +5,7 @@
 
 mod app_state;
 pub(crate) mod dispatch;
+mod run_activity;
 mod run_wss;
 
 use std::convert::Infallible;
@@ -49,6 +50,7 @@ struct IngressHandler {
     runner_version: &'static str,
     dispatch: OnceLock<dispatch::DispatchIntake>,
     app_state: OnceLock<runner_remote::app_state::Runtime>,
+    active_runs: OnceLock<ActiveRuns>,
     run_wss: OnceLock<Arc<run_wss::RunWebSocket>>,
 }
 
@@ -66,6 +68,7 @@ impl IngressHandler {
             runner_version,
             dispatch: OnceLock::new(),
             app_state: OnceLock::new(),
+            active_runs: OnceLock::new(),
             run_wss: OnceLock::new(),
         }
     }
@@ -128,13 +131,26 @@ impl IngressHandler {
             ))
             .and_then(|path| path.strip_suffix("/dispatch"))
             .and_then(|run| run.parse::<RunId>().ok().filter(|id| id.to_string() == run));
+        let activity_run = request
+            .uri()
+            .path()
+            .strip_prefix(&format!(
+                "/runners/{}/control/runs/",
+                self.identity.runner_id()
+            ))
+            .and_then(|path| path.strip_suffix("/activity"))
+            .and_then(|run| run.parse::<RunId>().ok().filter(|id| id.to_string() == run));
         // Hyper keeps the raw URI: no decoding/rewriting may turn a reserved
         // sandbox path, traversal or encoded separator into a control request.
         let upload = app_state::target(self.identity.runner_id(), request.uri().path());
         if request.uri().query().is_some() {
             return response(StatusCode::NOT_FOUND, "");
         }
-        if request.uri().path() != path && dispatch_run.is_none() && upload.is_none() {
+        if request.uri().path() != path
+            && dispatch_run.is_none()
+            && activity_run.is_none()
+            && upload.is_none()
+        {
             return self.handle_run_wss(request).await;
         }
         if !self.matches_host(&request) {
@@ -145,6 +161,9 @@ impl IngressHandler {
         }
         if !self.has_service_auth(&request) {
             return response(StatusCode::UNAUTHORIZED, "");
+        }
+        if let Some(run_id) = activity_run {
+            return self.handle_run_activity(request, run_id).await;
         }
         if let Some(run_id) = dispatch_run {
             let mut timing = dispatch::DispatchTiming::start(self.runner_version);
@@ -462,6 +481,7 @@ impl IngressRuntime {
         active_runs: ActiveRuns,
         cancellations: RunCancellationRegistry,
     ) {
+        let _ = self.handler.active_runs.set(active_runs.clone());
         let run_wss = run_wss::RunWebSocket::new(active_runs, cancellations, self.cancel.clone());
         assert!(
             self.handler.run_wss.set(Arc::new(run_wss)).is_ok(),

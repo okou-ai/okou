@@ -329,6 +329,8 @@ pub(super) struct CliRuntimeConfig<'a> {
     post_result_cleanup_policy: PostResultCleanupPolicy,
     agent_log_file: Cow<'a, str>,
     session_id_file: Cow<'a, str>,
+    activity_snapshot_file: Cow<'a, str>,
+    debug_run: Option<bool>,
     session_history_launch_source: SessionHistoryLaunchSource,
     claude_append_system_prompt_file: Cow<'a, str>,
     pi_session_id: Cow<'a, str>,
@@ -426,6 +428,8 @@ impl<'a> CliRuntimeConfig<'a> {
             ),
             agent_log_file: Cow::Borrowed(paths.agent_log_file()),
             session_id_file: Cow::Borrowed(paths.session_id_file()),
+            activity_snapshot_file: Cow::Borrowed(paths.activity_snapshot_file()),
+            debug_run: config.debug_run,
             session_history_launch_source: SessionHistoryLaunchSource::for_config(config),
             claude_append_system_prompt_file: Cow::Borrowed(
                 paths.claude_append_system_prompt_file(),
@@ -843,7 +847,16 @@ impl<'a> CliEventPipeline<'a> {
         initial_sequence: u32,
         pi_startup: Option<&'a PiStartupTiming>,
     ) -> Result<Self, AgentError> {
-        let delivery = EventDeliveryRuntime::start(http.clone(), &runtime.run_id)?;
+        let delivery = EventDeliveryRuntime::start_with_options(
+            http.clone(),
+            &runtime.run_id,
+            event_delivery::EventDeliveryOptions {
+                debug_run: runtime.debug_run,
+                activity_snapshot_path: Some(std::path::PathBuf::from(
+                    runtime.activity_snapshot_file.as_ref(),
+                )),
+            },
+        )?;
         let ingestor = CliEventIngestor::new_with_session_metadata(
             runtime,
             CliStartupTiming {

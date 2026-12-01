@@ -216,6 +216,8 @@ export const prepareExecutionRuntimeContext$ = command(
             disallowedTools: [...DEFAULT_DISALLOWED_TOOLS],
             userTimezone: facts.userTimezone,
             captureNetworkBodies: facts.captureNetworkBodies ? true : undefined,
+            debugRun: facts.debugRun,
+            integrationHeartbeat: facts.integrationHeartbeat,
             seedSkillBundles: packages.seedSkillBundles.map(({ mount }) => {
               return mount;
             }),

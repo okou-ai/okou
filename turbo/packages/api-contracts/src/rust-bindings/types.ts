@@ -4,6 +4,7 @@ import { knownRunFailureReasonSchema } from "../contracts/run-failure-reasons";
 import { runnersRunStartupContract } from "../contracts/runner-startup";
 import {
   artifactMissingRootPolicySchema,
+  integrationHeartbeatConfigSchema,
   piLaunchConfigSchema,
   piModelConfigV2Schema,
   piModelConfigV3Schema,
@@ -13,6 +14,10 @@ import {
   runnerSteeredInputResponseSchema,
   sandboxStartupPathSchema,
 } from "../contracts/runners";
+import {
+  integrationHeartbeatBodySchema,
+  integrationHeartbeatResponseSchema,
+} from "../contracts/integrations-heartbeat";
 import { fileEntryWithHashSchema } from "../contracts/storages";
 import {
   webhookCompleteContract,
@@ -138,6 +143,14 @@ export const rustTypeModuleDocs = [
   {
     rustModulePath: ["webhooks", "run", "storages", "memory_archive"],
     rustDoc: ["Host-only responses for warming committed Memory archives."],
+  },
+  {
+    rustModulePath: ["integrations"],
+    rustDoc: ["External integration DTOs exchanged with sandboxes."],
+  },
+  {
+    rustModulePath: ["integrations", "heartbeat"],
+    rustDoc: ["DTOs for independent external-channel typing heartbeats."],
   },
 ] satisfies readonly RustTypeModuleDoc[];
 
@@ -961,6 +974,74 @@ export const rustTypeBindings = [
           ],
           deduplicated: [
             "Whether the committed version reused existing storage content.",
+          ],
+        },
+      },
+    ],
+  },
+  {
+    schema: integrationHeartbeatConfigSchema,
+    rustModulePath: ["runners", "runs"],
+    rustTypeName: "IntegrationHeartbeatConfig",
+    direction: "response",
+    fieldTypeOverrides: {
+      intervalSeconds: "u64",
+    },
+    declarations: [
+      {
+        rustTypeName: "IntegrationHeartbeatConfig",
+        rustDoc: [
+          "Static external-channel typing heartbeat schedule for an active run.",
+        ],
+        fields: {
+          type: ["External integration channel type."],
+          intervalSeconds: ["Typing refresh cadence in seconds."],
+        },
+      },
+      {
+        rustTypeName: "IntegrationHeartbeatConfigType",
+        rustDoc: ["External integration channels supporting typing refresh."],
+        variants: {
+          telegram: ["Official Telegram bot channel."],
+          agentphone: ["AgentPhone iMessage or WhatsApp channel."],
+          wechat: ["WeChat channel."],
+          discord: ["Discord channel."],
+        },
+      },
+    ],
+  },
+  {
+    schema: integrationHeartbeatBodySchema,
+    rustModulePath: ["integrations", "heartbeat"],
+    rustTypeName: "Request",
+    direction: "request",
+    declarations: [
+      {
+        rustTypeName: "Request",
+        rustDoc: [
+          "Request body for refreshing an external-channel typing indicator.",
+        ],
+        fields: {
+          runId: ["Agent run identifier bound to the sandbox token."],
+        },
+      },
+    ],
+  },
+  {
+    schema: integrationHeartbeatResponseSchema,
+    rustModulePath: ["integrations", "heartbeat"],
+    rustTypeName: "Response",
+    direction: "response",
+    declarations: [
+      {
+        rustTypeName: "Response",
+        rustDoc: [
+          "Response body returned after refreshing an external-channel typing indicator.",
+        ],
+        fields: {
+          ok: ["Whether the heartbeat request was accepted."],
+          active: [
+            "Whether the run still has active typing targets and should keep refreshing.",
           ],
         },
       },

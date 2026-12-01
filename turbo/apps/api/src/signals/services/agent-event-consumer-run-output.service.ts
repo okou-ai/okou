@@ -56,6 +56,7 @@ type RunOutputMaterializationResult =
       readonly chatProjection: MaterializedChatProjection | null;
       readonly payload: EventConsumerPayload;
       readonly ownership: RunContentOwnership;
+      readonly debugRun: boolean | null;
     }
   | { readonly outcome: "ignored-timeout" };
 
@@ -115,6 +116,12 @@ function codexAgentMessageText(event: AgentEvent): string | null {
 
 function assistantMessageText(event: AgentEvent): string | null {
   return anthropicMessageText(event) ?? codexAgentMessageText(event);
+}
+
+function hasAssistantEventItems(events: readonly AgentEvent[]): boolean {
+  return events.some((event) => {
+    return assistantMessageText(event) !== null;
+  });
 }
 
 function resultText(event: AgentEvent): string | null {
@@ -218,6 +225,7 @@ function preparedRunOutputProjection(payload: EventConsumerPayload): {
 
 interface AdmittedRunOutputArgs {
   readonly ownership: RunContentOwnership;
+  readonly debugRun: boolean | null;
   readonly payload: EventConsumerPayload;
   readonly thread: MaterializedChatProjection["thread"] | null;
   readonly latestResult: OutputCandidate | null;
@@ -302,6 +310,7 @@ const materializeAdmittedRunOutputEvents$ = command(
         chatProjection: null,
         payload,
         ownership: args.ownership,
+        debugRun: args.debugRun,
       };
     }
 
@@ -362,6 +371,7 @@ const materializeAdmittedRunOutputEvents$ = command(
       outcome: "accepted",
       payload,
       ownership: args.ownership,
+      debugRun: args.debugRun,
       chatProjection: {
         thread,
         insertedRowCount,
@@ -443,6 +453,7 @@ const materializePreparedRunOutputEvents$ = command(
       materializeAdmittedRunOutputEvents$,
       {
         ownership,
+        debugRun: preparedOwnership.debugRun,
         payload: prepared.payload,
         thread,
         latestResult: prepared.latestResult,
@@ -470,6 +481,7 @@ const prepareAndMaterializeRunOutputEvents$ = command(
       prepareRunOutputOwnership$,
       payload.runId,
       diagnostics,
+      { includeThread: hasAssistantEventItems(payload.events) },
     );
     signal.throwIfAborted();
     if (!preparedOwnership) {

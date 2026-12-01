@@ -1841,3 +1841,47 @@ async fn build_env_json_with_memory_as_artifact() {
     assert!(artifacts.contains("\"/memory\""));
     assert!(artifacts.contains("\"v2\""));
 }
+
+#[test]
+fn build_env_json_exports_debug_run_and_integration_heartbeat() {
+    use api_contracts::generated::types::runners::runs::{
+        IntegrationHeartbeatConfig, IntegrationHeartbeatConfigType,
+    };
+
+    let mut ctx = minimal_context();
+    let env_unset = build_env_for_test(&ctx, "http://localhost");
+    assert!(!env_unset.contains_key(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV));
+    assert!(!env_unset.contains_key(guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV));
+
+    ctx.debug_run = Some(false);
+    ctx.integration_heartbeat = Some(IntegrationHeartbeatConfig {
+        type_: IntegrationHeartbeatConfigType::Telegram,
+        interval_seconds: 4,
+    });
+    let env_non_debug = build_env_for_test(&ctx, "http://localhost");
+    assert_eq!(
+        env_non_debug
+            .get(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV)
+            .map(String::as_str),
+        Some("0")
+    );
+    let parsed: IntegrationHeartbeatConfig = serde_json::from_str(
+        env_non_debug
+            .get(guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV)
+            .expect("OKOU_INTEGRATION_HEARTBEAT should be set"),
+    )
+    .unwrap();
+    assert_eq!(parsed.type_, IntegrationHeartbeatConfigType::Telegram);
+    assert_eq!(parsed.interval_seconds, 4);
+
+    ctx.debug_run = Some(true);
+    ctx.integration_heartbeat = None;
+    let env_debug = build_env_for_test(&ctx, "http://localhost");
+    assert_eq!(
+        env_debug
+            .get(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV)
+            .map(String::as_str),
+        Some("1")
+    );
+    assert!(!env_debug.contains_key(guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV));
+}

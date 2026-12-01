@@ -1,0 +1,1 @@
+ALTER TABLE "active_agent_runs" ADD COLUMN "debug_run" boolean;

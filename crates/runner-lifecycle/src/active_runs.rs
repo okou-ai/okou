@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet, hash_map};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-use sandbox::SandboxFinalExecParkHandoff;
+use sandbox::{GuestActivityReader, SandboxFinalExecParkHandoff};
 use tokio::sync::{Notify, oneshot, watch};
 
 use crate::idle_pool::{FinalizingHandoffCandidate, IdleParkCandidate};
@@ -22,6 +22,28 @@ struct ActiveRunEntry {
     profile_name: String,
     reuse_state: watch::Sender<ActiveRunReuseState>,
     handoff: Arc<Mutex<ActiveRunHandoffBroker>>,
+    activity_reader: Option<(u64, Arc<dyn GuestActivityReader>, String)>,
+}
+
+/// RAII guard detaching a live sandbox's activity reader from [`ActiveRuns`].
+pub struct ActiveRunActivityGuard {
+    active_runs: ActiveRuns,
+    run_id: RunId,
+    generation: u64,
+}
+
+impl Drop for ActiveRunActivityGuard {
+    fn drop(&mut self) {
+        let mut entries = lock_entries(&self.active_runs.entries);
+        if let Some(entry) = entries.get_mut(&self.run_id)
+            && entry
+                .activity_reader
+                .as_ref()
+                .is_some_and(|(generation, _, _)| *generation == self.generation)
+        {
+            entry.activity_reader = None;
+        }
+    }
 }
 
 struct ActiveRunHandoffBroker {
@@ -329,6 +351,7 @@ impl ActiveRuns {
                 profile_name,
                 reuse_state: reuse_state.clone(),
                 handoff: Arc::clone(&handoff),
+                activity_reader: None,
             });
         }
         drop(entries);
@@ -435,6 +458,43 @@ impl ActiveRuns {
             return None;
         }
         Some(receiver)
+    }
+
+    /// Attach a live sandbox's read-only activity snapshot reader to an active
+    /// run until the returned guard is dropped or the active run is released.
+    pub fn attach_activity_reader(
+        &self,
+        run_id: RunId,
+        runtime_dir: String,
+        reader: Arc<dyn GuestActivityReader>,
+    ) -> Option<ActiveRunActivityGuard> {
+        static NEXT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let generation = NEXT_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut entries = lock_entries(&self.entries);
+        let entry = entries.get_mut(&run_id)?;
+        if *entry.reuse_state.borrow() == ActiveRunReuseState::Released {
+            return None;
+        }
+        entry.activity_reader = Some((generation, reader, runtime_dir));
+        Some(ActiveRunActivityGuard {
+            active_runs: self.clone(),
+            run_id,
+            generation,
+        })
+    }
+
+    /// Look up the attached live activity reader and guest runtime directory
+    /// for a running run.
+    pub fn activity_reader(&self, run_id: RunId) -> Option<(Arc<dyn GuestActivityReader>, String)> {
+        let entries = lock_entries(&self.entries);
+        let entry = entries.get(&run_id)?;
+        if *entry.reuse_state.borrow() != ActiveRunReuseState::Pending {
+            return None;
+        }
+        entry
+            .activity_reader
+            .as_ref()
+            .map(|(_, reader, runtime_dir)| (Arc::clone(reader), runtime_dir.clone()))
     }
 
     #[cfg(any(test, feature = "test-support"))]
