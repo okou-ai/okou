@@ -39,6 +39,12 @@ import {
   captureIntegrationInputUploads,
   expectIntegrationInputPreview,
 } from "./helpers/integration-input-assets";
+import {
+  mockGoogleText,
+  VERTEX_TEXT_URL,
+  vertexTextRequest,
+  vertexTextResponse,
+} from "./helpers/google-text";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 import {
@@ -1258,5 +1264,118 @@ test(
       `/l/message/${encodeURIComponent(installation.teamsChannelId)}/${encodeURIComponent(installation.teamsActivityId)}`,
     );
     expect(link.searchParams.get("tenantId")).toBe(installation.teamsTenantId);
+  },
+);
+
+test(
+  "internal-callbacks-teams-011 delivers the fallback Markdown only after the signed Teams Run completes",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled(false);
+    const installation = inbox.installation;
+    const task = "Review the release sign-off";
+    const titleInputs: string[] = [];
+    mockGoogleText();
+    server.use(
+      http.post(VERTEX_TEXT_URL, async ({ request }) => {
+        const input = vertexTextRequest(await request.json(), request.url);
+        titleInputs.push(
+          input.messages
+            .filter(({ role }) => {
+              return role === "user";
+            })
+            .map(({ content }) => {
+              return content;
+            })
+            .join("\n"),
+        );
+        return vertexTextResponse("Release sign-off");
+      }),
+    );
+    const execution = await fixture.receive(
+      teamsMessageActivityForTest(installation, {
+        text: `<at>Nova</at> ${task}`,
+      }),
+    );
+    const projected = await canonical(execution, inbox.actor);
+    expect(projected).toContainEqual(
+      expect.objectContaining({
+        eventType: "input.prompt",
+        userMessage: expect.objectContaining({
+          parts: expect.arrayContaining([
+            expect.objectContaining({
+              type: "text",
+              text: expect.stringContaining(task),
+            }),
+            expect.objectContaining({
+              type: "source",
+              kind: "teams",
+              href: expect.stringContaining(installation.teamsActivityId),
+            }),
+          ]),
+        }),
+      }),
+    );
+    const emitted: { authorization: string | null; body: unknown }[] = [];
+    let tokenRequests = 0;
+    server.use(
+      http.post(botTokenUrl, () => {
+        tokenRequests += 1;
+        return HttpResponse.json(providerToken);
+      }),
+      http.post(
+        `${installation.serviceUrl}v3/conversations/:conversationId/activities/:activityId`,
+        async ({ request, params }) => {
+          if (
+            params.conversationId !== installation.teamsConversationId ||
+            params.activityId !== installation.teamsActivityId
+          ) {
+            return;
+          }
+          emitted.push({
+            authorization: request.headers.get("authorization"),
+            body: await request.json(),
+          });
+          return HttpResponse.json({ id: "release-completion" });
+        },
+      ),
+    );
+    const messages = inbox.messages.length;
+    const reactions = inbox.reactions.length;
+    const ping = await callbacks.requestAgentHeartbeat(
+      { runId: execution.runId },
+      { authorization: `Bearer ${execution.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+    expect(ping.body).toStrictEqual({ ok: true });
+    expect(tokenRequests).toBe(0);
+    expect(emitted).toStrictEqual([]);
+    expect(inbox.messages).toHaveLength(messages);
+    expect(inbox.reactions).toHaveLength(reactions);
+
+    const reply = "Task completed successfully.";
+    await complete(execution);
+    expect(emitted).toStrictEqual([
+      expect.objectContaining({
+        authorization: `Bearer ${providerToken.access_token}`,
+        body: expect.objectContaining({
+          text: expect.stringContaining(reply),
+          textFormat: "markdown",
+        }),
+      }),
+    ]);
+    expect(inbox.reactions.slice(reactions)).toStrictEqual([
+      { id: installation.teamsActivityId, action: "remove" },
+    ]);
+    await expect(canonical(execution, inbox.actor)).resolves.toContainEqual(
+      expect.objectContaining({
+        eventType: "output.message",
+        runId: execution.runId,
+        content: reply,
+      }),
+    );
+    expect(titleInputs).toContainEqual(expect.stringContaining(task));
   },
 );
