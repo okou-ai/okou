@@ -3260,7 +3260,6 @@
         "instructions": "Petunjuk penyiapan",
         "label": "Metode koneksi",
         "pasteToken": "Tempel token akses yang sudah Anda miliki.",
-        "recommended": "Direkomendasikan",
         "saveToken": "Simpan token",
         "signIn": "Masuk dan izinkan {{brandName}} mengakses akun Anda.",
         "tokenPlaceholder": "Tempel token akses Anda",

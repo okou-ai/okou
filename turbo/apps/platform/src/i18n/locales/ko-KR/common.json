@@ -3260,7 +3260,6 @@
         "instructions": "설정 안내",
         "label": "연결 방법",
         "pasteToken": "이미 발급받은 액세스 토큰을 붙여넣으세요.",
-        "recommended": "추천",
         "saveToken": "토큰 저장",
         "signIn": "로그인하여 {{brandName}}의 접근을 승인하세요.",
         "tokenPlaceholder": "액세스 토큰 붙여넣기",

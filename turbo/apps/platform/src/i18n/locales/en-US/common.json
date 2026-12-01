@@ -3276,7 +3276,6 @@
         "instructions": "Setup instructions",
         "label": "Connection method",
         "pasteToken": "Paste a token you already have.",
-        "recommended": "Recommended",
         "saveToken": "Save token",
         "signIn": "Sign in and approve {{brandName}}’s access.",
         "tokenPlaceholder": "Paste your access token",

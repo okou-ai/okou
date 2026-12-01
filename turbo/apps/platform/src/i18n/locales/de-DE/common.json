@@ -3278,7 +3278,6 @@
         "instructions": "Einrichtungsanleitung",
         "label": "Verbindungsmethode",
         "pasteToken": "Füge ein vorhandenes Zugriffstoken ein.",
-        "recommended": "Empfohlen",
         "saveToken": "Token speichern",
         "signIn": "Melde dich an und erlaube {{brandName}} den Zugriff.",
         "tokenPlaceholder": "Zugriffstoken einfügen",

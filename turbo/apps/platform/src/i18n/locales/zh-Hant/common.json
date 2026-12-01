@@ -3260,7 +3260,6 @@
         "instructions": "設定說明",
         "label": "連線方式",
         "pasteToken": "貼上你已有的存取權杖。",
-        "recommended": "推薦",
         "saveToken": "儲存權杖",
         "signIn": "登入並授權 {{brandName}} 存取你的帳戶。",
         "tokenPlaceholder": "貼上存取權杖",

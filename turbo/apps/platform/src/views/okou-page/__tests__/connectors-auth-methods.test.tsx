@@ -11,7 +11,12 @@ import {
 } from "@okouai/api-contracts/contracts/connectors";
 import { screen, within, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   findButton,
@@ -500,10 +505,11 @@ test("the recommended TikTok method opens the provider after visiting its token 
   await setupPage({ context, path: "/connectors" });
   click(await findButton("Connect TikTok"));
   const dialog = await screen.findByRole("dialog", { name: "Connect TikTok" });
-  const providerTab = getConnectorAction("tab", "Via TikTok", dialog);
+  const [providerTab, tokenTab] = queryAllByRoleFast("tab", dialog);
+  expect(providerTab).toHaveAccessibleName("Via TikTok");
   expect(providerTab).toHaveAttribute("aria-selected", "true");
-  expect(within(dialog).getByRole("tabpanel")).toHaveTextContent("Recommended");
-  click(getConnectorAction("tab", "Access token", dialog));
+  expect(tokenTab).toHaveAccessibleName("Access token");
+  click(tokenTab);
   const tokenPanel = within(dialog).getByRole("tabpanel");
   click(within(tokenPanel).getByText("How to get a token"));
   expect(tokenPanel.querySelector("details")).toHaveAttribute("open");

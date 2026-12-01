@@ -3332,7 +3332,6 @@
         "instructions": "Instruções de configuração",
         "label": "Método de conexão",
         "pasteToken": "Cole um token de acesso que você já tenha.",
-        "recommended": "Recomendado",
         "saveToken": "Salvar token",
         "signIn": "Entre e autorize o acesso do {{brandName}}.",
         "tokenPlaceholder": "Cole seu token de acesso",

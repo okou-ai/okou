@@ -8,7 +8,6 @@ import {
   Plug,
   SquareTerminal,
 } from "lucide-react";
-import { Badge } from "@okouai/ui/components/ui/badge";
 import {
   Tabs,
   TabsList,
@@ -1298,21 +1297,21 @@ function ConnectMethodsContent({
     );
   }
 
-  const methods = entries.map((entry) => {
-    return {
-      ...entry,
-      ...methodPresentation(props.item.label, entry.method),
-    };
-  });
-  const preferred =
-    methods.find((method) => {
-      return method.recommended;
-    }) ?? first;
+  const methods = entries
+    .map((entry) => {
+      return {
+        ...entry,
+        ...methodPresentation(props.item.label, entry.method),
+      };
+    })
+    .sort((left, right) => {
+      return Number(right.recommended) - Number(left.recommended);
+    });
 
   return (
     <Tabs
       key={props.item.slug}
-      defaultValue={preferred.authMethod}
+      defaultValue={methods[0].authMethod}
       className="min-w-0"
     >
       <TabsList
@@ -1335,7 +1334,7 @@ function ConnectMethodsContent({
           );
         })}
       </TabsList>
-      {methods.map(({ authMethod, method, heading, recommended, Content }) => {
+      {methods.map(({ authMethod, method, heading, Content }) => {
         return (
           <TabsContent
             key={authMethod}
@@ -1344,18 +1343,9 @@ function ConnectMethodsContent({
             className="mt-4"
           >
             <div className="flex flex-col gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-semibold text-foreground">
-                  {heading}
-                </h3>
-                {recommended && (
-                  <Badge className="border-transparent bg-primary/15 text-xs font-medium text-brand-text">
-                    {t(($) => {
-                      return $.connectors.connectDialog.methods.recommended;
-                    })}
-                  </Badge>
-                )}
-              </div>
+              <h3 className="text-sm font-semibold text-foreground">
+                {heading}
+              </h3>
               <Content
                 {...props}
                 authMethod={authMethod}

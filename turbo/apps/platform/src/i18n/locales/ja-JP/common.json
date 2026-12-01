@@ -3260,7 +3260,6 @@
         "instructions": "設定手順",
         "label": "接続方法",
         "pasteToken": "取得済みのアクセストークンを貼り付けてください。",
-        "recommended": "おすすめ",
         "saveToken": "トークンを保存",
         "signIn": "ログインして {{brandName}} のアクセスを許可してください。",
         "tokenPlaceholder": "アクセストークンを貼り付け",

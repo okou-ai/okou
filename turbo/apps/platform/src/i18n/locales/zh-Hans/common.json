@@ -3260,7 +3260,6 @@
         "instructions": "配置说明",
         "label": "连接方式",
         "pasteToken": "粘贴你已有的访问令牌。",
-        "recommended": "推荐",
         "saveToken": "保存令牌",
         "signIn": "登录并授权 {{brandName}} 访问你的账户。",
         "tokenPlaceholder": "粘贴访问令牌",

@@ -3332,7 +3332,6 @@
         "instructions": "Instructions de configuration",
         "label": "Méthode de connexion",
         "pasteToken": "Collez un jeton d’accès existant.",
-        "recommended": "Recommandé",
         "saveToken": "Enregistrer le jeton",
         "signIn": "Connectez-vous et autorisez l’accès de {{brandName}}.",
         "tokenPlaceholder": "Collez votre jeton d’accès",
