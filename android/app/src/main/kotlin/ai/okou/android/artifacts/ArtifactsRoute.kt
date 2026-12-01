@@ -7,6 +7,7 @@ import ai.okou.android.committedSearchText
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.showFeedbackFailure
+import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
@@ -84,8 +85,10 @@ internal fun ArtifactsRoute(
     val inputMode = LocalInputModeManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val input = rememberTextFieldState()
-    val page = rememberArtifactPageState()
-    val returnFocus = remember(model, searchArtifactId) { DirectoryReturnFocus() }
+    val page = rememberArtifactPageState { id ->
+        model?.state?.value?.preview(id)?.info?.item?.let { it.kind == ArtifactKind.Image }
+    }
+    val returnFocus = remember(searchArtifactId) { DirectoryReturnFocus() }
     val saveLauncher = model?.let { rememberArtifactSaveLauncher(it, page) }
     val selectedId = searchArtifactId ?: page.selectedId
     val previewStartedDuringStartup = remember(selectedId) { selectedId != null && model == null }
@@ -155,22 +158,25 @@ internal fun ArtifactsRoute(
             onClose()
         } else {
             val openingVisit = gallery?.takeUnless { it.edge == ArtifactPreviewEdge.Denied }
-            openingVisit?.query?.let { openingQuery ->
+            val opening =
+                page.catalogOpening.takeUnless { gallery?.edge == ArtifactPreviewEdge.Denied }
+            (openingVisit?.query ?: opening?.query)?.let { openingQuery ->
                 page.filter = openingQuery.filter
                 if (input.committedSearchText()?.trim() != openingQuery.keyword) {
                     input.replaceTextPreservingSelection(openingQuery.keyword)
                 }
-                model.query(openingQuery, debounce = false)
+                model?.query(openingQuery, debounce = false)
             }
             returnFocus.returningFrom(
                 current,
                 inputMode.inputMode,
                 keyboardOnly = false,
                 previousIndex = page.selectedRowIndex,
-                rowOffset = openingVisit?.openingRowOffset,
+                rowOffset = openingVisit?.openingRowOffset ?: opening?.rowOffset,
             )
             page.selectedId = null
             page.selectedRowIndex = null
+            page.catalogOpening = null
             page.restoreSourceArtifactId = null
             model?.showArtifactVisit(null)
             model?.select(null)
@@ -204,10 +210,14 @@ internal fun ArtifactsRoute(
                 returnFocus = returnFocus,
                 onSelect = { item, visit ->
                     returnFocus.cancel()
-                    page.selectedRowIndex =
-                        position.layoutInfo.visibleItemsInfo
-                            .firstOrNull { it.key == item.id }
-                            ?.index
+                    val row = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == item.id }
+                    page.selectedRowIndex = row?.index
+                    page.catalogOpening =
+                        ArtifactCatalogOpening(
+                            visibleQuery,
+                            item.kind == ArtifactKind.Image,
+                            row?.offset,
+                        )
                     if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
                     keyboard?.hide()
                     model?.showArtifactVisit(visit)
@@ -231,13 +241,18 @@ internal fun ArtifactsRoute(
                 val backLabel =
                     if (searchArtifactId == null) R.string.artifact_return_list
                     else R.string.chat_search_close_artifact_preview
-                val openingFilter = gallery?.query?.filter ?: ArtifactFilter.All
+                val openingFilter =
+                    gallery?.query?.filter
+                        ?: page.catalogOpening?.query?.filter
+                        ?: ArtifactFilter.All
                 val scopeTitle =
-                    when {
-                        searchArtifactId != null -> R.string.chat_search_preview_scope
-                        openingFilter == ArtifactFilter.All -> R.string.artifact_title
-                        else -> openingFilter.label()
-                    }
+                    stringResource(
+                        when {
+                            searchArtifactId != null -> R.string.chat_search_preview_scope
+                            openingFilter == ArtifactFilter.All -> R.string.artifact_title
+                            else -> openingFilter.label()
+                        },
+                    )
                 if (model != null && saveLauncher != null && previewRecovery == null) {
                     ArtifactSelectionPreview(
                         model,
@@ -250,15 +265,25 @@ internal fun ArtifactsRoute(
                         backLabel = backLabel,
                         threads = threads,
                         onSource = onSource,
-                        scopeTitle = stringResource(scopeTitle),
+                        scopeTitle = scopeTitle,
                         startupLoading = startupPreviewLoading,
                         startupBackFocus = startupBackFocus,
                     )
                 } else {
-                    ArtifactToolbar(
-                        scopeTitle,
+                    ImageViewerToolbar(
                         backLabel,
                         ::back,
+                        wide,
+                        expanded = false,
+                        onExpand = null,
+                        saveEnabled = false,
+                        onSave = null,
+                        onShare = null,
+                        onSource = null,
+                        links = null,
+                        scopeTitle = scopeTitle,
+                        imageActions = false,
+                        wideDetailInset = page.catalogOpening?.isImage != true,
                         startupBackFocus = startupBackFocus,
                     )
                     if (previewRecovery != null) {
@@ -359,6 +384,7 @@ internal fun ArtifactSelectionPreview(
         val id = selectedId
         val restoreSourceFocus = page.restoreSourceArtifactId == id
         val preview = state.preview?.takeIf { it.id == id }
+        val savedImage = page.selectedId == id && page.catalogOpening?.isImage == true
         val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
         val imagePreview = preview ?: ArtifactPreviewState(id, null)
         val export =
@@ -389,7 +415,11 @@ internal fun ArtifactSelectionPreview(
             model,
             export.snackbar,
         ) { links ->
-            if (imagePreview.isImage || isChatAttachmentImage(id)) {
+            if (
+                imagePreview.isImage ||
+                    isChatAttachmentImage(id) ||
+                    (preview?.item == null && savedImage)
+            ) {
                 ArtifactImageViewer(
                     preview = imagePreview,
                     model = model,
@@ -463,17 +493,18 @@ internal fun ArtifactSelectionPreview(
 
 /** Keep the same Back target when a restored preview replaces its toolbar. */
 internal class ArtifactPreviewBackFocus {
-    private var focused = false
+    var isFocused = false
+        private set
 
     @Composable
     fun Modifier.restoreOnMount(): Modifier {
         // Capture the outgoing button's focus before its Compose node detaches.
-        val restore = remember { focused }
+        val restore = remember { isFocused }
         val requester = remember { FocusRequester() }
         LaunchedEffect(requester) {
             if (restore) requester.requestFocus()
         }
-        return focusRequester(requester).onFocusChanged { focused = it.isFocused }
+        return focusRequester(requester).onFocusChanged { isFocused = it.isFocused }
     }
 }
 
