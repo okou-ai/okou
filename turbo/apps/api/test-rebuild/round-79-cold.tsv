@@ -5,3 +5,7 @@ src/signals/routes/__tests__/workflow-execution-public-run.test.ts	workflow-exec
 src/signals/routes/__tests__/workflow-queue-public-run.test.ts	workflow-queue-003	r79-revisit-accepted	883.8,769.5,893.0	883.8	893.0	1000	0
 src/signals/routes/__tests__/workflow-queue-public-run.test.ts	workflow-queue-005	r79-revisit-accepted	714.9,716.2,727.6	716.2	727.6	800	0
 src/signals/routes/__tests__/workflow-queue-public-run.test.ts	workflow-queue-006	r79-revisit-accepted	923.8,875.5,881.5	881.5	923.8	1000	0
+src/signals/routes/__tests__/feishu-branding-public-run.test.ts	feishu-branding-connection-004	r79-revisit-accepted	836.3,814.8,860.5	836.3	860.5	1000	0
+src/signals/routes/__tests__/feishu-branding-public-run.test.ts	feishu-branding-connection-017	r79-revisit-accepted	829.9,822.8,793.9	822.8	829.9	1000	0
+src/signals/routes/__tests__/feishu-branding-public-run.test.ts	feishu-shared-conversation-001	r79-revisit-accepted	955.4,936.3,974.8	955.4	974.8	1000	0
+src/signals/routes/__tests__/feishu-branding-public-run.test.ts	feishu-shared-conversation-004	r79-overlimit-held	966.8,1015.4,1056.5	1015.4	1056.5	split-or-slow-setup	3
