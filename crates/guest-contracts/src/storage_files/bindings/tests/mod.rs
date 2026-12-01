@@ -65,7 +65,6 @@ fn manifest(storages: Vec<StorageEntry>, artifacts: Vec<ArtifactEntry>) -> Manif
         storages,
         artifacts,
         cleanup_paths: Vec::new(),
-        instruction_cleanups: Vec::new(),
     }
 }
 

@@ -16,7 +16,6 @@ fn empty_manifest() -> Manifest {
         storages: Vec::new(),
         artifacts: Vec::new(),
         cleanup_paths: Vec::new(),
-        instruction_cleanups: Vec::new(),
     }
 }
 

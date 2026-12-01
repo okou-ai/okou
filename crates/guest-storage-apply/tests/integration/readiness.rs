@@ -266,30 +266,27 @@ fn eligibility_requires_unaliased_inputs_without_applying_or_cleaning_them() {
 }
 
 #[test]
-fn eligibility_keeps_cleanup_of_obstructing_instruction_ancestors_on_the_ordinary_path() {
-    use guest_contracts::storage_manifest::InstructionCleanupEntry;
+fn eligibility_keeps_cleanup_of_obstructing_ancestors_on_the_ordinary_path() {
     use std::os::unix::fs::symlink;
     for obstruction in ["file", "cyclic", "overlong-alias"] {
         let dir = tempfile::tempdir().unwrap();
         let runtime = dir.path().join("runtime");
         let work = dir.path().join("work");
         fs::create_dir(&work).unwrap();
-        let instructions = work.join("AGENTS.md");
+        let obstruction_path = work.join("input");
         let alias = match obstruction {
-            "cyclic" => Some(instructions.clone()),
+            "cyclic" => Some(obstruction_path.clone()),
             "overlong-alias" => Some(dir.path().join("x".repeat(256))),
             _ => None,
         };
         if let Some(target) = &alias {
-            symlink(target, &instructions).unwrap();
+            symlink(target, &obstruction_path).unwrap();
         } else {
-            fs::write(&instructions, b"previous instructions").unwrap();
+            fs::write(&obstruction_path, b"previous file").unwrap();
         }
         let (mut manifest, _) = manifest(dir.path()).unwrap();
-        manifest.artifacts[0].mount_path = instructions.join("nested").display().to_string();
-        manifest.instruction_cleanups.push(InstructionCleanupEntry {
-            mount_path: work.display().to_string(),
-        });
+        manifest.artifacts[0].mount_path = obstruction_path.join("nested").display().to_string();
+        manifest.cleanup_paths.push(work.display().to_string());
         manifest.archive_readiness.as_mut().unwrap().check_only = true;
         let output = spawn(&manifest, &runtime).unwrap().wait().unwrap();
         assert!(
@@ -299,9 +296,9 @@ fn eligibility_keeps_cleanup_of_obstructing_instruction_ancestors_on_the_ordinar
         );
         assert!(!serde_json::from_slice::<bool>(&output.stdout).unwrap());
         if let Some(target) = &alias {
-            assert_eq!(fs::read_link(&instructions).unwrap(), *target);
+            assert_eq!(fs::read_link(&obstruction_path).unwrap(), *target);
         } else {
-            assert_eq!(fs::read(&instructions).unwrap(), b"previous instructions");
+            assert_eq!(fs::read(&obstruction_path).unwrap(), b"previous file");
         }
         assert!(!dir.path().join("ready/value").exists());
         assert!(!runtime.join("archive-readiness").exists());
@@ -316,7 +313,7 @@ fn eligibility_keeps_cleanup_of_obstructing_instruction_ancestors_on_the_ordinar
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(
-            fs::read(instructions.join("nested/value")).unwrap(),
+            fs::read(obstruction_path.join("nested/value")).unwrap(),
             b"stale"
         );
         assert_eq!(fs::read(dir.path().join("ready/value")).unwrap(), b"ready");
@@ -325,77 +322,65 @@ fn eligibility_keeps_cleanup_of_obstructing_instruction_ancestors_on_the_ordinar
 
 #[test]
 fn ordinary_application_owns_cleanup_and_required_permission_failures() {
-    use guest_contracts::storage_manifest::InstructionCleanupEntry;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
-    for cleanup in ["instruction", "stale-path"] {
-        let dir = tempfile::tempdir().unwrap();
-        let runtime = dir.path().join("runtime");
-        let work = dir.path().join("work");
-        let protected = dir.path().join("protected");
-        fs::create_dir(&work).unwrap();
-        fs::create_dir(&protected).unwrap();
-        fs::write(protected.join("sentinel"), b"untouched").unwrap();
-        let instructions = work.join("AGENTS.md");
-        symlink(&protected, &instructions).unwrap();
-        let (mut manifest, _) = manifest(dir.path()).unwrap();
-        manifest.artifacts[0].mount_path = instructions.join("nested").display().to_string();
-        manifest.archive_readiness.as_mut().unwrap().check_only = true;
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = dir.path().join("runtime");
+    let work = dir.path().join("work");
+    let protected = dir.path().join("protected");
+    fs::create_dir(&work).unwrap();
+    fs::create_dir(&protected).unwrap();
+    fs::write(protected.join("sentinel"), b"untouched").unwrap();
+    let input = work.join("input");
+    symlink(&protected, &input).unwrap();
+    let (mut manifest, _) = manifest(dir.path()).unwrap();
+    manifest.artifacts[0].mount_path = input.join("nested").display().to_string();
+    manifest.archive_readiness.as_mut().unwrap().check_only = true;
 
-        let mut command = unprivileged_command(dir.path(), &runtime).unwrap();
-        fs::set_permissions(&work, fs::Permissions::from_mode(0o777)).unwrap();
-        let restore = DirectoryPermissions::set(&protected, 0o0).unwrap();
-        let mut run = |manifest: &Manifest| {
-            CommandExecution::spawn(&mut command, Some(&serde_json::to_vec(manifest).unwrap()))
-                .unwrap()
-                .wait()
-                .unwrap()
-        };
+    let mut command = unprivileged_command(dir.path(), &runtime).unwrap();
+    fs::set_permissions(&work, fs::Permissions::from_mode(0o777)).unwrap();
+    let restore = DirectoryPermissions::set(&protected, 0o0).unwrap();
+    let mut run = |manifest: &Manifest| {
+        CommandExecution::spawn(&mut command, Some(&serde_json::to_vec(manifest).unwrap()))
+            .unwrap()
+            .wait()
+            .unwrap()
+    };
 
-        let output = run(&manifest);
-        assert!(output.status.success());
-        assert!(!serde_json::from_slice::<bool>(&output.stdout).unwrap());
-        // The query does not predict cleanup success or suppress a real apply
-        // failure. Without cleanup, the same active target still fails EACCES.
-        let descriptor = manifest.archive_readiness.take();
-        assert_eq!(
-            run(&manifest).status.code(),
-            Some(guest_storage_apply::TARGET_UNAVAILABLE_EXIT_CODE)
-        );
-        manifest.archive_readiness = descriptor;
-        if cleanup == "stale-path" {
-            manifest.cleanup_paths.push(work.display().to_string());
-        } else {
-            manifest.instruction_cleanups.push(InstructionCleanupEntry {
-                mount_path: work.display().to_string(),
-            });
-        }
-        let output = run(&manifest);
-        assert!(
-            output.status.success(),
-            "{cleanup}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(!serde_json::from_slice::<bool>(&output.stdout).unwrap());
-        assert_eq!(fs::read_link(&instructions).unwrap(), protected);
-        assert!(!dir.path().join("ready/value").exists());
-        assert!(!runtime.join("archive-readiness").exists());
+    let output = run(&manifest);
+    assert!(output.status.success());
+    assert!(!serde_json::from_slice::<bool>(&output.stdout).unwrap());
+    // The query does not predict cleanup success or suppress a real apply
+    // failure. Without cleanup, the same active target still fails EACCES.
+    let descriptor = manifest.archive_readiness.take();
+    assert_eq!(
+        run(&manifest).status.code(),
+        Some(guest_storage_apply::TARGET_UNAVAILABLE_EXIT_CODE)
+    );
+    manifest.archive_readiness = descriptor;
+    manifest.cleanup_paths.push(work.display().to_string());
+    let output = run(&manifest);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!serde_json::from_slice::<bool>(&output.stdout).unwrap());
+    assert_eq!(fs::read_link(&input).unwrap(), protected);
+    assert!(!dir.path().join("ready/value").exists());
+    assert!(!runtime.join("archive-readiness").exists());
 
-        manifest.archive_readiness = None;
-        let output = run(&manifest);
-        assert!(
-            output.status.success(),
-            "{cleanup}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(
-            fs::read(instructions.join("nested/value")).unwrap(),
-            b"stale"
-        );
-        assert_eq!(fs::read(dir.path().join("ready/value")).unwrap(), b"ready");
-        restore.restore().unwrap();
-        assert_eq!(fs::read(protected.join("sentinel")).unwrap(), b"untouched");
-    }
+    manifest.archive_readiness = None;
+    let output = run(&manifest);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(input.join("nested/value")).unwrap(), b"stale");
+    assert_eq!(fs::read(dir.path().join("ready/value")).unwrap(), b"ready");
+    restore.restore().unwrap();
+    assert_eq!(fs::read(protected.join("sentinel")).unwrap(), b"untouched");
 }
 
 #[test]

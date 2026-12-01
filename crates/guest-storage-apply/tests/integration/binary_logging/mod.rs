@@ -143,7 +143,7 @@ pub(super) fn assert_action_types_present(actions: &[String], expected_actions: 
     }
 }
 
-pub(crate) fn assert_cleanup_phase(ops: &[Value], action: &str, success: bool, requested: &str) {
+fn assert_stale_cleanup(ops: &[Value], success: bool, requested: &str) {
     let assert_operation = |name: &str, is_wall: bool| {
         let matching: Vec<_> = ops.iter().filter(|op| op["action_type"] == name).collect();
         assert_eq!(matching.len(), 1, "expected one {name}: {ops:?}");
@@ -157,8 +157,8 @@ pub(crate) fn assert_cleanup_phase(ops: &[Value], action: &str, success: bool, r
             }
         }
     };
-    assert_operation(action, true);
-    assert_operation(&format!("{action}_cpu"), false);
+    assert_operation("guest_storage_apply_stale_cleanup", true);
+    assert_operation("guest_storage_apply_stale_cleanup_cpu", false);
 }
 
 pub(super) fn assert_default_zero_task_attribution(actions: &[String]) {

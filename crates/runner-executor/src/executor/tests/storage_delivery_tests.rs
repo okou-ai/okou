@@ -540,7 +540,6 @@ async fn mixed_decoded_batches_pack_to_the_exact_canonical_manifest_limit() {
             storages: vec![storage],
             artifacts,
             cleanup_paths: Vec::new(),
-            instruction_cleanups: Vec::new(),
         }
     };
     let base_len = serde_json::to_vec(&compact_manifest(storage.clone()))
@@ -696,23 +695,6 @@ async fn split_decoded_batches_clean_once_and_preserve_real_files_and_metadata()
     let preserved = guest_root.join("preserved");
     std::fs::create_dir_all(&preserved).unwrap();
     std::fs::write(preserved.join("keep"), b"keep").unwrap();
-    // Restored home metadata may still select only the retired managed files.
-    let framework_home = preserved.join(".codex");
-    std::fs::create_dir_all(framework_home.join("sessions")).unwrap();
-    std::fs::create_dir_all(framework_home.join("skills/custom")).unwrap();
-    std::fs::write(framework_home.join("AGENTS.md"), b"old instructions").unwrap();
-    std::fs::write(framework_home.join("CLAUDE.md"), b"old alternate").unwrap();
-    std::fs::write(
-        framework_home.join("sessions/history.jsonl"),
-        b"native history",
-    )
-    .unwrap();
-    std::fs::write(framework_home.join("skills/custom/SKILL.md"), b"user skill").unwrap();
-    manifest.instruction_cleanups.push(
-        guest_contracts::storage_manifest::InstructionCleanupEntry {
-            mount_path: framework_home.to_string_lossy().into_owned(),
-        },
-    );
     std::fs::write(guest_root.join("stale"), b"stale").unwrap();
     manifest
         .cleanup_paths
@@ -740,7 +722,6 @@ async fn split_decoded_batches_clean_once_and_preserve_real_files_and_metadata()
             let (json, _) = storage_files::split_input(&call.manifest_json).unwrap();
             let batch: Manifest = serde_json::from_slice(json).unwrap();
             assert!(batch.cleanup_paths.is_empty());
-            assert!(batch.instruction_cleanups.is_empty());
             assert!(guest_storage_apply::run_storage_files_bytes(
                 &call.manifest_json
             ));
@@ -758,16 +739,6 @@ async fn split_decoded_batches_clean_once_and_preserve_real_files_and_metadata()
         assert_eq!(metadata.mtime(), 1234);
     }
     assert_binary_calls(&sandbox, 3);
-    assert!(!framework_home.join("AGENTS.md").exists());
-    assert!(!framework_home.join("CLAUDE.md").exists());
-    assert_eq!(
-        std::fs::read(framework_home.join("sessions/history.jsonl")).unwrap(),
-        b"native history"
-    );
-    assert_eq!(
-        std::fs::read(framework_home.join("skills/custom/SKILL.md")).unwrap(),
-        b"user skill"
-    );
     fixture.shutdown().await;
 }
 

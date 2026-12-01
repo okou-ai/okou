@@ -1,8 +1,6 @@
 //! Isolated public-serializer allocation regression. Fixture construction,
 //! complete output comparison and decoding stay outside the observation window.
-use guest_contracts::storage_manifest::{
-    ArtifactEntry, InstructionCleanupEntry, Manifest, StorageEntry,
-};
+use guest_contracts::storage_manifest::{ArtifactEntry, Manifest, StorageEntry};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Write};
@@ -91,7 +89,6 @@ fn storage_manifest_preserves_complete_wire_without_input_sized_projection()
             storages: vec![],
             artifacts: vec![],
             cleanup_paths: vec![],
-            instruction_cleanups: vec![],
         },
         r#"{"storageMounts":[],"cleanupPaths":[]}"#,
     )?;
@@ -129,19 +126,11 @@ fn storage_manifest_preserves_complete_wire_without_input_sized_projection()
                 },
             ],
             cleanup_paths: vec!["/stale\n路径".into()],
-            instruction_cleanups: vec![
-                InstructionCleanupEntry {
-                    mount_path: "/data".into(),
-                },
-                InstructionCleanupEntry {
-                    mount_path: "/optional".into(),
-                },
-            ],
         },
         concat!(
             r#"{"storageMounts":[{"name":"read\"only","versionId":"version\\one","mountPath":"/data/引号\"\\\n","archiveUrl":"https://example.test/archive?key=\"\\","cached":true,"writeback":false},"#,
             r#"{"name":"writeback","storageId":"storage-id","versionId":"version-id","mountPath":"/artifact","archiveUrl":"https://example.test/artifact","cached":true,"empty":true,"missingRootPolicy":"preserveParentVersion","writeback":true},"#,
-            r#"{"mountPath":"/optional","cached":false,"writeback":true}],"cleanupPaths":["/stale\n路径"],"instructionCleanups":[{"mountPath":"/data"},{"mountPath":"/optional"}]}"#,
+            r#"{"mountPath":"/optional","cached":false,"writeback":true}],"cleanupPaths":["/stale\n路径"]}"#,
         ),
     )?;
 
@@ -172,7 +161,6 @@ fn storage_manifest_preserves_complete_wire_without_input_sized_projection()
         }],
         artifacts: vec![],
         cleanup_paths: vec![],
-        instruction_cleanups: vec![],
     };
     let actual = File::create(&actual_path)?;
     let measurement = AllocationMeasurement::start();
