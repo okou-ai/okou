@@ -121,6 +121,10 @@ const expectedVercelCrons = [
     schedule: "15 * * * *",
   },
   {
+    path: cronCleanupSuggestionsContract.creditExpiry.path,
+    schedule: "7 * * * *",
+  },
+  {
     path: cronCleanupSuggestionsContract.cleanup.path,
     schedule: "0 * * * *",
   },
