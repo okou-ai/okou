@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { builtinConnectorAutomaticContract } from "@okouai/api-contracts/contracts/connectors";
+import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 
@@ -39,6 +40,7 @@ import {
 import {
   basicTemplate,
   createFirewallApi,
+  firewallApp,
   secretTemplate,
   varTemplate,
 } from "./helpers/api-bdd-firewall";
@@ -1190,12 +1192,16 @@ describe("FW-4: connector refresh and replacement snapshots", () => {
       },
     });
     const failed = await settleIncludingAbort(
-      fw.requestFirewallAuth(headers, { ...body, forceRefresh: true }, [500]),
+      firewallApp(context)(runWebhookContract).firewallAuth({
+        headers,
+        body: { ...body, forceRefresh: true },
+      }),
     );
     setSecretKmsClientForTests(originalKms);
     if (!failed.ok) {
       throw failed.error;
     }
+    expect(failed.value.status).toBe(500);
     expect(encryptions).toBe(2);
 
     const retained = await fw.requestFirewallAuth(headers, body, [200]);
