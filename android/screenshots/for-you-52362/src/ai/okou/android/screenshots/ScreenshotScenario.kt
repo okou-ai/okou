@@ -15,6 +15,7 @@ import android.content.res.Configuration
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
@@ -87,13 +88,17 @@ class ScreenshotScenario {
                         reasons.forEach { waitFor(selector(it).enabled(true)) }
                         ScreenshotCapture.capture("$name-enabled.png")
                         waitFor(selector(R.string.for_you_feedback_done).enabled(true)).click()
-                        reasons.forEach { waitFor(selector(it).enabled(false)) }
                         runBlocking { withTimeout(8_000) { started.await() } }
-                        waitFor(selector(R.string.settings_cancel).enabled(false))
+                        reasons.forEach { waitFor(selector(it)) }
+                        TestStorage().openOutputFile("$name-disabled.xml").use { device.dumpWindowHierarchy(it) }
                         ScreenshotCapture.capture("$name-disabled.png")
+                        waitFor(selector(R.string.for_you_feedback_not_planned)).click()
+                        waitFor(selector(R.string.settings_cancel)).click()
+                        waitFor(title)
+                        check(fixture.feedback.isEmpty())
                         release.complete(Unit)
                         waitFor(By.pkg(app.packageName).text(NEXT_SUGGESTION_TITLE))
-                        check(fixture.feedback.size == 1)
+                        check(fixture.feedback.single()["kind"]?.toString() == "\"already_done\"")
                     } catch (failure: Throwable) {
                         runCatching { ScreenshotCapture.capture("$name-diagnostic.png") }
                         throw failure
