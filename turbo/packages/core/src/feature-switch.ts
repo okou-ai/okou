@@ -145,8 +145,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description:
       "Show For you reminders before purchased Usage Pack credits expire.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.HideEmptyForYou]: {
     maintainer: "ethan@okou.ai",

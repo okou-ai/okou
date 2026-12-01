@@ -83,14 +83,14 @@ async function purchase() {
     { userId: owner.userId, usd: 20 },
     { userId: peer.userId, usd: 50 },
   ]);
-  await updateFeatureSwitchesForUser(context, owner, {
-    [FeatureSwitchKey.PurchasedCreditExpiryReminders]: true,
-  });
   return { owner, peer };
 }
 
 test("delivers each stage once to the credit owner and counts only supported, unread cards", async () => {
   const { owner, peer } = await purchase();
+  await updateFeatureSwitchesForUser(context, peer, {
+    [FeatureSwitchKey.PurchasedCreditExpiryReminders]: false,
+  });
   mockNow(deadline - 7 * day - 1);
   await deliver();
   await expect(cards(owner)).resolves.toStrictEqual([]);
@@ -112,9 +112,6 @@ test("delivers each stage once to the credit owner and counts only supported, un
   await expect(cards(owner)).resolves.toHaveLength(1);
   await expect(cards(peer)).resolves.toStrictEqual([]);
   const otherWorkspace = { ...owner, orgId: `org_${randomUUID()}` };
-  await updateFeatureSwitchesForUser(context, otherWorkspace, {
-    [FeatureSwitchKey.PurchasedCreditExpiryReminders]: true,
-  });
   await expect(cards(otherWorkspace)).resolves.toStrictEqual([]);
   await updateFeatureSwitchesForUser(context, peer, {
     [FeatureSwitchKey.PurchasedCreditExpiryReminders]: true,
@@ -186,9 +183,6 @@ test("delivers each stage once to the credit owner and counts only supported, un
 
 test("uses the unspent purchased balance and skips disabled sources even when the week was missed", async () => {
   const { owner, peer } = await purchase();
-  await updateFeatureSwitchesForUser(context, peer, {
-    [FeatureSwitchKey.PurchasedCreditExpiryReminders]: true,
-  });
   await accept(
     feed.updateSources({
       headers: headers(peer),
@@ -229,9 +223,6 @@ test("skips a member whose only expiring balance is a check-in bonus", async () 
     orgId: `org_${randomUUID()}`,
     userId: `user_${randomUUID()}`,
   };
-  await updateFeatureSwitchesForUser(context, owner, {
-    [FeatureSwitchKey.PurchasedCreditExpiryReminders]: true,
-  });
   marketingCheckinCampaign(context);
   await accept(
     setupApp({ context, routes: getStartedRoutes })(getStartedContract).checkin(
