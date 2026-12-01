@@ -822,8 +822,6 @@ fn progress_report(
     let drain_timeout = drain_pressure.map(|pressure| EventDeliveryDrainTimeoutDiagnostic {
         queued_events: usize_to_u32(pressure.pending_events),
         queued_bytes: usize_to_u64(pressure.queued_bytes),
-        carried_events: 0,
-        carried_bytes: 0,
         active_batch: progress.active_batch.as_ref().map(active_batch_diagnostic),
     });
     let has_failure = progress.first_failed_batch.is_some() || drain_timeout.is_some();
