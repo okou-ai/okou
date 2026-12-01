@@ -30,11 +30,11 @@ internal class DirectoryReturnFocus {
         val revealItemSize: Int?,
         val rowOffset: Int?,
     ) {
-        var awaitingRowRefresh by mutableStateOf(false)
+        var refreshFocusKey by mutableStateOf<String?>(null)
             private set
 
-        fun waitForRowRefresh() {
-            awaitingRowRefresh = true
+        fun waitForRowRefresh(key: String) {
+            refreshFocusKey = key
         }
     }
 
@@ -128,7 +128,8 @@ internal fun Modifier.restoreDirectoryFocus(
         SideEffect { returnFocus.finish(request) }
         return this
     }
-    if (request.awaitingRowRefresh && rowEnabled) {
+    val focusKey = revealRow?.key ?: request.rowKey
+    if (rowEnabled && request.refreshFocusKey == focusKey) {
         if (!refreshInProgress) SideEffect { returnFocus.finish(request) }
         return this
     }
@@ -137,7 +138,9 @@ internal fun Modifier.restoreDirectoryFocus(
         var scrolled by remember(request, revealRow) { mutableStateOf(false) }
         if (!scrolled) {
             LaunchedEffect(request, position, revealRow) {
-                if (rowEnabled) position.scrollToItem(revealRow.index, scrollOffset = -rowOffset)
+                if (focusKey == request.rowKey) {
+                    position.scrollToItem(revealRow.index, scrollOffset = -rowOffset)
+                }
                 // A shorter window or a different search can leave the return target offscreen.
                 if (
                     position.layoutInfo.visibleItemsInfo.none {
@@ -155,10 +158,10 @@ internal fun Modifier.restoreDirectoryFocus(
     return onGloballyPositioned {
         if (returnFocus.isCurrent(request, input.inputMode)) {
             val rowVisible =
-                rowEnabled && position.layoutInfo.visibleItemsInfo.any { it.key == request.rowKey }
+                rowEnabled && position.layoutInfo.visibleItemsInfo.any { it.key == focusKey }
             val rowRestored = rowVisible && row.requestFocus()
             if (rowRestored && refreshInProgress) {
-                request.waitForRowRefresh()
+                request.waitForRowRefresh(focusKey)
             } else if (
                 rowRestored ||
                     (!rowEnabled && requestMissingRowAlternative(request)) ||

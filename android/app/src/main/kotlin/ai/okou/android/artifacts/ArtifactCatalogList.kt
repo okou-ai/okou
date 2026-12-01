@@ -131,7 +131,6 @@ internal fun ArtifactCatalogList(
 ) {
     val filter = query.filter
     val returnRequest = returnFocus.pending
-    val restoreRow = returnRequest?.rowKey
     val current = state.takeIf { it.query == query }
     val listState = ArtifactCatalogListState(current?.page, current?.failedRead, current?.reading)
     val (page, failure, reading) =
@@ -164,10 +163,15 @@ internal fun ArtifactCatalogList(
     val rowFocus = remember { FocusRequester() }
     val rowStartPadding =
         ListItemDefaults.ContentPadding.calculateStartPadding(LocalLayoutDirection.current)
-    val returnRow = returnRequest?.let { groups.returnRow(it.rowKey, it.previousIndex) }
-    val hasReturnRow = returnRow != null && returnRow.key == restoreRow
+    val returnRow = returnRequest?.let { request ->
+        request.refreshFocusKey?.let { groups.returnRow(it, null) }
+            ?: groups.returnRow(
+                request.rowKey,
+                request.previousIndex.takeIf { request.rowOffset != null },
+            )
+    }
     val canChooseAlternative =
-        restoreRow != null && !hasReturnRow && page?.items?.isNotEmpty() == true
+        returnRequest != null && returnRow == null && page?.items?.isNotEmpty() == true
 
     LaunchedEffect(model, page, failure, reading) {
         if (page?.nextCursor != null && failure == null && reading == null) {
@@ -188,7 +192,7 @@ internal fun ArtifactCatalogList(
                 position,
                 rowFocus,
                 searchFocus,
-                rowEnabled = hasReturnRow,
+                rowEnabled = returnRow != null,
                 requestMissingRowAlternative = { request ->
                     returnFocus.requestNearestVisibleRow(position, request.previousIndex)
                 },
@@ -274,10 +278,13 @@ internal fun ArtifactCatalogList(
                     items(rows, key = { it.id }) { item ->
                         val focusModifier =
                             when {
-                                returnRequest != null && item.id == returnRequest.rowKey ->
+                                returnRequest != null && item.id == returnRow?.key ->
                                     PreserveCatalogRowPosition.focusRequester(rowFocus)
                                         .onFocusChanged {
-                                            if (!it.hasFocus && returnRequest.awaitingRowRefresh) {
+                                            if (
+                                                !it.hasFocus &&
+                                                    returnRequest.refreshFocusKey == item.id
+                                            ) {
                                                 val latest = model.state.value
                                                 // A removed row still needs a focus handoff.
                                                 if (

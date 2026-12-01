@@ -356,6 +356,7 @@ internal class ArtifactCatalogReturnRootTest : ArtifactCatalogRootTestFixture() 
     fun closingFromAnotherSearchRevealsTheNeighborOfARemovedOpeningRow() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
+        val releaseRefresh = CountDownLatch(1)
         try {
             compose.activityRule.scenario.recreate()
             val fixture = ArtifactApiFixture(app.fixture, extraFiles = 20)
@@ -382,11 +383,22 @@ internal class ArtifactCatalogReturnRootTest : ArtifactCatalogRootTestFixture() 
             query.performTextReplacement("checklist")
             awaitText(fixture.checklist.title)
 
+            val cachedNeighbor = fixture.allItems.single { it.title == "Launch reference 13" }
+            fixture.removedCatalogIds = setOf(openingItem.id, cachedNeighbor.id)
+            fixture.beforeCatalog = { request ->
+                if (request.requestUrl?.queryParameter("keyword") == "launch") {
+                    check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                }
+            }
             compose.onNodeWithContentDescription("Back to artifacts").performClick()
 
             query.assertTextContains("launch")
-            compose.onNodeWithText("Launch reference 13").assertIsDisplayed().assertIsFocused()
+            compose.onNodeWithText(cachedNeighbor.title).assertIsDisplayed().assertIsFocused()
+            releaseRefresh.countDown()
+            compose.waitUntilDoesNotExist(hasText(cachedNeighbor.title), 10_000)
+            compose.onNodeWithText("Launch reference 14").assertIsDisplayed().assertIsFocused()
         } finally {
+            releaseRefresh.countDown()
             instrumentation.resetInTouchMode()
         }
     }
