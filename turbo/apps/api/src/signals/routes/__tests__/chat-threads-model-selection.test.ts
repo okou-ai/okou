@@ -229,6 +229,30 @@ describe("POST /api/chat-threads/:id/model-selection", () => {
     });
   });
 
+  it("auto-run-routing-001 stores canonical Auto when a Pro member creates a thread with null model intent", async () => {
+    const owner = bdd.user();
+    await Promise.all([
+      createRunsApi(context).grantProEntitlement(owner),
+      connectClaude(owner),
+    ]);
+    const { body: created } = await accept(
+      threadsApi.create({ headers: signIn(owner), body: { model: null } }),
+      [201],
+    );
+    const [metadata, feed] = await Promise.all([
+      readMetadata(owner, created.id),
+      readFeed(owner),
+    ]);
+    expect(metadata.selectedModel).toBe("auto");
+    expect(feed.events).toContainEqual(
+      expect.objectContaining({
+        kind: "created",
+        chatThreadId: created.id,
+        selectedModel: "auto",
+      }),
+    );
+  });
+
   it("chat-events-effort-009 exposes Standard, Fast and cleared tier for direct OpenAI Astra", async () => {
     const member = bdd.user();
     await connectCodex(member);
