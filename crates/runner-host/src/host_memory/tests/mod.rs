@@ -85,6 +85,37 @@ async fn real_file_failure_replaces_success_and_read_is_bounded() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test(start_paused = true)]
+async fn read_at_counts_pending_io_toward_sample_age() {
+    use std::io::{Write as _, pipe};
+    use std::os::fd::AsRawFd as _;
+    use std::pin::pin;
+
+    let (reader, mut writer) = pipe().unwrap();
+    let path = Path::new("/proc/self/fd").join(reader.as_raw_fd().to_string());
+    let mut read = pin!(HostMemoryObservation::read_at(&path));
+
+    // Start the read with the pipe still empty and keep it open across the clock advance.
+    assert!(futures_util::poll!(read.as_mut()).is_pending());
+    let elapsed = Duration::from_secs(3);
+    tokio::time::advance(elapsed).await;
+    writer.write_all(b"MemAvailable: 42 kB\n").unwrap();
+    drop(writer);
+    let sample = read.await;
+
+    let now = Instant::now();
+    assert_eq!(
+        sample.available_bytes_at(now, elapsed + Duration::from_millis(1)),
+        Ok(42 * 1024)
+    );
+    assert_eq!(
+        sample.available_bytes_at(now, elapsed),
+        Err(HostMemoryUnknown::Stale)
+    );
+    assert_eq!(sample.read_duration(), elapsed);
+}
+
 #[tokio::test(start_paused = true)]
 async fn freshness_includes_read_latency_and_never_renews_at_completion() {
     let started_at = Instant::now();
