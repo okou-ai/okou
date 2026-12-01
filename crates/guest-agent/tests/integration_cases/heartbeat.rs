@@ -4,6 +4,7 @@ use api_contracts::generated::types::runners::runs::{
 };
 use guest_contracts::diagnostics::HttpAttemptFailureKind;
 use httpmock::prelude::*;
+use raw_http_test_support::clock::advance_timer_phase;
 use serde_json::json;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -345,6 +346,64 @@ async fn heartbeat_recovery_resets_counter() {
 }
 
 #[tokio::test]
+async fn integration_and_control_heartbeats_progress_while_the_other_request_is_in_flight() {
+    const TYPING_INTERVAL: Duration = Duration::from_secs(3);
+    const CONTROL_INTERVAL: Duration = Duration::from_secs(10);
+    const CONTROL_PATH: &str = "/api/webhooks/run/heartbeat";
+    const TYPING_PATH: &str = "/api/integrations/telegram/heartbeat";
+
+    let mut server = crate::common::ControlledHttpServer::start().await.unwrap();
+    let http = guest_agent::http::HttpClient::with_api_config(
+        server.base_url.clone(),
+        "test-token-abc123",
+        TEST_RUN_ID,
+        Duration::ZERO,
+    )
+    .unwrap();
+    let shutdown = CancellationToken::new();
+    let heartbeat = guest_agent::heartbeat::heartbeat_loop_for_run_with_options(
+        TEST_RUN_ID.to_string(),
+        http,
+        shutdown.clone(),
+        CONTROL_INTERVAL,
+        guest_agent::heartbeat::HeartbeatOptions {
+            integration_heartbeat: Some(IntegrationHeartbeatConfig {
+                type_: IntegrationHeartbeatConfigType::Telegram,
+                interval_seconds: TYPING_INTERVAL.as_secs(),
+            }),
+        },
+    );
+    tokio::pin!(heartbeat);
+
+    let (typing, next_control) = tokio::select! {
+        result = &mut heartbeat => panic!("heartbeat stopped before both requests: {result:?}"),
+        requests = async {
+            let initial_control = server.next_request(MOCK_CALL_TIMEOUT).await.unwrap();
+            assert_eq!(initial_control.request.path, CONTROL_PATH);
+
+            advance_timer_phase(TYPING_INTERVAL).await;
+            let typing = server.next_request(MOCK_CALL_TIMEOUT).await
+                .expect("typing must proceed while the initial control heartbeat is waiting");
+            assert_eq!(typing.request.path, TYPING_PATH);
+            initial_control.respond(200).unwrap();
+
+            advance_timer_phase(CONTROL_INTERVAL - TYPING_INTERVAL).await;
+            let next_control = server.next_request(MOCK_CALL_TIMEOUT).await
+                .expect("the next control heartbeat must proceed while typing is waiting");
+            assert_eq!(next_control.request.path, CONTROL_PATH);
+            (typing, next_control)
+        } => requests,
+    };
+
+    shutdown.cancel();
+    tokio::time::timeout(MOCK_CALL_TIMEOUT, &mut heartbeat)
+        .await
+        .expect("shutdown must stop both stalled requests")
+        .unwrap();
+    drop((typing, next_control));
+}
+
+#[tokio::test]
 async fn integration_heartbeat_uses_dedicated_endpoint_and_stops_when_inactive() {
     const CONTROL_INTERVAL: Duration = Duration::from_secs(60);
     const INTEGRATION_INTERVAL_SECS: u64 = 3;
@@ -403,9 +462,7 @@ async fn integration_heartbeat_uses_dedicated_endpoint_and_stops_when_inactive()
     }
 
     for expected in 1..=3 {
-        tokio::time::pause();
-        tokio::time::advance(Duration::from_secs(INTEGRATION_INTERVAL_SECS)).await;
-        tokio::time::resume();
+        advance_timer_phase(Duration::from_secs(INTEGRATION_INTERVAL_SECS)).await;
 
         tokio::select! {
             result = &mut heartbeat => panic!("heartbeat exited during integration tick {expected}: {result:?}"),
@@ -413,15 +470,24 @@ async fn integration_heartbeat_uses_dedicated_endpoint_and_stops_when_inactive()
         }
     }
 
-    // After active=false on call 3, another 3s advance must not issue call 4,
-    // and main /run/heartbeat stays at exactly 1 call (60s cadence).
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(INTEGRATION_INTERVAL_SECS * 2)).await;
-    tokio::time::resume();
-    settle_runnable_tasks().await;
+    // Synchronize on consumption of active=false before advancing to the next
+    // control tick, which must still reach the API with typing stopped.
+    tokio::select! {
+        result = &mut heartbeat => panic!("heartbeat exited after active=false: {result:?}"),
+        ready = crate::common::wait_for_file_contains(
+            &system_log,
+            "Integration typing heartbeat stopped (active=false)",
+            MOCK_CALL_TIMEOUT,
+        ) => ready.expect("inactive typing response should be accepted"),
+    }
+    advance_timer_phase(CONTROL_INTERVAL).await;
+    tokio::select! {
+        result = &mut heartbeat => panic!("heartbeat exited before the next control tick: {result:?}"),
+        () = main_observer.wait_for(2, MOCK_CALL_TIMEOUT, "control tick after typing stopped") => {},
+    }
 
     assert_eq!(integration_observer.calls(), 3);
-    assert_eq!(main_observer.calls(), 1);
+    assert_eq!(main_observer.calls(), 2);
 
     shutdown.cancel();
     let result = tokio::time::timeout(Duration::from_secs(5), &mut heartbeat)
@@ -430,73 +496,4 @@ async fn integration_heartbeat_uses_dedicated_endpoint_and_stops_when_inactive()
     main_mock.delete_async().await;
     integration_mock.delete_async().await;
     assert!(result.is_ok());
-}
-
-#[tokio::test(start_paused = true)]
-async fn pending_typing_request_does_not_delay_the_control_heartbeat() {
-    const CONTROL_INTERVAL: Duration = Duration::from_secs(60);
-    const CONTROL_PATH: &str = "/api/webhooks/run/heartbeat";
-    let _guard = lock_test_state().await;
-    let mut server = crate::common::ControlledHttpServer::start()
-        .await
-        .expect("start controlled heartbeat server");
-    let http = guest_agent::http::HttpClient::with_api_config(
-        server.base_url.clone(),
-        "test-token-abc123",
-        TEST_RUN_ID,
-        Duration::ZERO,
-    )
-    .expect("build heartbeat HTTP client");
-    let shutdown = CancellationToken::new();
-    let handle = tokio::spawn(guest_agent::heartbeat::heartbeat_loop_for_run_with_options(
-        TEST_RUN_ID.to_string(),
-        http,
-        shutdown.clone(),
-        CONTROL_INTERVAL,
-        guest_agent::heartbeat::HeartbeatOptions {
-            integration_heartbeat: Some(IntegrationHeartbeatConfig {
-                type_: IntegrationHeartbeatConfigType::Telegram,
-                interval_seconds: 4,
-            }),
-        },
-    ));
-    let clock_guard = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async {
-        loop {
-            tokio::task::yield_now().await;
-        }
-    }));
-
-    let started_at = Instant::now();
-    wait_for_count(|| server.request_count(), 1, "initial control heartbeat").await;
-    let first_control = server.next_request(MOCK_CALL_TIMEOUT).await.unwrap();
-    assert_eq!(first_control.request.path, CONTROL_PATH);
-    first_control.respond(200).unwrap();
-    wait_for_count(
-        || server.completed_response_count(),
-        1,
-        "initial control response",
-    )
-    .await;
-    settle_runnable_tasks().await;
-
-    let before_control = Duration::from_secs(2);
-    tokio::time::advance(CONTROL_INTERVAL - before_control).await;
-    wait_for_count(|| server.request_count(), 2, "integration typing heartbeat").await;
-    let pending_typing = server.next_request(MOCK_CALL_TIMEOUT).await.unwrap();
-    assert_eq!(
-        pending_typing.request.path,
-        "/api/integrations/telegram/heartbeat"
-    );
-
-    tokio::time::advance(before_control).await;
-    wait_for_count(|| server.request_count(), 3, "second control heartbeat").await;
-    let second_control = server.next_request(MOCK_CALL_TIMEOUT).await.unwrap();
-    assert_eq!(second_control.request.path, CONTROL_PATH);
-    assert_eq!(Instant::now().duration_since(started_at), CONTROL_INTERVAL);
-    second_control.respond(200).unwrap();
-
-    shutdown.cancel();
-    assert!(handle.await.unwrap().is_ok());
-    drop(pending_typing);
-    drop(clock_guard);
 }

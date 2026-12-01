@@ -12,7 +12,7 @@ use guest_contracts::diagnostics::{
     HeartbeatFailedCycleDiagnostic, HeartbeatFailureDiagnostic, HttpCompletedAttemptDiagnostic,
 };
 use guest_telemetry::{log_error, log_info, log_warn};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::sync::Mutex;
 use std::time::Duration;
 use tokio::time::{Instant, MissedTickBehavior};
@@ -176,41 +176,42 @@ pub async fn heartbeat_loop_for_run_with_options(
         },
     })?;
 
-    let control = control_heartbeat_loop(&run_id, &http, &shutdown, interval, heartbeat_url);
-    let integration = options
+    let integration_typing = options
         .integration_heartbeat
         .filter(|cfg| (3..=10).contains(&cfg.interval_seconds))
         .and_then(|cfg| {
             let url = http.integration_heartbeat_url(cfg.type_).ok()?;
             Some((url, Duration::from_secs(cfg.interval_seconds)))
         });
-    let Some((url, period)) = integration else {
-        return control.await;
-    };
 
-    // Poll both paths independently so slow typing requests cannot delay control ticks.
-    tokio::pin!(control);
+    let payload = json!({ "runId": run_id });
+    let control = control_heartbeat_loop(&http, heartbeat_url, &payload, interval);
+
     tokio::select! {
-        result = &mut control => result,
-        () = integration_typing_heartbeat_loop(&run_id, &http, &url, period) => {
-            control.await
-        }
+        biased;
+        () = shutdown.cancelled() => Ok(()),
+        result = async {
+            let Some((url, period)) = integration_typing else {
+                return control.await;
+            };
+            // Drive both HTTP cycles concurrently. A terminal control result
+            // drops any in-flight typing request, while active=false only stops typing.
+            tokio::pin!(control);
+            tokio::select! {
+                result = &mut control => result,
+                () = integration_typing_loop(&http, &url, &payload, period) => control.await,
+            }
+        } => result,
     }
 }
 
-async fn integration_typing_heartbeat_loop(
-    run_id: &str,
-    http: &HttpClient,
-    url: &str,
-    period: Duration,
-) {
+async fn integration_typing_loop(http: &HttpClient, url: &str, payload: &Value, period: Duration) {
     let mut interval = tokio::time::interval_at(Instant::now() + period, period);
     interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let payload = json!({ "runId": run_id });
     loop {
         interval.tick().await;
-        if let Ok(Some(value)) = http.post_json(url, &payload, 1).await
-            && value.get("active").and_then(serde_json::Value::as_bool) == Some(false)
+        if let Ok(Some(value)) = http.post_json(url, payload, 1).await
+            && value.get("active").and_then(Value::as_bool) == Some(false)
         {
             log_info!(
                 LOG_TAG,
@@ -222,82 +223,79 @@ async fn integration_typing_heartbeat_loop(
 }
 
 async fn control_heartbeat_loop(
-    run_id: &str,
     http: &HttpClient,
-    shutdown: &CancellationToken,
-    period: Duration,
     heartbeat_url: &str,
+    payload: &Value,
+    interval: Duration,
 ) -> Result<(), HeartbeatFailure> {
-    let mut interval = tokio::time::interval(period);
+    let mut interval = tokio::time::interval(interval);
     // Drop timer debt after slow HTTP cycles and restore a full-period cadence.
     interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let payload = json!({ "runId": run_id });
     let mut is_first = true;
     let mut consecutive_failures: u32 = 0;
     let mut failed_cycles = Vec::new();
 
     loop {
-        tokio::select! {
-            _ = shutdown.cancelled() => return Ok(()),
-            scheduled_at = interval.tick() => {
-                let scheduled_lag_ms = elapsed_ms_since(scheduled_at);
-                let collector = HeartbeatAttemptCollector::default();
-                let heartbeat_result = http
-                    .post_json_observed(
-                        heartbeat_url,
-                        &payload,
-                        constants::HTTP_MAX_ATTEMPTS,
-                        &collector,
-                    )
-                    .await;
-                let attempts = collector.into_attempts();
-                match heartbeat_result {
-                    Ok(_) => {
-                        if is_first {
-                            log_info!(LOG_TAG, "Heartbeat sent (initial)");
-                        } else if consecutive_failures > 0 {
-                            log_info!(LOG_TAG, "Heartbeat recovered after {consecutive_failures} failure(s)");
-                        } else {
-                            log_info!(LOG_TAG, "Heartbeat sent");
-                        }
-                        is_first = false;
-                        consecutive_failures = 0;
-                        failed_cycles.clear();
-                    }
-                    Err(e) if is_first => {
-                        failed_cycles.push(HeartbeatFailedCycleDiagnostic {
-                            scheduled_lag_ms,
-                            attempts,
-                        });
-                        log_error!(LOG_TAG, "Network connectivity check failed: {e}");
-                        return Err(HeartbeatFailure {
-                            error: AgentError::Execution(format!(
-                                "Network connectivity check failed - cannot reach API at {}",
-                                heartbeat_url
-                            )),
-                            diagnostic: HeartbeatFailureDiagnostic { failed_cycles },
-                        });
-                    }
-                    Err(e) => {
-                        consecutive_failures += 1;
-                        failed_cycles.push(HeartbeatFailedCycleDiagnostic {
-                            scheduled_lag_ms,
-                            attempts,
-                        });
-                        log_warn!(
-                            LOG_TAG,
-                            "Heartbeat failed ({consecutive_failures}/{}): {e}",
-                            constants::MAX_CONSECUTIVE_HEARTBEAT_FAILURES,
-                        );
-                        if consecutive_failures >= constants::MAX_CONSECUTIVE_HEARTBEAT_FAILURES {
-                            return Err(HeartbeatFailure {
-                                error: AgentError::Execution(format!(
-                                    "Heartbeat failed {consecutive_failures} consecutive times, terminating",
-                                )),
-                                diagnostic: HeartbeatFailureDiagnostic { failed_cycles },
-                            });
-                        }
-                    }
+        let scheduled_at = interval.tick().await;
+        let scheduled_lag_ms = elapsed_ms_since(scheduled_at);
+        let collector = HeartbeatAttemptCollector::default();
+        let heartbeat_result = http
+            .post_json_observed(
+                heartbeat_url,
+                payload,
+                constants::HTTP_MAX_ATTEMPTS,
+                &collector,
+            )
+            .await;
+        let attempts = collector.into_attempts();
+        match heartbeat_result {
+            Ok(_) => {
+                if is_first {
+                    log_info!(LOG_TAG, "Heartbeat sent (initial)");
+                } else if consecutive_failures > 0 {
+                    log_info!(
+                        LOG_TAG,
+                        "Heartbeat recovered after {consecutive_failures} failure(s)"
+                    );
+                } else {
+                    log_info!(LOG_TAG, "Heartbeat sent");
+                }
+                is_first = false;
+                consecutive_failures = 0;
+                failed_cycles.clear();
+            }
+            Err(e) if is_first => {
+                failed_cycles.push(HeartbeatFailedCycleDiagnostic {
+                    scheduled_lag_ms,
+                    attempts,
+                });
+                log_error!(LOG_TAG, "Network connectivity check failed: {e}");
+                return Err(HeartbeatFailure {
+                    error: AgentError::Execution(format!(
+                        "Network connectivity check failed - cannot reach API at {}",
+                        heartbeat_url
+                    )),
+                    diagnostic: HeartbeatFailureDiagnostic { failed_cycles },
+                });
+            }
+            Err(e) => {
+                consecutive_failures += 1;
+                failed_cycles.push(HeartbeatFailedCycleDiagnostic {
+                    scheduled_lag_ms,
+                    attempts,
+                });
+                log_warn!(
+                    LOG_TAG,
+                    "Heartbeat failed ({consecutive_failures}/{}): {e}",
+                    constants::MAX_CONSECUTIVE_HEARTBEAT_FAILURES,
+                );
+                if consecutive_failures >= constants::MAX_CONSECUTIVE_HEARTBEAT_FAILURES {
+                    return Err(HeartbeatFailure {
+                        error: AgentError::Execution(format!(
+                            "Heartbeat failed {consecutive_failures} consecutive times, terminating",
+                        )),
+                        diagnostic: HeartbeatFailureDiagnostic { failed_cycles },
+                    });
                 }
             }
         }
