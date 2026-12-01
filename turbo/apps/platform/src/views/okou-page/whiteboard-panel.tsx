@@ -24,6 +24,7 @@ function WhiteboardCanvas({
   const change = useSet(signals.change$);
   const registerExporter = useSet(signals.registerExporter$);
   const retry = useSet(retryWhiteboardEditor$);
+  const open = useSet(signals.open$);
   const signal = useGet(pageSignal$);
   const theme = useGet(theme$);
   if (runtime.state === "hasError" || scene.state === "hasError") {
@@ -37,7 +38,15 @@ function WhiteboardCanvas({
             return $.chat.whiteboard.loadFailed;
           })}
         </p>
-        <Button type="button" variant="outline" size="sm" onClick={retry}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            retry();
+            detach(open(signal), Reason.DomCallback, "reload local whiteboard");
+          }}
+        >
           {t(($) => {
             return $.chat.whiteboard.retry;
           })}

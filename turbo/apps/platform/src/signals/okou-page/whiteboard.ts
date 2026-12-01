@@ -196,12 +196,19 @@ function createWhiteboardState(threadId?: string) {
   const { latestWrite$, save$ } = createWhiteboardSave(ownedDraft$);
   const pendingSubmission$ = state<Promise<void>>(Promise.resolve());
   const previousAttachment$ = state<ChatAttachment | null>(null);
+  const draftReadRevision$ = state(0);
+  const reloadDraft$ = command(({ set }) => {
+    set(draftReadRevision$, (revision) => {
+      return revision + 1;
+    });
+  });
   const storageKey$ = computed(async (get): Promise<string> => {
     get(authenticatedSessionKey$);
     const identity = await get(authenticatedIdentity$);
     return whiteboardKey(identity.userId, identity.orgId, threadId);
   });
   const storedDraft$ = computed(async (get) => {
+    get(draftReadRevision$);
     return await readWhiteboardDraft(await get(storageKey$));
   });
   const document$ = computed(async (get) => {
@@ -278,6 +285,7 @@ function createWhiteboardState(threadId?: string) {
     resetExport$,
     pendingSubmission$,
     previousAttachment$,
+    reloadDraft$,
     document$,
     scene$,
     hasContent$,
@@ -465,7 +473,7 @@ export function createWhiteboardSignals(
     signal.throwIfAborted();
     const wasActive = get(active$);
     const currentSession = get(session$);
-    if (wasActive && currentSession && !currentSession.signal.aborted) {
+    if (wasActive && currentSession?.key && !currentSession.signal.aborted) {
       return;
     }
     const account = get(authenticatedSessionKey$);
@@ -477,6 +485,7 @@ export function createWhiteboardSignals(
     if (!wasActive) {
       set(pause$);
     }
+    set(state.reloadDraft$);
     const owner = set(resetSession$, signal);
     set(session$, {
       key: wasActive ? currentSession?.key : undefined,

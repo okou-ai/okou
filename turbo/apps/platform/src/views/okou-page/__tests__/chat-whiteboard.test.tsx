@@ -394,6 +394,40 @@ test("Whiteboard stays out of the Add menu when its experiment is disabled", asy
   expect(queryFastControl("menuitem", "Whiteboard", menu)).toBeNull();
 });
 
+test("Retry recovers a local whiteboard read failure without reloading the page", async () => {
+  installWhiteboardFixture();
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.ChatWhiteboard]: true },
+  });
+  await screen.findByLabelText("Message");
+  const openDatabase = indexedDB.open.bind(indexedDB);
+  let unavailable = true;
+  vi.spyOn(indexedDB, "open").mockImplementation((name, version) => {
+    if (name === "okou-whiteboard-drafts" && unavailable) {
+      throw new DOMException("Local storage unavailable", "InvalidStateError");
+    }
+    return openDatabase(name, version);
+  });
+  click(await findFastControl("button", "Add"));
+  const menu = await screen.findByRole("menu", { name: "Add" });
+  click(await findFastControl("menuitem", "Whiteboard", menu));
+  const panel = await screen.findByRole("complementary", {
+    name: "Whiteboard",
+  });
+  await expect(
+    within(panel).findByText("Could not load whiteboard"),
+  ).resolves.toBeInTheDocument();
+  unavailable = false;
+  click(await findFastControl("button", "Retry", panel));
+  await findFastControl("button", "Draw rectangle", panel);
+  await draw(panel);
+  click(await findFastControl("button", "Submit", panel));
+  await expect(screen.findByText(SUCCESS_MESSAGE)).resolves.toBeInTheDocument();
+  expect(within(panel).getByText("Rectangle drawing")).toBeInTheDocument();
+});
+
 test.each(locations)(
   "The enabled Whiteboard opens in $page and restores an unsubmitted drawing after close",
   async ({ path }) => {
