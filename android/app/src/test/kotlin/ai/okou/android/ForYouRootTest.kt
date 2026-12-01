@@ -227,17 +227,37 @@ class ForYouRootTest {
         }
         root.performTouchInput { click(tap) }
         compose.onNodeWithTag("for_you_card_title").assertTextContains(NEXT_SUGGESTION_TITLE)
+        compose.onNodeWithText(label(R.string.for_you_feedback)).performScrollTo()
+        assertActionSpacing(
+            R.string.for_you_write,
+            R.string.for_you_later,
+            R.string.for_you_feedback,
+        )
         next.performClick()
         awaitText(label(R.string.for_you_automation_paused, "Interview summary"))
-        val enable = compose.onNodeWithText(label(R.string.for_you_enable)).assertIsDisplayed()
-        val dismiss =
-            compose.onNodeWithText(label(R.string.for_you_dismiss_reminder)).assertIsDisplayed()
-        val enableBounds = enable.fetchSemanticsNode().touchBoundsInRoot
-        val dismissBounds = dismiss.fetchSemanticsNode().touchBoundsInRoot
-        assertEquals(with(compose.density) { 8.dp.toPx() }, dismissBounds.top - enableBounds.bottom)
+        assertActionSpacing(R.string.for_you_enable, R.string.for_you_dismiss_reminder)
         assertTrue(feed.consumes.isEmpty())
         assertTrue(feed.feedback.isEmpty())
         assertTrue(feed.composer.inputs.isEmpty())
+    }
+
+    private fun assertActionSpacing(vararg actions: Int) {
+        val bounds = actions.map { id ->
+            compose
+                .onNodeWithText(label(id))
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .touchBoundsInRoot
+        }
+        val rows = bounds.groupBy { it.top }.values.toList()
+        assertTrue(rows.size > 1)
+        val gap = with(compose.density) { 8.dp.toPx() }
+        rows.zipWithNext { upper, lower ->
+            assertEquals(gap, lower.first().top - upper.maxOf { it.bottom })
+        }
+        rows.forEach { row ->
+            row.zipWithNext { left, right -> assertEquals(gap, right.left - left.right) }
+        }
     }
 
     @Test
