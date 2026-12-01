@@ -109,10 +109,6 @@ export const cronProjectChatEventSearchResponseSchema = object({
   indexedEvents: number(),
   deletedDocs: number(),
   orphanedThreads: number(),
-  convergence: object({
-    eligibleThreads: number(),
-    durableCaughtUpThreads: number(),
-  }),
 });
 
 const cronSnapshotChatEventsResponseSchema = object({
