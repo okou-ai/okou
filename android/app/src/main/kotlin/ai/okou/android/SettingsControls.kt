@@ -196,9 +196,7 @@ internal fun SettingsRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val muted = colors.onSurfaceVariant
-    val action =
-        if (onClick == null) Modifier
-        else Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    val action = if (onClick == null) Modifier else Modifier.settingsRowClickable(enabled, onClick)
     Row(
         modifier
             .fillMaxWidth()
@@ -288,6 +286,7 @@ internal fun SettingsSwitchRow(
             Modifier.updateFocusOutline(
                     RoundedCornerShape(12.dp),
                     MaterialTheme.colorScheme.onSurface,
+                    keyboardOnly = true,
                 )
                 .toggleable(
                     checked,
@@ -1131,7 +1130,20 @@ internal fun SettingsRadioRow(
     }
 }
 
-private val settingsChoiceRipple = ripple(enableFocusIndication = false)
+private val settingsRowRipple = ripple(enableFocusIndication = false)
+
+@Composable
+internal fun Modifier.settingsRowClickable(enabled: Boolean, onClick: () -> Unit): Modifier {
+    val shape = RoundedCornerShape(12.dp)
+    return updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
+        .clickable(
+            interactionSource = null,
+            indication = settingsRowRipple,
+            enabled = enabled,
+            role = Role.Button,
+            onClick = onClick,
+        )
+}
 
 @Composable
 internal fun SettingsChoiceRow(
@@ -1157,7 +1169,7 @@ internal fun SettingsChoiceRow(
             .selectable(
                 selected,
                 interactionSource = null,
-                indication = settingsChoiceRipple,
+                indication = settingsRowRipple,
                 enabled = enabled,
                 role = Role.RadioButton,
                 onClick = onClick,
