@@ -22,8 +22,8 @@ use crate::guest_dns_probe::{
 ///
 /// The production probe's two-second `PROBE_TIMEOUT` plus its
 /// `PROBE_THREAD_GRACE` totals 2.25 seconds. This outer three-second bound
-/// must remain longer than that inner wait. Each socket read is separately
-/// bounded by `PROBE_ATTEMPT_TIMEOUT`, capped by the remaining probe deadline.
+/// must remain longer than that inner wait. Each attempt's receive deadline is
+/// capped by `PROBE_ATTEMPT_TIMEOUT` and the remaining probe time.
 pub(super) const DNS_READINESS_OPERATION_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub(super) type DnsReadinessFuture =
@@ -42,12 +42,12 @@ const DNS_NAME_MAX_BYTES: usize = 255;
 /// Deadline for the blocking UDP probe on the candidate namespace.
 ///
 /// The async wait adds `PROBE_THREAD_GRACE` so the one-shot thread can publish
-/// a result after the blocking deadline. The endpoint caps each socket read
-/// at `PROBE_ATTEMPT_TIMEOUT` and retries until this deadline.
+/// a result after the blocking deadline. The endpoint caps each attempt's
+/// receive window at `PROBE_ATTEMPT_TIMEOUT` and retries until this deadline.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 /// Grace period for receiving the one-shot thread's result after `PROBE_TIMEOUT`.
 const PROBE_THREAD_GRACE: Duration = Duration::from_millis(250);
-/// Maximum read wait for one UDP probe attempt; the remaining probe deadline can make it shorter.
+/// Maximum total receive time for one UDP probe attempt, capped by the probe deadline.
 const PROBE_ATTEMPT_TIMEOUT: Duration = Duration::from_millis(200);
 /// Delay between probe attempts, capped by the remaining probe deadline.
 const PROBE_RETRY_DELAY: Duration = Duration::from_millis(25);
@@ -294,10 +294,7 @@ fn probe_dns_endpoint(
         if now >= deadline {
             return Err(last_error);
         }
-        let attempt_timeout = PROBE_ATTEMPT_TIMEOUT.min(deadline.saturating_duration_since(now));
-        socket
-            .set_read_timeout(Some(attempt_timeout))
-            .map_err(|error| DnsReadinessError::io(DnsReadinessStage::ConfigureSocket, &error))?;
+        let attempt_deadline = (now + PROBE_ATTEMPT_TIMEOUT).min(deadline);
 
         attempts = attempts.saturating_add(1);
         let transaction_id = NEXT_TRANSACTION_ID.fetch_add(1, Ordering::Relaxed);
@@ -311,32 +308,49 @@ fn probe_dns_endpoint(
         }
 
         let mut response = [0_u8; DNS_RESPONSE_MAX_BYTES];
-        match socket.recv(&mut response) {
-            Ok(size) => {
-                let Some(response) = response.get(..size) else {
-                    last_error = invalid_response().with_attempts(attempts);
-                    sleep_before_retry(deadline);
-                    continue;
-                };
-                match validate_dns_response(response, transaction_id, hostname, DNS_READINESS_IPV4)
+        let mut last_response_error = DnsReadinessError::timeout();
+        last_error = loop {
+            let remaining = attempt_deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break last_response_error;
+            }
+            socket.set_read_timeout(Some(remaining)).map_err(|error| {
+                DnsReadinessError::io(DnsReadinessStage::ConfigureSocket, &error)
+            })?;
+
+            match socket.recv(&mut response) {
+                Ok(size) => {
+                    let Some(response) = response.get(..size) else {
+                        break invalid_response();
+                    };
+                    let Err(error) = validate_dns_response(
+                        response,
+                        transaction_id,
+                        hostname,
+                        DNS_READINESS_IPV4,
+                    ) else {
+                        return Ok(attempts);
+                    };
+                    if !matches!(read_u16(response, &mut 0), Ok(id) if id != transaction_id) {
+                        break error;
+                    }
+                    // A late response can be queued ahead of this attempt's response.
+                    last_response_error = error;
+                }
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) =>
                 {
-                    Ok(()) => return Ok(attempts),
-                    Err(error) => last_error = error.with_attempts(attempts),
+                    break last_response_error;
+                }
+                Err(error) => {
+                    break DnsReadinessError::io(DnsReadinessStage::ReceiveResponse, &error);
                 }
             }
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) =>
-            {
-                last_error = DnsReadinessError::timeout().with_attempts(attempts);
-            }
-            Err(error) => {
-                last_error = DnsReadinessError::io(DnsReadinessStage::ReceiveResponse, &error)
-                    .with_attempts(attempts);
-            }
         }
+        .with_attempts(attempts);
         sleep_before_retry(deadline);
     }
 }
