@@ -220,9 +220,8 @@ def test_resource_http_retries_and_shutdown_keep_same_wire_payload(tmp_path, syn
         assert delivery_snapshot()["buffered"] == 1
         sync_usage_executor.shutdown(wait=True)
         usage.drain_usage_events_after_executor_shutdown()
-    assert len(opened) == 3
-    assert opened[0] == opened[1] == opened[2]
-    assert json.loads(opened[0])["events"] == [source]
+    expected = json.dumps({"runId": _RUN_ID, "events": [source]}).encode()
+    assert opened == [expected] * 3
     snapshot = delivery_snapshot()
     assert snapshot["buffered"] == snapshot["reports"] == 0
     assert snapshot["outcomes"] == {

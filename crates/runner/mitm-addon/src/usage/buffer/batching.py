@@ -1,9 +1,9 @@
 """Deterministic usage webhook materialization, projection and partition bounds."""
 
-import json
 from collections.abc import Iterator
 
 from ..idempotency import USAGE_EVENT_NAMESPACE_AGGREGATE, derive_usage_idempotency_key
+from ..webhook import WEBHOOK_JSON_ITEM_SEPARATOR_SIZE, encode_webhook_json
 from .models import (
     MAX_RESOURCE_BATCH_BYTES,
     MAX_RESOURCE_IDS_PER_BATCH,
@@ -26,14 +26,17 @@ def resource_event_fits(run_id: str, event: UsageEvent) -> bool:
     )
 
 
+def _batch_payload[Event](run_id: str, events: list[Event]) -> dict[str, str | list[Event]]:
+    return {"runId": run_id, "events": events}
+
+
 def _payload_size(run_id: str, events: list[UsageEvent]) -> int:
-    # Keep the defaults identical to usage.webhook's actual wire serialization.
-    return len(json.dumps({"runId": run_id, "events": events}).encode())
+    return len(encode_webhook_json(_batch_payload(run_id, events)))
 
 
 def source_event_size(event: UsageEvent) -> int:
     """Size the buffer-owned copy once; legacy batches have no resource byte cap."""
-    return len(json.dumps(event).encode()) if event.get("protocol") else 0
+    return len(encode_webhook_json(event)) if event.get("protocol") else 0
 
 
 def source_event_batches(
@@ -55,8 +58,7 @@ def source_event_batches(
             event = source.event
             event_resource_count = len(event.get("resources", []))
             event_bytes = source.encoded_size
-            # Default json.dumps joins array members with ", ".
-            appended_bytes = event_bytes + (len(", ") if batch else 0)
+            appended_bytes = event_bytes + (WEBHOOK_JSON_ITEM_SEPARATOR_SIZE if batch else 0)
             if batch and (
                 len(batch) >= USAGE_EVENT_BATCH_SIZE
                 or (
@@ -117,10 +119,7 @@ def _build_aggregate_flush_batches(
                     _FlushBatch(
                         url=destination.url,
                         sandbox_token=destination.sandbox_token,
-                        payload={
-                            "runId": run_id,
-                            "events": [event.payload for event in batch_events],
-                        },
+                        payload=_batch_payload(run_id, [event.payload for event in batch_events]),
                         proxy_log_path=destination.proxy_log_path,
                         source_event_count=sum(event.source_event_count for event in batch_events),
                     )
@@ -145,10 +144,9 @@ def _build_source_event_flush_batches(
                 _FlushBatch(
                     url=destination.url,
                     sandbox_token=destination.sandbox_token,
-                    payload={
-                        "runId": run_id,
-                        "events": [_source_event_payload(event) for event in events],
-                    },
+                    payload=_batch_payload(
+                        run_id, [_source_event_payload(event) for event in events]
+                    ),
                     proxy_log_path=destination.proxy_log_path,
                     source_event_count=len(events),
                 )
