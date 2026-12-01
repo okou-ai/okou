@@ -59,3 +59,7 @@ src/signals/routes/__tests__/discord-active-input-public-run.test.ts	discord-ing
 src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-010	r79-revisit-accepted	955.8,722.1,715.1	722.1	955.8	1000	0
 src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-012	r79-revisit-accepted	998.2,839.4,879.7	879.7	998.2	1000	0
 src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-027	r79-overlimit-held	1183.8,1152.3,803.4	1152.3	1183.8	1000	2
+src/signals/routes/__tests__/storage-presigned-url-public-run.test.ts	storage-presigned-url-cache-003	r79-revisit-accepted	856.8,861.3,832.2	856.8	861.3	1000	0
+src/signals/routes/__tests__/storage-presigned-url-public-run.test.ts	storage-presigned-url-cache-008	r79-revisit-accepted	824.2,861.7,834.0	834.0	861.7	1000	0
+src/signals/routes/__tests__/storage-presigned-url-public-run.test.ts	storage-presigned-url-cache-009	r79-revisit-accepted	885.6,861.2,845.7	861.2	885.6	1000	0
+src/signals/routes/__tests__/storage-presigned-url-public-run.test.ts	storage-presigned-url-cache-010	r79-revisit-accepted	839.0,846.7,945.8	846.7	945.8	1000	0

@@ -770,7 +770,7 @@ CI 46608321931 found the older CIMD reauthorization fixture did not model public
 
 #52323 landed during closeout. The upstream audit records the ordered WAV and FLAC MCP upload, send and playback behavior as pf-308. The merge preserves independent pf-094 coverage for WAV.
 
-### Round 79 public API journeys (in progress, 44 of 50 verified)
+### Round 79 public API journeys (50 of 50 verified)
 
 Round 79 resumed from PR #50894 head `179ed887` with a deduplicated candidate table (`round-79-candidates.tsv`, 72 unique IDs across existing revisits, slow-setup Run cases, and reserves) targeting 50 distinct canonical IDs of effective improvements (both new rewrites and truly resolved old revisits). Pure probes, held/over-budget items, unchanged re-runs, and split rows are excluded from the count; `vnc-authorization-003` assertions and timing evidence remain untouched.
 
@@ -805,6 +805,19 @@ The final synchronization includes release metadata through `913da07e`.
 
 The third segment recovered 15 distinct IDs from the existing follow-up pool. Three cover artifact access and snapshots, eleven cover Browser restart, expiry and recovery, and one covers refreshing a Discord attachment without exposing signed URLs or private history. Four use an 800 ms local tier and eleven use a 1000 ms local tier. The authorized restart and disabled-Run denial settle one Browser ID together. Its two tests have independent Givens and both passed. The two provider outage tests only allow their case-specific, expected `BrowserReconcile` warning in the local gate.
 
-The frozen ledger now records 3,157 rewrites, 181 follow-ups and 213 skips. Round 79 has 46 committed rewrites and 44 verified IDs toward the current target. The Claude and Codex subscription removal tests continue to pass their assertions and remain outside the 44 after the ordinary-case timing recheck (248 ms and 229 ms). Six verified IDs remain in the same batch. The cold ledger preserves the Discord cancellation, auto-archive, moved-DM replay and Slack Browser holds.
+The third segment brought the frozen ledger to 3,157 rewrites, 181 follow-ups and 213 skips. At that point Round 79 had 46 committed rewrites and 44 verified IDs. The Claude and Codex subscription removal tests continue to pass their assertions and remain outside the verified count after the ordinary-case timing recheck (248 ms and 229 ms). The cold ledger preserves the Discord cancellation, auto-archive, moved-DM replay and Slack Browser holds.
 
 This segment synchronized main through `39f526ba`. #52347 adds gated Chat response feedback and migration 1666. The inherited tests are retained and six distinct product contracts are recorded in pf-329 through pf-334. #52528 updates the compatibility view for installed connector clients. The branch keeps the existing cross-owner test and exercises the compatibility response and member policy through the installed-client routes as pf-328. The synchronization contributes no IDs to the Round 79 total. The API production source, contract and database diff against that main commit is empty. The file-size check for temporary inventory files and the Knip cleanup remain part of the final sweep.
+
+On `da02f5ce`, `feishu-files-history-001`, `auxiliary-generation-002` and `auxiliary-generation-004` timed out in API shard 7. The same SHA passed API shards 1–8, API ESLint and API types on the second attempt. [First CI attempt](https://github.com/okou-ai/okou/actions/runs/46684471246/attempts/1) · [Second CI attempt](https://github.com/okou-ai/okou/actions/runs/46684471246/attempts/2)
+
+The final segment accepted six additional frozen IDs, bringing the batch to **50 / 50 verified** and the frozen ledger to 3,163 rewrites, 175 follow-ups and 213 skips. `image-io-generate-010` covers rejection before a request reaches Fal at the per-Run limit. `image-io-generate-012` covers reusing exactly one slot and preserving that limit on callback replay. `storage-presigned-url-cache-003`, `008`, `009` and `010` cover the same published skill after a failed Run, a new link for an expired archive, reuse of the two-day link after cancellation, and stable complete Workflow inputs. All six qualified at the 1000 ms local tier with three independent no-CI samples. The provider-unavailable image case `image-io-generate-027` peaked at 1183.8 ms with two failures at the 1000 ms tier and stays on the follow-up list.
+
+Round 79 reached its batch target. The wider first sweep remains open. The following 28 entries in the original reserve received no Round 79 execution or rewrite and remain available for the next batch.
+
+- **Workflows** · `workflow-automations-064`, `workflows-032`, `workflows-034`.
+- **Artifacts and images** · `artifact-catalog.bdd-021`, `artifact-catalog.bdd-031`, `image-io-generate-009`, `image-io-responses-005`, `image-io-responses-recovery-001`, `image-io-run-lifetime-001`.
+- **Chat** · `chat-events-attachments-026`, `chat-events-concurrency-prefetch-001`, `chat-events-pi-codex-credentials-001`.
+- **Messaging** · `feishu-branding-connection-005`, `feishu-message-delivery-001`, `feishu-shared-conversation-005`, `feishu-shared-conversation-006`, `integrations-discord-native-012`, `lark-integration-006`.
+- **Connectors and runtime** · `connector-account-default-wakeups-001`, `connector-runtime-wakeups-001`, `mcp-server-reads-014`, `phone-use-010`, `ssh-connections-005`, `user-template-publish-018`, `webhooks-agent-firewall-auth-aws-001`.
+- **Post-freeze cases awaiting qualification** · `pf-258`, `pf-259`, `pf-308`.
