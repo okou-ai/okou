@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { integrationsPhoneDownloadFileContract } from "@okouai/api-contracts/contracts/integrations";
 import { personalModelProvidersByTypeContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { server } from "../../../mocks/server";
 import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -185,6 +187,117 @@ async function complete(execution: RunnerExecutionInput, answer?: string) {
   );
   await flushWaitUntilForTest();
 }
+
+const voiceMemoConflict =
+  "An audio attachment on an iMessage number is sent as a voice memo, which can't be combined with text or other attachments. Send the audio with an empty body, then send the text as a separate message.";
+
+async function phoneUploadFromRun(filename: string, contentType: string) {
+  const journey = await phoneJourney();
+  const { phone, owner, capture, handle } = journey;
+  await owner.run(() => {
+    return phone.linkViaWebhookConnectPrompt(owner.actor, handle, capture);
+  });
+  const { runId } = await owner.sendChatRun(owner.actor, {
+    prompt: "Send the meeting notes to my connected phone",
+    model: owner.model,
+  });
+  const { execution } = await owner.runExecution(runId);
+  const token = okouTokenFromExecution(execution);
+  const storage = phone.acceptAgentPhoneObjectStorage();
+  const size = 1024;
+  const { body } = await phone.requestPhoneUploadInitWithToken(
+    token,
+    { filename, contentType, length: size },
+    [200],
+  );
+  expect(body.contentType).toBe(contentType);
+  storage.addArtifactObject({ uploadId: body.uploadId, filename, size });
+  return { ...journey, token, uploadId: body.uploadId };
+}
+
+test(
+  "pf-258 stops the replacement voice memo after the member disconnects their phone",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { owner, phone, token, uploadId, handle } = await phoneUploadFromRun(
+      "notes.m4a",
+      "audio/mp4",
+    );
+    const posts: unknown[] = [];
+    const caption = "Audio from the meeting";
+    server.use(
+      http.post(
+        "https://api.agentphone.test/v1/messages",
+        async ({ request }) => {
+          posts.push(await request.json());
+          if (posts.length === 1) {
+            await integrations.requestUnlinkAgentPhone(owner.actor, [204]);
+          }
+          return HttpResponse.json(
+            { detail: voiceMemoConflict },
+            { status: 400 },
+          );
+        },
+      ),
+    );
+    const { body } = await phone.requestPhoneUploadCompleteWithToken(
+      token,
+      { uploadId, caption, agentphoneAgentId: AGENTPHONE_BDD_AGENT_ID },
+      [502],
+    );
+    expect(body).toMatchObject({ delivery: "not_sent", acceptedMessages: [] });
+    await expect(
+      integrations.getAgentPhoneLinkStatus(owner.actor),
+    ).resolves.toMatchObject({
+      linked: false,
+    });
+    expect(posts).toStrictEqual([
+      expect.objectContaining({
+        to_number: handle,
+        body: caption,
+        media_url: expect.any(String),
+      }),
+    ]);
+  },
+);
+
+test(
+  "pf-259 leaves an ordinary PDF rejected after a voice memo transport error",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { phone, token, uploadId, handle } = await phoneUploadFromRun(
+      "notes.pdf",
+      "application/pdf",
+    );
+    const posts: unknown[] = [];
+    const caption = "PDF meeting notes";
+    server.use(
+      http.post(
+        "https://api.agentphone.test/v1/messages",
+        async ({ request }) => {
+          posts.push(await request.json());
+          return HttpResponse.json(
+            { detail: voiceMemoConflict },
+            { status: 400 },
+          );
+        },
+      ),
+    );
+    const { body } = await phone.requestPhoneUploadCompleteWithToken(
+      token,
+      { uploadId, caption, agentphoneAgentId: AGENTPHONE_BDD_AGENT_ID },
+      [400],
+    );
+    expect(body).toMatchObject({ delivery: "failed", acceptedMessages: [] });
+    expect(posts).toStrictEqual([
+      expect.objectContaining({
+        to_number: handle,
+        body: expect.stringContaining(caption),
+        media_url: expect.any(String),
+      }),
+    ]);
+  },
+);
 
 async function privateGroupLink(command: string, handle: string) {
   const flow = await phoneJourney({ handle });
