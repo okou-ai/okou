@@ -164,3 +164,4 @@ integrations-wechat-042	^\[WARN\]\[api:wechat:connect\] WeChat welcome failed \{
 feishu-conversation-018	^\[WARN\]\[FeishuDispatch\] Failed to load Feishu conversation history \{$	Lark deliberately returns HTTP 500 for chat history. The test verifies that the request still dispatches with the surviving thread context.
 internal-callbacks-discord-048	^\[WARN\]\[DiscordRunTyping\] Discord typing indicator was not sent \{$	Discord intentionally rejects typing; the accepted final reply remains visible.
 discord-chat-write-compatibility-001	^\[WARN\]\[webhook:complete\] Run failed \{$	The signed Run completion deliberately reports failure; the Chat event and the native safe reply each occur once.
+pf-231	^\[WARN\]\[webhook:complete\] Run failed \{$	The authenticated sandbox deliberately fails before checking recovery of both frozen preferences.
