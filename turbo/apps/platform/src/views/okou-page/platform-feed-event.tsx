@@ -161,7 +161,7 @@ function CreditExpiryDetails({
           </span>
         }
       />
-      <dl className="-mx-4 my-auto divide-y divide-border rounded-2xl bg-muted px-4">
+      <dl className="my-auto divide-y divide-border">
         <div className={CREDIT_DETAIL_ROW}>
           <dt className="text-sm text-muted-foreground">
             {t(($) => {
@@ -169,7 +169,9 @@ function CreditExpiryDetails({
             })}
           </dt>
           <dd className="min-w-0 text-3xl font-medium tracking-tight wrap-break-word tabular-nums @min-[24rem]/suggestion:text-end">
-            {formatAppNumber(content.remainingCredits)}
+            <span className="relative isolate before:pointer-events-none before:absolute before:-right-1 before:bottom-[0.02em] before:-left-1.25 before:-z-1 before:h-[0.38em] before:-rotate-2 before:rounded-[28%_9%_17%_8%/23%_35%_18%_26%] before:bg-primary/50 dark:before:bg-primary/32">
+              {formatAppNumber(content.remainingCredits)}
+            </span>
           </dd>
         </div>
         <div className={CREDIT_DETAIL_ROW}>

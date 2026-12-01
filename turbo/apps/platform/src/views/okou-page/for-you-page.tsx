@@ -509,7 +509,7 @@ export function ForYouPage() {
   const hasStack =
     deck.cards.length > 0 || deck.settled.length > 0 || remaining !== undefined;
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-brand-off-white dark:bg-background">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-workspace-canvas-recessed">
       <main
         ref={pageWithKeys}
         className="@container/for-you relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-4 pb-safe-offset-8 sm:px-8"
