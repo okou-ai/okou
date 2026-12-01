@@ -95,8 +95,9 @@ class _RequestFallbackHintPolicy(NamedTuple):
     max_results_max: int | None
 
 
-class _ResponseUsageContext(NamedTuple):
+class _RequestUsageContext(NamedTuple):
     permission: str
+    method: str
     request_path: str
     endpoint_bucket: str
 
@@ -608,22 +609,13 @@ def _compute_billable_counts(
 
 def needs_request_body_inspection(flow: http.HTTPFlow) -> bool:
     """Retain bounded request bytes only for X endpoint body-based pricing."""
-    permission = flow_metadata.firewall_permission(flow.metadata)
-    if not permission:
-        return False
-    method = flow.request.method.upper()
-    request_path = _strip_request_target_query(flow.request.path)
-    endpoint_bucket = classify_bucket(permission, method, request_path)
-    return endpoint_bucket is not None and bucket_needs_body_refinement(
-        endpoint_bucket, method, request_path
+    context = _request_usage_context(flow)
+    return context is not None and bucket_needs_body_refinement(
+        context.endpoint_bucket, context.method, context.request_path
     )
 
 
-def _response_usage_context(flow: http.HTTPFlow) -> _ResponseUsageContext | None:
-    if not flow.response or not (
-        _HTTP_STATUS_OK_MIN <= flow.response.status_code < _HTTP_STATUS_REDIRECT_MIN
-    ):
-        return None
+def _request_usage_context(flow: http.HTTPFlow) -> _RequestUsageContext | None:
     permission = flow_metadata.firewall_permission(flow.metadata)
     if not permission:
         return None
@@ -632,7 +624,15 @@ def _response_usage_context(flow: http.HTTPFlow) -> _ResponseUsageContext | None
     endpoint_bucket = classify_bucket(permission, method, request_path)
     if endpoint_bucket is None:
         return None
-    return _ResponseUsageContext(permission, request_path, endpoint_bucket)
+    return _RequestUsageContext(permission, method, request_path, endpoint_bucket)
+
+
+def _response_usage_context(flow: http.HTTPFlow) -> _RequestUsageContext | None:
+    if not flow.response or not (
+        _HTTP_STATUS_OK_MIN <= flow.response.status_code < _HTTP_STATUS_REDIRECT_MIN
+    ):
+        return None
+    return _request_usage_context(flow)
 
 
 def needs_response_buffer_fallback(flow: http.HTTPFlow) -> bool:
@@ -703,11 +703,7 @@ def _report_usage(
         return
     firewall_name = flow_metadata.firewall_name(flow.metadata)
     permission = response_context.permission
-    method = flow.request.method.upper()
-    # mitmproxy's ``flow.request.path`` is the raw request-target — it
-    # includes the query string.  Strip it without parsing query params so
-    # literal-suffix overrides (e.g. ``/2/tweets/{id}/retweeted_by``) still
-    # match requests that carry ``?max_results=10`` or similar.
+    method = response_context.method
     request_path = response_context.request_path
     endpoint_bucket = response_context.endpoint_bucket
     if bucket_needs_body_refinement(endpoint_bucket, method, request_path):
