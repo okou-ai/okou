@@ -38,3 +38,6 @@ src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorizat
 src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-004	first-sweep	662.3,701.8,779.7	701.8	779.7	800	0
 src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-001 (1/2)	first-sweep	981.8,930.2,895.2	930.2	981.8	1000	0
 src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-001 (2/2)	first-sweep	996.3,909.7,993.1	993.1	996.3	1000	0
+src/signals/routes/__tests__/remote-access-review-public-run.test.ts	ssh-authorization-003	held	630.6,638.4,678.0	638.4	678.0	-	3
+src/signals/routes/__tests__/remote-access-review-public-run.test.ts	pf-271	held	660.9,644.8,634.9	644.8	660.9	-	3
+src/signals/routes/__tests__/remote-access-review-public-run.test.ts	pf-270	first-sweep	623.7,648.6,619.2	623.7	648.6	800	0
