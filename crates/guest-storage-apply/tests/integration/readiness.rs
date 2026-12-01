@@ -289,7 +289,6 @@ fn eligibility_keeps_cleanup_of_obstructing_instruction_ancestors_on_the_ordinar
         manifest.artifacts[0].mount_path = instructions.join("nested").display().to_string();
         manifest.instruction_cleanups.push(InstructionCleanupEntry {
             mount_path: work.display().to_string(),
-            target_filename: Some("AGENTS.md".into()),
         });
         manifest.archive_readiness.as_mut().unwrap().check_only = true;
         let output = spawn(&manifest, &runtime).unwrap().wait().unwrap();
@@ -373,7 +372,6 @@ fn ordinary_application_owns_cleanup_and_required_permission_failures() {
         } else {
             manifest.instruction_cleanups.push(InstructionCleanupEntry {
                 mount_path: work.display().to_string(),
-                target_filename: (cleanup == "instruction").then(|| "AGENTS.md".into()),
             });
         }
         let output = run(&manifest);

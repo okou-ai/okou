@@ -1,5 +1,6 @@
 use crate::LOG_TAG;
 use crate::cleanup_directory::CleanupDirectory;
+use guest_contracts::storage_manifest::InstructionCleanupEntry;
 use guest_telemetry::log_info;
 use std::fs;
 use std::io;
@@ -39,20 +40,6 @@ pub(crate) fn apply_agent_instructions(
     copy_instruction_file(source, &target, filename, "Applied Agent instructions")
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct InstructionCleanup {
-    mount_path: String,
-    target_filename: Option<String>,
-}
-impl InstructionCleanup {
-    pub(crate) fn new(mount_path: String, target_filename: Option<String>) -> Self {
-        Self {
-            mount_path,
-            target_filename,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum InstructionFilename {
     Claude,
@@ -72,15 +59,6 @@ enum InstructionPathState {
 impl InstructionFilename {
     pub(crate) const ALL: [Self; 3] = [Self::Claude, Self::Agents, Self::Gemini];
 
-    fn parse(filename: &str) -> Option<Self> {
-        match filename {
-            "CLAUDE.md" => Some(Self::Claude),
-            "AGENTS.md" => Some(Self::Agents),
-            "GEMINI.md" => Some(Self::Gemini),
-            _ => None,
-        }
-    }
-
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Claude => "CLAUDE.md",
@@ -90,17 +68,8 @@ impl InstructionFilename {
     }
 }
 
-pub(crate) fn cleanup_instruction_files(entries: &[InstructionCleanup]) -> io::Result<()> {
+pub(crate) fn cleanup_instruction_files(entries: &[InstructionCleanupEntry]) -> io::Result<()> {
     for entry in entries {
-        let filenames = match entry.target_filename.as_deref() {
-            Some(raw) => vec![InstructionFilename::parse(raw).ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "Invalid instruction cleanup filename",
-                )
-            })?],
-            None => InstructionFilename::ALL.to_vec(),
-        };
         let mount_path = Path::new(&entry.mount_path);
         // Preserve the no-op behavior of an empty mount path.
         if mount_path.as_os_str().is_empty() {
@@ -112,7 +81,7 @@ pub(crate) fn cleanup_instruction_files(entries: &[InstructionCleanup]) -> io::R
             Err(error) => return Err(error),
         };
         // Retain the opened directory through every leaf metadata check and unlink.
-        for filename in filenames {
+        for filename in InstructionFilename::ALL {
             remove_instruction_file_if_safe(
                 &directory.proc_path().join(filename.as_str()),
                 "Removed stale instructions file",

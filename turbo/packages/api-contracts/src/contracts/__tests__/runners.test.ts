@@ -196,6 +196,7 @@ describe("runner execution context contract", () => {
         memory: { ...memory, futureMemory: true },
         contentBundles: {
           format: "tar-gzip-v1",
+          instructions: { ...bundle, futureReference: true },
           skills: [
             {
               name: "example",
@@ -212,6 +213,7 @@ describe("runner execution context contract", () => {
       memory,
       contentBundles: {
         format: "tar-gzip-v1",
+        instructions: bundle,
         skills: [{ name: "example", bundle }],
       },
     });

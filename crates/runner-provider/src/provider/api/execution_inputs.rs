@@ -25,8 +25,7 @@ mod publication;
 struct ContentBundles {
     #[serde(rename = "format")]
     _format: BundleFormat,
-    #[serde(default, deserialize_with = "instruction_reference")]
-    instructions: Option<BundleReference>,
+    instructions: BundleReference,
     skills: Vec<NamedSkillBundle>,
     #[serde(default)]
     templates: Vec<TemplateBundle>,
@@ -73,8 +72,10 @@ struct MemoryInput {
 
 impl MemoryInput {
     fn bind(self, mount_path: &str) -> Result<ArtifactEntry, String> {
-        if self.archive_url.is_none() && self.empty != Some(true) {
-            return Err("Nonempty Memory requires an archive URL".into());
+        if self.empty != Some(true)
+            && (self.archive_url.is_none() || !self.archive_size.is_some_and(|size| size > 0))
+        {
+            return Err("Nonempty Memory requires an archive URL and a positive size".into());
         }
         Ok(ArtifactEntry {
             mount_path: mount_path.into(),
@@ -172,12 +173,6 @@ impl BundleReference {
     }
 }
 
-fn instruction_reference<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<BundleReference>, D::Error> {
-    BundleReference::deserialize(deserializer).map(Some)
-}
-
 /// Normalize a complete execution publication for the local executor.
 /// Decode errors intentionally contain no supplied values or secret field paths.
 pub fn decode_execution_publication(body: &[u8]) -> Result<ExecutionContext, String> {
@@ -228,7 +223,7 @@ fn normalize(
             .storages
             .push(skill.bundle.storage(WORKFLOW_STORAGE_NAME, mount_path)?);
     }
-    let instruction_file = if let Some(reference) = packages.instructions {
+    let instruction_file = {
         let mount = instruction_paths(
             Path::new(CANONICAL_GUEST_HOME_DIR),
             framework.normalized_cli_agent_type(),
@@ -240,14 +235,14 @@ fn normalize(
         if !paths.insert(mount.clone()) {
             return Err("Conflicting content bundle mount".into());
         }
-        manifest
-            .storages
-            .push(reference.storage(INSTRUCTION_STORAGE_NAME, mount.clone())?);
+        manifest.storages.push(
+            packages
+                .instructions
+                .storage(INSTRUCTION_STORAGE_NAME, mount.clone())?,
+        );
         Some(InstructionFile {
             storage_mount: mount,
         })
-    } else {
-        None
     };
     for template in packages.templates {
         let mount_path = template.mount_path()?;

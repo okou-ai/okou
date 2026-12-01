@@ -10,10 +10,23 @@ fn positive_dir(home: &HomePaths) -> PathBuf {
 }
 
 fn conflicting_plan(url: &str) -> StoragePlan {
+    let archive_size = Some(tarball_bytes().len() as u64);
     plan_from_entries(
         vec![
-            storage_entry("/mnt/parent".into(), url.into(), NAME, VERSION),
-            storage_entry("/mnt/parent/child".into(), url.into(), NAME, VERSION),
+            storage_entry_with_archive_size(
+                "/mnt/parent".into(),
+                url.into(),
+                NAME,
+                VERSION,
+                archive_size,
+            ),
+            storage_entry_with_archive_size(
+                "/mnt/parent/child".into(),
+                url.into(),
+                NAME,
+                VERSION,
+                archive_size,
+            ),
         ],
         Vec::new(),
         None,
@@ -83,16 +96,6 @@ async fn positive_observation_does_not_suppress_an_archive_evicted_after_prepara
     warm_positive(&home, &cache).await;
     let body = tarball_bytes();
     let server = MockServer::start_async().await;
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/archive")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(&body[..1]);
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET).path("/archive").header_missing("range");
@@ -127,7 +130,6 @@ async fn positive_observation_does_not_suppress_an_archive_evicted_after_prepara
     .expect("a genuine archive miss still selects fill");
     deferred.run().await;
     assert_eq!(std::fs::read(archive).unwrap(), body);
-    probe.assert_calls_async(1).await;
     get.assert_calls_async(1).await;
     cache.shutdown().await;
 }
@@ -311,16 +313,6 @@ async fn same_key_storage_and_artifact_share_decoded_files_without_archive_fill(
     std::fs::remove_file(&archive).unwrap();
     let body = tarball_bytes();
     let server = MockServer::start_async().await;
-    let probe = server
-        .mock_async(|when, then| {
-            when.method(GET)
-                .path("/archive")
-                .header("range", "bytes=0-0");
-            then.status(206)
-                .header("content-range", format!("bytes 0-0/{}", body.len()))
-                .body(&body[..1]);
-        })
-        .await;
     let get = server
         .mock_async(|when, then| {
             when.method(GET).path("/archive").header_missing("range");
@@ -358,7 +350,6 @@ async fn same_key_storage_and_artifact_share_decoded_files_without_archive_fill(
     assert_eq!(files[0].1.files[0].content, b"storage cache test file\n");
     assert!(std::sync::Arc::ptr_eq(&files[0].1, &files[1].1));
     assert!(!archive.exists());
-    probe.assert_calls_async(0).await;
     get.assert_calls_async(0).await;
     cache.shutdown().await;
 }
