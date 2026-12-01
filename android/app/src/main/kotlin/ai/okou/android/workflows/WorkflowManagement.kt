@@ -192,8 +192,18 @@ internal fun WorkflowRuleRow(
                 else "$nextRun · $label"
             WorkflowSecondary(schedule, small = true)
         } else {
-            ruleDescription(rule, connectionRequired)?.let { WorkflowSecondary(it, small = true) }
+            ruleDescription(rule)?.let { WorkflowSecondary(it, small = true) }
             if (nextRun != null) WorkflowSecondary(nextRun, small = true)
+        }
+        if (connectionRequired) {
+            WorkflowSecondary(
+                stringResource(
+                    if (rule.enabled) R.string.workflow_resume_provider
+                    else R.string.workflow_connect_provider,
+                    stringResource(rule.source.label),
+                ),
+                small = true,
+            )
         }
         val failure = state.issue?.takeIf { it.ruleId == rule.id }?.failure
         when {
@@ -343,14 +353,8 @@ private fun scheduleTitle(schedule: RuleFields): String =
     }
 
 @Composable
-private fun ruleDescription(rule: WorkflowAutomation, connectionRequired: Boolean): String? {
-    if (connectionRequired)
-        return stringResource(
-            if (rule.enabled) R.string.workflow_resume_provider
-            else R.string.workflow_connect_provider,
-            stringResource(rule.source.label),
-        )
-    return when (rule) {
+private fun ruleDescription(rule: WorkflowAutomation): String? =
+    when (rule) {
         is WorkflowAutomationVariant1 -> null
         is WorkflowAutomationVariant2 -> rule.eventConfig.outputPattern
         is WorkflowAutomationVariant3 ->
@@ -363,7 +367,6 @@ private fun ruleDescription(rule: WorkflowAutomation, connectionRequired: Boolea
         is WorkflowAutomationVariant13 -> rule.eventConfig.calendarId
         else -> rule.githubRepositorySummary() ?: stringResource(rule.source.label)
     }
-}
 
 private fun ruleScheduleZone(rule: WorkflowAutomation): String? =
     when (val schedule = (rule as? WorkflowAutomationVariant1)?.schedule) {
