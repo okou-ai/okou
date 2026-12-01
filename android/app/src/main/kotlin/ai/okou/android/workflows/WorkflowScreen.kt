@@ -17,6 +17,7 @@ import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowDetailVisibility
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -163,19 +164,27 @@ internal fun WorkflowScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val editing = state.editing
     val detail = state.detail?.takeIf { it.id == route.id }
-    val historySkeletonVisible =
-        key(route.id) {
-            rememberContentReadSkeleton(
-                state.historyReadStart
-                    ?.takeIf {
-                        it.workflowId == route.id &&
-                            route.tab == WorkflowTab.History &&
-                            state.history == null &&
-                            state.historyFailure == null
+    val waitingForDetail = detail == null || model == null
+    val waitingForHistory =
+        route.tab == WorkflowTab.History && state.history == null && state.historyFailure == null
+    val awaitingPresentation =
+        if (waitingForDetail) state.detailFailure == null && startupRecovery == null
+        else waitingForHistory
+    val showDetailOrHistorySkeleton =
+        route.id != null &&
+            awaitingPresentation &&
+            key(route.id, route.tab) {
+                val detailStart =
+                    state.detailReadStart?.takeIf { waitingForDetail && it.workflowId == route.id }
+                val historyStart =
+                    state.historyReadStart?.takeIf {
+                        waitingForHistory && it.workflowId == route.id
                     }
-                    ?.startedAt,
-            )
-        }
+                rememberContentPresentationSkeleton(
+                    (detailStart ?: historyStart)?.startedAt,
+                    preparing = waitingForDetail && model == null,
+                )
+            }
     SideEffect {
         readAnnouncements.directory.retainWorkflowReads(
             state.catalogFailure,
@@ -347,15 +356,7 @@ internal fun WorkflowScreen(
                             WorkflowPendingDetail(
                                 wide,
                                 state.detailFailure,
-                                showSkeleton =
-                                    startupRecovery == null &&
-                                        state.detailFailure == null &&
-                                        rememberContentReadSkeleton(
-                                            state.detailReadStart
-                                                ?.takeIf { it.workflowId == route.id }
-                                                ?.startedAt,
-                                            waitingForWorkspace = model == null,
-                                        ),
+                                showSkeleton = showDetailOrHistorySkeleton,
                                 startupRecovery = startupRecovery.takeUnless { wide },
                                 feedback = detailFeedback,
                             )
@@ -414,7 +415,7 @@ internal fun WorkflowScreen(
                             historyReturnFocus = historyReturnFocus,
                             onOpenChat = onOpenChat,
                             onEarlierRuns = model::loadEarlierRuns,
-                            historySkeletonVisible = historySkeletonVisible,
+                            historySkeletonVisible = showDetailOrHistorySkeleton,
                         )
                 }
             }
