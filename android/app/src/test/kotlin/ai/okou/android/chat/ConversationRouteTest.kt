@@ -64,6 +64,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -956,16 +957,35 @@ class ConversationRouteTest {
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun firstReplyPreservesAnOlderAnchorAndDefersReadUntilJumpingToLatest() {
         val received = AtomicInteger(12)
-        val model = openScrollHistory(received)
+        val feedback = androidx.compose.material3.SnackbarHostState()
+        val model = openScrollHistory(received, feedback = feedback)
         val readCount = fixture.readRequests.get()
         compose.onNodeWithTag("conversation").performScrollToIndex(7)
         val anchor = compose.onNodeWithTag("message_${scrollEventId(6)}").assertIsDisplayed()
         val bounds = anchor.getUnclippedBoundsInRoot()
+        compose.runOnIdle {
+            model.viewModelScope.launch {
+                feedback.showSnackbar(
+                    "Could not stop the task",
+                    duration = androidx.compose.material3.SnackbarDuration.Indefinite,
+                )
+            }
+        }
+        compose.onNodeWithText("Could not stop the task").assertIsDisplayed()
+        assertEquals(bounds, anchor.getUnclippedBoundsInRoot())
         receiveFirstReply(model, received)
         assertEquals(bounds, anchor.getUnclippedBoundsInRoot())
         assertEquals(readCount, fixture.readRequests.get())
         compose.onNodeWithTag("conversation_jump").performClick()
-        compose.onNodeWithText("The first reply").assertIsDisplayed()
+        val reply = compose.onNodeWithText("The first reply").assertIsDisplayed()
+        compose.onNodeWithTag("conversation").assertIsFocused()
+        val fade =
+            compose
+                .onNodeWithTag("conversation_reading_fade")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertEquals(24f, (fade.bottom - fade.top).value, 1f)
+        assertTrue(reply.getUnclippedBoundsInRoot().bottom <= fade.top)
         awaitReadAcknowledgment(model, readCount + 1)
         compose.onNodeWithTag("conversation_jump").assertDoesNotExist()
     }
@@ -1219,6 +1239,7 @@ class ConversationRouteTest {
         showConversation: State<Boolean>? = null,
         wallMillis: () -> Long = System::currentTimeMillis,
         indicators: () -> MockResponse = { jsonResponse("""{"threads":{},"unreadAt":{}}""") },
+        feedback: androidx.compose.material3.SnackbarHostState? = null,
     ): ChatListModel {
         fixture.indicators = indicators
         fixture.historyRows = { request ->
@@ -1253,7 +1274,7 @@ class ConversationRouteTest {
             val list by model.uiState.collectAsStateWithLifecycle()
             OkouTheme {
                 if (showConversation?.value != false)
-                    ConversationRoute(model.history, CHAT_IN_PROJECT, list)
+                    ConversationRoute(model.history, CHAT_IN_PROJECT, list, feedback = feedback)
             }
         }
         compose.waitUntil(10_000) {

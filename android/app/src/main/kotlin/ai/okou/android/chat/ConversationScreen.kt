@@ -100,6 +100,7 @@ private const val TimelineStart = "conversation_start"
 private const val TimelineInitial = "conversation_initial"
 private const val TimelineActivity = "conversation_activity"
 private val TimelineEndPadding = 16.dp
+private val ReadingEdgeFadeHeight = 24.dp
 
 private data class ConversationActivityRow(
     @StringRes val label: Int,
@@ -700,6 +701,9 @@ internal fun ConversationRoute(
                 (currentFeedback?.visuals as? ControlFailureSnackbar)?.kind == RunControlKind.Revoke
         }
         val paneFeedbackVisible = currentFeedback != null && queueFeedback == null
+        var paneFeedbackHeight by remember { mutableStateOf(0) }
+        val feedbackInset =
+            if (paneFeedbackVisible) with(density) { paneFeedbackHeight.toDp() } else 0.dp
         Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             BoxWithConstraints(
                 Modifier.weight(1f).fillMaxWidth(),
@@ -736,9 +740,14 @@ internal fun ConversationRoute(
                     // resizes it.
                     item(key = TimelineEnd) {
                         Box(
-                            Modifier.fillMaxWidth().onSizeChanged {
-                                recentSizes[TimelineEnd] = it.height
-                            },
+                            Modifier.fillMaxWidth()
+                                .height(
+                                    if (paneFeedbackVisible)
+                                        (feedbackInset + ReadingEdgeFadeHeight - TimelineEndPadding)
+                                            .coerceAtLeast(0.dp)
+                                    else 0.dp,
+                                )
+                                .onSizeChanged { recentSizes[TimelineEnd] = it.height },
                         )
                     }
                     itemsIndexed(visibleTimeline, key = { _, entry -> entry.key }) { index, entry ->
@@ -857,12 +866,14 @@ internal fun ConversationRoute(
                         item(key = TimelineStart) {}
                     }
                 }
-                if (positioned && !atEnd && position.canScrollBackward) {
+                if (positioned && (paneFeedbackVisible || !atEnd && position.canScrollBackward)) {
                     Box(
                         contentWidth
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .height(24.dp)
+                            .padding(bottom = feedbackInset)
+                            .height(ReadingEdgeFadeHeight)
+                            .testTag("conversation_reading_fade")
                             .background(
                                 Brush.verticalGradient(
                                     listOf(Color.Transparent, MaterialTheme.colorScheme.background),
@@ -914,6 +925,7 @@ internal fun ConversationRoute(
                                             if (replyIndex >= 0)
                                                 position.scrollToItem(replyIndex + 1)
                                         }
+                                        timelineFocus.requestFocus()
                                     }
                                 },
                             )
@@ -931,7 +943,8 @@ internal fun ConversationRoute(
                             } else Modifier
                         WorkspaceFeedbackHost(
                             feedback,
-                            Modifier.padding(bottom = feedbackBottomPadding)
+                            Modifier.onSizeChanged { paneFeedbackHeight = it.height }
+                                .padding(bottom = feedbackBottomPadding)
                                 .testTag("conversation_feedback"),
                             manageTimeout = false,
                             surfaceModifier = reportBounds,
