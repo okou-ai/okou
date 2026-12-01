@@ -109,11 +109,13 @@
 //! - `0x00`: one-shot.
 //! - `0x01`: supervised.
 //!
-//! `process_role` values:
+//! Supported `process_role` values:
 //!
 //! - `0x00`: ordinary contained workload.
 //! - `0x01`: controlled Agent operation.
-//! - `0x02`: fixed one-shot session-history identity verifier with disabled control.
+//!
+//! The retired `process_role` values `0x02` and `0x03` remain unassigned and are
+//! rejected during decoding.
 //!
 //! `lifecycle`, `process_role`, and `control_policy` are validated as one
 //! process contract. See [`ExecStartEncodeRequest`] for the complete matrix;
