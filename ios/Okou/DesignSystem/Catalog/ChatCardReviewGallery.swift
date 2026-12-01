@@ -104,10 +104,13 @@
     let replies: [String: Reply]
 
     static func load() throws -> [Self] {
-      guard
-        let cases = try JSONSerialization.jsonObject(with: Data(ChatCardReviewCases.json.utf8))
-          as? [[String: Any]]
-      else { throw APIClientError.invalidResponse }
+      let fixtureSources = [ChatCardReviewCases.json, ChatCardAccessReviewCases.json]
+      let cases = try fixtureSources.flatMap { source in
+        let fixtures = try JSONSerialization.jsonObject(with: Data(source.utf8))
+        guard let entries = fixtures as? [[String: Any]]
+        else { throw APIClientError.invalidResponse }
+        return entries
+      }
       return try cases.map { item in
         guard let id = item["key"] as? String, let title = item["title"] as? String,
           let threadID = item["threadID"] as? String, let link = item["link"] as? String,
