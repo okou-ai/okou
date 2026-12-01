@@ -93,6 +93,8 @@ internal class ConnectorApiFixture(
     @Volatile var loseFirstDevicePollReply = false
     val devicePollReplyStarted = CountDownLatch(1)
     @Volatile var devicePollReplyGate: CountDownLatch? = null
+    val deviceAccountReadStarted = CountDownLatch(1)
+    @Volatile var deviceAccountReplyGate: CountDownLatch? = null
     val devicePollRequests = AtomicInteger()
     val deviceStartRequests = AtomicInteger()
     val externalCodeRequests = AtomicInteger()
@@ -280,6 +282,10 @@ internal class ConnectorApiFixture(
                             "/api/connector-accounts/$MANUAL_ACCOUNT" -> {
                                 manualAccountReadStarted.countDown()
                                 manualAccountReplyGate?.await()
+                            }
+                            "/api/connector-accounts/$CONNECTOR_DEVICE_ACCOUNT" -> {
+                                deviceAccountReadStarted.countDown()
+                                deviceAccountReplyGate?.await()
                             }
                         }
                     }
@@ -764,6 +770,7 @@ internal class ConnectorApiFixture(
         policyReadReplyGate?.countDown()
         policyWriteReplyGate?.countDown()
         devicePollReplyGate?.countDown()
+        deviceAccountReplyGate?.countDown()
         externalCodeReplyGate?.countDown()
         externalAccountReplyGate?.countDown()
         oauthCompletionReplyGate?.countDown()

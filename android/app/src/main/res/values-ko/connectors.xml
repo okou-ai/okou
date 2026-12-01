@@ -66,7 +66,6 @@
     <string name="connector_verify_network">결과가 아직 확인되지 않았습니다. 네트워크 연결을 확인하세요.</string>
     <string name="connector_authorization_unconfirmed">인증 결과가 확인되지 않았습니다. 다시 시도하기 전에 서비스 계정을 확인하세요.</string>
     <string name="connector_submitting">제출 중…</string>
-    <string name="connector_waiting_provider">서비스 제공자의 인증 확인을 기다리는 중…</string>
     <string name="connector_waiting_authorization">인증 대기 중…</string>
     <string name="connector_change_failed">작업을 완료하지 못했습니다. 계정을 확인한 후 다시 시도하세요.</string>
     <string name="connector_device_code">서비스 제공업체 페이지에 이 코드를 입력하세요</string>

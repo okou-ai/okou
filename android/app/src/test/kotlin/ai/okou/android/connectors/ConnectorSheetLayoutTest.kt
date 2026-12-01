@@ -338,6 +338,7 @@ class ConnectorSheetLayoutTest {
     fun deviceSetupUsesACurrentChoiceAndWaitsAfterOpeningTheProvider() {
         ConnectorApiFixture(includeGrantExamples = true, requireDeviceEnvironment = true).use {
             fixture ->
+            fixture.devicePollInterval = 1
             withConnectors(fixture) { model ->
                 compose
                     .onNodeWithTag("connector-search")
@@ -366,16 +367,40 @@ class ConnectorSheetLayoutTest {
                 assertEquals(1, fixture.deviceStartRequests.get())
                 val touchBounds = submit.fetchSemanticsNode().touchBoundsInRoot
                 assertTrue(touchBounds.height >= with(compose.density) { 48.dp.toPx() })
-                submit.assertIsEnabled().performClick()
-
-                val waiting = "Waiting for authorization…"
-                compose.waitUntilAtLeastOneExists(hasText(waiting), 10_000)
-                compose.onNodeWithText(waiting).assertIsNotEnabled()
-                compose.onNodeWithText(CONNECTOR_EXAMPLE_DEVICE_CODE).assertIsDisplayed()
-                compose.onNodeWithText("Cancel").assertIsEnabled()
-                val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
-                assertEquals(Intent.ACTION_VIEW, intent.action)
-                assertEquals(CONNECTOR_AUTHORIZATION_URL, intent.dataString)
+                val code = compose.onNodeWithText(CONNECTOR_EXAMPLE_DEVICE_CODE)
+                val codeBounds = code.getUnclippedBoundsInRoot()
+                val actionBounds = submit.getUnclippedBoundsInRoot()
+                val poll = CountDownLatch(1)
+                val account = CountDownLatch(1)
+                fixture.devicePollStatus = "complete"
+                fixture.devicePollReplyGate = poll
+                fixture.deviceAccountReplyGate = account
+                try {
+                    submit.assertIsEnabled().performClick()
+                    val waiting = "Waiting for authorization…"
+                    compose.waitUntilAtLeastOneExists(hasText(waiting), 10_000)
+                    val waitingAction = compose.onNodeWithText(waiting).assertIsNotEnabled()
+                    assertEquals(actionBounds, waitingAction.getUnclippedBoundsInRoot())
+                    code.assertIsDisplayed()
+                    compose.onNodeWithText("Cancel").assertIsEnabled()
+                    val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+                    assertEquals(Intent.ACTION_VIEW, intent.action)
+                    assertEquals(CONNECTOR_AUTHORIZATION_URL, intent.dataString)
+                    poll.countDown()
+                    compose.waitUntil(10_000) {
+                        compose.runOnIdle { fixture.deviceAccountReadStarted.count == 0L }
+                    }
+                    val checking = compose.onNodeWithText("Checking…").assertIsNotEnabled()
+                    assertEquals(actionBounds, checking.getUnclippedBoundsInRoot())
+                    assertEquals(codeBounds, code.getUnclippedBoundsInRoot())
+                    compose.onNodeWithText("Cancel").assertIsNotEnabled()
+                } finally {
+                    poll.countDown()
+                    account.countDown()
+                }
+                compose.waitUntilDoesNotExist(hasTestTag("connector-sheet"), 10_000)
+                compose.waitUntilAtLeastOneExists(hasText("Device account"), 10_000)
+                assertEquals(1, fixture.devicePollRequests.get())
             }
         }
     }

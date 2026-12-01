@@ -247,10 +247,19 @@ internal fun ConnectorAuthorizationSheet(
     val codeLength = code.text.trim().length
     val browserVerification = step is ConnectorAuthorization.Browser && browserOpened
     val browserReceipt = step is ConnectorAuthorization.Receipt && step.fromBrowser
+    val deviceCode =
+        when (step) {
+            is ConnectorAuthorization.Device -> step.code
+            is ConnectorAuthorization.Receipt -> step.deviceCode
+            else -> null
+        }
+    val waitingForDevice = step is ConnectorAuthorization.Device && browserOpened
     val checkingAuthorization =
         !canDismiss &&
             (browserVerification ||
                 externalCodeSessionId != null ||
+                waitingForDevice ||
+                step is ConnectorAuthorization.DeviceVerification ||
                 step == null && directSubmission ||
                 step is ConnectorAuthorization.Receipt)
     val awaitingExternalReceipt = action?.awaitingExternalReceipt == true
@@ -263,18 +272,21 @@ internal fun ConnectorAuthorizationSheet(
                     else -> R.string.connector_open_provider
                 }
             is ConnectorAuthorization.Device ->
-                if (browserOpened) R.string.connector_waiting_authorization
-                else R.string.connector_continue_provider
+                when {
+                    checkingAuthorization -> R.string.connector_checking_code
+                    waitingForDevice -> R.string.connector_waiting_authorization
+                    else -> R.string.connector_continue_provider
+                }
             is ConnectorAuthorization.External ->
                 when {
                     checkingAuthorization -> R.string.connector_checking_code
                     awaitingExternalReceipt -> R.string.connector_verify_authorization
                     else -> R.string.connector_submit_code
                 }
-            is ConnectorAuthorization.Receipt ->
+            is ConnectorAuthorization.Receipt,
+            is ConnectorAuthorization.DeviceVerification ->
                 if (checkingAuthorization) R.string.connector_checking_code
                 else R.string.connector_verify_authorization
-            is ConnectorAuthorization.DeviceVerification -> R.string.connector_verify_authorization
             null ->
                 if (checkingAuthorization) R.string.connector_checking_code else methodSubmitLabel
         }
@@ -345,14 +357,23 @@ internal fun ConnectorAuthorizationSheet(
                                 stringResource(R.string.connector_checking_code),
                                 stringResource(R.string.connector_verify_authorization),
                             )
-                        browserVerification || step is ConnectorAuthorization.Receipt ->
+                        deviceCode != null ->
+                            listOf(
+                                stringResource(R.string.connector_continue_provider),
+                                stringResource(R.string.connector_waiting_authorization),
+                                stringResource(R.string.connector_checking_code),
+                                stringResource(R.string.connector_verify_authorization),
+                            )
+                        browserVerification ||
+                            step is ConnectorAuthorization.Receipt ||
+                            step is ConnectorAuthorization.DeviceVerification ->
                             listOf(
                                 stringResource(R.string.connector_checking_code),
                                 stringResource(R.string.connector_verify_authorization),
                             )
                         else -> emptyList()
                     },
-                keepConfirmFocusWhilePending = checkingAuthorization,
+                keepConfirmFocusWhilePending = checkingAuthorization || waitingForDevice,
                 useMaterialButtonDefaults = true,
                 secondaryAction = {
                     if (browserVerification || browserReceipt)
@@ -369,7 +390,21 @@ internal fun ConnectorAuthorizationSheet(
         ConnectorAuthorizationAccount(accountLabel)
         if (step is ConnectorAuthorization.Browser || browserReceipt)
             Text(stringResource(R.string.connector_return_browser), style = connectorBodyType())
-        when (val displayedStep = step.takeUnless { methodReceipt }) {
+        if (deviceCode != null) {
+            Text(stringResource(R.string.connector_device_code), style = connectorBodyType())
+            SelectionContainer {
+                Text(
+                    deviceCode,
+                    style =
+                        MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 22.sp,
+                            lineHeight = 28.sp,
+                        ),
+                )
+            }
+        }
+        when (step.takeUnless { methodReceipt }) {
             null ->
                 if (method == null) {
                     when {
@@ -402,22 +437,6 @@ internal fun ConnectorAuthorizationSheet(
                         googleSecurityWarning = detail.data?.googleSecurityWarning == true,
                     )
                 }
-            is ConnectorAuthorization.Device -> {
-                Text(stringResource(R.string.connector_device_code), style = connectorBodyType())
-                SelectionContainer {
-                    Text(
-                        displayedStep.code,
-                        style =
-                            MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 22.sp,
-                                lineHeight = 28.sp,
-                            ),
-                    )
-                }
-                if (browserOpened && action.problem == null && canDismiss)
-                    ConnectorProgress(R.string.connector_waiting_provider)
-            }
             is ConnectorAuthorization.External,
             is ConnectorAuthorization.Receipt ->
                 if (externalCodeSessionId != null) {
@@ -433,6 +452,7 @@ internal fun ConnectorAuthorizationSheet(
                     )
                 }
             is ConnectorAuthorization.Browser,
+            is ConnectorAuthorization.Device,
             is ConnectorAuthorization.DeviceVerification -> Unit
         }
         if (externalCodeSessionId == null && !checkingAuthorization) ConnectorActionFeedback(action)
