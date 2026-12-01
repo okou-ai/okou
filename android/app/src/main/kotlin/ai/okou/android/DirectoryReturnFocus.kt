@@ -27,7 +27,14 @@ internal class DirectoryReturnFocus {
         val previousIndex: Int?,
         val revealItemSize: Int?,
         val rowOffset: Int?,
-    )
+    ) {
+        var awaitingRowRefresh by mutableStateOf(false)
+            private set
+
+        fun waitForRowRefresh() {
+            awaitingRowRefresh = true
+        }
+    }
 
     private val alternativeRows = mutableMapOf<Any, FocusRequester>()
 
@@ -110,12 +117,17 @@ internal fun Modifier.restoreDirectoryFocus(
     rowEnabled: Boolean,
     requestMissingRowAlternative: (DirectoryReturnFocus.Request) -> Boolean = { false },
     rowIndex: Int? = null,
+    refreshInProgress: Boolean = false,
 ): Modifier {
     if (!ready) return observeReturnFocus(returnFocus)
     val request = returnFocus.pending ?: return this
     val input = LocalInputModeManager.current
     if (input.inputMode != request.inputMode) {
         SideEffect { returnFocus.finish(request) }
+        return this
+    }
+    if (request.awaitingRowRefresh && rowEnabled) {
+        if (!refreshInProgress) SideEffect { returnFocus.finish(request) }
         return this
     }
     val rowOffset = request.rowOffset
@@ -138,8 +150,11 @@ internal fun Modifier.restoreDirectoryFocus(
         if (returnFocus.isCurrent(request, input.inputMode)) {
             val rowVisible =
                 rowEnabled && position.layoutInfo.visibleItemsInfo.any { it.key == request.rowKey }
-            if (
-                (rowVisible && row.requestFocus()) ||
+            val rowRestored = rowVisible && row.requestFocus()
+            if (rowRestored && refreshInProgress) {
+                request.waitForRowRefresh()
+            } else if (
+                rowRestored ||
                     (!rowEnabled && requestMissingRowAlternative(request)) ||
                     fallback.requestFocus()
             ) {

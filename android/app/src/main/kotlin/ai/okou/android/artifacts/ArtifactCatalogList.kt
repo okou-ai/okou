@@ -76,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -127,7 +128,8 @@ internal fun ArtifactCatalogList(
     modifier: Modifier = Modifier,
 ) {
     val filter = query.filter
-    val restoreRow = returnFocus.pending?.rowKey
+    val returnRequest = returnFocus.pending
+    val restoreRow = returnRequest?.rowKey
     val current = state.takeIf { it.query == query }
     val listState = ArtifactCatalogListState(current?.page, current?.failedRead, current?.reading)
     val (page, failure, reading) =
@@ -189,6 +191,7 @@ internal fun ArtifactCatalogList(
                     returnFocus.requestNearestVisibleRow(position, request.previousIndex)
                 },
                 rowIndex = returnRowIndex,
+                refreshInProgress = reading == ArtifactCatalogRead.Refreshing,
             )
             .testTag("artifact_catalog"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -269,8 +272,22 @@ internal fun ArtifactCatalogList(
                     items(rows, key = { it.id }) { item ->
                         val focusModifier =
                             when {
-                                item.id == restoreRow ->
+                                returnRequest != null && item.id == returnRequest.rowKey ->
                                     PreserveCatalogRowPosition.focusRequester(rowFocus)
+                                        .onFocusChanged {
+                                            if (!it.hasFocus && returnRequest.awaitingRowRefresh) {
+                                                val latest = model.state.value
+                                                // A removed row still needs a focus handoff.
+                                                if (
+                                                    latest.query == query &&
+                                                        latest.page?.items?.any { row ->
+                                                            row.id == item.id
+                                                        } == true
+                                                ) {
+                                                    returnFocus.finish(returnRequest)
+                                                }
+                                            }
+                                        }
                                 canChooseAlternative ->
                                     with(returnFocus) {
                                         PreserveCatalogRowPosition.alternativeRow(item.id)

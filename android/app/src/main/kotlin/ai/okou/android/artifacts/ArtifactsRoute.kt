@@ -127,7 +127,8 @@ internal fun ArtifactsRoute(
         if (current == null || searchArtifactId != null) {
             onClose()
         } else {
-            gallery?.query?.let { openingQuery ->
+            val openingVisit = gallery?.takeUnless { it.edge == ArtifactPreviewEdge.Denied }
+            openingVisit?.query?.let { openingQuery ->
                 page.filter = openingQuery.filter
                 if (input.committedSearchText()?.trim() != openingQuery.keyword) {
                     input.replaceTextPreservingSelection(openingQuery.keyword)
@@ -139,7 +140,7 @@ internal fun ArtifactsRoute(
                 inputMode.inputMode,
                 keyboardOnly = false,
                 previousIndex = page.selectedRowIndex,
-                rowOffset = gallery?.openingRowOffset,
+                rowOffset = openingVisit?.openingRowOffset,
             )
             page.selectedId = null
             page.selectedRowIndex = null
