@@ -1,7 +1,13 @@
-use crate::files::{create_replacing, initial_mode};
+use crate::files::{create_replacing, initial_mode, remove_existing};
+#[cfg(target_os = "linux")]
+use std::fs::OpenOptions;
 use std::fs::{self, FileTimes, Permissions};
 use std::io::{self, Read};
+#[cfg(target_os = "linux")]
+use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -100,10 +106,38 @@ fn unpack_sparse<R: Read>(
     path: &Path,
     parent: &Path,
 ) -> io::Result<()> {
+    const STAGE_PREFIX: &str = ".guest-storage-";
+    const RANDOM_BYTES: usize = 6;
+    const STAGED_LEAF: &str = "file";
+
+    // The scratch name must not reduce the maximum supported output path.
+    // Keep this descriptor until the temporary directory has been cleaned up.
+    #[cfg(target_os = "linux")]
+    let parent_descriptor =
+        if parent.as_os_str().len() + STAGE_PREFIX.len() + RANDOM_BYTES + STAGED_LEAF.len() + 2
+            >= libc::PATH_MAX as usize
+        {
+            Some(
+                OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_PATH | libc::O_DIRECTORY)
+                    .open(parent)?,
+            )
+        } else {
+            None
+        };
+    #[cfg(target_os = "linux")]
+    let short_parent = parent_descriptor
+        .as_ref()
+        .map(|directory| format!("/proc/self/fd/{}", directory.as_raw_fd()));
+    #[cfg(target_os = "linux")]
+    let parent = short_parent.as_deref().map_or(parent, Path::new);
+
     // tar's sparse writer owns the validated extent stream. Prevent access to
     // its output until tar or the error path below has applied the file mode.
     let stage = tempfile::Builder::new()
-        .prefix(".guest-storage-")
+        .prefix(STAGE_PREFIX)
+        .rand_bytes(RANDOM_BYTES)
         .permissions(Permissions::from_mode(0o700))
         .tempdir_in(parent)?;
     let stage_mode = fs::metadata(stage.path())?.permissions().mode();
@@ -119,7 +153,9 @@ fn unpack_sparse<R: Read>(
             ));
         }
     }
-    let staged = stage.path().join("file");
+    // Keep existing directory conflicts and unlink errors ahead of payload IO.
+    remove_existing(path)?;
+    let staged = stage.path().join(STAGED_LEAF);
     let result = entry.unpack(&staged).map(|_| ());
     if result.is_err() {
         let metadata = match fs::metadata(&staged) {
@@ -128,10 +164,10 @@ fn unpack_sparse<R: Read>(
             Err(error) => return Err(error),
         };
         let mode = initial_mode(entry.header().mode().unwrap_or(0));
-        fs::set_permissions(
-            &staged,
-            Permissions::from_mode(metadata.permissions().mode() & mode),
-        )?;
+        let permissions = metadata.permissions().mode() & 0o777;
+        if permissions & !mode != 0 {
+            fs::set_permissions(&staged, Permissions::from_mode(permissions & mode))?;
+        }
     }
     fs::rename(&staged, path)?;
     result

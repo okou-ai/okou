@@ -301,8 +301,7 @@ fn failed_storage_writes_retain_private_partial_files() {
 }
 
 #[cfg(target_os = "linux")]
-fn assert_private_sparse_partial_file(root: &Path) -> io::Result<()> {
-    let mount = root.join("sparse-archive");
+fn sparse_archive(path: &Path) -> io::Result<Vec<u8>> {
     let mut header = tar::Header::new_gnu();
     header.set_entry_type(tar::EntryType::GNUSparse);
     header.set_mode(0o600);
@@ -318,15 +317,26 @@ fn assert_private_sparse_partial_file(root: &Path) -> io::Result<()> {
     last.set_offset(8192);
     last.set_length(1);
     let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
-    builder.append_data(&mut header, "limited", [b'x'; 513].as_slice())?;
-    let archive = builder.into_inner()?.finish()?;
+    builder.append_data(&mut header, path, [b'x'; 513].as_slice())?;
+    builder.into_inner()?.finish()
+}
+
+#[cfg(target_os = "linux")]
+fn assert_private_sparse_partial_file(root: &Path) -> io::Result<()> {
+    let mount = root.join("sparse-archive");
+    let archive = sparse_archive(Path::new("limited"))?;
+    let partial = mount.join("limited");
+    let original = root.join("sparse-original");
+    fs::create_dir(&mount)?;
+    fs::write(&original, b"keep")?;
+    fs::hard_link(&original, &partial)?;
 
     assert!(!apply(root, &mount, &archive)?);
-    let partial = mount.join("limited");
     let mut expected = vec![b'x'; 512];
     expected.resize(8192, 0);
     assert_eq!(fs::read(&partial)?, expected);
     assert_eq!(fs::metadata(partial)?.mode() & 0o777, 0o600);
+    assert_eq!(fs::read(original)?, b"keep");
     assert_eq!(fs::read_dir(mount)?.count(), 1);
     Ok(())
 }
@@ -345,6 +355,31 @@ fn descriptor_relative_writes_retain_the_full_path_limit() {
 
     assert!(!apply(dir.path(), &mount, &archive).unwrap());
     assert!(!mount.join("must-not-write").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn sparse_output_can_reach_the_full_path_limit() {
+    use std::path::PathBuf;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mount = dir.path().join("mount");
+    let mut path = PathBuf::new();
+    let mut bytes = libc::PATH_MAX as usize - mount.as_os_str().len() - "/x".len() - 1;
+    while bytes > 200 {
+        path.push("d".repeat(199));
+        bytes -= 200;
+    }
+    path.push("d".repeat(bytes - 1));
+    path.push("x");
+
+    let output = mount.join(&path);
+    assert_eq!(output.as_os_str().len(), libc::PATH_MAX as usize - 1);
+    let archive = sparse_archive(&path).unwrap();
+    assert!(apply(dir.path(), &mount, &archive).unwrap());
+    let metadata = fs::metadata(output).unwrap();
+    assert_eq!(metadata.len(), 8193);
+    assert_eq!(metadata.mode() & 0o777, 0o600);
 }
 
 #[cfg(target_os = "linux")]

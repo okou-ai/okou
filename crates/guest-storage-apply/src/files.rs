@@ -97,13 +97,16 @@ pub(crate) fn create_replacing(path: &Path, mode: u32) -> io::Result<File> {
     };
     match open() {
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            match fs::remove_file(path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error),
-            }
+            remove_existing(path)?;
             open()
         }
+        result => result,
+    }
+}
+
+pub(crate) fn remove_existing(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         result => result,
     }
 }
