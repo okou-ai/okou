@@ -882,14 +882,41 @@ The evidence ledger preserves the observed holds and their original limits for `
 
 The segment also fixed the README table formatting reported by GitHub and synced the upstream storage prepare contract. The separate compatibility probe remains in [the upstream change ledger](upstream-changes.tsv).
 
+#### Round 80 continuation from 686333df
+
+This continuation verified 19 different IDs, including 10 from the frozen inventory and 9 from the post-freeze inventory. Round 80 has 50 of 50 with 0 to go. The broader first sweep remains open. The frozen inventory records 3,194 rewrites, 160 follow-ups and 197 skips. [Case evidence](round-80-evidence.tsv)
+
+The accepted test files passed the public-route gate, Prettier, lint, types and a local no-CI shuffled run before each file was pushed. A matrix of independent Givens counts once.
+
+| Distinct ID                        | Local tier |               Measurement |
+| ---------------------------------- | ---------: | ------------------------: |
+| `pf-329`                           |     200 ms | 198.1 ms non-first median |
+| `pf-330`                           |    1000 ms |        819.0 ms cold peak |
+| `pf-332`                           |    1000 ms |        938.9 ms cold peak |
+| `pf-334`                           |     800 ms |        770.5 ms cold peak |
+| `chat-threads.bdd-025`             |     800 ms |        661.6 ms cold peak |
+| `chat-threads.bdd-054`             |     800 ms |        759.3 ms cold peak |
+| `chat-threads.bdd-101`             |     800 ms |        617.3 ms cold peak |
+| `runner-cancellation-004`          |     800 ms |        601.0 ms cold peak |
+| `webhooks-callbacks.bdd-059`       |     800 ms |        763.7 ms cold peak |
+| `webhooks-callbacks.bdd-061`       |     800 ms |        648.9 ms cold peak |
+| `pf-315`                           |    1000 ms |        812.4 ms cold peak |
+| `pf-200`                           |     800 ms |        621.0 ms cold peak |
+| `notifications-002`                |     800 ms |        629.7 ms cold peak |
+| `notifications-010`                |     800 ms |        651.6 ms cold peak |
+| `run-lifecycle-completion.bdd-009` |     600 ms |        403.4 ms cold peak |
+| `chat-callbacks.bdd-076`           |    1000 ms |        908.9 ms cold peak |
+| `pf-335`                           |     600 ms |        599.8 ms cold peak |
+| `pf-312`                           |     600 ms |        555.1 ms cold peak |
+| `pf-327`                           |    1000 ms |        850.8 ms cold peak |
+
+The evidence ledger records this continuation's holds for `workflows-032`, `image-io-run-lifetime-001`, `chat-events-concurrency-prefetch-001`, `shared-thread-artifacts-002`. The prior Feishu delivery overrun and MCP case timings remain recorded.
+
 #### Untouched Round 80 reserve
 
-7 entries remain untried from the previous reserve. Continue with public workflow, message and artifact paths that fit the original Given. [Frozen rewrite ledger](rewrite.tsv) · [Post-freeze selection](post-freeze-selection.tsv)
+4 entries remain untried from the original reserve. [Frozen rewrite ledger](rewrite.tsv) · [Post-freeze selection](post-freeze-selection.tsv)
 
-- **Workflows** · `workflows-032`.
-- **Artifacts and images** · `image-io-run-lifetime-001`.
-- **Chat** · `chat-events-concurrency-prefetch-001`.
 - **Messaging** · `feishu-shared-conversation-006`.
 - **Connectors and runtime** · `connector-account-default-wakeups-001`, `connector-runtime-wakeups-001`, `phone-use-010`.
 
-Further untried candidates include `pf-315`, `pf-329`, `pf-330`, `pf-331`, `pf-332`, `pf-333`, `pf-334`, `storage-presigned-url-cache-015`.
+Further candidates include `pf-294`, `pf-295`, `pf-296`, `pf-297`, `pf-298`, `pf-299`, `pf-300`, `pf-301`, `pf-309`, `pf-310`, `pf-311`, `pf-331`, `pf-333`, `artifact-catalog-drive-002`, `chat-activity-summary-023`, `storage-presigned-url-cache-015`.
