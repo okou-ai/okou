@@ -8,7 +8,7 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
-import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.updates.updateFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -462,9 +462,14 @@ internal fun ConversationRoute(
         val visibleTimeline = if (showTimeline) timeline else emptyList()
         val waitingForTimeline = waitingForHistory || !showTimeline
         val showSkeleton =
-            rememberContentReadSkeleton(
-                state.readRound.takeIf { waitingForHistory && thread != null },
-            )
+            waitingForTimeline &&
+                thread != null &&
+                key(threadId) {
+                    rememberContentPresentationSkeleton(
+                        state.readRound,
+                        preparing = !showTimeline,
+                    )
+                }
         val jumpIndex = if (pendingFind == null) -1 else foundIndex
         val row = (if (jumpIndex >= 0) jumpIndex else restoredIndex) + 1
         val offset =

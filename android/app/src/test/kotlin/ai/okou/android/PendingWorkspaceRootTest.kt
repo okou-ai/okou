@@ -608,10 +608,21 @@ class PendingWorkspaceRootTest {
     @Test
     @Config(application = UncachedWorkspaceApplication::class)
     fun cacheMissWaitsForChatsInTheIdentifiedWorkspaceShell() {
-        compose.runOnIdle { app.authorizationResponse.complete(Unit) }
-        compose.waitUntil(10_000) { listState()?.listPhase == ChatReadPhase.Loading }
-        compose.mainClock.advanceTimeBy(304)
-        compose.onNodeWithContentDescription("Loading chats…").assertExists()
+        val skeleton = compose.onNodeWithContentDescription("Loading chats…")
+        compose.waitUntil(10_000) { sessionState().opening is OpeningWorkspace.Cached }
+        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+        skeleton.assertIsDisplayed()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { app.authorizationResponse.complete(Unit) }
+            compose.waitUntil(10_000) { app.listRequested.isCompleted }
+            // Sample the handoff within the new read's delay.
+            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            skeleton.assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
         val empty = compose.activity.getString(R.string.chat_empty)
         compose.onNodeWithText(empty).assertDoesNotExist()
         compose.onNodeWithContentDescription("Filter").assertIsEnabled()
@@ -622,7 +633,7 @@ class PendingWorkspaceRootTest {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(empty).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithContentDescription("Loading chats…").assertDoesNotExist()
+        skeleton.assertDoesNotExist()
     }
 
     @Test
