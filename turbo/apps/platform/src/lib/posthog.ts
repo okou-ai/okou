@@ -577,7 +577,7 @@ function recommendedFollowupGenerationTypes(
 export function captureRecommendedFollowupsShown(args: {
   readonly threadId: string;
   readonly messageId: string;
-  readonly layout: "rows" | "quick-reply-rail";
+  readonly layout: "rows" | "quick-reply-rail" | "presentation-actions";
   readonly followups: readonly RecommendedFollowupTelemetryItem[];
 }): void {
   runPostHog(() => {
@@ -603,7 +603,7 @@ export function captureRecommendedFollowupsShown(args: {
 export function captureRecommendedFollowupSelected(args: {
   readonly threadId: string;
   readonly messageId: string;
-  readonly layout: "rows" | "quick-reply-rail";
+  readonly layout: "rows" | "quick-reply-rail" | "presentation-actions";
   readonly followupIndex: number;
   readonly followupCount: number;
   readonly followup: RecommendedFollowupTelemetryItem;

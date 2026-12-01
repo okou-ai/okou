@@ -33,8 +33,8 @@ const secondDeliveryId = "aa33267f-a1cc-4d10-803e-8bf704e113cd";
 const answer = "Your editable PowerPoint is ready.";
 const editedAnswer = "The speaker notes are ready.";
 const labels = [
-  "Add animations",
   "Add speaker notes",
+  "Add animations",
   "Convert to video",
 ] as const;
 
@@ -112,7 +112,7 @@ test.each([3, 4])(
     const body = await screen.findByText(answer);
     const turn = body.closest<HTMLElement>('[data-role="assistant"]')!;
     const footer = await within(turn).findByRole("group", {
-      name: "Keep going",
+      name: "deck.pptx",
     });
     expect(
       body.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -124,7 +124,7 @@ test.each([3, 4])(
       }),
     ).toStrictEqual(labels);
     expect(screen.queryByText("Create a handout")).toBeNull();
-    await userEvent.click(await findButton(labels[1]));
+    await userEvent.click(await findButton(labels[0]));
     expect(document.querySelector(".tiptap")).toHaveTextContent(firstFileId);
     expect(document.querySelector(".tiptap")).toHaveTextContent(
       firstDeliveryId,
@@ -187,9 +187,9 @@ test("moves remaining actions to the newly published version", async () => {
   await setupPage({ context, path: RUN_PATH });
   const body = await screen.findByText(editedAnswer);
   const turn = body.closest<HTMLElement>('[data-role="assistant"]')!;
-  const animationButton = await findButton(labels[0]);
+  const animationButton = await findButton(labels[1]);
   expect(turn).toContainElement(animationButton);
-  expect(queryButton(labels[1])).toBeNull();
+  expect(queryButton(labels[0])).toBeNull();
   const videoButton = await findButton(labels[2]);
   expect(videoButton).toBeVisible();
 });

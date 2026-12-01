@@ -71,6 +71,9 @@ import {
   Image,
   ChartLine,
   Video,
+  Sparkles,
+  NotebookPen,
+  Presentation,
   File,
   Copy,
   Check,
@@ -313,10 +316,7 @@ import type {
   PresentationDeliverySource,
   RecommendedFollowupSource,
 } from "../../signals/chat-page/chat-event-projection-signals.ts";
-import {
-  PRESENTATION_DELIVERY_ACTIONS,
-  parsePresentationDelivery,
-} from "@okouai/api-contracts/contracts/presentation-delivery";
+import { parsePresentationDelivery } from "@okouai/api-contracts/contracts/presentation-delivery";
 import { userMessageFileAttachments } from "../../signals/chat-page/user-message-files.ts";
 import type {
   ChatPanelSignals,
@@ -3923,7 +3923,7 @@ function reportRecommendedFollowupsShown(
   element: HTMLDivElement | null,
   source: RecommendedFollowupSource,
   threadId: string,
-  layout: "rows" | "quick-reply-rail",
+  layout: "rows" | "quick-reply-rail" | "presentation-actions",
 ): void {
   if (!element) {
     return;
@@ -3946,11 +3946,9 @@ function reportRecommendedFollowupsShown(
 function RecommendedFollowupList({
   thread,
   source,
-  promptForFollowup,
 }: {
   thread: ChatPanelSignals;
   source: RecommendedFollowupSource;
-  promptForFollowup?: (index: number) => string | undefined;
 }) {
   const { t } = useTranslation();
   // Quick replies only on actual mobile/touch text-entry devices, mirroring the
@@ -3977,9 +3975,7 @@ function RecommendedFollowupList({
       followupCount: source.followups.length,
       followup,
     });
-    selectOrAppendComposerText(
-      promptForFollowup?.(followupIndex) ?? followup.prompt,
-    );
+    selectOrAppendComposerText(followup.prompt);
   };
 
   return (
@@ -4096,10 +4092,6 @@ function RunPresentationDeliveryActions({
         key={delivery.eventId}
         thread={thread}
         delivery={delivery}
-        showFilename={
-          deliveries.length > 1 ||
-          delivery.presentation.completedActions.includes("video")
-        }
       />
     );
   });
@@ -4108,13 +4100,15 @@ function RunPresentationDeliveryActions({
 function PresentationDeliveryActions({
   thread,
   delivery,
-  showFilename,
 }: {
   readonly thread: ChatPanelSignals;
   readonly delivery: PresentationDeliverySource;
-  readonly showFilename: boolean;
 }) {
   const { t } = useTranslation();
+  const selectOrAppendComposerText = useSet(
+    thread.composer.editor.selectOrAppendText$,
+  );
+  const icons = { animation: Sparkles, notes: NotebookPen, video: Video };
   const labels = {
     animation: t(($) => {
       return $.chat.presentationActions.animation;
@@ -4135,9 +4129,11 @@ function PresentationDeliveryActions({
       "Export this deck to a playable MP4 with timed slide changes. Preserve its existing transitions and object animations using an actual presentation playback or export. Verify playback before publishing.",
   };
   const { eventId, presentation } = delivery;
-  const actions = PRESENTATION_DELIVERY_ACTIONS.filter((action) => {
-    return !presentation.completedActions.includes(action);
-  });
+  const actions = (["notes", "animation", "video"] as const).filter(
+    (action) => {
+      return !presentation.completedActions.includes(action);
+    },
+  );
   if (actions.length === 0) {
     return null;
   }
@@ -4145,28 +4141,76 @@ function PresentationDeliveryActions({
     return { kind: "talk", prompt: labels[action] };
   });
   return (
-    <div data-presentation-delivery-actions={presentation.fileId}>
-      {showFilename ? (
-        <div className="break-words text-sm text-muted-foreground">
-          {presentation.filename}
+    <div
+      data-presentation-delivery-actions={presentation.fileId}
+      className="w-fit max-w-full rounded-2xl border border-border/70 bg-muted/30 p-3"
+      ref={(element) => {
+        reportRecommendedFollowupsShown(
+          element,
+          { eventId, followups },
+          thread.threadId,
+          "presentation-actions",
+        );
+      }}
+    >
+      <div className="flex min-w-0 items-center gap-3 px-1 pb-3 pt-1">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300">
+          <Presentation size={20} aria-hidden />
         </div>
-      ) : null}
-      <RecommendedFollowupList
-        thread={thread}
-        source={{ eventId, followups }}
-        promptForFollowup={(index) => {
-          const action = actions[index];
-          if (!action) {
-            return undefined;
-          }
+        <div className="min-w-0 flex-1">
+          <div
+            className="truncate text-sm font-semibold"
+            title={presentation.filename}
+          >
+            {presentation.filename.replace(/\.pptx$/iu, "")}
+          </div>
+          <div className="mt-0.5 text-xs text-muted-foreground">PPTX</div>
+        </div>
+        <ArtifactDownloadMenu
+          filename={presentation.filename}
+          url={presentation.url}
+          showGoogleDriveAction={false}
+        />
+      </div>
+      <div
+        role="group"
+        aria-label={presentation.filename}
+        className="flex flex-wrap gap-1.5"
+      >
+        {actions.map((action, index) => {
+          const Icon = icons[action];
           const extension = action === "video" ? "mp4" : "pptx";
-          return [
-            `${labels[action]} · ${presentation.url}`,
-            instructions[action],
-            `After verifying the result, deliver it with \`okou web upload-file -f <result.${extension}> --presentation-action ${action} --presentation-source ${eventId}\`.`,
-          ].join("\n\n");
-        }}
-      />
+          return (
+            <Button
+              key={action}
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="rounded-full"
+              onClick={() => {
+                captureRecommendedFollowupSelected({
+                  threadId: thread.threadId,
+                  messageId: eventId,
+                  layout: "presentation-actions",
+                  followupIndex: index,
+                  followupCount: actions.length,
+                  followup: { kind: "talk" },
+                });
+                selectOrAppendComposerText(
+                  [
+                    `${labels[action]} · ${presentation.url}`,
+                    instructions[action],
+                    `After verifying the result, deliver it with \`okou web upload-file -f <result.${extension}> --presentation-action ${action} --presentation-source ${eventId}\`.`,
+                  ].join("\n\n"),
+                );
+              }}
+            >
+              <Icon aria-hidden />
+              {labels[action]}
+            </Button>
+          );
+        })}
+      </div>
     </div>
   );
 }
