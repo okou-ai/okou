@@ -156,7 +156,7 @@ jobs:
           node scripts/theme/generate.mjs --check
       - name: Run source checks, lint, and build the Debug APK
         working-directory: android
-        run: bash scripts/check.sh --exclude-task :app:testDebugUnitTest
+        run: bash scripts/check.sh --exclude-task :app:testDebugUnitTest --stacktrace
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: okou-android-debug-${{ github.sha }}
