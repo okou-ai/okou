@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 private val CardTop = HorizontalAlignmentLine(::minOf)
 private val DestinationExit = tween<Float>(150, easing = CubicBezierEasing(0.3f, 0f, 1f, 1f))
 private val DestinationGap = 6.dp
+private val DestinationTouchHeight = 48.dp
 private val DestinationVerticalPadding = 3.dp
 private val DestinationIconSize = 16.dp
 private val CardAnchor = Modifier.layout { measurable, constraints ->
@@ -71,14 +72,16 @@ internal data class ComposerDestination(
 )
 
 @Composable
-internal fun composerDestinationHeadroom(): Dp {
+internal fun composerDestinationHeadroom(interactive: Boolean = false): Dp {
     val typography = MaterialTheme.typography
     return with(LocalDensity.current) {
-        maxOf(
-            typography.bodyLarge.lineHeight.toDp(),
-            typography.labelLarge.lineHeight.toDp(),
-            DestinationIconSize,
-        ) + DestinationVerticalPadding * 2 + DestinationGap
+        val label =
+            maxOf(
+                typography.bodyLarge.lineHeight.toDp(),
+                typography.labelLarge.lineHeight.toDp(),
+                DestinationIconSize,
+            ) + DestinationVerticalPadding * 2
+        (if (interactive) maxOf(label, DestinationTouchHeight) else label) + DestinationGap
     }
 }
 
@@ -161,7 +164,7 @@ private fun DestinationLabel(
             .then(
                 if (action == null) Modifier.clearAndSetSemantics { hideFromAccessibility() }
                 else
-                    Modifier.heightIn(min = 48.dp)
+                    Modifier.heightIn(min = DestinationTouchHeight)
                         .clip(shape)
                         .clickable(
                             enabled = visible && destination.selectionEnabled,

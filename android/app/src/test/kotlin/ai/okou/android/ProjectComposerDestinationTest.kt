@@ -151,11 +151,21 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.onNodeWithText("New chat").performClick()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
+        val session = compose.runOnIdle {
+            ViewModelProvider(compose.activity)[SessionModel::class.java]
+        }
+        awaitConversation {
+            session.uiState.value.ready?.chats?.uiState?.value?.projects?.any {
+                it.id == CHAT_PROJECT
+            } == true
+        }
+        val chats = checkNotNull(session.uiState.value.ready).chats
         input.performTextInput("Keep this draft")
         val selection = TextRange(1, 5)
         input.performTextInputSelection(selection)
         val editorId = input.fetchSemanticsNode().id
         hint.performTouchInput { click() }
+        compose.waitUntilExactlyOneExists(hasText("Research"), 10_000)
         compose.onNodeWithText("Research").performClick()
         assertDestination("Research")
         input.assertTextContains("Keep this draft")
@@ -164,6 +174,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
         )
         hint.performTouchInput { click() }
+        compose.waitUntilExactlyOneExists(hasText("New project", ignoreCase = true), 10_000)
         compose.onNodeWithText("New project", ignoreCase = true).performClick()
         compose
             .onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("create_project_sheet")))
@@ -198,15 +209,6 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val created = app.fixture.created.single()
         val projectId = created.getValue("projectId").jsonPrimitive.content
         val threadId = created.getValue("clientThreadId").jsonPrimitive.content
-        val chats = compose.runOnIdle {
-            checkNotNull(
-                    ViewModelProvider(compose.activity)[SessionModel::class.java]
-                        .uiState
-                        .value
-                        .ready,
-                )
-                .chats
-        }
         app.sendGate.countDown()
         awaitConversation { chats.uiState.value.threads.any { it.id == threadId } }
         compose.waitUntilExactlyOneExists(hasText("New conversation"), 10_000)

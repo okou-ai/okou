@@ -66,6 +66,7 @@ import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.attachmentFocusMessage
+import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.conversationRunControls
 import ai.okou.android.chat.openConversationWebLink
 import ai.okou.android.chat.projectDestinations
@@ -2684,7 +2685,14 @@ internal fun OkouApp(
                                                         if (wideWelcome)
                                                             Modifier.testTag("workspace_new_chat")
                                                         else Modifier
-                                                    NewConversationWelcome(welcome)
+                                                    NewConversationWelcome(
+                                                        welcome.padding(
+                                                            bottom =
+                                                                composerDestinationHeadroom(
+                                                                    interactive = true,
+                                                                ) - ChatComposerTopInset,
+                                                        ),
+                                                    )
                                                 }
                                             }
                                         }
