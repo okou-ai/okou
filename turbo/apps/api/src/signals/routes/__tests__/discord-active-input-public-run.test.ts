@@ -7,6 +7,7 @@ import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__te
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsDiscordRoutes } from "../integrations-discord";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { executionEnvironment } from "./helpers/chat-events-fixture";
 import { createRouteMocks } from "./helpers/route-test";
@@ -36,17 +37,21 @@ const viewAndSend = (1n << 10n) | (1n << 11n) | (1n << 38n);
 const readHistory = 1n << 16n;
 
 async function queuedDiscordScene(
-  source: "public" | "private" = "public",
+  source: "public" | "private" | "dm" = "public",
   includePriorHistory = true,
 ) {
   const linked = await setupConnectedDiscordActor(context);
   const provider = mockDiscordProvider(linked);
   mockDiscordApplication(1 << 18);
   provider.state.everyonePermissions = String(viewAndSend | readHistory);
-  const thread = provider.createThread(uniqueDiscordSnowflake());
+  const thread =
+    source === "dm"
+      ? { id: provider.dmChannelId, type: 1 }
+      : provider.createThread(uniqueDiscordSnowflake());
   if (source === "private") {
     thread.type = 12;
   }
+  const mention = source === "dm" ? "" : `<@${linked.botUserId}> `;
   const owner = publicRunOwner(context, linked.actor, {
     restoreEnvironment: captureConnectorExternalState(context, [
       "DISCORD_APPLICATION_ID",
@@ -57,7 +62,8 @@ async function queuedDiscordScene(
   });
   const original = discordMessageForTest(linked, {
     channelId: thread.id,
-    content: `<@${linked.botUserId}> Verify the release status`,
+    guild: source !== "dm",
+    content: `${mention}Verify the release status`,
   });
   const running = await owner.run(async () => {
     const receipt = await postDiscordMessage(context, original);
@@ -68,7 +74,8 @@ async function queuedDiscordScene(
   });
   const queued = discordMessageForTest(linked, {
     channelId: thread.id,
-    content: `<@${linked.botUserId}> ${currentText}`,
+    guild: source !== "dm",
+    content: `${mention}${currentText}`,
   });
   if (includePriorHistory) {
     const prior = discordMessageForTest(linked, {
@@ -433,5 +440,50 @@ test(
     expect(next.input?.prompt).not.toContain(priorText);
     await scene.acknowledge();
     await scene.finish();
+  },
+);
+
+test(
+  "internal-callbacks-discord-017 reports one rejection when the queued follow-up loses its model",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await queuedDiscordScene("dm", false);
+    const pending = pendingFollowup(await readQueuedThread(scene));
+    await createAuthDeviceSupportApi(context).deletePersonalModelProvider(
+      scene.linked.actor,
+      "claude-code-oauth-token",
+      [204],
+    );
+
+    await scene.finish();
+    const events = await readQueuedThread(scene);
+    const rejections = events.filter(({ eventType }) => {
+      return eventType === "input.rejected";
+    });
+    expect(rejections).toMatchObject([{ revokesEventId: pending.id }]);
+    expect(rejections[0]?.runId).toBeUndefined();
+    const errors = events.filter((event) => {
+      return event.eventType === "output.error" && event.runId === undefined;
+    });
+    expect(errors).toHaveLength(1);
+    const errorText = errors[0]?.content;
+    if (!errorText) {
+      throw new Error(
+        "Expected a canonical admission error for the queued input",
+      );
+    }
+    const notices = scene.provider.sentMessages.filter(({ content }) => {
+      return content.includes(errorText);
+    });
+    expect(notices).toMatchObject([
+      { channel_id: scene.thread.id, content: errorText },
+    ]);
+    expect(
+      new Set(
+        events.flatMap(({ runId }) => {
+          return runId ? [runId] : [];
+        }),
+      ),
+    ).toStrictEqual(new Set([scene.running.runId]));
   },
 );
