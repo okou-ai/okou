@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerDestinationOverlay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
@@ -48,9 +50,14 @@ class ComposerDestinationOverlayTest {
 
     @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
 
-    private fun showComposer(project: State<String?>, onConfirmationApplied: () -> Unit = {}) {
+    private fun showComposer(
+        project: State<String?>,
+        endInset: Dp = 0.dp,
+        onConfirmationApplied: () -> Unit = {},
+    ) {
         compose.setContent {
-            val destination = project.value
+            val destination =
+                project.value?.let { ComposerDestination(it, R.drawable.ic_folder, endInset) }
             MaterialTheme(colorScheme = lightColorScheme(surfaceContainerLow = Color.Black)) {
                 Column(Modifier.fillMaxSize().background(Color.White).testTag("composer_host")) {
                     Box(Modifier.weight(1f).fillMaxWidth().testTag("transcript"))
@@ -61,6 +68,28 @@ class ComposerDestinationOverlayTest {
             }
             if (destination == null) SideEffect(onConfirmationApplied)
         }
+    }
+
+    @Test
+    fun aLongDestinationAppearsAboveTheCardWithoutMovingTheEditorOrCoveringTheCloseControl() {
+        val name = mutableStateOf<String?>(null)
+        val endInset = 48.dp
+        showComposer(name, endInset)
+        val card = compose.onNodeWithTag("card")
+        val transcript = compose.onNodeWithTag("transcript")
+        val cardBounds = card.getUnclippedBoundsInRoot()
+        val transcriptBounds = transcript.getUnclippedBoundsInRoot()
+        compose.runOnIdle { name.value = "A very long destination title ".repeat(8) }
+        val hint =
+            compose
+                .onNodeWithTag("composer_destination", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertEquals(cardBounds, card.getUnclippedBoundsInRoot())
+        assertEquals(transcriptBounds, transcript.getUnclippedBoundsInRoot())
+        assertEquals(cardBounds.left, hint.left)
+        assertEquals(6f, (cardBounds.top - hint.bottom).value, 1f)
+        assertTrue(hint.right <= cardBounds.right - endInset)
     }
 
     @Test

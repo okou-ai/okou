@@ -4,7 +4,6 @@
     <string name="for_you_directions">Que souhaitez-vous faire ?</string>
     <string name="for_you_write">Écrire votre propre consigne</string>
     <string name="for_you_hide_editor">Fermer l’éditeur</string>
-    <string name="for_you_target">Envoi à %1$s</string>
     <string name="for_you_feedback">Donner un avis</string>
     <string name="for_you_feedback_title">Cette suggestion vous a-t-elle été utile ?</string>
     <string name="for_you_feedback_done">Je l’ai déjà fait</string>

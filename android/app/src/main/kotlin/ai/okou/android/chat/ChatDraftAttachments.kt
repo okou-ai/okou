@@ -4,7 +4,6 @@ import ai.okou.android.R
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.connectors.ConnectorSheet
 import ai.okou.android.state.rememberDraftAttachmentPreview
-import ai.okou.android.state.rememberDraftAttachmentsOpen
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.text.format.Formatter
@@ -163,11 +162,9 @@ internal fun ChatDraftAttachments(
 @Composable
 internal fun ChatDraftAttachmentCount(
     attachments: List<DraftChatAttachment>,
-    content: @Composable () -> Unit,
+    open: () -> Unit,
 ) {
-    var shown by rememberDraftAttachmentsOpen()
     val count = attachments.size
-    if (count == 0) return
     val label = stringResource(R.string.chat_attachment_count, count)
     val color =
         if (attachments.any { it.failure != null }) MaterialTheme.colorScheme.error
@@ -175,7 +172,7 @@ internal fun ChatDraftAttachmentCount(
     Row(
         Modifier.size(48.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button) { shown = true }
+            .clickable(role = Role.Button, onClick = open)
             .semantics { contentDescription = label },
         horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
@@ -183,22 +180,25 @@ internal fun ChatDraftAttachmentCount(
         Icon(painterResource(R.drawable.ic_folder), null, Modifier.size(18.dp), tint = color)
         Text(count.toString(), style = MaterialTheme.typography.bodySmall, color = color)
     }
-    if (shown)
-        ConnectorSheet(
-            title = stringResource(R.string.chat_attachments),
-            dismiss = { shown = false },
-            expandInShortWindow = true,
-            back = { shown = false },
-            actions = {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { shown = false }) {
-                        Text(stringResource(R.string.chat_attachment_done))
-                    }
+}
+
+@Composable
+internal fun ChatDraftAttachmentsSheet(dismiss: () -> Unit, content: @Composable () -> Unit) {
+    ConnectorSheet(
+        title = stringResource(R.string.chat_attachments),
+        dismiss = dismiss,
+        expandInShortWindow = true,
+        back = dismiss,
+        actions = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = dismiss) {
+                    Text(stringResource(R.string.chat_attachment_done))
                 }
-            },
-        ) {
-            content()
-        }
+            }
+        },
+    ) {
+        content()
+    }
 }
 
 @Composable

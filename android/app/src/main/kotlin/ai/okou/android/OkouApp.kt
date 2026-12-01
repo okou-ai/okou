@@ -78,6 +78,7 @@ import ai.okou.android.chat.triggerFocusMessage
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorsPage
+import ai.okou.android.foryou.ForYouDirectionMinHeight
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouScreen
 import ai.okou.android.preferences.MemberPreferencesModel
@@ -123,6 +124,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -130,6 +132,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -200,7 +203,7 @@ private data class ChatMoveTarget(val threadId: String, val fromList: Boolean)
 
 private data class WorkflowDraftError(val workflowId: String?, val message: Int)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun OkouApp(
     chats: ChatListModel?,
@@ -1748,6 +1751,20 @@ internal fun OkouApp(
                         else 0.dp
             maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + 16.dp)
         }
+    val compactForYouEditor =
+        if (forYouVisible && WindowInsets.isImeVisible) {
+            val density = LocalDensity.current
+            val safeInsets = WindowInsets.safeDrawing
+            remember(forYouState, window.height, appBarHeight, density, safeInsets) {
+                    derivedStateOf(structuralEqualityPolicy()) {
+                        if (forYouState?.value?.direction == null) return@derivedStateOf false
+                        val insets = safeInsets.getTop(density) + safeInsets.getBottom(density)
+                        val paneHeight = window.height.dp - with(density) { insets.toDp() }
+                        paneHeight - appBarHeight < ForYouDirectionMinHeight
+                    }
+                }
+                .value
+        } else false
     val stopPlacement = remember(controlThreadId) { ConversationStopPlacement() }
     // A resource visit owns its list position while its workflow is open.
     val canOpenQueue = controlThreadId != null && navigation.chatResourcesId == null
@@ -2097,7 +2114,7 @@ internal fun OkouApp(
             }
         },
         topBar = {
-            if (!showingFind && codeVisit == null) {
+            if (!showingFind && codeVisit == null && !compactForYouEditor) {
                 if (settings == null && listWidth == null && showList && !searchActive) {
                     Box(Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets)) {
                         listToolbar()
@@ -2448,7 +2465,9 @@ internal fun OkouApp(
                                 return@detailPane
                             }
                             if (
-                                listWidth != null && (target != WorkspaceTarget.List || wideWelcome)
+                                listWidth != null &&
+                                    (target != WorkspaceTarget.List || wideWelcome) &&
+                                    !compactForYouEditor
                             ) {
                                 detailBar()
                             }
@@ -2489,6 +2508,7 @@ internal fun OkouApp(
                                                 attachmentPicker,
                                                 forYouPositions,
                                                 wide = listWidth != null,
+                                                compactEditor = compactForYouEditor,
                                             )
                                     is WorkspaceTarget.Chat ->
                                         conversations.Content(target.id) {
