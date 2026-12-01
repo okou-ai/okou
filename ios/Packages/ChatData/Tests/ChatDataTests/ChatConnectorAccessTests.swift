@@ -106,8 +106,7 @@ final class ChatConnectorAccessTests: XCTestCase {
     XCTAssertEqual(grants.first?["expiresIn"], "24h")
   }
 
-  func testMemberApprovalAllowsTheAccountAcrossChatsAndOnlySwitchesTheRequestingChat() async throws
-  {
+  func testMemberApprovalAllowsAcrossChatsAndSelectsOnlyTheRequestingChat() async throws {
     let fixture = makeFixture()
     let client = fixture.http.client
     let action = try XCTUnwrap(
