@@ -209,6 +209,16 @@ class SessionModel(
     private val foreground = MutableStateFlow(false)
 
     init {
+        // Opening the existing database does not require a workspace identity.
+        viewModelScope.launch {
+            try {
+                chatCache.warmConnection()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The scoped cache read owns reporting and recovery.
+            }
+        }
         viewModelScope.launch { authentication.state.collect { reconcile(it) } }
         viewModelScope.launch {
             updatesRequired.collect { required ->
@@ -394,20 +404,6 @@ class SessionModel(
             }
             var preferencesRead =
                 initialIdentity?.takeIf { mutable.value.opening != null }?.let(::restorePreferences)
-            val cacheWarm =
-                initialIdentity
-                    ?.takeIf { preparedIdentity == null }
-                    ?.let {
-                        launch {
-                            try {
-                                chatCache.warmConnection()
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                // Scoped restore handles storage errors after authorization.
-                            }
-                        }
-                    }
             try {
                 val initialEntry = initialIdentity == null && checkingFrom == null
                 val cached =
@@ -658,7 +654,6 @@ class SessionModel(
                 }
             } finally {
                 preferencesRead?.cancel()
-                cacheWarm?.cancel()
                 preparation?.cancel()
             }
         }

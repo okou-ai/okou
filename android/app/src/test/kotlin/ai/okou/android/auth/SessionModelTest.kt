@@ -32,8 +32,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import com.clerk.api.network.serialization.ClerkResult
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -124,6 +126,7 @@ abstract class SessionModelTestFixture {
         auth: TestAuthentication = TestAuthentication(),
         configure: (Resource) -> Unit = {},
         preparePreferences: suspend MemberPreferencesCache.() -> Unit = {},
+        prepareCache: (File) -> Unit = {},
         block: suspend TestScope.(SessionModel, MutableList<Resource>) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -136,10 +139,11 @@ abstract class SessionModelTestFixture {
                 temporary.newFolder(),
                 dispatcher,
             )
+        val cacheDirectory = temporary.newFolder()
         val cache =
             ChatCacheStore(
                 ApplicationProvider.getApplicationContext(),
-                temporary.newFolder(),
+                cacheDirectory,
                 dispatcher,
             )
         val journal =
@@ -163,6 +167,7 @@ abstract class SessionModelTestFixture {
                 backgroundScope,
             )
         try {
+            prepareCache(cacheDirectory)
             preferencesCache.preparePreferences()
             val model =
                 ViewModelProvider(
@@ -207,12 +212,38 @@ abstract class SessionModelTestFixture {
 @Config(sdk = [35], application = TestOkouApplication::class)
 class SessionEntryModelTest : SessionModelTestFixture() {
     @Test
-    fun pendingAuthenticationAndSignedOutNeverOpenWorkspaceResources() {
-        val auth = TestAuthentication(AuthenticationState())
-        check(auth) { model, resources ->
+    fun existingChatDatabaseWarmsWhileAuthenticationIsPending() {
+        lateinit var database: File
+        fun schemaVersion(file: File): Long =
+            BundledSQLiteDriver().open(file.path).use { connection ->
+                connection.prepare("PRAGMA user_version").use { statement ->
+                    check(statement.step())
+                    statement.getLong(0)
+                }
+            }
+        check(
+            auth = TestAuthentication(AuthenticationState()),
+            prepareCache = { directory ->
+                database = directory.resolve("chats.db")
+                assertEquals(0L, schemaVersion(database))
+            },
+        ) { model, resources ->
             runCurrent()
             assertEquals(SessionStage.Restoring, model.uiState.value.stage)
             assertTrue(resources.isEmpty())
+            assertTrue(schemaVersion(database) > 0)
+        }
+    }
+
+    @Test
+    fun pendingAuthenticationAndSignedOutNeverOpenWorkspaceResources() {
+        val auth = TestAuthentication(AuthenticationState())
+        lateinit var database: File
+        check(auth, prepareCache = { database = it.resolve("chats.db") }) { model, resources ->
+            runCurrent()
+            assertEquals(SessionStage.Restoring, model.uiState.value.stage)
+            assertTrue(resources.isEmpty())
+            assertFalse(database.exists())
             auth.state.value = AuthenticationState(initialized = true)
             runCurrent()
             assertEquals(SessionStage.SignIn, model.uiState.value.stage)
