@@ -349,6 +349,42 @@ fn endpoint_probe_accepts_controlled_local_response() {
 }
 
 #[test]
+fn endpoint_probe_accepts_retry_response_behind_late_first_response() {
+    let server = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)).unwrap();
+    server
+        .set_read_timeout(Some(TEST_SERVER_WAIT_TIMEOUT))
+        .unwrap();
+    let destination = match server.local_addr().unwrap() {
+        std::net::SocketAddr::V4(address) => address,
+        std::net::SocketAddr::V6(_) => panic!("test server should use IPv4"),
+    };
+
+    std::thread::scope(|scope| {
+        let server_thread = scope.spawn(|| -> io::Result<()> {
+            let mut query = [0_u8; DNS_RESPONSE_MAX_BYTES];
+            let (size, first_peer) = server.recv_from(&mut query)?;
+            let late_response = response_for_query(&query[..size], DNS_READINESS_IPV4);
+
+            // The retry proves that the first receive window has already closed.
+            let (size, retry_peer) = server.recv_from(&mut query)?;
+            let retry_response = response_for_query(&query[..size], DNS_READINESS_IPV4);
+            assert_ne!(late_response.get(..2), retry_response.get(..2));
+            server.send_to(&late_response, first_peer)?;
+            server.send_to(&retry_response, retry_peer)?;
+            Ok(())
+        });
+
+        let result = probe_dns_endpoint(
+            destination,
+            TEST_SERVER_WAIT_TIMEOUT,
+            DNS_READINESS_HOSTNAME,
+        );
+        server_thread.join().unwrap().unwrap();
+        assert_eq!(result, Ok(2));
+    });
+}
+
+#[test]
 fn endpoint_probe_times_out_without_response() {
     let server = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)).unwrap();
     server

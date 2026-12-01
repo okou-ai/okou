@@ -66,7 +66,6 @@
     <string name="connector_verify_network">Das Ergebnis ist noch unbestätigt. Prüfe deine Verbindung.</string>
     <string name="connector_authorization_unconfirmed">Die Autorisierung ist noch unbestätigt. Prüfe die Konten des Dienstes, bevor du es erneut versuchst.</string>
     <string name="connector_submitting">Wird übermittelt…</string>
-    <string name="connector_waiting_provider">Warten auf die Bestätigung durch den Anbieter…</string>
     <string name="connector_waiting_authorization">Warten auf Autorisierung…</string>
     <string name="connector_change_failed">Aktion konnte nicht abgeschlossen werden. Prüfe das Konto und versuche es erneut.</string>
     <string name="connector_device_code">Gib diesen Code auf der Seite des Anbieters ein</string>

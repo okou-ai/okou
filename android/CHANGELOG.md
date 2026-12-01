@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.80.0](https://github.com/okou-ai/okou/compare/android-v0.79.0...android-v0.80.0) (2026-12-01)
+
+
+### Features
+
+* add pptx delivery actions to chat ([#52334](https://github.com/okou-ai/okou/issues/52334)) ([31abda8](https://github.com/okou-ai/okou/commit/31abda8df3f7e59a3af54675ab0b19534aca8820))
+* **android:** swipe between for you cards ([#52424](https://github.com/okou-ai/okou/issues/52424)) ([25ac03a](https://github.com/okou-ai/okou/commit/25ac03a83665cccba500a900757a986769dcef81))
+
+
+### Bug Fixes
+
+* **android:** open workspace destinations during cold startup ([#52361](https://github.com/okou-ai/okou/issues/52361)) ([26bea2f](https://github.com/okou-ai/okou/commit/26bea2fda8c17fc05b8cb2e9a943f6befcc71377))
+
 ## [0.79.0](https://github.com/okou-ai/okou/compare/android-v0.78.0...android-v0.79.0) (2026-12-01)
 
 

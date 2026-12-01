@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.26](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.25...runner-remote-v0.33.26) (2026-12-01)
+
+
+### Bug Fixes
+
+* **runner-remote:** preserve ipv6 derp upgrade authority ([#52427](https://github.com/okou-ai/okou/issues/52427)) ([08a73c7](https://github.com/okou-ai/okou/commit/08a73c765f9cfe2140f25bde84ebe9bb3a69119b))
+
 ## [0.33.25](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.24...runner-remote-v0.33.25) (2026-12-01)
 
 ## [0.33.24](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.23...runner-remote-v0.33.24) (2026-12-01)
