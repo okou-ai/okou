@@ -25,8 +25,9 @@ test(
   async () => {
     const owner = await publicChatActor(context, { stripeTransport: "http" });
     const { actor } = owner;
-    if (!actor.orgId)
-      {throw new Error("Expected a workspace for the Phone Use preference");}
+    if (!actor.orgId) {
+      throw new Error("Expected a workspace for the Phone Use preference");
+    }
     const user = { ...actor, orgId: actor.orgId };
     owner.ownsFeatureSwitches();
     await updateFeatureSwitchesForUser(context, user, {

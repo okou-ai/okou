@@ -166,7 +166,9 @@ test(
         }),
       ),
     ).toStrictEqual(new Set([scene.first, scene.second]));
-    for (const item of visible) {expectSafeAccount(item);}
+    for (const item of visible) {
+      expectSafeAccount(item);
+    }
     const summary = visible.find(({ id }) => {
       return id === scene.first;
     });
@@ -198,7 +200,9 @@ test(
       id: primary.id,
       modelProviderId: primary.modelProviderId,
     });
-    for (const item of [primary, alternate, again]) {expectSafeAccount(item);}
+    for (const item of [primary, alternate, again]) {
+      expectSafeAccount(item);
+    }
     await scene.finish();
   },
 );

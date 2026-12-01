@@ -58,8 +58,9 @@ test(
     });
     const planPrice = env("OKOU_PRICE_TEAM")?.[0];
     const concurrencyPrice = env("OKOU_PRICE_CONCURRENCY")?.[0];
-    if (!planPrice || !concurrencyPrice)
-      {throw new Error("Expected public Team and concurrency prices");}
+    if (!planPrice || !concurrencyPrice) {
+      throw new Error("Expected public Team and concurrency prices");
+    }
     mockNow(now());
     const period = Math.floor(now() / 1000);
     const updated: URLSearchParams[] = [];

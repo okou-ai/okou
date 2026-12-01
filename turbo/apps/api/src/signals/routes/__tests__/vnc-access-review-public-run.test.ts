@@ -189,7 +189,9 @@ test(
         continuationPending: false,
       });
       expect(result.body.id).toBe(scene.created.body.id);
-      if (delivery === 1) {continue;}
+      if (delivery === 1) {
+        continue;
+      }
       await expect(
         remote.listThreadAccess({
           headers: session(actor),
@@ -345,8 +347,9 @@ test(
     ];
     expect(continued).toHaveLength(1);
     const [continuationId] = continued;
-    if (!continuationId)
-      {throw new Error("Expected the approved continuation Run");}
+    if (!continuationId) {
+      throw new Error("Expected the approved continuation Run");
+    }
     const continuation = await scene.owner.executionInput(continuationId);
     const directory = await accept(
       hosts.list({

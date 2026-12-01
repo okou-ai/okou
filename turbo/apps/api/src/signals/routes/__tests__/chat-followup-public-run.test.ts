@@ -157,8 +157,9 @@ test(
       [200],
     );
     const [first, second] = page.body.items;
-    if (!first || !second)
-      {throw new Error("The For you page requires visible cards");}
+    if (!first || !second) {
+      throw new Error("The For you page requires visible cards");
+    }
     expect(page.body.items).toHaveLength(FEED_PAGE_SIZE);
     async function unread() {
       return (await accept(feed.summary({ headers: user }), [200])).body
