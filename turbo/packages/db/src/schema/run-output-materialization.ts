@@ -1,5 +1,6 @@
-import { integer, pgTable, text } from "drizzle-orm/pg-core";
-import { runOutputMaterializationColumns } from "../columns/run-output-materialization";
+import { sql } from "drizzle-orm";
+import { integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { agentRuns } from "./agent-run";
 
 /**
  * Canonical per-run output projection consumed by terminal callbacks.
@@ -10,8 +11,23 @@ import { runOutputMaterializationColumns } from "../columns/run-output-materiali
 export const runOutputMaterializations = pgTable(
   "chat_output_materializations",
   {
-    ...runOutputMaterializationColumns(),
-    latestOutputSequence: integer("latest_output_sequence"),
-    latestOutputText: text("latest_output_text"),
+    runId: uuid("run_id")
+      .primaryKey()
+      .references(
+        () => {
+          return agentRuns.id;
+        },
+        { onDelete: "cascade" },
+      ),
+    processedThroughSequence: integer("processed_through_sequence")
+      .default(-1)
+      .notNull(),
+    pendingSequenceNumbers: integer("pending_sequence_numbers")
+      .array()
+      .default(sql`'{}'::integer[]`)
+      .notNull(),
+    latestResultSequence: integer("latest_result_sequence"),
+    latestResultText: text("latest_result_text"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
 );

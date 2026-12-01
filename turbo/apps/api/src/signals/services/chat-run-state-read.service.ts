@@ -1,7 +1,7 @@
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
 import {
   chatEvents,

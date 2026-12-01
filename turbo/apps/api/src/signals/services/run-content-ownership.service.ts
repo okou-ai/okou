@@ -1,6 +1,6 @@
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { eq } from "drizzle-orm";
 import { command } from "ccstate";
 

@@ -1,5 +1,5 @@
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
-import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { command } from "ccstate";
 import { asc, eq, gt, isNull, lte, notExists, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";

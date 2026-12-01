@@ -1,7 +1,7 @@
 import { db$, writeDb$ } from "../external/db";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { command } from "ccstate";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import { pgIntegerDecoder } from "../../lib/db-structured-result";

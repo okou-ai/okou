@@ -14,7 +14,7 @@ import {
 } from "drizzle-orm";
 import { alias, QueryBuilder, type PgTable } from "drizzle-orm/pg-core";
 import { v5 as uuidv5 } from "uuid";
-import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatSlackContext } from "@okouai/db/schema/chat-slack-context";

@@ -1,14 +1,13 @@
-import { sql } from "drizzle-orm";
 import {
-  check,
+  boolean,
   index,
-  jsonb,
   pgTable,
   text,
+  timestamp,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
-import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
-import { activeAgentRunColumns } from "../columns/active-agent-run";
+import { agentRuns } from "./agent-run";
 
 /**
  * Narrow, per-run state that exists while a runner may still work on the run.
@@ -24,12 +23,27 @@ import { activeAgentRunColumns } from "../columns/active-agent-run";
 export const activeAgentRuns = pgTable(
   "active_agent_runs",
   {
-    ...activeAgentRunColumns(),
-    activityEntries: jsonb("activity_entries")
-      .$type<RunActivityEntries>()
-      .notNull()
-      .default([]),
-    activityRevision: text("activity_revision").notNull().default("empty"),
+    runId: uuid("run_id")
+      .primaryKey()
+      .references(
+        () => {
+          return agentRuns.id;
+        },
+        { onDelete: "cascade" },
+      ),
+    orgId: text("org_id").notNull(),
+    userId: text("user_id").notNull(),
+    // Immutable after insert and without a foreign key. Null for threadless
+    // runs. The unique index makes this row the thread's active-run lock:
+    // launch inserts it last, and a conflict means the thread is busy.
+    chatThreadId: uuid("chat_thread_id"),
+    lastHeartbeatAt: timestamp("last_heartbeat_at").notNull(),
+    summary: text("summary"),
+    summaryRevision: text("summary_revision"),
+    nextAttemptAt: timestamp("next_attempt_at"),
+    claimId: uuid("claim_id"),
+    claimExpiresAt: timestamp("claim_expires_at"),
+    debugRun: boolean("debug_run"),
   },
   (table) => {
     return [
@@ -37,10 +51,6 @@ export const activeAgentRuns = pgTable(
       index("active_agent_runs_user_idx").on(table.userId),
       uniqueIndex("active_agent_runs_chat_thread_unique").on(
         table.chatThreadId,
-      ),
-      check(
-        "active_agent_runs_activity_entries_bound",
-        sql`jsonb_typeof(${table.activityEntries}) = 'array' AND jsonb_array_length(${table.activityEntries}) <= 16 AND octet_length(${table.activityEntries}::text) <= 16384`,
       ),
     ];
   },

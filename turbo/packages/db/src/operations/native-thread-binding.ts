@@ -2,7 +2,7 @@ import { and, eq, exists, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { agentRuns } from "../runtime/agent-run";
 import { chatThreads } from "../runtime/chat-thread";
-import { activeAgentRuns } from "../runtime/active-agent-run";
+import { activeAgentRuns } from "../schema/active-agent-run";
 
 /** Publish only while this Run still owns the Thread's active slot. */
 export function nativeThreadBindingSql(args: {

@@ -1,5 +1,5 @@
 import { lte, sql } from "drizzle-orm";
-import { runOutputMaterializations } from "@okouai/db/runtime/run-output-materialization";
+import { runOutputMaterializations } from "@okouai/db/schema/run-output-materialization";
 
 import { writeDb$ } from "../external/db";
 import { command } from "ccstate";

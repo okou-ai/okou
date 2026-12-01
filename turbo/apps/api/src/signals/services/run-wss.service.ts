@@ -1,7 +1,7 @@
 import { command } from "ccstate";
 import { and, eq, like } from "drizzle-orm";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { isCanonicalRunnerHostname } from "@okouai/api-contracts/contracts/runner-dispatch";
 import { OFFICIAL_RUNNER_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/runner-primitives";
 import { runWssTicketSchema } from "@okouai/api-contracts/contracts/run-wss";
