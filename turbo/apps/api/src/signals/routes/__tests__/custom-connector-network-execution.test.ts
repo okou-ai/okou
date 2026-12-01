@@ -265,42 +265,37 @@ test("chat account startup preserves HTTP/MCP network bindings and unbound Direc
       }),
       [200],
     );
-    const targets = selected
-      .filter(({ bound }) => {
-        return bound;
-      })
-      .map(({ connector, sourceId }) => {
-        return {
-          kind: "custom" as const,
-          customConnectorId: connector.id,
-          sourceId,
-          baseUrlVars: {},
-        };
-      });
+    const targets = selected.map(({ connector, sourceId }) => {
+      return {
+        kind: "custom" as const,
+        customConnectorId: connector.id,
+        sourceId,
+        baseUrlVars: {},
+      };
+    });
     expect(rotated.body.generation).toBe(config.generation + 1);
     const synchronized = await runs.syncConnectorRuntime(run.runId, {
       targets,
     });
     expect(synchronized).toHaveLength(targets.length);
-    for (const target of targets) {
+    for (const { connector, bound } of selected) {
+      const networkIntent = bound
+        ? {
+            kind: "cloudflare_access",
+            configId: config.id,
+            generation: rotated.body.generation,
+          }
+        : { kind: "direct" };
       expect(synchronized).toContainEqual(
         expect.objectContaining({
           target: {
-            kind: target.kind,
-            customConnectorId: target.customConnectorId,
+            kind: "custom",
+            customConnectorId: connector.id,
           },
           state: "available",
           firewall: expect.objectContaining({
             firewall: expect.objectContaining({
-              apis: [
-                expect.objectContaining({
-                  networkIntent: {
-                    kind: "cloudflare_access",
-                    configId: config.id,
-                    generation: rotated.body.generation,
-                  },
-                }),
-              ],
+              apis: [expect.objectContaining({ networkIntent })],
             }),
           }),
         }),
