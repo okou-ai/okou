@@ -1,3 +1,4 @@
+import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   integrationsTeamsMessageContract,
@@ -24,6 +25,7 @@ import {
   createAuthDeviceApiActions,
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -801,6 +803,85 @@ test(
     await runs.requestCancelRun(inbox.actor, first.runId, [200]);
     await complete(first);
     expect((await fixture.next()).prompt).toBe("Wait until a slot frees");
+  },
+);
+
+test(
+  "teams-route-ownership-001 keeps distinct activities and a replay in one durable Chat",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    mockGoogleText();
+    server.use(
+      http.post(VERTEX_TEXT_URL, () => {
+        return vertexTextResponse("Release document review");
+      }),
+    );
+    const fixture = await inbox.entitled(false);
+    const { installation, actor } = inbox;
+    const firstText = "Check the release document";
+    const secondText = "Review the signed copy next";
+    const threads = setupApp({ context, routes: chatThreadRoutes })(
+      chatThreadsContract,
+    );
+    const baseline = await accept(
+      threads.events({ headers: session(actor), query: {} }),
+      [200],
+    );
+    const query = { sinceSeqId: baseline.body.events.at(-1)?.seqId };
+    const initial = await fixture.receive(
+      teamsMessageActivityForTest(installation, {
+        text: `<at>Nova</at> ${firstText}`,
+      }),
+    );
+    const before = await accept(
+      threads.events({ headers: session(actor), query }),
+      [200],
+    );
+    const created = before.body.events.filter(({ kind }) => {
+      return kind === "created";
+    });
+    expect(
+      created.map(({ chatThreadId }) => {
+        return chatThreadId;
+      }),
+    ).toStrictEqual([threadOf(initial)]);
+
+    const followup = teamsMessageActivityForTest(installation, {
+      id: `${installation.fixtureId}-second`,
+      text: `<at>Nova</at> ${secondText}`,
+    });
+    await deliver(followup);
+    await deliver(followup);
+    const [later, history] = await Promise.all([
+      accept(threads.events({ headers: session(actor), query }), [200]),
+      canonical(initial, actor),
+    ]);
+    expect(
+      later.body.events.filter(({ kind }) => {
+        return kind === "created";
+      }),
+    ).toStrictEqual(created);
+    const revoked = revokedChatEventIds(history);
+    const prompts = history
+      .filter((event) => {
+        return event.eventType === "input.prompt";
+      })
+      .filter((event) => {
+        return !revoked.has(event.id);
+      });
+    expect(
+      prompts.map((event) => {
+        return event.userMessage?.parts.find(({ type }) => {
+          return type === "text";
+        });
+      }),
+    ).toStrictEqual([
+      { type: "text", text: `@Nova ${firstText}` },
+      { type: "text", text: `@Nova ${secondText}` },
+    ]);
+    await createChatFilesBddApi(context).deleteThread(actor, threadOf(initial));
+    await flushWaitUntilForTest();
   },
 );
 
