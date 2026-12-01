@@ -59,10 +59,10 @@ function installSigner() {
   return issued;
 }
 
-async function signedArchiveOwner() {
+async function signedArchiveOwner(initialClock = now()) {
   const namespace = randomUUID().slice(0, 8);
   mockEnv("R2_USER_STORAGES_BUCKET_NAME", `test-storage-cache-${namespace}`);
-  let clock = now();
+  let clock = initialClock;
   let connectorId: string | undefined;
   const owner = await publicChatActor(context, {
     clockTime: () => {
@@ -161,6 +161,26 @@ async function signedArchiveOwner() {
     cancel,
     fail,
     publishConnector,
+    async sampleSettledBundles(prompt: string) {
+      await owner.requestSendEvent(
+        actor,
+        { prompt, hasTextContent: true },
+        [201],
+        {},
+      );
+      return await owner.run(async () => {
+        const execution = await runs.nextReceivedExecution(owner.runnerGroup);
+        await runs.requestCancelRun(actor, execution.runId, [200]);
+        // Settle this Runner before its credential expires when the clock advances.
+        await callbacks.requestAgentComplete(
+          { runId: execution.runId, exitCode: 1, error: "Run cancelled" },
+          { authorization: `Bearer ${execution.sandboxToken}` },
+          [200],
+        );
+        await flushWaitUntilForTest();
+        return execution.startupInputs.contentBundles;
+      });
+    },
     async advance(milliseconds: number) {
       clock += milliseconds;
       await owner.run(() => {
@@ -168,6 +188,32 @@ async function signedArchiveOwner() {
       });
     },
   };
+}
+
+async function publishWorkflow(
+  scene: Awaited<ReturnType<typeof signedArchiveOwner>>,
+) {
+  const name = `release-workflow-${scene.namespace}`;
+  createRouteMocks(context).clerk.session(
+    scene.actor.userId,
+    scene.actor.orgId,
+    scene.actor.orgRole,
+  );
+  await accept(
+    workflows.create({
+      headers: { authorization: "Bearer clerk-session" },
+      body: {
+        name,
+        instruction: "Draft a release update from the attached reference.",
+        files: [
+          { path: "reference.md", content: "The rollout starts Friday." },
+        ],
+        visibility: "public",
+      },
+    }),
+    [201],
+  );
+  return name;
 }
 
 test(
@@ -252,26 +298,7 @@ test(
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const scene = await signedArchiveOwner();
-    const name = `release-workflow-${scene.namespace}`;
-    createRouteMocks(context).clerk.session(
-      scene.actor.userId,
-      scene.actor.orgId,
-      scene.actor.orgRole,
-    );
-    await accept(
-      workflows.create({
-        headers: { authorization: "Bearer clerk-session" },
-        body: {
-          name,
-          instruction: "Draft a release update from the attached reference.",
-          files: [
-            { path: "reference.md", content: "The rollout starts Friday." },
-          ],
-          visibility: "public",
-        },
-      }),
-      [201],
-    );
+    const name = await publishWorkflow(scene);
     const first = await scene.start("Draft a release update");
     await scene.cancel(first);
     const second = await scene.start("Draft another release update");
@@ -300,5 +327,54 @@ test(
         new URL(bundle.downloadUrl).searchParams.get("X-Amz-Expires"),
       ).toBe("172800");
     }
+  },
+);
+
+test(
+  "storage-presigned-url-cache-012 refreshes expired Workflow links without extending the lifetime on a prior cache hit",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const secondMs = 1000;
+    const scene = await signedArchiveOwner(
+      Math.floor(now() / secondMs) * secondMs,
+    );
+    const name = await publishWorkflow(scene);
+    const original = await scene.sampleSettledBundles(
+      "Draft the first rollout update",
+    );
+    expect(original.skills).toContainEqual(expect.objectContaining({ name }));
+    const hour = 3_600_000;
+    await scene.advance(43 * hour);
+    await expect(
+      scene.sampleSettledBundles("Draft the update before expiry"),
+    ).resolves.toStrictEqual(original);
+    await scene.advance(6 * hour + secondMs);
+    const refreshed = await scene.sampleSettledBundles(
+      "Draft another update after expiry",
+    );
+    expect(
+      refreshed.skills.map(({ name: skillName, bundle }) => {
+        return {
+          name: skillName,
+          sha256: bundle.sha256,
+          archiveBytes: bundle.archiveBytes,
+        };
+      }),
+    ).toStrictEqual(
+      original.skills.map(({ name: skillName, bundle }) => {
+        return {
+          name: skillName,
+          sha256: bundle.sha256,
+          archiveBytes: bundle.archiveBytes,
+        };
+      }),
+    );
+    expect(refreshed.skills[0]?.bundle.downloadUrl).not.toBe(
+      original.skills[0]?.bundle.downloadUrl,
+    );
+    expect(refreshed.instructions.sha256).toBe(original.instructions.sha256);
+    expect(refreshed.instructions.downloadUrl).not.toBe(
+      original.instructions.downloadUrl,
+    );
   },
 );
