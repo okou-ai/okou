@@ -1647,6 +1647,16 @@
     "attachments": {
       "attach": "添付する",
       "fileTooLarge": "{{filename}} が 5 GB の制限を超えています",
+      "googleDrivePicker": {
+        "action": "Google Drive（デモ）",
+        "authorizationError": "Google Drive を開けませんでした。ポップアップの許可設定と Google Cloud の許可された生成元の設定を確認してから、もう一度お試しください。",
+        "description": "Google 公式のファイル選択ツールをお試しください。このデモでは選択したファイルを表示するだけで、チャットにファイルをインポートすることはありません。",
+        "open": "Google Drive のファイル選択ツールを開く",
+        "retry": "もう一度試す",
+        "selected": "選択したファイル",
+        "setupError": "Google Picker が設定されていないか、読み込めませんでした。Google Cloud のクライアント、API キー、プロジェクト番号、許可された生成元を確認してください。",
+        "title": "Google Drive ファイル選択ツールのデモ"
+      },
       "imageUnavailable": "[画像は利用できません: {{filename}}]",
       "loadingFile": "{{filename}} をロードしています",
       "pastedText": "貼り付けたテキスト",

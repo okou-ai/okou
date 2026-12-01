@@ -1651,6 +1651,16 @@
     "attachments": {
       "attach": "अटैच करें",
       "fileTooLarge": "{{filename}} 5 GB सीमा से अधिक है",
+      "googleDrivePicker": {
+        "action": "Google Drive (डेमो)",
+        "authorizationError": "Google Drive नहीं खुल सका। पॉप-अप की अनुमतियाँ और Google Cloud में अनुमति प्राप्त ऑरिजिन की सेटिंग जाँचें, फिर दोबारा कोशिश करें।",
+        "description": "Google का आधिकारिक फ़ाइल चयनकर्ता आज़माएँ। यह डेमो केवल चुनी गई फ़ाइलें दिखाता है; यह उन्हें आपकी चैट में इंपोर्ट नहीं करता।",
+        "open": "Google Drive फ़ाइल चयनकर्ता खोलें",
+        "retry": "फिर से कोशिश करें",
+        "selected": "चुनी गई फ़ाइलें",
+        "setupError": "Google Picker कॉन्फ़िगर नहीं किया गया है या लोड नहीं हो सका। Google Cloud क्लाइंट, API कुंजी, प्रोजेक्ट नंबर और अनुमति प्राप्त ऑरिजिन जाँचें।",
+        "title": "Google Drive फ़ाइल चयनकर्ता का डेमो"
+      },
       "imageUnavailable": "[छवि अनुपलब्ध: {{filename}}]",
       "loadingFile": "{{filename}} लोड हो रहा है",
       "pastedText": "पेस्ट किया गया टेक्स्ट",

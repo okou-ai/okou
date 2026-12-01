@@ -394,6 +394,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.GoogleDrivePicker]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Try the official Google Drive file picker without importing files.",
+    enabled: false,
+  },
   [FeatureSwitchKey.GoogleSlidesConversion]: {
     maintainer: "bingjie@okou.ai",
     description:

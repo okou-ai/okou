@@ -1676,6 +1676,16 @@
     "attachments": {
       "attach": "Joindre",
       "fileTooLarge": "{{filename}} dépasse la limite de 5 Go",
+      "googleDrivePicker": {
+        "action": "Google Drive (démo)",
+        "authorizationError": "Impossible d’ouvrir Google Drive. Vérifiez les autorisations des fenêtres pop-up et les paramètres des origines autorisées dans Google Cloud, puis réessayez.",
+        "description": "Essayez le sélecteur de fichiers officiel de Google. Cette démo affiche uniquement votre sélection et n’importe aucun fichier dans votre discussion.",
+        "open": "Ouvrir le sélecteur de fichiers de Google Drive",
+        "retry": "Réessayer",
+        "selected": "Fichiers sélectionnés",
+        "setupError": "Google Picker n’est pas configuré ou n’a pas pu être chargé. Vérifiez le client Google Cloud, la clé API, le numéro de projet et les origines autorisées.",
+        "title": "Démo du sélecteur de fichiers de Google Drive"
+      },
       "imageUnavailable": "[Image non disponible : {{filename}}]",
       "loadingFile": "Chargement de {{filename}}",
       "pastedText": "Texte collé",
