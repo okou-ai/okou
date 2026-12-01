@@ -71,12 +71,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Share messages from a card in the composer's place: Select all, one selection count, unselected messages faded back, and a Copy link action once the link exists.",
     enabled: true,
   },
-  [FeatureSwitchKey.OnboardingMultipleOutputs]: {
-    maintainer: "scarlettx@okou.ai",
-    description:
-      "Honor multiple output formats selected by onboarding task links.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ArtifactThreePointTiming]: {
     maintainer: "bingjie@okou.ai",
     description:
