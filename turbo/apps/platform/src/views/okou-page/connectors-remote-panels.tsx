@@ -21,7 +21,7 @@ export function RemoteControlPanel({ covered }: { readonly covered: boolean }) {
   if (enabled.state === "hasData" && enabled.data) {
     return (
       <div key={session} ref={mount}>
-        <RemoteDeviceDirectory covered={covered} />
+        <RemoteDeviceDirectory />
       </div>
     );
   }

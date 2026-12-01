@@ -12,6 +12,7 @@ import {
 import {
   RemoteNetworkCredentialHelp,
   useRemoteNetworkSaveLabel,
+  useRemoteNetworkGuidePage,
 } from "./remote-network-help.tsx";
 import { remoteNetworkScopeStatus$ } from "../../signals/remote-network-scope.ts";
 import {
@@ -416,15 +417,20 @@ export function CloudflareAccessDialog({
   const { title, description } = useCloudflareAccessDialogCopy(dialog?.kind);
   const scopeStatus = useGet(remoteNetworkScopeStatus$);
   const isSaving = saving.state === "loading";
+  const guide = useRemoteNetworkGuidePage("cloudflare");
   const visible = useRemoteNetworkEditorVisible(inline, dialog);
   if (!dialog || !visible) {
     return null;
   }
   const destructive = dialog.kind === "delete";
+  const saveDisabled =
+    isSaving || uncertain || !!scopeStatus.error || !!conflict;
   return (
     <RemoteEditorFrame
       key={`${dialog.identity}:${dialog.kind}:${dialog.config?.id ?? "new"}`}
       wide={inline}
+      formLayout
+      entry={guide}
       title={title}
       description={description}
       busy={isSaving}
@@ -433,12 +439,15 @@ export function CloudflareAccessDialog({
       <form
         id="remote-network-cloudflare"
         ref={mount}
-        className="flex min-h-0 min-w-0 flex-col gap-4"
+        hidden={Boolean(guide)}
+        className={
+          guide ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col gap-4"
+        }
         autoComplete="off"
         aria-busy={isSaving}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!isSaving && !uncertain && !scopeStatus.error && !conflict) {
+          if (!saveDisabled) {
             detach(save(event.currentTarget, signal), Reason.DomCallback);
           }
         }}
@@ -463,9 +472,7 @@ export function CloudflareAccessDialog({
             return $.cloudflareAccess.cancel;
           })}
           cancelDisabled={isSaving}
-          submitDisabled={
-            isSaving || uncertain || !!conflict || !!scopeStatus.error
-          }
+          submitDisabled={saveDisabled}
           destructive={destructive}
           submitLabel={
             isSaving

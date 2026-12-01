@@ -7,7 +7,10 @@ import {
   RemoteNetworkSummary,
   RemoteNetworkDeleteAction,
 } from "./remote-network-summary.tsx";
-import { useRemoteNetworkSaveLabel } from "./remote-network-help.tsx";
+import {
+  useRemoteNetworkSaveLabel,
+  useRemoteNetworkGuidePage,
+} from "./remote-network-help.tsx";
 import { remoteNetworkScopeStatus$ } from "../../signals/remote-network-scope.ts";
 import {
   RemoteEditorFrame,
@@ -363,10 +366,13 @@ function TailscaleDialogForm({
   } = useTailscaleFormSubmission(saveAction, dialog);
   const close = useSet(closeTailscaleDialog$);
   const mount = useSet(mountTailscaleForm$);
+  const guide = useRemoteNetworkGuidePage("tailscale");
   return (
     <RemoteEditorFrame
       key={`${dialog.identity}:${dialog.kind}:${dialog.config?.id ?? "new"}`}
       wide={inline}
+      formLayout
+      entry={guide}
       title={title}
       description={description}
       busy={busy}
@@ -376,7 +382,10 @@ function TailscaleDialogForm({
         id="remote-network-tailscale"
         ref={mount}
         autoComplete="off"
-        className="flex min-h-0 min-w-0 flex-col gap-4"
+        hidden={Boolean(guide)}
+        className={
+          guide ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col gap-4"
+        }
         aria-busy={busy}
         onSubmit={(event) => {
           event.preventDefault();

@@ -1,8 +1,7 @@
 import { openRemoteNetworkGuide$ } from "./remote-network-guide.ts";
 import {
   remoteDevicesEnabled$,
-  deviceConnectionSearch$,
-  setDeviceConnectionSearch$,
+  moveRemoteDeviceConnection$,
   selectedRemoteDeviceId$,
 } from "./remote-devices.ts";
 import {
@@ -253,6 +252,7 @@ export function clearRemoteSetupParams(params: URLSearchParams) {
     "vncNetwork",
     "vncSsh",
     "computerUseStep",
+    "pairConnection",
   ]) {
     params.delete(key);
   }
@@ -391,13 +391,6 @@ export const leaveRemoteSetup$ = command(({ get, set }) => {
   }
   set(updateSearchParams$, params);
 });
-const finishAttachedConnection$ = command(({ get, set }) => {
-  set(leaveRemoteSetup$);
-  if (get(deviceConnectionSearch$)) {
-    set(setDeviceConnectionSearch$, "");
-  }
-});
-
 export const enterRemoteSetup$ = command(
   (
     { get, set },
@@ -464,6 +457,65 @@ export const startComputerSetup$ = command(({ get, set }) => {
   params.delete("networkConnections");
   set(updateSearchParams$, params);
 });
+export type PairedConnectionKind = "desktop" | "ios";
+
+export const pairedConnectionKind$ = computed((get) => {
+  const kind = get(searchParams$).get("pairConnection");
+  return get(remoteSetup$)?.step === "entry" &&
+    (kind === "desktop" || kind === "ios")
+    ? kind
+    : null;
+});
+
+export const choosePairedConnectionKind$ = command(
+  ({ get, set }, kind: PairedConnectionKind | null) => {
+    const params = new URLSearchParams(get(searchParams$));
+    params.delete("computerUseStep");
+    if (kind) {
+      params.set("pairConnection", kind);
+    } else {
+      params.delete("pairConnection");
+    }
+    set(updateSearchParams$, params);
+  },
+);
+
+export const attachPairedConnection$ = command(
+  async (
+    { get, set },
+    kind: PairedConnectionKind,
+    id: string,
+    sourceId: string,
+    signal: AbortSignal,
+  ) => {
+    const target = get(selectedRemoteDeviceId$);
+    const location = get(searchParams$);
+    const owner = get(authenticatedSessionKey$);
+    if (
+      !target ||
+      !owner ||
+      target === sourceId ||
+      location.get("pairConnection") !== kind
+    ) {
+      return;
+    }
+    await set(
+      moveRemoteDeviceConnection$,
+      { id, kind },
+      sourceId,
+      target,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (
+      get(searchParams$) === location &&
+      get(authenticatedSessionKey$) === owner
+    ) {
+      set(leaveRemoteSetup$);
+    }
+  },
+);
+
 export const closeRemoteComputerUseSetup$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(searchParams$));
   params.set("setup", "add");
@@ -681,7 +733,7 @@ export const saveRemoteSsh$ = command(
       get(remoteSetup$)?.flowId === current.flowId
     ) {
       if (deviceId && get(selectedRemoteDeviceId$) === deviceId) {
-        set(finishAttachedConnection$);
+        set(leaveRemoteSetup$);
         return savedId;
       }
       set(updateRemoteSetup$, {
@@ -721,7 +773,7 @@ export const saveRemoteVnc$ = command(
       get(remoteSetup$)?.flowId === current.flowId
     ) {
       if (deviceId && get(selectedRemoteDeviceId$) === deviceId) {
-        set(finishAttachedConnection$);
+        set(leaveRemoteSetup$);
         return savedId;
       }
       set(updateRemoteSetup$, {

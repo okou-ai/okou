@@ -1,3 +1,4 @@
+import { CreateRemoteCredentialDialog } from "./remote-credential-create.tsx";
 import { RemoteDialogFooter } from "./remote-form-footer.tsx";
 import {
   type LoadableState,
@@ -22,7 +23,7 @@ import {
   setConnectorsSearch$,
 } from "../../signals/okou-page/settings/connectors.ts";
 import {
-  remoteDirectoryType$,
+  directoryCredentialCreation$,
   mountRemoteCredentialDirectory$,
   openDirectoryCredential$,
   credentialDetailsParams,
@@ -40,7 +41,6 @@ import {
   RemoteCredentialCard,
   RemoteCredentialDetails,
 } from "./remote-credential-card.tsx";
-import { RemoteDirectoryTypeFilter } from "./remote-directory-type-filter.tsx";
 import { SshDialog } from "./ssh-management.tsx";
 import { VncDialog } from "./vnc-dialog.tsx";
 import { SshLoadError } from "./ssh-load-error.tsx";
@@ -214,6 +214,7 @@ function CredentialDirectoryDialogs({
 }: {
   readonly records: readonly DirectoryCredential[];
 }) {
+  const creating = useGet(directoryCredentialCreation$);
   const params = useGet(searchParams$);
   const update = useSet(updateSearchParams$);
   const ssh = useLastResolved(sshDialog$);
@@ -237,8 +238,14 @@ function CredentialDirectoryDialogs({
         ) : (
           <UnavailableCredential selected={selected} onClose={close} />
         ))}
-      <SshDialog />
-      <VncDialog />
+      {creating ? (
+        <CreateRemoteCredentialDialog protocol={creating} />
+      ) : (
+        <>
+          {ssh?.kind !== "create-credential" && <SshDialog />}
+          {vnc?.kind !== "create-credential" && <VncDialog />}
+        </>
+      )}
     </>
   );
 }
@@ -249,23 +256,24 @@ export function RemoteCredentialsPanel() {
   const search = useGet(connectorsSearch$);
   const setSearch = useSet(setConnectorsSearch$);
   const term = search.trim().toLocaleLowerCase();
-  const filter = useGet(remoteDirectoryType$);
   const inventories = useCredentialInventories();
-  const groups = inventories
-    .filter(({ protocol }) => {
-      return (filter !== "ssh" && filter !== "vnc") || filter === protocol;
-    })
-    .map((group) => {
-      return {
-        ...group,
-        records: group.records.filter((row) => {
-          return matchesCredential(row, term);
-        }),
-      };
-    });
-  const firstAvailable = groups.find((group) => {
+  const groups = inventories.map((group) => {
+    return {
+      ...group,
+      records: group.records.filter((row) => {
+        return matchesCredential(row, term);
+      }),
+    };
+  });
+  // Existing protocol-specific bookmarks still open their preferred credential editor.
+  const preferred = useGet(searchParams$).get("type");
+  const available = inventories.filter((group) => {
     return group.available;
   });
+  const firstAvailable =
+    available.find((group) => {
+      return group.protocol === preferred;
+    }) ?? available[0];
   const pending = groups.some((group) => {
     return group.state === "loading";
   });
@@ -279,7 +287,7 @@ export function RemoteCredentialsPanel() {
   return (
     <div ref={mount} className="grid min-w-0 gap-5">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 basis-full @sm:basis-0 @sm:flex-1">
+        <div className="min-w-0 flex-1">
           <ConnectorDirectorySearch
             id="connector-directory-search"
             value={search}
@@ -289,7 +297,6 @@ export function RemoteCredentialsPanel() {
             })}
           />
         </div>
-        <RemoteDirectoryTypeFilter />
         <div className="ml-auto">
           <DirectoryAddButton
             label={t(($) => {

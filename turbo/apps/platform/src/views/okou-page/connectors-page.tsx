@@ -1,3 +1,13 @@
+import { authenticatedSessionKey$ } from "../../signals/auth.ts";
+import {
+  remoteDeviceCreation$,
+  remoteDevicesEnabled$,
+  selectedRemoteDeviceId$,
+} from "../../signals/remote-devices.ts";
+import {
+  CreateRemoteDeviceDialog,
+  SelectedRemoteDevice,
+} from "./remote-device-directory.tsx";
 import {
   BuiltinConnectorAccountDialogs,
   useBuiltinConnectorConnectHandlers,
@@ -91,6 +101,7 @@ import { ConnectorAccessManagementDialog } from "./components/settings/connector
 import { managedConnectorAccessSlug$ } from "../../signals/okou-page/settings/connector-access-management.ts";
 import { noConnectorImg } from "./platform-assets.ts";
 import {
+  DialogFlow,
   surfaceVariants,
   Button,
   DropdownMenu,
@@ -1118,6 +1129,54 @@ function ConnectorsCurrentScopeContent({
   return <ConnectorsDirectoryContent builtin={<BuiltinDirectoryPanel />} />;
 }
 
+function RemoteAccessDialogs() {
+  const scope = useGet(connectorsScope$);
+  const session = useGet(authenticatedSessionKey$);
+  const setup = useGet(remoteSetup$);
+  const resource = useGet(remoteResource$);
+  const network = useGet(remoteNetworkPage$);
+  const devices = useLastResolved(remoteDevicesEnabled$);
+  const creating = useGet(remoteDeviceCreation$);
+  const deviceId = useGet(selectedRemoteDeviceId$);
+  if (network || (scope === "private-network" && resource)) {
+    return (
+      <DialogFlow key={session} maxWidth="2xl" height={600}>
+        {network ? <RemoteNetworkPage /> : <RemoteResourcePage />}
+      </DialogFlow>
+    );
+  }
+  if (devices && scope === "remote-control" && (deviceId || creating)) {
+    return (
+      <DialogFlow
+        key={session}
+        maxWidth="xl"
+        height={600}
+        finalFocus={() => {
+          return (
+            document.getElementById(`remote-device-${deviceId}`) ??
+            document.getElementById("remote-directory-add")
+          );
+        }}
+      >
+        {creating ? (
+          <CreateRemoteDeviceDialog />
+        ) : setup ? (
+          <RemoteConnectionSetup />
+        ) : resource ? (
+          <RemoteResourcePage />
+        ) : (
+          <SelectedRemoteDevice />
+        )}
+      </DialogFlow>
+    );
+  }
+  return setup ? (
+    <RemoteConnectionSetup />
+  ) : resource ? (
+    <RemoteResourcePage />
+  ) : null;
+}
+
 export function ConnectorsPage() {
   const setup = useGet(remoteSetup$);
   const resource = useGet(remoteResource$);
@@ -1127,13 +1186,7 @@ export function ConnectorsPage() {
       <ConnectorsDirectoryPage
         covered={Boolean(network || setup || resource)}
       />
-      {network ? (
-        <RemoteNetworkPage />
-      ) : setup ? (
-        <RemoteConnectionSetup />
-      ) : resource ? (
-        <RemoteResourcePage />
-      ) : null}
+      <RemoteAccessDialogs />
     </>
   );
 }
