@@ -92,9 +92,10 @@ class RuntimeInputs(unittest.TestCase):
             alias = self.runtime / "usr/lib" / multiarch / name
             actual = alias.with_name(alias.name + ".canary")
             actual.parent.mkdir(parents=True, exist_ok=True)
-            actual.write_bytes(b"inert integrity canary: " + name.encode())
+            content = b"inert integrity canary: " + name.encode()
+            actual.write_bytes(content)
             alias.symlink_to(actual.name)
-            files[str(actual.relative_to(self.runtime))] = hashlib.sha256(actual.read_bytes()).hexdigest()
+            files[str(actual.relative_to(self.runtime))] = hashlib.sha256(content).hexdigest()
         tools = ("usr/sbin/kdb5_util", "usr/sbin/kadmin.local", "usr/sbin/krb5kdc",
                  "usr/bin/kinit.mit", "usr/bin/kvno", "usr/bin/klist.mit")
         if full_qemu:
@@ -102,8 +103,9 @@ class RuntimeInputs(unittest.TestCase):
         for name in tools:
             path = self.runtime / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(b"inert nonexecutable input canary: " + name.encode())
-            files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+            content = b"inert nonexecutable input canary: " + name.encode()
+            path.write_bytes(content)
+            files[name] = hashlib.sha256(content).hexdigest()
         architecture = {"x86_64-linux-gnu": "amd64", "aarch64-linux-gnu": "arm64"}[multiarch]
         packages = {name: {"version": "1.20.1-6ubuntu2", "architecture": architecture} for name in (
             "libgssapi-krb5-2", "libkrb5-3", "libk5crypto3", "libkrb5support0",
@@ -210,15 +212,17 @@ class RuntimeInputs(unittest.TestCase):
         recipe = qemu_gssapi.REPO / 'crates/rfb-client/tests/fixtures/prepare-qemu-gssapi-fixture.py'
         pins = qemu_gssapi.runpy.run_path(str(recipe))
         binary = self.runtime / 'usr/bin/qemu-system-x86_64'
-        binary.write_bytes((self.runtime / 'usr/bin/public-header.canary').read_bytes())
+        content = (self.runtime / 'usr/bin/public-header.canary').read_bytes()
+        binary.write_bytes(content)
         binary.chmod(0o755)
-        digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+        digest = hashlib.sha256(content).hexdigest()
         baseline['files'][str(binary.relative_to(self.runtime))] = digest
         for name in pins['RUNTIME_DATA']:
             path = self.runtime / 'usr/share/qemu' / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(b'public nonexecuted runtime-data canary: ' + name.encode())
-            baseline['files'][str(path.relative_to(self.runtime))] = hashlib.sha256(path.read_bytes()).hexdigest()
+            content = b'public nonexecuted runtime-data canary: ' + name.encode()
+            path.write_bytes(content)
+            baseline['files'][str(path.relative_to(self.runtime))] = hashlib.sha256(content).hexdigest()
         baseline['immutableTree'] = qemu_gssapi.measure_immutable_tree(self.runtime)
         baseline['fullQemuProvider'] = 'source-pinned-private-noble-v2'
         baseline['snapshot'] = pins['SNAPSHOT']
