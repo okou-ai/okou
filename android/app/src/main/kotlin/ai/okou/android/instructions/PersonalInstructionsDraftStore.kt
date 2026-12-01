@@ -65,7 +65,7 @@ class PersonalInstructionsDraftStore(
     private val guard = Any()
     private val latest = mutableMapOf<String, Write>()
     private val editors = mutableMapOf<String, PersonalInstructionsOwner>()
-    private val confirmed = mutableMapOf<String, Confirmed>()
+    private val confirmed = mutableMapOf<Pair<String, String>, Confirmed>()
     private var closed = false
     private val json = Json {
         encodeDefaults = true
@@ -73,8 +73,11 @@ class PersonalInstructionsDraftStore(
     }
 
     // Like the editor registry, the confirmed snapshots are accessed on Main.
+    private fun confirmedKey(identity: WorkspaceIdentity) =
+        identity.workspaceStorageKey() to identity.authorizationScope
+
     internal fun freshConfirmed(identity: WorkspaceIdentity): PersonalInstructions? {
-        val key = identity.workspaceStorageKey()
+        val key = confirmedKey(identity)
         val snapshot = confirmed[key] ?: return null
         if (snapshot.atMillis.isFreshMemorySnapshot(nowMillis())) return snapshot.value
         confirmed.remove(key)
@@ -84,11 +87,11 @@ class PersonalInstructionsDraftStore(
     internal fun rememberConfirmed(identity: WorkspaceIdentity, value: PersonalInstructions) {
         val now = nowMillis()
         confirmed.values.removeAll { !it.atMillis.isFreshMemorySnapshot(now) }
-        confirmed[identity.workspaceStorageKey()] = Confirmed(value, now)
+        confirmed[confirmedKey(identity)] = Confirmed(value, now)
     }
 
     internal fun forgetConfirmed(identity: WorkspaceIdentity) {
-        confirmed.remove(identity.workspaceStorageKey())
+        confirmed.remove(confirmedKey(identity))
     }
 
     // Presentation controllers attach on Main. Only attached identities retain a shared editor.

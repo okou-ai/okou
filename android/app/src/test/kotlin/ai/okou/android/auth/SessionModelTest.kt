@@ -789,7 +789,11 @@ class SessionModelTest : SessionModelTestFixture() {
             auth.selectAction = activate
             model.chooseWorkspace("org-b", generation)
             runCurrent()
-            assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
+            val next = requireNotNull(model.uiState.value.ready)
+            assertEquals("org-b", next.identity.workspaceId)
+            assertTrue(original.entries !== next.entries)
+            assertTrue(original.settings !== next.settings)
+            assertTrue(original.search !== next.search)
             assertTrue(resources.first().closed)
             assertNull(model.uiState.value.workspaceSwitch)
         }
