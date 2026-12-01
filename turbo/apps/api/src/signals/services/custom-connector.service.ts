@@ -2154,7 +2154,6 @@ export const createCustomConnector$ = command(
       prepareCustomConnectorNetworkBinding$,
       {
         orgId: args.orgId,
-        userId: args.userId,
         requested: args.input.networkBinding,
         headers: v.headerInjections,
         targets: v.kind === "http" ? v.prefixTemplates : [v.endpoint],
@@ -2878,7 +2877,6 @@ export const updateCustomConnectorDefinition$ = command(
       prepareCustomConnectorNetworkBinding$,
       {
         orgId: args.orgId,
-        userId: args.userId,
         requested: args.input.networkBinding,
         current: existingConnector.networkBinding,
         headers: prepared.definition.headerInjections,

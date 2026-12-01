@@ -273,10 +273,29 @@ interface CustomConnectorOAuth2ProviderOptions {
   readonly identityAudience?: string;
 }
 
+function mockOAuthProviderDns(context: TestContext, urls: readonly string[]) {
+  const hosts = new Set(
+    urls.map((url) => {
+      return new URL(url).hostname;
+    }),
+  );
+  const resolve4 = context.mocks.dns.resolve4.getMockImplementation();
+  context.mocks.dns.resolve4.mockImplementation(async (hostname) => {
+    if (hosts.has(hostname)) {
+      return ["8.8.8.8"];
+    }
+    return (await resolve4?.(hostname)) ?? [];
+  });
+  if (!context.mocks.dns.resolve6.getMockImplementation()) {
+    context.mocks.dns.resolve6.mockResolvedValue([]);
+  }
+}
+
 export function mockCustomConnectorOAuth2Provider(
-  _context: TestContext,
+  context: TestContext,
   options: CustomConnectorOAuth2ProviderOptions = {},
 ): CustomConnectorOAuth2ProviderRecorder {
+  mockOAuthProviderDns(context, [CUSTOM_CONNECTOR_OAUTH2_ISSUER]);
   const tokenBodies: URLSearchParams[] = [];
   const authorizationHeaders: (string | null)[] = [];
   const initialRefreshToken =
@@ -534,7 +553,7 @@ function automaticOAuthTokenAuthMethods(
 }
 
 export function mockAutomaticMcpOAuthProvider(
-  _context: TestContext,
+  context: TestContext,
   options: AutomaticMcpOAuthProviderOptions,
 ): AutomaticMcpOAuthProviderRecorder {
   const endpoint =
@@ -550,6 +569,7 @@ export function mockAutomaticMcpOAuthProvider(
     jwksUrl,
     userInfoUrl,
   } = automaticOAuthProviderUrls(options);
+  mockOAuthProviderDns(context, [endpoint, issuer, tokenUrl, userInfoUrl]);
   const resourceMetadata = {
     resource: options.resource ?? endpoint,
     scopes_supported: [...(options.metadataScopes ?? ["metadata-fallback"])],

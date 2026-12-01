@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
 
 import { cloudflareAccessContract } from "@okouai/api-contracts/contracts/cloudflare-access";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   customConnectorByIdContract,
   customConnectorProposalContract,
@@ -14,7 +12,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { cloudflareAccessRoutes } from "../cloudflare-access";
 import { customConnectorsRoutes } from "../custom-connectors";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRouteMocks } from "./helpers/route-test";
 import { useSecretKmsProbe } from "./helpers/secret-kms-probe";
@@ -39,22 +36,6 @@ const connectorById = () => {
   );
 };
 
-async function enableNetworkBinding(enabled: boolean) {
-  await accept(
-    setupApp({ context, routes: featureSwitchesRoutes })(
-      featureSwitchesContract,
-    ).update({
-      headers,
-      body: {
-        switches: {
-          [FeatureSwitchKey.CustomConnectorCloudflareAccess]: enabled,
-        },
-      },
-    }),
-    [200],
-  );
-}
-
 async function actor() {
   const bdd = createBddApi(context);
   const identity = bdd.user({ orgRole: "org:admin" });
@@ -68,7 +49,6 @@ test.each(["http", "mcp"] as const)(
   async (kind) => {
     useSecretKmsProbe();
     await actor();
-    await enableNetworkBinding(true);
     const config = (
       await accept(
         configs().create({
@@ -175,7 +155,6 @@ test.each(["http", "mcp"] as const)(
             );
       expect(denied.body.error.message.toLowerCase()).toContain("connector");
     }
-    await enableNetworkBinding(false);
     const cleared = (
       await accept(
         connectorById().update({
@@ -329,60 +308,59 @@ test.each(["http", "mcp"] as const)(
   },
 );
 
-test.each([
-  {
+test("rejects an unavailable organization gateway without dropping the requested binding", async () => {
+  await actor();
+  const networkBinding = {
     type: "cloudflare_access" as const,
     configId: randomUUID(),
-  },
-])(
-  "a disabled feature rejects a new binding without dropping it: %j",
-  async (networkBinding) => {
-    await actor();
-    const definition = {
-      displayName: "No early activation",
-      prefixTemplates: ["https://api.example.com/"],
-      authMode: "none" as const,
-      fields: [],
-      headerInjections: [],
-      queryInjections: [],
-    };
-    await accept(
-      connectors().create({ headers, body: { ...definition, networkBinding } }),
-      [400],
-    );
-    await accept(
-      setupApp({ context, routes: customConnectorsRoutes })(
-        customConnectorProposalContract,
-      ).save({
-        headers,
-        body: {
-          proposal: { ...definition, operation: "create", networkBinding },
-          values: [],
-        },
-      }),
-      [400],
-    );
-    expect(
-      (await accept(connectors().list({ headers }), [200])).body.connectors,
-    ).toStrictEqual([]);
-    const connector = (
-      await accept(connectors().create({ headers, body: definition }), [201])
-    ).body;
-    await accept(
-      connectorById().update({
-        headers,
-        params: { id: connector.id },
-        body: { ...definition, networkBinding },
-      }),
-      [400],
-    );
-    expect(
-      (
-        await accept(
-          connectorById().get({ headers, params: { id: connector.id } }),
-          [200],
-        )
-      ).body,
-    ).not.toHaveProperty("networkBinding");
-  },
-);
+  };
+  const definition = {
+    displayName: "Connector with a missing gateway",
+    prefixTemplates: ["https://api.example.com/"],
+    authMode: "none" as const,
+    fields: [],
+    headerInjections: [],
+    queryInjections: [],
+  };
+  const rejected = await accept(
+    connectors().create({ headers, body: { ...definition, networkBinding } }),
+    [400],
+  );
+  expect(rejected.body.error.message).toContain(
+    "available organization configuration",
+  );
+  await accept(
+    setupApp({ context, routes: customConnectorsRoutes })(
+      customConnectorProposalContract,
+    ).save({
+      headers,
+      body: {
+        proposal: { ...definition, operation: "create", networkBinding },
+        values: [],
+      },
+    }),
+    [400],
+  );
+  expect(
+    (await accept(connectors().list({ headers }), [200])).body.connectors,
+  ).toStrictEqual([]);
+  const connector = (
+    await accept(connectors().create({ headers, body: definition }), [201])
+  ).body;
+  await accept(
+    connectorById().update({
+      headers,
+      params: { id: connector.id },
+      body: { ...definition, networkBinding },
+    }),
+    [400],
+  );
+  expect(
+    (
+      await accept(
+        connectorById().get({ headers, params: { id: connector.id } }),
+        [200],
+      )
+    ).body,
+  ).not.toHaveProperty("networkBinding");
+});

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { cloudflareAccessContract } from "@okouai/api-contracts/contracts/cloudflare-access";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { settleIncludingAbort } from "../../utils";
@@ -32,16 +31,12 @@ async function scenario(
     | "redirect",
 ) {
   const owner = createPublicConnectorActor(context);
-  owner.ownsFeatureSwitches();
   await owner.run(async () => {
     context.mocks.dns.resolve4.mockResolvedValue(["8.8.8.8"]);
     context.mocks.dns.resolve6.mockResolvedValue([]);
     mockEnv("APP_URL", "https://app.okou.ai");
     mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     const actor = owner.actor;
-    await connectors.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.CustomConnectorCloudflareAccess]: true,
-    });
     createRouteMocks(context).clerk.session(
       actor.userId,
       actor.orgId,
@@ -346,7 +341,6 @@ test.each([
   "initializes MCP $registration with separate OAuth credentials (challenge: $challenge, Access: $networkBound, protected issuer: $protectedIssuer)",
   async ({ registration, challenge, networkBound, protectedIssuer }) => {
     const owner = createPublicConnectorActor(context);
-    owner.ownsFeatureSwitches();
     await owner.run(async () => {
       context.mocks.dns.resolve4.mockResolvedValue(["8.8.8.8"]);
       context.mocks.dns.resolve6.mockResolvedValue([]);
@@ -354,9 +348,11 @@ test.each([
       mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
       mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
       const actor = owner.actor;
-      await connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.CustomConnectorCloudflareAccess]: true,
-      });
+      createRouteMocks(context).clerk.session(
+        actor.userId,
+        actor.orgId,
+        "org:admin",
+      );
       const configs = setupApp({ context, routes: cloudflareAccessRoutes })(
         cloudflareAccessContract,
       );

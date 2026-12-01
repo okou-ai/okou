@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { cloudflareAccessContract } from "@okouai/api-contracts/contracts/cloudflare-access";
 import type { CustomConnectorNetworkIntent } from "@okouai/api-contracts/validators/custom-connector-network";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -12,7 +11,6 @@ import { createBddApi } from "./helpers/api-bdd";
 import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
 import { createFirewallApi } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createPublicFirewallFixture } from "./helpers/public-firewall-fixture";
 import { createRouteMocks } from "./helpers/route-test";
 import { useSecretKmsProbe } from "./helpers/secret-kms-probe";
@@ -157,10 +155,6 @@ test("chat account startup preserves HTTP/MCP network bindings and unbound Direc
     const runnerGroup = await runs.configureRunnerGroup();
     await fixture.fund();
     await runs.ensurePersonalSubscriptionModel(actor);
-    await connectors.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.CustomConnectorCloudflareAccess]: true,
-    });
-
     mocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
     const config = (
       await accept(
@@ -329,51 +323,6 @@ test("chat account startup preserves HTTP/MCP network bindings and unbound Direc
           },
         },
       });
-    }
-
-    await runs.requestCancelRun(actor, run.runId, [200]);
-    await createWebhookCallbackApi(context).requestAgentComplete(
-      {
-        runId: run.runId,
-        exitCode: 1,
-        error: "Finished network execution checks",
-      },
-      { authorization: `Bearer ${execution.sandboxToken}` },
-      [200],
-    );
-    await connectors.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.CustomConnectorCloudflareAccess]: false,
-    });
-    const disabled = await runs.createThreadRun(actor, {
-      model: "claude-fable-5-1",
-      prompt:
-        "Keep bound connectors unavailable while network support is disabled",
-    });
-    fixture.registerRun(disabled.runId);
-    await runs.heartbeatRunner(runnerGroup);
-    const disabledExecution = await runs.executionInput(disabled.runId);
-    fixture.registerExecution(disabled.runId, disabledExecution.sandboxToken);
-    for (const { connector, bound } of selected) {
-      const entry = disabledExecution.firewalls?.find((candidate) => {
-        return (
-          candidate.kind === "inline" &&
-          candidate.customConnectorId === connector.id
-        );
-      });
-      if (bound) {
-        expect(entry).toBeUndefined();
-        expect(disabledExecution.connectorRuntimeTargets).not.toContainEqual(
-          expect.objectContaining({ customConnectorId: connector.id }),
-        );
-      } else {
-        expect(entry).toMatchObject({ kind: "inline" });
-        if (!entry || entry.kind !== "inline") {
-          throw new Error(
-            "Expected the unbound custom connector to remain available",
-          );
-        }
-        expect(entry.firewall.apis[0]).not.toHaveProperty("networkIntent");
-      }
     }
   });
 });

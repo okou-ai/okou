@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cloudflareAccessContract } from "@okouai/api-contracts/contracts/cloudflare-access";
 import type { CustomConnectorNetworkIntent } from "@okouai/api-contracts/validators/custom-connector-network";
 
@@ -237,9 +236,6 @@ async function setupCustomOAuthFirewall(
 async function bindCustomOAuthNetwork(
   custom: Awaited<ReturnType<typeof setupCustomOAuthFirewall>>,
 ) {
-  await custom.connectors.updateFeatureSwitches(custom.actor, {
-    [FeatureSwitchKey.CustomConnectorCloudflareAccess]: true,
-  });
   mocks.clerk.session(custom.actor.userId, custom.actor.orgId, "org:admin");
   const api = setupApp({ context, routes: cloudflareAccessRoutes })(
     cloudflareAccessContract,
@@ -539,12 +535,6 @@ test("custom network admission is explicitly opted in and leaves installed Runne
     const legacy = await custom.request(custom.account.id, false);
     expect(legacy.status).toBe(200);
     expect(legacy.body).not.toHaveProperty("networkAdmission");
-    await custom.connectors.updateFeatureSwitches(custom.actor, {
-      [FeatureSwitchKey.CustomConnectorCloudflareAccess]: true,
-    });
-    const installedRunner = await custom.request(custom.account.id, false);
-    expect(installedRunner.status).toBe(legacy.status);
-    expect(installedRunner.body).toStrictEqual(legacy.body);
     const admitted = await custom.request(custom.account.id, false, true);
     expect(admitted.status).toBe(200);
     expect(admitted.body).toMatchObject({
@@ -566,9 +556,6 @@ test("run network admission uses current bindings and rotation independently of 
       {},
       fixture,
     );
-    await custom.connectors.updateFeatureSwitches(custom.actor, {
-      [FeatureSwitchKey.CustomConnectorCloudflareAccess]: true,
-    });
     mocks.clerk.session(custom.actor.userId, custom.actor.orgId, "org:admin");
     const api = setupApp({ context, routes: cloudflareAccessRoutes })(
       cloudflareAccessContract,

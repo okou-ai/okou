@@ -8,7 +8,6 @@ export enum FeatureSwitchKey {
   ComposerVoiceMessages = "composerVoiceMessages",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   PhoneUse = "_phoneUse",
-  CustomConnectorCloudflareAccess = "customConnectorCloudflareAccess",
   MemberConnectorAccountAccess = "memberConnectorAccountAccess",
   RemoteDevices = "remoteDevices",
   EmailIntegration = "emailIntegration",

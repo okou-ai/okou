@@ -1250,7 +1250,7 @@ export const startCustomConnectorOAuth2$ = command(
     }
     const network = await set(
       prepareCustomConnectorNetworkFetch$,
-      { connector, userId: args.userId },
+      { connector },
       signal,
     );
     let prepared: PreparedOAuthStart;
@@ -1519,7 +1519,7 @@ export const startCustomConnectorAutomaticOAuthReauthorization$ = command(
     const state = generateConnectorOAuthState();
     const network = await set(
       prepareCustomConnectorNetworkFetch$,
-      { connector, userId: args.userId },
+      { connector },
       signal,
     );
     const preparedResult = await settle(
@@ -2405,7 +2405,7 @@ const resolveCustomConnectorOAuth2AccessToken$ = command(
     }
     const network = await set(
       prepareCustomConnectorNetworkFetch$,
-      { connector: args.connector, userId: args.userId },
+      { connector: args.connector },
       signal,
     );
     const refreshResult = await set(
@@ -2581,7 +2581,7 @@ const refreshAutomaticOAuthAccessToken$ = command(
     }
     const network = await set(
       prepareCustomConnectorNetworkFetch$,
-      { connector, userId: args.userId },
+      { connector },
       signal,
     );
     const refreshResult = await settle(
