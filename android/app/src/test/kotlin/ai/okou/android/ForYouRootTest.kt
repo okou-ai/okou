@@ -5,8 +5,10 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.foryou.ForYouService
+import android.graphics.Insets
 import android.net.Uri
 import android.os.Looper
+import android.view.WindowInsets
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -27,6 +29,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
@@ -379,6 +382,45 @@ class ForYouRootTest {
         val attempts = fixture.composer.requests.filter { it.path == "/api/chat/events" }
         assertEquals(2, attempts.size)
         assertEquals(attempts[0].body.clone().readUtf8(), attempts[1].body.clone().readUtf8())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h470dp")
+    fun theDirectionEditorStaysVisibleWhenTheImeFillsAShortWindow() {
+        openFeed()
+        compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
+        awaitDestination("Personal chat")
+        val toolbar = compose.onNodeWithText(label(R.string.for_you))
+        val input = compose.onNodeWithTag("message_input")
+        val close = compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor))
+        toolbar.assertIsDisplayed()
+
+        val statusHeight = with(compose.density) { 24.dp.roundToPx() }
+        val keyboardHeight = with(compose.density) { 344.dp.roundToPx() }
+        fun setImeVisible(visible: Boolean) {
+            val statusBars = WindowInsets.Type.statusBars()
+            val ime = WindowInsets.Type.ime()
+            compose.runOnIdle {
+                val insets =
+                    WindowInsets.Builder()
+                        .setInsets(statusBars, Insets.of(0, statusHeight, 0, 0))
+                        .setVisible(statusBars, true)
+                        .setInsets(ime, Insets.of(0, 0, 0, if (visible) keyboardHeight else 0))
+                        .setVisible(ime, visible)
+                        .build()
+                compose.activity.window.decorView.dispatchApplyWindowInsets(insets)
+            }
+        }
+
+        setImeVisible(true)
+        toolbar.assertDoesNotExist()
+        awaitDestination("Personal chat")
+        input.assertIsDisplayed()
+        close.assertIsDisplayed()
+
+        setImeVisible(false)
+        toolbar.assertIsDisplayed()
+        input.assertIsDisplayed()
     }
 
     @Test

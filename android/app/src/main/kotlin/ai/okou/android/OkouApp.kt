@@ -123,6 +123,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -130,6 +131,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -200,7 +202,7 @@ private data class ChatMoveTarget(val threadId: String, val fromList: Boolean)
 
 private data class WorkflowDraftError(val workflowId: String?, val message: Int)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun OkouApp(
     chats: ChatListModel?,
@@ -481,6 +483,12 @@ internal fun OkouApp(
             !showArtifacts &&
             !showWorkflows &&
             !showingConnectors
+    // Give the direction editor the toolbar's space while typing in a short window.
+    val compactForYouEditor =
+        forYouVisible &&
+            isShortWindowHeight(window.height) &&
+            WindowInsets.isImeVisible &&
+            forYouState?.value?.direction != null
     DisposableEffect(forYou, forYouVisible) {
         forYou?.visible(forYouVisible, forYouPositions.lastId)
         onDispose { if (forYouVisible) forYou?.visible(false) }
@@ -2083,7 +2091,7 @@ internal fun OkouApp(
             }
         },
         topBar = {
-            if (!showingFind && codeVisit == null) {
+            if (!showingFind && codeVisit == null && !compactForYouEditor) {
                 if (settings == null && listWidth == null && showList && !searchActive) {
                     Box(Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets)) {
                         listToolbar()
@@ -2477,6 +2485,7 @@ internal fun OkouApp(
                                                 attachmentPicker,
                                                 forYouPositions,
                                                 wide = listWidth != null,
+                                                compactEditor = compactForYouEditor,
                                             )
                                     is WorkspaceTarget.Chat ->
                                         conversations.Content(target.id) {
