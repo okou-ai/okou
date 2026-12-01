@@ -258,6 +258,85 @@ describe("Builtin device-auth session creation", () => {
     );
   });
 
+  it("connector-device-auth-session-read-001 keeps an owned device session private before and after completion", async () => {
+    const owner = await deviceOwner();
+    const peer = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
+    const otherWorkspace = bdd.user({ userId: owner.userId });
+    const provider = mockTestOAuthDeviceConnectorProvider();
+    provider.setSubject("device-session-owner");
+    const session = await start(owner);
+
+    function denied(
+      actor: ApiTestUser,
+      connectorSlug: string,
+      sessionToken: string,
+    ) {
+      return accept(
+        deviceAuth.poll({
+          headers: auth(actor),
+          params: { connectorSlug, sessionId: session.sessionId },
+          body: { sessionToken },
+        }),
+        [404],
+      );
+    }
+    async function checkMismatches() {
+      const mismatchedOwner = await Promise.all([
+        denied(owner, slug, "unrelated-session-token"),
+        denied(owner, "test-oauth", session.sessionToken),
+      ]);
+      const wrongUser = await denied(peer, slug, session.sessionToken);
+      const wrongWorkspace = await denied(
+        otherWorkspace,
+        slug,
+        session.sessionToken,
+      );
+      for (const response of [...mismatchedOwner, wrongUser, wrongWorkspace]) {
+        expect(response.body).toStrictEqual({
+          error: {
+            code: "NOT_FOUND",
+            message: "OAuth device authorization session not found",
+          },
+        });
+      }
+    }
+
+    await checkMismatches();
+    await expect(roles(owner)).resolves.toStrictEqual([]);
+    const completed = await poll(owner, session);
+    expect(completed.body).toMatchObject({ status: "complete" });
+    if (completed.body.status !== "complete") {
+      throw new Error("Expected the member's valid poll to complete");
+    }
+    const { connectionId } = completed.body;
+    await checkMismatches();
+    const replay = await poll(owner, session);
+    expect(replay.body).toStrictEqual({ status: "complete", connectionId });
+    expect(replay.body).toStrictEqual(completed.body);
+    const accounts = await accept(
+      accountClient.connections({
+        headers: auth(owner),
+        query: { kind: "builtin", connectorSlug: slug, limit: 100 },
+      }),
+      [200],
+    );
+    expect(accounts.body.connections).toStrictEqual([
+      expect.objectContaining({
+        id: connectionId,
+        isDefault: true,
+        authMethod: "oauth",
+        connectionStatus: "connected",
+        externalId: "device-session-owner",
+      }),
+    ]);
+    expect(JSON.stringify([replay.body, accounts.body])).not.toContain(
+      session.sessionToken,
+    );
+    expect(JSON.stringify([replay.body, accounts.body])).not.toContain(
+      "test-device-access",
+    );
+  });
+
   it("connector-device-auth-session-creation-002 (1/2) rejects reconnect to the deleted account", async () => {
     const provider = mockTestOAuthDeviceConnectorProvider();
     const { owner, deleted } = await ownerWithDeletedAccount(provider);
