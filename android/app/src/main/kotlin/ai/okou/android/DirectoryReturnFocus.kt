@@ -21,6 +21,8 @@ import kotlin.math.abs
 
 /** Owns one transient row return for the current directory visit. */
 internal class DirectoryReturnFocus {
+    data class RowPosition(val key: String, val index: Int)
+
     class Request(
         val rowKey: String,
         val inputMode: InputMode,
@@ -116,7 +118,7 @@ internal fun Modifier.restoreDirectoryFocus(
     fallback: FocusRequester,
     rowEnabled: Boolean,
     requestMissingRowAlternative: (DirectoryReturnFocus.Request) -> Boolean = { false },
-    rowIndex: Int? = null,
+    revealRow: DirectoryReturnFocus.RowPosition? = null,
     refreshInProgress: Boolean = false,
 ): Modifier {
     if (!ready) return observeReturnFocus(returnFocus)
@@ -131,14 +133,18 @@ internal fun Modifier.restoreDirectoryFocus(
         return this
     }
     val rowOffset = request.rowOffset
-    if (rowOffset != null && rowIndex != null) {
-        var scrolled by remember(request, rowIndex) { mutableStateOf(false) }
+    if (rowOffset != null && revealRow != null) {
+        var scrolled by remember(request, revealRow) { mutableStateOf(false) }
         if (!scrolled) {
-            LaunchedEffect(request, position, rowIndex) {
-                position.scrollToItem(rowIndex, scrollOffset = -rowOffset)
-                // A shorter window can place the saved offset outside the viewport.
-                if (position.layoutInfo.visibleItemsInfo.none { it.key == request.rowKey }) {
-                    position.scrollToItem(rowIndex)
+            LaunchedEffect(request, position, revealRow) {
+                if (rowEnabled) position.scrollToItem(revealRow.index, scrollOffset = -rowOffset)
+                // A shorter window or a different search can leave the return target offscreen.
+                if (
+                    position.layoutInfo.visibleItemsInfo.none {
+                        it.key == revealRow.key && it.index == revealRow.index
+                    }
+                ) {
+                    position.scrollToItem(revealRow.index)
                 }
                 scrolled = true
             }

@@ -352,6 +352,46 @@ class ArtifactWorkflowResourcesApplication : ChatListApplication() {
 @Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h820dp", application = ChatListApplication::class)
 internal class ArtifactCatalogReturnRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h520dp")
+    fun closingFromAnotherSearchRevealsTheNeighborOfARemovedOpeningRow() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            val fixture = ArtifactApiFixture(app.fixture, extraFiles = 20)
+            fixture.install()
+            app.responseGate.countDown()
+            awaitText(fixture.sourceTitle)
+            compose.onNodeWithContentDescription("Artifacts").performClick()
+            val query = compose.onNodeWithTag("artifact_query")
+            query.performTextReplacement("launch")
+            compose.waitUntilDoesNotExist(hasText(fixture.checklist.title), 10_000)
+            awaitText(fixture.summary.title)
+
+            val openingItem = fixture.allItems.first { it.title == "Launch reference 12" }
+            val openingRow = hasText(openingItem.title) and hasTestTag("artifact_row")
+            compose.onNodeWithTag("artifact_list").performScrollToNode(openingRow)
+            val opened = compose.onNode(openingRow)
+            opened.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            opened.performKeyInput { pressKey(Key.Enter) }
+            compose.onNodeWithTag("artifact_preview_title").assertTextContains(openingItem.title)
+
+            fixture.removedCatalogIds = setOf(openingItem.id)
+            resumeArtifactRoute()
+            compose.waitUntilDoesNotExist(openingRow, 10_000)
+            query.performTextReplacement("checklist")
+            awaitText(fixture.checklist.title)
+
+            compose.onNodeWithContentDescription("Back to artifacts").performClick()
+
+            query.assertTextContains("launch")
+            compose.onNodeWithText("Launch reference 13").assertIsDisplayed().assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
     fun returningToTheOpeningSearchRefocusesWhenRefreshRemovesTheCachedRow() =
         verifyFocusAfterOpeningSearchRefresh(moveFocusToSearch = false)
 

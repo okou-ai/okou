@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchGroupHeading
@@ -105,6 +106,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.TimeZone
+import kotlin.math.abs
 
 private data class ArtifactCatalogListState(
     val page: ArtifactPage?,
@@ -162,8 +164,8 @@ internal fun ArtifactCatalogList(
     val rowFocus = remember { FocusRequester() }
     val rowStartPadding =
         ListItemDefaults.ContentPadding.calculateStartPadding(LocalLayoutDirection.current)
-    val returnRowIndex = restoreRow?.let(groups::rowIndex)
-    val hasReturnRow = returnRowIndex != null
+    val returnRow = returnRequest?.let { groups.returnRow(it.rowKey, it.previousIndex) }
+    val hasReturnRow = returnRow != null && returnRow.key == restoreRow
     val canChooseAlternative =
         restoreRow != null && !hasReturnRow && page?.items?.isNotEmpty() == true
 
@@ -190,7 +192,7 @@ internal fun ArtifactCatalogList(
                 requestMissingRowAlternative = { request ->
                     returnFocus.requestNearestVisibleRow(position, request.previousIndex)
                 },
-                rowIndex = returnRowIndex,
+                revealRow = returnRow,
                 refreshInProgress = reading == ArtifactCatalogRead.Refreshing,
             )
             .testTag("artifact_catalog"),
@@ -336,15 +338,27 @@ internal fun ArtifactCatalogList(
     }
 }
 
-private fun Map<ArtifactDay, List<ArtifactItem>>.rowIndex(id: String): Int? {
+private fun Map<ArtifactDay, List<ArtifactItem>>.returnRow(
+    openingKey: String,
+    openingIndex: Int?,
+): RowPosition? {
     var firstRowIndex = 0
+    var nearest: RowPosition? = null
     for ((day, rows) in this) {
         if (day != ArtifactDay.Search) firstRowIndex++
-        val index = rows.indexOfFirst { it.id == id }
-        if (index >= 0) return firstRowIndex + index
+        val index = rows.indexOfFirst { it.id == openingKey }
+        if (index >= 0) return RowPosition(openingKey, firstRowIndex + index)
+        if (openingIndex != null) {
+            val candidate = openingIndex.coerceIn(firstRowIndex, firstRowIndex + rows.lastIndex)
+            if (
+                nearest == null || abs(candidate - openingIndex) < abs(nearest.index - openingIndex)
+            ) {
+                nearest = RowPosition(rows[candidate - firstRowIndex].id, candidate)
+            }
+        }
         firstRowIndex += rows.size
     }
-    return null
+    return nearest
 }
 
 // Return targets are already visible. Keep their position until the focus request is consumed.
