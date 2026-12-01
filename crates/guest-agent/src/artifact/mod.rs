@@ -497,11 +497,7 @@ async fn upload_archive_bundle(
 
     log_info!(LOG_TAG, "Uploading manifest to S3...");
     if let Err(e) = http
-        .put_presigned_file(
-            &uploads.manifest_url,
-            &archive.manifest_path,
-            "application/json",
-        )
+        .put_presigned_manifest(&uploads.manifest_url, &archive.manifest_path)
         .await
     {
         record_sandbox_op("artifact_s3_upload", s3_start.elapsed(), false, None);
