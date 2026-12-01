@@ -1,3 +1,4 @@
+import { browserUserActionsContract } from "@okouai/api-contracts/contracts/browser-user-actions";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -10,12 +11,16 @@ import { describe, expect, it } from "vitest";
 import { TEST_BROWSER_EXTENSION } from "../../../__tests__/browser-extension";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise } from "../../utils";
 import { browserRoutes } from "../browser";
+import { browserUserActionRoutes } from "../browser-user-actions";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { controlBrowserDeadline } from "./helpers/browser-deadline";
 import {
@@ -49,6 +54,115 @@ function activeBrowser(browser: BrowserSession) {
     throw new Error(`Expected active Browser, got ${browser.status}`);
   }
   return browser;
+}
+
+const PASSWORD_NODE = 101;
+
+function passwordCreateBody(pageTargetId: string) {
+  return {
+    kind: "input" as const,
+    title: "Sign in to the test portal",
+    reason: "Continue on the login page",
+    callbackPrompt: "Continue after sign-in",
+    pageTargetId,
+    fields: [
+      {
+        key: "password",
+        label: "Password",
+        fieldKind: "password" as const,
+        required: true,
+        backendNodeId: PASSWORD_NODE,
+      },
+    ],
+  };
+}
+
+function userActionsClient() {
+  return setupApp({ context, routes: browserUserActionRoutes })(
+    browserUserActionsContract,
+  );
+}
+
+async function setupPasswordInputScene(login: string, siblingUrl: string) {
+  const { owned, start, provider } = await fixtures.fixture();
+  const [chatA, sibling] = await Promise.all([start(), start()]);
+  const first = activeBrowser(await fixtures.open(chatA));
+  provider.native.windowIds.push(17);
+  const second = activeBrowser(await fixtures.open(sibling));
+  expect(first.window).toMatchObject({ primaryWindowId: 0 });
+  expect(second.window).toMatchObject({
+    instanceId: first.window.instanceId,
+    primaryWindowId: 17,
+  });
+  const tabs = [...provider.native.targets.values()];
+  const targetA = tabs.find((tab) => {
+    return tab.windowId === first.window.primaryWindowId;
+  });
+  const otherTab = tabs.find((tab) => {
+    return tab.windowId === second.window.primaryWindowId;
+  });
+  if (!targetA || !otherTab) {
+    throw new Error("Expected separate tabs in both native windows");
+  }
+  targetA.url = login;
+  otherTab.url = siblingUrl;
+
+  const pageSession = `page-${targetA.targetId}`;
+  provider.native.command = ({ method, params, sessionId }) => {
+    if (
+      method === "Target.attachToTarget" &&
+      params.targetId === targetA.targetId
+    ) {
+      return { sessionId: pageSession };
+    }
+    if (sessionId === pageSession) {
+      if (method === "Page.getFrameTree") {
+        return {
+          frameTree: {
+            frame: {
+              id: "login-frame",
+              loaderId: "login-document",
+              url: targetA.url,
+            },
+          },
+        };
+      }
+      if (method === "Page.createIsolatedWorld") {
+        return { executionContextId: 1 };
+      }
+      if (
+        method === "DOM.resolveNode" &&
+        params.backendNodeId === PASSWORD_NODE
+      ) {
+        return { object: { objectId: "login-password" } };
+      }
+      if (
+        method === "Runtime.callFunctionOn" &&
+        params.objectId === "login-password" &&
+        String(params.functionDeclaration).includes("supportedInputTypes")
+      ) {
+        return {
+          result: {
+            value: [
+              {
+                tagName: "INPUT",
+                inputType: "password",
+                connected: true,
+                mainDocument: true,
+                writable: true,
+                siteRequired: false,
+                multiple: false,
+              },
+            ],
+          },
+        };
+      }
+    }
+    throw new Error(
+      `Unexpected native command during password capture: ${method}`,
+    );
+  };
+  return { owned, provider, chatA, targetA };
 }
 
 describe("Shared Browser public consumers (R79)", () => {
@@ -456,6 +570,110 @@ describe("Shared Browser public consumers (R79)", () => {
       const recovered = activeBrowser(await fixtures.view(chat));
       expect(recovered.window).toStrictEqual(original.window);
       expect(recovered.idleExpiresAt).toBe(original.idleExpiresAt);
+    },
+  );
+  it(
+    "browser-input-001 keeps two requests from the same window independently pending",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const privateCode = "private-page-code-for-request";
+      const scene = await setupPasswordInputScene(
+        `https://auth.example.test/login?code=${privateCode}`,
+        "https://auth.example.test/other-window",
+      );
+      const api = userActionsClient();
+      const headers = {
+        authorization: `Bearer ${okouTokenFromExecution(scene.chatA.execution)}`,
+      };
+      const createRequest = () => {
+        return accept(
+          api.create({
+            headers,
+            body: passwordCreateBody(scene.targetA.targetId),
+          }),
+          [201],
+        );
+      };
+      const [first, second] = await Promise.all([
+        createRequest(),
+        createRequest(),
+      ]);
+      const firstToken = first.body.action.requestToken;
+      const secondToken = second.body.action.requestToken;
+      expect(firstToken).not.toBe(secondToken);
+
+      for (const response of [first, second]) {
+        expect(JSON.stringify(response.body)).not.toContain(privateCode);
+        expect(response.body.action).not.toHaveProperty("window");
+      }
+      const actions = await Promise.all(
+        [firstToken, secondToken].map((requestToken) => {
+          return accept(
+            api.get({
+              headers: signIn(scene.owned.actor),
+              params: { requestToken },
+            }),
+            [200],
+          );
+        }),
+      );
+      expect(
+        actions.map((result) => {
+          return result.body.state;
+        }),
+      ).toStrictEqual(["pending", "pending"]);
+    },
+  );
+
+  it(
+    "browser-input-011 keeps an input request pending when its window lookup fails",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const scene = await setupPasswordInputScene(
+        "https://auth.example.test/login",
+        "https://auth.example.test/another-profile",
+      );
+      const api = userActionsClient();
+      const created = await accept(
+        api.create({
+          headers: {
+            authorization: `Bearer ${okouTokenFromExecution(scene.chatA.execution)}`,
+          },
+          body: passwordCreateBody(scene.targetA.targetId),
+        }),
+        [201],
+      );
+      const { requestToken } = created.body.action;
+
+      const beforeFailure = scene.provider.native.commands.length;
+      const providerError = "Private provider lookup detail";
+      scene.provider.native.windowErrors.set(
+        scene.targetA.targetId,
+        providerError,
+      );
+      const preflight = await accept(
+        api.preflight({
+          headers: signIn(scene.owned.actor),
+          params: { requestToken },
+          body: {},
+        }),
+        [502],
+      );
+      expect(JSON.stringify(preflight.body)).not.toContain(providerError);
+      const stored = await accept(
+        api.get({
+          headers: signIn(scene.owned.actor),
+          params: { requestToken },
+        }),
+        [200],
+      );
+      expect(stored.body.state).toBe("pending");
+      const afterFailure = scene.provider.native.commands.slice(beforeFailure);
+      expect(
+        afterFailure.some(({ method }) => {
+          return method === "Runtime.callFunctionOn";
+        }),
+      ).toBeFalsy();
     },
   );
 });

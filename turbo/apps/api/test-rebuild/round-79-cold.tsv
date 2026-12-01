@@ -32,3 +32,5 @@ src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-ca
 src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	shared-thread-artifacts-001	r79-revisit-accepted	742.8,739.3,782.0	742.8	782.0	800	0
 src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	shared-thread-artifacts-002	r79-held: public snapshot returned 201 and kept the historical /api/web/file-url uppercase UUID link; the expected managed snapshot URL was absent	722.2	722.2	722.2	1000	1
 src/signals/routes/__tests__/computer-use-host-start.test.ts	computer-use-host-start-001	r79-revisit-accepted	629.7,636.4,637.4	636.4	637.4	800	0
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-input-001	r79-revisit-accepted	774.5,858.3,980.5	858.3	980.5	1000	0
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-input-011	r79-revisit-accepted	840.1,849.7,816.8	840.1	849.7	1000	0
