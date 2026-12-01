@@ -15,6 +15,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { mcpServerContract } from "@okouai/api-contracts/contracts/mcp-server";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { directUploadResponseSchema } from "@okouai/api-contracts/contracts/uploads";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { createStore } from "ccstate";
@@ -56,6 +57,7 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
+import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 
 function createFrozenRsaMaterial(): {
   readonly privateKeyPem: string;
@@ -220,8 +222,7 @@ async function mcpWeb(
   });
 }
 
-function createHarness() {
-  const store = createStore();
+function configureMcpSigning() {
   mockEnv("MCP_RESOURCE_URL", MCP_RESOURCE);
   mockEnv("MCP_OAUTH_ISSUER", MCP_ISSUER);
   const publicJwk: unknown = JSON.parse(MCP_KEY_MATERIAL.publicJwkJson);
@@ -268,6 +269,13 @@ function createHarness() {
     )}`;
     return `${input}.${sign("RSA-SHA256", Buffer.from(input), privateKey).toString("base64url")}`;
   }
+
+  return signToken;
+}
+
+function createHarness() {
+  const store = createStore();
+  const signToken = configureMcpSigning();
 
   async function seededUser(
     orgId?: string,
@@ -982,6 +990,108 @@ describe("thin MCP Web adapters", () => {
       fileId: uploaded.id,
     });
     expect(peerPlayback).toMatchObject(NOT_FOUND_RESULT);
+  });
+
+  it("pf-308 keeps WAV and FLAC in message order and plays back their original bytes", async () => {
+    const member = bdd.user({ orgRole: "org:member" });
+    const orgId = member.orgId;
+    if (!orgId) {
+      throw new Error("Expected an authenticated workspace member");
+    }
+    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
+      data: [
+        {
+          id: randomUUID(),
+          organization: { id: orgId },
+          role: "org:member",
+          publicUserData: { userId: member.userId },
+        },
+      ],
+      totalCount: 1,
+    });
+    const token = configureMcpSigning()({ ...member, orgId });
+    installSharedThreadStorage(context);
+    const clips = await Promise.all(
+      [
+        {
+          filename: "meeting.wav",
+          contentType: "audio/wav",
+          bytes: Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(124, 0x61)]),
+        },
+        {
+          filename: "decision.flac",
+          contentType: "audio/flac",
+          bytes: Buffer.concat([Buffer.from("fLaC"), Buffer.alloc(108, 0x62)]),
+        },
+      ].map(async ({ filename, contentType, bytes }) => {
+        const preparation = await mcpCall(token, "prepare_voice_upload", {
+          filename,
+          contentType,
+          size: bytes.length,
+        });
+        expect(
+          preparation.isError,
+          JSON.stringify(preparation.structuredContent),
+        ).toBeFalsy();
+        const upload = directUploadResponseSchema.parse(
+          preparation.structuredContent,
+        );
+        const put = await fetch(upload.uploadUrl, {
+          method: "PUT",
+          headers: upload.uploadHeaders,
+          body: new Uint8Array(bytes),
+        });
+        expect(put.status).toBe(200);
+        const completed = await mcpCall(token, "complete_voice_upload", {
+          id: upload.id,
+        });
+        expect(completed.isError).toBeFalsy();
+        return { fileId: upload.id, bytes, contentType };
+      }),
+    );
+    const part = {
+      type: "voice",
+      clips: clips.map(({ fileId }) => {
+        return { fileId };
+      }),
+    };
+    const { threadId, eventId } = sendResult(
+      await mcpCall(token, "send_chat_message", {
+        userMessage: { version: 1, parts: [part] },
+      }),
+    );
+
+    await Promise.all([
+      expect(
+        mcpCall(token, "get_chat_messages", { threadId }),
+      ).resolves.toMatchObject({
+        structuredContent: {
+          rows: expect.arrayContaining([
+            expect.objectContaining({
+              eventId,
+              payload: expect.objectContaining({
+                userMessage: expect.objectContaining({
+                  parts: expect.arrayContaining([part]),
+                }),
+              }),
+            }),
+          ]),
+        },
+      }),
+      ...clips.map(async ({ fileId, bytes, contentType }) => {
+        const reply = await mcpCall(token, "get_voice_playback_url", {
+          fileId,
+        });
+        expect(reply.isError).toBeFalsy();
+        const { url } = object({ url: string() }).parse(
+          reply.structuredContent,
+        );
+        const response = await fetch(url);
+        expect(response.status).toBe(200);
+        expect(response.headers.get("content-type")).toBe(contentType);
+        expect(Buffer.from(await response.arrayBuffer())).toStrictEqual(bytes);
+      }),
+    ]);
   });
 
   it("pf-095 (1/2) recovers an empty device thread after losing the acknowledgement", async () => {
