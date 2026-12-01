@@ -1,10 +1,11 @@
 import { openRemoteNetworkGuide$ } from "./remote-network-guide.ts";
 import {
   remoteDevicesEnabled$,
+  deviceConnectionSearch$,
+  setDeviceConnectionSearch$,
   selectedRemoteDeviceId$,
 } from "./remote-devices.ts";
 import {
-  remoteNetworkLocation$,
   openRemoteNetworkEditor$,
   closeRemoteNetworkEditor$,
 } from "./remote-network-location.ts";
@@ -390,6 +391,13 @@ export const leaveRemoteSetup$ = command(({ get, set }) => {
   }
   set(updateSearchParams$, params);
 });
+const finishAttachedConnection$ = command(({ get, set }) => {
+  set(leaveRemoteSetup$);
+  if (get(deviceConnectionSearch$)) {
+    set(setDeviceConnectionSearch$, "");
+  }
+});
+
 export const enterRemoteSetup$ = command(
   (
     { get, set },
@@ -539,19 +547,11 @@ export const goBackRemoteSetup$ = command(({ get, set }) => {
     });
     return;
   }
-  // Returning to the entry starts a fresh attempt, without hidden login drafts.
-  const { route, networkId } = current;
-  set(
-    enterRemoteSetup$,
-    current.protocol,
-    current.sourceNetwork,
-    current.fromComputer,
-  );
-  set(updateRemoteSetup$, {
-    route,
-    networkId,
-    step: "entry",
-  });
+  // The protocol chooser belongs to this wizard. Reopening the same protocol
+  // keeps the live form. Leaving the wizard or choosing another protocol
+  // disposes it and cancels its requests.
+  set(resetSetupOperation$);
+  set(updateRemoteSetup$, { step: "entry" });
 });
 const restoreRemoteVncLocation$ = command(({ get, set }) => {
   const params = get(searchParams$);
@@ -680,6 +680,10 @@ export const saveRemoteSsh$ = command(
       get(remoteSetup$)?.sessionKey === current.sessionKey &&
       get(remoteSetup$)?.flowId === current.flowId
     ) {
+      if (deviceId && get(selectedRemoteDeviceId$) === deviceId) {
+        set(finishAttachedConnection$);
+        return savedId;
+      }
       set(updateRemoteSetup$, {
         step: "saved",
         formStarted: false,
@@ -716,6 +720,10 @@ export const saveRemoteVnc$ = command(
       get(remoteSetup$)?.sessionKey === current.sessionKey &&
       get(remoteSetup$)?.flowId === current.flowId
     ) {
+      if (deviceId && get(selectedRemoteDeviceId$) === deviceId) {
+        set(finishAttachedConnection$);
+        return savedId;
+      }
       set(updateRemoteSetup$, {
         step: "saved",
         formStarted: false,
@@ -727,9 +735,6 @@ export const saveRemoteVnc$ = command(
   },
 );
 
-export const remoteNetworkPicker$ = computed((get) => {
-  return get(remoteNetworkLocation$)?.provider === "add";
-});
 export const setRemoteNetworkPicker$ = command(({ set }, open: boolean) => {
   if (open) {
     set(openRemoteNetworkEditor$, "add");

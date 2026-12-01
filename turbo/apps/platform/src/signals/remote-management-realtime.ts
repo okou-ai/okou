@@ -7,8 +7,12 @@ import { setAblyPayloadLoop$ } from "./realtime.ts";
 import { invalidateSsh$ } from "./ssh.ts";
 import { invalidateTailscale$ } from "./tailscale.ts";
 import { onRef } from "./utils.ts";
+import { invalidateVnc$ } from "./vnc.ts";
 
-function createManagementPanelSubscription(refresh$: Command<void, []>) {
+function createManagementPanelSubscription(
+  refresh$: Command<void, []>,
+  onMount$?: Command<void, []>,
+) {
   const catchUp$ = command(({ set }) => {
     set(refresh$);
     return false;
@@ -29,6 +33,9 @@ function createManagementPanelSubscription(refresh$: Command<void, []>) {
   );
   return onRef(
     command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
+      if (onMount$) {
+        set(onMount$);
+      }
       // Only this committed management panel consumes these notifications.
       // Leaving its scope releases the listener; the composer uses snapshots.
       set(
@@ -45,8 +52,11 @@ function createManagementPanelSubscription(refresh$: Command<void, []>) {
   );
 }
 
-export const mountRemoteControlPanel$ =
-  createManagementPanelSubscription(invalidateSsh$);
+// VNC inventory has no browser change event. Refresh it on entry independently of SSH.
+export const mountRemoteControlPanel$ = createManagementPanelSubscription(
+  invalidateSsh$,
+  invalidateVnc$,
+);
 
 const refreshPrivateNetworkUsage$ = command(({ set }) => {
   set(invalidateCloudflareAccess$);

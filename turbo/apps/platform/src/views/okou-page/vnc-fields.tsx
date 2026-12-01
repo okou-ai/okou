@@ -3,7 +3,13 @@ import { Info } from "lucide-react";
 import { RemoteSecretInput } from "./remote-secret-input.tsx";
 import { RemoteCredentialReplacement } from "./remote-credential-card.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { useLastResolved, useGet, useLoadable, useSet } from "ccstate-react";
+import {
+  useLastResolved,
+  useGet,
+  useLoadable,
+  useLastLoadable,
+  useSet,
+} from "ccstate-react";
 import { VncAuthenticationLabel } from "./vnc-authentication-label.tsx";
 import {
   RemoteLoginPicker,
@@ -998,7 +1004,7 @@ function VncSshConnectionHelp({ isEmpty }: { readonly isEmpty: boolean }) {
         },
         {
           directory: t(($) => {
-            return $.remoteDevices.title;
+            return $.connectors.catalog.remoteAccess;
           }),
         },
       )}
@@ -1805,7 +1811,7 @@ function VncCredentialLoadError() {
 }
 
 function useVncCredentialSelection() {
-  const credentials = useLoadable(vncCredentials$);
+  const credentials = useLastLoadable(vncCredentials$);
   const profile = useGet(vncProfile$);
   const selection = useGet(vncCredentialSelection$);
   const choose = useSet(chooseVncCredential$);
@@ -1849,7 +1855,7 @@ function VncSavedLoginPicker({
   readonly credentials: readonly VncCredentialResponse[];
 }) {
   const { t } = useTranslation();
-  const saved = useLoadable(vncCredentials$);
+  const saved = useLastLoadable(vncCredentials$);
   const choose = useSet(chooseVncCredential$);
   if (saved.state === "loading") {
     return (
@@ -1865,19 +1871,20 @@ function VncSavedLoginPicker({
   return (
     <RemoteLoginPicker
       protocol="vnc"
-      disabled={disabled}
+      disabled={disabled || saved.state !== "hasData" || saved.data === null}
       choose={(value) => {
         choose(value);
       }}
       items={credentials.map((credential) => {
         return {
           value: credential.id,
-          label:
-            credential.hosts
-              .map((host) => {
-                return host.displayName;
-              })
-              .join(", ") || credential.name,
+          name: credential.name,
+          hosts: credential.hosts
+            .map((host) => {
+              return host.displayName;
+            })
+            .join(", "),
+          username: "username" in credential ? (credential.username ?? "") : "",
           description: (
             <>
               <VncAuthenticationLabel method={credential.authMethod} />

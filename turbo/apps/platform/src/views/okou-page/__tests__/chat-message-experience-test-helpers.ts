@@ -14,7 +14,7 @@ function normalizedText(element: Element): string {
 }
 
 export function findFastControl(
-  role: "button" | "link" | "radio" | "tab",
+  role: "button" | "link" | "menuitem" | "radio" | "tab",
   name: string | RegExp,
   container: ParentNode = document.body,
 ): Promise<HTMLElement> {
@@ -28,7 +28,7 @@ export function findFastControl(
 }
 
 export function queryFastControl(
-  role: "button" | "link" | "radio" | "tab",
+  role: "button" | "link" | "menuitem" | "radio" | "tab",
   name: string | RegExp,
   container: ParentNode = document.body,
 ): HTMLElement | null {

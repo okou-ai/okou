@@ -1,14 +1,41 @@
-import type { ReactNode } from "react";
+import { RemoteDialogFooter } from "./remote-form-footer.tsx";
+import { useGet, useSet } from "ccstate-react";
+import {
+  credentialDetailsParams,
+  openDirectoryCredential$,
+  type DirectoryCredential,
+} from "../../signals/okou-page/settings/remote-control-directory.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { searchParams$ } from "../../signals/route.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import { VncAuthenticationLabel } from "./vnc-authentication-label.tsx";
+import { RemoteDirectoryCard } from "./remote-directory-card.tsx";
+import { Link } from "../router/link.tsx";
 import { useTranslation } from "react-i18next";
-import { Info } from "lucide-react";
+import {
+  KeyRound,
+  Link2,
+  MoreHorizontal,
+  Monitor,
+  Pencil,
+  Terminal,
+  Trash2,
+} from "lucide-react";
 import {
   Button,
   Checkbox,
   IconButton,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  surfaceVariants,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@okouai/ui";
 
 export function RemoteCredentialReplacement({
@@ -44,118 +71,241 @@ export function RemoteCredentialReplacement({
   );
 }
 
-function CredentialDeleteInfo() {
+function Method({ record }: { readonly record: DirectoryCredential }) {
   const { t } = useTranslation();
-  return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <IconButton
-            type="button"
-            className="size-7 text-muted-foreground"
-            aria-label={t(($) => {
-              return $.remoteCredentials.deleteInfo;
-            })}
-          />
-        }
-      >
-        <Info size={16} aria-hidden />
-      </PopoverTrigger>
-      <PopoverContent className="w-80 max-w-[calc(100vw-2rem)] text-sm leading-6">
-        {t(($) => {
-          return $.remoteCredentials.inUseHelp;
-        })}
-      </PopoverContent>
-    </Popover>
-  );
+  if (record.protocol === "vnc") {
+    return <VncAuthenticationLabel method={record.credential.authMethod} />;
+  }
+  return t(($) => {
+    return record.credential.authMethod === "password"
+      ? $.ssh.credential.password
+      : $.ssh.privateKey;
+  });
+}
+
+function useCredentialActions(record: DirectoryCredential) {
+  const open = useSet(openDirectoryCredential$);
+  const signal = useGet(pageSignal$);
+  return (kind: "edit-credential" | "delete-credential") => {
+    detach(open({ ...record, kind }, signal), Reason.DomCallback);
+  };
 }
 
 export function RemoteCredentialCard({
-  name,
-  username,
-  method,
-  hosts,
-  onEdit,
-  onDelete,
+  record,
 }: {
-  readonly name: string;
-  readonly username?: string;
-  readonly method: ReactNode;
-  readonly hosts: readonly {
-    readonly id: string;
-    readonly displayName: string;
-  }[];
-  readonly onEdit: () => void;
-  readonly onDelete: () => void;
+  readonly record: DirectoryCredential;
 }) {
   const { t } = useTranslation();
+  const { credential, protocol } = record;
+  const params = credentialDetailsParams(useGet(searchParams$), record);
+  const action = useCredentialActions(record);
+  const username = "username" in credential ? credential.username : undefined;
+  const count = credential.hosts.length;
   return (
-    <article className={surfaceVariants({ className: "grid gap-5 p-5" })}>
-      <header className="grid gap-3">
-        <h2 className="break-words font-semibold">{name}</h2>
-        <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+    <RemoteDirectoryCard
+      name={credential.name}
+      linkLabel={credential.name}
+      linkId={`remote-credential-${protocol}-${credential.id}`}
+      params={params}
+      icon={
+        protocol === "ssh" ? (
+          <KeyRound size={18} aria-hidden />
+        ) : (
+          <Monitor size={18} aria-hidden />
+        )
+      }
+      description={
+        <>
+          <Method record={record} />
           {username && (
             <>
+              {" "}
+              · <span>{username}</span>
+            </>
+          )}
+        </>
+      }
+      summary={
+        <span className="inline-flex items-center gap-1.5">
+          <Link2 size={14} aria-hidden />
+          {count
+            ? t(
+                ($) => {
+                  return $.remoteDevices.connectionCount;
+                },
+                { count },
+              )
+            : t(($) => {
+                return $.remoteCredentials.unused;
+              })}
+        </span>
+      }
+      actions={
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <IconButton
+                className="size-7"
+                aria-label={t(
+                  ($) => {
+                    return $.remoteDevices.moreOptions;
+                  },
+                  { name: credential.name },
+                )}
+              />
+            }
+          >
+            <MoreHorizontal size={16} aria-hidden />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              nativeButton={false}
+              render={
+                <Link
+                  pathname="/connectors"
+                  options={{ searchParams: params }}
+                />
+              }
+            >
+              {t(($) => {
+                return $.remoteNetworkScope.view;
+              })}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => {
+                action("edit-credential");
+              }}
+            >
+              <Pencil size={14} aria-hidden />
+              {t(($) => {
+                return $.remoteCredentials.edit;
+              })}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              disabled={count > 0}
+              className="text-destructive focus:text-destructive"
+              onClick={() => {
+                action("delete-credential");
+              }}
+            >
+              <Trash2 size={14} aria-hidden />
+              {t(($) => {
+                return $.remoteCredentials.delete;
+              })}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      }
+    />
+  );
+}
+
+export function RemoteCredentialDetails({
+  record,
+  onClose,
+}: {
+  readonly record: DirectoryCredential;
+  readonly onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const action = useCredentialActions(record);
+  const { credential, protocol } = record;
+  const username = "username" in credential ? credential.username : undefined;
+  const Icon = protocol === "ssh" ? Terminal : Monitor;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent
+        maxWidth="lg"
+        scrollable={false}
+        contentClassName="flex min-h-0 flex-col"
+        finalFocus={() => {
+          return document.getElementById(
+            `remote-credential-${protocol}-${credential.id}`,
+          );
+        }}
+      >
+        <DialogHeader className="shrink-0 pr-7">
+          <DialogTitle className="break-words">{credential.name}</DialogTitle>
+          <DialogDescription>
+            {t(($) => {
+              return protocol === "ssh" ? $.ssh.label : $.vnc.label;
+            })}{" "}
+            · <Method record={record} />
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="grid content-start gap-4 text-sm">
+          {username && (
+            <dl>
               <dt className="text-muted-foreground">
                 {t(($) => {
-                  return $.remoteCredentials.username;
+                  return $.vnc.credential.username;
                 })}
               </dt>
               <dd className="break-all">{username}</dd>
-            </>
+            </dl>
           )}
-          <dt className="text-muted-foreground">
+          <section className="grid gap-2">
+            <h3 className="font-medium">
+              {t(($) => {
+                return $.remoteCredentials.usedBy;
+              })}
+            </h3>
+            {credential.hosts.length ? (
+              <>
+                <ul className="grid divide-y divide-divider rounded-xl border border-divider">
+                  {credential.hosts.map((host) => {
+                    return (
+                      <li
+                        key={host.id}
+                        className="flex items-center gap-2.5 px-3 py-2.5"
+                      >
+                        <Icon size={16} aria-hidden />
+                        <span className="break-words">{host.displayName}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="text-xs text-muted-foreground">
+                  {t(($) => {
+                    return $.remoteCredentials.inUseHelp;
+                  })}
+                </p>
+              </>
+            ) : (
+              <p className="text-muted-foreground">
+                {t(($) => {
+                  return $.remoteCredentials.unused;
+                })}
+              </p>
+            )}
+          </section>
+        </DialogBody>
+        <RemoteDialogFooter>
+          <Button variant="outline" onClick={onClose}>
             {t(($) => {
-              return $.remoteCredentials.loginMethod;
-            })}
-          </dt>
-          <dd className="break-words">{method}</dd>
-        </dl>
-      </header>
-      {hosts.length > 0 ? (
-        <section className="grid gap-2 text-sm">
-          <h3 className="text-muted-foreground">
-            {t(($) => {
-              return $.remoteCredentials.usedBy;
-            })}
-          </h3>
-          <ul className="grid list-disc gap-1 pl-5 leading-6 marker:text-muted-foreground">
-            {hosts.map((host) => {
-              return (
-                <li key={host.id} className="break-words">
-                  {host.displayName}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.remoteCredentials.unused;
-          })}
-        </p>
-      )}
-      <footer className="flex flex-wrap items-center gap-2 border-t border-divider pt-4">
-        <Button type="button" variant="outline" onClick={onEdit}>
-          {t(($) => {
-            return $.remoteCredentials.edit;
-          })}
-        </Button>
-        <div className="flex items-center gap-1">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={hosts.length > 0}
-            onClick={onDelete}
-          >
-            {t(($) => {
-              return $.remoteCredentials.delete;
+              return $.vnc.close;
             })}
           </Button>
-          {hosts.length > 0 && <CredentialDeleteInfo />}
-        </div>
-      </footer>
-    </article>
+          <Button
+            onClick={() => {
+              action("edit-credential");
+            }}
+          >
+            {t(($) => {
+              return $.remoteCredentials.edit;
+            })}
+          </Button>
+        </RemoteDialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

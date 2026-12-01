@@ -178,14 +178,14 @@ export function PhoneUseDeviceSetup() {
         render={
           <Button
             variant="outline"
-            className="h-auto min-h-24 justify-start gap-4 whitespace-normal rounded-xl border-divider p-5 text-left"
+            className="h-auto min-h-14 justify-start gap-3 whitespace-normal rounded-lg border-divider p-3 text-left"
           />
         }
       >
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
-          <Smartphone size={22} aria-hidden />
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
+          <Smartphone size={18} aria-hidden />
         </span>
-        <span className="text-base font-semibold">
+        <span className="text-sm font-medium">
           {t(($) => {
             return $.chat.phoneUse.connectMyPhone;
           })}

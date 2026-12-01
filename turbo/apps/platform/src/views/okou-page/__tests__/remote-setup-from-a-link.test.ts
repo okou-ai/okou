@@ -93,8 +93,8 @@ test("remote-control-guided-setup-009 A password entered on the SSH login step s
 test("remote-control-guided-setup-010 A saved SSH link opens the named connection and points to its details", async () => {
   const host = sshHost(7, "Staging build station");
   await enter("setup=ssh&step=saved&savedConnection=" + host.id, host);
-  await screen.findByText("Connection added");
-  expect(screen.getByText(host.displayName)).toBeInTheDocument();
+  const saved = await screen.findByRole("dialog", { name: "Connection added" });
+  expect(within(saved).getByText(host.displayName)).toBeInTheDocument();
   const target = new URL(
     (await findFastControl("link", "View connection")).getAttribute("href")!,
     location.origin,
@@ -119,7 +119,7 @@ test("remote-control-guided-setup-026 VNC setup returns directly to the connecti
   expect(screen.queryByText(/Install Tailscale/)).toBeNull();
   click(control);
   await screen.findByRole("heading", { name: /login method/i });
-  await findFastControl("button", "Remote devices");
+  await findFastControl("button", "Close");
   click(await findFastControl("button", "Back"));
   await expect(
     findFastControl("button", /Control.*screen/i),
@@ -191,42 +191,45 @@ test.each([
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("Opening Remote devices lists newly configured devices while the selector shows its previous count", async () => {
+test("Opening the device section refreshes the list and returning to Remote access loads the latest count", async () => {
   const original = vncHost(91, "Night desk");
   const inventory = mockRemoteInventory(context, { vnc: [original] });
-  await setupPage({ context, path: "/connectors?scope=connected" });
+  await setupPage({ context, path: "/connectors?scope=private-network" });
   const control = await screen.findByTestId("connectors-scope-remote-control");
   await waitFor(() => {
-    expect(control).toHaveTextContent(/Remote devices\s*1/);
+    expect(control).toHaveTextContent(/Connections\s*1/);
   });
   inventory.vnc.push(vncHost(92, "Day desk"));
   click(control);
   await screen.findByText("Day desk");
   expect(screen.getByText("Night desk")).toBeVisible();
-  expect(control).toHaveAttribute("aria-checked", "true");
-  expect(control).toHaveTextContent(/Remote devices\s*1/);
+  expect(control).toHaveAttribute("aria-current", "page");
+  await waitFor(() => {
+    expect(control).toHaveTextContent(/Connections\s*2/);
+  });
   click(await findFastControl("link", "Workflows"));
   await screen.findByRole("heading", { name: "Workflows" });
   click(await findFastControl("link", "Connectors"));
+  click(await screen.findByTestId("connectors-scope-remote-access"));
   const returned = await screen.findByTestId("connectors-scope-remote-control");
   await waitFor(() => {
-    expect(returned).toHaveTextContent(/Remote devices\s*2/);
+    expect(returned).toHaveTextContent(/Connections\s*2/);
   });
-  click(returned);
+
   await screen.findByText("Night desk");
   expect(screen.getByText("Day desk")).toBeVisible();
 });
 
-test("remote-control-guided-setup-117 Selecting Remote devices keeps the old SSH count until the inventory summary arrives", async () => {
+test("remote-control-guided-setup-117 Switching sections keeps the last SSH count until the inventory summary arrives", async () => {
   const inventory = mockRemoteInventory(context, {
     ssh: [sshHost(17, "Warehouse scanner")],
   });
-  await setupPage({ context, path: "/connectors?scope=custom" });
+  await setupPage({ context, path: "/connectors?scope=private-network" });
   const remote = await screen.findByTestId("connectors-scope-remote-control");
   await waitFor(() => {
-    expect(remote).toHaveTextContent(/Remote devices\s*1$/);
+    expect(remote).toHaveTextContent(/Connections\s*1$/);
   });
-  expect(remote).toHaveAttribute("aria-checked", "false");
+  expect(remote).not.toHaveAttribute("aria-current");
   const release = context.mocks.deferred<void>();
   const refreshing = context.mocks.deferred<void>();
   inventory.ssh.push(sshHost(23, "Shipping terminal"));
@@ -241,11 +244,11 @@ test("remote-control-guided-setup-117 Selecting Remote devices keeps the old SSH
   click(remote);
   await refreshing.promise;
   await screen.findByRole("listitem", { name: "Shipping terminal" });
-  expect(remote).toHaveAttribute("aria-checked", "true");
-  expect(remote).toHaveTextContent(/Remote devices\s*1$/);
+  expect(remote).toHaveAttribute("aria-current", "page");
+  expect(remote).toHaveTextContent(/Connections\s*1$/);
   release.resolve();
   await waitFor(() => {
-    expect(remote).toHaveTextContent(/Remote devices\s*2$/);
+    expect(remote).toHaveTextContent(/Connections\s*2$/);
   });
   expect(
     screen.getByRole("listitem", { name: "Warehouse scanner" }),

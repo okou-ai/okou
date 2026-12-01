@@ -62,7 +62,7 @@ async function select(label: string | RegExp, name: string | RegExp) {
   await choose.click(await screen.findByRole("option", { name }));
 }
 async function emptyDirectory() {
-  await press("Remote devices");
+  await press("Close");
   await screen.findByText("No devices added yet");
 }
 async function fromVncToShell() {
@@ -79,7 +79,7 @@ test.each([
     route: "Cloudflare home · Cloudflare Access",
   },
 ])(
-  "$id Restarting SSH separates the retained network from the discarded login and address",
+  "$id Going back to the protocol choice preserves the current SSH form until the wizard closes",
   async ({ route }) => {
     await fromVncToShell();
     await fill(field("SSH username"), "draft-user");
@@ -93,16 +93,17 @@ test.each([
     await expect(
       screen.findByRole("combobox", { name: "Connection method" }),
     ).resolves.toHaveTextContent(route);
-    for (const label of ["Device address", "Password", "SSH username"]) {
-      expect(field(label)).toHaveValue("");
-    }
+    expect(field("Device address")).toHaveValue(address);
+    expect(field("SSH username")).toHaveValue("draft-user");
+    expect(field("Password")).toHaveValue("sample-secret");
+    expect(location.href).not.toContain("sample-secret");
     await emptyDirectory();
   },
 );
 test("remote-control-guided-setup-031 Leaving a Cloudflare SSH draft for private networks starts a fresh add-connection page", async () => {
   await mount("setup=ssh&step=login");
   await select("Connection method", "Cloudflare home · Cloudflare Access");
-  await press("Connectors");
+  await press("Close");
   click(screen.getByTestId("connectors-scope-private-network"));
   await screen.findByText(networks().edge.name);
   click(screen.getByTestId("connectors-scope-remote-control"));
@@ -159,12 +160,14 @@ test("remote-control-guided-setup-098 Dismissing the saved-login picker preserve
   await fill(field("SSH username"), "manual-user");
   await fill(field("Password"), "sample-secret");
   await press("Choose saved login details");
-  await screen.findByRole("dialog");
+  await screen.findByRole("dialog", { name: "Choose saved login details" });
   await userEvent.setup({ delay: null }).keyboard("{Escape}");
   expect(field("Password")).toHaveValue("sample-secret");
   expect(field("SSH username")).toHaveValue("manual-user");
   await press("Choose saved login details");
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Choose saved login details",
+  });
   click(await within(dialog).findByText("Build login"));
   await screen.findByText("builder · Password");
   expect(screen.getByText("Build login")).toBeVisible();
@@ -210,7 +213,7 @@ test("remote-control-guided-setup-044 The VNC network choice gates device fields
   const ssh = await screen.findByRole("combobox", { name: /SSH host/ });
   expect(ssh).toBeDisabled();
   expect(ssh).toHaveAccessibleDescription(
-    "Add an SSH connection in “Remote devices”, then select it here.",
+    "Add an SSH connection in “Remote access”, then select it here.",
   );
   expect(screen.queryByRole("textbox", { name: "Device address" })).toBeNull();
   expect(screen.queryByText("Advanced options")).toBeNull();
@@ -232,7 +235,9 @@ test("remote-control-guided-setup-046 A Cloudflare VNC route enforces origin TLS
   expect(tls).toBeChecked();
   expect(tls).toHaveAttribute("aria-disabled", "true");
   await press("Where can I find the device address?");
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Where can I find the device address?",
+  });
   expect(within(dialog).getAllByRole("listitem")).toHaveLength(3);
   await userEvent.setup({ delay: null }).keyboard("{Escape}");
   expect(field("Device address")).toHaveValue("desktop.example.com");

@@ -41,14 +41,13 @@ test("connectors-cloudflare-access-001 Private network offers management for the
     ],
   });
   await setupPage({ context, path: "/connectors" });
-  click(await findFastControl("radio", /^Private network/i));
+  click(await findFastControl("radio", "Remote access"));
+  click(await findFastControl("link", /^Private networks/i));
   const networks = await screen.findByRole("region", {
     name: /private network/i,
   });
   await within(networks).findByText(name);
-  await expect(
-    findFastControl("button", "Add network", networks),
-  ).resolves.toBeEnabled();
+  await expect(findFastControl("button", "Add network")).resolves.toBeEnabled();
   await expect(
     findNamedLink("Manage Protected applications", networks),
   ).resolves.toBeInTheDocument();

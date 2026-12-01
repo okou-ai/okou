@@ -319,9 +319,11 @@ function useTailscaleFormSubmission(
 
 export function TailscaleDialog({
   inline = false,
+  onCancel,
   saveAction = saveTailscale$,
 }: {
   readonly inline?: boolean;
+  readonly onCancel?: () => void;
   readonly saveAction?: typeof saveTailscale$;
 } = {}) {
   const dialog = useLastResolved(tailscaleDialog$);
@@ -331,6 +333,7 @@ export function TailscaleDialog({
       key={`${dialog.identity}:${dialog.kind}:${dialog.config?.id ?? "new"}`}
       dialog={dialog}
       inline={inline}
+      onCancel={onCancel}
       saveAction={saveAction}
     />
   ) : null;
@@ -339,10 +342,12 @@ export function TailscaleDialog({
 function TailscaleDialogForm({
   dialog,
   inline,
+  onCancel,
   saveAction,
 }: {
   readonly dialog: TailscaleDialogState;
   readonly inline: boolean;
+  readonly onCancel?: () => void;
   readonly saveAction: typeof saveTailscale$;
 }) {
   const { t } = useTranslation();
@@ -361,11 +366,11 @@ function TailscaleDialogForm({
   return (
     <RemoteEditorFrame
       key={`${dialog.identity}:${dialog.kind}:${dialog.config?.id ?? "new"}`}
-      inline={inline}
+      wide={inline}
       title={title}
       description={description}
       busy={busy}
-      onClose={close}
+      onClose={onCancel ?? close}
     >
       <form
         id="remote-network-tailscale"
@@ -391,7 +396,7 @@ function TailscaleDialogForm({
         </DialogBody>
         <RemoteFormFooter
           separated={inline}
-          onCancel={inline ? undefined : close}
+          onCancel={onCancel ?? close}
           cancelLabel={t(($) => {
             return $.cloudflareAccess.cancel;
           })}

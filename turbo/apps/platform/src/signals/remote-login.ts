@@ -10,6 +10,7 @@ interface LoginImpact {
   }[];
 }
 const picker$ = state<{
+  readonly search: string;
   readonly sessionKey: string | null;
   readonly protocol: RemoteLoginProtocol;
 } | null>(null);
@@ -26,10 +27,21 @@ export const setRemoteLoginPicker$ = command(
   ({ get, set }, protocol: RemoteLoginProtocol | null) => {
     set(
       picker$,
-      protocol ? { sessionKey: get(authenticatedSessionKey$), protocol } : null,
+      protocol
+        ? { sessionKey: get(authenticatedSessionKey$), protocol, search: "" }
+        : null,
     );
   },
 );
+export const remoteLoginSearch$ = computed((get) => {
+  return get(remoteLoginPicker$) ? (get(picker$)?.search ?? "") : "";
+});
+export const setRemoteLoginSearch$ = command(({ get, set }, search: string) => {
+  const picker = get(picker$);
+  if (picker && get(remoteLoginPicker$)) {
+    set(picker$, { ...picker, search });
+  }
+});
 export const remoteLoginImpact$ = computed((get) => {
   const current = get(impact$);
   const sessionKey = get(authenticatedSessionKey$);

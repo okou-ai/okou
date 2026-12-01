@@ -29,13 +29,20 @@ async function add(provider: "tailscale" | "cloudflare") {
   mockRemoteInventory(context);
   await setupPage({ context, path: base + "&network=add" });
   await press(provider === "tailscale" ? /Tailscale/ : /Cloudflare/);
-  const first = await screen.findByRole("dialog");
+  const first = await screen.findByRole("dialog", {
+    name:
+      provider === "tailscale"
+        ? "Download Tailscale"
+        : "Create a Service Token",
+  });
   await press("Enter existing credentials", first);
   await screen.findByLabelText("Network name");
 }
 async function reopen() {
   await press("How do I get connection credentials?");
-  return await screen.findByRole("dialog");
+  return await screen.findByRole("dialog", {
+    name: /^(?:Create a Service Token|Allow access to the target application|Enter connection credentials|Download Tailscale|Create an OAuth credential|Set permissions and tags|Generate and copy the credential)$/,
+  });
 }
 test("remote-control-guided-setup-111 The three Cloudflare steps and dashboard link can be revisited without losing the secret draft", async () => {
   await add("cloudflare");
@@ -63,7 +70,7 @@ test("remote-control-guided-setup-111 The three Cloudflare steps and dashboard l
   await within(dialog).findByText("Enter connection credentials");
   await press("Return to form", dialog);
   await waitFor(() => {
-    return expect(screen.queryByRole("dialog")).toBeNull();
+    return expect(dialog).not.toBeInTheDocument();
   });
   expect(field("Network name")).toHaveValue("Service network");
   expect(secret).toHaveValue("local-cf-secret");
@@ -102,7 +109,7 @@ test("remote-control-guided-setup-112 The Tailscale guide copies the drafted tag
     within(guide).findByText(/Definitions.*Tags/),
   ).resolves.toBeVisible();
   await escape();
-  if (screen.queryByRole("dialog")) {
+  if (guide.isConnected) {
     await escape();
   }
   expect(field("Client Secret")).toHaveValue("local-ts-secret");
@@ -111,7 +118,7 @@ test("remote-control-guided-setup-112 The Tailscale guide copies the drafted tag
   await press("Continue", guide);
   await press("Return to form", guide);
   await waitFor(() => {
-    return expect(screen.queryByRole("dialog")).toBeNull();
+    return expect(guide).not.toBeInTheDocument();
   });
   expect(field("Network name")).toHaveValue("Design network");
   expect(field("Allowed tags")).toHaveValue(tags);
@@ -135,16 +142,16 @@ test("remote-control-guided-setup-113 Entering existing credentials from either 
   await press("Add network");
   await screen.findByText("Choose the network your device uses.");
   await press(/Tailscale/);
-  let guide = await screen.findByRole("dialog");
+  let guide = await screen.findByRole("dialog", { name: "Download Tailscale" });
   await within(guide).findByText("1 / 4");
   await expect(
     button("Enter existing credentials", guide),
   ).resolves.toBeVisible();
   await escape();
-  await press("Private network");
+  await press("Close");
   await press("Add network");
   await press(/Cloudflare/);
-  guide = await screen.findByRole("dialog");
+  guide = await screen.findByRole("dialog", { name: "Create a Service Token" });
   await within(guide).findByText("1 / 3");
   await escape();
   guide = await reopen();

@@ -19,9 +19,7 @@ import {
   DialogClose,
   IconButton,
 } from "@okouai/ui";
-import { cn } from "@okouai/ui/lib/utils";
 import { searchParams$ } from "../../signals/route.ts";
-import { REMOTE_PAGE_ACTION } from "./remote-editor-frame.tsx";
 import {
   remoteNetworkGuide$,
   openRemoteNetworkGuide$,
@@ -479,7 +477,7 @@ function GuideFooter({
       )}
       <Button
         type="button"
-        className={cn(REMOTE_PAGE_ACTION, "ml-auto whitespace-normal")}
+        className="ml-auto whitespace-normal"
         onClick={() => {
           if (lastStep) {
             close(true);

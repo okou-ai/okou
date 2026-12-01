@@ -871,6 +871,11 @@ export const closeVncDialog$ = command(({ set }) => {
     replace: false,
   });
 });
+export const closeVncCredentialDialog$ = command(({ get, set }) => {
+  if (get(dialog$)?.kind.endsWith("-credential")) {
+    set(closeVncDialog$);
+  }
+});
 export const mountVncForm$ = onRef(
   command(({ get, set }, form: HTMLFormElement, signal: AbortSignal) => {
     const mountedDialog = get(dialog$);
@@ -1709,7 +1714,14 @@ const prepareVncFormSave$ = command(
 );
 
 const handleVncSaveFailure$ = command(
-  ({ set }, failure: { readonly status: number; readonly code: string }) => {
+  (
+    { set },
+    failure: {
+      readonly status: number;
+      readonly code: string;
+      readonly kind: VncDialogState["kind"];
+    },
+  ) => {
     const { status, code } = failure;
     if (status === 500) {
       return;
@@ -1717,6 +1729,9 @@ const handleVncSaveFailure$ = command(
     set(uncertain$, false);
     set(notice$, { code, source: "save" });
     if (status !== 400) {
+      if (failure.kind.endsWith("-credential")) {
+        set(invalidateVnc$);
+      }
       set(resetRsaImport$);
       set(resetKerberosImport$);
       set(conflict$, true);
@@ -1814,6 +1829,7 @@ export const saveVncForDevice$ = command(
       return savedConnectionId;
     }
     return set(handleVncSaveFailure$, {
+      kind: dialog.kind,
       status: result.status,
       code: result.body.error.code,
     });

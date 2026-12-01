@@ -2,7 +2,7 @@ import {
   vncConnectionsContract,
   type VncConnectionResponse,
 } from "@okouai/api-contracts/contracts/vnc-connections";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -27,6 +27,15 @@ const press = async (name: string | RegExp) => {
 const detail = (id: string) => {
   return base + "&remoteResource=vnc:" + id;
 };
+async function connectionDetails() {
+  return within(
+    await screen.findByRole("dialog", { name: "Connection details" }),
+  );
+}
+async function expectConnectionName(name: string) {
+  const details = await connectionDetails();
+  await expect(details.findByText(name)).resolves.toBeVisible();
+}
 function login() {
   return {
     id: remoteId("f", 1),
@@ -115,7 +124,7 @@ test.each([
       cloudflare: [network],
     });
     await setupPage({ context, path: detail(host.id) });
-    await screen.findByText(host.displayName);
+    await expectConnectionName(host.displayName);
     await identity();
     await expect(
       screen.findByText("rfb.studio.example", { exact: true }),
@@ -170,11 +179,12 @@ test("vnc-settings-007 Changing the SSH carrier generation clears its desktop fa
   ];
   context.mocks.ably.trigger("ssh:changed", { orgId: "org_default" });
   await arrived.promise;
-  await screen.findByText(/Rotated gateway/);
+  const details = await connectionDetails();
+  await details.findByText(/Rotated gateway/);
   await waitFor(() => {
     return expect(screen.queryByText(warning)).toBeNull();
   });
-  expect(screen.getByText(host.displayName)).toBeVisible();
+  await expectConnectionName(host.displayName);
 });
 test("vnc-settings-011 Changing signed-in owners clears the previous desktop warning before the new owner sees their host", async () => {
   const old = vncHost(11, "Former studio"),
@@ -223,7 +233,7 @@ test("vnc-settings-011 Changing signed-in owners clears the previous desktop war
     hosts.resolve();
     expect(screen.queryByText(warning)).toBeNull();
     release.resolve();
-    await screen.findByText(next.displayName);
+    await expectConnectionName(next.displayName);
     expect(screen.queryByText(warning)).toBeNull();
   } finally {
     if (!hosts.settled()) {
@@ -260,7 +270,7 @@ test("vnc-settings-019 Replacing a missing SSH route with a public desktop addre
     });
   });
   await setupPage({ context, path: detail(host.id) });
-  await screen.findByText(host.displayName);
+  await expectConnectionName(host.displayName);
   await identity();
   expect(document.body).toHaveTextContent(/SSH/);
   expect(document.body).toHaveTextContent(/127.0.0.1/);
@@ -279,7 +289,7 @@ test("vnc-settings-019 Replacing a missing SSH route with a public desktop addre
     security: host.security,
     credential: { id: login().id },
   });
-  await screen.findByText(host.displayName);
+  await expectConnectionName(host.displayName);
 });
 test("vnc-settings-020 Saving an unchanged Apple screen-sharing connection keeps its IPv6 endpoint, carrier and saved login", async () => {
   const carrier = sshHost(20, "Studio carrier"),
@@ -325,7 +335,7 @@ test("vnc-settings-020 Saving an unchanged Apple screen-sharing connection keeps
     security: host.security,
     credential: { id: login().id },
   });
-  await screen.findByText(host.displayName);
+  await expectConnectionName(host.displayName);
 });
 
 test("vnc-settings-004 A VNC host keeps its timed warning after a foreign update and clears it after its own update", async () => {
@@ -363,5 +373,5 @@ test("vnc-settings-004 A VNC host keeps its timed warning after a foreign update
   await waitFor(() => {
     expect(screen.queryByText(warning)).toBeNull();
   });
-  expect(screen.getByText(inventory.vnc[0]!.displayName)).toBeVisible();
+  await expectConnectionName(inventory.vnc[0]!.displayName);
 });

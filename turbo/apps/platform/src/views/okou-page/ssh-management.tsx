@@ -1,9 +1,13 @@
+import { requestRemoteLoginSave$ } from "../../signals/remote-login.ts";
+import { sshCloudflareConfigId } from "../../signals/remote-resource-detail.ts";
+import { RemoteCredentialProtocol } from "./remote-credential-protocol.tsx";
+import {
+  RemoteSetupCaption,
+  RemoteSetupNavigation,
+} from "./remote-setup-navigation.tsx";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { RemoteSecretInput } from "./remote-secret-input.tsx";
-import {
-  RemoteCredentialCard,
-  RemoteCredentialReplacement,
-} from "./remote-credential-card.tsx";
+import { RemoteCredentialReplacement } from "./remote-credential-card.tsx";
 import { RemoteAddressHelp, SshPrivateKeyHelp } from "./remote-field-help.tsx";
 import { RemoteConnectionSummary } from "./remote-connection-summary.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -21,7 +25,6 @@ import {
   RemoteSelectedLogin,
   RemoteLoginConfirmation,
 } from "./remote-login-controls.tsx";
-import { requestRemoteLoginSave$ } from "../../signals/remote-login.ts";
 import {
   sshLoginPatch,
   type SshDialogState,
@@ -30,7 +33,6 @@ import {
   chooseSshCredential$,
   chooseSshAuthMethod$,
   replaceSshAuthentication$,
-  openSshCredentialDialog$,
   sshConflict$,
   sshDialog$,
   openSshDialog$,
@@ -53,13 +55,14 @@ import {
 } from "../../signals/remote-control-setup.ts";
 import {
   RemoteEditorFrame,
+  type RemoteSetupEntry,
   RemoteUsernameHelp,
 } from "./remote-editor-frame.tsx";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { cn } from "@okouai/ui/lib/utils";
-import { ExternalLink, KeyRound, LockKeyhole, Plus } from "lucide-react";
+import { ExternalLink, KeyRound, LockKeyhole } from "lucide-react";
 import {
   Button,
   DialogBody,
@@ -742,7 +745,7 @@ function useSshCredentialSelection() {
 
 function SshSavedLoginPicker({ disabled }: { readonly disabled: boolean }) {
   const { t } = useTranslation();
-  const credentials = useLoadable(sshCredentials$);
+  const credentials = useLastLoadable(sshCredentials$);
   const choose = useSet(chooseSshCredential$);
   if (credentials.state === "loading") {
     return (
@@ -758,7 +761,9 @@ function SshSavedLoginPicker({ disabled }: { readonly disabled: boolean }) {
   return (
     <RemoteLoginPicker
       protocol="ssh"
-      disabled={disabled}
+      disabled={
+        disabled || credentials.state !== "hasData" || credentials.data === null
+      }
       choose={(value) => {
         choose(value);
       }}
@@ -768,12 +773,13 @@ function SshSavedLoginPicker({ disabled }: { readonly disabled: boolean }) {
       ).map((credential) => {
         return {
           value: credential.id,
-          label:
-            credential.hosts
-              .map((host) => {
-                return host.displayName;
-              })
-              .join(", ") || credential.name,
+          name: credential.name,
+          hosts: credential.hosts
+            .map((host) => {
+              return host.displayName;
+            })
+            .join(", "),
+          username: credential.username,
           description: `${credential.username} · ${t(($) => {
             return credential.authMethod === "password"
               ? $.ssh.credential.password
@@ -1071,6 +1077,7 @@ interface SshFormProps {
   readonly dialog: SshDialogState;
   readonly saveAction: typeof saveSsh$;
   readonly inline?: boolean;
+  readonly entry?: RemoteSetupEntry;
   readonly onCancel?: () => void;
   readonly initialHost?: string;
   readonly initialPort?: string;
@@ -1409,6 +1416,7 @@ function SshHostForm({
   dialog,
   saveAction,
   inline = false,
+  entry,
   onCancel,
   initialHost,
   initialPort,
@@ -1429,16 +1437,25 @@ function SshHostForm({
   const hostEditor = dialog.kind === "create" || dialog.kind === "edit";
   return (
     <RemoteEditorFrame
-      inline={inline}
+      wide={inline}
+      formLayout
+      entry={entry}
       title={title}
-      description={description}
+      description={
+        inline && dialog.kind === "create" ? (
+          <RemoteSetupCaption description={description} />
+        ) : (
+          description
+        )
+      }
       busy={isSaving}
       onClose={onCancel ?? close}
     >
       <form
         ref={mountForm}
         id="remote-ssh-edit-form"
-        className="flex min-h-0 min-w-0 flex-col gap-4"
+        hidden={Boolean(entry)}
+        className={entry ? "hidden" : "flex min-h-0 min-w-0 flex-col gap-4"}
         autoComplete="off"
         aria-busy={isSaving}
         onSubmit={(event) => {
@@ -1447,6 +1464,12 @@ function SshHostForm({
         }}
       >
         <DialogBody className="-m-1 grid gap-4 p-1">
+          {dialog.kind === "create-credential" && (
+            <RemoteCredentialProtocol
+              protocol="ssh"
+              disabled={fieldsDisabled}
+            />
+          )}
           {!destructive && (
             <fieldset
               disabled={fieldsDisabled}
@@ -1483,6 +1506,11 @@ function SshHostForm({
           )}
         </DialogBody>
         <RemoteFormFooter
+          leading={
+            inline && dialog.kind === "create" ? (
+              <RemoteSetupNavigation saving={isSaving} />
+            ) : undefined
+          }
           separated
           onCancel={
             !inline || dialog.kind === "edit" ? (onCancel ?? close) : undefined
@@ -1503,12 +1531,14 @@ function SshHostForm({
 
 export function SshDialog({
   inline = false,
+  entry,
   saveAction = saveSsh$,
   onCancel,
   initialHost,
   initialPort,
 }: {
   readonly inline?: boolean;
+  readonly entry?: RemoteSetupEntry;
   readonly saveAction?: typeof saveSsh$;
   readonly onCancel?: () => void;
   readonly initialHost?: string;
@@ -1526,19 +1556,12 @@ export function SshDialog({
       dialog={dialog}
       saveAction={saveAction}
       inline={inline}
+      entry={entry}
       onCancel={onCancel}
       initialHost={initialHost}
       initialPort={initialPort}
     />
   );
-}
-
-function cloudflareConfigId(connection: SshConnectionResponse): string | null {
-  return "transport" in connection &&
-    connection.transport.type === "cloudflare_access" &&
-    "configId" in connection.transport
-    ? connection.transport.configId
-    : null;
 }
 
 function HostKeyIdentity({
@@ -1599,7 +1622,7 @@ function useSshHostDetails(connection: SshConnectionResponse) {
   const configs = useLoadable(cloudflareAccessConfigs$);
   const transport = "transport" in connection ? connection.transport : null;
   const tailscale = usesTailscaleNetwork(connection);
-  const configId = cloudflareConfigId(connection);
+  const configId = sshCloudflareConfigId(connection);
   const needsRebind =
     "transport" in connection && "needsRebind" in connection.transport;
   const unavailable =
@@ -1734,106 +1757,5 @@ export function SshHostCard({
         </Button>
       </div>
     </article>
-  );
-}
-
-export function SshCredentials() {
-  const sessionKey = useGet(authenticatedSessionKey$);
-  return sessionKey ? <OwnerSshCredentials key={sessionKey} /> : null;
-}
-
-function OwnerSshCredentials() {
-  const { t } = useTranslation();
-  const credentials = useLastLoadable(sshCredentials$);
-  const open = useSet(openSshCredentialDialog$);
-  const signal = useGet(pageSignal$);
-  if (credentials.state === "loading") {
-    return (
-      <LoadingSkeleton
-        label={t(($) => {
-          return $.ssh.credential.loading;
-        })}
-        variant="rows"
-        count={2}
-      />
-    );
-  }
-  if (credentials.state === "hasError") {
-    return <SshLoadError />;
-  }
-  if (!credentials.data) {
-    return (
-      <p>
-        {t(($) => {
-          return $.ssh.unavailable;
-        })}
-      </p>
-    );
-  }
-  return (
-    <div className="grid gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          {t(
-            ($) => {
-              return $.ssh.credential.summary;
-            },
-            { count: credentials.data.length },
-          )}
-        </p>
-        <Button
-          variant="neutral"
-          onClick={() => {
-            return detach(
-              open("create-credential", null, signal),
-              Reason.DomCallback,
-            );
-          }}
-        >
-          <Plus size={16} aria-hidden="true" />
-          {t(($) => {
-            return $.ssh.credential.add;
-          })}
-        </Button>
-      </div>
-      {credentials.data.length === 0 && (
-        <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-          {t(($) => {
-            return $.ssh.credential.empty;
-          })}
-        </p>
-      )}
-      {credentials.data.map((credential) => {
-        return (
-          <RemoteCredentialCard
-            key={credential.id}
-            name={credential.name}
-            username={credential.username}
-            hosts={credential.hosts}
-            method={
-              credential.authMethod === "password"
-                ? t(($) => {
-                    return $.ssh.credential.password;
-                  })
-                : t(($) => {
-                    return $.ssh.privateKey;
-                  })
-            }
-            onEdit={() => {
-              detach(
-                open("edit-credential", credential, signal),
-                Reason.DomCallback,
-              );
-            }}
-            onDelete={() => {
-              detach(
-                open("delete-credential", credential, signal),
-                Reason.DomCallback,
-              );
-            }}
-          />
-        );
-      })}
-    </div>
   );
 }

@@ -1,3 +1,4 @@
+import { credentialMenuItem } from "./connector-page-test-helpers.ts";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -89,7 +90,7 @@ test.each([
   async ({ protocol, account }) => {
     await start(base + "&remoteView=credentials&type=" + protocol);
     await screen.findByText(account.username);
-    await press("Edit credential");
+    click(await credentialMenuItem(account.name, "Edit credential"));
     const dialog = await screen.findByRole("dialog");
     const controls = within(dialog);
     const toggle = await controls.findByRole("checkbox", {
@@ -126,27 +127,21 @@ test.each([
     expect(screen.getByText(account.name)).toBeVisible();
   },
 );
-test("remote-control-guided-setup-085 Saved logins have their own directory and explain disabled deletion for in-use credentials", async () => {
-  await start(base);
-  await screen.findByText(ssh.displayName);
-  await screen.findByText(vnc.displayName);
-  expect(queryFastControl("button", "Edit credential")).toBeNull();
-  const manage = screen.getByText("Manage credentials");
-  click(manage);
-  await screen.findByText(inventory().shell.username);
-  await expect(action("Delete credential")).resolves.toBeDisabled();
-  await press("Why is deletion unavailable?");
-  await screen.findByText(/This credential is still in use/);
-  await esc();
-  await waitFor(() => {
-    return expect(
-      screen.queryByText(/This credential is still in use/),
-    ).toBeNull();
-  });
-  click(await screen.findByText("VNC", { selector: '[role="radio"],button' }));
-  await screen.findByText(inventory().screenLogin.username);
-  await expect(action("Delete credential")).resolves.toBeDisabled();
-  await press("Back to remote connections");
+test("remote-control-guided-setup-085 The saved-login bookmark still explains disabled deletion for in-use credentials", async () => {
+  await start(base + "&remoteView=credentials");
+  for (const record of [inventory().shell, inventory().screenLogin]) {
+    const deletion = await credentialMenuItem(record.name, "Delete credential");
+    expect(deletion).toHaveAttribute("aria-disabled", "true");
+    await esc();
+    click(await findFastControl("link", record.name));
+    const details = await screen.findByRole("dialog", { name: record.name });
+    await within(details).findByText(/This credential is still in use/);
+    expect(
+      within(details).getByText(record.hosts[0]!.displayName),
+    ).toBeVisible();
+    await esc();
+  }
+  click(await screen.findByTestId("connectors-scope-remote-control"));
   await screen.findByText(ssh.displayName);
   expect(screen.getByText(vnc.displayName)).toBeVisible();
   expect(queryFastControl("button", "Edit credential")).toBeNull();
@@ -174,7 +169,7 @@ test("remote-control-guided-setup-033 Reopening network settings discards the re
   await press("Show entered value", parent);
   expect(secret).toHaveAttribute("type", "text");
   expect(secret).toHaveValue("local-secret");
-  await press("Back");
+  await press("Close");
   await press("Edit settings");
   const reopened = await screen.findByRole("checkbox", {
     name: "Replace OAuth credentials",
@@ -192,7 +187,9 @@ test("remote-control-guided-setup-013 The Tailscale-only preparation guide close
   mockRemoteInventory(context);
   await setupPage({ context, path: base + "&setup=computer" });
   await press("Set up Tailscale");
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Download Tailscale",
+  });
   const download = await findFastControl("link", /Download Tailscale/, dialog);
   expect(download).toHaveAttribute(
     "href",
@@ -204,7 +201,7 @@ test("remote-control-guided-setup-013 The Tailscale-only preparation guide close
   await waitFor(() => {
     return expect(dialog).not.toBeInTheDocument();
   });
-  await press("Back");
+  await press("Close");
   await screen.findByText("Step 1 · Prepare the connection");
   await press("Back");
   await screen.findByText("Add remote connection");
@@ -214,7 +211,7 @@ test("remote-control-guided-setup-050 Switching to private networks abandons an 
   await setupPage({ context, path: base + "&setup=ssh&step=login" });
   const name = await screen.findByLabelText("SSH username");
   await fill(name, "draft-owner");
-  await press("Connectors");
+  await press("Close");
   click(screen.getByTestId("connectors-scope-private-network"));
   await screen.findByText("No networks added yet");
   click(screen.getByTestId("connectors-scope-remote-control"));

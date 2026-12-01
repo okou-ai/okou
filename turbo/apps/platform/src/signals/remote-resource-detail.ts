@@ -1,8 +1,10 @@
+import { authenticatedSessionKey$ } from "./auth.ts";
+import { onRef } from "./utils.ts";
 import { closeSshDialog$, openSshDialog$ } from "./ssh.ts";
 import { closeVncDialog$, openVncDialog$ } from "./vnc.ts";
 import type { SshConnectionResponse } from "@okouai/api-contracts/contracts/ssh-connections";
 import type { VncConnectionResponse } from "@okouai/api-contracts/contracts/vnc-connections";
-import { command, computed } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
 import {
   setRemoteNetworkPicker$,
@@ -51,12 +53,100 @@ export const openRemoteConnectionEditor$ = command(
     signal.throwIfAborted();
   },
 );
+const pendingDeviceConnectionAction$ = state<{
+  readonly resource: RemoteConnectionEditor;
+  readonly action: "edit" | "delete";
+  readonly location: URLSearchParams;
+  readonly sessionKey: string;
+} | null>(null);
+
+export const openDeviceConnectionAction$ = command(
+  (
+    { get, set },
+    resource: RemoteConnectionEditor,
+    action: "edit" | "delete",
+  ) => {
+    const sessionKey = get(authenticatedSessionKey$);
+    if (!sessionKey) {
+      return;
+    }
+    set(
+      updateSearchParams$,
+      remoteResourceSearchParams(
+        get(searchParams$),
+        resource.kind,
+        resource.connection.id,
+      ),
+    );
+    set(pendingDeviceConnectionAction$, {
+      resource,
+      action,
+      location: get(searchParams$),
+      sessionKey,
+    });
+  },
+);
+
+// The destination dialog owns credential loading. Closing it cancels the
+// request even when the user stays on the same /connectors page.
+export const mountDeviceConnectionAction$ = onRef(
+  command(async ({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
+    const pending = get(pendingDeviceConnectionAction$);
+    if (!pending) {
+      return;
+    }
+    if (
+      pending.location !== get(searchParams$) ||
+      pending.sessionKey !== get(authenticatedSessionKey$)
+    ) {
+      set(pendingDeviceConnectionAction$, null);
+      return;
+    }
+    const { resource, action } = pending;
+    if (resource.kind === "ssh") {
+      await set(openSshDialog$, action, resource.connection, signal);
+    } else {
+      await set(openVncDialog$, action, resource.connection, signal);
+    }
+    signal.throwIfAborted();
+    if (get(pendingDeviceConnectionAction$) === pending) {
+      set(pendingDeviceConnectionAction$, null);
+    }
+  }),
+);
+
+export function sshCloudflareConfigId(
+  connection: SshConnectionResponse,
+): string | null {
+  return "transport" in connection &&
+    connection.transport.type === "cloudflare_access" &&
+    "configId" in connection.transport
+    ? connection.transport.configId
+    : null;
+}
 export function remoteResourceSearchParams(
   params: URLSearchParams,
   kind: RemoteResourceKind,
   id: string,
 ) {
   const next = new URLSearchParams(params);
+  if (
+    (kind === "ssh" || kind === "vnc") &&
+    params.get("scope") === "private-network"
+  ) {
+    const detail = params.get("remoteResource");
+    const usage = params.get("networkConnections");
+    if (detail || usage) {
+      next.set(
+        "returnNetwork",
+        `${detail ? "settings" : "connections"}:${detail ?? usage}`,
+      );
+    }
+    next.delete("remoteDevice");
+    next.delete("connectionSearch");
+  } else {
+    next.delete("returnNetwork");
+  }
   next.delete("setup");
   clearRemoteSetupParams(next);
   clearRemoteNetworkParams(next);
@@ -104,12 +194,26 @@ export const remoteResource$ = computed((get) => {
   return { kind, id };
 });
 export const closeRemoteResource$ = command(({ get, set }) => {
+  set(pendingDeviceConnectionAction$, null);
   set(closeSshDialog$);
   set(closeVncDialog$);
   set(closeTailscaleDialog$);
   set(closeCloudflareAccessDialog$);
   const params = new URLSearchParams(get(searchParams$));
   params.delete("remoteResource");
+  const [view, kind, id] = (params.get("returnNetwork") ?? "").split(":");
+  params.delete("returnNetwork");
+  if (
+    (view === "settings" || view === "connections") &&
+    (kind === "tailscale" || kind === "cloudflare") &&
+    id
+  ) {
+    params.set("scope", "private-network");
+    params.set(
+      view === "settings" ? "remoteResource" : "networkConnections",
+      `${kind}:${id}`,
+    );
+  }
   set(updateSearchParams$, params);
 });
 export const remoteNetworkPage$ = computed((get) => {

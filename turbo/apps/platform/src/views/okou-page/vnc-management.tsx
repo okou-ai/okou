@@ -1,18 +1,12 @@
-import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { VncAuthenticationLabel } from "./vnc-authentication-label.tsx";
-import { RemoteCredentialCard } from "./remote-credential-card.tsx";
 import { RemoteConnectionSummary } from "./remote-connection-summary.tsx";
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
-import { authenticatedSessionKey$ } from "../../signals/auth.ts";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { RemoteConnectionEditButton } from "./remote-connection-edit-button.tsx";
 import { useTranslation } from "react-i18next";
-import { Plus } from "lucide-react";
 import { Button } from "@okouai/ui";
 import type { VncConnectionResponse } from "@okouai/api-contracts/contracts/vnc-connections";
-import type { VncCredentialResponse } from "@okouai/api-contracts/contracts/vnc-credentials";
 import {
   openVncDialog$,
-  vncCredentials$,
   vncAuthMethodForProfile,
   vncSshConnectionId,
   vncProfileForConnection,
@@ -34,7 +28,6 @@ import {
   VncClientCertificateWarning,
   VncX509NoneWarning,
 } from "./vnc-fields.tsx";
-import { VncLoadError } from "./vnc-load-error.tsx";
 import { VncHostWarning } from "./vnc-connection-status.tsx";
 import { RemoteHostDefaultToggle } from "./remote-access-controls.tsx";
 import { VncNativeRoute } from "./vnc-native-route.tsx";
@@ -430,103 +423,5 @@ export function VncHostCard({
         </Button>
       </div>
     </article>
-  );
-}
-
-function VncCredentialCard({
-  credential,
-}: {
-  readonly credential: VncCredentialResponse;
-}) {
-  const open = useSet(openVncDialog$);
-  const signal = useGet(pageSignal$);
-  return (
-    <RemoteCredentialCard
-      name={credential.name}
-      method={<VncAuthenticationLabel method={credential.authMethod} />}
-      username={"username" in credential ? credential.username : undefined}
-      hosts={credential.hosts}
-      onEdit={() => {
-        detach(open("edit-credential", credential, signal), Reason.DomCallback);
-      }}
-      onDelete={() => {
-        detach(
-          open("delete-credential", credential, signal),
-          Reason.DomCallback,
-        );
-      }}
-    />
-  );
-}
-
-export function VncCredentials() {
-  const sessionKey = useGet(authenticatedSessionKey$);
-  return sessionKey ? <OwnerVncCredentials key={sessionKey} /> : null;
-}
-
-function OwnerVncCredentials() {
-  const { t } = useTranslation();
-  const credentials = useLastLoadable(vncCredentials$);
-  const open = useSet(openVncDialog$);
-  const signal = useGet(pageSignal$);
-  if (credentials.state === "loading") {
-    return (
-      <LoadingSkeleton
-        label={t(($) => {
-          return $.vnc.loading;
-        })}
-        variant="rows"
-        count={2}
-      />
-    );
-  }
-  if (credentials.state === "hasError") {
-    return <VncLoadError />;
-  }
-  if (!credentials.data) {
-    return (
-      <p>
-        {t(($) => {
-          return $.vnc.unavailable;
-        })}
-      </p>
-    );
-  }
-  return (
-    <div className="grid gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          {t(
-            ($) => {
-              return $.vnc.credential.summary;
-            },
-            { count: credentials.data.length },
-          )}
-        </p>
-        <Button
-          variant="neutral"
-          onClick={() => {
-            detach(open("create-credential", null, signal), Reason.DomCallback);
-          }}
-        >
-          <Plus size={16} aria-hidden="true" />
-          {t(($) => {
-            return $.vnc.credential.add;
-          })}
-        </Button>
-      </div>
-      {credentials.data.length === 0 && (
-        <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-          {t(($) => {
-            return $.vnc.credential.empty;
-          })}
-        </p>
-      )}
-      {credentials.data.map((credential) => {
-        return (
-          <VncCredentialCard key={credential.id} credential={credential} />
-        );
-      })}
-    </div>
   );
 }
