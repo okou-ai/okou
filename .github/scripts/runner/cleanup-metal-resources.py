@@ -2,7 +2,7 @@
 """Observe/reconcile PR resources on one host; GitHub authority stays in the caller.
 
 The session worker owns every selected namespace's lifecycle lock through cleanup.
-Full stale sweeps separately maintain the storage for those locks.
+Full stale sweeps maintain lock storage and reclaim retired staging directories.
 Stripe listener replacement uses the same host-side retirement checks.
 Input is an explicit PR-number selection, never paths or shell fragments. Output
 is JSON; command errors go to stderr. No mutation is replayed after a timeout.
@@ -12,6 +12,7 @@ is JSON; command errors go to stderr. No mutation is replayed after a timeout.
 import argparse
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import queue
@@ -34,6 +35,12 @@ UNIT = re.compile(
 IMAGE_UNIT = re.compile(r"^vm0-ci-image-([a-f0-9]{64})\.service$")
 IMAGE_DIRECTORY = re.compile(r"pr-([1-9][0-9]*)-image-[1-9][0-9]*")
 IMAGE_OWNER_MARKER = re.compile(r"\.image-owner-[a-f0-9]{64}")
+STAGING_DIRECTORY = re.compile(r"staging-[a-f0-9]{12}")
+STAGING_REFERENCE = re.compile(
+    r"/var/lib/vm0-runner/(?:bin|runners)/(staging-[a-f0-9]{12})(?:/|$)"
+)
+# Match the three full days used by image preparation's find -mtime +2.
+STAGING_RETENTION_SECONDS = 3 * 24 * 60 * 60
 NAMESPACE = re.compile(r"(?:^|-)pr-([1-9][0-9]*)(?:-|$)")
 PR_LOCK = re.compile(r"vm0-runner-lifecycle-pr-[1-9][0-9]*\.lock")
 CUTOFF_FORMAT = "%Y-%m-%dT%H:%M:%SZ\n"
@@ -51,12 +58,13 @@ PROPERTIES = (
 )
 UNIT_ROOTS = ("/etc/systemd/system", "/run/systemd/system", "/run/systemd/transient")
 BIN_ROOT = "/var/lib/vm0-runner/bin"
+RUNNERS_ROOT = "/var/lib/vm0-runner/runners"
 STRIPE_ROOT = "/var/lib/vm0-runner/stripe"
 STRIPE_OPERATIONS = "/run/vm0-ci-stripe-deployments"
 RELOAD_PENDING = "/var/lib/vm0-runner/locks/systemd-daemon-reload.pending"
 DATA_ROOTS = (
     BIN_ROOT,
-    "/var/lib/vm0-runner/runners",
+    RUNNERS_ROOT,
     "/var/lib/vm0-runner/groups/vm0",
     STRIPE_ROOT,
     STRIPE_OPERATIONS,
@@ -190,6 +198,100 @@ class Host:
         except FileNotFoundError:
             return []
 
+    def staging_references(self):
+        pattern = "vm0-runner-staging*.service"
+        units = {
+            line.split()[0]
+            for line in command(
+                "systemctl",
+                "list-units",
+                "--all",
+                "--type=service",
+                "--no-legend",
+                "--plain",
+                "--no-pager",
+                pattern,
+            ).stdout.splitlines()
+            if line.strip()
+        }
+        for root in UNIT_ROOTS:
+            units.update(
+                entry.name
+                for entry in self.entries(root)
+                if entry.name.startswith("vm0-runner-staging")
+                and entry.name.endswith(".service")
+            )
+        # A loaded unit can still use a generation after its binary was unlinked.
+        states = self.states(units, properties=(*PROPERTIES, "ExecStart"))
+        references = {state["ExecStart"] for state in states.values()}
+        references.update(
+            line.split()[4]
+            for line in self.path("/proc/self/mountinfo").read_text().splitlines()
+        )
+        return {
+            generation
+            for reference in references
+            for generation in STAGING_REFERENCE.findall(reference)
+        }
+
+    def cleanup_staging(self):
+        self.check_resource_ancestors(self.path(RUNNERS_ROOT))
+        self.check_resource_ancestors(self.path(BIN_ROOT))
+        cutoff = time.time() - STAGING_RETENTION_SECONDS
+        candidates = [
+            path
+            for path in self.entries(RUNNERS_ROOT)
+            if STAGING_DIRECTORY.fullmatch(path.name)
+            and staging_runtime_expired(path, cutoff)
+        ]
+        if not candidates:
+            return 0
+
+        protected = self.staging_references()
+        removed = 0
+        for runtime in candidates:
+            generation = runtime.name
+            if generation in protected:
+                continue
+            binary_dir = self.path(BIN_ROOT) / generation
+            lifecycle_lock = self.path(
+                f"/var/lock/vm0-runner-lifecycle-{generation}.lock"
+            )
+            try:
+                with lifecycle_descriptor(lifecycle_lock) as lifecycle_fd:
+                    fcntl.flock(lifecycle_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    # Image preparation and deployment restoration can republish
+                    # a binary under this lock. Retain their runtime directory.
+                    if not staging_runtime_expired(
+                        runtime, cutoff
+                    ) or path_entry_exists(binary_dir):
+                        continue
+
+                    # Runner start hashes the canonical base directory for this lease.
+                    digest = hashlib.sha256(os.fsencode(runtime.resolve())).hexdigest()
+                    base_lock = self.path(
+                        f"/var/lib/vm0-runner/locks/base-dir-{digest}.lock"
+                    )
+                    base_lease = (
+                        lifecycle_descriptor(base_lock, create=False)
+                        if path_entry_exists(base_lock)
+                        else contextlib.nullcontext()
+                    )
+                    with base_lease as base_fd:
+                        if base_fd is not None:
+                            fcntl.flock(base_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        workspaces = runtime / "workspaces"
+                        if path_entry_exists(workspaces) and (
+                            not stat.S_ISDIR(workspaces.lstat().st_mode)
+                            or any(workspaces.iterdir())
+                        ):
+                            continue
+                        self.remove(runtime)
+                        removed += 1
+            except (BlockingIOError, FileNotFoundError):
+                continue
+        return removed
+
     def populated(self, group):
         if not group:
             return False
@@ -209,7 +311,7 @@ class Host:
             raise RuntimeError(f"cannot establish cgroup population: {group}")
         return events["populated"] == "1"
 
-    def states(self, names):
+    def states(self, names, properties=PROPERTIES):
         states = {}
         names = sorted(names)
         for offset in range(0, len(names), 100):
@@ -219,7 +321,7 @@ class Host:
                 "show",
                 "--all",
                 "--no-pager",
-                "--property=" + ",".join(PROPERTIES),
+                "--property=" + ",".join(properties),
                 *selected,
                 allow_failure=True,
             )
@@ -228,7 +330,7 @@ class Host:
                     line.split("=", 1) for line in block.splitlines() if "=" in line
                 )
                 if fields.get("Id") not in selected or any(
-                    key not in fields for key in PROPERTIES
+                    key not in fields for key in properties
                 ):
                     raise RuntimeError("incomplete systemd unit state")
                 if fields["LoadState"] not in {
@@ -732,9 +834,25 @@ class Host:
         watchdog.join(timeout=2)
 
 
+def path_entry_exists(path):
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def staging_runtime_expired(path, cutoff):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISDIR(info.st_mode) and info.st_mtime <= cutoff
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["inventory", "session", "maintain-locks"])
+    parser.add_argument("operation", choices=["inventory", "session", "maintain-host"])
     parser.add_argument("numbers", nargs="*", type=int)
     parser.add_argument("--root", default="/")
     args = parser.parse_args()
@@ -743,10 +861,19 @@ def main():
     ):
         parser.error("cleanup requires positive PR numbers")
     host = Host(args.root)
-    if args.operation == "maintain-locks":
+    if args.operation == "maintain-host":
         if args.numbers:
-            parser.error("lock maintenance does not accept PR numbers")
-        print(json.dumps(host.maintain_locks(), separators=(",", ":")))
+            parser.error("host maintenance does not accept PR numbers")
+        report = host.maintain_locks()
+        try:
+            report["staging_dirs_removed"] = host.cleanup_staging()
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print(
+                f"Staging Runner cleanup could not be verified: {error}",
+                file=sys.stderr,
+            )
+            report["staging_dirs_removed"] = None
+        print(json.dumps(report, separators=(",", ":")))
         return
     if args.operation == "session":
         if len(args.numbers) > 8:
