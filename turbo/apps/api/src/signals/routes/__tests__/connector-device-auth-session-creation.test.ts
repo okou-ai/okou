@@ -497,6 +497,58 @@ describe("Builtin device-auth session creation", () => {
     });
     await expect(roles(owner)).resolves.toStrictEqual(expectedRoles);
   });
+
+  it("connector-device-auth-completed-replay-001 returns the reconnected sibling after the original device session expires", async () => {
+    const owner = await deviceOwner();
+    const startedAt = now();
+    mockNow(startedAt);
+    const provider = mockTestOAuthDeviceConnectorProvider({
+      expiresIn: 2,
+      tokenScope: "read write",
+    });
+    const primary = await connect(owner, provider, "device-default-user");
+    const sibling = await connect(owner, provider, "device-sibling-user");
+    const query = { kind: "builtin", connectorSlug: slug, limit: 100 } as const;
+    const { body: before } = await accept(
+      accountClient.connections({ headers: auth(owner), query }),
+      [200],
+    );
+    expect(before.connections).toContainEqual(
+      expect.objectContaining({
+        id: sibling.connectionId,
+        isDefault: false,
+        oauthScopes: ["read", "write"],
+      }),
+    );
+
+    const narrow = mockTestOAuthDeviceConnectorProvider({ tokenScope: "read" });
+    narrow.setSubject("device-sibling-user");
+    const replacement = await start(owner, sibling.connectionId);
+    await expect(pollComplete(owner, replacement)).resolves.toBe(
+      sibling.connectionId,
+    );
+    mockNow(startedAt + 3000);
+    mockDeviceTokenSequence([]);
+    await expect(pollComplete(owner, sibling.session)).resolves.toBe(
+      sibling.connectionId,
+    );
+
+    const { body: after } = await accept(
+      accountClient.connections({ headers: auth(owner), query }),
+      [200],
+    );
+    expect(after.defaultConnection?.id).toBe(primary.connectionId);
+    expect(after.connections).toHaveLength(2);
+    expect(after.connections).toContainEqual(
+      expect.objectContaining({
+        id: sibling.connectionId,
+        isDefault: false,
+        authMethod: "oauth",
+        connectionStatus: "connected",
+        oauthScopes: ["read"],
+      }),
+    );
+  });
 });
 
 function mockDeviceTokenSequence(responses: readonly (() => Response)[]): void {
