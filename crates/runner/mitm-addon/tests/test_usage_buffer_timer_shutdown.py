@@ -50,6 +50,19 @@ class _InstrumentedFlushOwnerLock:
         self._lock.release()
 
 
+class _PausingTimerFlushOwnerLock(_InstrumentedFlushOwnerLock):
+    def __init__(self) -> None:
+        super().__init__()
+        self.timer_acquire_started = threading.Event()
+        self.resume_timer_acquire = threading.Event()
+
+    def acquire(self, blocking: bool = True) -> bool:
+        if not blocking and not self.timer_acquire_started.is_set():
+            self.timer_acquire_started.set()
+            assert self.resume_timer_acquire.wait(timeout=2), "timer acquire was not released"
+        return super().acquire(blocking)
+
+
 class _FalseyTimerFactory:
     def __init__(self) -> None:
         self.timers: list[RecordingTimer] = []
@@ -176,6 +189,67 @@ def test_timer_flush_reschedules_when_flush_owner_is_busy(tmp_path):
         buffered=0,
         reports=0,
     )
+
+
+@pytest.mark.parametrize("owner_busy", [False, True], ids=["available-owner", "busy-owner"])
+def test_superseded_timer_leaves_final_retry_to_replacement(tmp_path, owner_busy):
+    enqueue = RecordingEnqueue(return_value=False)
+    flush_owner_lock = _PausingTimerFlushOwnerLock()
+    timers = install_recording_usage_timer(
+        enqueue_webhook=enqueue,
+        flush_owner_lock=flush_owner_lock,
+    )
+    control_root = tmp_path / "delivery-control"
+    usage.buffer_source_usage_events(
+        "https://api.test/api/webhooks/run/usage-event",
+        "token-a",
+        "run-1",
+        [event(source_key="source-1", quantity=10)],
+        str(tmp_path / "proxy.jsonl"),
+    )
+    retry_budget = usage_buffer.MAX_RETAINED_USAGE_BATCH_RETRIES
+    for _ in range(retry_budget - 1):
+        assert usage.flush_usage_events(trigger="runner") == 0
+
+    superseded = timers[-1]
+    timer_thread = ThreadUnderTest(target=superseded.callback)
+    timer_thread.start()
+    try:
+        wait_for_event(
+            flush_owner_lock.timer_acquire_started,
+            timeout=2,
+            threads=(timer_thread,),
+            message="superseded timer did not enter its callback",
+        )
+        assert usage.flush_usage_events(trigger="runner") == 0
+        replacement = timers[-1]
+        assert superseded.cancelled
+        assert replacement is not superseded
+
+        if owner_busy:
+            flush_owner_lock.occupy()
+        try:
+            flush_owner_lock.resume_timer_acquire.set()
+            timer_thread.join_and_raise(timeout=2)
+        finally:
+            if owner_busy:
+                flush_owner_lock.relinquish()
+    finally:
+        flush_owner_lock.resume_timer_acquire.set()
+        timer_thread.join(timeout=2)
+
+    assert enqueue.call_count == retry_budget
+    assert replacement.started
+    assert not replacement.cancelled
+    assert timers[-1] is replacement
+    assert_pending(control_root, flows=0, buffered=1, reports=0)
+
+    enqueue.return_value = True
+    replacement.callback()
+
+    assert enqueue.call_count == retry_budget + 1
+    assert enqueue.last_call.payload == enqueue.payloads[0]
+    assert_pending(control_root, flows=0, buffered=0, reports=0)
 
 
 def test_shutdown_flush_waits_for_active_timer_flush_and_drains_live_usage(tmp_path):
