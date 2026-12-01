@@ -456,7 +456,7 @@ internal fun ImageViewerToolbar(
     onBack: () -> Unit,
     wide: Boolean,
     expanded: Boolean,
-    onExpand: () -> Unit,
+    onExpand: (() -> Unit)?,
     saveEnabled: Boolean,
     onSave: (() -> Unit)?,
     onShare: (() -> Unit)?,
@@ -509,17 +509,21 @@ internal fun ImageViewerToolbar(
             }
         }
         if (wide) {
-            ImageViewerButton(
-                if (expanded) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen,
-                when {
-                    imageActions && expanded -> R.string.artifact_image_collapse
-                    imageActions -> R.string.artifact_image_expand
-                    expanded -> R.string.artifact_preview_collapse
-                    else -> R.string.artifact_preview_expand
-                },
-                onExpand,
-                tint = colors.onSurfaceVariant,
-            )
+            if (onExpand == null) {
+                Spacer(Modifier.width(48.dp))
+            } else {
+                ImageViewerButton(
+                    if (expanded) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen,
+                    when {
+                        imageActions && expanded -> R.string.artifact_image_collapse
+                        imageActions -> R.string.artifact_image_expand
+                        expanded -> R.string.artifact_preview_collapse
+                        else -> R.string.artifact_preview_expand
+                    },
+                    onExpand,
+                    tint = colors.onSurfaceVariant,
+                )
+            }
             Spacer(Modifier.width(4.dp))
         }
         if (hasActions) {

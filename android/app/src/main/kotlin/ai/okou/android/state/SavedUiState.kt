@@ -4,6 +4,7 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ExternalImagePreviewPrefix
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationCodeTarget
@@ -772,27 +773,35 @@ internal fun rememberConversationLinkPosition(): MutableState<ConversationLinkPo
         mutableStateOf(null)
     }
 
+internal data class ArtifactCatalogOpening(
+    val query: ArtifactQuery,
+    val isImage: Boolean,
+    val rowOffset: Int?,
+)
+
 internal class ArtifactPageState(
     filter: ArtifactFilter = ArtifactFilter.All,
     selectedId: String? = null,
     restoreSourceArtifactId: String? = null,
     pickerArtifactId: String? = null,
     selectedRowIndex: Int? = null,
+    catalogOpening: ArtifactCatalogOpening? = null,
 ) {
     var filter by mutableStateOf(filter)
     var selectedId by mutableStateOf(selectedId)
     var restoreSourceArtifactId by mutableStateOf(restoreSourceArtifactId)
     var pickerArtifactId by mutableStateOf(pickerArtifactId)
     var selectedRowIndex by mutableStateOf(selectedRowIndex)
+    var catalogOpening by mutableStateOf(catalogOpening)
 }
 
 @Composable
 internal fun rememberArtifactPageState(): ArtifactPageState =
     rememberSaveable(
         saver =
-            listSaver<ArtifactPageState, Any>(
+            listSaver<ArtifactPageState, Any?>(
                 save = {
-                    listOfNotNull(
+                    listOf(
                         it.filter.name,
                         it.selectedId.orEmpty(),
                         "", // Former pending row slot. Keep the following fields at their saved
@@ -800,10 +809,18 @@ internal fun rememberArtifactPageState(): ArtifactPageState =
                         it.restoreSourceArtifactId.orEmpty(),
                         it.pickerArtifactId.orEmpty(),
                         it.selectedRowIndex,
+                        it.catalogOpening?.query?.filter?.name,
+                        it.catalogOpening?.query?.keyword,
+                        it.catalogOpening?.isImage,
+                        it.catalogOpening?.rowOffset,
                     )
                 },
                 restore = { saved ->
                     val (filter, selectedId, _, sourceArtifactId, pickerArtifactId) = saved
+                    val openingFilter =
+                        ArtifactFilter.entries.firstOrNull {
+                            it.name == saved.getOrNull(6)
+                        }
                     ArtifactPageState(
                         ArtifactFilter.entries.firstOrNull { it.name == filter }
                             ?: ArtifactFilter.All,
@@ -813,6 +830,14 @@ internal fun rememberArtifactPageState(): ArtifactPageState =
                         (sourceArtifactId as? String)?.ifEmpty { null },
                         (pickerArtifactId as String).ifEmpty { null },
                         selectedRowIndex = saved.getOrNull(5) as Int?,
+                        catalogOpening =
+                            openingFilter?.let {
+                                ArtifactCatalogOpening(
+                                    ArtifactQuery(it, saved[7] as String),
+                                    saved[8] as Boolean,
+                                    saved[9] as Int?,
+                                )
+                            },
                     )
                 },
             ),
