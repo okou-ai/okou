@@ -279,19 +279,33 @@ function unionSelectors(
       );
     }
   }
-  // Some contracts need multiple tags or required/forbidden fields jointly.
-  // Prove every pair disjoint before relying on these selectors.
-  if (
-    properties.every((fields, index) => {
-      return properties.every((other, otherIndex) => {
+  // Prove each pair disjoint with required tags or forbidden fields. A closed
+  // object also forbids a required peer field it does not declare.
+  function compositeSelectors(useClosedFields: boolean): string[] | undefined {
+    const closedField = (index: number, field: string) => {
+      return (
+        useClosedFields &&
+        variants[index]!.additionalProperties === false &&
+        !(field in properties[index]!)
+      );
+    };
+    const forbids = (index: number, field: string) => {
+      return isNever(properties[index]![field]) || closedField(index, field);
+    };
+    const requiredFields = properties.map((fields, index) => {
+      return Object.keys(fields).filter((field) => {
+        return required[index]!.has(field);
+      });
+    });
+    const disjoint = requiredFields.every((fields, index) => {
+      return requiredFields.every((other, otherIndex) => {
         return (
           index === otherIndex ||
-          Object.keys(fields).some((field) => {
-            if (!required[index]!.has(field)) return false;
-            if (isNever(other[field])) return true;
-            const values = stringValues(fields[field]);
+          fields.some((field) => {
+            if (forbids(otherIndex, field)) return true;
+            const values = stringValues(properties[index]![field]);
             const otherValues = required[otherIndex]!.has(field)
-              ? stringValues(other[field])
+              ? stringValues(properties[otherIndex]![field])
               : undefined;
             return (
               values !== undefined &&
@@ -301,31 +315,36 @@ function unionSelectors(
               })
             );
           }) ||
-          Object.keys(other).some((field) => {
-            return required[otherIndex]!.has(field) && isNever(fields[field]);
+          other.some((field) => {
+            return forbids(index, field);
           })
         );
       });
-    })
-  )
+    });
+    if (!disjoint) return undefined;
+    const peerFields = useClosedFields
+      ? [...new Set(requiredFields.flat())]
+      : [];
     return guarded(
       properties.map((fields, index) => {
-        return (
-          Object.keys(fields)
-            .filter((field) => {
-              return required[index]!.has(field);
-            })
-            .map((field) => {
-              const values = stringValues(fields[field]);
-              if (values !== undefined)
-                return `(value[${kotlinQuote(field)}] as? JsonPrimitive)?.let { it.isString && it.content in setOf(${values.map(kotlinQuote).join(", ")}) } == true`;
-              return `value.containsKey(${kotlinQuote(field)})`;
-            })
-            .join(" && ") || "true"
-        );
+        const predicates = requiredFields[index]!.map((field) => {
+          const values = stringValues(fields[field]);
+          if (values !== undefined)
+            return `(value[${kotlinQuote(field)}] as? JsonPrimitive)?.let { it.isString && it.content in setOf(${values.map(kotlinQuote).join(", ")}) } == true`;
+          return `value.containsKey(${kotlinQuote(field)})`;
+        });
+        for (const field of peerFields) {
+          if (closedField(index, field)) {
+            predicates.push(`!value.containsKey(${kotlinQuote(field)})`);
+          }
+        }
+        return predicates.join(" && ") || "true";
       }),
       true,
     );
+  }
+  const composite = compositeSelectors(false);
+  if (composite) return composite;
   const uniqueKeys = properties.map((fields, index) => {
     return Object.keys(fields).find((field) => {
       return (
@@ -347,6 +366,8 @@ function unionSelectors(
       }),
     );
   }
+  const closedComposite = compositeSelectors(true);
+  if (closedComposite) return closedComposite;
   // Some request branches carry the tag inside a required event configuration.
   const nestedTags = properties.map((fields, index) => {
     return requiredTags(fields, required[index]!);
@@ -449,7 +470,10 @@ export function renderKotlinModels(
   let hasOptionalInput = false;
   let requestBinding = false;
   let currentBinding: KotlinTypeBinding | undefined;
-  const reusableOutputs = new Map<object, string>();
+  const reusableModels = {
+    input: new Map<object, string>(),
+    output: new Map<object, string>(),
+  };
   let preserveOptionalNullable: readonly string[] = [];
   const integerLiterals = new Set<number>();
   const booleanLiterals = new Set<boolean>();
@@ -994,17 +1018,16 @@ ${types
   };
   for (const binding of bindings) {
     currentBinding = binding;
-    requestBinding = requestTypes.has(binding.name);
+    requestBinding =
+      requestTypes.has(binding.name) || binding.reusableInput === true;
     preserveOptionalNullable = binding.preserveOptionalNullable ?? [];
     const name = kotlinTypeName(binding.name);
+    const reusable = reusableModels[binding.direction];
     const result = render(
       toJSONSchema(binding.readSchema ?? binding.schema, {
         io: binding.direction,
         override: ({ zodSchema, jsonSchema }) => {
-          const shared =
-            binding.direction === "output"
-              ? reusableOutputs.get(zodSchema)
-              : undefined;
+          const shared = reusable.get(zodSchema);
           if (shared && !Object.is(zodSchema, binding.schema)) {
             for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];
             Object.assign(jsonSchema, { $kotlinReference: shared });
@@ -1022,10 +1045,15 @@ ${types
       }),
       name,
     );
-    if (binding.reusableOutput) {
-      if (binding.direction !== "output" || result !== name)
-        throw new Error(`${name}: expected a named reusable output`);
-      reusableOutputs.set(binding.schema, name);
+    const reuseDirection = binding.reusableInput
+      ? "input"
+      : binding.reusableOutput
+        ? "output"
+        : undefined;
+    if (reuseDirection !== undefined) {
+      if (binding.direction !== reuseDirection || result !== name)
+        throw new Error(`${name}: expected a named reusable ${reuseDirection}`);
+      reusable.set(binding.schema, name);
     }
     if (result !== name) {
       if (!result.startsWith("List<") && !result.startsWith("Map<"))

@@ -5,15 +5,20 @@ import {
   CHAT_SEND_SCOPES,
   chatEventsContract,
   type ChatEventSendBody,
+  type ProjectFirstInput,
+  type ProjectFirstInputDestination,
 } from "@okouai/api-contracts/contracts/chat-event-send";
+import { isFreshProjectOperation } from "@okouai/core/project-operation-id";
 
 import { authRoute } from "../auth/auth-route";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import {
   resourceUnavailable,
   badRequestMessage,
+  conflict,
   notFound,
 } from "../../lib/error";
+import { now } from "../../lib/time";
 import { bodyResultOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import { settleIncludingAbort } from "../utils";
@@ -25,6 +30,10 @@ import {
   startNormalSendBootstrap$,
 } from "../services/chat-events.command";
 import { captureProjectReferences } from "../services/project-reference.service";
+import {
+  projectDestinationUnavailable,
+  readProjectFirstInputReceipt$,
+} from "../services/project-first-input.service";
 import {
   hasEmptySuggestionNote,
   suggestionFeedbacks,
@@ -76,10 +85,12 @@ export const sendValidatedChatEvent$ = command(
     {
       data,
       projectId,
+      firstInputDestination,
       requireVisibleThread,
     }: {
       readonly data: ChatEventSendBody;
       readonly projectId?: string;
+      readonly firstInputDestination?: ProjectFirstInputDestination;
       readonly requireVisibleThread?: boolean;
     },
     signal: AbortSignal,
@@ -98,7 +109,16 @@ export const sendValidatedChatEvent$ = command(
     }
     const timing = get(chatEnqueueTiming$);
     const referenceRead = measureChatEnqueue(timing, "references", () => {
-      return get(captureProjectReferences(auth, data.userMessage, projectId));
+      const project =
+        firstInputDestination?.kind === "project"
+          ? {
+              kind: "destination" as const,
+              id: firstInputDestination.projectId,
+            }
+          : projectId
+            ? { kind: "bound" as const, id: projectId }
+            : undefined;
+      return get(captureProjectReferences(auth, data.userMessage, project));
     });
     const bootstrap = set(
       startNormalSendBootstrap$,
@@ -124,6 +144,9 @@ export const sendValidatedChatEvent$ = command(
     const response = (async () => {
       const projectReferences = await referenceRead;
       signal.throwIfAborted();
+      if (projectReferences === "destination_unavailable") {
+        return projectDestinationUnavailable;
+      }
       if (projectReferences === null) {
         return notFound(
           projectId ? "Project not found" : "Project or conversation not found",
@@ -144,6 +167,7 @@ export const sendValidatedChatEvent$ = command(
         {
           body: data,
           projectId,
+          firstInputDestination,
           projectReferences,
           bootstrap,
           onAcceptedDocument: suggestion
@@ -175,6 +199,52 @@ export const sendValidatedChatEvent$ = command(
   },
 );
 
+const sendProjectFirstInput$ = command(
+  async ({ get, set }, data: ProjectFirstInput, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    if (auth.tokenType !== "session") {
+      return resourceUnavailable(
+        "A session is required to select a chat destination",
+      );
+    }
+    const { clientThreadId, destination } = data;
+    const checkedAt = now();
+    // A deleted chat must not be recreated after its creation receipt is compacted.
+    if (
+      !isFreshProjectOperation(clientThreadId, checkedAt) ||
+      (destination.kind === "new_project" &&
+        !isFreshProjectOperation(destination.projectId, checkedAt))
+    ) {
+      return conflict("First input identity is invalid or expired");
+    }
+    const timing = get(chatEnqueueTiming$);
+    const accepted = await set(
+      readProjectFirstInputReceipt$,
+      auth,
+      data,
+      signal,
+    );
+    if (accepted) {
+      timing?.setOutcome("replayed");
+      return accepted;
+    }
+    const result = await set(
+      sendValidatedChatEvent$,
+      { data, firstInputDestination: destination },
+      signal,
+    );
+    if (result.status === 201) {
+      return result;
+    }
+    // A competing request can publish the exact submission after the first read.
+    const raced = await set(readProjectFirstInputReceipt$, auth, data, signal);
+    if (raced) {
+      timing?.setOutcome("replayed");
+    }
+    return raced ?? result;
+  },
+);
+
 const sendChatEventInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const timing = get(chatEnqueueTiming$);
@@ -197,6 +267,9 @@ const sendChatEventInner$ = command(
       get(organizationAuthContext$).tokenType,
       body.data.threadId !== undefined,
     );
+    if ("destination" in body.data) {
+      return await set(sendProjectFirstInput$, body.data, signal);
+    }
     return await set(sendValidatedChatEvent$, { data: body.data }, signal);
   },
 );

@@ -76,4 +76,42 @@ describe("canonical Kotlin command protocol proof", () => {
       ]);
     }).toThrow(/ambiguous/u);
   });
+
+  it("uses closed object exclusions and reuses the same request payload type", () => {
+    const payload = object({ optional: string().nullable().optional() });
+    const schema = union([
+      object({ prompt: string(), payload, stop: zNever().optional() }).strict(),
+      object({ stop: string(), prompt: zNever().optional() }).strict(),
+      object({ prompt: string(), payload, destination: string() }).strict(),
+    ]);
+    const source = renderKotlinTypes([
+      {
+        name: "Payload",
+        schema: payload,
+        direction: "input",
+        reusableInput: true,
+      },
+      { name: "Command", schema, direction: "input" },
+    ]);
+    expect(source).toContain('!value.containsKey("destination")');
+    expect(source).toContain(
+      'value.containsKey("destination") && !value.containsKey("stop")',
+    );
+    expect(source.match(/val `payload`: Payload/gu)).toHaveLength(2);
+    expect(source).toContain(
+      "CanonicalOptional<String?> = CanonicalOptional.Absent",
+    );
+  });
+
+  it("rejects overlapping strict variants when a peer's required field is optional", () => {
+    const schema = union([
+      object({ prompt: string(), destination: string().optional() }).strict(),
+      object({ prompt: string(), destination: string() }).strict(),
+    ]);
+    expect(() => {
+      return renderKotlinTypes([
+        { name: "Command", schema, direction: "input" },
+      ]);
+    }).toThrow(/ambiguous/u);
+  });
 });

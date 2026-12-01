@@ -121,6 +121,47 @@ const scopeSql = (owner: ProjectOwner) => {
   return sql`p.user_id = ${owner.userId} AND p.org_id = ${owner.orgId}`;
 };
 
+export function reserveProjectEventsSql(
+  owner: ProjectOwner,
+  observedSequence: number,
+  count: number,
+) {
+  return sql`INSERT INTO project_event_sequences(user_id,org_id,last_seq_id)
+    VALUES (${owner.userId},${owner.orgId},${count})
+    ON CONFLICT(user_id,org_id) DO UPDATE
+      SET last_seq_id=project_event_sequences.last_seq_id+EXCLUDED.last_seq_id
+      WHERE project_event_sequences.last_seq_id=${observedSequence}
+    RETURNING last_seq_id`;
+}
+
+export function captureProjectOrder(
+  owner: ProjectOwner,
+  threadGate: SQL = sql`true`,
+) {
+  return computed(async (get) => {
+    const [captured] = parseRawRows(
+      object({
+        projects: array(projectSchema),
+        seq: number(),
+        validThread: boolean(),
+      }),
+      await get(rawSqlReadDb$).execute(sql`
+        SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'id',p.id,'name',p.name,'sortOrder',p.sort_order,
+          'createdAt',to_char(p.created_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'updatedAt',to_char(p.updated_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))
+          FROM projects p WHERE ${scopeSql(owner)}),'[]'::jsonb) AS projects,
+        COALESCE((SELECT last_seq_id::float8 FROM project_event_sequences
+          WHERE user_id=${owner.userId} AND org_id=${owner.orgId}),0) AS seq,
+        ${threadGate} AS "validThread"`),
+    );
+    if (!captured) {
+      throw new Error("Project ordering capture is missing");
+    }
+    return captured;
+  });
+}
+
 function validProjectMutation(input: ProjectMutation) {
   return (
     isFreshProjectOperation(input.eventId, now()) &&
@@ -205,12 +246,11 @@ function projectMutationStatement(
   }
   const tail =
     input.kind === "created" ? lastProjectSortOrder(captured.projects) : null;
-  const reservation = sql`INSERT INTO project_event_sequences(user_id,org_id,last_seq_id)
-      VALUES (${owner.userId},${owner.orgId},${Math.max(1, ranks.length)})
-      ON CONFLICT(user_id,org_id) DO UPDATE
-      SET last_seq_id=project_event_sequences.last_seq_id+EXCLUDED.last_seq_id
-      WHERE project_event_sequences.last_seq_id=${captured.seq}
-      RETURNING last_seq_id`;
+  const reservation = reserveProjectEventsSql(
+    owner,
+    captured.seq,
+    Math.max(1, ranks.length),
+  );
   const change = projectChangeSql(owner, input, ranks, tail, threadGate);
   const detach =
     input.kind === "deleted"
@@ -292,26 +332,8 @@ export const mutateProject$ = command(
         : sql`EXISTS (SELECT 1 FROM chat_threads t WHERE t.id=${input.fromThreadId}::uuid AND t.user_id=${owner.userId} AND t.org_id=${owner.orgId})`;
     // Capture the ordering and its event fence together. The existing owner
     // sequence arbitrates publication; stale calculations never mutate rows.
-    const [captured] = parseRawRows(
-      object({
-        projects: array(projectSchema),
-        seq: number(),
-        validThread: boolean(),
-      }),
-      await get(rawSqlReadDb$).execute(sql`
-        SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object(
-          'id',p.id,'name',p.name,'sortOrder',p.sort_order,
-          'createdAt',to_char(p.created_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-          'updatedAt',to_char(p.updated_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))
-          FROM projects p WHERE ${scopeSql(owner)}),'[]'::jsonb) AS projects,
-        COALESCE((SELECT last_seq_id::float8 FROM project_event_sequences
-          WHERE user_id=${owner.userId} AND org_id=${owner.orgId}),0) AS seq,
-        ${threadGate} AS "validThread"`),
-    );
+    const captured = await get(captureProjectOrder(owner, threadGate));
     signal.throwIfAborted();
-    if (!captured) {
-      throw new Error("Project ordering capture is missing");
-    }
     const unavailable = projectMutationAvailability(input, captured);
     if (unavailable) {
       return unavailable;

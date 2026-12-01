@@ -1,5 +1,7 @@
 import {
   boolean,
+  discriminatedUnion,
+  literal,
   object,
   string,
   union,
@@ -18,6 +20,7 @@ import {
   chatThreadEventIdSchema,
   userMessageDocumentSchema,
 } from "../validators/chat-threads";
+import { projectSchema } from "../validators/projects";
 
 const c = initContract();
 
@@ -69,6 +72,17 @@ export const chatNormalSendBodyShape = {
   captureNetworkBodies: boolean().optional(),
 } as const;
 
+const chatNormalSendObjectSchema = object(chatNormalSendBodyShape);
+function compatibleComputerAccess(
+  body: zInfer<typeof chatNormalSendObjectSchema>,
+) {
+  return !(body.cloudBrowserEnabled && body.computerUseHostId);
+}
+const incompatibleComputerAccess = {
+  message: "Cloud browser and Computer Use cannot both be enabled",
+  path: ["cloudBrowserEnabled"],
+};
+
 export const chatEventNormalSendBodySchema = object({
   ...chatNormalSendBodyShape,
   // Client-generated UUID used as the user event's primary key.
@@ -77,15 +91,37 @@ export const chatEventNormalSendBodySchema = object({
   interruptsRunId: zNever().optional(),
 })
   .strict()
-  .refine(
-    (body) => {
-      return !(body.cloudBrowserEnabled && body.computerUseHostId);
-    },
-    {
-      message: "Cloud browser and Computer Use cannot both be enabled",
-      path: ["cloudBrowserEnabled"],
-    },
-  );
+  .refine(compatibleComputerAccess, incompatibleComputerAccess);
+
+const firstInputDestinationSchema = discriminatedUnion("kind", [
+  object({ kind: literal("outside") }).strict(),
+  object({
+    kind: literal("project"),
+    projectId: uuid().toLowerCase(),
+  }).strict(),
+  object({
+    kind: literal("new_project"),
+    projectId: uuid().toLowerCase(),
+    name: projectSchema.shape.name,
+  }).strict(),
+]);
+export type ProjectFirstInputDestination = zInfer<
+  typeof firstInputDestinationSchema
+>;
+
+const projectFirstInputBodySchema = chatNormalSendObjectSchema
+  .extend({
+    threadId: zNever().optional(),
+    revokesEventId: zNever().optional(),
+    interruptsRunId: zNever().optional(),
+    clientThreadId: uuid().toLowerCase(),
+    clientEventId: uuid().toLowerCase(),
+    chatThreadEventId: uuid().toLowerCase(),
+    destination: firstInputDestinationSchema,
+  })
+  .strict()
+  .refine(compatibleComputerAccess, incompatibleComputerAccess);
+export type ProjectFirstInput = zInfer<typeof projectFirstInputBodySchema>;
 
 export const chatEventsContract = c.router({
   send: {
@@ -130,6 +166,7 @@ export const chatEventsContract = c.router({
         captureNetworkBodies: zNever().optional(),
         revokesEventId: zNever().optional(),
       }).strict(),
+      projectFirstInputBodySchema,
     ]),
     responses: {
       /**
