@@ -173,7 +173,7 @@ internal fun ChatArtifactResources(
                 R.string.back,
                 ::back,
                 toolbarPadding,
-                backFocus = backFocus,
+                backModifier = Modifier.focusRequester(backFocus),
             )
             ArtifactInitialReadFailure(unavailable, Modifier.widthIn(max = 768.dp).weight(1f))
         }
@@ -314,7 +314,7 @@ internal fun ChatArtifactResources(
             R.string.back,
             ::back,
             toolbarPadding,
-            backFocus = backFocus,
+            backModifier = Modifier.focusRequester(backFocus),
         )
         if (
             result == null &&

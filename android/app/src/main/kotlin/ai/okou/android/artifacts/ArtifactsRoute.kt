@@ -46,6 +46,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -86,6 +89,9 @@ internal fun ArtifactsRoute(
     val saveLauncher = model?.let { rememberArtifactSaveLauncher(it, page) }
     val selectedId = searchArtifactId ?: page.selectedId
     val previewStartedDuringStartup = remember(selectedId) { selectedId != null && model == null }
+    val startupBackFocus =
+        if (previewStartedDuringStartup) remember(selectedId) { ArtifactPreviewBackFocus() }
+        else null
     val startupPreviewLoading =
         if (previewStartedDuringStartup) {
             // Both preview bodies share the same initial feedback through model attachment.
@@ -246,9 +252,15 @@ internal fun ArtifactsRoute(
                         onSource = onSource,
                         scopeTitle = stringResource(scopeTitle),
                         startupLoading = startupPreviewLoading,
+                        startupBackFocus = startupBackFocus,
                     )
                 } else {
-                    ArtifactToolbar(scopeTitle, backLabel, ::back)
+                    ArtifactToolbar(
+                        scopeTitle,
+                        backLabel,
+                        ::back,
+                        backModifier = startupBackFocus?.rememberModifier() ?: Modifier,
+                    )
                     if (previewRecovery != null) {
                         Box(Modifier.padding(horizontal = 16.dp)) { previewRecovery() }
                     } else {
@@ -323,6 +335,7 @@ internal fun ArtifactSelectionPreview(
     onSource: ((ConfirmedChat) -> Unit)? = null,
     scopeTitle: String? = null,
     startupLoading: Boolean? = null,
+    startupBackFocus: ArtifactPreviewBackFocus? = null,
 ) {
     val gallery = model.previewVisit?.takeIf { it.initialLink == selectedId }
     if (gallery != null) {
@@ -395,6 +408,7 @@ internal fun ArtifactSelectionPreview(
                     onSourceFocusRestored = { page.restoreSourceArtifactId = null },
                     scopeTitle = scopeTitle,
                     startupLoading = startupLoading,
+                    startupBackFocus = startupBackFocus,
                 )
             } else {
                 var expanded by rememberImageViewerExpanded()
@@ -421,6 +435,7 @@ internal fun ArtifactSelectionPreview(
                                 scopeTitle = scopeTitle,
                                 imageActions = false,
                                 wideDetailInset = true,
+                                startupBackFocus = startupBackFocus,
                             )
                         },
                     ) { modifier ->
@@ -443,6 +458,22 @@ internal fun ArtifactSelectionPreview(
                 }
             }
         }
+    }
+}
+
+/** Keep the same Back target when a restored preview replaces its toolbar. */
+internal class ArtifactPreviewBackFocus {
+    private var focused = false
+
+    @Composable
+    fun rememberModifier(): Modifier {
+        // Capture the outgoing button's focus before its Compose node detaches.
+        val restore = remember { focused }
+        val requester = remember { FocusRequester() }
+        LaunchedEffect(requester) {
+            if (restore) requester.requestFocus()
+        }
+        return Modifier.focusRequester(requester).onFocusChanged { focused = it.isFocused }
     }
 }
 

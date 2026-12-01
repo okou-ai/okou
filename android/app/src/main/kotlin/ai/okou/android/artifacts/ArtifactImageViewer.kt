@@ -123,6 +123,7 @@ internal fun ArtifactImageViewer(
     onSourceFocusRestored: () -> Unit,
     scopeTitle: String?,
     startupLoading: Boolean? = null,
+    startupBackFocus: ArtifactPreviewBackFocus? = null,
 ) {
     val zoom = rememberZoomState()
     val viewer = rememberArtifactImageViewerState(zoom.zoomable::viewpoint)
@@ -147,6 +148,7 @@ internal fun ArtifactImageViewer(
                 restoreSourceFocus,
                 onSourceFocusRestored,
                 scopeTitle = scopeTitle,
+                startupBackFocus = startupBackFocus,
             )
         },
     ) { modifier ->
@@ -465,6 +467,7 @@ internal fun ImageViewerToolbar(
     scopeTitle: String? = null,
     imageActions: Boolean = true,
     wideDetailInset: Boolean = false,
+    startupBackFocus: ArtifactPreviewBackFocus? = null,
 ) {
     val actionsFocus = remember { FocusRequester() }
     val hasActions = onSave != null || onSource != null || links != null
@@ -483,7 +486,12 @@ internal fun ImageViewerToolbar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(if (wide) 100.dp else 48.dp)) {
-            ImageViewerButton(R.drawable.ic_arrow_back, backLabel, onBack)
+            ImageViewerButton(
+                R.drawable.ic_arrow_back,
+                backLabel,
+                onBack,
+                modifier = startupBackFocus?.rememberModifier() ?: Modifier,
+            )
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (scopeTitle != null) {
@@ -570,8 +578,9 @@ private fun ImageViewerButton(
     @StringRes label: Int,
     onClick: () -> Unit,
     tint: Color = MaterialTheme.colorScheme.onSurface,
+    modifier: Modifier = Modifier,
 ) {
-    IconButton(onClick = onClick) {
+    IconButton(onClick = onClick, modifier = modifier) {
         Icon(
             painterResource(icon),
             stringResource(label),
