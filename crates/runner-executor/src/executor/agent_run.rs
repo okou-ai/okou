@@ -1166,6 +1166,50 @@ struct BootstrapFileFailure {
 }
 
 impl AgentBootstrapInputs {
+    async fn publish_inputs(
+        &mut self,
+        sandbox: &dyn Sandbox,
+        context: &ExecutionContext,
+        files: &[sandbox::WriteFileEntry<'_>],
+        telemetry: &mut JobTelemetry,
+    ) -> RunnerResult<()> {
+        if self.instructions != InstructionPreparation::Apply {
+            return super::storage::publish_bootstrap_files(sandbox, files, telemetry).await;
+        }
+
+        let applied = if self.reused_home {
+            super::storage::publish_bootstrap_files(sandbox, files, telemetry).await?;
+            super::storage::apply_agent_instructions(sandbox, context, telemetry).await
+        } else {
+            // A fresh Guest publishes private runtime files and the staged
+            // framework Instructions through separate operation owners.
+            let mut phase = telemetry.concurrent_phase();
+            let (write_telemetry, instruction_telemetry) = phase.collectors();
+            let (published, applied) = tokio::join!(
+                super::storage::publish_bootstrap_files(sandbox, files, write_telemetry),
+                super::storage::apply_agent_instructions(sandbox, context, instruction_telemetry),
+            );
+            if let Err(error) = published {
+                // A successful apply consumed staging. A private write retry
+                // in this Guest must reuse the completed application.
+                if applied.is_ok() {
+                    self.instructions = InstructionPreparation::Ready;
+                }
+                return Err(error);
+            }
+            applied
+        };
+        self.instructions = match applied {
+            Ok(()) => InstructionPreparation::Ready,
+            Err(RunnerError::StorageTargetUnavailable(error)) if self.reused_home => {
+                warn!(run_id = %context.run_id, %error, "Continuing with unavailable Instructions target");
+                InstructionPreparation::Unavailable
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(())
+    }
+
     async fn publish_files<'a>(
         &mut self,
         sandbox: &'a dyn Sandbox,
@@ -1210,20 +1254,8 @@ impl AgentBootstrapInputs {
                         None,
                     );
                     let files = prepared?;
-                    super::storage::publish_bootstrap_files(sandbox, &files.entries(), telemetry)
+                    self.publish_inputs(sandbox, context, &files.entries(), telemetry)
                         .await?;
-                    if self.instructions == InstructionPreparation::Apply {
-                        self.instructions = match super::storage::apply_agent_instructions(sandbox, context, telemetry)
-                            .await
-                        {
-                            Ok(()) => InstructionPreparation::Ready,
-                            Err(RunnerError::StorageTargetUnavailable(error)) if self.reused_home => {
-                                warn!(run_id = %context.run_id, %error, "Continuing with unavailable Instructions target");
-                                InstructionPreparation::Unavailable
-                            }
-                            Err(error) => return Err(error),
-                        };
-                    }
                     RunnerResult::Ok(files.into_paths())
                 }))
                 .await;
