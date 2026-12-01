@@ -1,6 +1,6 @@
 [package]
 name = "claude-mock"
-version = "0.22.151"
+version = "0.22.152"
 edition.workspace = true
 
 [dependencies]

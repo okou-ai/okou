@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.77.0](https://github.com/okou-ai/okou/compare/android-v0.76.3...android-v0.77.0) (2026-12-01)
+
+
+### Features
+
+* **android:** support all calendar workflow events ([#52281](https://github.com/okou-ai/okou/issues/52281)) ([b29b777](https://github.com/okou-ai/okou/commit/b29b777b4e36288b4fc63151e180595a67145e80))
+
+
+### Bug Fixes
+
+* **android:** align settings choice keyboard focus ([#52276](https://github.com/okou-ai/okou/issues/52276)) ([32d9828](https://github.com/okou-ai/okou/commit/32d98283710a52a721bfcd11152c9749b11b76bf))
+* **android:** keep direct connector authorization in place ([#52279](https://github.com/okou-ai/okou/issues/52279)) ([3b08dd2](https://github.com/okou-ai/okou/commit/3b08dd20baa62e8ffb102d43fb6bb643dd75a839))
+* **android:** stabilize app update settings and detail layouts ([#52284](https://github.com/okou-ai/okou/issues/52284)) ([a53c732](https://github.com/okou-ai/okou/commit/a53c732dac920d2045660610f5dfee61288c60a7))
+
 ## [0.76.3](https://github.com/okou-ai/okou/compare/android-v0.76.2...android-v0.76.3) (2026-12-01)
 
 

@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1205.0](https://github.com/okou-ai/okou/compare/app-v0.1204.9...app-v0.1205.0) (2026-12-01)
+
+
+### Features
+
+* **platform:** unify remote access management in connectors ([#52113](https://github.com/okou-ai/okou/issues/52113)) ([0e717f0](https://github.com/okou-ai/okou/commit/0e717f0faf3c837ec0d8df5a2057ffcb0a5f3052))
+
+
+### Bug Fixes
+
+* **app:** resolve embedded markdown artifact images ([#52287](https://github.com/okou-ai/okou/issues/52287)) ([1f8a15a](https://github.com/okou-ai/okou/commit/1f8a15a770ec802863883b8ffe2e5d9758f8f472))
+* **platform:** theme and tighten the chat voice player ([#52243](https://github.com/okou-ai/okou/issues/52243)) ([110fc5b](https://github.com/okou-ai/okou/commit/110fc5b7c84e408929ca670dbfe0c0f7c0b3ce96))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.149.3
+    * @okouai/core bumped to 8.892.6
+    * @okouai/ui bumped to 1.22.74
+
 ## [0.1204.9](https://github.com/okou-ai/okou/compare/app-v0.1204.8...app-v0.1204.9) (2026-12-01)
 
 

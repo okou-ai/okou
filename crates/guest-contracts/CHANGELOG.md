@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.5](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.4...guest-contracts-v0.34.5) (2026-12-01)
+
+
+### Refactoring
+
+* **storage:** retire legacy startup compatibility ([#52274](https://github.com/okou-ai/okou/issues/52274)) ([bdea7fa](https://github.com/okou-ai/okou/commit/bdea7fa7dfda4f915238ec36ec7bcc36d1eba1cb))
+
 ## [0.34.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.3...guest-contracts-v0.34.4) (2026-12-01)
 
 

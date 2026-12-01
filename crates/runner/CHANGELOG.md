@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.254.23](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.22...runner-rs-v0.254.23) (2026-12-01)
+
+
+### Refactoring
+
+* **python:** share x billing endpoint classification ([#52266](https://github.com/okou-ai/okou/issues/52266)) ([104e0c2](https://github.com/okou-ai/okou/commit/104e0c231b1fefb2b512f644ff7e4bb1b1f4b9fb))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.254.22](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.21...runner-rs-v0.254.22) (2026-12-01)
 
 ## [0.254.21](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.20...runner-rs-v0.254.21) (2026-12-01)

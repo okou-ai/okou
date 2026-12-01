@@ -1,5 +1,21 @@
 # Changelog
 
+## [10.48.0](https://github.com/okou-ai/okou/compare/cli-v10.47.16...cli-v10.48.0) (2026-12-01)
+
+
+### Features
+
+* **platform:** unify remote access management in connectors ([#52113](https://github.com/okou-ai/okou/issues/52113)) ([0e717f0](https://github.com/okou-ai/okou/commit/0e717f0faf3c837ec0d8df5a2057ffcb0a5f3052))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.149.3
+    * @okouai/core bumped to 8.892.6
+    * @okouai/pi-agent-runtime bumped to 1.52.130
+
 ## [10.47.16](https://github.com/okou-ai/okou/compare/cli-v10.47.15...cli-v10.47.16) (2026-12-01)
 
 
