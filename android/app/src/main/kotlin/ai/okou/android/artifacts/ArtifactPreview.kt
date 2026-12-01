@@ -75,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -129,8 +130,11 @@ internal fun ArtifactPreview(
     val browserFocus = remember { FocusRequester() }
     var restoreBrowserFocus by rememberArtifactBrowserFocusReturn()
     var browserReturned by remember { mutableStateOf(false) }
+    var browserFocused by remember { mutableStateOf(false) }
     var browserUnavailable by remember { mutableStateOf(false) }
     val browserUrl = preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
+    val browserActionAvailable by rememberUpdatedState(browserUrl != null)
+    val website = preview?.item?.kind == ArtifactKind.Website
     LaunchedEffect(source?.id, restoreSourceFocus) {
         if (source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
             onSourceFocusRestored()
@@ -139,11 +143,21 @@ internal fun ArtifactPreview(
     if (browserUrl != null || restoreBrowserFocus) {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browserReturned = restoreBrowserFocus }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { browserReturned = false }
-        LaunchedEffect(active, browserUrl, browserReturned) {
-            if (active && browserUrl != null && browserReturned && browserFocus.requestFocus()) {
-                browserReturned = false
-                restoreBrowserFocus = false
+    }
+    val returnToTitle =
+        website && preview.problem.isImageUnavailable && (browserReturned || browserFocused)
+    LaunchedEffect(active, browserUrl, browserReturned, returnToTitle) {
+        if (!active) return@LaunchedEffect
+        val restored =
+            when {
+                returnToTitle -> titleFocus.requestFocus()
+                browserReturned && browserUrl != null -> browserFocus.requestFocus()
+                else -> false
             }
+        if (restored) {
+            browserReturned = false
+            restoreBrowserFocus = false
+            if (returnToTitle) browserFocused = false
         }
     }
     // Keep a saved offset until the page has a reading range again.
@@ -178,7 +192,14 @@ internal fun ArtifactPreview(
                             Modifier.semantics { heading() }
                                 .testTag("artifact_preview_title")
                                 .then(
-                                    if (documentActions != null)
+                                    if (website)
+                                        Modifier.focusRequester(titleFocus)
+                                            .workspaceSearchFocusOutline(
+                                                MaterialTheme.shapes.extraSmall,
+                                            )
+                                            .focusProperties { canFocus = active }
+                                            .focusable()
+                                    else if (documentActions != null)
                                         Modifier.focusRequester(titleFocus).focusable()
                                     else Modifier,
                                 ),
@@ -220,7 +241,13 @@ internal fun ArtifactPreview(
                     R.string.artifact_open_website,
                     R.drawable.ic_open_in_new,
                     modifier =
-                        Modifier.focusRequester(browserFocus).focusProperties { canFocus = active },
+                        Modifier.focusRequester(browserFocus)
+                            .onFocusChanged {
+                                // Losing the node on access loss still requires a focus handoff.
+                                if (it.hasFocus || browserActionAvailable)
+                                    browserFocused = it.hasFocus
+                            }
+                            .focusProperties { canFocus = active },
                 ) {
                     if (!active) return@ArtifactAction
                     browserReturned = false
