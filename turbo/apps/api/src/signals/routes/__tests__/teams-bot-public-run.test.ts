@@ -26,6 +26,7 @@ import {
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -48,6 +49,7 @@ import {
   vertexTextResponse,
 } from "./helpers/google-text";
 import { publicChatActor } from "./helpers/public-chat-actor";
+import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
 import {
   removeTeamsForTest,
@@ -409,10 +411,11 @@ function teamsInbox() {
     revokeMembership() {
       isMember = false;
     },
-    async entitled(confirm = true) {
+    async entitled(confirm = true, tier: "pro" | "team" = "pro") {
       mockProvider();
       const owner = await publicChatActor(context, {
         actor,
+        tier,
         optionalEnvironmentNames,
         restoreEnvironment: mockProvider,
         beforeWorkspaceCleanup: remove,
@@ -1458,5 +1461,213 @@ test(
       }),
     );
     expect(titleInputs).toContainEqual(expect.stringContaining(task));
+  },
+);
+
+test(
+  "computer-use.bdd-012 preserves the Teams Chat Desktop binding after the online host stops",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled(false);
+    const actor = inbox.actor;
+    const desktop = createComputerUseBddApi(context);
+    const chat = createChatFilesBddApi(context);
+    const host = await desktop.startComputerUseHost(actor, {
+      hostName: "Canonical Teams Desktop",
+    });
+    const prior = await chat.requestThreadEvents(actor, {}, [200]);
+    if (prior.status !== 200) {
+      throw new Error("Expected the existing Teams Chat lifecycle");
+    }
+    const cursor = prior.body.events.at(-1)?.seqId;
+    const execution = await fixture.receive(
+      teamsMessageActivityForTest(inbox.installation, {
+        replyToId: null,
+        text: "<at>Nova</at> Review the Desktop handoff",
+      }),
+    );
+    const threadId = threadOf(execution);
+    expect(execution.prompt).toContain("Review the Desktop handoff");
+    const request = await desktop.createComputerUseAuthorizationRequest({
+      bearer: okouTokenFromExecution(execution),
+    });
+    expect(request.source).toBe("chat");
+    const path = new URL(request.authorizationUrl).pathname;
+    expect(path).toMatch(/^\/computer-use\/authorize\/[^/]+$/u);
+    const requestToken = decodeURIComponent(
+      path.slice("/computer-use/authorize/".length),
+    );
+    await expect(
+      desktop.applyComputerUseAuthorizationRequest(
+        actor,
+        requestToken,
+        host.hostId,
+      ),
+    ).resolves.toStrictEqual({
+      ok: true,
+      source: "chat",
+      computerUseHostId: host.hostId,
+    });
+    const completed = await desktop.readComputerUseAuthorizationRequest(
+      actor,
+      requestToken,
+    );
+    expect(completed).toMatchObject({
+      source: "chat",
+      completedAt: expect.any(String),
+      chatThreadId: threadId,
+      computerUseHostId: host.hostId,
+    });
+
+    const [lifecycle, projected, entries] = await Promise.all([
+      chat.requestThreadEvents(
+        actor,
+        cursor === undefined ? {} : { sinceSeqId: cursor },
+        [200],
+      ),
+      canonical(execution, actor),
+      active(actor),
+    ]);
+    if (lifecycle.status !== 200) {
+      throw new Error("Expected the new Teams Chat in the lifecycle");
+    }
+    expect(
+      lifecycle.body.events.filter(({ kind }) => {
+        return kind === "created";
+      }),
+    ).toMatchObject([{ chatThreadId: threadId }]);
+    const obsolete = revokedChatEventIds(projected);
+    const prompts = projected.filter(({ eventType, id }) => {
+      return eventType === "input.prompt" && !obsolete.has(id);
+    });
+    expect(prompts).toMatchObject([
+      {
+        runId: execution.runId,
+        userMessage: {
+          parts: expect.arrayContaining([
+            expect.objectContaining({ type: "source", kind: "teams" }),
+          ]),
+        },
+      },
+    ]);
+    expect(entries).toMatchObject([
+      { id: execution.runId, triggerSource: "teams" },
+    ]);
+
+    await desktop.stopComputerUseHost(host.connection);
+    await expect(
+      chat.readThreadMetadata(actor, threadId),
+    ).resolves.toMatchObject({
+      computerUseHostId: host.hostId,
+    });
+    await complete(execution);
+  },
+);
+
+test(
+  "internal-callbacks-teams-013 launches the next Teams participant without the first member's native session",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled(false, "team");
+    const installed = inbox.installation;
+    const grace = teamsConnectFixture({
+      orgId: installed.orgId,
+      teamsTenantId: installed.teamsTenantId,
+    });
+    const member = bdd.user({
+      userId: grace.userId,
+      orgId: grace.orgId,
+      orgRole: "org:member",
+    });
+    server.use(
+      http.get(`${graph}/me`, () => {
+        return HttpResponse.json({
+          id: grace.teamsAadObjectId,
+          displayName: "Grace Hopper",
+          userPrincipalName: grace.teamsUserPrincipalName,
+        });
+      }),
+      http.get(`${graph}/users/${grace.teamsAadObjectId}`, () => {
+        return HttpResponse.json({
+          id: grace.teamsAadObjectId,
+          displayName: "Grace Hopper",
+          userPrincipalName: grace.teamsUserPrincipalName,
+        });
+      }),
+      http.get(
+        `${installed.serviceUrl}v3/conversations/:chat/members/${grace.teamsUserId}`,
+        () => {
+          return HttpResponse.json({
+            id: grace.teamsUserId,
+            tenantId: grace.teamsTenantId,
+            aadObjectId: grace.teamsAadObjectId,
+          });
+        },
+      ),
+    );
+    const memberRuns = publicRunOwner(context, member);
+    await bdd.completeOnboarding(member);
+    await runs.ensurePersonalSubscriptionModel(member, {
+      model: "claude-opus-5-5",
+    });
+    const oauth = setupApp({ context, routes: teamsOauthRoutes })(
+      teamsOauthContract,
+    );
+    const headers = session(member);
+    const start = await accept(
+      oauth.connect({ query: { flow: "connect" }, extraHeaders: headers }),
+      [307],
+    );
+    const location = start.headers.get("location");
+    const state = location && new URL(location).searchParams.get("state");
+    if (!state) {
+      throw new Error("Expected Teams to return a member OAuth state");
+    }
+    const link = await accept(
+      oauth.callback({
+        query: { state, code: "verified-grace-code" },
+        extraHeaders: headers,
+      }),
+      [307],
+    );
+    const finished = link.headers.get("location");
+    if (!finished) {
+      throw new Error("Expected Teams to acknowledge the second account");
+    }
+    expect(new URL(finished).searchParams.get("error")).toBeNull();
+
+    const initial = await fixture.receive(
+      teamsMessageActivityForTest(installed, {
+        text: "<at>Nova</at> Draft the release checklist",
+      }),
+    );
+    await complete(initial);
+    const prompt =
+      "Cross-check the release checklist against the rollback plan";
+    const followup = await fixture.receive(
+      teamsMessageActivityForTest(installed, {
+        id: grace.teamsActivityId,
+        from: {
+          id: grace.teamsUserId,
+          name: "Grace Hopper",
+          aadObjectId: grace.teamsAadObjectId,
+          userPrincipalName: grace.teamsUserPrincipalName,
+        },
+        text: `<at>Nova</at> ${prompt}`,
+      }),
+    );
+    memberRuns.rememberExecution(followup.runId, followup.sandboxToken);
+    expect(followup.prompt).toContain(prompt);
+    expect(executionEnvironment(followup).ANTHROPIC_MODEL).toBe(
+      "claude-opus-5-5",
+    );
+    expect(followup.runId).not.toBe(initial.runId);
+    expect(followup.nativeContinuation).toMatchObject({
+      sessionId: null,
+      generationRunId: null,
+    });
+    await complete(followup);
   },
 );
