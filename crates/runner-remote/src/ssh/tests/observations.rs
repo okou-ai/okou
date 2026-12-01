@@ -33,12 +33,14 @@ async fn missing_or_invalid_creation_metadata_rejects_authority_before_connect()
 
 #[tokio::test]
 async fn connection_evidence_reports_actual_authentication_and_skips_reused_transports() {
+    const REMAINING_MS: u64 = 2_000;
     for (reply, failure) in [
         (Reply::default(), None),
         (Reply::Reject, Some("exec_rejected")),
         (Reply::Disconnect, Some("disconnected")),
         (Reply::Hold, Some("timed_out")),
     ] {
+        let held = matches!(reply, Reply::Hold);
         let mut h = Harness::new(reply).await;
         let dispatcher = h.take_dispatcher();
         let resolve = h.resolve(h.credential(true)).await;
@@ -49,12 +51,14 @@ async fn connection_evidence_reports_actual_authentication_and_skips_reused_tran
             then.status(200).json_body(json!({"outcome":"recorded"}));
         }).await;
         for _ in 0..2 {
-            let frames = h
-                .raw(
-                    json!({"version":1,"method":"ssh.exec","remaining_ms":2000,"params":params()})
-                        .to_string(),
-                )
-                .await;
+            let request =
+                json!({"version":1,"method":"ssh.exec","remaining_ms":REMAINING_MS,"params":params()})
+                    .to_string();
+            let frames = if held {
+                held_exec_frames(&h, &request, Duration::from_millis(REMAINING_MS)).await
+            } else {
+                h.raw(request).await
+            };
             let terminal = super::terminal(&frames);
             if let Some(failure) = failure {
                 assert_eq!(terminal["failure_reason"], failure);
@@ -71,6 +75,32 @@ async fn connection_evidence_reports_actual_authentication_and_skips_reused_tran
         resolve.assert_calls_async(1).await;
         assert_eq!(h.observed.auth.load(Ordering::SeqCst), authentications);
     }
+}
+
+async fn held_exec_frames(h: &Harness, request: &str, budget: Duration) -> Vec<serde_json::Value> {
+    use raw_http_test_support::clock::advance_timer_phase;
+    use runner_rpc_proto::ResponseReader;
+    use tokio::time::{Instant, timeout};
+
+    let mut guest = h.open().await;
+    let started = Instant::now();
+    super::harness::send_request(&mut guest, request).await;
+    let mut reader = ResponseReader::new(guest);
+    timeout(Duration::from_secs(62), async {
+        let accepted = serde_json::to_value(reader.next().await.unwrap().unwrap()).unwrap();
+        assert_eq!(accepted["type"], "event");
+        assert_eq!(accepted["data"]["type"], "accepted");
+        // The guest has received the SSH peer's acknowledgement on running time.
+        let work_budget = budget - super::super::TERMINAL_RESERVE;
+        advance_timer_phase(work_budget.saturating_sub(started.elapsed())).await;
+        let mut frames = vec![accepted];
+        while let Some(frame) = reader.next().await.unwrap() {
+            frames.push(serde_json::to_value(frame).unwrap());
+        }
+        frames
+    })
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
