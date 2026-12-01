@@ -1,4 +1,5 @@
 import { mockGoogleText, VERTEX_TEXT_URL } from "./helpers/google-text";
+import { mcpSendChatMessageOutputSchema } from "@okouai/api-contracts/contracts/mcp-chat-tools";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, onTestFinished, beforeEach } from "vitest";
@@ -61,13 +62,13 @@ async function prepareChatTitle() {
   await runs.grantProEntitlement(actor);
   await runs.ensurePersonalSubscriptionModel(actor);
   let threadId: string | undefined;
-  const events = async () => {
+  const events = async (id = threadId) => {
     const listed = await accept(
       chat.requestThreadEvents(actor, {}, [200]),
       [200],
     );
     return listed.body.events.filter((event) => {
-      return event.chatThreadId === threadId;
+      return event.chatThreadId === id;
     });
   };
   return {
@@ -98,20 +99,23 @@ async function prepareChatTitle() {
         [204],
       );
     },
-    titles: async () => {
-      return (await events()).flatMap((event) => {
+    titles: async (id?: string) => {
+      return (await events(id)).flatMap((event) => {
         return event.kind === "renamed" ? [event.title] : [];
       });
     },
   };
 }
 
-test("titles a voice-only conversation from its private recordings in order", async () => {
+async function checkVoiceTitle(source: "web" | "mcp") {
   const chat = await prepareChatTitle();
   installSharedThreadStorage(context);
-  const authorize = createMcpWebApi(context).authorize(chat.actor);
+  const mcp = createMcpWebApi(context);
+  const token = mcp.authorize(chat.actor)({
+    scope: "okou:chat:send user:org:read",
+  });
   const headers = {
-    authorization: `Bearer ${authorize({ scope: "okou:chat:send" })}`,
+    authorization: `Bearer ${token}`,
   };
   const uploads = setupApp({
     context,
@@ -164,7 +168,20 @@ test("titles a voice-only conversation from its private recordings in order", as
     }),
   );
 
-  await chat.create({ version: 1, parts: [{ type: "voice", clips }] });
+  const userMessage: UserMessageDocument = {
+    version: 1,
+    parts: [{ type: "voice", clips }],
+  };
+  let threadId: string | undefined;
+  if (source === "mcp") {
+    const sent = await mcp.call(token, "send_chat_message", { userMessage });
+    expect(sent.isError, JSON.stringify(sent.content)).not.toBeTruthy();
+    threadId = mcpSendChatMessageOutputSchema.parse(
+      sent.structuredContent,
+    ).threadId;
+  } else {
+    await chat.create(userMessage);
+  }
   await flushWaitUntilForTest();
 
   expect(titleRequests).toHaveLength(1);
@@ -181,8 +198,12 @@ test("titles a voice-only conversation from its private recordings in order", as
     }),
   );
   expect(parts[0]?.text).not.toContain("okou transcribe");
-  await expect(chat.titles()).resolves.toStrictEqual([title]);
-});
+  await expect(chat.titles(threadId)).resolves.toStrictEqual([title]);
+}
+test.each(["web", "mcp"] as const)(
+  "titles a voice-only conversation from %s using its private recordings in order",
+  checkVoiceTitle,
+);
 
 type TitleCompletion =
   Response | { readonly content: string; readonly finishReason: "length" };

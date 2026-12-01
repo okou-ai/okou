@@ -1263,7 +1263,9 @@ export function createThreadClaimRunObjects(
       const parts = (await get(queuedInput$))?.userMessage.parts.filter(
         (part) => {
           return (
-            part.type !== "model" && !isPresentationPreferenceContext(part)
+            part.type !== "model" &&
+            part.type !== "source" &&
+            !isPresentationPreferenceContext(part)
           );
         },
       );
