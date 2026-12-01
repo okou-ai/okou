@@ -560,6 +560,76 @@ describe("Builtin external-code session creation", () => {
       expect(exposed).not.toContain(secret);
     }
   });
+
+  it("connector-external-code-completed-replay-001 replays the current AWS sibling after the original completed session expires", async () => {
+    const owner = bdd.user();
+    const instant = now();
+    mockNow(instant);
+    const provider = mockAwsExternalCodeProvider();
+    const primary = await connect(owner, provider, "111111111111");
+    const sibling = await connect(owner, provider, "222222222222");
+    const readSibling = async () => {
+      const { body } = await accept(
+        accountClient.connection({
+          headers: auth(owner),
+          params: { connectionId: sibling.connectionId },
+          query: { kind: "builtin", connectorSlug: "aws" },
+        }),
+        [200],
+      );
+      return body;
+    };
+    const before = await readSibling();
+
+    mockNow(instant + sibling.session.expiresIn * 1000 + 1);
+    const replacement = await start(owner, sibling.connectionId);
+    const { body: reconnected } = await accept(
+      externalCode.complete({
+        headers: auth(owner),
+        params: { connectorSlug: "aws", sessionId: replacement.sessionId },
+        body: {
+          sessionToken: replacement.sessionToken,
+          code: awsVerificationCode(replacement.authorizationUrl),
+        },
+      }),
+      [200],
+    );
+    expect(reconnected).toStrictEqual({
+      status: "complete",
+      connectionId: sibling.connectionId,
+    });
+    const current = await readSibling();
+    expect(current).toMatchObject({
+      id: sibling.connectionId,
+      connectionStatus: "connected",
+      isDefault: false,
+    });
+    expect(current.updatedAt).not.toBe(before.updatedAt);
+    expect(current.tokenExpiresAt).not.toBe(before.tokenExpiresAt);
+    expect(typeof current.tokenExpiresAt).toBe("string");
+
+    server.use(
+      http.post(AWS_SIGNIN_TOKEN_URL, () => {
+        return HttpResponse.json(
+          { message: "Provider unavailable" },
+          { status: 503 },
+        );
+      }),
+    );
+    const replay = await complete(owner, sibling.session);
+    expect(replay.status).toBe(200);
+    expect(replay.body).toStrictEqual(reconnected);
+    const { body: listed } = await accept(
+      accountClient.connections({
+        headers: auth(owner),
+        query: { kind: "builtin", connectorSlug: "aws", limit: 100 },
+      }),
+      [200],
+    );
+    expect(listed.defaultConnection?.id).toBe(primary.connectionId);
+    expect(listed.connections).toHaveLength(2);
+    expect(listed.connections).toContainEqual(current);
+  });
 });
 
 function completeWithCode(
