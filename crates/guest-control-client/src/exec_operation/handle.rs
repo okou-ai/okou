@@ -3,8 +3,8 @@ use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
-use guest_control_proto::{ExecControlStatus, ExecTermination, MSG_EXEC_CANCEL};
-use sandbox::ProcessOutputReceiver;
+use guest_control_proto::{ExecTermination, MSG_EXEC_CANCEL};
+use sandbox::{ProcessControlGuestStatus, ProcessOutputReceiver};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{self, Instant};
 
@@ -19,7 +19,6 @@ use super::frame::{
 };
 use super::types::{
     ExecControlAck, ExecOperationResult, ExecOutputEvent, SupervisedExecStartTiming,
-    exec_control_status_error,
 };
 
 /// Handle for a host-side exec operation.
@@ -750,12 +749,7 @@ impl SupervisedExecHandle {
     ) -> io::Result<ExecControlAck> {
         self.control
             .as_ref()
-            .ok_or_else(|| {
-                exec_control_status_error(
-                    ExecControlStatus::Unsupported,
-                    "exec control is not supported by this operation",
-                )
-            })?
+            .ok_or_else(|| ProcessControlGuestStatus::Unsupported.into_io_error(""))?
             .control(message_id, payload, timeout)
             .await
     }

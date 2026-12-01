@@ -5,6 +5,7 @@ use guest_control_proto::{
     ExecAgentReadyTiming, ExecControlStatus, ExecOutputPolicy, ExecOutputStream, ExecProcessRole,
     ExecTermination, ExecTimeoutPolicy,
 };
+use sandbox::{ProcessControlAck, ProcessControlGuestStatus, ProcessControlOutcome};
 
 /// Host-observed shell and optional Agent-ready timing for a supervised start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -326,51 +327,56 @@ impl ExecControlOutcome {
     pub fn into_ack(self) -> io::Result<ExecControlAck> {
         match self {
             Self::Delivered(ack) => Ok(ack),
-            Self::GuestStatus(status) => {
-                Err(exec_control_status_error(status.status, &status.diagnostic))
-            }
+            Self::GuestStatus(guest) => Err(match process_control_guest_status(guest.status) {
+                Some(status) => status.into_io_error(guest.diagnostic),
+                // The decoder never emits this combination, but callers can construct it.
+                None if guest.diagnostic.is_empty() => {
+                    io::Error::other("exec control request delivered")
+                }
+                None => io::Error::other(guest.diagnostic),
+            }),
             Self::GuestError(message) => Err(io::Error::other(message)),
         }
     }
 }
 
-pub(in crate::exec_operation) fn exec_control_status_error(
-    status: ExecControlStatus,
-    diagnostic: &str,
-) -> io::Error {
-    let message = if diagnostic.is_empty() {
-        default_exec_control_status_message(status).to_owned()
-    } else {
-        diagnostic.to_owned()
-    };
-    io::Error::new(exec_control_status_error_kind(status), message)
-}
+/// Convert a matched Guest reply to a provider-neutral process-control outcome.
+impl TryFrom<ExecControlOutcome> for ProcessControlOutcome {
+    type Error = io::Error;
 
-fn exec_control_status_error_kind(status: ExecControlStatus) -> io::ErrorKind {
-    match status {
-        ExecControlStatus::Delivered => io::ErrorKind::Other,
-        ExecControlStatus::Inactive => io::ErrorKind::NotFound,
-        ExecControlStatus::NonceMismatch => io::ErrorKind::PermissionDenied,
-        ExecControlStatus::Unsupported => io::ErrorKind::Unsupported,
-        ExecControlStatus::Rejected => io::ErrorKind::PermissionDenied,
-        ExecControlStatus::SinkUnavailable => io::ErrorKind::NotConnected,
-        ExecControlStatus::SinkTimeout => io::ErrorKind::TimedOut,
-        ExecControlStatus::QueueFull => io::ErrorKind::WouldBlock,
-        ExecControlStatus::SinkError | ExecControlStatus::SinkClosed => io::ErrorKind::BrokenPipe,
+    fn try_from(outcome: ExecControlOutcome) -> io::Result<Self> {
+        match outcome {
+            ExecControlOutcome::Delivered(ack) => Ok(Self::Delivered(ProcessControlAck {
+                message_id: ack.message_id,
+            })),
+            ExecControlOutcome::GuestStatus(guest) => {
+                let status = process_control_guest_status(guest.status).ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "delivered exec-control status used a guest-status outcome",
+                    )
+                })?;
+                Ok(Self::GuestStatus {
+                    status,
+                    diagnostic: guest.diagnostic,
+                })
+            }
+            ExecControlOutcome::GuestError(message) => Ok(Self::GuestError(message)),
+        }
     }
 }
 
-fn default_exec_control_status_message(status: ExecControlStatus) -> &'static str {
-    match status {
-        ExecControlStatus::Delivered => "exec control request delivered",
-        ExecControlStatus::Inactive => "exec operation is not active",
-        ExecControlStatus::NonceMismatch => "exec operation nonce mismatch",
-        ExecControlStatus::Unsupported => "exec control is not supported by this operation",
-        ExecControlStatus::Rejected => "exec control request rejected",
-        ExecControlStatus::SinkUnavailable => "exec control sink is not connected",
-        ExecControlStatus::SinkTimeout => "exec control sink timed out",
-        ExecControlStatus::QueueFull => "exec control queue is full",
-        ExecControlStatus::SinkError => "exec control sink error",
-        ExecControlStatus::SinkClosed => "exec control sink closed",
-    }
+fn process_control_guest_status(status: ExecControlStatus) -> Option<ProcessControlGuestStatus> {
+    Some(match status {
+        ExecControlStatus::Delivered => return None,
+        ExecControlStatus::Inactive => ProcessControlGuestStatus::Inactive,
+        ExecControlStatus::NonceMismatch => ProcessControlGuestStatus::NonceMismatch,
+        ExecControlStatus::Unsupported => ProcessControlGuestStatus::Unsupported,
+        ExecControlStatus::Rejected => ProcessControlGuestStatus::Rejected,
+        ExecControlStatus::SinkUnavailable => ProcessControlGuestStatus::SinkUnavailable,
+        ExecControlStatus::SinkTimeout => ProcessControlGuestStatus::SinkTimeout,
+        ExecControlStatus::QueueFull => ProcessControlGuestStatus::QueueFull,
+        ExecControlStatus::SinkError => ProcessControlGuestStatus::SinkError,
+        ExecControlStatus::SinkClosed => ProcessControlGuestStatus::SinkClosed,
+    })
 }

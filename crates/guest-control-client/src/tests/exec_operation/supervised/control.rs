@@ -493,6 +493,30 @@ async fn supervised_exec_control_reports_guest_status_and_error() {
     handle.wait(Duration::from_secs(5)).await.unwrap();
 }
 
+#[test]
+fn delivered_status_without_acknowledgement_remains_an_error() {
+    for (diagnostic, legacy_message) in [
+        ("", "exec control request delivered"),
+        ("guest diagnostic", "guest diagnostic"),
+    ] {
+        let outcome = crate::ExecControlOutcome::GuestStatus(crate::ExecControlGuestStatus {
+            status: ExecControlStatus::Delivered,
+            diagnostic: diagnostic.to_owned(),
+        });
+
+        let legacy_error = outcome.clone().into_ack().unwrap_err();
+        assert_eq!(legacy_error.kind(), io::ErrorKind::Other);
+        assert_eq!(legacy_error.to_string(), legacy_message);
+
+        let conversion_error = sandbox::ProcessControlOutcome::try_from(outcome).unwrap_err();
+        assert_eq!(conversion_error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            conversion_error.to_string(),
+            "delivered exec-control status used a guest-status outcome"
+        );
+    }
+}
+
 #[tokio::test]
 async fn supervised_exec_control_guest_error_uses_control_error_fallback() {
     let StartedControlSupervisedExec {

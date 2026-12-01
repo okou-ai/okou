@@ -10,14 +10,13 @@ use guest_control_client::{
     SupervisedExecControl, SupervisedExecRequest,
 };
 use guest_control_proto::{
-    ExecAgentReadyTiming, ExecControlNonce, ExecControlPolicy, ExecControlStatus, ExecOutputPolicy,
-    ExecProcessRole, ExecTimeoutPolicy, HEADER_SIZE, MIN_BODY_SIZE, RawMessage,
+    ExecAgentReadyTiming, ExecControlNonce, ExecControlPolicy, ExecOutputPolicy, ExecProcessRole,
+    ExecTimeoutPolicy, HEADER_SIZE, MIN_BODY_SIZE, RawMessage,
 };
 use nix::sys::socket::{setsockopt, sockopt};
 use sandbox::{
     GuestProcessCancelHandle, GuestProcessControlHandle, GuestProcessHandle, GuestProcessWaiter,
-    ProcessControlAck, ProcessControlFailureKind, ProcessControlGuestStatus, ProcessControlOutcome,
-    ProcessControlWriteState, ProcessExit,
+    ProcessControlFailureKind, ProcessControlOutcome, ProcessControlWriteState, ProcessExit,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -290,37 +289,7 @@ fn process_control_outcome(
     result: io::Result<ExecControlOutcome>,
     write_started: &AtomicBool,
 ) -> ProcessControlOutcome {
-    let outcome = result.and_then(|outcome| match outcome {
-        ExecControlOutcome::Delivered(ack) => {
-            Ok(ProcessControlOutcome::Delivered(ProcessControlAck {
-                message_id: ack.message_id,
-            }))
-        }
-        ExecControlOutcome::GuestStatus(guest) => {
-            let status = match guest.status {
-                ExecControlStatus::Delivered => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "delivered control must carry an acknowledgement",
-                    ));
-                }
-                ExecControlStatus::Inactive => ProcessControlGuestStatus::Inactive,
-                ExecControlStatus::NonceMismatch => ProcessControlGuestStatus::NonceMismatch,
-                ExecControlStatus::Unsupported => ProcessControlGuestStatus::Unsupported,
-                ExecControlStatus::Rejected => ProcessControlGuestStatus::Rejected,
-                ExecControlStatus::SinkUnavailable => ProcessControlGuestStatus::SinkUnavailable,
-                ExecControlStatus::SinkTimeout => ProcessControlGuestStatus::SinkTimeout,
-                ExecControlStatus::QueueFull => ProcessControlGuestStatus::QueueFull,
-                ExecControlStatus::SinkError => ProcessControlGuestStatus::SinkError,
-                ExecControlStatus::SinkClosed => ProcessControlGuestStatus::SinkClosed,
-            };
-            Ok(ProcessControlOutcome::GuestStatus {
-                status,
-                diagnostic: guest.diagnostic,
-            })
-        }
-        ExecControlOutcome::GuestError(message) => Ok(ProcessControlOutcome::GuestError(message)),
-    });
+    let outcome = result.and_then(ProcessControlOutcome::try_from);
     match outcome {
         Ok(outcome) => outcome,
         Err(error) => ProcessControlOutcome::Failed {

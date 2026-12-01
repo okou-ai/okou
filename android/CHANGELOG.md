@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.76.0](https://github.com/okou-ai/okou/compare/android-v0.75.1...android-v0.76.0) (2026-12-01)
+
+
+### Features
+
+* **android:** add the native for you feed ([#52037](https://github.com/okou-ai/okou/issues/52037)) ([80cc2c1](https://github.com/okou-ai/okou/commit/80cc2c11010e4159f42c88d6d7d79c49fad260f1))
+* **android:** archive, restore and reorder projects in the chat list ([#52140](https://github.com/okou-ai/okou/issues/52140)) ([212df6a](https://github.com/okou-ai/okou/commit/212df6a1cce8be6f493bc7b5b61b16cba4bb9c6a))
+
+
+### Bug Fixes
+
+* **android:** scope artifact painters to image requests ([#52158](https://github.com/okou-ai/okou/issues/52158)) ([fec5d63](https://github.com/okou-ai/okou/commit/fec5d6378b028ab3746c50b41c5129b5a00c5695))
+* **android:** scope the artifact pager to its preview visit ([#52159](https://github.com/okou-ai/okou/issues/52159)) ([65f6404](https://github.com/okou-ai/okou/commit/65f640426a95e7597a6d22eb14d77919b31373a2))
+* **android:** show the send destination for new project chats ([#52156](https://github.com/okou-ai/okou/issues/52156)) ([aa1cf9f](https://github.com/okou-ai/okou/commit/aa1cf9f3282ddb03a36af853cddc0bbb4c2b0875))
+
 ## [0.75.1](https://github.com/okou-ai/okou/compare/android-v0.75.0...android-v0.75.1) (2026-11-30)
 
 

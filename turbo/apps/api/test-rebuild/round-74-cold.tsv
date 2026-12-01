@@ -49,3 +49,5 @@ src/signals/routes/__tests__/browser-window-recovery-public-run.test.ts	browser-
 src/signals/routes/__tests__/browser-window-recovery-public-run.test.ts	browser-reconcile-002	first-sweep	1145.2,1107.6,1120.4	1120.4	1145.2	-	3
 src/signals/routes/__tests__/browser-window-recovery-public-run.test.ts	browser-reconcile-005	first-sweep	1104.9,1119.2,1124.9	1119.2	1124.9	-	3
 src/signals/routes/__tests__/browser-window-recovery-public-run.test.ts	browser-reconcile-008	first-sweep	1126.5,1148.7,1130.4	1130.4	1148.7	-	3
+src/signals/routes/__tests__/firewall-oauth-refresh-public-run.test.ts	pf-289	upstream-first-sweep	852.7,729.8,731.4	731.4	852.7	1000	0
+src/signals/routes/__tests__/firewall-oauth-refresh-public-run.test.ts	pf-290	upstream-first-sweep	725.6,784.7,766.7	766.7	784.7	800	0

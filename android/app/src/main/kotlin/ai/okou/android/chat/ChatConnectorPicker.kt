@@ -117,7 +117,9 @@ internal fun ChatConnectorOptionsButton(
     pickAttachment: ((photos: Boolean) -> Unit)? = null,
     selectWorkflow: ((ComposerWorkflowsItem) -> Unit)? = null,
     buttonFocus: FocusRequester = remember { FocusRequester() },
-    enabled: Boolean = true,
+    workspacePreparing: Boolean = false,
+    onOpen: () -> Unit,
+    onRestoreEditor: () -> Unit,
 ) {
     var presentation by rememberComposerOptions(target.key)
     val entryFocus = remember { FocusRequester() }
@@ -158,34 +160,13 @@ internal fun ChatConnectorOptionsButton(
             withFrameNanos {}
             if (presentation.restoreEditor) {
                 editorFocus.requestFocus()
+                onRestoreEditor()
                 if (presentation.restoreKeyboard) keyboard?.show()
             } else buttonFocus.requestFocus()
             restoreTrigger = false
             presentation = ComposerOptionsPresentation()
         }
     }
-
-    IconButton(
-        onClick = {
-            presentation =
-                ComposerOptionsPresentation(ComposerOptionsPage.Options, editorFocused, imeVisible)
-            focus.clearFocus()
-            keyboard?.hide()
-        },
-        enabled = enabled,
-        colors =
-            IconButtonDefaults.iconButtonColors(
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-        modifier = Modifier.focusRequester(buttonFocus).size(48.dp).testTag("chat-options-button"),
-    ) {
-        Icon(
-            painterResource(R.drawable.ic_add),
-            stringResource(R.string.chat_options_title),
-            modifier = Modifier.size(24.dp),
-        )
-    }
-    if (page == ComposerOptionsPage.Closed) return
 
     val modelState = defaultModel?.state?.collectAsStateWithLifecycle()?.value
     val catalog = modelState?.options
@@ -200,8 +181,9 @@ internal fun ChatConnectorOptionsButton(
     val selectedId = catalog?.resolve(selection?.model) ?: selection?.model
     val choice = catalog?.choices?.firstOrNull { it.id == selectedId }
     val showModel =
-        modelState != null &&
-            (catalog == null || selectedId != null || catalog.choices.any { it.canSelect })
+        workspacePreparing ||
+            modelState != null &&
+                (catalog == null || selectedId != null || catalog.choices.any { it.canSelect })
     val modelChoices =
         if (confirmed != null || modelState?.record != null && composerState.journal != null)
             catalog?.choices
@@ -210,6 +192,33 @@ internal fun ChatConnectorOptionsButton(
         showModel &&
             modelChoices != null &&
             (conversationModel != null || composerState.canEditDraftModel(target))
+
+    val canPickAttachments = pickAttachment != null && composerState.journal != null
+    val canBrowseWorkflows = selectWorkflow != null && composerState.journal != null
+    val showConnectors = workspacePreparing || options != null
+
+    IconButton(
+        onClick = {
+            onOpen()
+            presentation =
+                ComposerOptionsPresentation(ComposerOptionsPage.Options, editorFocused, imeVisible)
+            focus.clearFocus()
+            keyboard?.hide()
+        },
+        enabled = canPickAttachments || canBrowseWorkflows || modelEnabled || options != null,
+        colors =
+            IconButtonDefaults.iconButtonColors(
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+        modifier = Modifier.focusRequester(buttonFocus).size(48.dp).testTag("chat-options-button"),
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_add),
+            stringResource(R.string.chat_options_title),
+            modifier = Modifier.size(24.dp),
+        )
+    }
+    if (page == ComposerOptionsPage.Closed) return
 
     val showingOverview = page == ComposerOptionsPage.Connectors
     val showingAccounts = page == ComposerOptionsPage.ConnectorAccounts
@@ -508,7 +517,7 @@ internal fun ChatConnectorOptionsButton(
                                 back()
                             },
                             modifier = Modifier.testTag("chat-options-photos"),
-                            enabled = composerState.journal != null,
+                            enabled = canPickAttachments,
                             icon = R.drawable.ic_image,
                             chevron = false,
                         )
@@ -519,11 +528,11 @@ internal fun ChatConnectorOptionsButton(
                                 back()
                             },
                             modifier = Modifier.testTag("chat-options-files"),
-                            enabled = composerState.journal != null,
+                            enabled = canPickAttachments,
                             icon = R.drawable.ic_folder,
                             chevron = false,
                         )
-                        if (showModel || options != null || selectWorkflow != null)
+                        if (showModel || showConnectors || selectWorkflow != null)
                             HorizontalDivider(Modifier.padding(vertical = 4.dp))
                     }
                     if (selectWorkflow != null) {
@@ -537,19 +546,19 @@ internal fun ChatConnectorOptionsButton(
                             modifier =
                                 Modifier.focusRequester(workflowFocus)
                                     .testTag("chat-options-workflows"),
-                            enabled = composerState.journal != null,
+                            enabled = canBrowseWorkflows,
                             icon = R.drawable.ic_account_tree,
                         )
-                        if (showModel || options != null)
+                        if (showModel || showConnectors)
                             HorizontalDivider(Modifier.padding(vertical = 4.dp))
                     }
-                    if (showModel || options != null)
+                    if (showModel || showConnectors)
                         ChatOptionsHeading(R.string.chat_options_settings)
                     if (showModel) {
                         val value =
                             choice?.label
                                 ?: selectedId?.let { id ->
-                                    modelState.record?.confirmedLabel?.takeIf {
+                                    modelState?.record?.confirmedLabel?.takeIf {
                                         override == null && confirmed == null
                                     } ?: id
                                 }
@@ -566,7 +575,7 @@ internal fun ChatConnectorOptionsButton(
                             supportingText = value,
                         )
                     }
-                    if (options != null)
+                    if (showConnectors)
                         ConnectorOptionRow(
                             stringResource(R.string.connector_title),
                             onClick = {
@@ -580,6 +589,7 @@ internal fun ChatConnectorOptionsButton(
                             modifier =
                                 Modifier.focusRequester(entryFocus)
                                     .testTag("chat-options-connectors"),
+                            enabled = options != null,
                         )
                 }
             } else if (showingOverview) {
