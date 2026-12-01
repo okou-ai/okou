@@ -835,23 +835,23 @@ The batch starts at `5ac83f2b`. The first two verified frozen IDs brought the in
 
 This continuation added 15 verified frozen IDs. The frozen ledger now records 3,180 rewrites, 170 follow-ups and 201 skips. Each accepted file passed its gate, formatting, lint, types and a no-CI shuffled run before it was pushed. [Case evidence](round-80-evidence.tsv)
 
-| Frozen ID | Qualification | Measured |
-| --- | ---: | ---: |
-| `connector-device-auth-session-read-001` | 200 ms | 106.8 ms non-first median |
-| `connector-external-code-session-read-001` | 200 ms | 104.7 ms non-first median |
-| `voice-google-auth-retry-018` | 200 ms | 73.3 ms non-first median |
-| `browser-display-007` | 800 ms | 762.8 ms cold peak |
-| `slack-channels-001` | 200 ms | 190.9 ms non-first median |
-| `agentphone.bdd-090` | 1000 ms | 958.8 ms cold peak |
-| `chat-activity-summary-032` | 800 ms | 613.7 ms cold peak |
-| `chat-activity-summary-033` | 800 ms | 628.1 ms cold peak |
-| `storage-presigned-url-cache-012` | 1000 ms | 867.8 ms cold peak |
-| `internal-callbacks-teams-001` | 1000 ms | 902.7 ms cold peak |
-| `chat-events-effort-009` | 200 ms | 90.3 ms non-first median |
-| `connector-device-auth-completed-replay-001` | 200 ms | 129.2 ms non-first median |
-| `webhooks-agent-firewall-auth-aws-001` | 800 ms | 681.8 ms cold peak |
-| `connector-device-auth-session-claim-002` | 200 ms | 119.6 ms non-first median |
-| `connector-external-code-completed-replay-001` | 200 ms | 134.0 ms non-first median |
+| Frozen ID                                      | Qualification |                  Measured |
+| ---------------------------------------------- | ------------: | ------------------------: |
+| `connector-device-auth-session-read-001`       |        200 ms | 106.8 ms non-first median |
+| `connector-external-code-session-read-001`     |        200 ms | 104.7 ms non-first median |
+| `voice-google-auth-retry-018`                  |        200 ms |  73.3 ms non-first median |
+| `browser-display-007`                          |        800 ms |        762.8 ms cold peak |
+| `slack-channels-001`                           |        200 ms | 190.9 ms non-first median |
+| `agentphone.bdd-090`                           |       1000 ms |        958.8 ms cold peak |
+| `chat-activity-summary-032`                    |        800 ms |        613.7 ms cold peak |
+| `chat-activity-summary-033`                    |        800 ms |        628.1 ms cold peak |
+| `storage-presigned-url-cache-012`              |       1000 ms |        867.8 ms cold peak |
+| `internal-callbacks-teams-001`                 |       1000 ms |        902.7 ms cold peak |
+| `chat-events-effort-009`                       |        200 ms |  90.3 ms non-first median |
+| `connector-device-auth-completed-replay-001`   |        200 ms | 129.2 ms non-first median |
+| `webhooks-agent-firewall-auth-aws-001`         |        800 ms |        681.8 ms cold peak |
+| `connector-device-auth-session-claim-002`      |        200 ms | 119.6 ms non-first median |
+| `connector-external-code-completed-replay-001` |        200 ms | 134.0 ms non-first median |
 
 The evidence ledger also records the 7 holds from this continuation. The 17 verified IDs leave 33 toward the batch target. The broader first sweep remains open.
 
