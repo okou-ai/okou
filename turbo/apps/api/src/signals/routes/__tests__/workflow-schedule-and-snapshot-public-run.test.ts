@@ -12,11 +12,13 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { mockNow } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi } from "./helpers/api-bdd";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import {
@@ -26,6 +28,7 @@ import {
 } from "./helpers/chat-events-fixture";
 import { readExecutionContentBundle } from "./helpers/execution-content-bundle";
 import { publicChatActor } from "./helpers/public-chat-actor";
+import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
 import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 
@@ -387,5 +390,181 @@ test(
     expect(updated.file("SKILL.md")).toContain("Later workflow");
     expect(updated.file("reference.md")).toBe("later attachment");
     expect(updated.file("资料/说明.md")).toBeUndefined();
+  },
+);
+
+test(
+  "workflow-automations-064 keeps one public Workflow's destinations private to their automation owners",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const workspace = await publicChatActor(context, { tier: "team" });
+    const owner = workspace.actor;
+    const member = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
+    const memberRun = publicRunOwner(context, member);
+    const workflows = createWorkflowsBddApi(context);
+    const chat = createChatFilesBddApi(context);
+    const clock = new Date(now() + 86_400_000).toISOString();
+    const schedule = { type: "once", atTime: clock, timezone: "UTC" } as const;
+
+    function signIn(actor: typeof owner) {
+      createRouteMocks(context).clerk.session(
+        actor.userId,
+        actor.orgId,
+        actor.orgRole,
+      );
+      return { authorization: "Bearer clerk-session" };
+    }
+
+    async function createSchedule(workflowId: string) {
+      return await accept(
+        automations.create({
+          headers: { authorization: "Bearer clerk-session" },
+          params: { workflowId },
+          body: { kind: "schedule", schedule },
+        }),
+        [201],
+      );
+    }
+
+    async function runNow(id: string) {
+      return await accept(
+        automations.run({
+          headers: { authorization: "Bearer clerk-session" },
+          params: { id },
+        }),
+        [201],
+      );
+    }
+
+    const [release, roadmap] = await Promise.all([
+      workflows.createWorkflow(owner, {
+        name: `release-${randomUUID().slice(0, 8)}`,
+        visibility: "public",
+      }),
+      workflows.createWorkflow(owner, {
+        name: `roadmap-${randomUUID().slice(0, 8)}`,
+      }),
+    ]);
+    const baseline = await chat.requestThreadEvents(owner, {}, [200]);
+    if (baseline.status !== 200) {
+      throw new Error(
+        "Expected the owner's Chat lifecycle before the schedules",
+      );
+    }
+    const cursor = baseline.body.events.at(-1)?.seqId;
+    const afterSetup = cursor === undefined ? {} : { sinceSeqId: cursor };
+    signIn(owner);
+    const [first, second] = await Promise.all([
+      createSchedule(release),
+      createSchedule(roadmap),
+    ]);
+    const [firstLaunch, secondLaunch] = await Promise.all([
+      runNow(first.body.id),
+      runNow(second.body.id),
+    ]);
+    const destinations = [
+      firstLaunch.body.chatThreadId,
+      secondLaunch.body.chatThreadId,
+    ];
+    expect(new Set(destinations).size).toBe(2);
+    await flushWaitUntilForTest();
+    const ownerExecutions = runs
+      .receivedDispatches(workspace.runnerGroup)
+      .map(({ executionContext }) => {
+        workspace.rememberExecution(
+          executionContext.runId,
+          executionContext.sandboxToken,
+        );
+        return executionContext;
+      });
+    expect(ownerExecutions.map(sameThread).sort()).toStrictEqual(
+      [...destinations].sort(),
+    );
+    const ownerEvents = await chat.requestThreadEvents(
+      owner,
+      afterSetup,
+      [200],
+    );
+    if (ownerEvents.status !== 200) {
+      throw new Error(
+        "Expected both of the owner's Chats to appear in the lifecycle",
+      );
+    }
+    expect(
+      ownerEvents.body.events
+        .flatMap((event) => {
+          return event.kind === "created" ? [event.chatThreadId] : [];
+        })
+        .sort(),
+    ).toStrictEqual([...destinations].sort());
+
+    await bdd.completeOnboarding(member);
+    await runs.ensurePersonalSubscriptionModel(member);
+    const memberHeaders = signIn(member);
+    const own = await createSchedule(release);
+    const { body: ownLaunch } = await runNow(own.body.id);
+    await flushWaitUntilForTest();
+    const execution = runs
+      .receivedDispatches(workspace.runnerGroup)
+      .find(({ executionContext }) => {
+        return sameThread(executionContext) === ownLaunch.chatThreadId;
+      })?.executionContext;
+    if (!execution) {
+      throw new Error("Expected a real dispatch to the member's separate Chat");
+    }
+    memberRun.rememberExecution(execution.runId, execution.sandboxToken);
+    expect(destinations).not.toContain(ownLaunch.chatThreadId);
+
+    const [history, lifecycle, privateChat] = await Promise.all([
+      accept(
+        detail.runHistory({
+          headers: memberHeaders,
+          params: { workflowId: release },
+          query: {},
+        }),
+        [200],
+      ),
+      chat.requestThreadEvents(member, {}, [200]),
+      chat.requestReadThreadMetadata(
+        member,
+        firstLaunch.body.chatThreadId,
+        [404],
+      ),
+    ]);
+    expect(history.body.runs).toMatchObject([{ id: execution.runId }]);
+    if (lifecycle.status !== 200) {
+      throw new Error("Expected the member's new Chat lifecycle");
+    }
+    expect(
+      lifecycle.body.events.filter(({ kind }) => {
+        return kind === "created";
+      }),
+    ).toMatchObject([{ chatThreadId: ownLaunch.chatThreadId, seqId: 1 }]);
+    expect(privateChat.status).toBe(404);
+
+    await workflows.demoteWorkflow(owner, release);
+    signIn(member);
+    await Promise.all([
+      accept(
+        detail.runHistory({
+          headers: memberHeaders,
+          params: { workflowId: release },
+          query: {},
+        }),
+        [404],
+      ),
+      accept(
+        automations.run({
+          headers: memberHeaders,
+          params: { id: own.body.id },
+        }),
+        [404],
+      ),
+    ]);
+    await expect(
+      chat.requestThreadEvents(owner, afterSetup, [200]),
+    ).resolves.toMatchObject({
+      body: { events: ownerEvents.body.events },
+    });
   },
 );
