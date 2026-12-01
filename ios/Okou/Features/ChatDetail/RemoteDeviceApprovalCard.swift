@@ -163,7 +163,11 @@ private struct RemoteDeviceApprovalCardContent: View {
       NavigationStack {
         ScrollView {
           VStack(alignment: .leading, spacing: OkouSpace.md) {
-            Text(title(device)).font(.okou(.headline))
+            if value.outcome == .requested {
+              Text(title(device)).font(.okou(.headline))
+            } else if let device {
+              Text(verbatim: device.displayName).font(.okou(.headline))
+            }
             Text(verbatim: store.action.reason).okouSectionNote()
             if value.failed {
               Text(

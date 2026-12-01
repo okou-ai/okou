@@ -193,13 +193,15 @@ struct ComputerAuthorizationCardContent: View {
     HStack(spacing: OkouSpace.sm) {
       if loading || isWorking { ProgressView().controlSize(.small) }
       if status == .pending || (status == .approved && needsContinuation) {
-        Button(approvalLabel) { decide(.approve) }
-          .buttonStyle(ChatCardButtonStyle(emphasis: .primary))
-          .disabled(
-            loading || isWorking || request?.approvalBlockedReason != nil
-              || (kind == .computerUse && status == .pending && selectedHostID == nil)
-          )
-          .accessibilityIdentifier("authorization-approve")
+        Button(status == .approved ? String(localized: "Continue task") : approvalLabel) {
+          decide(.approve)
+        }
+        .buttonStyle(ChatCardButtonStyle(emphasis: .primary))
+        .disabled(
+          loading || isWorking || request?.approvalBlockedReason != nil
+            || (kind == .computerUse && status == .pending && selectedHostID == nil)
+        )
+        .accessibilityIdentifier("authorization-approve")
         if kind == .shell && status == .pending {
           Button("Deny", role: .destructive) { decide(.deny) }.disabled(isWorking)
         }
