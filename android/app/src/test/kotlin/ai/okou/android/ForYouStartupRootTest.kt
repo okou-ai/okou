@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -102,6 +103,30 @@ class ForYouStartupRootTest {
         compose.runOnIdle { app.cardsResponse.complete(Unit) }
         compose.waitUntilExactlyOneExists(hasText(FIRST_SUGGESTION_TITLE), 10_000)
         compose.onNodeWithText(FIRST_SUGGESTION_TITLE).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h400dp")
+    fun firstReadFailureRetriesInPlace() {
+        app.feed.failCards = true
+        compose.waitUntilExactlyOneExists(hasTestTag("for_you_entry"), 10_000)
+        entry.performClick()
+        compose.runOnIdle {
+            app.authorizationResponse.complete(Unit)
+            app.cardsResponse.complete(Unit)
+        }
+
+        val heading = app.getString(R.string.for_you_read_failed)
+        compose.waitUntilExactlyOneExists(hasText(heading), 10_000)
+        val retry = app.getString(R.string.retry)
+        val retryButton = compose.onNodeWithText(retry)
+        app.feed.failCards = false
+        retryButton.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+
+        compose.waitUntilExactlyOneExists(hasText(FIRST_SUGGESTION_TITLE), 10_000)
+        compose.onNodeWithText(FIRST_SUGGESTION_TITLE).assertIsDisplayed()
+        compose.onNodeWithText(heading).assertDoesNotExist()
+        retryButton.assertDoesNotExist()
     }
 
     @Test
