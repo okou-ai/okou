@@ -22,3 +22,5 @@ src/signals/routes/__tests__/vnc-chat-host-inventory-public-run.test.ts	vnc-acce
 src/signals/routes/__tests__/vnc-chat-host-inventory-public-run.test.ts	vnc-access-002	first-sweep	585.5,595.3,635.6	595.3	635.6	800	0
 src/signals/routes/__tests__/vnc-chat-host-inventory-public-run.test.ts	vnc-access-003	first-sweep	840.5,708.4,726.9	726.9	840.5	1000	0
 src/signals/routes/__tests__/vnc-chat-host-inventory-public-run.test.ts	vnc-access-004	first-sweep	636.5,639.5,623.0	636.5	639.5	800	0
+src/signals/routes/__tests__/workflow-completion-delivery-public-run.test.ts	marketing-reward-workflows-001	first-sweep	734.8,885.4,786.2	786.2	885.4	1000	0
+src/signals/routes/__tests__/workflow-completion-delivery-public-run.test.ts	pf-292	upstream-first-sweep	712.1,734.5,650.8	712.1	734.5	800	0
