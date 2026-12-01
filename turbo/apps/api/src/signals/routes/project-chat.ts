@@ -1,5 +1,8 @@
 import { command, computed } from "ccstate";
 import { projectChatContract } from "@okouai/api-contracts/contracts/project-chat";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { isFreshProjectOperation } from "@okouai/core/project-operation-id";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
@@ -9,10 +12,60 @@ import {
   chatThreadDraft,
   updateChatThreadDraft$,
 } from "../services/chat-thread.service";
-import { notFound } from "../../lib/error";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import { readProjectFirstInputReceipt$ } from "../services/project-first-input.service";
+import { conflict, notFound, resourceUnavailable } from "../../lib/error";
+import { now } from "../../lib/time";
 import type { RouteEntry } from "../route-entry";
 
 const missing = notFound("Project or conversation not found");
+const firstInput$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const parsed = await get(bodyResultOf(projectChatContract.firstInput));
+  signal.throwIfAborted();
+  if (!parsed.ok) {
+    return parsed.response;
+  }
+  const data = parsed.data;
+  const { clientThreadId, destination } = data;
+  const checkedAt = now();
+  // A deleted chat must not be recreated after its creation receipt is compacted.
+  if (
+    !isFreshProjectOperation(clientThreadId, checkedAt) ||
+    (destination.kind === "new_project" &&
+      !isFreshProjectOperation(destination.projectId, checkedAt))
+  ) {
+    return conflict("First input identity is invalid or expired");
+  }
+  const auth = get(organizationAuthContext$);
+  const accepted = await set(readProjectFirstInputReceipt$, auth, data, signal);
+  if (accepted) {
+    return accepted;
+  }
+  const features = await set(
+    loadUserFeatureSwitchContext$,
+    auth.orgId,
+    auth.userId,
+    signal,
+  );
+  const result = isFeatureEnabled(
+    FeatureSwitchKey.ChatComposerProjectDestination,
+    features,
+  )
+    ? await set(
+        sendValidatedChatEvent$,
+        { data, firstInputDestination: destination },
+        signal,
+      )
+    : resourceUnavailable("Project destination selection is unavailable");
+  if (result.status === 201) {
+    return result;
+  }
+  // A competing request can publish the exact submission after the first read.
+  return (
+    (await set(readProjectFirstInputReceipt$, auth, data, signal)) ?? result
+  );
+});
+
 const send$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!get(personalProjectAccess$)) {
     return missing;
@@ -67,6 +120,17 @@ const saveDraft$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 204 as const, body: undefined };
 });
 export const projectChatRoutes: readonly RouteEntry[] = [
+  {
+    route: projectChatContract.firstInput,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        accept: ["session"],
+        requiredCapability: "chat-event:write",
+      },
+      firstInput$,
+    ),
+  },
   {
     route: projectChatContract.send,
     handler: authRoute(

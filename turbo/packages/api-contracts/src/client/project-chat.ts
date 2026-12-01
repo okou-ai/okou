@@ -7,6 +7,22 @@ import type { ClientDescriptor } from "./types";
 export const projectChatContract: ClientDescriptor<
   typeof OriginalProjectChatContract
 > = {
+  firstInput: {
+    method: "POST",
+    path: "/api/project-chat/first-input",
+    statuses: {
+      201: true,
+      400: true,
+      401: true,
+      402: true,
+      403: true,
+      404: true,
+      409: true,
+      422: true,
+      429: true,
+      503: true,
+    },
+  },
   send: {
     method: "POST",
     path: "/api/project-chat/events",

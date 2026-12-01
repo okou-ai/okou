@@ -6,6 +6,7 @@ import {
   chatEventsContract,
   type ChatEventSendBody,
 } from "@okouai/api-contracts/contracts/chat-event-send";
+import type { ProjectFirstInputDestination } from "@okouai/api-contracts/contracts/project-chat";
 
 import { authRoute } from "../auth/auth-route";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -76,10 +77,12 @@ export const sendValidatedChatEvent$ = command(
     {
       data,
       projectId,
+      firstInputDestination,
       requireVisibleThread,
     }: {
       readonly data: ChatEventSendBody;
       readonly projectId?: string;
+      readonly firstInputDestination?: ProjectFirstInputDestination;
       readonly requireVisibleThread?: boolean;
     },
     signal: AbortSignal,
@@ -144,6 +147,7 @@ export const sendValidatedChatEvent$ = command(
         {
           body: data,
           projectId,
+          firstInputDestination,
           projectReferences,
           bootstrap,
           onAcceptedDocument: suggestion

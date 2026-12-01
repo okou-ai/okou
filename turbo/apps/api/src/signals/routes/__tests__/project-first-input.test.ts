@@ -1,0 +1,433 @@
+import { randomUUID } from "node:crypto";
+import { expect, test } from "vitest";
+import {
+  projectChatContract,
+  type ProjectFirstInput,
+  type ProjectFirstInputDestination,
+} from "@okouai/api-contracts/contracts/project-chat";
+import { projectsContract } from "@okouai/api-contracts/contracts/projects";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { createProjectOperationId } from "@okouai/core/project-operation-id";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { testContext, accept } from "../../../__tests__/test-context";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { now } from "../../../lib/time";
+import { projectChatRoutes } from "../project-chat";
+import { projectRoutes } from "../projects";
+import { chatThreadRoutes } from "../chat-threads";
+import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import type { ApiTestUser } from "./helpers/api-bdd";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import {
+  installS3Fixture,
+  uploadTemplateFile,
+} from "./helpers/template-publish-fixture";
+
+const context = testContext();
+const { bdd, chat, entitledNativeChatActor, sessionHeaders } =
+  createChatEventsFixture(context);
+
+function operation(timestamp = now()) {
+  return createProjectOperationId(timestamp, randomUUID());
+}
+
+function projectClient() {
+  return setupApp({ context, routes: projectRoutes })(projectsContract);
+}
+
+function firstInput(actor: ApiTestUser, body: ProjectFirstInput) {
+  const client = setupApp({ context, routes: projectChatRoutes })(
+    projectChatContract,
+  );
+  return client.firstInput({ headers: sessionHeaders(actor), body });
+}
+
+function submission(
+  destination: ProjectFirstInputDestination = {
+    kind: "new_project",
+    projectId: operation(),
+    name: "Customer research",
+  },
+): ProjectFirstInput {
+  const prompt = "Summarize the customer interviews";
+  return {
+    clientThreadId: operation(),
+    clientEventId: randomUUID(),
+    chatThreadEventId: randomUUID(),
+    destination,
+    prompt,
+    model: "claude-fable-5-1",
+    hasTextContent: true,
+    userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
+  };
+}
+
+async function setCapability(actor: ApiTestUser, enabled: boolean) {
+  const { userId, orgId, orgRole } = actor;
+  if (orgId === null) {
+    throw new Error("Project first input requires a workspace");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { userId, orgId, orgRole },
+    {
+      [FeatureSwitchKey.ChatComposerProjectDestination]: enabled,
+    },
+  );
+}
+
+async function createProject(actor: ApiTestUser, name: string) {
+  const id = operation();
+  return (
+    await accept(
+      projectClient().create({
+        headers: sessionHeaders(actor),
+        body: { id, eventId: id, name },
+      }),
+      [201],
+    )
+  ).body;
+}
+
+async function projectEvents(actor: ApiTestUser) {
+  return (
+    await accept(
+      projectClient().events({
+        headers: sessionHeaders(actor),
+        query: { sinceSeqId: 0 },
+      }),
+      [200],
+    )
+  ).body.events;
+}
+
+async function threadCreationEvents(actor: ApiTestUser) {
+  const client = setupApp({ context, routes: chatThreadRoutes })(
+    chatThreadsContract,
+  );
+  const { body } = await accept(
+    client.events({ headers: sessionHeaders(actor), query: {} }),
+    [200],
+  );
+  return body.events.filter((event) => {
+    return event.kind === "created";
+  });
+}
+
+async function enabledActor() {
+  const { actor } = await entitledNativeChatActor();
+  await setCapability(actor, true);
+  return { actor, priorThreads: await threadCreationEvents(actor) };
+}
+
+test("accepts first inputs outside Projects and in an existing Project", async () => {
+  const { actor, priorThreads } = await enabledActor();
+  const project = await createProject(actor, "Research");
+  const outside = submission({ kind: "outside" });
+  const inside = submission({ kind: "project", projectId: project.id });
+  for (const body of [outside, inside]) {
+    const receipt = await accept(firstInput(actor, body), [201]);
+    expect(receipt.body.threadId).toBe(body.clientThreadId);
+    expect((await accept(firstInput(actor, body), [201])).body).toStrictEqual(
+      receipt.body,
+    );
+  }
+  await expect(threadCreationEvents(actor)).resolves.toStrictEqual([
+    ...priorThreads,
+    expect.objectContaining({
+      id: outside.chatThreadEventId,
+      chatThreadId: outside.clientThreadId,
+      projectId: null,
+    }),
+    expect.objectContaining({
+      id: inside.chatThreadEventId,
+      chatThreadId: inside.clientThreadId,
+      projectId: project.id,
+    }),
+  ]);
+  await expect(projectEvents(actor)).resolves.toHaveLength(1);
+});
+
+test("publishes a named Project and its first chat once across a concurrent retry", async () => {
+  const { actor, priorThreads } = await enabledActor();
+  const previous = await createProject(actor, "Earlier Project");
+  const projectId = operation();
+  const request = submission({
+    kind: "new_project",
+    projectId,
+    name: "Interviews",
+  });
+  request.userMessage.parts.push({
+    type: "project",
+    projectId: previous.id,
+    nameSnapshot: previous.name,
+  });
+  const storage = installS3Fixture(context);
+  const file = { filename: "interviews.txt", contentType: "text/plain" };
+  const fileId = await uploadTemplateFile(
+    context,
+    actor,
+    storage,
+    file,
+    Buffer.from("Interview notes"),
+  );
+  request.userMessage.parts.push({
+    type: "file",
+    fileId,
+    filenameSnapshot: file.filename,
+    contentType: file.contentType,
+  });
+
+  const [first, retry] = await Promise.all([
+    accept(firstInput(actor, request), [201]),
+    accept(firstInput(actor, request), [201]),
+  ]);
+  expect(retry.body).toStrictEqual(first.body);
+  const projects = await accept(
+    projectClient().list({ headers: sessionHeaders(actor) }),
+    [200],
+  );
+  expect(
+    projects.body.projects.map(({ id }) => {
+      return id;
+    }),
+  ).toStrictEqual([previous.id, projectId]);
+  await expect(projectEvents(actor)).resolves.toStrictEqual([
+    expect.objectContaining({ id: previous.id, seqId: 1, kind: "created" }),
+    expect.objectContaining({
+      id: projectId,
+      projectId,
+      seqId: 2,
+      kind: "created",
+      name: "Interviews",
+      sortOrder: projects.body.projects[1]?.sortOrder,
+    }),
+  ]);
+  await expect(threadCreationEvents(actor)).resolves.toStrictEqual([
+    ...priorThreads,
+    expect.objectContaining({
+      id: request.chatThreadEventId,
+      chatThreadId: request.clientThreadId,
+      projectId,
+    }),
+  ]);
+  const group = await accept(
+    projectClient().threads({
+      headers: sessionHeaders(actor),
+      params: { id: projectId },
+      query: { limit: 100, archived: "all" },
+    }),
+    [200],
+  );
+  expect(group.body.threads).toStrictEqual([
+    expect.objectContaining({ id: request.clientThreadId }),
+  ]);
+  const { events } = await chat.listThreadEvents(actor, request.clientThreadId);
+  expect(
+    events.filter(({ id }) => {
+      return id === request.clientEventId;
+    }),
+  ).toStrictEqual([
+    expect.objectContaining({
+      id: request.clientEventId,
+      userMessage: request.userMessage,
+    }),
+  ]);
+});
+
+test("keeps Project event order when standalone creation races a first input", async () => {
+  const { actor } = await enabledActor();
+  const request = submission();
+  const standaloneId = operation();
+  const standalone = {
+    id: standaloneId,
+    eventId: standaloneId,
+    name: "Standalone",
+  };
+  const [created, sent] = await Promise.all([
+    projectClient().create({
+      headers: sessionHeaders(actor),
+      body: standalone,
+    }),
+    firstInput(actor, request),
+  ]);
+  expect([201, 409]).toContain(created.status);
+  expect([201, 503]).toContain(sent.status);
+  if (sent.status === 503) {
+    expect(sent.body.error.code).toBe("PROJECT_ORDER_CHANGED");
+    await chat.requestReadThread(actor, request.clientThreadId, [404]);
+    await accept(firstInput(actor, request), [201]);
+  }
+  if (created.status === 409) {
+    await accept(
+      projectClient().create({
+        headers: sessionHeaders(actor),
+        body: standalone,
+      }),
+      [201],
+    );
+  }
+  const events = await projectEvents(actor);
+  expect(
+    events.map(({ seqId }) => {
+      return seqId;
+    }),
+  ).toStrictEqual([1, 2]);
+  expect(
+    events
+      .map(({ name }) => {
+        return name;
+      })
+      .sort(),
+  ).toStrictEqual(["Customer research", "Standalone"]);
+});
+
+test("replays the original destination after rename, move and capability rollback", async () => {
+  const { actor, priorThreads } = await enabledActor();
+  const projectId = operation();
+  const request = submission({
+    kind: "new_project",
+    projectId,
+    name: "Interviews",
+  });
+  const original = await accept(firstInput(actor, request), [201]);
+  await accept(
+    projectClient().update({
+      headers: sessionHeaders(actor),
+      params: { id: projectId },
+      body: { eventId: operation(), name: "Renamed" },
+    }),
+    [200],
+  );
+  await accept(
+    projectClient().membership({
+      headers: sessionHeaders(actor),
+      params: { id: request.clientThreadId },
+      body: { eventId: operation(), projectId: null },
+    }),
+    [200],
+  );
+  for (const destination of [
+    { kind: "new_project", projectId, name: "Renamed" },
+    { kind: "project", projectId },
+    { kind: "outside" },
+  ] satisfies ProjectFirstInputDestination[]) {
+    await accept(firstInput(actor, { ...request, destination }), [409]);
+  }
+  await setCapability(actor, false);
+  expect((await accept(firstInput(actor, request), [201])).body).toStrictEqual(
+    original.body,
+  );
+  await accept(firstInput(actor, submission()), [403]);
+  await expect(threadCreationEvents(actor)).resolves.toHaveLength(
+    priorThreads.length + 1,
+  );
+});
+
+test("rolls back the complete publication on identity collisions", async () => {
+  const { actor, priorThreads } = await enabledActor();
+  const previous = submission({ kind: "outside" });
+  await accept(firstInput(actor, previous), [201]);
+  const existing = await createProject(actor, "Keep");
+  const priorEvents = await projectEvents(actor);
+  const attempts = [
+    { ...submission(), clientEventId: previous.clientEventId },
+    { ...submission(), chatThreadEventId: previous.chatThreadEventId },
+    { ...submission(), clientThreadId: previous.clientThreadId },
+    submission({
+      kind: "new_project",
+      projectId: existing.id,
+      name: "Conflict",
+    }),
+  ];
+  for (const body of attempts) {
+    await accept(firstInput(actor, body), [409]);
+    if (body.clientThreadId !== previous.clientThreadId) {
+      await chat.requestReadThread(actor, body.clientThreadId, [404]);
+    }
+  }
+  await expect(projectEvents(actor)).resolves.toStrictEqual(priorEvents);
+  const listed = await accept(
+    projectClient().list({ headers: sessionHeaders(actor) }),
+    [200],
+  );
+  expect(listed.body.projects).toStrictEqual([existing]);
+  await expect(threadCreationEvents(actor)).resolves.toHaveLength(
+    priorThreads.length + 1,
+  );
+  const next = await createProject(actor, "After failed sends");
+  await expect(projectEvents(actor)).resolves.toStrictEqual([
+    ...priorEvents,
+    expect.objectContaining({ id: next.id, seqId: 2 }),
+  ]);
+});
+
+test("rejects missing, archived and other workspace Projects without creating a chat", async () => {
+  const { actor, priorThreads } = await enabledActor();
+  const archived = await createProject(actor, "Archived");
+  await accept(
+    projectClient().update({
+      headers: sessionHeaders(actor),
+      params: { id: archived.id },
+      body: { eventId: operation(), archived: true },
+    }),
+    [200],
+  );
+  const otherUser = bdd.user({ orgId: actor.orgId });
+  const otherWorkspace = bdd.user({ userId: actor.userId });
+  const foreign = await createProject(otherUser, "Private");
+  const elsewhere = await createProject(otherWorkspace, "Other workspace");
+  for (const projectId of [
+    randomUUID(),
+    archived.id,
+    foreign.id,
+    elsewhere.id,
+  ]) {
+    const request = submission({ kind: "project", projectId });
+    const { body } = await accept(firstInput(actor, request), [404]);
+    expect(body.error.code).toBe("PROJECT_DESTINATION_UNAVAILABLE");
+    await chat.requestReadThread(actor, request.clientThreadId, [404]);
+  }
+  await expect(threadCreationEvents(actor)).resolves.toStrictEqual(
+    priorThreads,
+  );
+});
+
+test("keeps admission failures and expired or malformed submissions free of side effects", async () => {
+  const { actor, priorThreads } = await enabledActor();
+  const request = submission();
+  const rejected = {
+    ...request,
+    userMessage: {
+      version: 1 as const,
+      parts: [
+        {
+          type: "project" as const,
+          projectId: randomUUID(),
+          nameSnapshot: "Unavailable",
+        },
+      ],
+    },
+  };
+  const invalidReference = await accept(firstInput(actor, rejected), [404]);
+  expect(invalidReference.body.error.code).toBe("NOT_FOUND");
+  await accept(
+    firstInput(actor, {
+      ...request,
+      clientThreadId: operation(now() - 7 * 24 * 60 * 60 * 1000),
+    }),
+    [409],
+  );
+  const raw = setupRawAppRequest({ context, routes: projectChatRoutes });
+  const malformed = await raw(projectChatContract.firstInput.path, {
+    method: "POST",
+    headers: { ...sessionHeaders(actor), "content-type": "application/json" },
+    body: JSON.stringify({ ...request, threadId: randomUUID() }),
+  });
+  expect(malformed.status).toBe(400);
+  await expect(projectEvents(actor)).resolves.toStrictEqual([]);
+  await expect(threadCreationEvents(actor)).resolves.toStrictEqual(
+    priorThreads,
+  );
+  await chat.requestReadThread(actor, request.clientThreadId, [404]);
+});

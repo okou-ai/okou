@@ -27,6 +27,11 @@ import {
   parseRawRows,
 } from "../../lib/db-raw-rows";
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
+import type { ProjectFirstInputDestination } from "@okouai/api-contracts/contracts/project-chat";
+import {
+  projectDestinationUnavailable,
+  projectFirstInputPublication,
+} from "./project-first-input.service";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import {
   firstEnqueuedChatPreparationSchema,
@@ -258,6 +263,7 @@ interface NormalSendRequest {
   readonly bootstrap?: NormalSendBootstrap;
   readonly onAcceptedDocument?: (document: UserMessageDocument) => void;
   readonly projectId?: string;
+  readonly firstInputDestination?: ProjectFirstInputDestination;
   readonly projectReferences?: EnqueuedChatInputFacts["projectReferences"];
   readonly body: NormalSendBody;
   readonly auth: OrganizationAuthContext;
@@ -279,11 +285,24 @@ interface NormalSendRequest {
   readonly requestReceivedAt?: number;
 }
 type NormalSendArgs = NormalSendRequest;
+type ProjectFirstInputPublication = Awaited<
+  ReturnType<ReturnType<typeof projectFirstInputPublication>["read"]>
+>;
+type ProjectFirstInputFailure =
+  ProjectFirstInputPublication["failures"][number]["response"];
+
+class ProjectFirstInputPublicationError extends Error {
+  constructor(readonly response: ProjectFirstInputFailure) {
+    super(response.body.error.message);
+  }
+}
+
 type NormalSendFailure =
   | ReturnType<typeof notFound>
   | ReturnType<typeof forbidden>
   | ReturnType<typeof conflict>
-  | ReturnType<typeof badRequestMessage>;
+  | ReturnType<typeof badRequestMessage>
+  | ProjectFirstInputFailure;
 /**
  * The send response. A send only enqueues its input and never waits for a
  * run, so `runId` is always null; the key stays for clients that require it.
@@ -2138,9 +2157,51 @@ function normalSendPreparedPublication(
     },
   };
 }
+
+function normalSendPublicationQuery(
+  prepared: ReturnType<typeof normalSendPreparedPublication>,
+  requestInput: EnqueuedChatInputFacts,
+  claimId: string,
+  project: ProjectFirstInputPublication | undefined,
+) {
+  const { createdPlan: created, firstInput } = prepared;
+  const projectChecks = project?.failures.map(
+    ({ suffix, condition, response }) => {
+      return {
+        condition,
+        token: normalSendFailureToken(suffix),
+        error: new ProjectFirstInputPublicationError(response),
+      };
+    },
+  );
+  return {
+    failures: projectChecks
+      ? [...projectChecks, ...prepared.failures]
+      : prepared.failures,
+    query: normalChatInputPublicationSql({
+      ...prepared.plan,
+      newProject: project?.newProject,
+      guards: projectChecks
+        ? [...projectChecks, ...prepared.plan.guards]
+        : prepared.plan.guards,
+      preparation: firstInput
+        ? firstEnqueuedChatPreparationSql(requestInput, claimId)
+        : undefined,
+      newThread: created
+        ? normalChatInputInsertSql(
+            chatThreads,
+            created.values,
+            project?.gate ?? sql`true`,
+            sql`DO NOTHING`,
+          )
+        : undefined,
+    }),
+  };
+}
+
 const appendNormalSendInput$ = command(
   async (
-    { set },
+    { get, set },
     args: NormalSendArgs,
     input: NormalInputPlan,
     requestInput: EnqueuedChatInputFacts,
@@ -2169,21 +2230,19 @@ const appendNormalSendInput$ = command(
       claimId,
       requestInput,
     );
-    const { createdPlan: created, firstInput } = prepared;
-    const query = normalChatInputPublicationSql({
-      ...prepared.plan,
-      preparation: firstInput
-        ? firstEnqueuedChatPreparationSql(requestInput, claimId)
-        : undefined,
-      newThread: created
-        ? normalChatInputInsertSql(
-            chatThreads,
-            created.values,
-            sql`true`,
-            sql`DO NOTHING`,
-          )
-        : undefined,
-    });
+    const destination = args.firstInputDestination;
+    const project =
+      destination &&
+      (await get(
+        projectFirstInputPublication(args, destination, input.thread.threadId),
+      ));
+    signal.throwIfAborted();
+    const { query, failures } = normalSendPublicationQuery(
+      prepared,
+      requestInput,
+      claimId,
+      project,
+    );
     const rows = await (async () => {
       const result = await settle(
         (async () => {
@@ -2194,7 +2253,7 @@ const appendNormalSendInput$ = command(
         })(),
       );
       if (!result.ok) {
-        throw normalSendPublicationFailure(result.error, prepared.failures);
+        throw normalSendPublicationFailure(result.error, failures);
       }
       return result.value;
     })();
@@ -2216,9 +2275,9 @@ const appendNormalSendInput$ = command(
         throw new Error("Normal chat publication lease receipt is incomplete");
       }
       const preparation =
-        firstInput && row.preparation && row.id === requestInput.id
+        prepared.firstInput && row.preparation && row.id === requestInput.id
           ? materializeEnqueuedChatPreparation(row.preparation, requestInput, {
-              ...firstInput,
+              ...prepared.firstInput,
               createdAt: row.createdAt,
             })
           : undefined;
@@ -3073,7 +3132,13 @@ const resolveFailedNormalSend$ = command(
     error: unknown,
     signal: AbortSignal,
   ) => {
+    if (error instanceof ProjectFirstInputPublicationError) {
+      return error.response;
+    }
     if (thread.kind === "new" && error instanceof NewThreadSendCollision) {
+      if (args.firstInputDestination) {
+        return conflict("First input identity is already in use");
+      }
       return await set(
         resolveNewThreadSendCollision$,
         args,
@@ -3086,7 +3151,12 @@ const resolveFailedNormalSend$ = command(
       args.projectId &&
       isForeignKeyViolation(error, "chat_threads_project_owner_fk")
     ) {
-      return notFound("Project not found");
+      if (args.firstInputDestination?.kind === "project") {
+        return projectDestinationUnavailable;
+      }
+      if (!args.firstInputDestination) {
+        return notFound("Project not found");
+      }
     }
     throw error;
   },
@@ -3814,12 +3884,14 @@ export const handleSendChatEvent$ = command(
     {
       body,
       projectId,
+      firstInputDestination,
       projectReferences,
       bootstrap,
       onAcceptedDocument,
     }: {
       readonly body: SendBody;
       readonly projectId?: string;
+      readonly firstInputDestination?: ProjectFirstInputDestination;
       readonly bootstrap?: NormalSendBootstrap;
       readonly onAcceptedDocument?: NormalSendRequest["onAcceptedDocument"];
       readonly projectReferences: NonNullable<
@@ -3848,7 +3920,11 @@ export const handleSendChatEvent$ = command(
       sendNormalEvent$,
       {
         enqueueTiming: timing,
-        projectId,
+        projectId:
+          firstInputDestination && firstInputDestination.kind !== "outside"
+            ? firstInputDestination.projectId
+            : projectId,
+        firstInputDestination,
         projectReferences,
         bootstrap,
         onAcceptedDocument,

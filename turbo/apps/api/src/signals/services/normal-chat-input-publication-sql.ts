@@ -139,6 +139,11 @@ export interface NormalChatInputGuard {
 export interface NormalChatInputPublication {
   readonly userId: string;
   readonly orgId: string;
+  readonly newProject?: {
+    readonly sequence: SQL;
+    readonly row: SQL;
+    readonly event: SQL;
+  };
   readonly newThread?: SQL;
   readonly row?: PreparedChatEventRow;
   readonly conflict: ChatEventAppendConflict;
@@ -205,6 +210,14 @@ export function normalChatInputPublicationSql(
 ): SQL {
   const ctes: SQL[] = [];
   const list = listEventCtes(plan);
+  if (plan.newProject) {
+    // Project mutations acquire the Project sequence before the chat list sequence.
+    ctes.push(
+      sql`normal_send_project_sequence AS (${plan.newProject.sequence})`,
+      sql`normal_send_project AS (${plan.newProject.row})`,
+      sql`normal_send_project_event AS (${plan.newProject.event})`,
+    );
+  }
   if (plan.newThread) {
     ctes.push(sql`normal_send_thread AS (${plan.newThread})`, ...list);
   }
