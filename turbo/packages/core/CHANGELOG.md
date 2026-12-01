@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.893.0](https://github.com/okou-ai/okou/compare/core-v8.892.6...core-v8.893.0) (2026-12-01)
+
+
+### Features
+
+* **app:** roll out zip artifact previews and retire the feature switch ([#52307](https://github.com/okou-ai/okou/issues/52307)) ([0785766](https://github.com/okou-ai/okou/commit/0785766a120f1d2a710fbad0cca1c5d92791d828))
+* **connectors:** make custom connector cloudflare access generally available ([#52312](https://github.com/okou-ai/okou/issues/52312)) ([467908a](https://github.com/okou-ai/okou/commit/467908aace707f05efe0c7dfcc4ec14fa91f9d32))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.149.4
+
 ## [8.892.6](https://github.com/okou-ai/okou/compare/core-v8.892.5...core-v8.892.6) (2026-12-01)
 
 

@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1206.0](https://github.com/okou-ai/okou/compare/app-v0.1205.0...app-v0.1206.0) (2026-12-01)
+
+
+### Features
+
+* **app:** roll out zip artifact previews and retire the feature switch ([#52307](https://github.com/okou-ai/okou/issues/52307)) ([0785766](https://github.com/okou-ai/okou/commit/0785766a120f1d2a710fbad0cca1c5d92791d828))
+* **connectors:** make custom connector cloudflare access generally available ([#52312](https://github.com/okou-ai/okou/issues/52312)) ([467908a](https://github.com/okou-ai/okou/commit/467908aace707f05efe0c7dfcc4ec14fa91f9d32))
+
+
+### Bug Fixes
+
+* **app:** keep remote access dialogs stable across setup steps ([#52324](https://github.com/okou-ai/okou/issues/52324)) ([537ac33](https://github.com/okou-ai/okou/commit/537ac336a5784c69c677266318b21260a031a19c))
+* **app:** show authorized artifact actions in favorites ([#52302](https://github.com/okou-ai/okou/issues/52302)) ([966b92e](https://github.com/okou-ai/okou/commit/966b92ef7476061cb3218234f2b5edd9893e60ec))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.149.4
+    * @okouai/core bumped to 8.893.0
+    * @okouai/ui bumped to 1.22.75
+
 ## [0.1205.0](https://github.com/okou-ai/okou/compare/app-v0.1204.9...app-v0.1205.0) (2026-12-01)
 
 

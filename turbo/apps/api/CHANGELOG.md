@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.153.0](https://github.com/okou-ai/okou/compare/api-v2.152.2...api-v2.153.0) (2026-12-01)
+
+
+### Features
+
+* **connectors:** make custom connector cloudflare access generally available ([#52312](https://github.com/okou-ai/okou/issues/52312)) ([467908a](https://github.com/okou-ai/okou/commit/467908aace707f05efe0c7dfcc4ec14fa91f9d32))
+
+
+### Performance Improvements
+
+* **api:** remove per-minute search convergence full-table count ([#52308](https://github.com/okou-ai/okou/issues/52308)) ([2739dac](https://github.com/okou-ai/okou/commit/2739dac34e5f9ac263212dcde3733eb6bf65ce15))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.149.4
+    * @okouai/core bumped to 8.893.0
+    * @okouai/db bumped to 2.74.22
+    * @okouai/pi-agent-runtime bumped to 1.52.131
+
 ## [2.152.2](https://github.com/okou-ai/okou/compare/api-v2.152.1...api-v2.152.2) (2026-12-01)
 
 

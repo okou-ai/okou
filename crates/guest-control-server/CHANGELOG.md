@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.173](https://github.com/okou-ai/okou/compare/guest-control-server-v0.24.172...guest-control-server-v0.24.173) (2026-12-01)
+
+
+### Performance Improvements
+
+* **runner:** fold exact sandbox instructions check into guest restore ([#52309](https://github.com/okou-ai/okou/issues/52309)) ([db6f9fd](https://github.com/okou-ai/okou/commit/db6f9fd4da2aa1e37326474eaaa25436ddd14dc0))
+
 ## [0.24.172](https://github.com/okou-ai/okou/compare/guest-control-server-v0.24.171...guest-control-server-v0.24.172) (2026-12-01)
 
 ## [0.24.171](https://github.com/okou-ai/okou/compare/guest-control-server-v0.24.170...guest-control-server-v0.24.171) (2026-12-01)

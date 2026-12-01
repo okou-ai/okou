@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.254.25](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.24...runner-rs-v0.254.25) (2026-12-01)
+
+
+### Refactoring
+
+* **python:** share required json number suffix scanning ([#52319](https://github.com/okou-ai/okou/issues/52319)) ([0143126](https://github.com/okou-ai/okou/commit/014312639f4cd802e2ef51fa94d0d50f4b138c55))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.254.24](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.23...runner-rs-v0.254.24) (2026-12-01)
 
 ## [0.254.23](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.22...runner-rs-v0.254.23) (2026-12-01)

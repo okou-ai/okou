@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.53](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.52...runner-storage-v0.12.53) (2026-12-01)
+
+
+### Refactoring
+
+* **storage:** remove duplicate fresh delivery telemetry ([#52301](https://github.com/okou-ai/okou/issues/52301)) ([a59f781](https://github.com/okou-ai/okou/commit/a59f781a2ab881a838a77be3d7dd85de27ff2d0f))
+
 ## [0.12.52](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.51...runner-storage-v0.12.52) (2026-12-01)
 
 
