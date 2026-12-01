@@ -9,3 +9,6 @@ src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	uploads
 src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	artifact-downloads-001	first-sweep	680.3,742.6,726.3	726.3	742.6	800	0
 src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	artifact-downloads-009	first-sweep	715.9,626.0,625.6	626.0	715.9	800	0
 src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	artifact-downloads-008	first-sweep	548.4,560.7,552.9	552.9	560.7	600	0
+src/signals/routes/__tests__/chat-source-permalinks-public-run.test.ts	chat-event-annotations-001	first-sweep	1044.0,808.4,790.3	808.4	1044.0	-	1
+src/signals/routes/__tests__/chat-source-permalinks-public-run.test.ts	chat-event-annotations-005	first-sweep	667.0,683.4,657.4	667.0	683.4	800	0
+src/signals/routes/__tests__/chat-source-permalinks-public-run.test.ts	chat-event-annotations-001	first-sweep	749.0,713.7,763.4	749.0	763.4	-	0
