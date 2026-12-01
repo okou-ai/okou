@@ -355,14 +355,12 @@ function createSubscriptionSignals(
     set(refresh$);
     return false;
   });
-  // Re-read on subscribe: cached cards may have missed changes while unowned.
   const subscribe$ = command(({ set }, signal: AbortSignal) => {
     set(
       setAblyLoop$,
       {
         topic: `browserUserActionChanged:${threadId}`,
         loopCommand$: invalidate$,
-        options: { runOnSubscribe: true },
       },
       signal,
     );

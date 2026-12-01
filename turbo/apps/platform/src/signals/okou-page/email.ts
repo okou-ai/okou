@@ -184,7 +184,6 @@ export const watchEmailConnection$ = command(
       {
         topic: "email:changed",
         loopCommand$: refreshEmailFromChange$,
-        options: { runOnSubscribe: true },
       },
       signal,
     );
@@ -193,7 +192,6 @@ export const watchEmailConnection$ = command(
       {
         topic: "connector:changed",
         loopCommand$: refreshEmailFromChange$,
-        options: { runOnSubscribe: false },
       },
       signal,
     );

@@ -211,7 +211,7 @@ test("Quote the real Markdown files despite authored provenance markers", async 
   expect(sends[0]?.prompt).toContain("plan.md");
 });
 
-test.each(["notification", "reconnect"] as const)(
+test.each(["notification", "notification after reconnect"] as const)(
   "Copy and quote a newly published Markdown version on %s without reloading",
   async (delivery) => {
     context.mocks.browser.matchMedia((query) => {
@@ -273,13 +273,11 @@ test.each(["notification", "reconnect"] as const)(
     });
     await findNamedLink("Updated launch plan");
     await act(() => {
-      if (delivery === "notification") {
-        context.mocks.ably.trigger(topic);
-      } else {
-        // Recover the missed catalog publication when continuity is lost.
+      if (delivery === "notification after reconnect") {
         context.mocks.ably.triggerConnectionState("suspended");
         context.mocks.ably.triggerReconnect();
       }
+      context.mocks.ably.trigger(topic);
     });
     click(await findNamedLink("Updated launch plan"));
     const sidebar = await screen.findByTestId("artifact-sidebar");

@@ -32,7 +32,6 @@ const importedPresentationTemplateCatalog$ = computed(
   async (get): Promise<ImportedPresentationTemplateCatalog> => {
     get(presentationTemplatesVersion$);
     // Authentication and realtime setup must be ready before the first read.
-    // Each subscription refreshes on attachment and after continuity gaps.
     if (!(await get(presentationTemplatesInitialized$))) {
       return { templates: [] };
     }
@@ -44,7 +43,7 @@ const importedPresentationTemplateCatalog$ = computed(
   },
 );
 
-/** Refetch the catalog after a mutation or realtime catch-up. */
+/** Refetch the catalog after a mutation or realtime notification. */
 const refreshPresentationTemplates$ = command(({ get, set }) => {
   set(presentationTemplatesVersion$, get(presentationTemplatesVersion$) + 1);
 });
@@ -73,7 +72,6 @@ const acquirePresentationTemplateSubscriptions$ = command(
           scope,
           topic: "presentationTemplatesChanged",
           invalidations: [refreshPresentationTemplates$],
-          options: { runOnSubscribe: true },
         },
         signal,
       );

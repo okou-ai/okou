@@ -2027,20 +2027,6 @@ const refreshConnectorOAuthAuthCodeCompletion$ = command(
   },
 );
 
-const refreshActiveConnectorOAuthAuthCodeCompletion$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
-    const current = get(internalConnectorOAuthAuthCodeWaitState$);
-    return current
-      ? await set(
-          refreshConnectorOAuthAuthCodeCompletion$,
-          current.flowId,
-          current.oauthAttemptId,
-          signal,
-        )
-      : false;
-  },
-);
-
 const onActiveConnectorChanged$ = command(
   async (
     { get, set },
@@ -2353,7 +2339,6 @@ const completeConnectorOAuthAuthCodeFlow$ = command(
         {
           topic: "connector:changed",
           loopCommand$: onActiveConnectorChanged$,
-          initializeCommand$: refreshActiveConnectorOAuthAuthCodeCompletion$,
         },
         waitSignal,
       );

@@ -10,7 +10,6 @@ import { clearOptimisticReadMark$ } from "./optimistic-chat-thread-read-marks.ts
 const CHAT_THREAD_INDICATORS_RELOAD_THROTTLE_MS = 1000;
 
 const chatThreadIndicatorsReload$ = state(0);
-const chatThreadIndicatorsRefreshVersion$ = state(0);
 
 /** Async computed — reads chat thread indicators from the API. */
 export const chatThreadIndicators$ = computed(async (get) => {
@@ -37,7 +36,6 @@ export const refreshChatThreadIndicators$ = command(
 
 const chatThreadIndicatorsRefreshThrottle$ = computed((get) => {
   get(rootVersion$);
-  get(chatThreadIndicatorsRefreshVersion$);
   return throttleCommand(
     refreshChatThreadIndicators$,
     CHAT_THREAD_INDICATORS_RELOAD_THROTTLE_MS,
@@ -48,8 +46,7 @@ const chatThreadIndicatorsRefreshThrottle$ = computed((get) => {
  * Indicators change only on the server's explicit signals: Run start, Run
  * terminal markers, mute, hide or delete (`chatIndicatorsChanged`), and read
  * cursors. Run output does not refetch them. Run-state signals share the
- * throttle; a user's own read-cursor change or continuity gap refreshes
- * immediately.
+ * throttle; a user's own read-cursor change refreshes immediately.
  */
 export const startChatThreadIndicatorsRefresh$ = command(({ get, set }) => {
   const signal = get(rootSignal$);
@@ -59,16 +56,6 @@ export const startChatThreadIndicatorsRefresh$ = command(({ get, set }) => {
     "chat thread indicators refresh",
   );
 });
-
-export const forceRefreshChatThreadIndicators$ = command(
-  async ({ set }, signal: AbortSignal): Promise<void> => {
-    signal.throwIfAborted();
-    set(chatThreadIndicatorsRefreshVersion$, (version) => {
-      return version + 1;
-    });
-    await set(refreshChatThreadIndicators$, signal);
-  },
-);
 
 export const applyChatThreadReadCursorUpdated$ = command(
   ({ set }, payload: unknown) => {

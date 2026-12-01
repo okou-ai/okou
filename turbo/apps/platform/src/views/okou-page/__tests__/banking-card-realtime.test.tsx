@@ -34,7 +34,7 @@ async function expectBothCards(summary: string): Promise<void> {
   });
 }
 
-test("Duplicate banking cards update together on events and recover after a continuity gap", async () => {
+test("Duplicate banking cards update together on notifications before and after reconnect", async () => {
   let pending = false;
   context.mocks.api(
     bankingWorkspaceContract.accessRequestStatus,
@@ -85,12 +85,12 @@ test("Duplicate banking cards update together on events and recover after a cont
     "Waiting for Mastercard Data Connect. Finish there, then return to Chat.",
   );
 
-  // The external session finishes before realtime reconnects.
   context.mocks.ably.triggerConnectionState("suspended", {
     channelName: CHANNEL,
   });
   pending = false;
   context.mocks.ably.triggerReconnect();
+  context.mocks.ably.triggerOnChannel(CHANNEL, TOPIC, {});
 
   await expectBothCards("Review this month's cash flow");
 });

@@ -5,8 +5,7 @@ import { invalidateAvailableRunModels$ } from "./run-models.ts";
 
 /**
  * Only invalidate the cheap available-model projection and the global model
- * catalog. Listing subscriptions
- * here would read upstream usage for every notice and connection resync.
+ * catalog. Listing subscriptions here would read upstream usage for every notice.
  */
 export const setupRunModelRealtime$ = command(
   ({ set }, signal: AbortSignal): void => {

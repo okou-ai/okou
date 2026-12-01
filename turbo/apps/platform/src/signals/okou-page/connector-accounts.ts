@@ -167,10 +167,6 @@ function createConnectorAccountQuerySubscription(
   query$: State<ConnectorAccountQuery | null>,
   reload$: Command<void, [AbortSignal]>,
 ) {
-  const invalidateOnSubscribe$ = command(({ set }, signal: AbortSignal) => {
-    set(reload$, signal);
-    return false;
-  });
   const invalidateFromRealtime$ = command(
     ({ get, set }, payload: unknown, signal: AbortSignal) => {
       const target = get(query$)?.target;
@@ -190,8 +186,6 @@ function createConnectorAccountQuerySubscription(
         {
           topic: "connector:changed",
           loopCommand$: invalidateFromRealtime$,
-          initializeCommand$: invalidateOnSubscribe$,
-          options: { runOnSubscribe: true },
         },
         signal,
       );

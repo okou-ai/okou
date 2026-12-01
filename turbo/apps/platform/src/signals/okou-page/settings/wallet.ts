@@ -90,7 +90,6 @@ export const observeWalletConnection$ = command(
       {
         topic: "wallet:changed",
         loopCommand$: onWalletChanged$,
-        initializeCommand$: refreshWalletConnection$,
       },
       signal,
     );

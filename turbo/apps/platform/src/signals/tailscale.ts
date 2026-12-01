@@ -124,10 +124,6 @@ export const tailscaleConfigs$ = computed(async (get) => {
     : null;
 });
 
-const catchUpTailscale$ = command(({ set }) => {
-  set(invalidateTailscale$);
-  return false;
-});
 const onTailscaleChanged$ = command(
   async ({ get, set }, payload: unknown, signal: AbortSignal) => {
     const parsed = tailscaleChangedPayloadSchema.safeParse(payload);
@@ -149,8 +145,6 @@ export const subscribeTailscaleChanged$ = command(
       {
         topic: "tailscale:changed",
         loopCommand$: onTailscaleChanged$,
-        initializeCommand$: catchUpTailscale$,
-        options: { runOnSubscribe: true },
       },
       signal,
     );
