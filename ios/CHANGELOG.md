@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.78.0](https://github.com/okou-ai/okou/compare/ios-v0.77.0...ios-v0.78.0) (2026-12-01)
+
+
+### Features
+
+* **ios:** refine the task live activity layouts ([#52329](https://github.com/okou-ai/okou/issues/52329)) ([2801121](https://github.com/okou-ai/okou/commit/2801121334101ff19e059d68f76048922d575efd))
+
 ## [0.77.0](https://github.com/okou-ai/okou/compare/ios-v0.76.1...ios-v0.77.0) (2026-12-01)
 
 

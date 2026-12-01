@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.54](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.53...runner-storage-v0.12.54) (2026-12-01)
+
+
+### Refactoring
+
+* **storage:** remove legacy home instruction cleanup ([#52322](https://github.com/okou-ai/okou/issues/52322)) ([5080f8f](https://github.com/okou-ai/okou/commit/5080f8f56817954b81d3bad3a5615c3dae186b88))
+
 ## [0.12.53](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.52...runner-storage-v0.12.53) (2026-12-01)
 
 
