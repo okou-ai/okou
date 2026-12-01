@@ -4,7 +4,6 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
 } from "@okouai/ui/components/ui/dropdown-menu";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -28,7 +27,6 @@ function PresentationFormatSetupMenuBody({
   const operation = useLoadable(signals.confirmation$);
   const saving = operation.state === "loading";
   const [save, confirm] = useLoadableSet(signals.confirm$);
-  const dismiss = useSet(signals.dismiss$);
   const signal = useGet(rootSignal$);
   return (
     <>
@@ -54,21 +52,12 @@ function PresentationFormatSetupMenuBody({
               }}
             >
               <Icon aria-hidden="true" className="text-muted-foreground" />
-              <span className="grid min-w-0 gap-0.5">
-                <span className="font-medium">
-                  {t(($) => {
-                    return format === "html"
-                      ? $.chat.composer.presentationFormatSetup.htmlLabel
-                      : $.chat.composer.presentationFormatSetup.pptxLabel;
-                  })}
-                </span>
-                <span className="text-xs leading-5 text-muted-foreground">
-                  {t(($) => {
-                    return format === "html"
-                      ? $.chat.composer.presentationFormatSetup.htmlDescription
-                      : $.chat.composer.presentationFormatSetup.pptxDescription;
-                  })}
-                </span>
+              <span className="font-medium">
+                {t(($) => {
+                  return format === "html"
+                    ? $.chat.composer.presentationFormatSetup.htmlLabel
+                    : $.chat.composer.presentationFormatSetup.pptxLabel;
+                })}
               </span>
             </DropdownMenuItem>
           );
@@ -84,28 +73,16 @@ function PresentationFormatSetupMenuBody({
             return $.chat.composer.presentationFormatSetup.saving;
           })}
         </p>
-      ) : (
+      ) : save.state === "hasError" ? (
         <p
-          role={save.state === "hasError" ? "alert" : undefined}
-          className={
-            save.state === "hasError"
-              ? "px-2 pt-2 pb-1.5 text-xs leading-4 text-destructive"
-              : "px-2 pt-2 pb-1.5 text-xs leading-4 text-muted-foreground"
-          }
+          role="alert"
+          className="px-2 pt-2 pb-1.5 text-xs leading-4 text-destructive"
         >
           {t(($) => {
-            return save.state === "hasError"
-              ? $.chat.composer.presentationFormatSetup.saveFailed
-              : $.chat.composer.presentationFormatSetup.settingsHint;
+            return $.chat.composer.presentationFormatSetup.saveFailed;
           })}
         </p>
-      )}
-      <DropdownMenuSeparator />
-      <DropdownMenuItem disabled={saving} onClick={dismiss}>
-        {t(($) => {
-          return $.chat.actions.cancel;
-        })}
-      </DropdownMenuItem>
+      ) : null}
     </>
   );
 }
