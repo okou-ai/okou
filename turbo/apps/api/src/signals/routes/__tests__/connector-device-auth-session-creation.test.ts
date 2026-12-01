@@ -8,11 +8,15 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { settleIncludingAbort } from "../../utils";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsOauthDeviceAuthRoutes } from "../connectors-oauth-device-auth";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { mockTestOAuthDeviceConnectorProvider } from "./helpers/api-bdd-connectors";
+import {
+  mockDeferredTestOAuthTokenEndpoint,
+  mockTestOAuthDeviceConnectorProvider,
+} from "./helpers/api-bdd-connectors";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -548,6 +552,88 @@ describe("Builtin device-auth session creation", () => {
         oauthScopes: ["read"],
       }),
     );
+  });
+
+  it("connector-device-auth-session-claim-002 recovers a stranded device poll only after the claim expires", async () => {
+    const owner = await deviceOwner();
+    const otherMember = { ...bdd.user(), orgId: owner.orgId };
+    const otherWorkspace = { ...owner, orgId: bdd.user().orgId };
+    mockTestOAuthDeviceConnectorProvider();
+    const session = await start(owner);
+    const provider = mockDeferredTestOAuthTokenEndpoint(context.signal);
+    const claimedAt = now();
+    mockNow(claimedAt);
+    const first = poll(owner, session);
+    const scenario = await settleIncludingAbort(async () => {
+      await provider.started;
+      const wrongPolls = [
+        {
+          actor: otherMember,
+          connectorSlug: slug,
+          token: session.sessionToken,
+        },
+        {
+          actor: otherWorkspace,
+          connectorSlug: slug,
+          token: session.sessionToken,
+        },
+        { actor: owner, connectorSlug: "base44", token: session.sessionToken },
+        {
+          actor: owner,
+          connectorSlug: slug,
+          token: "unrelated-device-session-token",
+        },
+      ] as const;
+      for (const { actor, connectorSlug, token } of wrongPolls) {
+        const { body } = await accept(
+          deviceAuth.poll({
+            headers: auth(actor),
+            params: { connectorSlug, sessionId: session.sessionId },
+            body: { sessionToken: token },
+          }),
+          [404],
+        );
+        expect(body).toStrictEqual({
+          error: {
+            code: "NOT_FOUND",
+            message: "OAuth device authorization session not found",
+          },
+        });
+      }
+      mockNow(claimedAt + 30_000);
+      const pending = { status: "pending", interval: 0 };
+      expect((await poll(owner, session)).body).toStrictEqual(pending);
+      await expect(roles(owner)).resolves.toStrictEqual([]);
+      expect(provider.calls()).toBe(1);
+
+      mockNow(claimedAt + 30_001);
+      mockTestOAuthDeviceConnectorProvider({ tokenScope: "read reclaimed" });
+      const connectionId = await pollComplete(owner, session);
+      provider.release();
+      expect((await first).body).toStrictEqual(pending);
+      await expect(pollComplete(owner, session)).resolves.toBe(connectionId);
+      const { body } = await accept(
+        accountClient.connections({
+          headers: auth(owner),
+          query: { kind: "builtin", connectorSlug: slug, limit: 100 },
+        }),
+        [200],
+      );
+      expect(body.connections).toMatchObject([
+        {
+          id: connectionId,
+          authMethod: "oauth",
+          isDefault: true,
+          connectionStatus: "connected",
+          oauthScopes: expect.arrayContaining(["read", "reclaimed"]),
+        },
+      ]);
+    });
+    provider.release();
+    await Promise.allSettled([first]);
+    if (!scenario.ok) {
+      throw scenario.error;
+    }
   });
 });
 
