@@ -5,7 +5,6 @@ import {
   type ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { strToU8, zipSync } from "fflate";
@@ -250,7 +249,6 @@ test("Switching catalog websites cancels the previous domain read and shows the 
     context,
     path: "/artifacts?tab=hosted-site",
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.HostedSiteCustomDomains]: true },
   });
   click(await findArtifactAction(first.title));
   const preview = await screen.findByTestId("artifact-sidebar");

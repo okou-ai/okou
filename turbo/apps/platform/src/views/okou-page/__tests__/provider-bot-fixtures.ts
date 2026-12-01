@@ -98,7 +98,6 @@ export async function visitProvider(
       [FeatureSwitchKey.FeishuIntegration]: provider === "feishu",
       [FeatureSwitchKey.LarkIntegration]: provider === "lark",
       [FeatureSwitchKey.LarkOfficialBot]: false,
-      [FeatureSwitchKey.WorksChannelCards]: false,
     },
   });
 }

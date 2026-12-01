@@ -1,7 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   workflowAutomationsContract,
   type WorkflowAutomationSummary,
@@ -119,27 +118,6 @@ async function expectTitles(expected: string[]) {
   });
 }
 
-test("disabled redesign preserves legacy URL filters and ignores directory-only controls", async () => {
-  directory();
-  await setupPage({
-    context,
-    path: "/workflows?filter=automated&sort=alphabetical&automation=without&q=APPROVALS",
-    featureSwitches: { [FeatureSwitchKey.WorkflowListRedesign]: false },
-  });
-  await expectTitles(["Alpha sales", "Bravo ops", "Delta research"]);
-  await expect(findAction("button", "Automated")).resolves.toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  click(await findAction("button", "Private"));
-  await expectTitles(["Bravo ops", "Charlie launch", "Delta research"]);
-  click(await findAction("button", "Alphabetical"));
-  click(menuChoice("menuitem", "Next run"));
-  await findAction("button", "Next run");
-  expect(new URLSearchParams(location.search).has("sort")).toBeFalsy();
-  expect(new URLSearchParams(location.search).get("filter")).toBe("private");
-});
-
 test("workflow directory combines visibility and automation filters and restores the unfiltered list", async () => {
   const user = userEvent.setup();
   directory();
@@ -182,7 +160,6 @@ test("workflow search restores URL state and preserves both filters and sorting"
   await setupPage({
     context,
     path: "/workflows?filter=private&automation=without&sort=alphabetical&q=APPROVALS",
-    featureSwitches: { [FeatureSwitchKey.WorkflowListRedesign]: true },
   });
   await expectTitles(["Charlie launch"]);
   const input = screen.getByRole("searchbox", { name: "Search workflows…" });
@@ -230,7 +207,6 @@ test("next run orders by the earliest enabled schedule and leaves unscheduled wo
   await setupPage({
     context,
     path: "/workflows?sort=next-run&filter=automated",
-    featureSwitches: { [FeatureSwitchKey.WorkflowListRedesign]: true },
   });
   await expectTitles(["Delta research", "Alpha sales", "Bravo ops"]);
   click(await findAction("button", "Filter workflows"));

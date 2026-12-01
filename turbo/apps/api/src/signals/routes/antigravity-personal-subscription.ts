@@ -24,7 +24,7 @@ import {
   antigravityProfileOwner,
   memberAntigravityWorker,
 } from "../services/antigravity-personal-subscription";
-import { isAntigravityEnabledForMember$ } from "../services/feature-switches.service";
+import { canAddAntigravitySubscription$ } from "../services/feature-switches.service";
 import { settle } from "../utils";
 
 const disconnected = Object.freeze({
@@ -85,16 +85,6 @@ const getProfile$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (row) {
     return profileResponse(row);
   }
-  if (
-    !(await set(
-      isAntigravityEnabledForMember$,
-      owner.orgId,
-      owner.userId,
-      signal,
-    ))
-  ) {
-    return notFound("Resource not found");
-  }
   return memberAntigravityWorker(owner) &&
     optionalEnv("OKOU_MACHINE_SECRET_KEY")
     ? disconnected
@@ -111,7 +101,7 @@ const startProfile$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   if (
     !(await set(
-      isAntigravityEnabledForMember$,
+      canAddAntigravitySubscription$,
       owner.orgId,
       owner.userId,
       signal,
@@ -239,19 +229,12 @@ const assignedWorker$ = command(async ({ get, set }, signal: AbortSignal) => {
   return worker;
 });
 
-const enabledWorker$ = command(async ({ get, set }, signal: AbortSignal) => {
+const memberWorker$ = command(async ({ get, set }, signal: AbortSignal) => {
   const worker = await set(assignedWorker$, signal);
   if ("status" in worker) {
     return worker;
   }
-  if (
-    !(await set(
-      isAntigravityEnabledForMember$,
-      worker.orgId,
-      worker.userId,
-      signal,
-    ))
-  ) {
+  if (!isStaffOrg(worker.orgId)) {
     return notFound("Resource not found");
   }
   const membership = await settle(
@@ -293,7 +276,7 @@ function workerBinding(
 }
 
 const workerStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const worker = await set(enabledWorker$, signal);
+  const worker = await set(memberWorker$, signal);
   if ("status" in worker) {
     return worker;
   }
@@ -307,7 +290,7 @@ const workerStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const confirmProfile$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const worker = await set(enabledWorker$, signal);
+  const worker = await set(memberWorker$, signal);
   if ("status" in worker) {
     return worker;
   }

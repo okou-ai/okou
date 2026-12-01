@@ -2579,9 +2579,7 @@
     "sharing": {
       "accessNote": "只有你能修改權限。",
       "cancel": "取消",
-      "close": "關閉",
       "copyFailed": "無法複製連結",
-      "create": "分享",
       "createFailed": "無法建立分享對話。",
       "createLink": "建立連結",
       "deselectAll": "取消全選",
@@ -2593,14 +2591,12 @@
       "messageShareFailed": "分享連結建立失敗。",
       "organizationDescription": "僅限組織內成員",
       "selectAll": "全選",
-      "selectedCount_other": "已選 {{count}} 條",
       "selectedOfTotal_other": "已選 {{count}}/{{total}} 條",
       "selectGroup": "選擇該組訊息",
       "selectPrompt": "選擇要分享的訊息",
       "shareLink": "分享對話連結",
       "start": "分享訊息",
-      "tooLarge": "選擇的訊息過多，請減少後再分享",
-      "visibilityDescription": "選擇誰可以查看此對話，只有你能修改權限。"
+      "tooLarge": "選擇的訊息過多，請減少後再分享"
     },
     "shortcuts": {
       "number": "數字"
@@ -7393,7 +7389,6 @@
       "instructions": "指令",
       "manual": "手動",
       "private": "私有",
-      "public": "公開",
       "settings": "設定",
       "workflow": "工作流",
       "workflows": "工作流"
@@ -7480,21 +7475,15 @@
     "list": {
       "actionRequired": "需要處理",
       "all": "全部",
-      "automated": "已自動化",
       "automations": "自動化",
       "clearFilters": "清除篩選",
       "clearSearch": "清除搜尋",
       "createdBy": "建立者",
       "createInChat": "在對話中建立",
-      "description": "把一項任務沉澱成可複用的標準流程。可以從零編寫，也可以從日常工作中提煉，然後隨時執行、編輯或自動化。",
       "directoryDescription": "可複用的標準流程（SOP），可隨時執行、編輯或自動化。其他產品中也叫技能（Skills）。",
       "empty": {
         "all": "在對話中建立工作流，或把一次好用的執行儲存下來。",
-        "automated": "給工作流新增自動化後，它就會出現在這裡。",
-        "private": "還沒有私有工作流。",
-        "public": "還沒有公開工作流。",
-        "search": "試試其他關鍵字，或調整篩選條件。",
-        "without": "這裡的每個工作流都按定時任務或事件執行。"
+        "search": "試試其他關鍵字，或調整篩選條件。"
       },
       "filter": "篩選工作流程",
       "filters": "篩選",
@@ -7505,13 +7494,6 @@
       "ownerLoading": "正在載入作者…",
       "ownerUnavailable": "無法獲取作者",
       "search": "搜尋工作流程…",
-      "section": {
-        "event": "由自動化觸發",
-        "later": "更久以後",
-        "manual": "手動",
-        "today": "今天執行",
-        "week": "本週"
-      },
       "sort": {
         "alphabetical": "按名稱",
         "created": "最近建立",
@@ -7631,8 +7613,6 @@
     "feishuConnected": "飛書連線成功",
     "github": {
       "adminInstall": "請組織管理員安裝 GitHub App",
-      "description": "用 GitHub 事件觸發工作流自動化",
-      "install": "安裝 GitHub App",
       "title": "GitHub"
     },
     "header": {
@@ -7641,7 +7621,6 @@
     },
     "slack": {
       "adminInstall": "請管理員安裝 Slack 整合",
-      "description": "團隊溝通與協作",
       "install": "安裝到 Slack",
       "permissionsUpdated": "Slack 權限已更新",
       "title": "Slack",
@@ -7649,8 +7628,6 @@
       "uninstallTitle": "解除安裝 Slack 整合？"
     },
     "teams": {
-      "connectAccount": "連線你的 Microsoft 帳號以完成設定",
-      "description": "團隊溝通與協作",
       "disconnect": "斷開 Microsoft Teams",
       "install": "安裝到 Teams",
       "moreOptions": "更多 Microsoft Teams 選項",
@@ -7661,7 +7638,6 @@
       "uninstallTitle": "解除安裝 Microsoft Teams 整合？"
     },
     "telegram": {
-      "description": "連接 Telegram 與 Okou。",
       "title": "Telegram"
     },
     "wechat": {
@@ -7670,7 +7646,6 @@
       "connect": "連接",
       "connected": "已連接",
       "creating": "正在產生 QR code…",
-      "description": "在微信中與 Okou 聊天。",
       "disconnect": "中斷連接",
       "expired": "QR code 已過期，請重新產生。",
       "failed": "連接微信失敗。",

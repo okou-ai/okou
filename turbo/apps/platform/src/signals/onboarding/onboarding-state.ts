@@ -247,8 +247,7 @@ export const hydrateOnboardingRoute$ = command(
   (
     { set },
     searchParams: URLSearchParams,
-    handoff: { prompt: string; files: MarketingHandoffFile[] } | undefined,
-    allowMultipleOutputs: boolean,
+    handoff?: { prompt: string; files: MarketingHandoffFile[] },
   ) => {
     set(resetOnboardingDraft$);
     const prompt = handoff?.prompt ?? searchParams.get("prompt");
@@ -269,11 +268,7 @@ export const hydrateOnboardingRoute$ = command(
         return task.endsWith(`\n\n${copy.options[candidate].instruction}`);
       });
     };
-    for (
-      let format = trailingFormat();
-      format;
-      format = allowMultipleOutputs ? trailingFormat() : undefined
-    ) {
+    for (let format = trailingFormat(); format; format = trailingFormat()) {
       task = task.slice(0, -copy.options[format].instruction.length - 2);
       if (!embedded.includes(format)) {
         embedded.unshift(format);
@@ -283,8 +278,7 @@ export const hydrateOnboardingRoute$ = command(
     const explicit = ONBOARDING_OUTPUT_FORMATS.filter((format) => {
       return requested.includes(format);
     });
-    const preferred =
-      allowMultipleOutputs && explicit.length ? explicit : embedded;
+    const preferred = explicit.length ? explicit : embedded;
     const defaultFormat = task.trim()
       ? defaultOnboardingOutputFormat(task)
       : null;
@@ -295,8 +289,8 @@ export const hydrateOnboardingRoute$ = command(
         : [];
     set(internalOnboardingDraft$, {
       prompt: task,
-      outputs: allowMultipleOutputs ? outputs : outputs.slice(0, 1),
-      multipleOutputs: allowMultipleOutputs && preferred.length > 1,
+      outputs,
+      multipleOutputs: preferred.length > 1,
       files: handoff?.files ?? [],
     });
   },

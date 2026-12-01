@@ -71,7 +71,9 @@ describe("member-owned Antigravity login", () => {
   it("requires staff opt-in and assignment to an individual worker", async () => {
     const owner = makeOwner();
     clerk.session(owner.userId, owner.orgId);
-    await accept(client().get({ headers }), [404]);
+    expect((await accept(client().get({ headers }), [200])).body.status).toBe(
+      "unassigned",
+    );
     await accept(client().start({ headers, body: {} }), [404]);
     await updateFeatureSwitchesForUser(context, owner, { [key]: true });
     configure();
@@ -225,7 +227,7 @@ describe("member-owned Antigravity login", () => {
     asMachine(owner);
     await accept(
       client().workerStatus({ headers, params: { bindingId } }),
-      [404],
+      [200],
     );
     clerk.session(owner.userId, owner.orgId);
     expect(

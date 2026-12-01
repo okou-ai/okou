@@ -10,7 +10,6 @@ import { isStaffOrg } from "@okouai/core/staff-org";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
-import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -41,6 +40,9 @@ function featureSwitchResponseBody(params: {
         userId: params.userId,
         overrides: switches,
       }),
+      // Installed CLI builds require this field before calling the domain API.
+      // Remove after those Runner builds drain and leave the rollback window.
+      hostedSiteCustomDomains: true,
       // Older iOS builds require this response field to review and apply batches.
       batchConnectorPermissions: true,
       // Older clients use this field to choose the member policy controls (#50170).
@@ -111,12 +113,6 @@ const updateFeatureSwitchesInner$ = command(
       signal,
     );
 
-    if (
-      isStaffOrg(auth.orgId) &&
-      bodyResult.data.switches[FeatureSwitchKey.GeminiAntigravity] !== undefined
-    ) {
-      await publishPersonalModelProvidersChangedSafely(auth.userId);
-    }
     return {
       status: 200 as const,
       body: featureSwitchResponseBody({
@@ -136,9 +132,6 @@ const deleteFeatureSwitchesInner$ = command(
       { orgId: auth.orgId, userId: auth.userId },
       signal,
     );
-    if (isStaffOrg(auth.orgId)) {
-      await publishPersonalModelProvidersChangedSafely(auth.userId);
-    }
     return { status: 200 as const, body: { deleted: true as const } };
   },
 );
