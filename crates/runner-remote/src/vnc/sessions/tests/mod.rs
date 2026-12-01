@@ -29,8 +29,9 @@ impl Wake for Completion {
     }
 }
 
-#[test]
-fn native_work_completion_follows_last_owner_and_physical_permit_release() {
+fn native_work(
+    root: tempfile::TempDir,
+) -> (Arc<NativeWork>, Arc<Completion>, oneshot::Receiver<()>) {
     let permits = std::array::from_fn(|_| Arc::new(Semaphore::new(1)));
     let completed = Arc::new(Completion {
         permits,
@@ -38,8 +39,6 @@ fn native_work_completion_follows_last_owner_and_physical_permit_release() {
         wakes: AtomicUsize::new(0),
     });
     let (completion, done) = oneshot::channel();
-    let root = tempfile::tempdir().unwrap();
-    let path = root.path().to_owned();
     let work = Arc::new(NativeWork {
         root: Some(root),
         _capacity: Arc::new(Capacity {
@@ -57,6 +56,14 @@ fn native_work_completion_follows_last_owner_and_physical_permit_release() {
         ),
         completion: Some(completion),
     });
+    (work, completed, done)
+}
+
+#[test]
+fn native_work_completion_follows_last_owner_and_physical_permit_release() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().to_owned();
+    let (work, completed, done) = native_work(root);
     let native_owner = Arc::clone(&work);
     let waker = Waker::from(Arc::clone(&completed));
     let mut context = Context::from_waker(&waker);
@@ -74,4 +81,29 @@ fn native_work_completion_follows_last_owner_and_physical_permit_release() {
     assert_eq!(completed.available.load(Ordering::SeqCst), 3);
     assert!(!path.exists());
     assert!(done.as_mut().poll(&mut context).is_ready());
+}
+
+#[test]
+fn native_work_retains_capacity_and_keeps_completion_pending_on_cleanup_error() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir_in(fixture.path()).unwrap();
+    let path = root.path().to_owned();
+    let (work, completed, done) = native_work(root);
+    let waker = Waker::from(Arc::clone(&completed));
+    let mut context = Context::from_waker(&waker);
+    let mut done = std::pin::pin!(done);
+    assert!(done.as_mut().poll(&mut context).is_pending());
+
+    // Replacing the root with a file makes directory removal fail regardless of privileges.
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, b"").unwrap();
+    drop(work);
+
+    assert_eq!(
+        completed.permits.each_ref().map(|s| s.available_permits()),
+        [0; 3],
+        "host, run and operation permits must remain held"
+    );
+    assert_eq!(completed.wakes.load(Ordering::SeqCst), 0);
+    assert!(done.as_mut().poll(&mut context).is_pending());
 }
