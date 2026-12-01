@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.892.4](https://github.com/okou-ai/okou/compare/core-v8.892.3...core-v8.892.4) (2026-12-01)
+
+
+### Refactoring
+
+* remove tiktok oauth connector feature switch ([#52229](https://github.com/okou-ai/okou/issues/52229)) ([b2a9ccc](https://github.com/okou-ai/okou/commit/b2a9ccca11a564fec1a586f41b998c161c824671))
+
 ## [8.892.3](https://github.com/okou-ai/okou/compare/core-v8.892.2...core-v8.892.3) (2026-12-01)
 
 
