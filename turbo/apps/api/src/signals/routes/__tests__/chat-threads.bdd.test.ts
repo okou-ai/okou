@@ -13,6 +13,7 @@ import {
   mockSlidesFontRestoration,
   mockSlidesImportFonts,
   slidesImportFixture,
+  slidesNonChartFidelityFixture,
   slidesPictureCropFixture,
   slidesTextProvenanceFixture,
   uploadedSlidesNonChart,
@@ -1166,6 +1167,48 @@ describe("Chat artifact exports to Drive", () => {
     },
   );
   it(
+    "chat-threads.bdd-025 sends an owner's private presentation bundle to Drive with the original files",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await expect(
+        checkBundleExport("presentation-html", "private"),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it(
+    "chat-threads.bdd-101 reuses the verified native Docs file when retrying the same export",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await startArtifactRun("convert-once");
+      const source = Buffer.from("Quarterly report for the review team\n");
+      const artifactId = await uploadDriveSource(
+        session,
+        "report.txt",
+        "text/plain",
+        source,
+      );
+      const document = {
+        id: "quarterly-native-doc",
+        name: "Quarterly report",
+        mimeType: docsMime,
+        webViewLink:
+          "https://docs.google.com/document/d/quarterly-native-doc/edit",
+      };
+      const upload = mockGoogleDriveArtifactUpload(document, {
+        reuseUploadedFile: true,
+      });
+      mockGoogleWorkspaceReadback(document);
+      const initial = await driveUpload(session, artifactId, "google");
+      const retry = await driveUpload(session, artifactId, "google");
+      expect(initial.body).toMatchObject(document);
+      expect(retry.body).toMatchObject(document);
+      expect(upload.bodies).toStrictEqual([new Uint8Array(source)]);
+      expect(upload.contentTypeHeaders).toStrictEqual(["text/plain"]);
+    },
+  );
+
+  it(
     "chat-threads.bdd-027 exports a self-contained presentation as its original HTML",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
@@ -2300,10 +2343,155 @@ async function expectStoredSource(
   expect(upload.bodies).toStrictEqual([new Uint8Array(source)]);
 }
 
+type SlidesNode = ReturnType<typeof uploadedSlidesNonChart>[number]["xml"];
+
+function slideChildren(node: SlidesNode, local: string) {
+  return node.children.filter((child): child is SlidesNode => {
+    return typeof child !== "string" && child.local === local;
+  });
+}
+
+function slideChild(node: SlidesNode, local: string) {
+  const [child] = slideChildren(node, local);
+  if (!child) {
+    throw new Error(`Missing ${local} in ${node.local}`);
+  }
+  return child;
+}
+
+function expectedFixedSpacingAndBorders(source: Buffer) {
+  const [slide] = uploadedSlidesNonChart(source);
+  if (!slide) {
+    throw new Error("Missing the source slide");
+  }
+  const tree = slideChild(slideChild(slide.xml, "cSld"), "spTree");
+  const spacing: Readonly<Record<string, readonly string[]>> = {
+    "2": ["90013", "90013"],
+    "3": ["100000", "104167"],
+    "14": ["100000"],
+  };
+  for (const shape of slideChildren(tree, "sp")) {
+    const id = slideChild(slideChild(shape, "nvSpPr"), "cNvPr").attributes.id;
+    const expected = id ? spacing[id] : undefined;
+    if (!expected) {
+      continue;
+    }
+    const paragraphs = slideChildren(slideChild(shape, "txBody"), "p");
+    expect(paragraphs).toHaveLength(expected.length);
+    for (const [index, value] of expected.entries()) {
+      const paragraph = paragraphs[index];
+      if (!paragraph) {
+        throw new Error("Missing a fixed-spacing paragraph");
+      }
+      const leading = slideChild(slideChild(paragraph, "pPr"), "lnSpc");
+      const points = slideChild(leading, "spcPts");
+      leading.children[leading.children.indexOf(points)] = {
+        ...points,
+        name: "a:spcPct",
+        local: "spcPct",
+        attributes: { val: value },
+      };
+    }
+  }
+
+  const frame = slideChildren(tree, "graphicFrame").find((node) => {
+    return (
+      slideChild(slideChild(node, "nvGraphicFramePr"), "cNvPr").attributes
+        .id === "30"
+    );
+  });
+  if (!frame) {
+    throw new Error("Missing the explicit 2×2 table");
+  }
+  const table = slideChild(
+    slideChild(slideChild(frame, "graphic"), "graphicData"),
+    "tbl",
+  );
+  const cells = slideChildren(table, "tr").flatMap((row) => {
+    return slideChildren(row, "tc").map((cell) => {
+      return slideChild(cell, "tcPr");
+    });
+  });
+  const [topLeft, topRight, bottomLeft, bottomRight] = cells;
+  if (!topLeft || !topRight || !bottomLeft || !bottomRight) {
+    throw new Error("Missing the four explicit table cells");
+  }
+  function mirror(target: SlidesNode, side: string, edge: SlidesNode) {
+    const original = slideChild(target, side);
+    target.children[target.children.indexOf(original)] = {
+      ...structuredClone(edge),
+      name: original.name,
+      local: original.local,
+    };
+  }
+  mirror(topRight, "lnL", slideChild(topLeft, "lnR"));
+  mirror(bottomLeft, "lnT", slideChild(topLeft, "lnB"));
+  mirror(topRight, "lnB", slideChild(bottomRight, "lnT"));
+  for (const cell of cells) {
+    for (const side of ["lnL", "lnR", "lnT", "lnB"]) {
+      const border = slideChild(cell, side);
+      if (border.attributes.w !== "0") {
+        continue;
+      }
+      const [fill] = slideChildren(border, "solidFill");
+      if (fill) {
+        border.children[border.children.indexOf(fill)] = {
+          ...fill,
+          name: "grid:noFill",
+          local: "noFill",
+          children: [],
+        };
+      }
+    }
+  }
+  return [slide];
+}
+
 describe("Chat artifact Slides conversion fidelity", () => {
   it(
+    "chat-threads.bdd-054 preserves slide geometry while mapping fixed line spacing and explicit table borders",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const source = slidesNonChartFidelityFixture();
+      const { session, artifact, result, file, bytes } = await convertedDeck(
+        "fixed-layout",
+        source,
+      );
+      expect(result.body).toMatchObject(file);
+      const original = new AdmZip(source);
+      const exported = new AdmZip(Buffer.from(bytes));
+      expect(
+        exported
+          .getEntries()
+          .map((part) => {
+            return part.entryName;
+          })
+          .sort(),
+      ).toStrictEqual(
+        original
+          .getEntries()
+          .map((part) => {
+            return part.entryName;
+          })
+          .sort(),
+      );
+      for (const part of original.getEntries()) {
+        if (part.entryName !== "ppt/slides/slide1.xml") {
+          expect(exported.readFile(part.entryName)).toStrictEqual(
+            part.getData(),
+          );
+        }
+      }
+      expect(uploadedSlidesNonChart(bytes)).toStrictEqual(
+        expectedFixedSpacingAndBorders(source),
+      );
+      await expectStoredSource(session, artifact, source);
+    },
+  );
+
+  it(
     "chat-threads.bdd-057 prepares editable presentation text for Slides conversion",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { result, bytes, file } = await convertedDeck(
         "editable-text",
