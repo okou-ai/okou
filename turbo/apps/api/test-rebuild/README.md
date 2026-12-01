@@ -959,3 +959,40 @@ Other follow-up candidates in the ledgers include `webhooks-google-forms-005`, `
 The [handoff PR SCA job](https://github.com/okou-ai/okou/actions/runs/46731057039/job/142942493052) reported four advisories against production dependencies. On December 2 at approximately 04:00 CST, both an archived `main` tree at `85775b1e` and PR tree at `f0c66723` were audited against the same registry with pnpm 12.25.1 and `pnpm audit --prod --ignore-registry-errors`. Both exited 1 and their textual outputs were byte-for-byte identical (SHA-256 `c1832339dcfcc98b8811e39c7a39c838cd6c6ad7f1ef49a218f3436d57668b3d`). Both resolve `minimatch@11.0.3` and `ws@8.21.3` on the affected production dependency paths.
 
 The results were two high and two moderate findings across `GHSA-cf2h-pxjq-68xw`, `GHSA-37g9-w4hg-h9qr`, `GHSA-c859-jr93-m5j4`, and `GHSA-hqmv-qgp3-jx75`. The branch lockfile delta is an existing API test-only `htmlparser2` importer reference. The earlier [main SCA job](https://github.com/okou-ai/okou/actions/runs/46712441172/job/142875598185) passed against the advisory feed available when it ran at 18:15 UTC on December 1. This segment changes no dependency manifests, lockfiles or SCA policy.
+
+#### Round 81 continuation from ef7b4a70
+
+This continuation accepted and pushed 14 more distinct IDs, for 32 of 50 with 18 to go. That adds 4 frozen rewrites and 10 post-freeze rewrites. The frozen inventory now records 3,206 rewrites. The broader first sweep remains open. [Round 81 evidence](round-81-evidence.tsv)
+
+The 18 previously accepted rows are identical to the handoff. The archived handoff CI first timed out the inherited `workflows-002` test at 2400 ms in shard 8. Shards 1 and 4 were cancelled. The same-SHA retry passed all eight API shards, ESLint, types and formatting. [First failure](https://github.com/okou-ai/okou/actions/runs/46743222922/job/142986635540) · [Same-SHA retry](https://github.com/okou-ai/okou/actions/runs/46743222922/attempts/2)
+
+| Newly accepted ID                | Local tier | Verification               |
+| -------------------------------- | ---------: | -------------------------- |
+| `pf-316`                         |    1000 ms | 945.0 ms passing cold peak |
+| `pf-333`                         |    1000 ms | 809.6 ms passing cold peak |
+| `pf-298`                         |     200 ms | 145.2 ms non-first median  |
+| `pf-308`                         |     200 ms | 156.6 ms non-first median  |
+| `pf-309`                         |     200 ms | 159.0 ms non-first median  |
+| `pf-310`                         |    1000 ms | 734.5 ms passing cold peak |
+| `webhooks-google-forms-010`      |    1000 ms | 844.8 ms passing cold peak |
+| `pf-306`                         |     200 ms | 66.4 ms non-first median   |
+| `chat-threads.bdd-022`           |    1000 ms | 836.0 ms passing cold peak |
+| `pf-303`                         |     200 ms | 36.0 ms non-first median   |
+| `pf-304`                         |     200 ms | 35.4 ms non-first median   |
+| `pf-305`                         |     200 ms | 32.8 ms non-first median   |
+| `teams-route-ownership-001`      |    1000 ms | 843.1 ms passing cold peak |
+| `internal-callbacks-discord-001` |    1000 ms | 826.7 ms passing cold peak |
+
+The inherited `pf-331` archive and retention case needs unscoped maintenance operations. Its prior coverage stays in the suite with the hold recorded. The `pf-313` Telegram candidate overlaps the accepted `pf-327` behavior.
+
+The two original reserves remain eligible for investigation. `connector-runtime-wakeups-001` needs five distinct eligible Runner groups and two genuine exclusion Runs. `phone-use-010` needs a lifecycle spanning replaced grants, stop and re-registration with distinct real Run credentials. This continuation reviewed their prerequisites.
+
+Next public workflow candidates include the following.
+
+- `webhooks-google-forms-005` can resume a returning member's watch with no delivery from the departed interval.
+- `webhooks-google-forms-016` can deliver through the surviving authorized account after a switch.
+- `internal-callbacks-teams-012` can deliver a reply and a fresh summary for the next participant.
+- `internal-callbacks-teams-013` can launch a distinct native session for the next participant.
+- `org-member-cleanup-automations.bdd-002` can verify automation cleanup while preserving eligible automations.
+
+The dependency audit comparison in the previous checkpoint still applies. File size and Knip are tracked for the final cleanup.
