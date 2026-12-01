@@ -181,17 +181,59 @@ class ColdStartArtifactPreviewTest {
     }
 
     @Test
+    fun restoredImageKeepsBackFocusedDuringItsInitialRead() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api, imageDownloadAllowed = true).apply { install() }
+            val imageResponse = CountDownLatch(1)
+            val respond = fixture.imageResponse
+            fixture.imageResponse = {
+                check(imageResponse.await(10, TimeUnit.SECONDS))
+                respond()
+            }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.setInTouchMode(false)
+            try {
+                compose.activityRule.scenario.recreate()
+                val owner = artifactOwner(api)
+                var model by mutableStateOf<ArtifactCatalogModel?>(null)
+                compose.setContent {
+                    OkouTheme(false) {
+                        ArtifactsRoute(
+                            model,
+                            threads = emptyList(),
+                            listWidth = null,
+                            onClose = {},
+                            onSource = {},
+                            searchArtifactId = fixture.image.id,
+                        )
+                    }
+                }
+                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                compose.runOnIdle { model = owner }
+                compose.waitUntilExactlyOneExists(
+                    hasTestTag("artifact_image_loading_skeleton"),
+                    10_000,
+                )
+
+                val back = compose.onNodeWithContentDescription("Close artifact preview")
+                back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                back.assertIsFocused()
+                imageResponse.countDown()
+
+                compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
+                back.assertIsFocused()
+            } finally {
+                imageResponse.countDown()
+                instrumentation.resetInTouchMode()
+            }
+        }
+    }
+
+    @Test
     fun restoredPresentationKeepsBackFocusAndLoadingThroughTheScopedRead() {
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api).apply { install() }
-            val owner = compose.runOnIdle {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer { ArtifactCatalogModel(api.service.artifacts) { throw it } }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
+            val owner = artifactOwner(api)
             val grantResponse = CountDownLatch(1)
             fixture.beforeSitePreview = { check(grantResponse.await(10, TimeUnit.SECONDS)) }
             var model by mutableStateOf<ArtifactCatalogModel?>(null)
@@ -262,5 +304,14 @@ class ColdStartArtifactPreviewTest {
                 instrumentation.resetInTouchMode()
             }
         }
+    }
+
+    private fun artifactOwner(api: ChatListApiFixture): ArtifactCatalogModel = compose.runOnIdle {
+        ViewModelProvider(
+            compose.activity,
+            viewModelFactory {
+                initializer { ArtifactCatalogModel(api.service.artifacts) { throw it } }
+            },
+        )[ArtifactCatalogModel::class.java]
     }
 }

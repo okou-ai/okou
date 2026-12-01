@@ -352,7 +352,7 @@ internal fun ArtifactPreviewSequence(
                                 thumbnail = thumbnail,
                                 pagingActions = pagingActions,
                                 focusForPaging = active && visit.hasPaging,
-                                preserveEntryFocus = active && restoreSourceFocus,
+                                preserveEntryFocus = { active && restoreSourceFocus },
                                 onViewportFocusRestored =
                                     finishSourceReturn.takeIf {
                                         active &&

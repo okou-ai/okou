@@ -160,7 +160,7 @@ internal fun ArtifactImageViewer(
             viewer,
             modifier,
             animationScale,
-            preserveEntryFocus = restoreSourceFocus || startupBackFocus?.isFocused == true,
+            preserveEntryFocus = { restoreSourceFocus || startupBackFocus?.isFocused == true },
             onViewportFocusRestored =
                 onSourceFocusRestored.takeIf {
                     restoreSourceFocus &&
@@ -264,7 +264,7 @@ internal fun ImageViewerPage(
     unavailableLocal: Boolean = false,
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
     focusForPaging: Boolean = pagingActions.isNotEmpty(),
-    preserveEntryFocus: Boolean = false,
+    preserveEntryFocus: () -> Boolean = { false },
     onViewportFocusRestored: (() -> Unit)? = null,
     saveResult: ArtifactSaveResult? = null,
     shareSnackbar: SnackbarHostState? = null,
@@ -273,8 +273,9 @@ internal fun ImageViewerPage(
 ) {
     val imageSize = rememberConstraintsSizeResolver()
     val adjacent = zoom == null
-    // Keep the return target's priority even if the decoded image arrives after focus is restored.
-    val focusOnEntry = remember(adjacent) { !preserveEntryFocus }
+    // Keep a return target reserved on mount, and check for focus changes during the image read.
+    val focusOnEntry: (() -> Boolean)? =
+        if (remember(adjacent) { preserveEntryFocus() }) null else ({ !preserveEntryFocus() })
     val showEarlySkeleton = remember { adjacent }
     val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
     val originalUnavailable = preview?.problem == ArtifactProblem.OriginalUnavailable
@@ -353,9 +354,12 @@ internal fun ImageViewerPage(
                 else description
             // Let a pending source return reach the image once it replaces the loading state.
             val onFailureFocusRestored = onViewportFocusRestored.takeIf { problem != null }
-            if (focusOnEntry || unavailable || onFailureFocusRestored != null) {
+            val restoreFocus = unavailable || onFailureFocusRestored != null
+            if (focusOnEntry != null || restoreFocus) {
                 LaunchedEffect(focus) {
-                    if (focus.requestFocus()) onFailureFocusRestored?.invoke()
+                    if ((restoreFocus || focusOnEntry?.invoke() == true) && focus.requestFocus()) {
+                        onFailureFocusRestored?.invoke()
+                    }
                 }
             }
             Modifier.focusRequester(focus).focusable().semantics {
@@ -766,7 +770,7 @@ private fun BoxScope.ZoomableArtifactImage(
     viewport: IntSize,
     viewer: ArtifactImageViewerState,
     pagingActions: List<CustomAccessibilityAction>,
-    focusOnEntry: Boolean,
+    focusOnEntry: (() -> Boolean)?,
     onViewportFocusRestored: (() -> Unit)?,
     reducedMotion: Boolean,
 ) {
@@ -826,9 +830,14 @@ private fun BoxScope.ZoomableArtifactImage(
         scope.launch { zoomable.offsetBy(offset, animated = !reducedMotion) }
         return true
     }
-    if (focusOnEntry || onViewportFocusRestored != null) {
+    if (focusOnEntry != null || onViewportFocusRestored != null) {
         LaunchedEffect(focus) {
-            if (focus.requestFocus()) onViewportFocusRestored?.invoke()
+            if (
+                (onViewportFocusRestored != null || focusOnEntry?.invoke() == true) &&
+                    focus.requestFocus()
+            ) {
+                onViewportFocusRestored?.invoke()
+            }
         }
     }
     // Keep the zoom surface laid out while showing the fitted image until its transform is ready.
