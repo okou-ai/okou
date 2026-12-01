@@ -171,3 +171,7 @@ memory-publication-authorization-007	^\[WARN\]\[webhook:complete\] Run failed \{
 whatsapp-032	\[WARN\]\[webhook:complete\] Run failed	Given/When: the Run completes with exitCode 1 and error to verify failed-run WhatsApp delivery
 whatsapp-032	\[ERROR\]\[api:agentphone\] AgentPhone send message failed	Given: AgentPhone rejects every WhatsApp send with HTTP 422 Re-engagement message
 whatsapp-032	\[WARN\]\[InternalCallbacksAgentPhoneChat\] Canonical AgentPhone delivery failed	Given: AgentPhone rejects the failed-run WhatsApp notification with HTTP 422 while window is closed
+pf-258	AgentPhone send message failed \{ status: 400, reason: 'voice_memo_conflict' \}	Given provider rejects the captioned voice memo with HTTP 400 before public unlink blocks delivery
+pf-259	AgentPhone send message failed \{ status: 400, reason: 'voice_memo_conflict' \}	Given provider rejects the captioned PDF with HTTP 400 and no second send is accepted
+internal-callbacks-teams-015	\[WARN\]\[webhook:complete\] Run failed \{	Given the Sandbox deliberately reports a native session-history failure before a public Teams follow-up
+pf-266	AgentPhone send message failed \{ status: 422, reason: 'provider_error' \}	Given provider rejects only the second, caption-only post; audio receipt remains accepted
