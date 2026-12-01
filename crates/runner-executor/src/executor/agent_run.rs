@@ -50,6 +50,7 @@ use crate::restored_session_identity::{
     FINAL_SESSION_HISTORY_IDENTITY_READ_LIMIT, RestoredSessionIdentity,
 };
 use crate::storage_cache::{DeferredBackgroundFill, PendingGuestArchives};
+use crate::storage_fingerprints::StorageFingerprints;
 use crate::storage_plan::{StoragePlan, build_storage_plan};
 use crate::telemetry::JobTelemetry;
 use guest_contracts::agent_instructions::InstructionCheck;
@@ -826,7 +827,7 @@ pub(super) struct RunStart<'a> {
     pub(super) reuse_result: SandboxReuseResult,
     pub(super) home_reuse_result: HomeReuseResult,
     pub(super) sandbox_startup_path: runner_types::types::SandboxStartupPath,
-    pub(super) prev_storage: Option<&'a crate::storage_fingerprints::StorageFingerprints>,
+    pub(super) prev_storage: Option<&'a StorageFingerprints>,
 }
 
 impl RunStart<'_> {
@@ -995,6 +996,18 @@ impl PreparedGuestRuntime {
 }
 
 impl RunControls {
+    pub(super) fn instruction_check_for_home_restore(
+        &self,
+        context: &ExecutionContext,
+        previous: Option<&StorageFingerprints>,
+    ) -> Option<InstructionCheck> {
+        let storage = self.prepared_storage.as_ref()?;
+        match super::storage::plan_instruction_reuse(context, previous, Some(&storage.plan)) {
+            Ok(InstructionReusePlan::Check(input)) => Some(input),
+            _ => None,
+        }
+    }
+
     pub(super) async fn prepare_blank_guest_runtime(
         &mut self,
         sandbox: &dyn Sandbox,
@@ -1022,14 +1035,8 @@ impl RunControls {
         // Select only the check that the accepted Storage plan would run.
         let instruction_check = if start.restore_guest_state
             && start.sandbox_startup_path == runner_types::types::SandboxStartupPath::Home
-            && let Some(storage) = self.prepared_storage.as_ref()
-            && let Ok(super::storage::InstructionReusePlan::Check(input)) =
-                super::storage::plan_instruction_reuse(
-                    context,
-                    start.prev_storage,
-                    Some(&storage.plan),
-                ) {
-            Some(input)
+        {
+            self.instruction_check_for_home_restore(context, start.prev_storage)
         } else {
             None
         };

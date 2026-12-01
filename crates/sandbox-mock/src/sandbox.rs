@@ -801,6 +801,18 @@ impl Sandbox for MockSandbox {
             .unwrap_or(Ok(()))
     }
 
+    async fn start_with_observer(
+        &mut self,
+        _observer: &mut dyn SandboxStartObserver,
+    ) -> Result<SandboxStartOutcome> {
+        self.start().await?;
+        Ok(self
+            .overrides
+            .as_ref()
+            .and_then(|overrides| *overrides.lifecycle.start_outcome.lock_ignoring_poison())
+            .unwrap_or(SandboxStartOutcome::HomeUnverified))
+    }
+
     async fn stop(&mut self) -> Result<()> {
         let Some(o) = &self.overrides else {
             return Ok(());

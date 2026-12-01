@@ -6,8 +6,8 @@ use std::{
 
 use guest_contracts::{
     agent_instructions::{
-        InstructionCheck, InstructionOperation, RestoredInstructionCheck, SOURCE_FILENAME,
-        instruction_paths,
+        InstructionCheck, InstructionCheckResult, InstructionOperation, RestoredInstructionCheck,
+        SOURCE_FILENAME, instruction_paths,
     },
     storage_files,
     storage_manifest::Manifest,
@@ -1415,6 +1415,137 @@ async fn home_restored_instruction_reuse_checks_target_and_repairs_missing_or_ta
             fs::read(target.parent().unwrap().join("native-history")).unwrap(),
             b"preserved"
         );
+        config.background_fill.shutdown().await;
+        config.decoded_cache.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn fresh_home_prefetch_reuses_only_the_check_of_the_verified_mount() {
+    use crate::home_image_cache::HomeImageCache;
+    use runner_host::paths::RunnerPaths;
+    use runner_types::types::HomeReuseResult;
+    use sandbox::{
+        SandboxError, SandboxOperation, SandboxOperationWriteStage, SandboxStartOutcome,
+    };
+    use std::io;
+
+    for (mount, catalog_start_fails) in [
+        (SandboxStartOutcome::HomeMounted, false),
+        (SandboxStartOutcome::HomeUnverified, false),
+        (SandboxStartOutcome::HomeMounted, true),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut config, _api) = test_executor_config_with_startup_api(directory.path()).await;
+        let paths = RunnerPaths::new(directory.path().join("runner"));
+        let home = HomeImageCache::new(paths.clone());
+        config.home_cache = Some(home.clone());
+        let bytes = archive(&[(SOURCE_FILENAME, b"published instructions")]);
+        let hash = hex::encode(Sha256::digest(&bytes));
+        let mut current =
+            instruction_context(&hash, bytes.len() as u64, "codex", "home-instructions");
+        let codex = super::sandbox_run_tests::codex_oauth_context();
+        current.firewall_token = codex.firewall_token;
+        current.firewalls = codex.firewalls;
+        let session = "22222222-2222-4222-8222-222222222222";
+        current.reuse_key = Some(format!("thread:home-cache-{session}"));
+        current.native_continuation = Some(guest_contracts::env::NativeContinuation {
+            session_id: Some(session.into()),
+            generation_run_id: Some(current.run_id.to_string()),
+            recovery_prompt: None,
+        });
+        let fingerprints = current.storage_fingerprints();
+        seed_home_image_cache_with_fingerprints(&home, &paths, session, 16, &fingerprints).await;
+
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        overrides.set_start_outcome(mount);
+        let verified = mount == SandboxStartOutcome::HomeMounted;
+        if verified {
+            let status = if catalog_start_fails {
+                RestoredInstructionCheck::Missing
+            } else {
+                RestoredInstructionCheck::Current
+            };
+            overrides.push_guest_state_restore_result(Ok(sandbox::ExecResult::new(
+                status as i32,
+                Vec::new(),
+                Vec::new(),
+            )));
+        }
+        if catalog_start_fails {
+            overrides.push_start_process_error(SandboxError::OperationWrite {
+                operation: SandboxOperation::StartProcess,
+                stage: SandboxOperationWriteStage::BeforeFrameWrite,
+                source: io::Error::other("catalog start failed before sending request"),
+            });
+        }
+        let checked = InstructionCheckResult {
+            instructions_current: true,
+            memory_root_present: false,
+        };
+        overrides.add_exec_result_matcher(
+            InstructionOperation::Check.helper_argument(),
+            sandbox::ExecResult::new(0, serde_json::to_vec(&checked).unwrap(), Vec::new()),
+        );
+        let (mut outcome, _) = execute_job(
+            &MockSandboxFactory::with_overrides(Arc::clone(&overrides)),
+            current,
+            NewSandboxDispatch {
+                id: SandboxId::new_v4(),
+                reuse_result: SandboxReuseResult::PoolMiss,
+            },
+            &config,
+            &super::super::JobParams {
+                home_disk_mb: 16,
+                restore_guest_state: true,
+                ..default_params()
+            },
+            CancellationToken::new(),
+        )
+        .await;
+        if let Some(report) = outcome.startup_report.take() {
+            report.finish().await;
+        }
+
+        assert_eq!(
+            outcome.exit_code(),
+            0,
+            "{mount:?}, catalog start failed={catalog_start_fails}: {:?}",
+            outcome.error()
+        );
+        assert_eq!(outcome.home_reuse_result, Some(HomeReuseResult::Reused));
+        assert_eq!(outcome.storage_fingerprints, fingerprints);
+        let restores = overrides.guest_state_restore_calls();
+        assert_eq!(restores.len(), 1);
+        let input = InstructionCheck {
+            framework: "codex".into(),
+            check_memory_root: false,
+        };
+        assert_eq!(
+            restores[0]
+                .instruction_check
+                .as_deref()
+                .map(|metadata| serde_json::from_str::<InstructionCheck>(metadata).unwrap())
+                .as_ref(),
+            verified.then_some(&input)
+        );
+        let needs_standalone_check = !verified || catalog_start_fails;
+        assert_eq!(
+            overrides.home_drive_mount_calls(),
+            u32::from(needs_standalone_check)
+        );
+        let calls = overrides.agent_instructions_calls();
+        assert_eq!(calls.len(), usize::from(needs_standalone_check));
+        if let Some(call) = calls.first() {
+            assert_eq!(call.operation, InstructionOperation::Check);
+            assert_eq!(
+                serde_json::from_slice::<InstructionCheck>(&call.metadata).unwrap(),
+                input
+            );
+        }
+        assert!(overrides.storage_manifest_calls().is_empty());
+        assert_eq!(overrides.start_process_calls().len(), 1);
+        assert_eq!(overrides.start_agent_process_calls().len(), 1);
         config.background_fill.shutdown().await;
         config.decoded_cache.shutdown().await;
     }

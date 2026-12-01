@@ -24,6 +24,7 @@ use super::agent_run::{
 use super::cli_framework::{
     EffectiveCliFramework, effective_cli_framework, normalized_cli_agent_type,
 };
+use super::codex_model_catalog_prefetch::is_eligible as is_codex_model_catalog_prefetch_eligible;
 use super::diagnostics::{
     AgentStdoutStreamDiagnostics, append_stdout_stream_diagnostics_to_stream_log,
     collect_agent_abnormal_exit_diagnostics, copy_guest_logs, explicit_enospc_evidence,
@@ -1181,7 +1182,7 @@ async fn create_started_sandbox(
     options: StartSandboxOptions<'_>,
 ) -> Result<PreparedSandboxRun, SandboxPrepareError> {
     let StartSandboxOptions {
-        home_image,
+        mut home_image,
         sandbox_prepared,
         reuse_result,
         controls,
@@ -1189,7 +1190,7 @@ async fn create_started_sandbox(
         codex_model_catalog_prefetch,
     } = options;
     let cancel = &controls.cancel;
-    let home_drive = match home_image {
+    let home_drive = match home_image.as_deref_mut() {
         Some(image) => image
             .home_drive_config()
             .await
@@ -1248,12 +1249,22 @@ async fn create_started_sandbox(
 
     let (mut error, unregister_warning, prepared_guest_runtime) = 'prepare: {
         let prepared_guest_runtime = if codex_model_catalog_prefetch {
+            let instruction_check = if home_mounted
+                && params.restore_guest_state
+                && context.instruction_file.is_some()
+                && let Some(image) = home_image.as_ref().filter(|image| image.is_cache_hit())
+                && is_codex_model_catalog_prefetch_eligible(context, reuse_result)
+            {
+                controls.instruction_check_for_home_restore(context, image.previous_storage())
+            } else {
+                None
+            };
             PreparedGuestRuntime::prepare_early(
                 sandbox.as_ref(),
                 context,
                 params.restore_guest_state,
                 reuse_result,
-                None,
+                instruction_check,
                 PreparationCancellation::new(cancel, hard_cancel),
                 telemetry,
             )
@@ -1271,7 +1282,7 @@ async fn create_started_sandbox(
                 .await,
             )
         };
-        let prepared_guest_runtime = match prepared_guest_runtime {
+        let mut prepared_guest_runtime = match prepared_guest_runtime {
             Some(PreparedGuestRuntime::SandboxUnusable(error)) => {
                 break 'prepare (
                     SandboxPrepareError::without_codex_model_catalog_prefetch(error, false),
@@ -1312,6 +1323,11 @@ async fn create_started_sandbox(
             };
             telemetry.record(HOME_DRIVE_MOUNT, mount_duration, true, None);
             record_home_drive_mount_guest_exec(telemetry, guest_duration, true);
+            // Storage needs a check of the Home verified by mount recovery.
+            if let Some(PreparedGuestRuntime::Ready(_, instructions)) = &mut prepared_guest_runtime
+            {
+                *instructions = None;
+            }
         }
         if let Some(notifier) = sandbox_prepared
             && let Err(error) = notifier.notify(context.run_id, sandbox_id).await

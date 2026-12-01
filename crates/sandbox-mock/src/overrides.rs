@@ -134,6 +134,7 @@ pub(crate) struct LifecycleOverrideState {
     /// FIFO queue of start results consumed by every sandbox built with
     /// these overrides. Empty queue → default Ok(()).
     pub(crate) start_results: Mutex<VecDeque<Result<()>>>,
+    pub(crate) start_outcome: Mutex<Option<SandboxStartOutcome>>,
     /// Optional gate that records and blocks every `start()` entry until released.
     pub(crate) start_gate: Mutex<Option<MockLifecycleGate>>,
     /// FIFO queue of stop behaviours consumed by every sandbox built with
@@ -845,6 +846,11 @@ impl MockSandboxOverrides {
             .start_results
             .lock_ignoring_poison()
             .push_back(result);
+    }
+
+    /// Set the Home mount proof reported by successful starts.
+    pub fn set_start_outcome(&self, outcome: SandboxStartOutcome) {
+        *self.lifecycle.start_outcome.lock_ignoring_poison() = Some(outcome);
     }
 
     /// Block every `start()` call with a durable lifecycle gate.
