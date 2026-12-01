@@ -178,3 +178,4 @@ pf-266	AgentPhone send message failed \{ status: 422, reason: 'provider_error' \
 runner-cancellation-004	^\[ERROR\]\[RunCancel\] Failed to publish cancel to runner group \{$	The external realtime provider intentionally fails the first cooperative stop notice; the authenticated Runner reads the committed mode.
 run-lifecycle-completion.bdd-009	\[WARN\]\[webhook:complete\] Run failed	When: BDD completes the real dispatched Claude Run with exit code 1 and an explicit unknown reason without provider error text
 pf-310	\[WARN\]\[webhook:complete\] Run failed	Given: the inherited public billing fixture reports exit code 1 after each real Run to settle nominal data usage without assistant output
+image-io-generate-027	\[WARN\]\[BuiltInGenerationWebhooks\] Fal built-in generation webhook reported failed generation	Given: Fal reports downstream_service_unavailable on its signed callback; the public feed must surface a recoverable provider rejection

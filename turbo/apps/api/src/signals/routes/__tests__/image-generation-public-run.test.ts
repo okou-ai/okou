@@ -678,3 +678,24 @@ test(
     await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 80);
   },
 );
+
+test(
+  "image-io-generate-027 reports an unavailable image provider without publishing or charging for an artifact",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const providerMessage = "Downstream service unavailable";
+    const result = await assertFalRejection(
+      {
+        type: "downstream_service_unavailable",
+        loc: ["body"],
+        msg: providerMessage,
+      },
+      {
+        code: "GENERATION_PROVIDER_UNAVAILABLE",
+        message: "The image generation provider is temporarily unavailable.",
+      },
+    );
+    expect(result.status).toBe("failed");
+    expect(JSON.stringify(result)).not.toContain(providerMessage);
+  },
+);
