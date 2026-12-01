@@ -22,17 +22,23 @@ const context = testContext();
 const bdd = createBddApi(context);
 const chat = createChatFilesBddApi(context);
 const fixture = createChatEventsFixture(context);
+const staffOrgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
 
 interface RunUploadOptions {
+  readonly orgId?: string;
+  readonly switchOverride?: boolean;
   readonly stage?: boolean;
   readonly filename?: string;
   readonly contentType?: string;
 }
 
 async function executionUpload(options: RunUploadOptions = {}) {
-  const actor = bdd.user();
+  const actor = bdd.user({ orgId: options.orgId });
   createRouteMocks(context).clerk.session(actor.userId, actor.orgId);
   await fixture.entitledNativeChatActor(actor);
+  if (options.switchOverride !== undefined) {
+    await setPresentationDeliverySwitch(actor, options.switchOverride);
+  }
   const run = await fixture.sendChatRun(actor, {
     prompt: "Publish an uploaded report",
   });
@@ -253,15 +259,39 @@ async function setPresentationDeliverySwitch(
   );
 }
 
-test.each([false, true])(
-  "records one PowerPoint receipt with the switch set to %s",
-  async (enabled) => {
+test.each([
+  { audience: "staff default", orgId: staffOrgId, enabled: false },
+  {
+    audience: "staff opted out",
+    orgId: staffOrgId,
+    switchOverride: false,
+    enabled: false,
+  },
+  {
+    audience: "staff opted in",
+    orgId: staffOrgId,
+    switchOverride: true,
+    enabled: true,
+  },
+  {
+    audience: "external with an override",
+    switchOverride: true,
+    enabled: false,
+  },
+])(
+  "publishes the PowerPoint and gates its receipt and upload guidance for $audience",
+  async ({ orgId, switchOverride, enabled }) => {
     const upload = await executionUpload({
+      orgId,
+      switchOverride,
       filename: "deck.pptx",
       contentType:
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     });
-    await setPresentationDeliverySwitch(upload.actor, enabled);
+    const { execution } = await fixture.runExecution(upload.run.runId);
+    expect(
+      execution.appendSystemPrompt?.includes("--presentation-output"),
+    ).toBe(enabled);
     await fixture.completeChatRunOk(upload.run.runId, upload.sandboxHeaders);
     await flushWaitUntilForTest();
     const complete = () => {
@@ -271,11 +301,27 @@ test.each([false, true])(
         [200],
       );
     };
+    const unmarked = await chat.completeUploadWithBearer(
+      upload.bearer,
+      { id: upload.prepared.id },
+      [200],
+    );
     const file = await complete();
-    if (file.status !== 200) {
-      throw new Error("Expected the PowerPoint upload to complete");
-    }
-    await complete();
+    expect(file.body).toStrictEqual(unmarked.body);
+    expect((await complete()).body).toStrictEqual(file.body);
+    expect(file.body).toStrictEqual({
+      id: upload.prepared.id,
+      filename: "deck.pptx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      size: 7,
+      url: upload.prepared.url,
+    });
+    await expect(chat.listArtifactCatalog(upload.actor)).resolves.toMatchObject(
+      {
+        artifacts: [{ title: "deck.pptx", kind: "presentation" }],
+      },
+    );
 
     const page = await chat.listThreadEvents(upload.actor, upload.run.threadId);
     const presentations = page.events.flatMap((event) => {
@@ -294,7 +340,7 @@ test.each([false, true])(
             {
               fileId: upload.prepared.id,
               filename: "deck.pptx",
-              url: file.body.url,
+              url: upload.prepared.url,
               completedActions: [],
             },
           ]
@@ -306,10 +352,14 @@ test.each([false, true])(
 test("records notes on a new deck and exports a video from that exact version", async () => {
   const contentType =
     "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-  const initial = await executionUpload({ filename: "deck.pptx", contentType });
+  const initial = await executionUpload({
+    orgId: staffOrgId,
+    switchOverride: true,
+    filename: "deck.pptx",
+    contentType,
+  });
   const { actor } = initial;
   const { threadId } = initial.run;
-  await setPresentationDeliverySwitch(actor, true);
   await chat.completeUploadWithBearer(
     initial.bearer,
     { id: initial.prepared.id, presentationOutput: { kind: "deck" } },

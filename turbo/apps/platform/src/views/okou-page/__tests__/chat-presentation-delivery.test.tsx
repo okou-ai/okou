@@ -23,6 +23,14 @@ import {
 } from "./chat-run-test-fixtures.ts";
 
 const context = testContext();
+const staffOrgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+const auth = {
+  user: { id: "test-user-123", fullName: "Test User" },
+  organization: {
+    activeOrg: { id: staffOrgId, name: "Lab workspace" },
+    memberships: [{ id: staffOrgId }],
+  },
+};
 const { installRunChat } = createChatRunFixtures(context);
 const firstRunId = "fb2e1767-b285-4019-9a5b-a24d88d78c5a";
 const secondRunId = "e9ca7317-f05b-452e-a181-66cbedf40c25";
@@ -37,6 +45,16 @@ const labels = [
   "Add animations",
   "Convert to video",
 ] as const;
+
+const generalFollowup = {
+  id: "general-followups",
+  runId: firstRunId,
+  seqId: 5,
+  createdAt: "2026-12-01T10:00:05Z",
+  eventType: "output.followups" as const,
+  content: null,
+  followups: [{ kind: "talk" as const, prompt: "Create a handout" }],
+};
 
 function delivery(
   id: string,
@@ -97,18 +115,10 @@ test.each([3, 4])(
           seqId: receiptSequence === 3 ? 4 : 3,
           runId: firstRunId,
         }),
-        {
-          id: "general-followups",
-          runId: firstRunId,
-          seqId: 5,
-          createdAt: "2026-12-01T10:00:05Z",
-          eventType: "output.followups",
-          content: null,
-          followups: [{ kind: "talk", prompt: "Create a handout" }],
-        },
+        generalFollowup,
       ],
     });
-    await setupPage({ context, path: RUN_PATH });
+    await setupPage({ context, path: RUN_PATH, auth });
     const body = await screen.findByText(answer);
     const turn = body.closest<HTMLElement>('[data-role="assistant"]')!;
     const footer = await within(turn).findByRole("group", {
@@ -134,25 +144,37 @@ test.each([3, 4])(
 );
 
 test.each([
-  { enabled: false, completed: true },
-  { enabled: true, completed: false },
+  { enabled: false, completed: true, isStaff: true },
+  { enabled: true, completed: true, isStaff: false },
+  { enabled: true, completed: false, isStaff: true },
 ])(
-  "hides actions with switch $enabled and completion $completed",
-  async ({ enabled, completed }) => {
+  "hides actions with switch $enabled, staff access $isStaff, and completion $completed",
+  async ({ enabled, completed, isStaff }) => {
     setMockFeatureSwitches({
       [FeatureSwitchKey.PresentationDeliveryActions]: enabled,
+      [FeatureSwitchKey.FollowupPlaceholder]: false,
     });
     installRunChat({
       activeRunIds: completed ? [] : [firstRunId],
       chatEvents: [
         ...firstTurn(3),
         ...(completed
-          ? [completedEvent({ id: "done", seqId: 4, runId: firstRunId })]
+          ? [
+              completedEvent({ id: "done", seqId: 4, runId: firstRunId }),
+              generalFollowup,
+            ]
           : []),
       ],
     });
-    await setupPage({ context, path: RUN_PATH });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      auth: isStaff ? auth : undefined,
+    });
     await screen.findByText(answer);
+    if (completed) {
+      await findButton("Create a handout");
+    }
     expect(queryButton(labels[0])).toBeNull();
   },
 );
@@ -184,7 +206,7 @@ test("moves remaining actions to the newly published version", async () => {
       }),
     ],
   });
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({ context, path: RUN_PATH, auth });
   const body = await screen.findByText(editedAnswer);
   const turn = body.closest<HTMLElement>('[data-role="assistant"]')!;
   const animationButton = await findButton(labels[1]);

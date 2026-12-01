@@ -52,7 +52,7 @@ export function presentationDeliveryInstructions(
     return [
       "- Author an editable native PPTX directly with the selected package; do not author HTML first or convert an HTML deck.",
       "- Follow the package's PowerPoint export and verification workflow, then render and inspect its slide images before delivery.",
-      "- Deliver the final .pptx with this integration's upload-file command. In Web Chat, include `--presentation-output` when `okou web upload-file --help` lists the option. Do not host an HTML deck instead. Deliver one format unless the user requests multiple formats.",
+      "- Deliver the final .pptx with this integration's upload-file command. Do not host an HTML deck instead. Deliver one format unless the user requests multiple formats.",
       "- Return the exact URL printed by the file delivery command.",
     ];
   }

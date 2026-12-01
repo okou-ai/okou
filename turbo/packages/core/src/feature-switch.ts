@@ -122,6 +122,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show follow-up actions on delivered PowerPoint presentations.",
     enabled: false,
+    staffOptInOnly: true,
   },
   [FeatureSwitchKey.PresentationOutputFormat]: {
     maintainer: "bingjie@okou.ai",

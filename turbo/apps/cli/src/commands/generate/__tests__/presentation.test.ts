@@ -245,7 +245,7 @@ describe("okou generate presentation command", () => {
       expect(stdout).toContain("SKILL.md");
       expect(stdout).toContain("Deliver the final deck with org visibility");
       expect(stdout).toContain(
-        "okou web upload-file -f <deck.pptx> --presentation-output --visibility org",
+        "okou web upload-file -f <deck.pptx> --visibility org",
       );
       expect(stdout).not.toContain("index.html");
       expect(stdout).not.toContain("okou host");

@@ -3,7 +3,10 @@ import { and, eq } from "drizzle-orm";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import {
+  isFeatureEnabled,
+  isFeatureSwitchAvailable,
+} from "@okouai/core/feature-switch";
 import {
   parsePresentationDelivery,
   type PresentationDelivery,
@@ -34,15 +37,17 @@ export const recordPresentationDelivery$ = command(
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
+    const feature = FeatureSwitchKey.PresentationDeliveryActions;
+    if (!isFeatureSwitchAvailable(feature, input)) {
+      return true;
+    }
     const context = await set(
       loadUserFeatureSwitchContext$,
       input.orgId,
       input.userId,
       signal,
     );
-    if (
-      !isFeatureEnabled(FeatureSwitchKey.PresentationDeliveryActions, context)
-    ) {
+    if (!isFeatureEnabled(feature, context)) {
       return true;
     }
 

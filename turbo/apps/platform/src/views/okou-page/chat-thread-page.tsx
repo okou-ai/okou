@@ -4077,12 +4077,7 @@ function RunPresentationDeliveryActions({
 }) {
   const deliveriesByRun = useGet(thread.presentationDeliveriesByRun$);
   const sharingPhase = useGet(thread.sharing.phase$);
-  const switches = useLastResolved(featureSwitches$);
-  if (
-    !switches?.[FeatureSwitchKey.PresentationDeliveryActions] ||
-    !runId ||
-    sharingPhase !== "idle"
-  ) {
+  if (!runId || sharingPhase !== "idle") {
     return null;
   }
   const deliveries = deliveriesByRun.get(runId);
@@ -8443,7 +8438,9 @@ function PagedAssistantGroup({
               thread={thread}
             />
           )}
-          <RunPresentationDeliveryActions thread={thread} runId={runId} />
+          {switches?.[FeatureSwitchKey.PresentationDeliveryActions] && (
+            <RunPresentationDeliveryActions thread={thread} runId={runId} />
+          )}
         </div>
       </div>
       {!usesRunWorkPresentation ? (

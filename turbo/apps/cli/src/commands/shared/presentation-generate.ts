@@ -174,7 +174,7 @@ ${formatPresentationTemplateListing(templates)}`;
               : "- Uploaded and generated files default to only-me."
             : `- Deliver the final deck with ${options.visibility} visibility.`,
           "- Keep supporting generated media at its default visibility and bundle local copies. The selected visibility applies to the final deck; do not make supporting media public separately.",
-          `- For file delivery, use \`okou web upload-file -f ${outputFormat === "pptx" ? "<deck.pptx> --presentation-output" : "<file>"}${visibilityFlag}\`.`,
+          `- For file delivery, use \`okou web upload-file -f ${outputFormat === "pptx" ? "<deck.pptx>" : "<file>"}${visibilityFlag}\`.`,
         ];
 
         if (options.template !== undefined) {
