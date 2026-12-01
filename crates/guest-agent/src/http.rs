@@ -841,7 +841,8 @@ impl HttpClient {
         content_type: &str,
     ) -> Result<(), AgentError> {
         let client = self.inner()?;
-        Self::send_presigned_put(client, url, data.into(), content_type).await
+        let status = Self::send_presigned_put(client, url, data.into(), content_type).await?;
+        Self::check_presigned_put_status(status)
     }
 
     async fn send_presigned_put(
@@ -849,7 +850,7 @@ impl HttpClient {
         url: &str,
         body: reqwest::Body,
         content_type: &str,
-    ) -> Result<(), AgentError> {
+    ) -> Result<reqwest::StatusCode, AgentError> {
         let response = client
             .put(url)
             .timeout(Duration::from_secs(constants::HTTP_UPLOAD_TIMEOUT_SECS))
@@ -860,11 +861,12 @@ impl HttpClient {
             .map_err(|error| {
                 AgentError::Http(format!("PUT presigned: {}", format_reqwest_error(error)))
             })?;
-        if !response.status().is_success() {
-            return Err(AgentError::Http(format!(
-                "PUT presigned: HTTP {}",
-                response.status()
-            )));
+        Ok(response.status())
+    }
+
+    fn check_presigned_put_status(status: reqwest::StatusCode) -> Result<(), AgentError> {
+        if !status.is_success() {
+            return Err(AgentError::Http(format!("PUT presigned: HTTP {status}")));
         }
         Ok(())
     }
@@ -1030,6 +1032,46 @@ impl HttpClient {
         path: &Path,
         content_type: &str,
     ) -> Result<(), AgentError> {
+        let status = self.send_presigned_file(url, path, content_type).await?;
+        Self::check_presigned_put_status(status)
+    }
+
+    /// Upload a generated snapshot manifest. Its source stays stable until commit.
+    pub(crate) async fn put_presigned_manifest(
+        &self,
+        url: &str,
+        path: &Path,
+    ) -> Result<(), AgentError> {
+        let deadline =
+            tokio::time::Instant::now() + Duration::from_secs(constants::HTTP_UPLOAD_TIMEOUT_SECS);
+        let status = self
+            .send_presigned_file(url, path, "application/json")
+            .await?;
+        if status != reqwest::StatusCode::INTERNAL_SERVER_ERROR {
+            return Self::check_presigned_put_status(status);
+        }
+
+        // The second PUT reopens the file and shares the first attempt's upload budget.
+        let status = tokio::time::timeout_at(deadline, async {
+            tokio::time::sleep(self.retry_delay).await;
+            self.send_presigned_file(url, path, "application/json")
+                .await
+        })
+        .await
+        .map_err(|_| {
+            AgentError::Http(format!(
+                "PUT presigned: retry budget elapsed after HTTP {status}"
+            ))
+        })??;
+        Self::check_presigned_put_status(status)
+    }
+
+    async fn send_presigned_file(
+        &self,
+        url: &str,
+        path: &Path,
+        content_type: &str,
+    ) -> Result<reqwest::StatusCode, AgentError> {
         let client = self.inner()?;
         let file = tokio::fs::File::open(path).await?;
         let file_len = file.metadata().await?.len();
