@@ -18,17 +18,20 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -182,11 +185,21 @@ class ForYouRootTest {
         awaitText(label(R.string.for_you_credit_expiry_last_day))
         compose.onNodeWithText(label(R.string.for_you_enable)).assertDoesNotExist()
         compose.waitUntil(10_000) { EXPIRING_CREDITS in feed.reads }
-        compose
-            .onNodeWithText(label(R.string.for_you_credit_expiry_acknowledge))
-            .performScrollTo()
-            .performClick()
+        val next = compose.onNodeWithContentDescription(label(R.string.for_you_next))
+        val pagerBounds = next.getUnclippedBoundsInRoot()
+        val acknowledge = compose.onNodeWithText(label(R.string.for_you_credit_expiry_acknowledge))
+        acknowledge.performScrollTo().assertIsDisplayed()
+        val tap = acknowledge.fetchSemanticsNode().boundsInRoot.center
+        val root = compose.onRoot()
+        root.performTouchInput { click(tap) }
         awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(pagerBounds, next.getUnclippedBoundsInRoot())
+        root.performTouchInput { click(tap) }
+        compose.onNodeWithTag("for_you_card_title").assertTextContains(NEXT_SUGGESTION_TITLE)
+        next.performClick()
+        awaitText(label(R.string.for_you_automation_paused, "Interview summary"))
+        assertTrue(feed.consumes.isEmpty())
+        assertTrue(feed.feedback.isEmpty())
     }
 
     @Test

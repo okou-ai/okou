@@ -90,42 +90,77 @@ interface Pagination {
 }
 
 const paginationState$ = state<Pagination | null>(null);
-const cardMinHeightState$ = state(0);
 
 export const forYouPagination$ = computed((get) => {
   return get(paginationState$);
 });
 
-export const forYouCardMinHeight$ = computed((get) => {
-  return get(cardMinHeightState$);
-});
+interface CardClick {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+}
 
-/** Keep shorter cards from shrinking the stack after a departure unmounts. */
-export const measureForYouCardOnRef$ = onRef<HTMLElement>(
-  command(({ get, set }, card: HTMLElement) => {
-    const height = card.offsetHeight;
-    if (height > get(cardMinHeightState$)) {
-      set(cardMinHeightState$, height);
+const lastCardClick$ = state<CardClick | null>(null);
+
+/** Only a repeated pointer click at the departed card's action is unsafe. */
+export const guardForYouCardClicksOnRef$ = onRef<HTMLElement>(
+  command(({ get, set }, card: HTMLElement, signal: AbortSignal) => {
+    const { cards, settled } = get(forYouDeck$);
+    const id = cards[0]?.entry.item.id;
+    if (!id) {
+      return;
     }
+    const last = get(lastCardClick$);
+    let previous = settled.some(({ entry }) => {
+      return entry.item.id === last?.id;
+    })
+      ? last
+      : null;
+    // Start at the reveal. Acknowledgement can take a network round trip.
+    const appearedAt = performance.now();
+    card.addEventListener(
+      "click",
+      (event) => {
+        if (
+          !(event.target instanceof Element) ||
+          !event.target.closest("button, a[href]")
+        ) {
+          return;
+        }
+        // A keyboard or accessibility activation targets a named control.
+        // Pointer click counts can restart at one when the target changes.
+        if (
+          previous &&
+          event.detail > 0 &&
+          (event.detail > 1 || performance.now() - appearedAt < 500) &&
+          Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <=
+            8
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        previous = null;
+        set(
+          lastCardClick$,
+          event.detail > 0 ? { id, x: event.clientX, y: event.clientY } : null,
+        );
+      },
+      { capture: true, signal },
+    );
   }),
 );
 
 export const setupForYouPagination$ = command(
   ({ set }, signal: AbortSignal) => {
     set(paginationState$, null);
-    set(cardMinHeightState$, 0);
-    window.addEventListener(
-      "resize",
-      () => {
-        set(cardMinHeightState$, 0);
-      },
-      { signal },
-    );
+    set(lastCardClick$, null);
     signal.addEventListener(
       "abort",
       () => {
         set(paginationState$, null);
-        set(cardMinHeightState$, 0);
+        set(lastCardClick$, null);
       },
       { once: true },
     );
@@ -140,6 +175,7 @@ export const browseForYou$ = command(
     if (!from || from.entry.item.id === id) {
       return;
     }
+    set(lastCardClick$, null);
     set(
       paginationState$,
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
