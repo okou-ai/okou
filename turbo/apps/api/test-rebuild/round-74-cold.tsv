@@ -28,3 +28,7 @@ src/signals/routes/__tests__/workflow-schedule-and-snapshot-public-run.test.ts	o
 src/signals/routes/__tests__/workflow-schedule-and-snapshot-public-run.test.ts	official-workflows-006	first-sweep	842.7,824.9,816.9	824.9	842.7	-	0
 src/signals/routes/__tests__/workflow-schedule-and-snapshot-public-run.test.ts	workflow-execution-distribution-001 (1/2)	first-sweep	897.0,947.3,930.8	930.8	947.3	1000	0
 src/signals/routes/__tests__/workflow-schedule-and-snapshot-public-run.test.ts	workflow-execution-distribution-001 (2/2)	first-sweep	803.0,852.8,861.9	852.8	861.9	1000	0
+src/signals/routes/__tests__/browser-viewer-display-public-run.test.ts	browser-display-001	first-sweep	616.6,609.4,618.8	616.6	618.8	800	0
+src/signals/routes/__tests__/browser-viewer-display-public-run.test.ts	browser-display-002	first-sweep	966.3,866.6,817.7	866.6	966.3	1000	0
+src/signals/routes/__tests__/browser-viewer-display-public-run.test.ts	browser-display-003	first-sweep	718.3,628.8,600.3	628.8	718.3	800	0
+src/signals/routes/__tests__/browser-viewer-display-public-run.test.ts	browser-context-008	first-sweep	838.3,764.2,759.0	764.2	838.3	1000	0
