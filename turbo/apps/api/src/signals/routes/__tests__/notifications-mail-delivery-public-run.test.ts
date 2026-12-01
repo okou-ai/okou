@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { emailSubscriptionContract } from "@okouai/api-contracts/contracts/email-subscription";
 import { emailInboundContract } from "@okouai/api-contracts/contracts/email";
 import {
   notificationsContract,
@@ -14,6 +15,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { emailSubscriptionRoutes } from "../email-subscription";
 import { emailInboundRoutes } from "../email-inbound";
 import { notificationsRoutes } from "../notifications";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -205,5 +207,93 @@ test(
       reason: "suppressed",
     });
     expect(attempts).toStrictEqual([]);
+  },
+);
+
+test(
+  "notifications-002 preserves regular mail and denies Morning Brief purpose in an ordinary Chat",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const current = await notificationRun();
+    const attempts = mailProvider();
+    const { kind, idempotencyKey, ...mail } = request(
+      "Customer notes",
+      "The review is ready.",
+    );
+    const plain = { ...mail, idempotencyKey };
+    const send = (body: Parameters<typeof notifications.mail>[0]["body"]) => {
+      return notifications.mail({ headers: current.authorization, body });
+    };
+    const morningBrief = { ...mail, kind: "morning-brief" } as const;
+    const denied = await accept(send(morningBrief), [403]);
+    expect(denied.body).toMatchObject({
+      error: {
+        code: "FORBIDDEN",
+        message: expect.stringMatching(/scheduled Morning Brief run/iu),
+      },
+    });
+    const first = await accept(send(plain), [200]);
+    expect(first.body).toMatchObject({ status: "queued", deduplicated: false });
+    const replay = await accept(send({ ...plain, kind }), [200]);
+    expect(replay.body).toMatchObject({
+      notificationId: first.body.notificationId,
+      deduplicated: true,
+    });
+    await accept(send(morningBrief), [403]);
+    await flushWaitUntilForTest();
+    expect(attempts).toMatchObject([
+      { subject: plain.subject, text: expect.stringContaining(plain.text) },
+    ]);
+    await expect(
+      receipt(current.actor, first.body.notificationId),
+    ).resolves.toMatchObject({ status: "sent" });
+  },
+);
+
+test(
+  "notifications-010 retains an unsubscribed receipt after resubscription and delivers a new notification",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const current = await notificationRun();
+    const attempts = mailProvider();
+    const headers = session(current.actor);
+    const preferences = setupApp({ context, routes: emailSubscriptionRoutes })(
+      emailSubscriptionContract,
+    );
+    await accept(
+      preferences.update({ headers, body: { subscribed: false } }),
+      [200],
+    );
+    const first = request("Initial review", "The first version is ready.");
+    const send = (body: NotifyMailBody) => {
+      return notifications.mail({ headers: current.authorization, body });
+    };
+    const skipped = await accept(send(first), [200]);
+    expect(skipped.body).toMatchObject({
+      status: "skipped",
+      reason: "unsubscribed",
+      deduplicated: false,
+    });
+    await accept(
+      preferences.update({ headers, body: { subscribed: true } }),
+      [200],
+    );
+    const replay = await accept(send(first), [200]);
+    expect(replay.body).toMatchObject({
+      notificationId: skipped.body.notificationId,
+      status: "skipped",
+      reason: "unsubscribed",
+      deduplicated: true,
+    });
+    const next = request("Revised review", "The revised version is ready.");
+    const fresh = await accept(send(next), [200]);
+    expect(fresh.body).toMatchObject({ status: "queued", deduplicated: false });
+    await flushWaitUntilForTest();
+    expect(attempts).toMatchObject([
+      { subject: next.subject, text: expect.stringContaining(next.text) },
+    ]);
+    await expect(
+      receipt(current.actor, fresh.body.notificationId),
+    ).resolves.toMatchObject({ status: "sent" });
   },
 );
