@@ -14,3 +14,17 @@ src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-mess
 src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-message-delivery-012 (1/2)	first-sweep	918.6,1054.2,913.0	918.6	1054.2	-	0
 src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	feishu-message-delivery-012 (2/2)	first-sweep	1002.2,1009.4,1080.9	1009.4	1080.9	-	0
 src/signals/routes/__tests__/feishu-files-history-public-run.test.ts	chat-event-annotations-002	first-sweep	856.2,864.9,908.2	864.9	908.2	1000	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-018	first-sweep	719.1,688.7,672.3	688.7	719.1	800	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-019	first-sweep	699.2,666.9,688.5	688.5	699.2	800	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-020	first-sweep	659.8,674.0,805.2	674.0	805.2	1000	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-021	first-sweep	725.8,776.3,723.6	725.8	776.3	800	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-022	first-sweep	764.4,738.2,778.4	764.4	778.4	800	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-023	first-sweep	702.3,780.1,726.8	726.8	780.1	800	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-024	first-sweep	735.1,757.4,759.6	757.4	759.6	800	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-026	first-sweep	865.6,702.3,752.3	752.3	865.6	1000	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-027	first-sweep	703.0,721.6,714.3	714.3	721.6	-	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-005	first-sweep	848.5,883.9,805.2	848.5	883.9	1000	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-008	first-sweep	838.5,752.2,797.8	797.8	838.5	1000	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-013	first-sweep	800.5,834.3,801.5	801.5	834.3	1000	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-014	first-sweep	816.7,797.7,773.3	797.7	816.7	1000	0
+src/signals/routes/__tests__/image-generation-public-run.test.ts	image-io-generate-066	first-sweep	756.5,728.0,749.1	749.1	756.5	800	0

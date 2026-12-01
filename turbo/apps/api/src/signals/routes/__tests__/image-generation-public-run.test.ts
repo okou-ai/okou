@@ -1,0 +1,602 @@
+import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
+import { builtInGenerationContract } from "@okouai/api-contracts/contracts/built-in-generation";
+import {
+  imageIoGenerateContract,
+  type ImageIoGenerateRequest,
+} from "@okouai/api-contracts/contracts/image-io-generate";
+import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
+import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
+import { webhookBuiltInGenerationFalContract } from "@okouai/api-contracts/contracts/webhooks";
+import { http, HttpResponse } from "msw";
+import { expect, test } from "vitest";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
+import {
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
+import { mockEnv } from "../../../lib/env";
+import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { billingStatusRoutes } from "../billing-status";
+import { builtInGenerationRoutes } from "../built-in-generation";
+import { imageIoGenerateRoutes } from "../image-io-generate";
+import { usageRecordRoutes } from "../usage-record";
+import { userModelPreferenceRoutes } from "../user-model-preference";
+import { webhooksBuiltInGenerationRoutes } from "../webhooks-built-in-generations";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createImageRun, tokenRequest } from "./helpers/public-image-run";
+import { createRouteMocks } from "./helpers/route-test";
+
+const context = testContext();
+const runs = createRunsApi(context);
+const generate = setupApp({ context, routes: imageIoGenerateRoutes })(
+  imageIoGenerateContract,
+);
+const generations = setupApp({ context, routes: builtInGenerationRoutes })(
+  builtInGenerationContract,
+);
+const callbacks = setupApp({
+  context,
+  routes: webhooksBuiltInGenerationRoutes,
+})(webhookBuiltInGenerationFalContract);
+const billing = setupApp({ context, routes: billingStatusRoutes })(
+  billingStatusContract,
+);
+const usage = setupApp({ context, routes: usageRecordRoutes })(
+  usageRecordContract,
+);
+const preferences = setupApp({ context, routes: userModelPreferenceRoutes })(
+  userModelPreferenceContract,
+);
+const imageOrigin = "https://image-cdn.test";
+const imageBytes = Buffer.from("provider image bytes");
+const prompt = "Illustrate the new release at sunrise";
+const inputSafetyMessage =
+  "The content could not be processed because it contained material flagged by a content checker.";
+const inputSafety = Object.freeze({
+  type: "content_policy_violation",
+  loc: ["body", "prompt"],
+  msg: inputSafetyMessage,
+});
+const closePending = Object.freeze({
+  status: "ERROR",
+  payload: { detail: [inputSafety] },
+});
+
+function mockProvider() {
+  const requests: {
+    callback: URL;
+    body: unknown;
+    path: string;
+    authorization: string | null;
+  }[] = [];
+  server.use(
+    http.post("https://queue.fal.run/*", async ({ request }) => {
+      const url = new URL(request.url);
+      const rawCallback = url.searchParams.get("fal_webhook");
+      if (!rawCallback) {
+        throw new Error(
+          "Expected a signed callback URL from the image-generation service",
+        );
+      }
+      requests.push({
+        callback: new URL(rawCallback),
+        body: await request.json(),
+        path: url.pathname,
+        authorization: request.headers.get("authorization"),
+      });
+      const key = `https://queue.fal.run/requests/image-${requests.length}`;
+      return HttpResponse.json({
+        request_id: `image-${requests.length}`,
+        response_url: key,
+        status_url: `${key}/status`,
+      });
+    }),
+    http.get(`${imageOrigin}/:image`, ({ params }) => {
+      const suffix = String(params.image).split(".").at(-1);
+      const contentType = suffix === "jpg" ? "image/jpeg" : `image/${suffix}`;
+      return new HttpResponse(new Uint8Array(imageBytes), {
+        headers: { "content-type": contentType },
+      });
+    }),
+  );
+  return requests;
+}
+
+async function activeImage(model = "gpt-image-1", credits = 1000) {
+  mockEnv("FAL_KEY", "image-fixture-fal-key");
+  mockEnv("OPENAI_API_KEY", "image-fixture-openai-key");
+  mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.test");
+  context.mocks.ably.createTokenRequest.mockResolvedValue(tokenRequest);
+  context.mocks.ably.publish.mockResolvedValue(undefined);
+  const requests = mockProvider();
+  const owner = await createImageRun(context, model, credits, {
+    providerCleanupBody: closePending,
+  });
+  const headers = { authorization: `Bearer ${owner.token}` };
+  function session() {
+    createRouteMocks(context).clerk.session(
+      owner.userId,
+      owner.orgId,
+      owner.actor.orgRole,
+    );
+    return { authorization: "Bearer clerk-session" };
+  }
+  function submit(body: ImageIoGenerateRequest = {}, caller = headers) {
+    return owner.run(() => {
+      return generate.post({
+        headers: caller,
+        body: { prompt, size: "1024x1024", ...body },
+      });
+    });
+  }
+  async function settle(generationId: string, body: object) {
+    const request = requests.find(({ callback }) => {
+      return callback.pathname.endsWith(`/${generationId}`);
+    });
+    const token = request?.callback.searchParams.get("token");
+    if (!request || !token) {
+      throw new Error("Expected the callback issued for this generation");
+    }
+    const visualKey = request.callback.searchParams.get("visualKey");
+    await owner.run(() => {
+      return accept(
+        callbacks.post({
+          params: { generationId },
+          query: { token, ...(visualKey ? { visualKey } : {}) },
+          body: JSON.stringify(body),
+          extraHeaders: { "content-type": "application/json" },
+        }),
+        [200],
+      );
+    });
+    await flushWaitUntilForTest();
+  }
+  return { ...owner, headers, session, requests, submit, settle };
+}
+
+type ActiveImage = Awaited<ReturnType<typeof activeImage>>;
+
+async function readGeneration(
+  image: ActiveImage,
+  generationId: string,
+  headers = image.headers,
+) {
+  return (
+    await accept(generations.get({ headers, params: { generationId } }), [200])
+  ).body;
+}
+
+async function imageCredits(image: ActiveImage) {
+  return (await accept(billing.get({ headers: image.session() }), [200])).body
+    .credits;
+}
+
+async function usageRecord(image: ActiveImage) {
+  return (
+    await accept(usage.get({ headers: image.session(), query: {} }), [200])
+  ).body;
+}
+
+function artifactWrites() {
+  return context.mocks.s3.send.mock.calls.flatMap(([command]) => {
+    return command instanceof PutObjectCommand &&
+      command.input.Bucket === "test-private-artifacts"
+      ? [command.input]
+      : [];
+  });
+}
+
+function successfulImage(file = "result.png", width = 1024, height = 1024) {
+  return {
+    status: "OK",
+    payload: {
+      images: [{ url: `${imageOrigin}/${file}`, width, height }],
+      revised_prompt: "A warm sunrise at the launch",
+    },
+  };
+}
+
+function imageEvents(generationId: string, status: "completed" | "failed") {
+  return context.mocks.ably.publish.mock.calls.flatMap(([event, body]) => {
+    return event === `built-in-generation:${generationId}` &&
+      typeof body === "object" &&
+      body !== null &&
+      "status" in body &&
+      body.status === status
+      ? [body]
+      : [];
+  });
+}
+
+async function assertFalRejection(
+  detail: { type: string; loc: readonly (string | number)[]; msg: string },
+  error: { code: string; message: string },
+  status = 422,
+) {
+  const image = await activeImage();
+  const { body } = await accept(image.submit(), [202]);
+  const id = body.generationId;
+  await image.settle(id, {
+    status: "ERROR",
+    error: `Unexpected status code: ${status}`,
+    payload: {
+      detail: [
+        {
+          ...detail,
+          input: "private-provider-input",
+          context: {
+            url: "https://private-reference.test/image.png",
+            requestId: "provider-request-private",
+          },
+        },
+      ],
+    },
+  });
+  const publicResult = await readGeneration(image, id);
+  expect(publicResult).toMatchObject({ error });
+  expect(publicResult).not.toHaveProperty("result");
+  const notifications = imageEvents(id, "failed");
+  expect(notifications).toStrictEqual([
+    expect.objectContaining({ status: "failed", error }),
+  ]);
+  expect(JSON.stringify([publicResult, notifications])).not.toMatch(
+    /private-provider-input|private-reference\.test|provider-request-private|Unexpected status code/u,
+  );
+  expect(artifactWrites()).toStrictEqual([]);
+  await expect(imageCredits(image)).resolves.toBe(image.initialCredits);
+  await expect(usageRecord(image)).resolves.toMatchObject({
+    totalCredits: 0,
+    rows: [],
+  });
+  return publicResult;
+}
+
+const mediaUnreachable = Object.freeze({
+  code: "GENERATION_INPUT_MEDIA_UNREACHABLE",
+  message: "An input image could not be downloaded by the generation provider.",
+});
+const invalidParameters = Object.freeze({
+  code: "GENERATION_INVALID_PARAMETERS",
+  message: "The image generation request contains invalid parameters.",
+});
+
+function schemeError(scheme: string) {
+  return {
+    type: "value_error",
+    loc: ["body", "image_urls"],
+    msg: `Value error, Invalid URL scheme '${scheme}' in image URL. Only http://, https://, and data: URLs are supported. Browser-only URLs like blob: cannot be used.`,
+  };
+}
+
+test(
+  "image-io-generate-018 returns an actionable input safety result without charges",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(
+      assertFalRejection(
+        inputSafety,
+        {
+          code: "GENERATION_INPUT_SAFETY_REJECTED",
+          message:
+            "The prompt or reference image was blocked by the safety filter.",
+        },
+        503,
+      ),
+    ).resolves.toMatchObject({ status: "failed" });
+  },
+);
+
+test(
+  "image-io-generate-019 gives the member a recoverable reference download error",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(
+      assertFalRejection(
+        {
+          type: "file_download_error",
+          loc: ["body", "input", "image_urls", 0],
+          msg: "Failed to download the file. Please check if the URL is accessible and try again.",
+        },
+        mediaUnreachable,
+      ),
+    ).resolves.toMatchObject({ status: "failed" });
+  },
+);
+
+test(
+  "image-io-generate-020 maps a provider rejection of a reference with no usable protocol",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(
+      assertFalRejection(schemeError(":"), mediaUnreachable),
+    ).resolves.toMatchObject({ status: "failed" });
+  },
+);
+
+test(
+  "image-io-generate-021 maps a provider rejection of a local-file reference",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(
+      assertFalRejection(schemeError("file:"), mediaUnreachable),
+    ).resolves.toMatchObject({ status: "failed" });
+  },
+);
+
+test(
+  "image-io-generate-022 tells the member when the provider cannot read reference media",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(
+      assertFalRejection(
+        {
+          type: "image_load_error",
+          loc: ["body", "image_url"],
+          msg: "Failed to load the image. Please ensure the image file is not corrupted and is in a supported format.",
+        },
+        {
+          code: "GENERATION_INPUT_MEDIA_INVALID",
+          message:
+            "An input image could not be read by the generation provider.",
+        },
+      ),
+    ).resolves.toMatchObject({ status: "failed" });
+  },
+);
+
+test(
+  "image-io-generate-023 reports a prompt and reference combination the provider rejected",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(
+      assertFalRejection(
+        {
+          type: "invalid_request",
+          loc: ["prompt"],
+          msg: "Could not generate images with the given prompts and images. Please try again with different inputs.",
+        },
+        invalidParameters,
+      ),
+    ).resolves.toMatchObject({ status: "failed" });
+  },
+);
+
+test(
+  "image-io-generate-024 reports a provider-rejected aspect ratio without billing",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(
+      assertFalRejection(
+        {
+          type: "literal_error",
+          loc: ["body", "aspect_ratio"],
+          msg: "Input should be 'auto', '21:9', '16:9', '3:2', '4:3', '5:4', '1:1', '4:5', '3:4', '2:3', '9:16', '4:1', '1:4', '8:1' or '1:8'",
+        },
+        invalidParameters,
+      ),
+    ).resolves.toMatchObject({ status: "failed" });
+  },
+);
+
+test(
+  "image-io-generate-026 surfaces the provider's minimum prompt constraint without billing",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(
+      assertFalRejection(
+        {
+          type: "string_too_short",
+          loc: ["body", "prompt"],
+          msg: "String should have at least 3 characters",
+        },
+        invalidParameters,
+      ),
+    ).resolves.toMatchObject({ status: "failed" });
+  },
+);
+
+test(
+  "image-io-generate-005 keeps the dispatched model after a member changes their preference",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const image = await activeImage("fal-ai/flux-pro/v1.1");
+    await accept(
+      preferences.update({
+        headers: image.session(),
+        body: {
+          selectedModel: "claude-fable-5-1",
+          serviceTier: null,
+          selectedImageModel: "gpt-image-1",
+        },
+      }),
+      [200],
+    );
+    const fromRun = await accept(image.submit(), [202]);
+    const fromMember = await accept(image.submit({}, image.session()), [202]);
+    expect(
+      image.requests.map(({ path }) => {
+        return path;
+      }),
+    ).toStrictEqual([
+      "/fal-ai/flux-pro/v1.1",
+      "/fal-ai/gpt-image-1/text-to-image",
+    ]);
+    await image.settle(fromRun.body.generationId, successfulImage());
+    await image.settle(fromMember.body.generationId, successfulImage());
+  },
+);
+
+test(
+  "image-io-generate-008 settles an admitted image after the member cancels its Run",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const image = await activeImage();
+    const { body } = await accept(image.submit(), [202]);
+    expect(body).toMatchObject({
+      status: "queued",
+      realtime: { channelName: `user:${image.userId}` },
+    });
+    await image.cancelRun();
+    await image.settle(body.generationId, successfulImage());
+    await expect(
+      readGeneration(image, body.generationId, image.session()),
+    ).resolves.toMatchObject({
+      status: "completed",
+      result: {
+        creditsCharged: 42,
+        billingCategory: "output_image.medium.standard",
+      },
+    });
+    await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 42);
+    await expect(runs.readRun(image.actor, image.runId)).resolves.toMatchObject(
+      {
+        status: "cancelled",
+      },
+    );
+  },
+);
+
+test(
+  "image-io-generate-013 publishes and bills a private WebP once after repeated provider callbacks",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const image = await activeImage("gpt-image-1", 10_000);
+    const { body } = await accept(
+      image.submit({
+        quality: "auto",
+        background: "opaque",
+        outputFormat: "webp",
+      }),
+      [202],
+    );
+    const id = body.generationId;
+    const completion = successfulImage("result.webp");
+    await image.settle(id, completion);
+    await image.settle(id, completion);
+    await image.settle(id, closePending);
+    const result = await readGeneration(image, id);
+    expect(result).toMatchObject({
+      status: "completed",
+      result: {
+        contentType: "image/webp",
+        size: imageBytes.length,
+        creditsCharged: 42,
+        model: "gpt-image-1",
+        provider: "fal",
+        privateArtifacts: true,
+        quality: "auto",
+        background: "opaque",
+        outputFormat: "webp",
+        url: expect.stringMatching(/\/artifacts\//u),
+      },
+    });
+    expect(result).not.toHaveProperty("result.sourceUrl");
+    expect(result).not.toHaveProperty("result.embedUrl");
+    expect(imageEvents(id, "completed")).toHaveLength(1);
+    expect(artifactWrites()).toStrictEqual([
+      expect.objectContaining({ ContentType: "image/webp", Body: imageBytes }),
+    ]);
+    await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 42);
+    await expect(usageRecord(image)).resolves.toMatchObject({
+      totalCredits: 42,
+      rows: [expect.objectContaining({ credits: 42 })],
+    });
+    await expect(runs.readRun(image.actor, image.runId)).resolves.toMatchObject(
+      {
+        status: "running",
+      },
+    );
+  },
+);
+
+test(
+  "image-io-generate-014 settles an output rejection once and returns its admission slot",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const image = await activeImage();
+    const { body } = await accept(image.submit(), [202]);
+    const id = body.generationId;
+    const failed = {
+      status: "ERROR",
+      error: "Unexpected status code: 422",
+      payload: {
+        detail: "The generated image was blocked by the safety filter.",
+        input: "private-provider-input",
+        requestId: "provider-request-private",
+      },
+    };
+    await Promise.all([image.settle(id, failed), image.settle(id, failed)]);
+    const error = {
+      code: "GENERATION_OUTPUT_SAFETY_BLOCKED",
+      message: "The generated image was blocked by the safety filter.",
+    };
+    const result = await readGeneration(image, id);
+    expect(result).toMatchObject({ status: "failed", error });
+    expect(JSON.stringify(result)).not.toMatch(
+      /private-provider-input|provider-request-private|Unexpected status code/u,
+    );
+    await image.settle(id, failed);
+    await image.settle(id, successfulImage());
+    await expect(readGeneration(image, id)).resolves.toStrictEqual(result);
+    expect(imageEvents(id, "failed")).toHaveLength(1);
+    for (let index = 0; index < 3; index += 1) {
+      await accept(image.submit(), [202]);
+    }
+    expect(artifactWrites()).toStrictEqual([]);
+    await expect(imageCredits(image)).resolves.toBe(image.initialCredits);
+    await expect(usageRecord(image)).resolves.toMatchObject({
+      totalCredits: 0,
+      rows: [],
+    });
+  },
+);
+
+test(
+  "image-io-generate-066 settles a private FLUX image using the provider's megapixels",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const image = await activeImage("fal-ai/flux-pro/v1.1");
+    const { body } = await accept(
+      image.submit({ size: "1536x1024", outputFormat: "jpeg", seed: 99 }),
+      [202],
+    );
+    await image.settle(
+      body.generationId,
+      successfulImage("result.jpg", 1536, 1024),
+    );
+    expect(image.requests).toStrictEqual([
+      expect.objectContaining({
+        body: expect.objectContaining({
+          image_size: { width: 1536, height: 1024 },
+          output_format: "jpeg",
+          seed: 99,
+          safety_tolerance: "4",
+          enhance_prompt: false,
+        }),
+      }),
+    ]);
+    await expect(
+      readGeneration(image, body.generationId),
+    ).resolves.toMatchObject({
+      status: "completed",
+      result: {
+        creditsCharged: 80,
+        model: "fal-ai/flux-pro/v1.1",
+        provider: "fal",
+        quality: "model-default",
+        billingCategory: "output_megapixel",
+        billingQuantity: 2,
+        privateArtifacts: true,
+        seed: 99,
+        url: expect.stringMatching(/\/artifacts\/[^/]+/u),
+      },
+    });
+    expect(artifactWrites()).toStrictEqual([
+      expect.objectContaining({ ContentType: "image/jpeg", Body: imageBytes }),
+    ]);
+    await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 80);
+  },
+);
