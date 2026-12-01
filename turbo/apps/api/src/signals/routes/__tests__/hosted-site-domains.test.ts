@@ -51,14 +51,6 @@ async function scenario(paid = true) {
   } else {
     await createBddApi(context).readMe(owner);
   }
-  const app = client(owner);
-  await accept(
-    app(featureSwitchesContract).update({
-      headers,
-      body: { switches: { [FeatureSwitchKey.HostedSiteCustomDomains]: true } },
-    }),
-    [200],
-  );
   const host = createHostBddApi(context);
   host.captureHostedSitesS3();
   const name = `domains-${randomUUID().slice(0, 8)}`;
