@@ -124,6 +124,7 @@ internal class ConnectorApiFixture(
     private val memberPolicies = mutableMapOf<String, Pair<Boolean, String?>>()
     @Volatile var failOauthCompletion = false
     @Volatile var oauthCompletion: String? = null
+    @Volatile var oauthCompletionReplyGate: CountDownLatch? = null
     @Volatile var rejectConnection = false
     @Volatile var loseManualReply = false
     val manualReplyStarted = CountDownLatch(1)
@@ -287,6 +288,8 @@ internal class ConnectorApiFixture(
                         externalAccountReplyGate?.await()
                     }
                     val response = synchronized(accounts) { respond(request) }
+                    if (url.pathSegments.getOrNull(2) == "oauth-completions")
+                        oauthCompletionReplyGate?.await()
                     if (url.encodedPath == "/api/connector-accounts/inspect")
                         inspectionReplyGate?.await()
                     if (url.encodedPath == "/api/connector-account-access/policies") {

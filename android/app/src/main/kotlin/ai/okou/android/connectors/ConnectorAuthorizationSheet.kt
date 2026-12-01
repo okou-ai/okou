@@ -229,24 +229,32 @@ internal fun ConnectorAuthorizationSheet(
         }
     val code = remember(externalCodeSessionId) { TextFieldState() }
     val codeLength = code.text.trim().length
-    val checkingCode = externalCodeSessionId != null && !canDismiss
+    val verifyingBrowser = step is ConnectorAuthorization.Browser && browserOpened
+    val checkingAuthorization =
+        !canDismiss &&
+            (verifyingBrowser ||
+                externalCodeSessionId != null ||
+                step is ConnectorAuthorization.Receipt)
     val awaitingExternalReceipt = action?.awaitingExternalReceipt == true
     val submitLabel =
         when (step) {
             is ConnectorAuthorization.Browser ->
-                if (browserOpened) R.string.connector_verify_authorization
-                else R.string.connector_open_provider
+                when {
+                    checkingAuthorization -> R.string.connector_checking_code
+                    browserOpened -> R.string.connector_verify_authorization
+                    else -> R.string.connector_open_provider
+                }
             is ConnectorAuthorization.Device ->
                 if (browserOpened) R.string.connector_waiting_authorization
                 else R.string.connector_continue_provider
             is ConnectorAuthorization.External ->
                 when {
-                    checkingCode -> R.string.connector_checking_code
+                    checkingAuthorization -> R.string.connector_checking_code
                     awaitingExternalReceipt -> R.string.connector_verify_authorization
                     else -> R.string.connector_submit_code
                 }
             is ConnectorAuthorization.Receipt ->
-                if (checkingCode) R.string.connector_checking_code
+                if (checkingAuthorization) R.string.connector_checking_code
                 else R.string.connector_verify_authorization
             is ConnectorAuthorization.DeviceVerification -> R.string.connector_verify_authorization
             null ->
@@ -311,17 +319,24 @@ internal fun ConnectorAuthorizationSheet(
                 modifier = Modifier.padding(top = OkouFormLayout.ActionGap),
                 cancelEnabled = canDismiss,
                 confirmLayoutLabels =
-                    if (externalCodeSessionId == null) emptyList()
-                    else
-                        listOf(
-                            stringResource(R.string.connector_submit_code),
-                            stringResource(R.string.connector_checking_code),
-                            stringResource(R.string.connector_verify_authorization),
-                        ),
-                keepConfirmFocusWhilePending = checkingCode,
+                    when {
+                        externalCodeSessionId != null ->
+                            listOf(
+                                stringResource(R.string.connector_submit_code),
+                                stringResource(R.string.connector_checking_code),
+                                stringResource(R.string.connector_verify_authorization),
+                            )
+                        verifyingBrowser || step is ConnectorAuthorization.Receipt ->
+                            listOf(
+                                stringResource(R.string.connector_checking_code),
+                                stringResource(R.string.connector_verify_authorization),
+                            )
+                        else -> emptyList()
+                    },
+                keepConfirmFocusWhilePending = checkingAuthorization,
                 useMaterialButtonDefaults = true,
                 secondaryAction = {
-                    if (step is ConnectorAuthorization.Browser && browserOpened)
+                    if (verifyingBrowser)
                         ConnectorButton(
                             stringResource(R.string.connector_open_provider),
                             continueInBrowser,
@@ -400,7 +415,8 @@ internal fun ConnectorAuthorizationSheet(
                 }
             is ConnectorAuthorization.DeviceVerification -> Unit
         }
-        if (externalCodeSessionId == null) ConnectorActionFeedback(action)
+        if (externalCodeSessionId == null && !checkingAuthorization)
+            ConnectorActionFeedback(action)
     }
 }
 
