@@ -14,7 +14,6 @@ pub(super) struct PrepareSnapshotRequest<'a> {
     pub(super) run_id: &'a str,
     pub(super) storage_id: &'a str,
     pub(super) files: &'a [FileEntry],
-    pub(super) parent_version_id: &'a str,
     pub(super) include_memory_merge: bool,
 }
 
@@ -56,8 +55,6 @@ struct PrepareSnapshotPayload<'a> {
     run_id: &'a str,
     storage_id: &'a str,
     files: &'a [FileEntry],
-    #[serde(skip_serializing_if = "Option::is_none")]
-    parent_version_id: Option<&'a str>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     include_memory_merge: bool,
 }
@@ -83,7 +80,6 @@ pub(super) async fn prepare_snapshot(
         run_id: request.run_id,
         storage_id: request.storage_id,
         files: request.files,
-        parent_version_id: non_empty_str(request.parent_version_id),
         include_memory_merge: request.include_memory_merge,
     };
 

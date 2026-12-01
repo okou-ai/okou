@@ -26,8 +26,8 @@ const prepareStorage$ = command(async ({ get, set }, signal: AbortSignal) => {
     return bodyResult.response;
   }
 
-  const body = bodyResult.data;
-  const auth = getSandboxAuthForRun(body.runId, get(authorization$));
+  const { runId, ...body } = bodyResult.data;
+  const auth = getSandboxAuthForRun(runId, get(authorization$));
   if (!auth) {
     return unauthorizedRunMismatch;
   }
