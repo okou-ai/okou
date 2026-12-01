@@ -100,15 +100,13 @@ private struct ConnectorActionCardContent: View {
     _resolvedPresentation = ResolvedValue(store.presentationValue)
   }
 
-  private var presentation: ConnectorActionStore.Presentation {
-    resolvedPresentation ?? store.presentation
-  }
-
   var body: some View {
     Button {
       store.activate(action)
     } label: {
-      ChatCardSummary(title: title, icon: "link", subtitle: account, status: summaryStatus)
+      ChatCardSummary(
+        title: title, icon: "link", subtitle: account, status: summaryStatus,
+        showsDisclosure: canActivate)
     }
     .buttonStyle(.plain)
     .disabled(!canActivate)
@@ -130,7 +128,7 @@ private struct ConnectorActionCardContent: View {
   }
 
   private var summaryStatus: String? {
-    if let notice = presentation.notices[action.id] { return notice }
+    if let notice = resolvedPresentation?.notices[action.id] { return notice }
     switch state {
     case .loading: return nil
     case .unavailable:
@@ -141,7 +139,7 @@ private struct ConnectorActionCardContent: View {
   }
 
   private var canActivate: Bool {
-    guard presentation.active == nil else { return false }
+    guard let resolvedPresentation, resolvedPresentation.active == nil else { return false }
     switch state {
     case .loading, .unavailable: return false
     case .failed: return true

@@ -124,11 +124,12 @@ struct ComputerAuthorizationCardContent: View {
             .padding(OkouControl.pageInset)
             .frame(maxWidth: .infinity, alignment: .leading)
           }
+          .okouGroupedBackground(OkouColor.background)
           .navigationTitle(title)
           .navigationBarTitleDisplayMode(.inline)
           .toolbar { OkouCloseToolbarItem { showsDetails = false } }
         }
-        .okouSheetBackground()
+        .okouSheetBackground(OkouColor.background)
       }
       .sensoryFeedback(.success, trigger: hasContinued)
     }

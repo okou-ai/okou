@@ -49,7 +49,7 @@ struct ChatCardSummary: View {
   let icon: String
   let subtitle: String?
   let status: String?
-  @Environment(\.isEnabled) private var isEnabled
+  var showsDisclosure = true
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
@@ -59,19 +59,14 @@ struct ChatCardSummary: View {
           summaryLine(subtitle)
           summaryLine(status)
         } else {
-          HStack(spacing: OkouSpace.xs) {
-            summaryLine(subtitle)
-            if subtitle != nil && status != nil {
-              Text("·").accessibilityHidden(true)
-            }
-            summaryLine(status).layoutPriority(1)
-          }
+          summaryLine([status, subtitle].compactMap { $0 }.joined(separator: " · "))
         }
       }
-      OkouIcon("chevron-right", size: OkouIconSize.inline)
-        .foregroundStyle(OkouColor.mutedForeground)
-        .opacity(isEnabled ? 1 : 0)
-        .accessibilityHidden(true)
+      if showsDisclosure {
+        OkouIcon("chevron-right", size: OkouIconSize.inline)
+          .foregroundStyle(OkouColor.mutedForeground)
+          .accessibilityHidden(true)
+      }
     }
     .padding(.horizontal, OkouSpace.lg)
     .padding(.vertical, OkouSpace.md)
@@ -81,9 +76,9 @@ struct ChatCardSummary: View {
   }
 
   private func summaryLine(_ value: String?) -> some View {
-    Text(value ?? " ")
+    Text(verbatim: value ?? "")
       .lineLimit(1, reservesSpace: true)
-      .accessibilityHidden(value == nil)
+      .accessibilityHidden(value?.isEmpty != false)
   }
 }
 

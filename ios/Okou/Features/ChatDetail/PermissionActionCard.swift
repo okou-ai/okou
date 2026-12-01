@@ -39,8 +39,7 @@ private struct PermissionActionCardContent: View {
   }
   private var isLoading: Bool { phase.state == .loading }
   private var snapshot: ChatPermissionSnapshot? {
-    if current.isBusy, let snapshot = current.snapshot { return snapshot }
-    return phase.data ?? (isLoading ? current.snapshot : nil)
+    current.displayedSnapshot(phase.data, loading: isLoading)
   }
   private var review: PermissionActionReview {
     PermissionActionReview(action: store.action, snapshot: snapshot)
@@ -143,8 +142,7 @@ private struct PermissionActionDetailsContent: View {
   }
   private var isLoading: Bool { phase.state == .loading }
   private var snapshot: ChatPermissionSnapshot? {
-    if current.isBusy, let snapshot = current.snapshot { return snapshot }
-    return phase.data ?? (isLoading ? current.snapshot : nil)
+    current.displayedSnapshot(phase.data, loading: isLoading)
   }
   private var review: PermissionActionReview {
     PermissionActionReview(action: store.action, snapshot: snapshot)

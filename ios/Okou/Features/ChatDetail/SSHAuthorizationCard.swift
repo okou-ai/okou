@@ -95,7 +95,7 @@ struct SSHAuthorizationCardContent: View {
       } label: {
         ChatCardSummary(
           title: title(status), icon: status == .approved ? "check" : "shield-check",
-          subtitle: request?.target, status: summaryStatus(status)
+          subtitle: request?.displayName, status: summaryStatus(status)
         )
       }
       .buttonStyle(.plain)
@@ -111,7 +111,7 @@ struct SSHAuthorizationCardContent: View {
           }
         }
         .presentationDetents([.medium, .large])
-        .okouSheetBackground()
+        .okouSheetBackground(OkouColor.background)
       }
     }
   }
@@ -126,17 +126,14 @@ struct SSHAuthorizationCardContent: View {
   }
 
   private func title(_ status: ChatSSHAuthorization.Status?) -> String {
-    let title: String
     switch status {
-    case .approved: title = String(localized: "SSH access allowed")
-    case .revoked: title = String(localized: "SSH access revoked")
-    case .denied: title = String(localized: "SSH access denied")
-    case .expired: title = String(localized: "SSH request expired")
-    case .stale: title = String(localized: "SSH request changed")
-    case .pending, nil: title = String(localized: "SSH access")
+    case .approved: String(localized: "SSH access allowed")
+    case .revoked: String(localized: "SSH access revoked")
+    case .denied: String(localized: "SSH access denied")
+    case .expired: String(localized: "SSH request expired")
+    case .stale: String(localized: "SSH request changed")
+    case .pending, nil: String(localized: "SSH access")
     }
-    if let request { return String(localized: "\(title) · \(request.displayName)") }
-    return title
   }
 
   private func message(_ status: ChatSSHAuthorization.Status?) -> String? {
@@ -227,7 +224,7 @@ private struct SSHAuthorizationDetails<Actions: View>: View {
         .padding(OkouControl.pageInset)
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .background(OkouColor.background)
+      .okouGroupedBackground(OkouColor.background)
       .navigationTitle("Access details")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { OkouCloseToolbarItem { dismiss() } }

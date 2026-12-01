@@ -132,9 +132,10 @@ struct RemoteDeviceApprovalCard: View {
         title: String(localized: "Remote device access"), icon: "monitor",
         subtitle: nil,
         status: loadsState
-          ? String(localized: "This device is unavailable.") : String(localized: "Loading request…")
+          ? String(localized: "This device is unavailable.")
+          : String(localized: "Loading request…"),
+        showsDisclosure: false
       )
-      .disabled(true)
     }
   }
 }
@@ -185,11 +186,12 @@ private struct RemoteDeviceApprovalCardContent: View {
           .padding(OkouControl.pageInset)
           .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .okouGroupedBackground(OkouColor.background)
         .navigationTitle("Remote device access")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { OkouCloseToolbarItem { showsDetails = false } }
       }
-      .okouSheetBackground()
+      .okouSheetBackground(OkouColor.background)
     }
   }
 

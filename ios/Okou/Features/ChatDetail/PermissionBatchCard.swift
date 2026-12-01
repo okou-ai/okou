@@ -148,23 +148,24 @@ private struct PermissionBatchDetailsContent: View {
   var body: some View {
     NavigationStack {
       ScrollView {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: OkouSpace.lg) {
           requestSummary
           if let snapshot = snapshot {
             Text("These permissions apply to these connectors across your chats and accounts.")
-              .font(.footnote).foregroundStyle(.secondary)
+              .okouSectionNote()
             ForEach(snapshot.groups) { group in
               PermissionBatchGroup(group: group, verifiesGrants: !requiresReadback)
             }
           }
           if let error = error {
-            Text(error).font(.footnote).foregroundStyle(.red).textSelection(.enabled)
+            Text(error).font(.okou(.footnote)).foregroundStyle(OkouColor.destructive).textSelection(
+              .enabled)
           }
         }
-        .padding(16)
+        .padding(OkouControl.pageInset)
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .background(Color(uiColor: .systemGroupedBackground))
+      .okouGroupedBackground()
       .safeAreaInset(edge: .bottom, spacing: 0) { confirmation }
       .navigationTitle("Permissions")
       .navigationBarTitleDisplayMode(.inline)
@@ -173,53 +174,53 @@ private struct PermissionBatchDetailsContent: View {
   }
 
   private var requestSummary: some View {
-    HStack(alignment: .top, spacing: 12) {
-      Image(systemName: allAllowed ? "checkmark.shield" : "lock.shield")
-        .font(.title3)
-        .foregroundStyle(allAllowed ? Color.green : Color.secondary)
-        .frame(width: 40, height: 40)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 6) {
-        Text("\(store.action.items.count) permissions requested").font(.headline)
+    HStack(alignment: .top, spacing: OkouSpace.md) {
+      OkouLogoTile(size: OkouControl.logoTile) {
+        OkouIcon("shield-check", size: OkouIconSize.standard)
+          .foregroundStyle(allAllowed ? OkouStatusColor.success : OkouColor.mutedForeground)
+      }
+      .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: OkouSpace.xs) {
+        Text("\(store.action.items.count) permissions requested").font(.okou(.headline))
         Text("Workspace: \(workspaceName ?? store.action.member.workspaceID)")
-          .font(.subheadline).foregroundStyle(.secondary)
+          .font(.okou(.subheadline)).foregroundStyle(OkouColor.mutedForeground)
         if let snapshot = snapshot, !requiresReadback {
           Text("\(snapshot.allowedCount) of \(store.action.items.count) permissions allowed")
-            .font(.footnote).foregroundStyle(.secondary)
+            .okouSectionNote()
         }
         if current.hasContinued {
-          Text("Your chat has continued.").font(.footnote).foregroundStyle(.secondary)
+          Text("Your chat has continued.").okouSectionNote()
         } else if needsContinuation && error != nil {
           Text("Permissions allowed · Chat not continued")
-            .font(.footnote).foregroundStyle(.secondary)
+            .okouSectionNote()
         }
       }
     }
   }
 
   private var confirmation: some View {
-    VStack(spacing: 12) {
+    VStack(spacing: OkouSpace.md) {
       if isLoading && snapshot == nil {
-        ProgressView("Checking permissions…").frame(minHeight: 44)
+        ProgressView("Checking permissions…").frame(minHeight: OkouControl.minimumTarget)
       } else if requiresReadback || snapshot == nil {
         if requiresReadback {
           Text("Check the current permissions before trying again.")
-            .font(.footnote).foregroundStyle(.secondary)
+            .okouSectionNote()
         }
         Button("Check permissions") { Task { await store.refresh() } }
-          .frame(minHeight: 44).disabled(isLoading || current.isSaving || current.isContinuing)
+          .frame(minHeight: OkouControl.minimumTarget).disabled(
+            isLoading || current.isSaving || current.isContinuing)
       } else if snapshot?.complete != true {
         Text("These permissions are no longer available.")
-          .font(.footnote).foregroundStyle(.secondary)
+          .okouSectionNote()
       } else if allAllowed && !needsContinuation && !current.isSaving && !current.isContinuing {
         Button("Done") { dismiss() }
           .buttonStyle(OkouButtonStyle(isPrimary: true))
       } else {
         if !allAllowed && !current.isContinuing {
           HStack {
-            Text("Allow new permissions for").font(.subheadline)
-            Spacer(minLength: 12)
+            Text("Allow new permissions for").font(.okou(.subheadline))
+            Spacer(minLength: OkouSpace.md)
             Picker(
               "Allow new permissions for",
               selection: Binding(get: { current.duration }, set: { store.duration = $0 })
@@ -229,14 +230,14 @@ private struct PermissionBatchDetailsContent: View {
               Text("7 days").tag(ChatPermissionAction.Duration.week)
               Text("Always").tag(ChatPermissionAction.Duration.always)
             }
-            .pickerStyle(.menu).labelsHidden()
+            .okouValuePicker().labelsHidden()
             .disabled(current.isSaving || isLoading)
             .accessibilityIdentifier("permission-batch-duration")
           }
-          .frame(minHeight: 44)
+          .frame(minHeight: OkouControl.minimumTarget)
           if current.duration == .always {
             Text("New permissions won’t expire automatically.")
-              .font(.footnote).foregroundStyle(.secondary)
+              .okouSectionNote()
           }
         }
         Button {
@@ -253,13 +254,14 @@ private struct PermissionBatchDetailsContent: View {
         .accessibilityIdentifier("permission-batch-confirm")
         if store.action.callbackPrompt != nil {
           Text("The chat will continue after confirmation.")
-            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            .okouSectionNote().multilineTextAlignment(.center)
         }
       }
     }
     .frame(maxWidth: .infinity)
-    .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 8)
-    .background(Color(uiColor: .systemGroupedBackground))
+    .padding(.horizontal, OkouControl.pageInset)
+    .padding(.top, OkouSpace.md).padding(.bottom, OkouSpace.sm)
+    .background(OkouGroupedColor.background)
     .overlay(alignment: .top) { Divider() }
   }
 
@@ -277,52 +279,54 @@ private struct PermissionBatchGroup: View {
   let verifiesGrants: Bool
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack(spacing: 10) {
-        Image(systemName: "app.connected.to.app.below.fill")
-          .foregroundStyle(.secondary).accessibilityHidden(true)
-        Text(group.metadata?.label ?? group.connectorSlug).font(.headline)
+    VStack(alignment: .leading, spacing: OkouSpace.md) {
+      HStack(spacing: OkouSpace.ten) {
+        OkouIcon("link", size: OkouIconSize.inline)
+          .foregroundStyle(OkouColor.mutedForeground).accessibilityHidden(true)
+        Text(group.metadata?.label ?? group.connectorSlug).font(.okou(.headline))
         Spacer(minLength: 0)
-        Text("\(group.items.count) permissions").font(.caption).foregroundStyle(.secondary)
+        Text("\(group.items.count) permissions").font(.okou(.caption)).foregroundStyle(
+          OkouColor.mutedForeground)
       }
       ForEach(group.items) { item in
         Divider()
         permission(item)
       }
     }
-    .padding(18)
+    .padding(OkouSpace.lg)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+    .modifier(OkouSurfaceStyle())
   }
 
   private func permission(_ item: ChatPermissionBatchAction.Item) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: OkouSpace.xs) {
       if let description = group.metadata?.permissions.first(where: { $0.name == item.permission })?
         .description
       {
-        Text(description).font(.subheadline).textSelection(.enabled)
+        Text(description).font(.okou(.subheadline)).textSelection(.enabled)
       }
       Text(
         item.permission == "__unknown__" ? String(localized: "Other endpoints") : item.permission
       )
-      .font(.caption.monospaced()).foregroundStyle(.secondary)
+      .font(.okou(.caption, design: .monospaced)).foregroundStyle(OkouColor.mutedForeground)
       .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
       if verifiesGrants && group.allows(item) {
-        Label("Already allowed", systemImage: "checkmark.circle")
-          .font(.caption).foregroundStyle(.green)
+        Label("Already allowed", okouSymbol: "circle-check")
+          .font(.okou(.caption)).foregroundStyle(OkouStatusColor.success)
         if let grant = group.grant(for: item) {
           if let expiry = grant.expiresAt {
             Text("Expires \(expiry.formatted(date: .abbreviated, time: .shortened))")
-              .font(.caption).foregroundStyle(.secondary)
+              .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
           } else {
-            Text("No expiration").font(.caption).foregroundStyle(.secondary)
+            Text("No expiration").font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
           }
         } else {
-          Text("Allowed by default").font(.caption).foregroundStyle(.secondary)
+          Text("Allowed by default").font(.okou(.caption)).foregroundStyle(
+            OkouColor.mutedForeground)
         }
       } else if group.metadata?.contains(item.permission) != true {
         Text("This permission is no longer available.")
-          .font(.caption).foregroundStyle(.secondary)
+          .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)

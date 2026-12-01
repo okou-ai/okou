@@ -82,7 +82,7 @@ private struct MailDraftCardContent: View {
     } label: {
       ChatCardSummary(
         title: summaryTitle, icon: "mail", subtitle: summarySubtitle,
-        status: draft.map(statusText)
+        status: draft.map(statusText), showsDisclosure: draft != nil || !isLoading
       )
     }
     .buttonStyle(.plain)
@@ -92,11 +92,12 @@ private struct MailDraftCardContent: View {
         ScrollView {
           details.padding(OkouSpace.lg)
         }
+        .okouGroupedBackground(OkouColor.background)
         .navigationTitle("Email")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { OkouCloseToolbarItem { showsDetails = false } }
       }
-      .okouSheetBackground()
+      .okouSheetBackground(OkouColor.background)
     }
     .accessibilityIdentifier("mail-draft-\(store.id)")
   }
