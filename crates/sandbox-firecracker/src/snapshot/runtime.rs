@@ -2,7 +2,6 @@ use std::io;
 use std::time::Duration;
 
 use guest_control_proto::ExecTermination;
-use tokio_util::task::AbortOnDropHandle;
 use tracing::info;
 
 use crate::api::ApiClient;
@@ -10,6 +9,9 @@ use crate::boot_config::{BootConfigInput, FirecrackerBootConfig};
 use crate::config::SnapshotConfig;
 use crate::exec_operation_result::captured_exec_result;
 use crate::factory::InvariantConfig;
+use crate::guest_connection::{
+    GuestConnectionTarget, abort_and_join_guest_connection, spawn_guest_connection,
+};
 use crate::paths::{SandboxPaths, SnapshotOutputPaths, SockPaths};
 use crate::runtime_dirs::{prepare_runtime_socket_dir, set_private_runtime_socket_mode};
 use sandbox::SnapshotCreateConfig;
@@ -18,9 +20,6 @@ use super::SnapshotError;
 use super::attempt::SnapshotAttempt;
 
 const API_READY_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Timeout for waiting for the guest to connect via vsock after start.
-const VSOCK_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Pre-warm should be quiet; keep diagnostics bounded and explicit.
 const PREWARM_EXEC_CAPTURE_LIMIT_BYTES: u32 = 64 * 1024;
@@ -65,21 +64,13 @@ async fn run_with_firecracker(
 
     info!("VM configured");
 
-    // 7. Bind vsock listener BEFORE starting the instance (race: guest connects ~300ms after boot).
-    let vsock_path_for_listen = vsock_uds_str.clone();
-    let vsock_task = AbortOnDropHandle::new(tokio::spawn(async move {
-        guest_control_client::GuestControlClient::wait_for_connection(
-            &vsock_path_for_listen,
-            VSOCK_CONNECT_TIMEOUT,
-        )
-        .await
-    }));
+    // 7. Submit the vsock listener so it can bind while the instance starts.
+    let vsock_task = spawn_guest_connection(vsock_uds_str, GuestConnectionTarget::Snapshot);
 
     // 8. Start instance.
     let start_result = client.start_instance().await;
     if let Err(e) = start_result {
-        vsock_task.abort();
-        let _ = vsock_task.await;
+        abort_and_join_guest_connection(vsock_task).await;
         return Err(e.into());
     }
 
@@ -87,8 +78,8 @@ async fn run_with_firecracker(
 
     // 9. Wait for guest to connect via vsock.
     let guest = match vsock_task.await {
-        Ok(Ok(g)) => g,
-        Ok(Err(e)) => return Err(SnapshotError::Vsock(e.to_string())),
+        Ok((Ok(g), _)) => g,
+        Ok((Err(e), _)) => return Err(SnapshotError::Vsock(e.to_string())),
         Err(e) => return Err(SnapshotError::Vsock(format!("vsock task: {e}"))),
     };
 
