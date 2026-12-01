@@ -7709,8 +7709,6 @@
     "feishuConnected": "Feishu si è connesso correttamente",
     "github": {
       "adminInstall": "Chiedi a un amministratore dell'organizzazione di installare l'app GitHub",
-      "description": "Attiva le automazioni dei workflow dagli eventi GitHub",
-      "install": "Installa l'app GitHub",
       "title": "GitHub"
     },
     "header": {
@@ -7719,7 +7717,6 @@
     },
     "slack": {
       "adminInstall": "Chiedi al tuo amministratore di installare l'integrazione Slack",
-      "description": "Comunicazione e collaborazione del team",
       "install": "Installa su Slack",
       "permissionsUpdated": "Le autorizzazioni Slack sono state aggiornate",
       "title": "Slack",
@@ -7727,8 +7724,6 @@
       "uninstallTitle": "Disinstallare l'integrazione Slack?"
     },
     "teams": {
-      "connectAccount": "Collega il tuo account Microsoft per completare la configurazione",
-      "description": "Comunicazione e collaborazione del team",
       "disconnect": "Disconnetti Microsoft Teams",
       "install": "Installa in Teams",
       "moreOptions": "Altre opzioni di Microsoft Teams",
@@ -7739,7 +7734,6 @@
       "uninstallTitle": "Disinstallare l'integrazione di Microsoft Teams?"
     },
     "telegram": {
-      "description": "Collega Telegram a Okou.",
       "title": "Telegram"
     },
     "wechat": {
@@ -7748,7 +7742,6 @@
       "connect": "Connetti",
       "connected": "Connesso",
       "creating": "Creazione del codice QR…",
-      "description": "Chatta con Okou su WeChat.",
       "disconnect": "Disconnetti",
       "expired": "Questo codice QR è scaduto. Creane uno nuovo.",
       "failed": "Impossibile connettersi a WeChat.",

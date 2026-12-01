@@ -433,7 +433,7 @@ describe("getFeatureSwitchMetadata", () => {
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(
-      metadata[FeatureSwitchKey.RemoteDevices].rolloutStage,
+      metadata[FeatureSwitchKey.PresentationConvert].rolloutStage,
     ).toBe("released");
     expect(metadata[FeatureSwitchKey.ComposerVoiceMessages].rolloutStage).toBe(
       "beta",

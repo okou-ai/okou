@@ -48,5 +48,4 @@ export enum FeatureSwitchKey {
   ChatLatestTurnScrollRoom = "chatLatestTurnScrollRoom",
   ChatReplyNameLine = "chatReplyNameLine",
   CloudBrowserPanel = "cloudBrowserPanel",
-  WorksChannelCards = "worksChannelCards",
 }

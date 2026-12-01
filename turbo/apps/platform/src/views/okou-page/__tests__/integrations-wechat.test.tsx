@@ -44,7 +44,6 @@ test("integrations-wechat-005 Escape returns focus to the keyboard connection tr
     path: "/works",
     featureSwitches: {
       [FeatureSwitchKey.WechatIntegration]: true,
-      [FeatureSwitchKey.WorksChannelCards]: false,
     },
   });
   const connect = await findAction(

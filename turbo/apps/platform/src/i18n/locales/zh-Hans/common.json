@@ -7603,8 +7603,6 @@
     "feishuConnected": "飞书连接成功",
     "github": {
       "adminInstall": "请组织管理员安装 GitHub App",
-      "description": "用 GitHub 事件触发工作流自动化",
-      "install": "安装 GitHub App",
       "title": "GitHub"
     },
     "header": {
@@ -7613,7 +7611,6 @@
     },
     "slack": {
       "adminInstall": "请管理员安装 Slack 集成",
-      "description": "团队沟通与协作",
       "install": "安装到 Slack",
       "permissionsUpdated": "Slack 权限已更新",
       "title": "Slack",
@@ -7621,8 +7618,6 @@
       "uninstallTitle": "卸载 Slack 集成？"
     },
     "teams": {
-      "connectAccount": "连接你的 Microsoft 账号以完成设置",
-      "description": "团队沟通与协作",
       "disconnect": "断开 Microsoft Teams",
       "install": "安装到 Teams",
       "moreOptions": "更多 Microsoft Teams 选项",
@@ -7633,7 +7628,6 @@
       "uninstallTitle": "卸载 Microsoft Teams 集成？"
     },
     "telegram": {
-      "description": "连接 Telegram 与 Okou。",
       "title": "Telegram"
     },
     "wechat": {
@@ -7642,7 +7636,6 @@
       "connect": "连接",
       "connected": "已连接",
       "creating": "正在生成二维码…",
-      "description": "在微信中与 Okou 聊天。",
       "disconnect": "断开连接",
       "expired": "二维码已过期，请重新生成。",
       "failed": "连接微信失败。",

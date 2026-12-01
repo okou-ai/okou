@@ -1,17 +1,8 @@
-import {
-  worksChannelCards$,
-  worksChannelCardsDefault,
-} from "../../signals/works-page/works-channel-cards.ts";
 import { WorksChannelCardContent } from "./components/works-channel-card-content.tsx";
 import { Link2 } from "lucide-react";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import type { WhatsappLinkCodeResponse } from "@okouai/api-contracts/contracts/integrations-whatsapp";
-import {
-  useLastResolved,
-  useGet,
-  useLastLoadable,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
@@ -138,101 +129,6 @@ export function WhatsappConnectContent({
 }
 
 export function WhatsappCard() {
-  const compact =
-    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
-  return compact ? <CompactWhatsappCard /> : <ClassicWhatsappCard />;
-}
-
-function ClassicWhatsappCard() {
-  const { t } = useTranslation();
-  const statusLoadable = useLastLoadable(whatsappLinkStatus$);
-  const status =
-    statusLoadable.state === "hasData" ? statusLoadable.data : null;
-  const [codeLoadable, createCode] = useLoadableSet(createWhatsappLinkCode$);
-  const [disconnectLoadable, disconnect] = useLoadableSet(disconnectWhatsapp$);
-  const signal = useGet(pageSignal$);
-  const open = useGet(whatsappConnectDialogOpen$);
-  const setOpen = useSet(setWhatsappConnectDialogOpen$);
-  const code = codeLoadable.state === "hasData" ? codeLoadable.data : null;
-  const phone = status?.agentPhoneNumber;
-  const generateCode = () => {
-    return detach(createCode(signal), Reason.DomCallback);
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <div
-        data-slot="integration-card"
-        className={surfaceVariants({ className: "flex flex-col" })}
-      >
-        <div className="flex items-center gap-4 p-4">
-          <WhatsappMark size={28} className="shrink-0 text-green-600" />
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <div className="text-sm font-medium text-foreground">
-              {t(($) => {
-                return $.works.whatsapp.name;
-              })}
-            </div>
-            <p className="text-sm text-muted-foreground">
-              {status && !status.configured
-                ? t(($) => {
-                    return $.works.whatsapp.unavailable;
-                  })
-                : t(($) => {
-                    return $.works.whatsapp.description;
-                  })}
-            </p>
-          </div>
-          {status?.linked ? (
-            <>
-              <ConnectedIndicator connectedDetail={status.phoneHandle} />
-              <ProviderCardMenu
-                moreOptionsLabel={t(($) => {
-                  return $.works.whatsapp.options;
-                })}
-                disconnectLabel={t(($) => {
-                  return $.works.actions.disconnect;
-                })}
-                disconnecting={disconnectLoadable.state === "loading"}
-                onDisconnect={() => {
-                  return detach(disconnect(signal), Reason.DomCallback);
-                }}
-              />
-            </>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 shrink-0 gap-1.5 rounded-lg"
-              disabled={!status?.configured}
-              aria-label={t(($) => {
-                return $.works.whatsapp.connect;
-              })}
-              onClick={() => {
-                setOpen(true);
-                generateCode();
-              }}
-            >
-              {t(($) => {
-                return $.connectors.actions.connect;
-              })}
-            </Button>
-          )}
-        </div>
-      </div>
-      <WhatsappConnectContent
-        phone={phone}
-        code={code}
-        loading={codeLoadable.state === "loading"}
-        failed={codeLoadable.state === "hasError"}
-        onGenerate={generateCode}
-      />
-    </Dialog>
-  );
-}
-
-function CompactWhatsappCard() {
   const { t } = useTranslation();
   const statusLoadable = useLastLoadable(whatsappLinkStatus$);
   const status =

@@ -7603,8 +7603,6 @@
     "feishuConnected": "Feishu berhasil terhubung",
     "github": {
       "adminInstall": "Minta admin organisasi untuk menginstal aplikasi GitHub",
-      "description": "Picu otomatisasi alur kerja dari peristiwa GitHub",
-      "install": "Instal aplikasi GitHub",
       "title": "GitHub"
     },
     "header": {
@@ -7613,7 +7611,6 @@
     },
     "slack": {
       "adminInstall": "Minta admin Anda untuk memasang integrasi Slack",
-      "description": "Komunikasi dan kolaborasi tim",
       "install": "Pasang ke Slack",
       "permissionsUpdated": "Izin Slack telah diperbarui",
       "title": "Slack",
@@ -7621,8 +7618,6 @@
       "uninstallTitle": "Copot pemasangan integrasi Slack?"
     },
     "teams": {
-      "connectAccount": "Hubungkan akun Microsoft Anda untuk menyelesaikan penyiapan",
-      "description": "Komunikasi dan kolaborasi tim",
       "disconnect": "Putuskan koneksi Microsoft Teams",
       "install": "Pasang di Teams",
       "moreOptions": "Opsi Microsoft Teams lainnya",
@@ -7633,7 +7628,6 @@
       "uninstallTitle": "Copot pemasangan integrasi Microsoft Teams?"
     },
     "telegram": {
-      "description": "Hubungkan Telegram ke Okou.",
       "title": "Telegram"
     },
     "wechat": {
@@ -7642,7 +7636,6 @@
       "connect": "Hubungkan",
       "connected": "Terhubung",
       "creating": "Membuat kode QR…",
-      "description": "Mengobrol dengan Okou di WeChat.",
       "disconnect": "Putuskan koneksi",
       "expired": "Kode QR ini telah kedaluwarsa. Buat yang baru.",
       "failed": "Tidak dapat terhubung ke WeChat.",

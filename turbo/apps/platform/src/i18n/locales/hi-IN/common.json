@@ -7629,8 +7629,6 @@
     "feishuConnected": "Feishu सफलतापूर्वक कनेक्ट हुआ",
     "github": {
       "adminInstall": "किसी संगठन एडमिन से GitHub ऐप इंस्टॉल करने के लिए कहें",
-      "description": "GitHub इवेंट से वर्कफ़्लो ऑटोमेशन ट्रिगर करें",
-      "install": "GitHub ऐप इंस्टॉल करें",
       "title": "GitHub"
     },
     "header": {
@@ -7639,7 +7637,6 @@
     },
     "slack": {
       "adminInstall": "अपने व्यवस्थापक से Slack एकीकरण स्थापित करने के लिए कहें",
-      "description": "टीम संचार और सहयोग",
       "install": "Slack पर स्थापित करें",
       "permissionsUpdated": "Slack अनुमतियाँ अद्यतन कर दी गई हैं",
       "title": "Slack",
@@ -7647,8 +7644,6 @@
       "uninstallTitle": "Slack एकीकरण अनइंस्टॉल करें?"
     },
     "teams": {
-      "connectAccount": "सेटअप पूरा करने के लिए अपना Microsoft खाता कनेक्ट करें",
-      "description": "टीम संचार और सहयोग",
       "disconnect": "Microsoft Teams को डिस्कनेक्ट करें",
       "install": "टीमों में स्थापित करें",
       "moreOptions": "अधिक Microsoft Teams विकल्प",
@@ -7659,7 +7654,6 @@
       "uninstallTitle": "Microsoft Teams एकीकरण अनइंस्टॉल करें?"
     },
     "telegram": {
-      "description": "Telegram को Okou से जोड़ें।",
       "title": "Telegram"
     },
     "wechat": {
@@ -7668,7 +7662,6 @@
       "connect": "कनेक्ट करें",
       "connected": "कनेक्टेड",
       "creating": "QR कोड बनाया जा रहा है…",
-      "description": "WeChat में Okou से चैट करें।",
       "disconnect": "डिस्कनेक्ट करें",
       "expired": "इस QR कोड की समय सीमा समाप्त हो गई है। नया बनाएँ।",
       "failed": "WeChat से कनेक्ट नहीं हो सका।",
