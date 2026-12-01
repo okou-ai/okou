@@ -7,3 +7,5 @@ src/signals/routes/__tests__/chat-pdf-and-activity-content-public-run.test.ts	ch
 src/signals/routes/__tests__/chat-pdf-and-activity-content-public-run.test.ts	run-activity-002	first-sweep	610.0,624.5,610.8	610.8	624.5	800	0
 src/signals/routes/__tests__/chat-pdf-and-activity-content-public-run.test.ts	run-activity-006	first-sweep	598.4,580.7,613.2	598.4	613.2	800	0
 src/signals/routes/__tests__/artifact-drive-view-authorization.test.ts	artifact-catalog-drive-004	first-sweep	698.5,845.0,729.5	729.5	845.0	1000	0
+src/signals/routes/__tests__/departing-members-workflow-webhooks.test.ts	org-member-cleanup-automations.bdd-003	first-sweep	727.8,703.3,696.5	703.3	727.8	800	0
+src/signals/routes/__tests__/departing-members-workflow-webhooks.test.ts	org-member-cleanup-automations.bdd-002	first-sweep	947.7,913.0,919.6	919.6	947.7	-	3
