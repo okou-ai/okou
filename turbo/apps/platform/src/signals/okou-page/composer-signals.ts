@@ -1,4 +1,8 @@
 import {
+  createGoogleDrivePickerSignals,
+  type GoogleDrivePickerSignals,
+} from "./google-drive-picker.ts";
+import {
   createVoicePlayer,
   type VoicePlayer,
 } from "../chat-page/voice-player.ts";
@@ -274,6 +278,7 @@ export interface ComposerSignals {
   readonly paidToolHints$: Computed<readonly AvailablePaidToolId[]>;
   readonly create: ComposerCreateSignals;
   readonly addMenu: ComposerUiSignalGroups["addMenu"];
+  readonly googleDrivePicker: GoogleDrivePickerSignals;
   readonly taskChips: ComposerTaskChipsSignals;
   readonly threadId?: string;
   /** Present on a new chat's page composer, which can start it in a Project. */
@@ -640,6 +645,7 @@ export function createComposerSignals(
     paidToolHints$: createPaidToolHints(create, draft, workflowComposer),
     create,
     addMenu: ui.addMenu,
+    googleDrivePicker: createGoogleDrivePickerSignals(),
     taskChips,
     editor: composerEditorSignals(workflowComposer, options),
     voice,

@@ -1647,6 +1647,16 @@
     "attachments": {
       "attach": "新增附件",
       "fileTooLarge": "{{filename}} 超過 5 GB 上限",
+      "googleDrivePicker": {
+        "action": "Google Drive（示範）",
+        "authorizationError": "無法開啟 Google Drive。請檢查彈出式視窗權限和 Google Cloud 允許的來源設定，然後重試。",
+        "description": "試用 Google 官方檔案選擇器。此示範只會顯示您選取的檔案，不會將檔案匯入聊天。",
+        "open": "開啟 Google Drive 檔案選擇器",
+        "retry": "重試",
+        "selected": "已選取的檔案",
+        "setupError": "Google Picker 尚未設定或載入失敗。請檢查 Google Cloud 用戶端、API 金鑰、專案編號和允許的來源。",
+        "title": "Google Drive 檔案選擇器示範"
+      },
       "imageUnavailable": "[圖片不可用：{{filename}}]",
       "loadingFile": "正在載入 {{filename}}",
       "pastedText": "貼上的文字",

@@ -363,6 +363,10 @@ export const clientDescriptorManifest = [
     contracts: ["githubOauthContract"],
   },
   {
+    module: "google-drive-picker",
+    contracts: ["googleDrivePickerContract"],
+  },
+  {
     module: "health",
     contracts: ["healthContract"],
   },

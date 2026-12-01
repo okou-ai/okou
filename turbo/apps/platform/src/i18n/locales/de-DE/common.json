@@ -1651,6 +1651,16 @@
     "attachments": {
       "attach": "Anhängen",
       "fileTooLarge": "{{filename}} überschreitet die 5-GB-Grenze",
+      "googleDrivePicker": {
+        "action": "Google Drive (Demo)",
+        "authorizationError": "Google Drive konnte nicht geöffnet werden. Prüfe die Pop-up-Berechtigungen und die Einstellungen für zulässige Ursprünge in Google Cloud und versuche es dann erneut.",
+        "description": "Probiere die offizielle Dateiauswahl von Google aus. Diese Demo zeigt nur deine Auswahl an; sie importiert keine Dateien in deinen Chat.",
+        "open": "Google Drive-Dateiauswahl öffnen",
+        "retry": "Erneut versuchen",
+        "selected": "Ausgewählte Dateien",
+        "setupError": "Google Picker ist nicht konfiguriert oder konnte nicht geladen werden. Prüfe den Google Cloud-Client, den API-Schlüssel, die Projektnummer und die zulässigen Ursprünge.",
+        "title": "Demo der Google Drive-Dateiauswahl"
+      },
       "imageUnavailable": "[Bild nicht verfügbar: {{filename}}]",
       "loadingFile": "{{filename}} wird geladen",
       "pastedText": "Eingefügter Text",
