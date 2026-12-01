@@ -527,13 +527,16 @@ private fun SearchResults(
     val listFailure = list.listReadFailure
     val needsMessageChats = missingMessageChats.isNotEmpty()
     val needsChatList = showChats || needsMessageChats
+    val confirmedChats = list.confirmedAt != null
     val listFailed = listFailure == ChatListReadFailure.NeedsRetry
+    val workspacePreparationFailed = workspacePreparation == SearchRead.Failed
     val waitingForList =
-        needsChatList && list.confirmedAt == null && !listFailed ||
-            needsMessageChats &&
-                (uncheckedChats.isNotEmpty() ||
-                    list.listPhase == ChatReadPhase.Loading ||
-                    !listFailed && listFailure == ChatListReadFailure.Retrying)
+        !workspacePreparationFailed &&
+            (needsChatList && !confirmedChats && !listFailed ||
+                needsMessageChats &&
+                    (uncheckedChats.isNotEmpty() ||
+                        list.listPhase == ChatReadPhase.Loading ||
+                        !listFailed && listFailure == ChatListReadFailure.Retrying))
     val waitingForMessageMetadata = needsMessageChats && waitingForList
     val remotePending =
         reads.any { it.isPending } || waitingForMessageMetadata || waitingForArtifactPage
@@ -547,8 +550,8 @@ private fun SearchResults(
             WorkspaceSearchType.Artifacts -> artifactRead.isPending || waitingForArtifactPage
             WorkspaceSearchType.All -> pending
         }
-    val confirmedChats = list.confirmedAt != null
-    val chatRefreshFailed = needsChatList && listFailed
+    val chatRefreshFailed =
+        needsChatList && (listFailed || workspacePreparationFailed && !confirmedChats)
     val messageChatsUnavailable = needsMessageChats && !waitingForList
     val sourceUnavailable =
         keyword.isNotEmpty() &&
@@ -609,7 +612,9 @@ private fun SearchResults(
     val listRetryDelay = if (scopeStartedAt == null) 0L else ContentReadFeedbackDelayMillis
     val showListRetryProgress =
         rememberContentReadFeedbackAfter(
-            listRetryDelay.takeIf { needsChatList && list.listRetryProgressVisible },
+            listRetryDelay.takeIf {
+                needsChatList && !workspacePreparationFailed && list.listRetryProgressVisible
+            },
             readScope = scopeStartedAt,
             startedAt = scopeStartedAt,
         )
