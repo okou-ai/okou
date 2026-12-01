@@ -115,6 +115,10 @@ import type { CustomConnectorNetworkIntent } from "@okouai/api-contracts/validat
 import { db$, writeDb$ } from "../external/db";
 import { recordSandboxOperations } from "../external/sandbox-op-log";
 import { safeSync, settle, settleIncludingAbort } from "../utils";
+import {
+  markConnectorCredentialNeedsReconnectAfterRefreshFailure$,
+  persistConnectorRefresh$,
+} from "./builtin-connector-credential-runtime.service";
 import { resolveBuiltinConnectorAutomaticMcpCredential } from "./builtin-connector-automatic-oauth.service";
 import {
   builtinConnectorCredentialSecretReadCondition,
@@ -140,10 +144,6 @@ import {
   type ConnectorCredentialStatus,
 } from "./connector-credential-status.service";
 import {
-  connectorOwnedSecretWrite,
-  connectorOwnedVariableWrite,
-} from "./connector-credential-storage-write.service";
-import {
   decryptStoredSecretValue,
   encryptStoredSecretValue,
 } from "./crypto.utils";
@@ -162,7 +162,6 @@ import { resolveOrgCreditAvailability$ } from "./run-admission.service";
 type AccessSecretSource = SecretConnectorMetadata["sourceType"];
 type StorageSecretSource = Exclude<AccessSecretSource, "platform-secret">;
 type FirewallAuthFailureReason = "upstream_provider" | "reconnect_required";
-type SecretType = StorageSecretSource;
 const NORMAL_BILLABLE_FIREWALL_LEASE_SECONDS = 30;
 const LOW_BILLABLE_FIREWALL_LEASE_SECONDS = 5;
 const BUILTIN_MCP_AUTH_LEASE_SECONDS = 30;
@@ -676,19 +675,13 @@ interface RefreshTokenContext {
   readonly secretUserId: string;
 }
 
-interface RefreshState {
-  readonly authMethod: string | null;
-  readonly connectorId: string | null;
-  readonly storageVersion: number | null;
+interface RefreshState extends RefreshStateRow {
   readonly outputValues: Readonly<Record<string, string | null>>;
   readonly inputValues: Readonly<Record<string, string | null>>;
-  readonly tokenExpiresAt: Date | null;
-  readonly needsReconnect: boolean;
-  readonly reconnectReason: string | null;
-  readonly lastRefreshErrorCode: string | null;
 }
 
 interface RefreshStateRow {
+  readonly stateRevision: string | null;
   readonly authMethod: string | null;
   readonly connectorId: string | null;
   readonly storageVersion: number | null;
@@ -1130,61 +1123,14 @@ const getSecretValue$ = command(async function getSecretValue(
   { get },
   args: {
     readonly runId?: string;
-    readonly connectorAccess?: BuiltinConnectorCredentialAccess;
     readonly orgId: string;
     readonly userId: string;
     readonly name: string;
-    readonly type: SecretType;
     readonly sourceId?: string;
     readonly featureSwitchContext: FeatureSwitchContext;
   },
 ): Promise<string | null> {
   const db = get(db$);
-  if (args.type === "connector") {
-    if (args.connectorAccess === undefined) {
-      return null;
-    }
-    const builtinSecretReadArgs = {
-      access: args.connectorAccess,
-      names: [args.name],
-      featureSwitchContext: args.featureSwitchContext,
-    };
-    const values = await (async (): Promise<ReadonlyMap<string, string>> => {
-      if (builtinSecretReadArgs.names.length === 0) {
-        return new Map();
-      }
-      // Keep multi-secret credentials (for example AWS SigV4) on one statement
-      // snapshot so a same-method replacement cannot combine two stored states.
-      const rows = await db
-        .select({
-          name: secretsTable.name,
-          encryptedValue: secretsTable.encryptedValue,
-        })
-        .from(secretsTable)
-        .where(
-          builtinConnectorCredentialSecretReadCondition({
-            groups: [
-              {
-                access: builtinSecretReadArgs.access,
-                names: builtinSecretReadArgs.names,
-              },
-            ],
-          }),
-        );
-      const values = new Map<string, string>();
-      for (const row of rows) {
-        values.set(
-          row.name,
-          await decryptStoredSecretValue(
-            row.encryptedValue,
-            builtinSecretReadArgs.featureSwitchContext,
-          ),
-        );
-      }
-      return values;
-    })();
-    return values.get(args.name) ?? null;
-  }
   // Personal subscription credentials live only on their exact account.
   if (!args.sourceId) {
     return null;
@@ -1215,36 +1161,6 @@ const getSecretValue$ = command(async function getSecretValue(
         args.featureSwitchContext,
       )
     : null;
-});
-
-const getVariableValue$ = command(async function getVariableValue(
-  { get },
-  args: {
-    readonly connectorAccess?: BuiltinConnectorCredentialAccess;
-    readonly orgId: string;
-    readonly userId: string;
-    readonly name: string;
-  },
-): Promise<string | null> {
-  const db = get(db$);
-  if (args.connectorAccess === undefined) {
-    return null;
-  }
-  const [row] = await db
-    .select({ value: variablesTable.value })
-    .from(variablesTable)
-    .where(
-      builtinConnectorCredentialVariableReadCondition({
-        groups: [
-          {
-            access: args.connectorAccess,
-            names: [args.name],
-          },
-        ],
-      }),
-    )
-    .limit(1);
-  return row?.value ?? null;
 });
 
 function providerSecretScope(
@@ -2026,349 +1942,380 @@ function shouldUseCurrentAccess(args: {
   return false;
 }
 
+const loadBuiltinFirewallRefreshState$ = command(
+  async function loadBuiltinFirewallRefreshState(
+    { get },
+    args: RefreshAccessTokenArgs,
+    context: RefreshTokenContext,
+  ): Promise<RefreshState | null> {
+    const db = get(db$);
+    const outputs = requiredRuntimeOutputSecretNames(context);
+    const inputs = Object.entries(context.inputSources);
+    const access = args.connectorAccessBySlug.get(args.accessSourceKey)?.access;
+    if (!access) {
+      return null;
+    }
+    // Inputs and the revision used for publication share one statement snapshot.
+    const bindings = db
+      .select({
+        kind: sql`'secret'`.mapWith(pgTextDecoder).as("refresh_kind"),
+        name: secretsTable.name,
+        value: sql`${secretsTable.encryptedValue}`
+          .mapWith(pgTextDecoder)
+          .as("refresh_value"),
+      })
+      .from(secretsTable)
+      .where(
+        builtinConnectorCredentialSecretReadCondition({
+          groups: [
+            {
+              access,
+              names: [
+                ...outputs,
+                ...inputs.flatMap(([, source]) => {
+                  return source.kind === "secret" ? [source.name] : [];
+                }),
+              ],
+            },
+          ],
+        }),
+      )
+      .unionAll(
+        db
+          .select({
+            kind: sql`'variable'`.mapWith(pgTextDecoder).as("refresh_kind"),
+            name: variablesTable.name,
+            value: sql`${variablesTable.value}`
+              .mapWith(pgTextDecoder)
+              .as("refresh_value"),
+          })
+          .from(variablesTable)
+          .where(
+            builtinConnectorCredentialVariableReadCondition({
+              groups: [
+                {
+                  access,
+                  names: inputs.flatMap(([, source]) => {
+                    return source.kind === "variable" ? [source.name] : [];
+                  }),
+                },
+              ],
+            }),
+          ),
+      )
+      .as("refresh_values");
+    const rows = await db
+      .select({
+        account: {
+          authMethod: connectors.authMethod,
+          connectorId: connectors.id,
+          storageVersion: connectors.storageVersion,
+          stateRevision: sql`${connectors.updatedAt}::text`.mapWith(
+            pgTextDecoder,
+          ),
+          tokenExpiresAt: connectors.tokenExpiresAt,
+          needsReconnect: connectors.needsReconnect,
+          reconnectReason: connectors.reconnectReason,
+        },
+        binding: {
+          kind: bindings.kind,
+          name: bindings.name,
+          value: bindings.value,
+        },
+      })
+      .from(connectors)
+      .leftJoinLateral(bindings, sql`true`)
+      .where(
+        and(
+          eq(connectors.id, access.connectorId),
+          eq(connectors.orgId, args.orgId),
+          eq(connectors.userId, args.userId),
+          eq(connectors.connectorSlug, args.accessSourceKey),
+        ),
+      );
+    const account = rows[0]?.account;
+    if (!account) {
+      return null;
+    }
+    const values = new Map<string, string>();
+    for (const { binding } of rows) {
+      if (binding?.name && binding.kind !== null && binding.value !== null) {
+        values.set(
+          `${binding.kind}:${binding.name}`,
+          binding.kind === "secret"
+            ? await decryptStoredSecretValue(
+                binding.value,
+                args.featureSwitchContext,
+              )
+            : binding.value,
+        );
+      }
+    }
+    return {
+      ...account,
+      lastRefreshErrorCode: null,
+      outputValues: Object.fromEntries(
+        outputs.map((name) => {
+          return [name, values.get(`secret:${name}`) ?? null];
+        }),
+      ),
+      inputValues: Object.fromEntries(
+        inputs.map(([name, source]) => {
+          return [name, values.get(`${source.kind}:${source.name}`) ?? null];
+        }),
+      ),
+    };
+  },
+);
+
 const loadRefreshState$ = command(async function loadRefreshState(
   { get, set },
   args: RefreshAccessTokenArgs,
   context: RefreshTokenContext,
 ): Promise<RefreshState | null> {
   const db = get(db$);
-  const row =
-    args.sourceType === "model-provider"
-      ? await (async (): Promise<RefreshStateRow | null> => {
-          if (args.sourceId) {
-            const rows = await db
-              .select({
-                authMethod: sql`NULL`.mapWith(pgNullDecoder),
-                connectorId: sql`NULL`.mapWith(pgNullDecoder),
-                storageVersion: sql`NULL`.mapWith(pgNullDecoder),
-                tokenExpiresAt: modelProviderAccounts.tokenExpiresAt,
-                needsReconnect: modelProviderAccounts.needsReconnect,
-                lastRefreshErrorCode:
-                  modelProviderAccounts.lastRefreshErrorCode,
-                reconnectReason: sql`NULL`.mapWith(pgNullDecoder),
-              })
-              .from(modelProviderAccounts)
-              .where(
-                and(
-                  eq(modelProviderAccounts.id, args.sourceId),
-                  personalSubscriptionAccountAccessCondition(args.runId),
-                  eq(modelProviderAccounts.orgId, args.orgId),
-                  eq(modelProviderAccounts.userId, context.secretUserId),
-                  eq(
-                    modelProviderAccounts.type,
-                    requiredModelProviderMetadataKey({
-                      providerKey: args.accessSourceKey,
-                      metadataKey: args.metadataKey,
-                    }),
-                  ),
-                ),
-              )
-              .limit(1);
-            return rows[0] ?? null;
-          }
-          return null;
-        })()
-      : await (async (): Promise<RefreshStateRow | null> => {
-          const connectorSlug = args.accessSourceKey;
-          const connectorId =
-            args.connectorAccessBySlug.get(connectorSlug)?.connectorId;
-          if (connectorId === undefined) {
-            return null;
-          }
-          const query = db
-            .select({
-              authMethod: connectors.authMethod,
-              connectorId: connectors.id,
-              storageVersion: connectors.storageVersion,
-              tokenExpiresAt: connectors.tokenExpiresAt,
-              needsReconnect: connectors.needsReconnect,
-              lastRefreshErrorCode: sql`NULL`.mapWith(pgNullDecoder),
-              reconnectReason: connectors.reconnectReason,
-            })
-            .from(connectors)
-            .where(
-              and(
-                eq(connectors.orgId, args.orgId),
-                eq(connectors.userId, args.userId),
-                eq(connectors.id, connectorId),
-                eq(connectors.connectorSlug, connectorSlug),
-              ),
-            );
-          const rows = await query.limit(1);
-          return rows[0] ?? null;
-        })();
+  const outputs = requiredRuntimeOutputSecretNames(context);
+  const inputs = Object.entries(context.inputSources);
+  if (args.sourceType === "connector") {
+    return set(loadBuiltinFirewallRefreshState$, args, context);
+  }
 
+  const row = await (async (): Promise<RefreshStateRow | null> => {
+    if (args.sourceId) {
+      const rows = await db
+        .select({
+          stateRevision: sql`NULL`.mapWith(pgNullDecoder),
+          authMethod: sql`NULL`.mapWith(pgNullDecoder),
+          connectorId: sql`NULL`.mapWith(pgNullDecoder),
+          storageVersion: sql`NULL`.mapWith(pgNullDecoder),
+          tokenExpiresAt: modelProviderAccounts.tokenExpiresAt,
+          needsReconnect: modelProviderAccounts.needsReconnect,
+          lastRefreshErrorCode: modelProviderAccounts.lastRefreshErrorCode,
+          reconnectReason: sql`NULL`.mapWith(pgNullDecoder),
+        })
+        .from(modelProviderAccounts)
+        .where(
+          and(
+            eq(modelProviderAccounts.id, args.sourceId),
+            personalSubscriptionAccountAccessCondition(args.runId),
+            eq(modelProviderAccounts.orgId, args.orgId),
+            eq(modelProviderAccounts.userId, context.secretUserId),
+            eq(
+              modelProviderAccounts.type,
+              requiredModelProviderMetadataKey({
+                providerKey: args.accessSourceKey,
+                metadataKey: args.metadataKey,
+              }),
+            ),
+          ),
+        )
+        .limit(1);
+      return rows[0] ?? null;
+    }
+    return null;
+  })();
   if (!row) {
     return null;
   }
-
-  const connectorSlug =
-    args.sourceType === "connector" ? args.accessSourceKey : undefined;
-  const connectorAccess = connectorSlug
-    ? args.connectorAccessBySlug.get(connectorSlug)?.access
-    : undefined;
-  const outputValues: Record<string, string | null> = {};
-  for (const secretName of requiredRuntimeOutputSecretNames(context)) {
-    outputValues[secretName] = await set(getSecretValue$, {
-      connectorAccess,
+  const secret = (name: string) => {
+    return set(getSecretValue$, {
       orgId: args.orgId,
       userId: context.secretUserId,
-      name: secretName,
-      type: args.sourceType,
+      name,
       sourceId: args.sourceId,
       runId: args.runId,
       featureSwitchContext: args.featureSwitchContext,
     });
+  };
+  const outputValues: Record<string, string | null> = {};
+  for (const name of outputs) {
+    outputValues[name] = await secret(name);
   }
-
   const inputValues: Record<string, string | null> = {};
-  for (const [inputName, inputSource] of Object.entries(context.inputSources)) {
-    inputValues[inputName] =
-      inputSource.kind === "secret"
-        ? await set(getSecretValue$, {
-            connectorAccess,
-            orgId: args.orgId,
-            userId: context.secretUserId,
-            name: inputSource.name,
-            type: args.sourceType,
-            sourceId: args.sourceId,
-            runId: args.runId,
-            featureSwitchContext: args.featureSwitchContext,
-          })
-        : await set(getVariableValue$, {
-            connectorAccess,
-            orgId: args.orgId,
-            userId: context.secretUserId,
-            name: inputSource.name,
-          });
+  for (const [name, source] of inputs) {
+    inputValues[name] =
+      source.kind === "secret" ? await secret(source.name) : null;
   }
 
   return {
-    authMethod: row.authMethod,
-    connectorId: row.connectorId,
-    storageVersion: row.storageVersion,
+    ...row,
     outputValues,
     inputValues,
-    tokenExpiresAt: row.tokenExpiresAt,
-    needsReconnect: row.needsReconnect,
-    lastRefreshErrorCode: row.lastRefreshErrorCode,
-    reconnectReason: row.reconnectReason,
   };
 });
 
-const persistRefreshOutputValues$ = command(
-  async function persistRefreshOutputValues(
+const persistModelProviderRefreshOutputValues$ = command(
+  async function persistModelProviderRefreshOutputValues(
     { set },
     args: RefreshAccessTokenArgs,
-    prepared: PreparedRefreshTokenContext,
     context: RefreshTokenContext,
     outputs: readonly ValidatedRefreshOutput[],
   ): Promise<Map<string, string>> {
     const db = set(writeDb$);
     const returnedSecretValues = new Map<string, string>();
     for (const { target, value } of outputs) {
-      switch (target.kind) {
-        case "secret": {
-          if (prepared.sourceType === "model-provider") {
-            const secretWrite = {
-              orgId: args.orgId,
-              userId: context.secretUserId,
-              name: target.name,
-              value,
-              sourceId: args.sourceId,
-              runId: args.runId,
-              featureSwitchContext: args.featureSwitchContext,
-            };
-            await (async (): Promise<void> => {
-              const encryptedValue = await encryptStoredSecretValue(
-                secretWrite.value,
-                secretWrite.featureSwitchContext,
-              );
-              if (secretWrite.sourceId) {
-                const [account] = await db
-                  .select({ id: modelProviderAccounts.id })
-                  .from(modelProviderAccounts)
-                  .where(providerSecretScope(secretWrite.sourceId, secretWrite))
-                  .limit(1);
-                if (!account) {
-                  return;
-                }
-                await db
-                  .insert(modelProviderAccountSecrets)
-                  .values({
-                    modelProviderAccountId: secretWrite.sourceId,
-                    name: secretWrite.name,
-                    encryptedValue,
-                    description: `Personal model provider account secret: ${secretWrite.name}`,
-                  })
-                  .onConflictDoUpdate({
-                    target: [
-                      modelProviderAccountSecrets.modelProviderAccountId,
-                      modelProviderAccountSecrets.name,
-                    ],
-                    set: {
-                      encryptedValue,
-                      updatedAt: nowDate(),
-                    },
-                  });
-                return;
-              }
-              throw new Error(
-                "Personal subscription refresh requires an account identity",
-              );
-            })();
-          } else {
-            const encryptedValue = await encryptStoredSecretValue(
-              value,
-              args.featureSwitchContext,
-            );
-            const credential = {
-              connectorId: prepared.connectorId,
-              storage: prepared.runtimeMethod.method.storage,
-              orgId: args.orgId,
-              userId: context.secretUserId,
-              name: target.name,
-              encryptedValue,
-              description: `Connector secret: ${target.name}`,
-            };
-            const write = connectorOwnedSecretWrite(credential);
-            const [row] = await db
-              .insert(secretsTable)
-              .values(write.values)
-              .onConflictDoUpdate(write.conflict)
-              .returning({ id: secretsTable.id });
-            if (!row) {
-              throw new Error(
-                `Connector secret ${credential.name} is owned by another row`,
-              );
-            }
-          }
-          returnedSecretValues.set(target.name, value);
-          break;
-        }
-        case "connector-variable": {
-          if (prepared.sourceType !== "connector") {
-            throw new Error(
-              "Model provider refresh cannot write connector variables",
-            );
-          }
-          const credential = {
-            connectorId: prepared.connectorId,
-            storage: prepared.runtimeMethod.method.storage,
-            orgId: args.orgId,
-            userId: context.secretUserId,
-            name: target.name,
-            value,
-            description: null,
-            updatedDescription: null,
-          };
-          const write = connectorOwnedVariableWrite(credential);
-          const [row] = await db
-            .insert(variablesTable)
-            .values(write.values)
-            .onConflictDoUpdate(write.conflict)
-            .returning({ id: variablesTable.id });
-          if (!row) {
-            throw new Error(
-              `Connector variable ${credential.name} is owned by another row`,
-            );
-          }
-          break;
-        }
+      if (target.kind !== "secret") {
+        throw new Error(
+          "Model provider refresh cannot write connector variables",
+        );
       }
+      const secretWrite = {
+        orgId: args.orgId,
+        userId: context.secretUserId,
+        name: target.name,
+        value,
+        sourceId: args.sourceId,
+        runId: args.runId,
+        featureSwitchContext: args.featureSwitchContext,
+      };
+      await (async (): Promise<void> => {
+        const encryptedValue = await encryptStoredSecretValue(
+          secretWrite.value,
+          secretWrite.featureSwitchContext,
+        );
+        if (secretWrite.sourceId) {
+          const [account] = await db
+            .select({ id: modelProviderAccounts.id })
+            .from(modelProviderAccounts)
+            .where(providerSecretScope(secretWrite.sourceId, secretWrite))
+            .limit(1);
+          if (!account) {
+            return;
+          }
+          await db
+            .insert(modelProviderAccountSecrets)
+            .values({
+              modelProviderAccountId: secretWrite.sourceId,
+              name: secretWrite.name,
+              encryptedValue,
+              description: `Personal model provider account secret: ${secretWrite.name}`,
+            })
+            .onConflictDoUpdate({
+              target: [
+                modelProviderAccountSecrets.modelProviderAccountId,
+                modelProviderAccountSecrets.name,
+              ],
+              set: {
+                encryptedValue,
+                updatedAt: nowDate(),
+              },
+            });
+          return;
+        }
+        throw new Error(
+          "Personal subscription refresh requires an account identity",
+        );
+      })();
+      returnedSecretValues.set(target.name, value);
     }
     return returnedSecretValues;
   },
 );
 
+function connectorRefreshPublication(
+  prepared: BuiltinConnectorPreparedRefreshTokenContext,
+  state: RefreshState,
+) {
+  if (state.stateRevision === null || state.storageVersion === null) {
+    throw new Error("Connector refresh requires an account revision");
+  }
+  return {
+    connectorId: prepared.connectorId,
+    connectorSlug: prepared.connectorSlug,
+    runtimeMethod: prepared.runtimeMethod,
+    stateRevision: state.stateRevision,
+    storageVersion: state.storageVersion,
+  };
+}
+
 const markRefreshSuccess$ = command(async function markRefreshSuccess(
-  { set },
+  { get, set },
   args: RefreshAccessTokenArgs,
   prepared: PreparedRefreshTokenContext,
-  outputs: readonly ValidatedRefreshOutput[],
+  state: RefreshState,
   refresh: {
+    readonly validatedOutputs: readonly ValidatedRefreshOutput[];
+    readonly outputs: Readonly<Record<string, string | undefined>>;
     readonly expiresIn?: number;
     readonly scopes?: readonly string[];
   },
-): Promise<Record<string, string>> {
+): Promise<Record<string, string> | null> {
+  if (prepared.sourceType === "connector") {
+    const persisted = await set(
+      persistConnectorRefresh$,
+      {
+        connection: connectorRefreshPublication(prepared, state),
+        orgId: args.orgId,
+        userId: args.userId,
+        outputs: refresh.outputs,
+        expiresIn: refresh.expiresIn,
+        featureSwitchContext: args.featureSwitchContext,
+        defaultExpiresInMs: DEFAULT_ACCESS_TOKEN_EXPIRES_IN_SECS * 1000,
+        ...(refresh.scopes === undefined ? {} : { scopes: refresh.scopes }),
+      },
+      get(rootSignal$),
+    );
+    if (persisted.kind === "connection-changed") {
+      return null;
+    }
+    return Object.fromEntries(
+      refresh.validatedOutputs.flatMap(({ target, value }) => {
+        return target.kind === "secret" ? [[target.name, value]] : [];
+      }),
+    );
+  }
   const db = set(writeDb$);
   const { context } = prepared;
   const returnedSecretValues = await set(
-    persistRefreshOutputValues$,
+    persistModelProviderRefreshOutputValues$,
     args,
-    prepared,
     context,
-    outputs,
+    refresh.validatedOutputs,
   );
 
   const expiresAt = new Date(
     nowDate().getTime() +
       (refresh.expiresIn ?? DEFAULT_ACCESS_TOKEN_EXPIRES_IN_SECS) * 1000,
   );
-  if (prepared.sourceType === "model-provider") {
-    if (args.sourceId) {
-      await db
-        .update(modelProviderAccounts)
-        .set({
-          tokenExpiresAt: expiresAt,
-          needsReconnect: false,
-          lastRefreshErrorCode: null,
-          updatedAt: sql`clock_timestamp()`,
-        })
-        .where(
-          and(
-            eq(modelProviderAccounts.id, args.sourceId),
-            eq(modelProviderAccounts.orgId, args.orgId),
-            eq(modelProviderAccounts.userId, context.secretUserId),
-          ),
-        );
-      return Object.fromEntries(returnedSecretValues);
-    }
-    throw new Error(
-      "Personal subscription refresh requires an account identity",
-    );
+  if (args.sourceId) {
+    await db
+      .update(modelProviderAccounts)
+      .set({
+        tokenExpiresAt: expiresAt,
+        needsReconnect: false,
+        lastRefreshErrorCode: null,
+        updatedAt: sql`clock_timestamp()`,
+      })
+      .where(
+        and(
+          eq(modelProviderAccounts.id, args.sourceId),
+          eq(modelProviderAccounts.orgId, args.orgId),
+          eq(modelProviderAccounts.userId, context.secretUserId),
+        ),
+      );
+    return Object.fromEntries(returnedSecretValues);
   }
-
-  await db
-    .update(connectors)
-    .set({
-      ...(refresh.scopes === undefined
-        ? {}
-        : { oauthGrantedScopes: JSON.stringify(refresh.scopes) }),
-      tokenExpiresAt: expiresAt,
-      storageVersion: prepared.runtimeMethod.method.storage.version,
-      needsReconnect: false,
-      reconnectReason: null,
-      updatedAt: sql`clock_timestamp()`,
-    })
-    .where(
-      and(
-        eq(connectors.id, prepared.connectorId),
-        eq(connectors.orgId, args.orgId),
-        eq(connectors.userId, args.userId),
-        eq(connectors.connectorSlug, prepared.connectorSlug),
-      ),
-    );
-  return Object.fromEntries(returnedSecretValues);
+  throw new Error("Personal subscription refresh requires an account identity");
 });
 
 const markRefreshFailure$ = command(async function markRefreshFailure(
-  { set },
+  { get, set },
   args: RefreshAccessTokenArgs,
-  context: RefreshTokenContext,
+  prepared: PreparedRefreshTokenContext,
+  state: RefreshState,
   failure: {
     readonly errorCode: string | null;
     readonly failureReason: FirewallAuthFailureReason | undefined;
     readonly connectorReconnectReason: ConnectorCredentialReconnectReason | null;
   },
-): Promise<void> {
+): Promise<boolean> {
   const db = set(writeDb$);
   const { errorCode, failureReason, connectorReconnectReason } = failure;
   // A transient outage changed no credential or authority.
   if (failureReason === "upstream_provider") {
-    return;
+    return true;
   }
-  if (args.sourceType === "model-provider") {
+  if (prepared.sourceType === "model-provider") {
     const updates = {
       needsReconnect: true,
       lastRefreshErrorCode: errorCode,
@@ -2382,38 +2329,58 @@ const markRefreshFailure$ = command(async function markRefreshFailure(
           and(
             eq(modelProviderAccounts.id, args.sourceId),
             eq(modelProviderAccounts.orgId, args.orgId),
-            eq(modelProviderAccounts.userId, context.secretUserId),
+            eq(modelProviderAccounts.userId, prepared.context.secretUserId),
           ),
         );
-      return;
+      return true;
     }
     throw new Error(
       "Personal subscription failure requires an account identity",
     );
   }
 
-  const connectorSlug = args.accessSourceKey;
-  const connectorId =
-    args.connectorAccessBySlug.get(connectorSlug)?.connectorId;
-  if (connectorId === undefined) {
-    return;
-  }
-  await db
-    .update(connectors)
-    .set({
-      needsReconnect: true,
+  return set(
+    markConnectorCredentialNeedsReconnectAfterRefreshFailure$,
+    {
+      connection: connectorRefreshPublication(prepared, state),
+      orgId: args.orgId,
+      userId: args.userId,
       reconnectReason: connectorReconnectReason,
-      updatedAt: sql`clock_timestamp()`,
-    })
-    .where(
-      and(
-        eq(connectors.orgId, args.orgId),
-        eq(connectors.userId, args.userId),
-        eq(connectors.id, connectorId),
-        eq(connectors.connectorSlug, connectorSlug),
-      ),
-    );
+    },
+    get(rootSignal$),
+  );
 });
+
+const resolveRefreshPublicationLost$ = command(
+  async function resolveRefreshPublicationLost(
+    { set },
+    args: RefreshAccessTokenArgs,
+    prepared: PreparedRefreshTokenContext,
+  ): Promise<RefreshAccessTokenResult> {
+    const state = currentPreparedRefreshState({
+      refreshArgs: args,
+      prepared,
+      state: await set(loadRefreshState$, args, prepared.context),
+    });
+    if (!state) {
+      return sourceMissingResult();
+    }
+    if (state.needsReconnect) {
+      return refreshFailedResult("reconnect_required");
+    }
+    if (
+      tokenExpiresAtNeedsRefresh(state.tokenExpiresAt) ||
+      !allRuntimeOutputsAvailable({ context: prepared.context, state })
+    ) {
+      return refreshFailedResult("upstream_provider");
+    }
+    return currentRefreshAccessResult({
+      accessSourceKey: args.accessSourceKey,
+      context: prepared.context,
+      state,
+    });
+  },
+);
 
 // Refresh-failure diagnostics follow one rule: a `reconnect_required` outcome
 // is already visible as persisted reconnect state, so it writes no log. An
@@ -2718,19 +2685,25 @@ const refreshStoredAccessToken$ = command(
 
     if (missingRefreshInputNames(state).length > 0) {
       const missingRefreshArgs = args.refreshArgs;
-      const missingRefreshContext = args.prepared.context;
       return (async (): Promise<RefreshAccessTokenResult> => {
-        await set(
+        const marked = await set(
           markRefreshFailure$,
           missingRefreshArgs,
-          missingRefreshContext,
+          args.prepared,
+          state,
           {
             errorCode: null,
             failureReason: "reconnect_required",
             connectorReconnectReason: null,
           },
         );
-        return refreshTokenMissingResult();
+        return marked
+          ? refreshTokenMissingResult()
+          : set(
+              resolveRefreshPublicationLost$,
+              missingRefreshArgs,
+              args.prepared,
+            );
       })();
     }
 
@@ -2836,8 +2809,16 @@ const refreshPreparedStoredAccessToken$ = command(
         attemptCount,
         firstProviderStatus,
       });
-      await set(markRefreshFailure$, refreshArgs, prepared.context, failure);
-      return refreshFailedResult(failure.failureReason);
+      const marked = await set(
+        markRefreshFailure$,
+        refreshArgs,
+        prepared,
+        state,
+        failure,
+      );
+      return marked
+        ? refreshFailedResult(failure.failureReason)
+        : set(resolveRefreshPublicationLost$, refreshArgs, prepared);
     }
 
     const outputValidation = validateRefreshResultOutputs({
@@ -2861,7 +2842,7 @@ const refreshPreparedStoredAccessToken$ = command(
           attemptCount,
         },
       );
-      await set(markRefreshFailure$, refreshArgs, prepared.context, {
+      await set(markRefreshFailure$, refreshArgs, prepared, state, {
         errorCode: null,
         failureReason: "upstream_provider",
         connectorReconnectReason: null,
@@ -2873,9 +2854,12 @@ const refreshPreparedStoredAccessToken$ = command(
       markRefreshSuccess$,
       refreshArgs,
       prepared,
-      outputValidation.outputs,
-      refreshResult.value,
+      state,
+      { ...refreshResult.value, validatedOutputs: outputValidation.outputs },
     );
+    if (returnedSecretValues === null) {
+      return set(resolveRefreshPublicationLost$, refreshArgs, prepared);
+    }
     if (retryAttempted && refreshArgs.accessSourceKey === "gmail") {
       L.info("gmail token refresh recovered", {
         accessSourceKey: "gmail",
@@ -2920,8 +2904,6 @@ const refreshAccessTokenForSource$ = command(
         : { ok: false, reason: preparation.reason };
     }
     const { prepared } = preparation;
-    // Ordinary refresh with plain writes: concurrent refreshes resolve by
-    // last-writer-wins, and a lost one-use refresh token requires reconnect.
     const result = await set(refreshStoredAccessToken$, {
       refreshArgs: args,
       prepared,
