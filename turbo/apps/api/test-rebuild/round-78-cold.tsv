@@ -2,3 +2,5 @@ test_file	case_id	evidence	cold_samples_ms	cold_median_ms	cold_max_ms	selected_t
 src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-003	old-repair-baseline-800	965.3,964.7,983.2	965.3	983.2	800	3
 src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-003	old-repair-probe-1000	1032.6,946.0,806.3	946.0	1032.6	1000	1
 src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-003	old-repair-repeat-1000	803.7,735.4,855.1	803.7	855.1	1000	0
+src/signals/routes/__tests__/chat-events-antigravity-execution.test.ts	pf-273	first-sweep-original-shape	896.3,781.4,1048.9	896.3	1048.9	split-or-slow-setup	0
+src/signals/routes/__tests__/chat-events-antigravity-execution.test.ts	pf-273	first-accepted	839.1,731.7,784.3	784.3	839.1	1000	0

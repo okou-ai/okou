@@ -9,7 +9,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -321,6 +324,96 @@ describe("Antigravity execution", () => {
             [200],
           );
         }
+      });
+    },
+  );
+  it(
+    "pf-273 groups interleaved clips in one leading voice block before the ordered text during steering",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const bucket = env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
+      if (!bucket) {
+        throw new Error("Expected the private audio upload bucket");
+      }
+      const { actor, owner, provision, storage } = prepareAntigravityMember();
+      await owner.run(async () => {
+        await provision();
+        async function upload(name: string, uploadBucket: string) {
+          const filename = `${name}.wav`;
+          const bytes = Buffer.from(`RIFF-${name}`);
+          const prepared = await fixture.chat.prepareUpload(actor, {
+            filename,
+            contentType: "audio/wav",
+            size: bytes.byteLength,
+          });
+          storage.addObject({
+            bucket: uploadBucket,
+            key: `private-artifacts/${prepared.id}/${filename}`,
+            contentType: "audio/wav",
+            size: bytes.byteLength,
+            body: bytes,
+          });
+          await fixture.chat.completeUpload(actor, { id: prepared.id });
+          return prepared.id;
+        }
+        const [run, first, second] = await Promise.all([
+          fixture.sendChatRun(actor, {
+            model: "gemini-4-neon",
+            prompt: "Prepare the meeting notes",
+          }),
+          upload("morning", bucket),
+          upload("afternoon", bucket),
+        ]);
+        const { execution } = await fixture.runExecution(run.runId);
+        owner.rememberExecution(run.runId, execution.sandboxToken);
+        expect(execution.cliAgentType).toBe("antigravity");
+        const sent = await fixture.chat.requestSendEvent(
+          actor,
+          {
+            threadId: run.threadId,
+            prompt: "Add the morning brief and the afternoon agenda",
+            clientEventId: randomUUID(),
+            hasTextContent: true,
+            userMessage: {
+              version: 1,
+              parts: [
+                { type: "text", text: "Add the morning brief" },
+                { type: "voice", clips: [{ fileId: first }] },
+                { type: "text", text: "and the afternoon agenda" },
+                { type: "voice", clips: [{ fileId: second }] },
+              ],
+            },
+          },
+          [201],
+        );
+        expect(sent.status).toBe(201);
+        const headers = { authorization: `Bearer ${execution.sandboxToken}` };
+        const steer = await accept(
+          runnersSteerApi.next({ headers, params: { runId: run.runId } }),
+          [200],
+        );
+        const input = steer.body.input;
+        if (!input?.eventId) {
+          throw new Error("The Runner should receive a steerable voice input");
+        }
+        expect(input.prompt.match(/\[Voice message\]/gu)).toHaveLength(1);
+        expect(input.prompt).toMatch(/^\[Voice message\]/u);
+        const command = `okou transcribe ${VOICE_TRANSCRIPTION_MODEL} --file-id ${first} --file-id ${second}`;
+        expect(input.prompt).toContain(command);
+        expect(input.prompt.indexOf(command)).toBeLessThan(
+          input.prompt.indexOf("Add the morning brief"),
+        );
+        expect(input.prompt.indexOf("Add the morning brief")).toBeLessThan(
+          input.prompt.indexOf("and the afternoon agenda"),
+        );
+        await accept(
+          runnersSteerApi.steered({
+            headers,
+            params: { runId: run.runId, eventId: input.eventId },
+            body: {},
+          }),
+          [200],
+        );
       });
     },
   );
