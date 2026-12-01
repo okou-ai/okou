@@ -24,6 +24,7 @@ import { mcpConnectorsRoutes } from "../mcp-connectors";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import {
   createConnectorBddApi,
+  manualHttpCustomConnectorCreateBody,
   mockAutomaticMcpOAuthProvider,
 } from "./helpers/api-bdd-connectors";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -371,5 +372,67 @@ test(
       },
     ]);
     await scene.finish();
+  },
+);
+
+test(
+  "pf-204 updates the connector check for a live Run after the member disconnects the overlapping builtin",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const fixture: { customId?: string } = {};
+    const owner = await publicChatActor(context, {
+      beforeWorkspaceCleanup: async (actor) => {
+        if (fixture.customId) {
+          await connectors.deleteCustomConnector(actor, fixture.customId);
+        }
+      },
+    });
+    const { actor } = owner;
+    const base = "https://release-reap.example.org/v1";
+    await connectors.connectManualGrant(actor, "reap", "api-token", {
+      apiKey: "synthetic-reap-account",
+      apiBaseUrl: base,
+    });
+    const overlay = await connectors.createCustomConnector(
+      actor,
+      manualHttpCustomConnectorCreateBody({
+        displayName: "Release workspace connector",
+        prefixTemplates: [`${base}/`],
+        permissionBundleRef: "builtin:slack@1",
+      }),
+    );
+    fixture.customId = overlay.id;
+    await connectors.setCustomConnectorValues(actor, overlay.id, [
+      { key: "secret", kind: "secret", value: "synthetic-overlay-account" },
+    ]);
+    const live = await launch(owner, "Review the connected release tools");
+    const requested = {
+      mode: "url",
+      method: "POST",
+      url: `${base}/chat.postMessage`,
+      includeCustomConnectors: true,
+    } as const;
+    expect((await live.check(requested)).body).toMatchObject({
+      outcome: "ambiguous",
+    });
+    await connectors.deleteDefaultBuiltinConnectorAccount(actor, "reap");
+    const after = await live.check(requested);
+    expect(after.body).toMatchObject({
+      outcome: "resolved",
+      connector: { target: { kind: "custom", customConnectorId: overlay.id } },
+    });
+    expect(JSON.stringify(after.body)).not.toContain(
+      "synthetic-overlay-account",
+    );
+    expect(
+      (await live.check({ ...requested, target: reap })).body,
+    ).toStrictEqual({
+      outcome: "target-unavailable",
+      target: reap,
+      reason: "connector-unavailable",
+    });
+    await expect(runs.readRun(actor, live.run.runId)).resolves.toMatchObject({
+      status: "running",
+    });
   },
 );
