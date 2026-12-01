@@ -52,7 +52,7 @@ async function scene(tier: "pro" | "team" = "pro") {
     maxConcurrent: 4,
   });
   const funded = new Set<string>();
-  async function launch(actor: ApiTestUser) {
+  async function launch(actor: ApiTestUser, model?: "claude-sonnet-5-5") {
     if (!actor.orgId) {
       throw new Error("Expected a workspace-scoped caller");
     }
@@ -61,9 +61,10 @@ async function scene(tier: "pro" | "team" = "pro") {
       await runs.grantProEntitlement(actor, { tier });
       funded.add(actor.orgId);
     }
-    await runs.ensurePersonalSubscriptionModel(actor);
+    await runs.ensurePersonalSubscriptionModel(actor, { model });
     const sent = await chat.sendChatRun(actor, {
       prompt: "Review the deployment plan",
+      model,
     });
     const execution = await runs.nextReceivedExecution(runnerGroup);
     owner.rememberExecution(execution.runId, execution.sandboxToken);
@@ -213,13 +214,14 @@ async function clerkDelivery() {
     type:
       | "organizationMembership.deleted"
       | "user.deleted"
+      | "user.banned"
       | "organization.deleted",
     data: object,
   ) => {
     const body = JSON.stringify({ object: "event", type, data });
     const id = `msg_${randomUUID()}`;
     const timestamp = new Date(now());
-    await accept(
+    const receipt = await accept(
       clerk.post({
         body,
         extraHeaders: {
@@ -231,8 +233,84 @@ async function clerkDelivery() {
       [200],
     );
     await flushWaitUntilForTest();
+    return receipt.body;
   };
 }
+
+test(
+  "runner-cancellation-004 keeps the Runner's cooperative cancellation after the realtime notice fails",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const actor = bdd.user();
+    const owned = await scene();
+    const execution = await owned.launch(actor);
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, null),
+    );
+
+    let realtimeFailed = false;
+    context.mocks.ably.publish.mockImplementation((event, payload) => {
+      if (event === "cancel" && !realtimeFailed) {
+        expect(payload).toStrictEqual({
+          runId: execution.runId,
+          mode: "cooperative",
+        });
+        realtimeFailed = true;
+        return Promise.reject(
+          new Error("Realtime provider is temporarily unavailable"),
+        );
+      }
+      return Promise.resolve(undefined);
+    });
+    await runs.requestCancelRun(actor, execution.runId, [200]);
+    await runs.requestCancelRun(actor, execution.runId, [200]);
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, "cooperative"),
+    );
+    expect(realtimeFailed).toBeTruthy();
+    await acknowledge(execution);
+  },
+);
+
+test(
+  "webhooks-callbacks.bdd-061 stops a banned owner's Run and leaves the paid term set to expire",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const actor = bdd.user({ orgRole: "org:admin" });
+    const owned = await scene();
+    const execution = await owned.launch(actor);
+    context.mocks.stripe.subscriptions.list.mockResolvedValue({
+      object: "list",
+      url: "/v1/subscriptions",
+      has_more: false,
+      data: [],
+    });
+    const deliver = await clerkDelivery();
+    await expect(deliver("user.banned", { id: actor.userId })).resolves.toBe(
+      "OK",
+    );
+
+    await expect(runs.readRun(actor, execution.runId)).resolves.toMatchObject({
+      status: "cancelled",
+    });
+    await assertActiveRuns(actor, 1);
+    expect(context.mocks.stripe.subscriptions.update).toHaveBeenCalledWith(
+      expect.any(String),
+      { cancel_at_period_end: true },
+    );
+    expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    await callbacks.requestAgentComplete(
+      { runId: execution.runId, exitCode: 137 },
+      { authorization: `Bearer ${execution.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+    await assertActiveRuns(actor, 0);
+    await expect(runs.readRun(actor, execution.runId)).resolves.toMatchObject({
+      status: "cancelled",
+    });
+  },
+);
 
 test(
   "runner-cancellation-001 reconciles cooperative intent through completion for the original Runner",
@@ -411,6 +489,63 @@ test(
     );
     await expect(readMode(owned, second)).resolves.toStrictEqual(
       present(second, "hard"),
+    );
+  },
+);
+
+test(
+  "webhooks-callbacks.bdd-059 cancels a deleted admin's Run while the peer keeps their Chat, Run and Pro plan",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const admin = bdd.user({ orgRole: "org:admin" });
+    if (!admin.orgId) {
+      throw new Error("Expected the admin's Pro workspace");
+    }
+    const peer = bdd.user({ orgId: admin.orgId, orgRole: "org:member" });
+    const owned = await scene("pro");
+    const adminRun = await owned.launch(admin);
+    await bdd.completeOnboarding(peer);
+    const peerRun = await owned.launch(peer, "claude-sonnet-5-5");
+    const threadId = executionEnvironment(peerRun).OKOU_CHAT_THREAD_ID;
+    if (!threadId) {
+      throw new Error("Expected the peer's Chat");
+    }
+    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
+      data: [],
+    });
+    context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
+      {
+        data: [
+          {
+            role: "org:member",
+            organization: { id: admin.orgId },
+            publicUserData: { userId: peer.userId },
+          },
+        ],
+      },
+    );
+    context.mocks.stripe.subscriptions.update.mockClear();
+    context.mocks.stripe.subscriptions.cancel.mockClear();
+    const deliver = await clerkDelivery();
+    await expect(deliver("user.deleted", { id: admin.userId })).resolves.toBe(
+      "OK",
+    );
+
+    expect(context.mocks.stripe.subscriptions.update).not.toHaveBeenCalled();
+    expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    await expect(runs.readBillingStatus(peer)).resolves.toMatchObject({
+      tier: "pro",
+      hasSubscription: true,
+    });
+    const metadata = await chat.chat.readThreadMetadata(peer, threadId);
+    expect(metadata.id).toBe(threadId);
+    await expect(runs.readRun(peer, peerRun.runId)).resolves.toMatchObject({
+      runId: peerRun.runId,
+      status: "running",
+      source: { model: "claude-sonnet-5-5" },
+    });
+    await expect(readMode(owned, adminRun)).resolves.toStrictEqual(
+      present(adminRun, "hard"),
     );
   },
 );
