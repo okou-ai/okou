@@ -1466,6 +1466,7 @@
       "grantsTable": {
         "credits": "Crediti",
         "date": "Data",
+        "expires": "Scadenza",
         "left": "Rimanenti"
       },
       "member": "Membro",
