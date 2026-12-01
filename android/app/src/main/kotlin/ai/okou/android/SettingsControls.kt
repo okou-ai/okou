@@ -225,14 +225,16 @@ internal fun SettingsRow(
                         ),
                 )
             }
-            if (valueBelowTitle && value != null) {
+            if (valueBelowTitle && (value != null || reserveValueSpace)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    valueLeading?.invoke()
+                    if (value != null) valueLeading?.invoke()
                     Text(
-                        value,
+                        value.orEmpty(),
+                        modifier =
+                            if (value == null) Modifier.clearAndSetSemantics {} else Modifier,
                         color = muted,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = valueMaxLines,
@@ -241,22 +243,24 @@ internal fun SettingsRow(
                 }
             }
         }
-        if (!valueBelowTitle && value != null) {
+        if (!valueBelowTitle && (value != null || reserveValueSpace)) {
             Row(
                 modifier = if (reserveValueSpace) Modifier.weight(0.8f) else Modifier,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
             ) {
-                valueLeading?.invoke()
-                Text(
-                    value,
-                    Modifier.widthIn(max = valueMaxWidth),
-                    color = muted,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.End,
-                    maxLines = valueMaxLines,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (value != null) {
+                    valueLeading?.invoke()
+                    Text(
+                        value,
+                        Modifier.widthIn(max = valueMaxWidth),
+                        color = muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.End,
+                        maxLines = valueMaxLines,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         if (showChevron)
