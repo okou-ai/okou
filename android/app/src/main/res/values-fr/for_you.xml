@@ -46,4 +46,8 @@
         <item quantity="many">Mis en pause après %d d’échecs consécutifs.</item>
         <item quantity="other">Mis en pause après %d échecs consécutifs.</item>
     </plurals>
+    <string name="for_you_credit_expiry_week">Vos crédits achetés expirent dans les 7 prochains jours</string>
+    <string name="for_you_credit_expiry_last_day">Vos crédits achetés expirent dans les 24 prochaines heures</string>
+    <string name="for_you_credit_expiry_acknowledge">Compris</string>
+    <string name="for_you_credit_expiry_balance">Le solde qui arrive à expiration est de %1$s crédits. Utilisez-le avant le %2$s.</string>
 </resources>

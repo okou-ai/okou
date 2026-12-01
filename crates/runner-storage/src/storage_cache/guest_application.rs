@@ -86,7 +86,6 @@ impl GuestStorageInput {
                 storages: decoded_storages,
                 artifacts: decoded_artifacts,
                 cleanup_paths: Vec::new(),
-                instruction_cleanups: Vec::new(),
                 archive_readiness: None,
             },
             files: std::mem::take(&mut self.initial.files),

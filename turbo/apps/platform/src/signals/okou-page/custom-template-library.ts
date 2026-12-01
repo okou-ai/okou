@@ -112,10 +112,6 @@ export const reloadCustomTemplates$ = command(({ get, set }) => {
  * so both scopes are subscribed. Its name predates this catalog and says
  * presentation; what it reports is that a server-owned template catalog
  * changed, and renaming it is a change of its own.
- *
- * `runOnSubscribe` closes the window between the first read of the catalog and
- * the subscription attaching, which is the window a publish would otherwise
- * have to land in to be missed until the next mutation.
  */
 export const subscribeCustomTemplatesChanged$ = command(
   ({ set }, signal: AbortSignal): void => {
@@ -126,7 +122,6 @@ export const subscribeCustomTemplatesChanged$ = command(
           scope,
           topic: "presentationTemplatesChanged",
           invalidations: [reloadCustomTemplates$],
-          options: { runOnSubscribe: true },
         },
         signal,
       );

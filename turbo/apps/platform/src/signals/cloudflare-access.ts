@@ -129,11 +129,6 @@ export const cloudflareAccessConfigs$ = computed(async (get) => {
     : null;
 });
 
-const catchUpCloudflareAccess$ = command(({ set }) => {
-  set(invalidateCloudflareAccess$);
-  return false;
-});
-
 const onCloudflareAccessChanged$ = command(
   async ({ get, set }, payload: unknown, signal: AbortSignal) => {
     const parsed = cloudflareAccessChangedPayloadSchema.safeParse(payload);
@@ -156,8 +151,6 @@ export const subscribeCloudflareAccessChanged$ = command(
       {
         topic: "cloudflare-access:changed",
         loopCommand$: onCloudflareAccessChanged$,
-        initializeCommand$: catchUpCloudflareAccess$,
-        options: { runOnSubscribe: true },
       },
       signal,
     );

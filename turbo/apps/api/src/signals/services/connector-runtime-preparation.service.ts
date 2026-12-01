@@ -34,8 +34,19 @@ import type { CustomConnectorExecutionDefinition } from "./custom-connector-defi
 import { effectiveCustomConnectorPermissionBundleRef } from "./feishu-custom-connector-permissions";
 import { networkPolicyForFirewallPolicy } from "./firewall-network-policy.service";
 
+type CustomConnectorRuntimeApi = ExpandedFirewallConfig["apis"][number] & {
+  readonly networkIntent: CustomConnectorNetworkIntent;
+};
+
+export type CustomConnectorFirewallConfig = Omit<
+  ExpandedFirewallConfig,
+  "apis"
+> & {
+  readonly apis: CustomConnectorRuntimeApi[];
+};
+
 export interface CustomConnectorRuntimeContext {
-  readonly firewalls: readonly ExpandedFirewallConfig[];
+  readonly firewalls: readonly CustomConnectorFirewallConfig[];
   readonly reservedSecretAliases: Record<string, true> | undefined;
   readonly permissionPolicies: FirewallPolicies | undefined;
   readonly targets: readonly ConnectorRuntimeTargetRegistration[];
@@ -228,7 +239,7 @@ type BuiltCustomConnectorRuntimeRow =
         ConnectorRuntimeTargetRegistration,
         { readonly kind: "custom" }
       >;
-      readonly firewall: ExpandedFirewallConfig;
+      readonly firewall: CustomConnectorFirewallConfig;
       readonly permissionPolicy: FirewallPolicy | undefined;
     }
   | {
@@ -418,7 +429,7 @@ export function orderedCustomConnectorRuntimeRows(
 export function buildCustomConnectorRuntimeContext(
   args: BuildCustomConnectorRuntimeContextArgs,
 ): CustomConnectorRuntimeContext {
-  const firewalls: ExpandedFirewallConfig[] = [];
+  const firewalls: CustomConnectorFirewallConfig[] = [];
   const reservedSecretAliases: Record<string, true> = {};
   const permissionPolicies: FirewallPolicies = {};
   const targets: ConnectorRuntimeTargetRegistration[] = [];
@@ -463,6 +474,7 @@ type CustomConnectorRuntimeFirewall = Omit<
 > & {
   readonly apis: (Firewall["apis"][number] & {
     readonly id: string;
+    readonly networkIntent: CustomConnectorNetworkIntent;
   })[];
 };
 
@@ -550,31 +562,34 @@ export function resolveConnectorNetworkPolicy(args: {
 export function runtimeFirewall(firewall: ExpandedFirewallConfig): Firewall {
   return {
     name: firewall.name,
-    apis: firewall.apis.map((api) => {
-      return {
-        base: api.base,
-        ...(api.hostPolicy !== undefined ? { hostPolicy: api.hostPolicy } : {}),
-        auth: api.auth,
-        ...(api.networkIntent ? { networkIntent: api.networkIntent } : {}),
-        permissions: api.permissions ?? [],
-      };
-    }),
+    apis: firewall.apis.map(runtimeFirewallApi),
+  };
+}
+
+function runtimeFirewallApi(
+  api: ExpandedFirewallConfig["apis"][number],
+): Firewall["apis"][number] {
+  return {
+    base: api.base,
+    ...(api.hostPolicy !== undefined ? { hostPolicy: api.hostPolicy } : {}),
+    auth: api.auth,
+    permissions: api.permissions ?? [],
   };
 }
 
 export function customConnectorRuntimeFirewall(
-  firewall: ExpandedFirewallConfig,
+  firewall: CustomConnectorFirewallConfig,
 ): CustomConnectorRuntimeFirewall {
-  const runtime = runtimeFirewall(firewall);
   return {
-    ...runtime,
+    name: firewall.name,
     ...(firewall.placeholders === undefined
       ? {}
       : { placeholders: firewall.placeholders }),
-    apis: runtime.apis.map((api, index) => {
+    apis: firewall.apis.map((api, index) => {
       return {
-        id: `${runtime.name}:${index}`,
-        ...api,
+        id: `${firewall.name}:${index}`,
+        ...runtimeFirewallApi(api),
+        networkIntent: api.networkIntent,
       };
     }),
   };

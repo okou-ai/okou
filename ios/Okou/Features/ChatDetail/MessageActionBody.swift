@@ -14,6 +14,13 @@ enum MessageActionBody {
     case mailDraft(String)
     case computerAuthorization(ChatComputerAuthorizationAction)
     case sshAuthorization(ChatSSHAuthorizationAction)
+    case vncAuthorization(ChatVNCAuthorizationAction)
+    case browserSession(ChatBrowserSessionAction)
+    case browserUserAction(ChatBrowserUserActionLink)
+    case bankingAction(ChatBankingAction)
+    case walletAction(ChatWalletAction)
+    case subscriptionReset(ChatSubscriptionResetAction)
+    case planUpgrade(ChatPlanUpgradeAction)
     case remoteDeviceApproval(ChatRemoteDeviceApprovalAction)
   }
 
@@ -113,14 +120,40 @@ enum MessageActionBody {
     -> Block?
   {
     if let approval = approvalBlock(value, webURL: webURL) { return approval }
-    let deviceApproval = ChatRemoteDeviceApprovalAction.parse(
+    if let deviceApproval = ChatRemoteDeviceApprovalAction.parse(
       value, webURL: webURL, threadID: threadID)
-    if let deviceApproval { return .remoteDeviceApproval(deviceApproval) }
+    {
+      return .remoteDeviceApproval(deviceApproval)
+    }
     if let action = ChatSSHAuthorizationAction.parse(value, webURL: webURL, threadID: threadID) {
       return .sshAuthorization(action)
     }
-    let computer = ChatComputerAuthorizationAction.parse(value, webURL: webURL, threadID: threadID)
-    if let computer { return .computerAuthorization(computer) }
+    if let action = ChatVNCAuthorizationAction.parse(value, webURL: webURL, threadID: threadID) {
+      return .vncAuthorization(action)
+    }
+    if let action = ChatBrowserUserActionLink.parse(value, webURL: webURL, threadID: threadID) {
+      return .browserUserAction(action)
+    }
+    if let action = ChatBrowserSessionAction.parse(value, webURL: webURL) {
+      return .browserSession(action)
+    }
+    if let action = ChatBankingAction.parse(value, webURL: webURL, threadID: threadID) {
+      return .bankingAction(action)
+    }
+    if let action = ChatWalletAction.parse(value) {
+      return .walletAction(action)
+    }
+    if let action = ChatSubscriptionResetAction.parse(value, webURL: webURL) {
+      return .subscriptionReset(action)
+    }
+    if let action = ChatPlanUpgradeAction.parse(value, webURL: webURL) {
+      return .planUpgrade(action)
+    }
+    if let computer = ChatComputerAuthorizationAction.parse(
+      value, webURL: webURL, threadID: threadID)
+    {
+      return .computerAuthorization(computer)
+    }
     return ChatConnectorAction.parse(value, webURL: webURL, threadID: threadID)
       .map(Block.connector)
   }

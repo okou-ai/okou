@@ -85,6 +85,20 @@ final class ForYouFeedTests: XCTestCase {
     XCTAssertNil(try event("").disabledAt)
   }
 
+  func testPurchasedCreditReminderDecodesTheBalanceAndDeadline() throws {
+    let json = #"""
+      {"id":"reminder","type":"event","content":{"eventType":"purchased-credit-expiry",
+      "daysBeforeExpiry":1,"remainingCredits":1250,"creditExpiresAt":"2030-01-31T13:42:00.000Z"}}
+      """#
+    let card = try APIClient.decoder().decode(ForYouCard.self, from: Data(json.utf8))
+    guard case .creditExpiry(let event) = card.content else {
+      return XCTFail("Expected a purchased credit reminder")
+    }
+    XCTAssertEqual(event.remainingCredits, 1250)
+    XCTAssertEqual(event.daysBeforeExpiry, 1)
+    XCTAssertEqual(event.creditExpiresAt, ISO8601DateFormatter().date(from: "2030-01-31T13:42:00Z"))
+  }
+
   func testNewFeedAndEventTypesCanBeSkipped() throws {
     for json in [
       #"{"id":"new","type":"news","content":{}}"#,

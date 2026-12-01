@@ -4044,6 +4044,14 @@
       "viewAutomation": "Automatisierung anzeigen",
       "workspaceFallback": "Ursprünglicher Arbeitsbereich"
     },
+    "creditExpiry": {
+      "acknowledge": "Verstanden",
+      "dismissFailed": "Die Erinnerung konnte nicht geschlossen werden. Versuche es erneut.",
+      "expiresAt": "Gültig bis",
+      "expiringCredits": "Verfallende Credits",
+      "lastDay": "Gekaufte Credits verfallen innerhalb von 24 Stunden",
+      "week": "Gekaufte Credits verfallen innerhalb von 7 Tagen"
+    },
     "retry": "Erneut versuchen"
   },
   "friendReferrals": {

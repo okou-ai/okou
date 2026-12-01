@@ -4044,6 +4044,14 @@
       "viewAutomation": "ऑटोमेशन देखें",
       "workspaceFallback": "मूल वर्कस्पेस"
     },
+    "creditExpiry": {
+      "acknowledge": "ठीक है",
+      "dismissFailed": "रिमाइंडर बंद नहीं हो सका। फिर से कोशिश करें।",
+      "expiresAt": "समाप्ति का समय",
+      "expiringCredits": "समाप्त होने वाले क्रेडिट",
+      "lastDay": "खरीदे गए क्रेडिट 24 घंटों के भीतर समाप्त हो जाएंगे",
+      "week": "खरीदे गए क्रेडिट 7 दिनों के भीतर समाप्त हो जाएंगे"
+    },
     "retry": "फिर कोशिश करें"
   },
   "friendReferrals": {

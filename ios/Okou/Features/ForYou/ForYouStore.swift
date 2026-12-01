@@ -121,6 +121,14 @@ final class ForYouStore {
     }
   }
 
+  func dismissEvent(_ card: ForYouCard) async {
+    await perform {
+      try await feed.dismissEvent(card.id)
+      record(card)
+      remove(card)
+    }
+  }
+
   func resolve(_ card: ForYouCard, event: ForYouAutomation, enable: Bool) async {
     await perform {
       try await feed.resolve(event, cardID: card.id, enable: enable)

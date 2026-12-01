@@ -35,7 +35,10 @@ export const feedItems = pgTable(
   (table) => {
     return [
       primaryKey({ columns: [table.orgId, table.userId, table.id] }),
-      check("feed_items_type", sql`${table.type} IN ('suggestion', 'event')`),
+      check(
+        "feed_items_type",
+        sql`${table.type} IN ('suggestion', 'event', 'purchased-credit-expiry')`,
+      ),
       check(
         "feed_items_suggestion_state",
         sql`${table.type} <> 'suggestion' OR (
@@ -70,6 +73,21 @@ export const feedItems = pgTable(
           AND jsonb_typeof(${table.content}->'recoveryScheduled') = 'boolean'
         ) IS TRUE`,
       ),
+      check(
+        "feed_items_purchased_credit_expiry",
+        sql`${table.type} <> 'purchased-credit-expiry' OR (
+          ${table.expiresAt} IS NOT NULL
+          AND ${table.state}->>'status' IN ('active', 'dismissed')
+          AND ${table.content}->>'eventType' = 'purchased-credit-expiry'
+          AND ${table.content}->'daysBeforeExpiry' IN ('7'::jsonb, '1'::jsonb)
+          AND jsonb_typeof(${table.content}->'creditExpiresAt') = 'string'
+          AND jsonb_typeof(${table.content}->'remainingCredits') = 'number'
+        ) IS TRUE`,
+      ),
+      index("feed_items_purchased_credit_expiry_order")
+        .on(table.expiresAt, table.orgId, table.userId, table.id)
+        .where(sql`${table.type} = 'purchased-credit-expiry'`)
+        .concurrently(),
       index("feed_items_active_events")
         .on(
           table.orgId,

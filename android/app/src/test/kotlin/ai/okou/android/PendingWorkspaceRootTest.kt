@@ -103,6 +103,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
     var organizationResponse = CompletableDeferred<Unit>()
     @Volatile var listResponse = CompletableDeferred<Unit>()
     val listRequested = CompletableDeferred<Unit>()
+    var projectResponse = CompletableDeferred(Unit)
     var preferencesResponse = CompletableDeferred<Unit>()
     @Volatile private var editTail = ChatEvents(emptyList(), false)
 
@@ -124,6 +125,9 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
         }
         chatService =
             object : TestChatService() {
+
+                override suspend fun projectSnapshot() =
+                    super.projectSnapshot().also { projectResponse.await() }
 
                 override suspend fun chatEvents(since: Long?): ChatEvents {
                     listRequested.complete(Unit)
@@ -236,7 +240,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
         super.onCreate()
     }
 
-    private fun recordEdit(event: String) {
+    protected fun recordEdit(event: String) {
         editTail = Json.decodeFromString("""{"events":[$event],"hasMore":false}""")
     }
 

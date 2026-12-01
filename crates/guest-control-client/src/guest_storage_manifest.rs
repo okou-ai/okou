@@ -242,17 +242,24 @@ fn decode_storage_manifest_response(
 
     let decoded = decode_guest_storage_manifest_result(&response.payload)
         .map_err(protocol_error::invalid_data)?;
-    let resource_absent =
-        serde_json::from_slice::<StorageResourceAvailability>(decoded.resource_summary)
-            .ok()
-            .and_then(|metadata| metadata.storage_resource_available)
-            == Some(false);
     let resources = if decoded.resource_summary.is_empty() {
         None
     } else {
-        match serde_json::from_slice::<StorageResourceUsage>(decoded.resource_summary) {
-            Ok(resources) if resources.matches_request(run_id, response.seq) => Some(resources),
-            _ if resource_absent => None,
+        let snapshot =
+            serde_json::from_slice::<StorageResourceAvailability>(decoded.resource_summary)
+                .and_then(|metadata| {
+                    if metadata.storage_resource_available {
+                        serde_json::from_slice::<StorageResourceUsage>(decoded.resource_summary)
+                            .map(Some)
+                    } else {
+                        Ok(None)
+                    }
+                });
+        match snapshot {
+            Ok(Some(resources)) if resources.matches_request(run_id, response.seq) => {
+                Some(resources)
+            }
+            Ok(None) => None,
             _ => {
                 // Optional evidence cannot fail a valid core result. Never
                 // log raw peer bytes or parser errors containing those bytes.
@@ -267,7 +274,7 @@ fn decode_storage_manifest_response(
     if let Some(timing) = timing {
         // Parse optional timing independently: malformed timing cannot erase a
         // valid resource snapshot or the terminal result. No raw metadata leaves
-        // this bounded decoder. Old/absent observations stay unavailable.
+        // this bounded decoder.
         if let Some(guest) =
             serde_json::from_slice::<StorageControlTimingMetadata>(decoded.resource_summary)
                 .ok()

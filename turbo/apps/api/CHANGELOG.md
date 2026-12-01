@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.154.0](https://github.com/okou-ai/okou/compare/api-v2.153.0...api-v2.154.0) (2026-12-01)
+
+
+### Features
+
+* support lossless flac voice clips for device clients ([#52323](https://github.com/okou-ai/okou/issues/52323)) ([919fd3f](https://github.com/okou-ai/okou/commit/919fd3f83480ea1c0efa9693b5526d9891487b91))
+
+
+### Refactoring
+
+* **connectors:** finish cloudflare access switch cleanup ([#52330](https://github.com/okou-ai/okou/issues/52330)) ([63cdb84](https://github.com/okou-ai/okou/commit/63cdb84069ba1c931b31fcdda7c5ba9e5d9cf79b))
+* **connectors:** require network intent in custom runtime firewalls ([#52338](https://github.com/okou-ai/okou/issues/52338)) ([b1b34c5](https://github.com/okou-ai/okou/commit/b1b34c58361d1d9faf492de51d98b5bdb2e83e58))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.150.0
+    * @okouai/core bumped to 8.893.1
+    * @okouai/db bumped to 2.74.23
+    * @okouai/pi-agent-runtime bumped to 1.52.132
+
 ## [2.153.0](https://github.com/okou-ai/okou/compare/api-v2.152.2...api-v2.153.0) (2026-12-01)
 
 

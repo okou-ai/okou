@@ -269,7 +269,6 @@ async fn assert_early_storage_lifecycle(split: bool) {
                 let manifest: guest_contracts::storage_manifest::Manifest =
                     serde_json::from_slice(json).unwrap();
                 assert!(manifest.cleanup_paths.is_empty());
-                assert!(manifest.instruction_cleanups.is_empty());
                 assert!(manifest.archive_readiness.is_none());
                 let groups = guest_contracts::storage_files::decode(payload).unwrap();
                 assert_eq!(groups.len(), 3);

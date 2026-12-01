@@ -174,7 +174,6 @@ function createDomainUpdates(scope: DomainState, site$: SiteSignal) {
         {
           topic: `hostedSiteDomainsChanged:${site.siteId}`,
           loopCommand$: refresh$,
-          options: { runOnSubscribe: true },
         },
         signal,
       );

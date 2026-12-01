@@ -93,7 +93,6 @@ export function createSkillImportSignals(options: SkillImportOptions) {
         scope: "user",
         topic: "skillImportChanged",
         invalidations: [reloadImported$],
-        options: { runOnSubscribe: true },
       },
       signal,
     );

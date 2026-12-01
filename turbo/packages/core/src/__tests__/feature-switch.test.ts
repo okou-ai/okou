@@ -436,6 +436,9 @@ describe("getFeatureSwitchMetadata", () => {
     expect(
       metadata[FeatureSwitchKey.OnboardingMultipleOutputs].rolloutStage,
     ).toBe("released");
+    expect(
+      metadata[FeatureSwitchKey.PurchasedCreditExpiryReminders].rolloutStage,
+    ).toBe("released");
     expect(metadata[FeatureSwitchKey.ComposerVoiceMessages].rolloutStage).toBe(
       "beta",
     );

@@ -345,7 +345,7 @@ async fn storage_resources_are_bound_to_the_request_without_changing_core_result
     let guest = tokio::spawn(async move {
         let mut guest = MockGuest::new(guest_stream);
         guest.complete_handshake().await;
-        for case in 0..6 {
+        for case in 0..7 {
             let request = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
             let mut resource = serde_json::json!({
                 "run_id": "8d7a07c8-15b2-446f-9f47-36d32028baa6",
@@ -354,6 +354,7 @@ async fn storage_resources_are_bound_to_the_request_without_changing_core_result
                 "cleanup_mode": "Graceful",
                 "containment_wall_us": 1000,
                 "collection_us": 170,
+                "storage_resource_available": case != 5,
                 "cpu_usage_usec": 0,
                 "unknown_peer_field": "never logged"
             });
@@ -364,7 +365,7 @@ async fn storage_resources_are_bound_to_the_request_without_changing_core_result
                 4 => resource["cpu_usage_usec"] = serde_json::json!(-1),
                 _ => {}
             }
-            let resources = if case == 5 {
+            let resources = if case == 6 {
                 vec![0xff]
             } else {
                 serde_json::to_vec(&resource).unwrap()
@@ -383,7 +384,7 @@ async fn storage_resources_are_bound_to_the_request_without_changing_core_result
         release_rx.await.unwrap();
     });
     let host = host_from_stream(host_stream).await.unwrap();
-    for case in 0..6 {
+    for case in 0..7 {
         let result = host
             .guest_storage_manifest(
                 b"{}",

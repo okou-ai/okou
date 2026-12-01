@@ -1186,6 +1186,117 @@
         }
       }
     },
+    "Got it": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Verstanden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Entendido" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Compris" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "ठीक है" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Mengerti" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Capito" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "わかりました" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "확인" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Entendi" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "知道了" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "知道了" }
+        }
+      }
+    },
+    "Purchased credits expire within 24 hours": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Gekaufte Credits verfallen innerhalb von 24 Stunden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Tus créditos comprados caducan en las próximas 24 horas" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Vos crédits achetés expirent dans les 24 prochaines heures" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "खरीदे गए क्रेडिट 24 घंटों के भीतर समाप्त हो जाएंगे" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Kredit yang dibeli akan kedaluwarsa dalam 24 jam" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "I crediti acquistati scadono entro 24 ore" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "購入したクレジットの有効期限は24時間以内です" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "구매한 크레딧이 24시간 이내에 만료됩니다" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Os créditos comprados expiram em até 24 horas" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已购积分将在 24 小时内到期" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已購點數將在 24 小時內到期" }
+        }
+      }
+    },
+    "Purchased credits expire within 7 days": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Gekaufte Credits verfallen innerhalb von 7 Tagen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Tus créditos comprados caducan en los próximos 7 días" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Vos crédits achetés expirent dans les 7 prochains jours" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "खरीदे गए क्रेडिट 7 दिनों के भीतर समाप्त हो जाएंगे" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Kredit yang dibeli akan kedaluwarsa dalam 7 hari" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "I crediti acquistati scadono entro 7 giorni" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "購入したクレジットの有効期限は7日以内です" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "구매한 크레딧이 7일 이내에 만료됩니다" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Os créditos comprados expiram em até 7 dias" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已购积分将在 7 天内到期" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已購點數將在 7 天內到期" }
+        }
+      }
+    },
     "Purpose": {
       "localizations": {
         "zh-Hans": {
@@ -27162,6 +27273,43 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "顯示全部聊天" }
+        }
+      }
+    },
+    "Your expiring balance is %@. Use it by %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Dein verfallendes Guthaben beträgt %1$@ Credits. Nutze es bis %2$@." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Tu saldo a punto de caducar es de %1$@ créditos. Úsalo antes de %2$@." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Le solde qui arrive à expiration est de %1$@ crédits. Utilisez-le avant le %2$@." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "आपके %1$@ क्रेडिट की अवधि समाप्त होने वाली है। इन्हें %2$@ तक इस्तेमाल करें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Saldo yang akan kedaluwarsa sebesar %1$@ kredit. Gunakan sebelum %2$@." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Il saldo in scadenza è di %1$@ crediti. Utilizzalo entro %2$@." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "%1$@ クレジットが %2$@ に失効します。それまでにご利用ください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "%1$@크레딧이 %2$@에 만료됩니다. 만료 전에 사용하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Seu saldo a expirar é de %1$@ créditos. Use-o até %2$@." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "你有 %1$@ 积分将在 %2$@ 到期。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "你有 %1$@ 點數將在 %2$@ 到期。" }
         }
       }
     },

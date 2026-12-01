@@ -13,7 +13,7 @@ const reloadVersion$ = state(0);
 
 export const discordOrgData$ = computed(async (get) => {
   // Retain the authenticated owner's status across navigation, like Slack.
-  // The route-owned subscription refreshes it on re-entry and live changes.
+  // The route-owned subscription refreshes it on live changes.
   get(reloadVersion$);
   await get(authenticatedIdentity$);
   const client = get(apiClient$)(integrationsDiscordContract);
@@ -214,14 +214,11 @@ export const selectDiscordDmBinding$ = command(
 
 export const watchDiscordConnection$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    // Attach even if the cached read failed, so returning to the page can
-    // recover through the subscription's fresh status read.
     set(
       setAblyInvalidationLoop$,
       {
         topic: "discord:changed",
         invalidations: [reloadDiscordOrg$],
-        options: { runOnSubscribe: true },
       },
       signal,
     );

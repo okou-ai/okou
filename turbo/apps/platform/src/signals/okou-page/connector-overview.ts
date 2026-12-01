@@ -106,7 +106,6 @@ export function createConnectorResourceSignals(threadId?: string) {
           {
             topic: "connector:changed",
             invalidations: [reloadConnected$],
-            options: { runOnSubscribe: true },
           },
           ownerSignal,
         );

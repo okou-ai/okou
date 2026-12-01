@@ -377,6 +377,27 @@ struct ForYouView: View {
         event: event, height: height,
         enable: { run { await store.resolve(card, event: event, enable: true) } },
         dismiss: { run { await store.resolve(card, event: event, enable: false) } })
+    case .creditExpiry(let event):
+      ForYouCardLayout(height: height, spacing: OkouSpace.lg) {
+        VStack(alignment: .leading, spacing: OkouSpace.md) {
+          Text(
+            event.daysBeforeExpiry == 1
+              ? String(localized: "Purchased credits expire within 24 hours")
+              : String(localized: "Purchased credits expire within 7 days")
+          )
+          .font(.okou(.title2).weight(.semibold))
+          .accessibilityAddTraits(.isHeader)
+          let balance = event.remainingCredits.formatted()
+          let deadline = event.creditExpiresAt.formatted(date: .abbreviated, time: .shortened)
+          Text("Your expiring balance is \(balance). Use it by \(deadline).")
+            .font(.okou(.body)).foregroundStyle(OkouColor.mutedForeground)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      } actions: {
+        Button("Got it", okouSymbol: "circle-check") { run { await store.dismissEvent(card) } }
+          .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true))
+          .accessibilityIdentifier("for-you-event-dismiss")
+      }
     case .unsupported: EmptyView()
     }
   }

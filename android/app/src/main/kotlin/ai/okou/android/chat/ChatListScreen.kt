@@ -175,8 +175,6 @@ internal fun ChatListScreen(
     forYou: ForYouEntry? = null,
     feedback: @Composable () -> Unit,
 ) {
-    val inboxForYou = forYou.takeIf { state.filter == ChatListFilter.Inbox }
-    val forYouOffset = if (inboxForYou == null) 0 else 1
     val draftIds by
         remember(composer, state.draftThreadIds) {
             derivedStateOf(structuralEqualityPolicy()) {
@@ -363,6 +361,7 @@ internal fun ChatListScreen(
             else -> state.listReadFailure == ChatListReadFailure.NeedsRetry
         }
     val hasUsableList = state.hasUsableList && !needsInboxProjects
+    val inboxForYou = forYou.takeIf { hasUsableList && state.filter == ChatListFilter.Inbox }
     val skeletonVisible =
         if (hasUsableList || pendingByProject.isNotEmpty() || firstLoadFailed) false
         else {
@@ -409,7 +408,7 @@ internal fun ChatListScreen(
         feedback = feedback,
     ) { viewportHeight, bottomSpace, inlineControls ->
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
-            sections.findScrollAnchor(key, offset, projectNoticeIds, leadingRows = forYouOffset)
+            sections.findScrollAnchor(key, offset, projectNoticeIds)
         }
         if (moveFocus != null) {
             val pending = state.pendingRowActions[moveFocus.threadId] == ChatRowAction.MoveProject
@@ -417,11 +416,9 @@ internal fun ChatListScreen(
                 if (moveFocusSection?.collapsed == true) {
                     val key = projectRowKey(moveFocus.projectId)
                     if (listState.layoutInfo.visibleItemsInfo.none { it.key == key }) {
-                        sections
-                            .findScrollAnchor(key, 0, projectNoticeIds, leadingRows = forYouOffset)
-                            ?.let {
-                                listState.requestScrollToItem(it.index)
-                            }
+                        sections.findScrollAnchor(key, 0, projectNoticeIds)?.let {
+                            listState.requestScrollToItem(it.index)
+                        }
                     }
                 } else if (moveFocusSection != null || !pending) {
                     onMoveFocusFinished(moveFocus)
@@ -435,7 +432,6 @@ internal fun ChatListScreen(
                         renameFocusKey,
                         0,
                         projectNoticeIds,
-                        leadingRows = forYouOffset,
                         allowCollapsedChat = false,
                     )
                 if (anchor == null) onRenameFocusFinished(renameFocus)
@@ -478,8 +474,10 @@ internal fun ChatListScreen(
                 undoReturnFocus.isCurrent(request, inputMode.inputMode) &&
                     inputMode.inputMode == InputMode.Keyboard
             ) {
+                val enabled =
+                    if (request.rowKey == ForYouRowKey) inboxForYou != null else chatActionsEnabled
                 val visible =
-                    chatActionsEnabled &&
+                    enabled &&
                         listState.layoutInfo.visibleItemsInfo.any { it.key == request.rowKey }
                 if (!visible || !undoRowFocus.requestFocus()) listFocus.requestFocus()
             }
@@ -530,25 +528,24 @@ internal fun ChatListScreen(
                 ),
             state = listState,
         ) {
-            if (inboxForYou != null) {
-                item(key = ForYouRowKey) {
-                    ForYouRow(
-                        inboxForYou,
-                        Modifier.padding(top = 4.dp)
-                            .then(
-                                if (undoFocus?.rowKey == ForYouRowKey)
-                                    Modifier.focusRequester(undoRowFocus)
-                                else Modifier,
-                            ),
-                    )
-                }
-            }
-            item(key = "list_header") {
+            // Keep the cold-start header at the top as its loading content gives way to For You.
+            item(key = ForYouRowKey) {
                 ChatListHeader(
                     resultViewportHeight =
                         if (fillFailureViewport || showEmpty) viewportHeight - bottomSpace
                         else 0.dp,
                     controls = {
+                        if (inboxForYou != null) {
+                            ForYouRow(
+                                inboxForYou,
+                                Modifier.padding(top = 4.dp)
+                                    .then(
+                                        if (undoFocus?.rowKey == ForYouRowKey)
+                                            Modifier.focusRequester(undoRowFocus)
+                                        else Modifier,
+                                    ),
+                            )
+                        }
                         if (inlineControls != null) inlineControls()
                         else if (state.filter == ChatListFilter.Inbox && inboxForYou == null)
                             Spacer(Modifier.height(4.dp))
@@ -678,7 +675,7 @@ internal fun ChatListScreen(
                                     undoRowFocus.takeIf { undoFocus?.rowKey == key },
                                 activity = collapsedActivity[project.id],
                                 runningFrame = runningFrame,
-                                row = section.firstRow + forYouOffset,
+                                row = section.firstRow,
                                 toggle = { projectExpansion?.toggle(project.id) },
                                 newChat = if (newChatEnabled) ({ newChat(project.id) }) else null,
                                 rename = { restore -> renameProject(project.id, restore) },
@@ -802,7 +799,7 @@ internal fun ChatListScreen(
                                     hasDraft = thread != null && id in draftIds,
                                     isSelected = id == selectedChatId,
                                     runningFrame = runningFrame,
-                                    row = section.firstChatRow + index + forYouOffset,
+                                    row = section.firstChatRow + index,
                                     actions =
                                         thread
                                             ?.takeIf { chatActionsEnabled }
@@ -1001,9 +998,8 @@ private fun List<ChatListSection>.findScrollAnchor(
     offset: Int,
     projectNoticeIds: Set<String>,
     allowCollapsedChat: Boolean = true,
-    leadingRows: Int = 0,
 ): ChatListScrollAnchor? {
-    var row = 1 + leadingRows // The stable list header occupies the first lazy item.
+    var row = 1 // The stable list header occupies the first lazy item.
     for (section in this) {
         val project = section.group.project
         val header = row

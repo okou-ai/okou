@@ -588,68 +588,48 @@ test("integrations-discord-039 the Works root becomes interactive only after Dis
   expect(document.getElementById("root")).not.toHaveAttribute("inert");
 });
 
-test.each([
-  { initial: false, connected: true, when: "before leaving" },
-  { initial: false, connected: true, when: "on return" },
-  { initial: true, connected: true, when: "on return" },
-])(
-  "Discord status starts at $initial and returns as $connected when refresh starts $when",
-  async ({ initial, connected, when }) => {
-    const request = context.mocks.deferred<void>();
-    const publish = context.mocks.deferred<void>();
-    let refreshing = false;
-    statusService(context, async () => {
-      if (!refreshing) {
-        return { isAdmin: true, isConnected: initial };
-      }
-      if (!request.settled()) {
-        request.resolve();
-      }
-      await publish.promise;
-      return {
-        isAdmin: true,
-        isConnected: connected,
-        guildId: "123456789012345678",
-        guildName: "Review guild",
-        discordUserId: "456789012345678901",
-      };
-    });
-    await visit();
-    await expect(
-      findDiscordButton(initial ? "More options" : "Connect"),
-    ).resolves.toBeEnabled();
-    if (when === "before leaving") {
-      refreshing = true;
-      notifyStatusChanged();
-      await request.promise;
+test("Discord keeps an in-flight notification read when leaving and returning", async () => {
+  const request = context.mocks.deferred<void>();
+  const publish = context.mocks.deferred<void>();
+  let refreshing = false;
+  statusService(context, async () => {
+    if (!refreshing) {
+      return { isAdmin: true, isConnected: false };
     }
-    click(await findAction("link", "Okou"));
-    await waitFor(() => {
-      return expect(location.pathname).toBe("/");
-    });
-    refreshing = true;
-    window.history.back();
-    await request.promise;
-    await waitFor(() => {
-      return expect(location.pathname).toBe("/works");
-    });
-    const returningCard = await waitFor(card);
-    expect(returningCard).toBeInTheDocument();
-    const cached = when === "on return";
-    expect(queryAllByRoleFast("button", card())).toHaveLength(cached ? 1 : 0);
-    expect(Boolean(queryDiscordButton("Connect"))).toBe(cached && !initial);
-    expect(Boolean(queryDiscordButton("More options"))).toBe(cached && initial);
-    expect(card().querySelector("button:disabled")).toBeNull();
-    expect(Boolean(within(card()).queryByText("Connected"))).toBe(
-      cached && initial,
-    );
-    publish.resolve();
-    await expect(
-      findDiscordButton(connected ? "More options" : "Connect"),
-    ).resolves.toBeEnabled();
-    expect(Boolean(within(card()).queryByText("Connected"))).toBe(connected);
-  },
-);
+    if (!request.settled()) {
+      request.resolve();
+    }
+    await publish.promise;
+    return {
+      isAdmin: true,
+      isConnected: true,
+      guildId: "123456789012345678",
+      guildName: "Review guild",
+      discordUserId: "456789012345678901",
+    };
+  });
+  await visit();
+  await expect(findDiscordButton("Connect")).resolves.toBeEnabled();
+  refreshing = true;
+  notifyStatusChanged();
+  await request.promise;
+  click(await findAction("link", "Okou"));
+  await waitFor(() => {
+    return expect(location.pathname).toBe("/");
+  });
+  refreshing = true;
+  window.history.back();
+  await request.promise;
+  await waitFor(() => {
+    return expect(location.pathname).toBe("/works");
+  });
+  const returningCard = await waitFor(card);
+  expect(returningCard).toBeInTheDocument();
+  expect(queryAllByRoleFast("button", returningCard)).toHaveLength(0);
+  publish.resolve();
+  await expect(findDiscordButton("More options")).resolves.toBeEnabled();
+  expect(within(card()).getByText("Connected")).toBeInTheDocument();
+});
 
 test("A connected Discord callback reads the unverified account before offering setup", async () => {
   const waiting = context.mocks.deferred<void>();
@@ -679,7 +659,7 @@ test("A connected Discord callback reads the unverified account before offering 
   expect(screen.queryByText("provider-private")).toBeNull();
 });
 
-test("Discord reports denied status globally and restores the connected card on return", async () => {
+test("Discord reports denied status globally and restores the card on a later notification", async () => {
   const connected = () => {
     return { isAdmin: true, isConnected: true };
   };
@@ -707,6 +687,7 @@ test("Discord reports denied status globally and restores the connected card on 
   statusService(context, connected);
   window.history.back();
   await screen.findByText(description);
+  notifyStatusChanged();
   await expect(findDiscordButton("More options")).resolves.toBeEnabled();
   expect(within(card()).getByText("Connected")).toBeInTheDocument();
 });

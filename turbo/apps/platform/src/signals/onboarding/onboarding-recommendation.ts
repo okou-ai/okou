@@ -54,8 +54,6 @@ export const watchOnboardingRecommendation$ = command(
       {
         topic: "onboardingRecommendationChanged",
         loopCommand$: invalidateOnboardingRecommendation$,
-        // A job that settled before the subscription attached is re-read.
-        options: { runOnSubscribe: true },
       },
       signal,
     );

@@ -1067,7 +1067,6 @@ impl PendingGuestArchives {
         use std::path::Component;
 
         manifest.cleanup_paths.is_empty()
-            && manifest.instruction_cleanups.is_empty()
             && manifest
                 .storages
                 .iter()

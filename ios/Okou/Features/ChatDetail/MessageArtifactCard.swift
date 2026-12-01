@@ -124,15 +124,9 @@ private struct MessageArtifactCardContent: View {
       case .tile:
         OkouResultTile(state: preview, isVideo: card.resource.kind == .video)
       case .cover:
-        // Nothing will ever fill the cover of a deleted result, so the card closes to its
-        // heading rather than keep an empty frame; a passing failure keeps it, to retry.
-        if unavailable {
-          OkouResultCard(title: title, detail: detail, icon: artifact.symbol)
-        } else {
-          OkouResultCard(
-            title: title, detail: detail, icon: artifact.symbol, cover: preview,
-            shape: card.resource.coverShape)
-        }
+        OkouResultCard(
+          title: title, detail: detail, icon: artifact.symbol, cover: preview,
+          shape: card.resource.coverShape)
       case .header:
         OkouResultCard(title: title, detail: detail, icon: artifact.symbol)
       }
@@ -174,6 +168,7 @@ extension ChatArtifact {
     case .html: return "globe"
     case .csv, .json: return "table"
     case .pdf, .markdown, .text: return "file-text"
+    case .zip: return "file-archive"
     case .file:
       switch format {
       case "xls", "xlsx", "numbers", "ods": return "table"
@@ -193,6 +188,7 @@ extension ChatArtifact {
     case .audio: return String(localized: "Audio")
     case .markdown, .text: return String(localized: "Document")
     case .pdf, .csv, .json: return format.isEmpty ? kind.rawValue.uppercased() : format.uppercased()
+    case .zip: return String(localized: "Archive")
     case .file:
       switch format {
       case "doc", "docx", "pages", "odt", "rtf": return String(localized: "Document")

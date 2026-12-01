@@ -13,6 +13,7 @@ import okhttp3.mockwebserver.MockResponse
 
 internal const val FIRST_SUGGESTION = "a1111111-1111-4111-8111-111111111111"
 internal const val NEXT_SUGGESTION = "a2222222-2222-4222-8222-222222222222"
+internal const val EXPIRING_CREDITS = "a4444444-4444-4444-8444-444444444444"
 internal const val PAUSED_AUTOMATION = "a3333333-3333-4333-8333-333333333333"
 internal const val FIRST_SUGGESTION_TITLE = "Turn interview feedback into next steps"
 internal const val NEXT_SUGGESTION_TITLE = "Prepare next week's research"
@@ -39,6 +40,7 @@ internal class ForYouApiFixture : Closeable {
     @Volatile var missingSource = false
     @Volatile var listVisits = 0
     @Volatile var empty = false
+    @Volatile var showCreditReminder = false
 
     init {
         val chat = composer.chats
@@ -72,7 +74,15 @@ internal class ForYouApiFixture : Closeable {
                                     else -> automation()
                                 }
                             }
-                        jsonResponse("""{"items":[${cards.joinToString(",")}]}""")
+                        val reminder =
+                            if (
+                                showCreditReminder &&
+                                    EXPIRING_CREDITS !in handled &&
+                                    request.requestUrl?.queryParameter("creditExpiry") == "1"
+                            )
+                                ""","creditExpiryReminders":[{"position":1,"item":{"id":"$EXPIRING_CREDITS","type":"event","content":{"eventType":"purchased-credit-expiry","daysBeforeExpiry":1,"remainingCredits":1250,"creditExpiresAt":"2030-01-31T13:42:00.000Z"}}}]"""
+                            else ""
+                        jsonResponse("""{"items":[${cards.joinToString(",")}]$reminder}""")
                     }
                 }
                 path.startsWith("/api/feed/items/") -> {

@@ -4042,6 +4042,14 @@
       "viewAutomation": "View automation",
       "workspaceFallback": "Original workspace"
     },
+    "creditExpiry": {
+      "acknowledge": "Got it",
+      "dismissFailed": "Couldn’t dismiss this reminder. Try again.",
+      "expiresAt": "Expires at",
+      "expiringCredits": "Expiring credits",
+      "lastDay": "Purchased credits expire within 24 hours",
+      "week": "Purchased credits expire within 7 days"
+    },
     "retry": "Try again"
   },
   "friendReferrals": {

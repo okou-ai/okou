@@ -116,13 +116,11 @@ type ChatRealtimeSubscription =
       readonly kind: "invalidate";
       readonly topic: string;
       readonly invalidations: RealtimeInvalidationCommands;
-      readonly runOnSubscribe?: boolean;
     }
   | {
       readonly kind: "command";
       readonly topic: string;
       readonly loopCommand$: Command<Promise<boolean> | boolean, [AbortSignal]>;
-      readonly runOnSubscribe?: boolean;
     };
 
 export const patchChatThreadDraft$ = command(
@@ -255,8 +253,6 @@ export const subscribeChatThreadRealtime$ = command(
         kind: "command",
         topic: chatArtifactCatalogChangedEvent(threadId),
         loopCommand$: handlers.onArtifactCatalogChanged$,
-        // Close the gap between a cached page read and establishing Ably.
-        runOnSubscribe: true,
       },
       {
         kind: "invalidate",
@@ -304,10 +300,7 @@ export const subscribeChatThreadRealtime$ = command(
           {
             topic: subscription.topic,
             invalidations: subscription.invalidations,
-            options: {
-              ...options,
-              runOnSubscribe: subscription.runOnSubscribe,
-            },
+            options,
           },
           signal,
         );
@@ -318,7 +311,7 @@ export const subscribeChatThreadRealtime$ = command(
         {
           topic: subscription.topic,
           loopCommand$: subscription.loopCommand$,
-          options: { ...options, runOnSubscribe: subscription.runOnSubscribe },
+          options,
         },
         signal,
       );

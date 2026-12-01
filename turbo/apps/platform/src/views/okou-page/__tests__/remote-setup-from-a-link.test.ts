@@ -220,7 +220,7 @@ test("Opening the device section refreshes the list and returning to Remote acce
   expect(screen.getByText("Day desk")).toBeVisible();
 });
 
-test("remote-control-guided-setup-117 Switching sections keeps the last SSH count until the inventory summary arrives", async () => {
+test("remote-control-guided-setup-117 An inventory notification keeps the last SSH count until its summary arrives", async () => {
   const inventory = mockRemoteInventory(context, {
     ssh: [sshHost(17, "Warehouse scanner")],
   });
@@ -242,8 +242,9 @@ test("remote-control-guided-setup-117 Switching sections keeps the last SSH coun
     },
   );
   click(remote);
-  await refreshing.promise;
   await screen.findByRole("listitem", { name: "Shipping terminal" });
+  context.mocks.ably.trigger("ssh:changed", { orgId: "org_default" });
+  await refreshing.promise;
   expect(remote).toHaveAttribute("aria-current", "page");
   expect(remote).toHaveTextContent(/Connections\s*1$/);
   release.resolve();

@@ -13,10 +13,6 @@ function createManagementPanelSubscription(
   refresh$: Command<void, []>,
   onMount$?: Command<void, []>,
 ) {
-  const catchUp$ = command(({ set }) => {
-    set(refresh$);
-    return false;
-  });
   const receive$ = command(
     async ({ get, set }, payload: unknown, signal: AbortSignal) => {
       const parsed = sshChangedPayloadSchema.safeParse(payload);
@@ -43,8 +39,6 @@ function createManagementPanelSubscription(
         {
           topic: "ssh:changed",
           loopCommand$: receive$,
-          initializeCommand$: catchUp$,
-          options: { runOnSubscribe: true },
         },
         signal,
       );

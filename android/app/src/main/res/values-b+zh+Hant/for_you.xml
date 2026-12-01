@@ -38,4 +38,8 @@
     <string name="for_you_empty_detail">有新的建議或自動化事項時，會顯示在這裡。</string>
     <string name="for_you_draft_option">把建議加入現有聊天的草稿</string>
     <string name="for_you_new_option">建立新聊天並傳送</string>
+    <string name="for_you_credit_expiry_week">已購點數將在 7 天內到期</string>
+    <string name="for_you_credit_expiry_last_day">已購點數將在 24 小時內到期</string>
+    <string name="for_you_credit_expiry_acknowledge">知道了</string>
+    <string name="for_you_credit_expiry_balance">你有 %1$s 點數將在 %2$s 到期。</string>
 </resources>

@@ -180,7 +180,6 @@ export const mountRemoteDeviceDirectory$ = onRef(
           scope,
           topic,
           invalidations: [invalidateRemoteDeviceDirectory$],
-          options: { runOnSubscribe: topic === "remoteDevicesChanged" },
         },
         signal,
       );

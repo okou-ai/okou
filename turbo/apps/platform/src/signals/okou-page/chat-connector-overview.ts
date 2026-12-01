@@ -295,9 +295,7 @@ export function createChatConnectorOverviewSignals(threadId?: string) {
       {
         topic: "connector:changed",
         loopCommand$: changed$,
-        initializeCommand$: refreshAll$,
         options: {
-          runOnSubscribe: false,
           onSubscribed: () => {
             return ready.resolve();
           },

@@ -31,7 +31,7 @@ import {
   isCustomConnectorAutomaticOAuthStateContext,
   isCustomConnectorCustomOAuthStateContext,
   decryptCustomConnectorOAuth2Credentials,
-  exchangeCustomConnectorOAuth2Code,
+  exchangeStandardCustomConnectorOAuth2Code,
   parseValidCustomConnectorOAuthState,
   startCustomConnectorOAuth2$,
   storeCustomConnectorOAuth2Connection$,
@@ -415,7 +415,6 @@ const completeAutomaticOAuthCallback$ = command(
           {
             context: args.context,
             fetchFn: network.fetch,
-            networkSnapshot: network.snapshot,
             redirectUri: args.state.redirectUri,
             cimdClientId: clientMetadata.client_id,
             code: args.authorizationCode,
@@ -508,7 +507,7 @@ const completeCustomOAuthCallback$ = command(
           },
           signal,
         );
-        const token = await exchangeCustomConnectorOAuth2Code(
+        const token = await exchangeStandardCustomConnectorOAuth2Code(
           {
             config: args.connector.oauthConfig,
             fetchFn: network.fetch,

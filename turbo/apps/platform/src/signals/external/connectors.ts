@@ -308,7 +308,7 @@ export const reloadBuiltinConnectors$ = command(({ set }) => {
   });
 });
 
-/** Visible connector surfaces own the subscription and re-read on attachment. */
+/** Visible connector surfaces own the subscription to connector changes. */
 export const subscribeBuiltinConnectorChanges$ = command(
   ({ set }, signal: AbortSignal) => {
     set(
@@ -316,7 +316,6 @@ export const subscribeBuiltinConnectorChanges$ = command(
       {
         topic: "connector:changed",
         invalidations: [reloadBuiltinConnectors$],
-        options: { runOnSubscribe: true },
       },
       signal,
     );

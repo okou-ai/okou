@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.77.2](https://github.com/okou-ai/okou/compare/android-v0.77.1...android-v0.77.2) (2026-12-01)
+
+
+### Performance Improvements
+
+* **android:** warm the chat cache during authentication startup ([#52318](https://github.com/okou-ai/okou/issues/52318)) ([ec81054](https://github.com/okou-ai/okou/commit/ec810549932a7d446b45026c42862e47aa277309))
+
 ## [0.77.1](https://github.com/okou-ai/okou/compare/android-v0.77.0...android-v0.77.1) (2026-12-01)
 
 

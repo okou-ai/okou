@@ -1121,7 +1121,7 @@ test("reopening catches up without a verification POST, and an expired attempt c
 });
 
 test.each(["list", "timeline"] as const)(
-  "the %s catches up while the entry read is stalled and reconciles a missed final push once at expiry",
+  "the %s applies a notification while the entry read is stalled and reconciles a missed final push once at expiry",
   async (view) => {
     const hostname = "catch-up.customer-example.net";
     const id = "00000000-0000-4000-8000-000000000111";
@@ -1172,6 +1172,7 @@ test.each(["list", "timeline"] as const)(
     const checkingDomain = snapshot(false, checking(id).expiresAt);
     const expired = snapshot(false, checkedAt);
     const ready = snapshot(true);
+    const entryStarted = context.mocks.deferred<void>();
     const releaseEntry = context.mocks.deferred<void>();
     const releaseFinal = context.mocks.deferred<void>();
     let read = () => {
@@ -1191,10 +1192,15 @@ test.each(["list", "timeline"] as const)(
       read = () => {
         return Promise.resolve(checkingDomain);
       };
+      entryStarted.resolve();
       await releaseEntry.promise;
       return before;
     };
     click(tab);
+    await entryStarted.promise;
+    await act(() => {
+      context.mocks.ably.trigger(`hostedSiteDomainsChanged:${siteId}`);
+    });
     await within(menu).findByText("Connecting domain");
     if (view === "timeline") {
       click(getNamedButton(`Manage ${hostname}`, menu));
