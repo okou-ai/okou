@@ -89,12 +89,12 @@ export type PreparedCustomConnectorNetworkBinding =
 export function customConnectorNetworkBindingUpdateCte(args: {
   readonly orgId: string;
   readonly connectorId: string;
-  readonly change: PreparedCustomConnectorNetworkBinding | undefined;
+  readonly change: PreparedCustomConnectorNetworkBinding;
   readonly updatedConnector: SQLWrapper;
   readonly updatedConnectorId: SQLWrapper;
 }) {
   const query = new QueryBuilder();
-  if (args.change?.kind === "bind") {
+  if (args.change.kind === "bind") {
     return query.$with("updated_connector_network_binding", {}).as(sql`
       insert into ${orgCustomConnectorCloudflareBindings}
         (connector_id, org_id, config_id, config_scope)
@@ -104,7 +104,7 @@ export function customConnectorNetworkBindingUpdateCte(args: {
       returning connector_id
     `);
   }
-  if (args.change?.kind === "clear") {
+  if (args.change.kind === "clear") {
     return query.$with("removed_connector_network_binding", {}).as(sql`
       delete from ${orgCustomConnectorCloudflareBindings}
       where connector_id = ${args.connectorId} and org_id = ${args.orgId}
@@ -198,12 +198,12 @@ export const prepareCustomConnectorNetworkBinding$ = command(
 );
 
 export function publishedCustomConnectorNetworkBinding(
-  change: PreparedCustomConnectorNetworkBinding | undefined,
+  change: PreparedCustomConnectorNetworkBinding,
   previous: CustomConnectorResponse["networkBinding"] | null | undefined,
 ) {
-  return change?.kind === "bind"
+  return change.kind === "bind"
     ? change.metadata
-    : change?.kind === "clear"
+    : change.kind === "clear"
       ? undefined
       : previous;
 }
