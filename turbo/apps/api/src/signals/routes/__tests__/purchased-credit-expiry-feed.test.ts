@@ -15,7 +15,10 @@ import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { cronCleanupSuggestionsRoutes } from "../cron-cleanup-suggestions";
 import { feedRoutes } from "../feed";
 import { createBddApi } from "./helpers/api-bdd";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import {
+  deleteFeatureSwitchesForUser,
+  updateFeatureSwitchesForUser,
+} from "./helpers/feature-switches";
 import { chargePublicDataUsage } from "./helpers/public-data-charge";
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 import { createRouteMocks } from "./helpers/route-test";
@@ -116,6 +119,7 @@ test("delivers each stage once to the credit owner and counts only supported, un
   await updateFeatureSwitchesForUser(context, peer, {
     [FeatureSwitchKey.PurchasedCreditExpiryReminders]: true,
   });
+  await expect(cards(peer)).resolves.toStrictEqual([]);
   await deliver();
   await expect(cards(peer)).resolves.toMatchObject([
     { content: { remainingCredits: 50_000 } },
@@ -142,6 +146,21 @@ test("delivers each stage once to the credit owner and counts only supported, un
       )
     ).body;
   };
+  await expect(summary()).resolves.toMatchObject({
+    unreadCount: 1,
+    firstCreditExpiryReminder: { id: week.id },
+  });
+  await updateFeatureSwitchesForUser(context, owner, {
+    [FeatureSwitchKey.PurchasedCreditExpiryReminders]: false,
+  });
+  await expect(cards(owner)).resolves.toStrictEqual([]);
+  await expect(summary()).resolves.toStrictEqual({
+    unreadCount: 0,
+    hasUnread: false,
+    firstItem: null,
+  });
+  await deleteFeatureSwitchesForUser(context, owner);
+  await expect(cards(owner)).resolves.toStrictEqual([week]);
   await expect(summary()).resolves.toMatchObject({
     unreadCount: 1,
     firstCreditExpiryReminder: { id: week.id },

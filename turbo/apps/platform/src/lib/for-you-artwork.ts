@@ -402,32 +402,35 @@ export const forYouCompleteIllustration = platformStaticAssetUrl(
 
 // The originals are tightly cropped. Sparse drawings use the full square, and
 // densely drawn subjects have a little more inset to balance their visual weight.
-function cardIllustration(filename: string, insetPercent = 7) {
+function cardIllustration(
+  filename: string,
+  insetClassName: "p-0" | "p-[7%]" | "p-[14%]" = "p-[7%]",
+) {
   return {
     src: platformStaticAssetUrl(`views/for-you/assets/${filename}`),
-    inset: `${insetPercent}%`,
+    insetClassName,
   };
 }
 
 export const forYouIllustrations = [
-  cardIllustration("unlock-opportunities-5872dbf43f59.webp", 14),
+  cardIllustration("unlock-opportunities-5872dbf43f59.webp", "p-[14%]"),
   cardIllustration("set-the-pace-5fc2e4182e11.webp"),
   cardIllustration("nurture-growth-d3db0a894266.webp"),
   cardIllustration("build-bridges-8fe967b85524.webp"),
   cardIllustration("weigh-options-1689837de7b5.webp"),
-  cardIllustration("safeguard-work-de4b41889059.webp", 0),
-  cardIllustration("set-priorities-d973ec9b2749.webp", 14),
-  cardIllustration("create-ideas-05ae08e5ccc8.webp", 14),
-  cardIllustration("launch-plans-e2c1963bbbd9.webp", 0),
+  cardIllustration("safeguard-work-de4b41889059.webp", "p-0"),
+  cardIllustration("set-priorities-d973ec9b2749.webp", "p-[14%]"),
+  cardIllustration("create-ideas-05ae08e5ccc8.webp", "p-[14%]"),
+  cardIllustration("launch-plans-e2c1963bbbd9.webp", "p-0"),
   cardIllustration("connect-the-dots-0c26a5aa7266.webp"),
   cardIllustration("move-work-forward-a96629f67aed.webp"),
   cardIllustration("bring-clarity-92972af14a40.webp"),
-  cardIllustration("read-and-review-1265cd702475.webp", 14),
+  cardIllustration("read-and-review-1265cd702475.webp", "p-[14%]"),
   cardIllustration("sort-the-inbox-fcaa91dcdd3b.webp"),
   cardIllustration("deliver-results-2c6b5d3b55ca.webp"),
   cardIllustration("find-the-way-1319abfe9fd6.webp"),
   cardIllustration("organize-threads-f64528a49aff.webp"),
-  cardIllustration("take-a-breather-fc0fc8a8ff33.webp", 0),
-  cardIllustration("share-insights-f3ae2febde35.webp", 0),
+  cardIllustration("take-a-breather-fc0fc8a8ff33.webp", "p-0"),
+  cardIllustration("share-insights-f3ae2febde35.webp", "p-0"),
   cardIllustration("investigate-details-2340a6b01547.webp"),
 ] as const;

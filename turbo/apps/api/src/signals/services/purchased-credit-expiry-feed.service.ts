@@ -23,6 +23,7 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 import { v5 as uuidv5 } from "uuid";
 
 import {
+  nullableDriverValueDecoder,
   pgBooleanDecoder,
   pgTextDecoder,
   pgInt8ToSafeIntegerDecoder,
@@ -76,7 +77,9 @@ export function activeFeedEvent(at: Date, includeCreditExpiry: boolean) {
 export const currentReminderCredits =
   sql`CASE WHEN ${feedItems.type} = 'purchased-credit-expiry'
   THEN (SELECT SUM(${grants.remainingAmount})::bigint FROM ${grants} WHERE ${matchingGrant})
-  ELSE NULL END`.mapWith(pgInt8ToSafeIntegerDecoder);
+  ELSE NULL END`.mapWith(
+    nullableDriverValueDecoder(pgInt8ToSafeIntegerDecoder),
+  );
 
 interface Owner {
   readonly orgId: string;

@@ -1,3 +1,4 @@
+import { cn } from "@okouai/ui";
 import type { ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
 import { focusSuggestionTitleOnRef$ } from "../../signals/okou-page/agent-suggestion-session.ts";
@@ -46,8 +47,10 @@ export function ForYouCardHeading({
             draggable={false}
             width={120}
             height={120}
-            className="size-full select-none object-contain"
-            style={{ padding: illustration.inset }}
+            className={cn(
+              "size-full select-none object-contain",
+              illustration.insetClassName,
+            )}
           />
         )}
       </div>
