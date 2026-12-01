@@ -1,0 +1,15 @@
+test_file	case_id	evidence	cold_samples_ms	cold_median_ms	cold_max_ms	selected_timeout_ms	failures
+src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-001	original-shape	1034.4,1026.5,973.5	1026.5	1034.4	-	2
+src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-002	original-shape	963.6,927.3,1014.6	963.6	1014.6	-	0
+src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-018	original-shape	869.0,1027.8,837.5	869.0	1027.8	-	1
+src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-048	original-shape	851.9,871.7,891.6	871.7	891.6	-	0
+src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-001 (1/2)	split-probe	906.9,796.3,790.3	796.3	906.9	-	0
+src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-001 (2/2)	split-probe	965.7,920.0,838.5	920.0	965.7	-	0
+src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-002 (1/2)	split-probe	790.3,745.9,829.5	790.3	829.5	-	0
+src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-002 (2/2)	split-probe	985.4,863.3,814.2	863.3	985.4	-	0
+src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-018	split-probe	734.9,746.6,736.6	736.6	746.6	-	3
+src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-002 (1/2)	first-sweep	868.3,836.4,915.2	868.3	915.2	1000	0
+src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-002 (2/2)	first-sweep	858.5,788.1,818.8	818.8	858.5	1000	0
+src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-018	first-sweep	774.2,904.6,835.1	835.1	904.6	1000	0
+src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-048	first-sweep	851.9,871.7,891.6	871.7	891.6	1000	0
+src/signals/routes/__tests__/discord-terminal-public-run.test.ts	internal-callbacks-discord-001 (1/2)	split-gate	1021.8	1021.8	1021.8	-	1

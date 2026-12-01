@@ -508,7 +508,7 @@ export function postDiscordGatewayEnvelope(
     setupApp({ context, routes: discordGatewayRoutes })(
       discordGatewayContract,
     ).post({
-      headers: {
+      extraHeaders: {
         "x-discord-gateway-timestamp": timestamp,
         "x-discord-gateway-signature": signature,
       },
