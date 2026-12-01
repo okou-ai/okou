@@ -3,3 +3,6 @@ src/signals/routes/__tests__/chat-public-model-selection.test.ts	model-identity-
 src/signals/routes/__tests__/chat-public-model-selection.test.ts	model-identity-writes-004 (2/2)	first-sweep	630.2,909.4,871.3	871.3	909.4	1000	0
 src/signals/routes/__tests__/chat-public-model-selection.test.ts	model-identity-writes-006	first-sweep	952.9,961.1,694.9	952.9	961.1	1000	0
 src/signals/routes/__tests__/chat-public-model-selection.test.ts	pf-269	first-sweep	725.2,638.6,672.1	672.1	725.2	800	0
+src/signals/routes/__tests__/subscription-controls-public-run.test.ts	subscription-controls-002	first-sweep	788.8,774.4,829.4	788.8	829.4	1000	0
+src/signals/routes/__tests__/subscription-controls-public-run.test.ts	subscription-controls-003	first-sweep	782.2,908.1,806.7	806.7	908.1	1000	0
+src/signals/routes/__tests__/subscription-controls-public-run.test.ts	subscription-controls-004	first-sweep	718.3,692.1,738.7	718.3	738.7	800	0
