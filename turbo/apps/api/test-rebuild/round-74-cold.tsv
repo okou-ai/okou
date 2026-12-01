@@ -45,3 +45,7 @@ src/signals/routes/__tests__/member-memory-initialization-public-run.test.ts	mem
 src/signals/routes/__tests__/notifications-mail-delivery-public-run.test.ts	notifications-001	first-sweep	774.4,834.6,797.3	797.3	834.6	-	2
 src/signals/routes/__tests__/notifications-mail-delivery-public-run.test.ts	notifications-007	first-sweep	706.0,655.8,780.1	706.0	780.1	800	0
 src/signals/routes/__tests__/notifications-mail-delivery-public-run.test.ts	notifications-011	first-sweep	570.3,585.9,579.5	579.5	585.9	600	0
+src/signals/routes/__tests__/browser-window-recovery-public-run.test.ts	browser-reconcile-001	first-sweep	1151.8,1148.2,1152.6	1151.8	1152.6	-	3
+src/signals/routes/__tests__/browser-window-recovery-public-run.test.ts	browser-reconcile-002	first-sweep	1145.2,1107.6,1120.4	1120.4	1145.2	-	3
+src/signals/routes/__tests__/browser-window-recovery-public-run.test.ts	browser-reconcile-005	first-sweep	1104.9,1119.2,1124.9	1119.2	1124.9	-	3
+src/signals/routes/__tests__/browser-window-recovery-public-run.test.ts	browser-reconcile-008	first-sweep	1126.5,1148.7,1130.4	1130.4	1148.7	-	3
