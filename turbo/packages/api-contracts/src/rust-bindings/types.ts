@@ -817,7 +817,6 @@ export const rustTypeBindings = [
           includeMemoryMerge: [
             "Request immutable inputs for recovering a Memory publication conflict.",
           ],
-          force: ["Whether to bypass deduplication checks for this upload."],
           baseVersion: [
             "Optional base version identifier for an incremental upload.",
           ],

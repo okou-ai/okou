@@ -3667,9 +3667,6 @@ pub mod webhooks {
                     /// Request immutable inputs for recovering a Memory publication conflict.
                     #[serde(default, skip_serializing_if = "Option::is_none")]
                     pub include_memory_merge: Option<bool>,
-                    /// Whether to bypass deduplication checks for this upload.
-                    #[serde(default, skip_serializing_if = "Option::is_none")]
-                    pub force: Option<bool>,
                     /// Optional base version identifier for an incremental upload.
                     #[serde(default, skip_serializing_if = "Option::is_none")]
                     pub base_version: Option<String>,
