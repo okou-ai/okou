@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.53.165](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.164...sandbox-firecracker-v0.53.165) (2026-12-01)
+
+
+### Refactoring
+
+* **guest-control:** unify process-control outcome adaptation ([#52207](https://github.com/okou-ai/okou/issues/52207)) ([90488c8](https://github.com/okou-ai/okou/commit/90488c8d026585ea489e337e62358a246e315490))
+
 ## [0.53.164](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.163...sandbox-firecracker-v0.53.164) (2026-11-30)
 
 ## [0.53.163](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.162...sandbox-firecracker-v0.53.163) (2026-11-29)

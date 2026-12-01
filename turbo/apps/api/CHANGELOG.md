@@ -11,6 +11,33 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.151.5](https://github.com/okou-ai/okou/compare/api-v2.151.4...api-v2.151.5) (2026-12-01)
+
+
+### Bug Fixes
+
+* **api:** publish firewall oauth refresh results atomically ([#52202](https://github.com/okou-ai/okou/issues/52202)) ([0d8b942](https://github.com/okou-ai/okou/commit/0d8b942a104fb09715822d914f8d3da327f11a9c))
+
+
+### Documentation
+
+* rotate api and app changelogs for 2026-12 ([#52195](https://github.com/okou-ai/okou/issues/52195)) ([8bac3ee](https://github.com/okou-ai/okou/commit/8bac3ee3b97ca112d0eb7ceaa16b667132f355e2))
+
+
+### Performance Improvements
+
+* retire legacy workflow bundle compatibility ([#52168](https://github.com/okou-ai/okou/issues/52168)) ([9649aa2](https://github.com/okou-ai/okou/commit/9649aa26baf363f575e45ab98c81a891ea7cbdec))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.149.1
+    * @okouai/core bumped to 8.892.3
+    * @okouai/db bumped to 2.74.18
+    * @okouai/pi-agent-runtime bumped to 1.52.127
+
 ## [2.151.4](https://github.com/okou-ai/okou/compare/api-v2.151.3...api-v2.151.4) (2026-12-01)
 
 

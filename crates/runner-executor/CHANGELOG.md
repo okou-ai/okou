@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.27.19](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.18...runner-executor-v0.27.19) (2026-12-01)
+
+
+### Refactoring
+
+* **guest-control:** unify process-control outcome adaptation ([#52207](https://github.com/okou-ai/okou/issues/52207)) ([90488c8](https://github.com/okou-ai/okou/commit/90488c8d026585ea489e337e62358a246e315490))
+
+
+### Performance Improvements
+
+* retire legacy workflow bundle compatibility ([#52168](https://github.com/okou-ai/okou/issues/52168)) ([9649aa2](https://github.com/okou-ai/okou/commit/9649aa26baf363f575e45ab98c81a891ea7cbdec))
+
 ## [0.27.18](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.17...runner-executor-v0.27.18) (2026-12-01)
 
 ## [0.27.17](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.16...runner-executor-v0.27.17) (2026-11-30)

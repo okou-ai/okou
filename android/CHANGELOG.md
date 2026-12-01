@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.76.1](https://github.com/okou-ai/okou/compare/android-v0.76.0...android-v0.76.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **android:** open cached chats during workspace startup ([#52163](https://github.com/okou-ai/okou/issues/52163)) ([b332cd7](https://github.com/okou-ai/okou/commit/b332cd717b1403b8af86881b2b6fcb3dbeccdab0))
+
 ## [0.76.0](https://github.com/okou-ai/okou/compare/android-v0.75.1...android-v0.76.0) (2026-12-01)
 
 
