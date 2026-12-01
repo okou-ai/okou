@@ -85,14 +85,17 @@ private struct PermissionActionCardContent: View {
 
   var body: some View {
     let connectorLabel = review.metadata?.label ?? store.action.connectorSlug
-    ChatCardSummary(
-      title: String(localized: "\(connectorLabel) permissions"), icon: "shield-check",
-      subtitle: store.action.action == .allow
-        ? String(localized: "Allow \(permission)") : String(localized: "Deny \(permission)"),
-      status: status
-    ) {
+    Button {
       showsDetails = true
+    } label: {
+      ChatCardSummary(
+        title: String(localized: "\(connectorLabel) permissions"), icon: "shield-check",
+        subtitle: store.action.action == .allow
+          ? String(localized: "Allow \(permission)") : String(localized: "Deny \(permission)"),
+        status: status
+      )
     }
+    .buttonStyle(.plain)
     .accessibilityIdentifier("permission-review")
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("permission-action-card")

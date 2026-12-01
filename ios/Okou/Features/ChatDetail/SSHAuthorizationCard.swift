@@ -90,12 +90,15 @@ struct SSHAuthorizationCardContent: View {
   var body: some View {
     TimelineView(.explicit(request.map { [$0.requestExpiresAt] } ?? [])) { _ in
       let status = request?.effectiveStatus(at: .now)
-      ChatCardSummary(
-        title: title(status), icon: status == .approved ? "check" : "shield-check",
-        subtitle: request?.target, status: summaryStatus(status)
-      ) {
+      Button {
         showsDetails = true
+      } label: {
+        ChatCardSummary(
+          title: title(status), icon: status == .approved ? "check" : "shield-check",
+          subtitle: request?.target, status: summaryStatus(status)
+        )
       }
+      .buttonStyle(.plain)
       .accessibilityIdentifier("ssh-authorization-details")
       .sheet(isPresented: $showsDetails) {
         SSHAuthorizationDetails(action: action, request: request, error: error) {

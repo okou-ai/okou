@@ -49,39 +49,35 @@ struct ChatCardSummary: View {
   let icon: String
   let subtitle: String?
   let status: String?
-  let open: () -> Void
   @Environment(\.isEnabled) private var isEnabled
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
-    Button(action: open) {
-      HStack(spacing: OkouSpace.md) {
-        ChatCardHeader(title: title, icon: icon, titleLineLimit: 1) {
-          if dynamicTypeSize.isAccessibilitySize {
+    HStack(spacing: OkouSpace.md) {
+      ChatCardHeader(title: title, icon: icon, titleLineLimit: 1) {
+        if dynamicTypeSize.isAccessibilitySize {
+          summaryLine(subtitle)
+          summaryLine(status)
+        } else {
+          HStack(spacing: OkouSpace.xs) {
             summaryLine(subtitle)
-            summaryLine(status)
-          } else {
-            HStack(spacing: OkouSpace.xs) {
-              summaryLine(subtitle)
-              if subtitle != nil && status != nil {
-                Text("·").accessibilityHidden(true)
-              }
-              summaryLine(status).layoutPriority(1)
+            if subtitle != nil && status != nil {
+              Text("·").accessibilityHidden(true)
             }
+            summaryLine(status).layoutPriority(1)
           }
         }
-        OkouIcon("chevron-right", size: OkouIconSize.inline)
-          .foregroundStyle(OkouColor.mutedForeground)
-          .opacity(isEnabled ? 1 : 0)
-          .accessibilityHidden(true)
       }
-      .padding(.horizontal, OkouSpace.lg)
-      .padding(.vertical, OkouSpace.md)
-      .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget, alignment: .leading)
-      .modifier(ChatCardSurface())
-      .contentShape(Rectangle())
+      OkouIcon("chevron-right", size: OkouIconSize.inline)
+        .foregroundStyle(OkouColor.mutedForeground)
+        .opacity(isEnabled ? 1 : 0)
+        .accessibilityHidden(true)
     }
-    .buttonStyle(.plain)
+    .padding(.horizontal, OkouSpace.lg)
+    .padding(.vertical, OkouSpace.md)
+    .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget, alignment: .leading)
+    .modifier(ChatCardSurface())
+    .contentShape(Rectangle())
   }
 
   private func summaryLine(_ value: String?) -> some View {

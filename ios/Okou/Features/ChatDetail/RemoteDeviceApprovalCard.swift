@@ -133,7 +133,7 @@ struct RemoteDeviceApprovalCard: View {
         subtitle: nil,
         status: loadsState
           ? String(localized: "This device is unavailable.") : String(localized: "Loading request…")
-      ) {}
+      )
       .disabled(true)
     }
   }
@@ -153,12 +153,14 @@ private struct RemoteDeviceApprovalCardContent: View {
 
   var body: some View {
     let value = presentation ?? .init()
-    ChatCardSummary(
-      title: String(localized: "Remote device access"), icon: "monitor",
-      subtitle: device?.displayName, status: status(value)
-    ) {
+    Button {
       showsDetails = true
+    } label: {
+      ChatCardSummary(
+        title: String(localized: "Remote device access"), icon: "monitor",
+        subtitle: device?.displayName, status: status(value))
     }
+    .buttonStyle(.plain)
     .sheet(isPresented: $showsDetails) {
       NavigationStack {
         ScrollView {

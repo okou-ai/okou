@@ -105,9 +105,12 @@ private struct ConnectorActionCardContent: View {
   }
 
   var body: some View {
-    ChatCardSummary(title: title, icon: "link", subtitle: account, status: summaryStatus) {
+    Button {
       store.activate(action)
+    } label: {
+      ChatCardSummary(title: title, icon: "link", subtitle: account, status: summaryStatus)
     }
+    .buttonStyle(.plain)
     .disabled(!canActivate)
     .accessibilityIdentifier("connector-action-card")
   }

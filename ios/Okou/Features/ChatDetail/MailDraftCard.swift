@@ -77,12 +77,15 @@ private struct MailDraftCardContent: View {
   private var isLoading: Bool { phase.state == .loading }
 
   var body: some View {
-    ChatCardSummary(
-      title: summaryTitle, icon: "mail", subtitle: summarySubtitle,
-      status: draft.map(statusText)
-    ) {
+    Button {
       showsDetails = true
+    } label: {
+      ChatCardSummary(
+        title: summaryTitle, icon: "mail", subtitle: summarySubtitle,
+        status: draft.map(statusText)
+      )
     }
+    .buttonStyle(.plain)
     .disabled(draft == nil && isLoading)
     .sheet(isPresented: $showsDetails) {
       NavigationStack {

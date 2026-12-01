@@ -87,12 +87,15 @@ struct ComputerAuthorizationCardContent: View {
   var body: some View {
     TimelineView(.explicit(request.map { [$0.expiresAt] } ?? [])) { _ in
       let status = request?.effectiveStatus(at: .now)
-      ChatCardSummary(
-        title: title, icon: icon, subtitle: request?.computerName,
-        status: summaryStatus(status)
-      ) {
+      Button {
         showsDetails = true
+      } label: {
+        ChatCardSummary(
+          title: title, icon: icon, subtitle: request?.computerName,
+          status: summaryStatus(status)
+        )
       }
+      .buttonStyle(.plain)
       .sheet(isPresented: $showsDetails) {
         NavigationStack {
           ScrollView {

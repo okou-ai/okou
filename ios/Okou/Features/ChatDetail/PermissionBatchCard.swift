@@ -74,14 +74,17 @@ private struct PermissionBatchCardContent: View {
 
   var body: some View {
     let serviceCount = Set(store.action.items.map(\.connectorSlug)).count
-    ChatCardSummary(
-      title: String(localized: "Permissions requested"), icon: "shield-check",
-      subtitle: String(
-        localized: "\(serviceCount) services · \(store.action.items.count) permissions"),
-      status: status
-    ) {
+    Button {
       showsDetails = true
+    } label: {
+      ChatCardSummary(
+        title: String(localized: "Permissions requested"), icon: "shield-check",
+        subtitle: String(
+          localized: "\(serviceCount) services · \(store.action.items.count) permissions"),
+        status: status
+      )
     }
+    .buttonStyle(.plain)
     .accessibilityIdentifier("permission-batch-review")
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("permission-batch-card")
