@@ -36,7 +36,7 @@ export const customConnectorNetworkSnapshotSchema = object({
 
 interface NetworkFetchSetup {
   readonly connector: CustomConnectorRow;
-  /** null is a legacy/unbound setup; undefined starts a new setup. */
+  /** Pass null to resume an unbound setup. Omit the snapshot for a new setup. */
   readonly setupSnapshot?: CustomConnectorNetworkSnapshot | null;
 }
 

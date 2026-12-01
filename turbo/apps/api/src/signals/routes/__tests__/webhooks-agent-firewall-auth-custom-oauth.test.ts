@@ -197,9 +197,6 @@ async function setupCustomOAuthFirewall(
           routingVariables: {},
         },
         forceRefresh,
-        ...(intent.kind === "cloudflare_access"
-          ? { networkIntent: intent }
-          : {}),
         ...(networkAdmission
           ? {
               networkAdmission: true as const,
@@ -212,7 +209,7 @@ async function setupCustomOAuthFirewall(
                 intent,
               },
             }
-          : {}),
+          : { networkIntent: intent }),
       },
       [200, 400, 403, 502],
     );
@@ -521,7 +518,7 @@ describe.each([
   },
 );
 
-test("custom network admission is explicitly opted in and leaves installed Runner responses unchanged", async () => {
+test("custom OAuth application authentication and network admission return separate responses", async () => {
   const fixture = createPublicFirewallFixture(context, {
     orgRole: "org:admin",
   });
@@ -532,9 +529,9 @@ test("custom network admission is explicitly opted in and leaves installed Runne
       {},
       fixture,
     );
-    const legacy = await custom.request(custom.account.id, false);
-    expect(legacy.status).toBe(200);
-    expect(legacy.body).not.toHaveProperty("networkAdmission");
+    const applicationAuth = await custom.request(custom.account.id, false);
+    expect(applicationAuth.status).toBe(200);
+    expect(applicationAuth.body).not.toHaveProperty("networkAdmission");
     const admitted = await custom.request(custom.account.id, false, true);
     expect(admitted.status).toBe(200);
     expect(admitted.body).toMatchObject({

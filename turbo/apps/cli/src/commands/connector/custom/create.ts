@@ -96,7 +96,7 @@ Types and authentication:
   automatic: MCP-only discovery of no-auth or OAuth during connection/reconnect.
     Use empty fields and injections, without static OAuth configuration.
 
-Cloudflare Access (when enabled):
+Cloudflare Access:
   Add "networkBinding": {"type":"cloudflare_access","configId":"<configuration-uuid>"}
   to use an existing organization-scoped configuration from the same organization.
   Every allowed request matching the connector firewall uses this network layer,
