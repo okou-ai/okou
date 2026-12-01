@@ -633,7 +633,9 @@ test("org-billing-tab-024 An ending Team plan can switch to Pro directly from pl
 });
 
 const september = "2026-09-01T12:00:00.000Z";
-function conversion(scheduled = false) {
+function conversion(
+  status: "eligible" | "previewed" | "scheduled" = "eligible",
+) {
   packages(context);
   setBilling(context, () => {
     return billing("team", { currentPeriodEnd: september });
@@ -653,21 +655,24 @@ function conversion(scheduled = false) {
   });
   let state: UsagePackMigrationStateResponse = {
     tier: "team",
-    targetTier: scheduled ? "team" : null,
-    status: scheduled ? "scheduled" : "eligible",
-    migrationId: scheduled ? changeId : null,
+    targetTier: status === "eligible" ? null : "team",
+    status,
+    migrationId: status === "eligible" ? null : changeId,
     effectiveAt: september,
     hostedInvoiceUrl: null,
-    ...(scheduled
+    ...(status !== "eligible"
       ? {
           configuration: {
             tier: "team",
-            memberUsagePacks: [
-              { memberId: "alex", usagePackUsd: 20 },
-              { memberId: "beck", usagePackUsd: 50 },
-            ],
+            memberUsagePacks:
+              status === "previewed"
+                ? []
+                : [
+                    { memberId: "alex", usagePackUsd: 20 },
+                    { memberId: "beck", usagePackUsd: 50 },
+                  ],
             currency: "usd",
-            recurringAmountCents: 22_950,
+            recurringAmountCents: status === "previewed" ? 16_000 : 22_950,
           },
         }
       : {}),
@@ -752,7 +757,14 @@ function conversion(scheduled = false) {
 test("org-billing-tab-011 / org-billing-tab-012 Reviewing and confirming the new Team bill keeps Legacy active until September", async () => {
   conversion();
   const config = await chooseCard("Team", "Convert plan");
+  await expect(
+    within(config).findByText(
+      "Select a paid package for at least one member to continue.",
+    ),
+  ).resolves.toBeInTheDocument();
+  await expect(action("Review conversion", config)).resolves.toBeDisabled();
   await pick("Alex", /^\$20 ·/);
+  await expect(action("Review conversion", config)).resolves.toBeEnabled();
   await pick("Beck", /^\$50 ·/);
   const table = await comparison(230);
   for (const [label, from, to] of [
@@ -795,8 +807,18 @@ test("org-billing-tab-011 / org-billing-tab-012 Reviewing and confirming the new
     screen.queryByText(/^Conversion scheduled for/),
   ).not.toBeInTheDocument();
 });
+test("A legacy all-free preview can be replaced with a paid conversion after reopening billing", async () => {
+  conversion("previewed");
+  const config = await chooseCard("Pro", "Convert plan");
+  await expect(action("Review conversion", config)).resolves.toBeDisabled();
+  await pick("Alex", /^\$20 ·/);
+  click(await action("Review conversion", config));
+  await expect(
+    screen.findByRole("dialog", { name: "Review plan conversion" }),
+  ).resolves.toBeInTheDocument();
+});
 test("org-billing-tab-013 A scheduled Team conversion can be revised to Pro after leaving unchanged settings", async () => {
-  conversion(true);
+  conversion("scheduled");
   const config = await chooseCard("Team", "Manage");
   await expect(
     within(config).findByRole("combobox", { name: "Usage for Beck" }),
@@ -809,6 +831,12 @@ test("org-billing-tab-013 A scheduled Team conversion can be revised to Pro afte
   const revision = await screen.findByRole("dialog", {
     name: "Configure member packages",
   });
+  await pick("Alex", "No package");
+  await pick("Beck", "No package");
+  await expect(action("Review conversion", revision)).resolves.toBeDisabled();
+  await pick("Alex", /^\$20 ·/);
+  await expect(action("Review conversion", revision)).resolves.toBeEnabled();
+  await pick("Beck", /^\$50 ·/);
   click(await action("Review conversion", revision));
   const review = await screen.findByRole("dialog", {
     name: "Review plan conversion",

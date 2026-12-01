@@ -855,6 +855,51 @@ describe("legacy subscription usage pack migration", () => {
     mockOptionalEnv("STRIPE_WEBHOOK_SECRET", STRIPE_WEBHOOK_SECRET);
   });
 
+  it("requires a paid member package to convert a legacy plan or revise its schedule", async () => {
+    const fixture = await seedLegacyMigrationFixture({ tier: "team" });
+    mockMigrationStripe({
+      fixture,
+      packageQuantity: 1,
+      currentRecurringAmountCents: 20_000,
+      amountDueCents: 2000,
+      amountPaidCents: 2000,
+    });
+    const client = migrationClient();
+    const headers = { authorization: "Bearer clerk-session" };
+    const allFree = {
+      targetTier: "pro" as const,
+      memberUsagePacks: [
+        { memberId: fixture.userId, usagePackUsd: 0 as const },
+      ],
+    };
+    const rejected = await accept(
+      client.preview({ headers, body: allFree }),
+      [400],
+    );
+    expect(rejected.body.error.message).toContain(
+      "At least one member must have a paid usage pack",
+    );
+
+    const { migrationId } = await previewMigration(fixture);
+    const params = { migrationId };
+    const scheduled = await accept(
+      client.confirm({ headers, params, body: {} }),
+      [200],
+    );
+    expect(scheduled.body.status).toBe("scheduled");
+    const revision = await accept(
+      client.previewRevision({ headers, params, body: allFree }),
+      [400],
+    );
+    expect(revision.body.error.message).toContain(
+      "At least one member must have a paid usage pack",
+    );
+    const state = await accept(client.get({ headers }), [200]);
+    expect(state.body.configuration?.memberUsagePacks).toStrictEqual([
+      { memberId: fixture.userId, usagePackUsd: 20 },
+    ]);
+  });
+
   it("confirms a migration when an extra unpaid member joins after preview", async () => {
     const fixture = await seedLegacyMigrationFixture({ tier: "pro" });
     mockMigrationStripe({
