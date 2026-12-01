@@ -1048,7 +1048,19 @@ internal constructor(
                 retryArtifactOperation { remainingRetries ->
                     detailAuthorized = false
                     fileAccessAuthorized = false
-                    val info = service.info(id).also { detailAuthorized = !externalImage }
+                    val details = service.info(id)
+                    val site = details.resource as? ArtifactResource.Site
+                    val info =
+                        if (
+                            site != null &&
+                                details.item.kind == ArtifactKind.Website &&
+                                details.browserUrl == null
+                        ) {
+                            // Check the message link before replacing an authorized preview.
+                            service.sitePreviewUrl(site)
+                            details.copy(browserUrl = site.url)
+                        } else details
+                    detailAuthorized = !externalImage
                     updatePreview(id) {
                         val sameResource = this.info?.resource == info.resource
                         if (!sameResource) previews.remove(id)
@@ -1085,11 +1097,9 @@ internal constructor(
                                 }
                             }
                             is ArtifactResource.Site ->
-                                if (info.item.kind == ArtifactKind.Website) {
-                                    // A URL from a message has no catalog detail authorization.
-                                    if (info.browserUrl == null) service.sitePreviewUrl(resource)
+                                if (info.item.kind == ArtifactKind.Website)
                                     websiteCover(info, before)
-                                } else
+                                else
                                     ArtifactContent.HostedPresentation(
                                         service.sitePreviewUrl(resource),
                                         remainingRetries,
@@ -1099,9 +1109,7 @@ internal constructor(
                         }
                     updatePreview(id) {
                         revokedPreviews.remove(id)
-                        val browser = (info.resource as? ArtifactResource.Site)?.url
                         copy(
-                                info = info.copy(browserUrl = browser ?: info.browserUrl),
                                 content =
                                     if (content is ArtifactContent.EncodedImage) {
                                         val fallback =

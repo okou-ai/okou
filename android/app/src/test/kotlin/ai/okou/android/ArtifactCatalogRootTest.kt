@@ -3617,6 +3617,52 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
     fun browserReturnKeepsManualFocusWhenWebsiteAccessIsLost() =
         verifyBrowserReturnAfterAccessLoss(moveFocus = true)
 
+    @Test
+    fun browserReturnKeepsLinkedWebsiteFocusUntilAccessIsLost() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val recheckStarted = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            compose.activityRule.scenario.recreate()
+            val fixture = ArtifactApiFixture(app.fixture)
+            fixture.install()
+            val websiteUrl = "https://fixture.okou.app/"
+            app.fixture.historyReply = "[${fixture.site.title}]($websiteUrl)"
+            app.responseGate.countDown()
+            awaitText(fixture.sourceTitle)
+            compose.onNodeWithText(fixture.sourceTitle).performClick()
+            awaitText(fixture.site.title)
+            compose.onNodeWithText(fixture.site.title).performClick()
+            awaitText("Open in browser")
+            val browser = compose.onNodeWithText("Open in browser")
+            browser.performClick()
+            val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+            assertEquals(Intent.ACTION_VIEW, launch.action)
+            assertEquals(websiteUrl, launch.dataString)
+
+            val respond = app.fixture.commandResponse
+            app.fixture.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/api/host/sites/fixture/preview") {
+                    recheckStarted.countDown()
+                    check(release.await(10, TimeUnit.SECONDS))
+                    MockResponse().setResponseCode(404)
+                } else respond(request)
+            }
+            resumeArtifactRoute()
+            compose.waitUntil(10_000) { recheckStarted.count == 0L }
+            browser.assertIsFocused()
+
+            release.countDown()
+            awaitText("Source unavailable")
+            browser.assertDoesNotExist()
+            compose.onNodeWithTag("artifact_preview_title").assertIsFocused()
+        } finally {
+            release.countDown()
+            instrumentation.resetInTouchMode()
+        }
+    }
+
     private fun verifyBrowserReturnAfterAccessLoss(moveFocus: Boolean) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
