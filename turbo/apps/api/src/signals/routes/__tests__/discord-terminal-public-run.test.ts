@@ -34,6 +34,7 @@ const answer = "The release checklist has two open items.";
 async function startDiscordRun(
   options: {
     rejectTyping?: boolean;
+    topLevel?: boolean;
   } = {},
 ) {
   const linked = await setupConnectedDiscordActor(context);
@@ -52,11 +53,16 @@ async function startDiscordRun(
       "DISCORD_PUBLIC_KEY",
     ]),
   });
-  const channelId = provider.createThread(uniqueDiscordSnowflake()).id;
+  const channelId = options.topLevel
+    ? provider.guildChannelId
+    : provider.createThread(uniqueDiscordSnowflake()).id;
   const message = discordMessageForTest(linked, {
     channelId,
     content: `<@${linked.botUserId}> Review the release checklist`,
   });
+  if (options.topLevel) {
+    provider.messages.set(message.id, message);
+  }
   const execution = await owner.run(async () => {
     const receipt = await postDiscordMessage(context, message);
     expect(receipt.body.outcome).toBe("accepted");
@@ -123,6 +129,39 @@ async function complete(run: DiscordRun, hasAnswer = true) {
   expect(receipt.body).toStrictEqual({ success: true, status: "completed" });
   await flushWaitUntilForTest();
 }
+
+test(
+  "internal-callbacks-discord-001 opens one native thread only when the final answer is ready",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const run = await startDiscordRun({ topLevel: true });
+    const { provider, channelId, message } = run;
+    const initialChannels = provider.channels.size;
+    await heartbeat(run);
+    expect(provider.typingChannels).toStrictEqual([channelId, channelId]);
+    expect(provider.channels.size).toBe(initialChannels);
+    expect(provider.channels.get(message.id)).toBeUndefined();
+    expect(provider.sentMessages).toStrictEqual([]);
+
+    await reportAnswer(run);
+    expect(provider.channels.get(message.id)).toBeUndefined();
+    await complete(run);
+    await complete(run);
+
+    expect(provider.channels.size).toBe(initialChannels + 1);
+    expect(provider.channels.get(message.id)).toMatchObject({
+      id: message.id,
+      parent_id: channelId,
+      type: 11,
+    });
+    expect(provider.sentMessages).toStrictEqual([
+      expect.objectContaining({
+        channel_id: message.id,
+        content: expect.stringContaining(answer),
+      }),
+    ]);
+  },
+);
 
 test(
   "internal-callbacks-discord-002 (1/2) keeps pre-reply typing in the existing Discord thread",
