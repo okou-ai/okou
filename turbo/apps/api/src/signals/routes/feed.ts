@@ -1,7 +1,4 @@
-import { command, computed } from "ccstate";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import { command } from "ccstate";
 import {
   feedContract,
   isPurchasedCreditExpiryEvent,
@@ -33,16 +30,6 @@ import {
   markFeedItemRead$,
 } from "../services/feed-sources.service";
 
-const memberFeatures$ = createUserFeatureSwitchContext(
-  organizationAuthContext$,
-);
-const creditExpiryEnabled$ = computed(async (get) => {
-  return isFeatureEnabled(
-    FeatureSwitchKey.PurchasedCreditExpiryReminders,
-    await get(memberFeatures$),
-  );
-});
-
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const owner = await set(suggestionAccess$, signal);
@@ -53,9 +40,7 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   const includeCreditExpiry =
     get(organizationAuthContext$).tokenType === "session" &&
     query.type !== "suggestion" &&
-    query.creditExpiry === "1" &&
-    (await get(creditExpiryEnabled$));
-  signal.throwIfAborted();
+    query.creditExpiry === "1";
   return await set(readFeedItems$, owner, query, includeCreditExpiry, signal);
 });
 const create$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -181,9 +166,7 @@ export const feedRoutes: readonly RouteEntry[] = [
           return owner;
         }
         const includeCreditExpiry =
-          get(queryOf(feedContract.summary)).creditExpiry === "1" &&
-          (await get(creditExpiryEnabled$));
-        signal.throwIfAborted();
+          get(queryOf(feedContract.summary)).creditExpiry === "1";
         const [unreadCount, page] = await Promise.all([
           set(feedUnreadCount$, includeCreditExpiry, signal),
           set(
