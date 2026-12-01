@@ -2261,31 +2261,60 @@ internal fun OkouApp(
                                                 .orEmpty()
                                         }
                                     }
-                                val readyProjects =
-                                    awaitingProjectChildren.filter { (projectId, child) ->
-                                        observed.projects.any { it.id == projectId } &&
-                                            observed.threads.any { it.id == child.threadId }
-                                    }
+                                val confirmedChildren =
+                                    awaitingProjectChildren
+                                        .mapNotNull { (id, child) ->
+                                            observed.confirmedThreads
+                                                .firstOrNull { it.id == child.threadId }
+                                                ?.let { id to it }
+                                        }
+                                        .toMap()
                                 val expandProjects =
-                                    readyProjects
+                                    confirmedChildren
                                         .filter { (id, child) ->
-                                            observed.threads.any {
-                                                it.id == child.threadId &&
-                                                    it.projectId == id &&
-                                                    it.hidden != true
-                                            }
+                                            child.hidden != true &&
+                                                child.projectId == id &&
+                                                observed.projects.any { it.id == id }
                                         }
                                         .keys
-                                LaunchedEffect(readyProjects, expandProjects) {
-                                    if (readyProjects.isNotEmpty()) {
+                                val retiredChildren =
+                                    confirmedChildren
+                                        .filter { (id, child) ->
+                                            child.hidden == true || child.projectId != id
+                                        }
+                                        .keys
+                                val settledProjects = expandProjects + retiredChildren
+                                LaunchedEffect(composer, settledProjects, expandProjects) {
+                                    if (settledProjects.isNotEmpty()) {
                                         expandProjects.forEach {
                                             projectExpansion?.setExpanded(it, true)
                                         }
-                                        composer?.acknowledgeProjectChildren(readyProjects.keys)
+                                        composer?.acknowledgeProjectChildren(settledProjects)
+                                    }
+                                }
+                                val missingChildren =
+                                    if (observed.listPhase == ChatReadPhase.Ready)
+                                        awaitingProjectChildren - confirmedChildren.keys
+                                    else emptyMap()
+                                if (
+                                    chats != null &&
+                                        composer != null &&
+                                        missingChildren.isNotEmpty()
+                                ) {
+                                    LaunchedEffect(
+                                        chats,
+                                        composer,
+                                        missingChildren,
+                                        observed.confirmedAt,
+                                    ) {
+                                        for ((id, child) in missingChildren) {
+                                            if (chats.acceptedChatIsMissing(child.threadId) == true)
+                                                composer.acknowledgeProjectChildren(setOf(id))
+                                        }
                                     }
                                 }
                                 val hiddenGroups =
-                                    (awaitingProjectChildren - readyProjects.keys) +
+                                    (awaitingProjectChildren - settledProjects) +
                                         pendingProjectChildren
                                 val list =
                                     if (hiddenGroups.isEmpty()) observed

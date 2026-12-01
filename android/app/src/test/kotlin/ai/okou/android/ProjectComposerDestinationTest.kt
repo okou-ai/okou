@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
+import java.util.UUID
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -228,6 +229,105 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.runOnIdle { chats.invalidateProjectMetadata() }
         compose.waitUntilExactlyOneExists(hasText("Interviews"), 10_000)
         compose.onNodeWithTag("chat_$threadId").assertIsDisplayed()
+    }
+
+    @Test
+    fun aChatMovedOutsideBeforeItsNewProjectIsListedRemainsVisible() {
+        val threadId = sendNamedProjectWithChangedChild("project_updated")
+
+        compose.waitUntilExactlyOneExists(hasTestTag("chat_$threadId"), 10_000)
+        compose.onNodeWithTag("chat_$threadId").assertIsDisplayed()
+        compose.onNodeWithText("Interviews").assertDoesNotExist()
+    }
+
+    @Test
+    fun aNewProjectRemainsVisibleWhenItsFirstChatWasAlreadyDeleted() {
+        val threadId = sendNamedProjectWithChangedChild("deleted")
+
+        compose.waitUntilExactlyOneExists(hasText("Interviews"), 10_000)
+        compose.onNodeWithText("Interviews").assertIsDisplayed()
+        compose.onNodeWithTag("chat_$threadId").assertDoesNotExist()
+    }
+
+    private fun sendNamedProjectWithChangedChild(kind: String): String {
+        val app = compose.activity.application as ProjectComposerRootApplication
+        val fixture = app.fixture
+        val originalEvents = fixture.chats.events
+        val originalResponses = fixture.chats.commandResponse
+        val eventId = UUID.randomUUID().toString()
+        fixture.chats.events = { request ->
+            val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull()
+            val created = fixture.created.singleOrNull()
+            if (since == null || created == null) originalEvents(request)
+            else {
+                val threadId = created.getValue("clientThreadId").jsonPrimitive.content
+                val events = buildList {
+                    if (since < 30)
+                        add(
+                            chatEventWire(
+                                id = created.getValue("eventId").jsonPrimitive.content,
+                                seq = 30,
+                                thread = threadId,
+                                extra = ",\"projectId\":${created.getValue("projectId")}",
+                            ),
+                        )
+                    if (since < 31)
+                        add(
+                            chatEventWire(
+                                id = eventId,
+                                seq = 31,
+                                thread = threadId,
+                                kind = kind,
+                                extra =
+                                    if (kind == "project_updated") ",\"projectId\":null" else "",
+                            ),
+                        )
+                }
+                jsonResponse("""{"events":[${events.joinToString(",")}],"hasMore":false}""")
+            }
+        }
+        if (kind == "deleted") {
+            fixture.chats.commandResponse = { request ->
+                val created = fixture.created.singleOrNull()
+                val id = created?.getValue("clientThreadId")?.jsonPrimitive?.content
+                if (
+                    id != null &&
+                        request.method == "GET" &&
+                        request.requestUrl?.encodedPath == "/api/chat-threads/$id"
+                ) {
+                    jsonResponse("""{"error":{"code":"NOT_FOUND","message":"Chat was deleted"}}""")
+                        .setResponseCode(404)
+                } else originalResponses(request)
+            }
+            fixture.chats.projectEvents = { request ->
+                val created = fixture.created.singleOrNull()
+                val projectId = created?.getValue("projectId")?.jsonPrimitive?.content
+                val event =
+                    if (
+                        projectId != null && request.requestUrl?.queryParameter("sinceSeqId") == "0"
+                    )
+                        """{"id":"$projectId","seqId":1,"projectId":"$projectId","kind":"created","name":"Interviews","createdAt":"$CHAT_DATE"}"""
+                    else ""
+                jsonResponse("""{"events":[$event],"hasMore":false}""")
+            }
+        }
+        app.contextGate.countDown()
+        compose.onNodeWithText("New chat").performClick()
+        captureOwners()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        hint.performTouchInput { click() }
+        compose.waitUntilExactlyOneExists(hasText("New project", ignoreCase = true), 10_000)
+        compose.onNodeWithText("New project", ignoreCase = true).performClick()
+        compose
+            .onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("create_project_sheet")))
+            .performTextInput("Interviews")
+        compose.onNodeWithText("Use this name").performClick()
+        input.performTextInput("First message for Interviews")
+        compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
+        awaitConversation { fixture.inputs.size == 1 }
+        compose.onNodeWithContentDescription("Back").performClick()
+        app.sendGate.countDown()
+        return fixture.created.single().getValue("clientThreadId").jsonPrimitive.content
     }
 
     @Test
