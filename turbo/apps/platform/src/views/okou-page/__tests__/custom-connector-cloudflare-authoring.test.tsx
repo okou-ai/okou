@@ -380,7 +380,8 @@ test.each([
       id: api.id,
       body: { storageVersion: 7, networkBinding: null },
     });
-    click(await findFastControl("radio", /^Private network/i));
+    click(await findFastControl("radio", "Remote access"));
+    click(await findFastControl("link", /^Private networks/i));
     click(await findFastControl("link", "Manage Corporate gateway"));
     click(await findFastControl("button", "Edit settings"));
     const scope = await screen.findByRole("radiogroup", {

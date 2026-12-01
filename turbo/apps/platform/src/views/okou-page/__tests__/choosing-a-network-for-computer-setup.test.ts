@@ -52,7 +52,9 @@ test("remote-control-guided-setup-016 Adding a computer network retains the sele
   );
   expect(screen.queryByText("Cloudflare Access")).toBeNull();
   await press("Set up Tailscale");
-  const guide = await screen.findByRole("dialog");
+  const guide = await screen.findByRole("dialog", {
+    name: "Download Tailscale",
+  });
   await press("Enter existing credentials", guide);
   await fill(field("Network name"), "Home network");
   await fill(field("Client ID"), "local-id");

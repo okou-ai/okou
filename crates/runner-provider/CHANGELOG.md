@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.8](https://github.com/okou-ai/okou/compare/runner-provider-v0.23.7...runner-provider-v0.23.8) (2026-12-01)
+
+
+### Refactoring
+
+* **storage:** retire legacy startup compatibility ([#52274](https://github.com/okou-ai/okou/issues/52274)) ([bdea7fa](https://github.com/okou-ai/okou/commit/bdea7fa7dfda4f915238ec36ec7bcc36d1eba1cb))
+
 ## [0.23.7](https://github.com/okou-ai/okou/compare/runner-provider-v0.23.6...runner-provider-v0.23.7) (2026-12-01)
 
 ## [0.23.6](https://github.com/okou-ai/okou/compare/runner-provider-v0.23.5...runner-provider-v0.23.6) (2026-12-01)

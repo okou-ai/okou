@@ -1,3 +1,5 @@
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import userEvent from "@testing-library/user-event";
 import {
   catalogFixture,
   connectorFixtureAccount,
@@ -535,4 +537,10 @@ export function mockCustomConnectorStory(
       return respond(204);
     },
   );
+}
+
+export async function credentialMenuItem(name: string, action: string) {
+  const trigger = await findFastControl("button", "More options for " + name);
+  await userEvent.setup({ delay: null }).click(trigger);
+  return findFastControl("menuitem", action);
 }

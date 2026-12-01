@@ -3,7 +3,6 @@ import { searchParams$ } from "../../signals/route.ts";
 import type { ReactNode } from "react";
 import {
   IconButton,
-  Card,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -17,52 +16,56 @@ import { useTranslation } from "react-i18next";
 import { useGet } from "ccstate-react";
 import { CircleHelp } from "lucide-react";
 
-export const REMOTE_PAGE_ACTION = "min-h-10";
+export interface RemoteSetupEntry {
+  readonly title: ReactNode;
+  readonly content: ReactNode;
+}
 
 export function RemoteEditorFrame({
-  inline,
+  wide = false,
+  formLayout = false,
+  entry,
   title,
   description,
-  busy,
+  busy = false,
   onClose,
   children,
 }: {
-  readonly inline: boolean;
-  readonly title: string;
-  readonly description?: string | null;
-  readonly busy: boolean;
+  readonly wide?: boolean;
+  readonly formLayout?: boolean;
+  readonly entry?: RemoteSetupEntry;
+  readonly title: ReactNode;
+  readonly description?: ReactNode;
+  readonly busy?: boolean;
   readonly onClose: () => void;
   readonly children: ReactNode;
 }) {
-  if (inline) {
-    return (
-      <Card surface="composer" className="grid gap-6 p-6 text-sm">
-        <header className="grid gap-1.5">
-          <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
-          {description && (
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              {description}
-            </p>
-          )}
-        </header>
-        {children}
-      </Card>
-    );
-  }
   return (
     <Dialog
       open
-      onOpenChange={(open) => {
-        if (!open && !busy) {
-          onClose();
+      onOpenChange={(open, details) => {
+        if (!open) {
+          if (busy) {
+            details.cancel();
+          } else {
+            onClose();
+          }
         }
       }}
     >
-      <DialogContent contentClassName="flex flex-col">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          {description && <DialogDescription>{description}</DialogDescription>}
+      <DialogContent
+        maxWidth={wide ? "2xl" : "lg"}
+        scrollable={!formLayout || Boolean(entry)}
+        hideWhenNestedOpen
+        contentClassName="flex flex-col"
+      >
+        <DialogHeader className="shrink-0 pr-7">
+          <DialogTitle>{entry?.title ?? title}</DialogTitle>
+          {!entry && description && (
+            <DialogDescription>{description}</DialogDescription>
+          )}
         </DialogHeader>
+        {entry?.content}
         {children}
       </DialogContent>
     </Dialog>
@@ -86,7 +89,12 @@ export function RemoteUsernameHelp() {
       >
         <CircleHelp size={16} aria-hidden />
       </PopoverTrigger>
-      <PopoverContent className="grid max-w-sm gap-3 text-sm leading-6">
+      <PopoverContent
+        aria-label={t(($) => {
+          return $.remoteControlSetup.usernameHelp;
+        })}
+        className="grid max-w-sm gap-3 text-sm leading-6"
+      >
         <ul className="grid list-disc gap-3 pl-5 marker:text-muted-foreground">
           <li>
             {t(($) => {

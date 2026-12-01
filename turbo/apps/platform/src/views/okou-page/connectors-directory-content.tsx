@@ -1,8 +1,8 @@
+import { DirectoryAddButton } from "./connector-directory-controls.tsx";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import type { ReactNode } from "react";
 import { useGet, useLoadable, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Plus } from "lucide-react";
 import { Button, LoadErrorRow } from "@okouai/ui";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import { isOrgAdmin$ } from "../../signals/org.ts";
@@ -25,17 +25,12 @@ export function NewCustomConnectorButton() {
   const { t } = useTranslation();
   const openCreate = useSet(openCustomConnectorCreateDialog$);
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      className="shrink-0 gap-2"
-      onClick={openCreate}
-    >
-      <Plus size={14} aria-hidden="true" />
-      {t(($) => {
+    <DirectoryAddButton
+      label={t(($) => {
         return $.connectors.custom.create.title;
       })}
-    </Button>
+      onClick={openCreate}
+    />
   );
 }
 

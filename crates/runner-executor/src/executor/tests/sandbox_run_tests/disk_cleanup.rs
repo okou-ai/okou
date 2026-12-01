@@ -1,7 +1,11 @@
+use super::super::support::{RUN_IN_SANDBOX_TEST_TIMEOUT, instruction_context};
 use super::*;
+use guest_contracts::agent_instructions::InstructionOperation;
 use guest_contracts::disk_cleanup::{DiskCleanupFilesystem, DiskCleanupReport};
 use httpmock::prelude::*;
+use runner_types::storage_manifest::INSTRUCTION_STORAGE_NAME;
 use runner_types::types::HomeReuseResult;
+use sha2::{Digest, Sha256};
 
 fn confirmed_backing() -> Arc<dyn sandbox::SandboxBackingProcess> {
     let (completion, backing) = sandbox_mock::MockBackingProcess::channel();
@@ -288,10 +292,21 @@ async fn bootstrap_recovers_home_and_rootfs_before_starting_one_agent() {
 }
 
 #[tokio::test]
-async fn bootstrap_recovers_both_full_filesystems_before_starting_one_agent() {
+async fn fresh_bootstrap_overlaps_instructions_and_retries_only_private_files_after_cleanup() {
     let dir = tempfile::tempdir().unwrap();
     let config = test_executor_config(dir.path()).await;
+    let bytes = include_bytes!("../../../../tests/fixtures/content-bundle-instructions-v1.tar.gz");
+    let hash = hex::encode(Sha256::digest(bytes));
+    let cache = config
+        .home
+        .storage_cache_dir(INSTRUCTION_STORAGE_NAME, &hash);
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("archive.tar.gz"), bytes).unwrap();
+    let context = instruction_context(&hash, bytes.len() as u64, "claude-code", "bootstrap");
+
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+    let gate = MockLifecycleGate::new();
+    overrides.set_private_write_file_lifecycle_gate(gate.clone());
     overrides.push_private_write_files_result(Err(sandbox_write_file_error(
         "No space left on device (os error 28)",
     )));
@@ -300,11 +315,26 @@ async fn bootstrap_recovers_both_full_filesystems_before_starting_one_agent() {
     cleanup_report(&overrides, DiskCleanupFilesystem::Home, 256 * 1024 * 1024);
     let factory = retiring_factory(Arc::clone(&overrides));
 
-    let outcome = run_new_sandbox_outcome(&factory, &minimal_context(), &config, &default_params())
-        .await
-        .unwrap();
+    let params = default_params();
+    let (outcome, ()) = tokio::join!(
+        run_new_sandbox_outcome(&factory, &context, &config, &params),
+        async {
+            gate.wait_entered(1, RUN_IN_SANDBOX_TEST_TIMEOUT)
+                .await
+                .unwrap();
+            let instructions = overrides.agent_instructions_calls();
+            assert_eq!(instructions.len(), 1);
+            assert_eq!(instructions[0].operation, InstructionOperation::Apply);
+            assert!(overrides.start_agent_process_calls().is_empty());
+            overrides.clear_private_write_file_lifecycle_gate();
+            gate.release_one();
+        },
+    );
 
+    let outcome = outcome.unwrap();
     assert_eq!(outcome.exit_code(), 0, "{:?}", outcome.failure);
+    assert_eq!(overrides.create_configs().len(), 1);
+    assert_eq!(overrides.agent_instructions_calls().len(), 1);
     let writes = overrides.private_write_files_calls();
     assert_eq!(writes.len(), 2);
     assert_eq!(writes[0].files, writes[1].files);

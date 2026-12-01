@@ -23,7 +23,6 @@ import {
 } from "../../signals/remote-control-setup.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { REMOTE_PAGE_ACTION } from "./remote-editor-frame.tsx";
 
 function ComputerNetworkSelection() {
   const { t } = useTranslation();
@@ -102,7 +101,6 @@ function ComputerNetworkSelection() {
           <AddComputerNetwork primary={available.length === 0} />
           {available.length > 0 && (
             <Button
-              className={REMOTE_PAGE_ACTION}
               disabled={!selected}
               onClick={() => {
                 if (selected) {
@@ -130,7 +128,6 @@ function AddComputerNetwork({ primary }: { readonly primary: boolean }) {
     <div className="grid gap-2">
       <Button
         variant={primary ? "default" : "outline"}
-        className={primary ? REMOTE_PAGE_ACTION : "min-h-10"}
         pending={opening.state === "loading"}
         onClick={() => {
           detach(open(signal), Reason.DomCallback);

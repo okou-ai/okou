@@ -1,3 +1,4 @@
+import { credentialMenuItem } from "./connector-page-test-helpers.ts";
 import userEvent from "@testing-library/user-event";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -115,7 +116,7 @@ const realm = "EXAMPLE.INVALID",
 async function edit(
   saved: VncCredentialResponse,
   change: (body: unknown) => void,
-  inspectCard?: () => Promise<void>,
+  inspectCard?: (deletion: HTMLElement) => void,
 ) {
   const inventory = mockRemoteInventory(context, { vncCredentials: [saved] });
   context.mocks.api(
@@ -150,8 +151,12 @@ async function edit(
   );
   await setupPage({ context, path });
   await screen.findByText(saved.name);
-  await inspectCard?.();
-  click(await findFastControl("button", "Edit credential"));
+  if (inspectCard) {
+    const deletion = await credentialMenuItem(saved.name, "Delete credential");
+    inspectCard(deletion);
+    await userEvent.setup({ delay: null }).keyboard("{Escape}");
+  }
+  click(await credentialMenuItem(saved.name, "Edit credential"));
   return screen.findByRole("dialog");
 }
 async function replaceLogin(dialog: HTMLElement) {
@@ -217,10 +222,8 @@ test("vnc-settings-048 A credential shared by two devices exposes its edit impac
     (body) => {
       mutation = body;
     },
-    async () => {
-      await expect(
-        findFastControl("button", "Delete credential"),
-      ).resolves.toBeDisabled();
+    (deletion) => {
+      expect(deletion).toHaveAttribute("aria-disabled", "true");
     },
   );
   await replaceLogin(dialog);
@@ -258,7 +261,7 @@ test("vnc-settings-043 Renaming a reusable VNC credential preserves authenticati
   ]);
   expect(writes[0]).not.toHaveProperty("authentication");
   await screen.findByText("Night operator");
-  click(await findFastControl("button", "Edit credential"));
+  click(await credentialMenuItem("Night operator", "Edit credential"));
   dialog = await screen.findByRole("dialog");
   await replaceLogin(dialog);
   const user = await within(dialog).findByLabelText("Username", {

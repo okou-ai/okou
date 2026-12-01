@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.892.6](https://github.com/okou-ai/okou/compare/core-v8.892.5...core-v8.892.6) (2026-12-01)
+
+
+### Refactoring
+
+* **storage:** retire legacy startup compatibility ([#52274](https://github.com/okou-ai/okou/issues/52274)) ([bdea7fa](https://github.com/okou-ai/okou/commit/bdea7fa7dfda4f915238ec36ec7bcc36d1eba1cb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.149.3
+
 ## [8.892.5](https://github.com/okou-ai/okou/compare/core-v8.892.4...core-v8.892.5) (2026-12-01)
 
 

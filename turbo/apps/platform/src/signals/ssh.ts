@@ -447,6 +447,11 @@ export const closeSshDialog$ = command(({ set }) => {
   set(conflict$, null);
   return set(dialog$, null);
 });
+export const closeSshCredentialDialog$ = command(({ get, set }) => {
+  if (get(dialog$)?.kind.endsWith("-credential")) {
+    set(closeSshDialog$);
+  }
+});
 export const sshObservationsSnapshot$ = computed(async (get) => {
   get(reload$);
   const identity = await get(sshIdentity$);
@@ -1106,6 +1111,8 @@ export const saveSshForDevice$ = command(
     if (!conflicted) {
       set(dialog$, null);
       set(invalidateAfterSshSave$, dialog.kind);
+    } else if (dialog.kind.endsWith("-credential")) {
+      set(invalidateSsh$);
     }
     set(conflict$, conflicted);
     return conflicted ? undefined : savedConnectionId;

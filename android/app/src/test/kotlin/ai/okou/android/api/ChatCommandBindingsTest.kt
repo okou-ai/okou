@@ -10,6 +10,7 @@ import ai.okou.android.api.commandfixtures.SendRequest
 import ai.okou.android.api.commandfixtures.SendRequestVariant1
 import ai.okou.android.api.commandfixtures.SendRequestVariant2
 import ai.okou.android.api.commandfixtures.SendRequestVariant3
+import ai.okou.android.api.commandfixtures.SendRequestVariant4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -66,6 +67,9 @@ class ChatCommandBindingsTest {
         for (name in
             listOf(
                 "newInput",
+                "firstInputOutside",
+                "firstInputProject",
+                "firstInputNewProject",
                 "existingInput",
                 "explicitInput",
                 "pinnedInput",
@@ -79,6 +83,10 @@ class ChatCommandBindingsTest {
             assertEquals(wire(name), json.encodeToJsonElement<SendRequest>(value))
         }
         val fresh = json.decodeFromJsonElement<SendRequest>(wire("newInput")) as SendRequestVariant1
+        val firstInput =
+            json.decodeFromJsonElement<SendRequest>(wire("firstInputNewProject"))
+                as SendRequestVariant4
+        assertEquals(fresh.userMessage, firstInput.userMessage)
         assertSame(CanonicalInteger1, fresh.userMessage.version)
         assertEquals(
             wire("newInput").jsonObject.getValue("clientEventId").jsonPrimitive.content,
@@ -116,6 +124,10 @@ class ChatCommandBindingsTest {
             )
         val error = assertDecodeFails<SendRequest>(overlap)
         assertFalse(error.message.orEmpty().contains(privateValue))
+        val project = wire("firstInputNewProject").jsonObject
+        assertDecodeFails<SendRequest>(
+            JsonObject(project + ("threadId" to input.getValue("threadId"))),
+        )
         val source =
             JsonObject(
                 mapOf(
@@ -159,7 +171,8 @@ class ChatCommandBindingsTest {
                 assertEquals("Bearer fixture", request.getHeader("Authorization"))
                 assertEquals(wire("createAuto"), json.parseToJsonElement(request.body.readUtf8()))
 
-                for (name in listOf("newInput", "existingInput", "explicitInput")) {
+                for (name in
+                    listOf("newInput", "existingInput", "explicitInput", "firstInputNewProject")) {
                     server.enqueue(
                         MockResponse().setResponseCode(201).setBody(wire("accepted").toString()),
                     )

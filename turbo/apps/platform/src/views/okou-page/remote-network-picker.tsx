@@ -3,25 +3,15 @@ import { RemoteEditorFrame } from "./remote-editor-frame.tsx";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
+import { Button, DialogFooter } from "@okouai/ui";
 import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@okouai/ui";
-import {
-  remoteNetworkPicker$,
   setRemoteNetworkPicker$,
   chooseRemoteNetworkProvider$,
 } from "../../signals/remote-control-setup.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-export function NetworkProviderPicker({
-  inline = false,
-}: { readonly inline?: boolean } = {}) {
+export function NetworkProviderPicker() {
   const { t } = useTranslation();
-  const open = useGet(remoteNetworkPicker$);
   const setOpen = useSet(setRemoteNetworkPicker$);
   const [choosing, choose] = useLoadableSet(chooseRemoteNetworkProvider$);
   const signal = useGet(pageSignal$);
@@ -29,7 +19,7 @@ export function NetworkProviderPicker({
     <div className="grid gap-3">
       <Button
         variant="outline"
-        className="h-auto min-h-16 justify-start gap-4 whitespace-normal rounded-xl border-divider p-4 text-left"
+        className="h-auto min-h-14 justify-start gap-3 whitespace-normal rounded-lg border-divider p-3 text-left"
         disabled={choosing.state === "loading"}
         onClick={(event) => {
           const tags =
@@ -40,7 +30,7 @@ export function NetworkProviderPicker({
           detach(choose("tailscale", tags, signal), Reason.DomCallback);
         }}
       >
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-gray-50">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
           <Network size={20} aria-hidden />
         </span>
         <span className="grid flex-1 gap-1">
@@ -49,7 +39,7 @@ export function NetworkProviderPicker({
               return $.tailscale.title;
             })}
           </span>
-          <span className="text-sm font-normal text-muted-foreground">
+          <span className="text-xs font-normal text-muted-foreground">
             {t(($) => {
               return $.remoteControlSetup.networkTailscaleHelp;
             })}
@@ -59,13 +49,13 @@ export function NetworkProviderPicker({
       </Button>
       <Button
         variant="outline"
-        className="h-auto min-h-16 justify-start gap-4 whitespace-normal rounded-xl border-divider p-4 text-left"
+        className="h-auto min-h-14 justify-start gap-3 whitespace-normal rounded-lg border-divider p-3 text-left"
         disabled={choosing.state === "loading"}
         onClick={() => {
           detach(choose("cloudflare_access", "", signal), Reason.DomCallback);
         }}
       >
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-gray-50">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
           <Cloud size={20} aria-hidden />
         </span>
         <span className="grid flex-1 gap-1">
@@ -74,7 +64,7 @@ export function NetworkProviderPicker({
               return $.cloudflareAccess.title;
             })}
           </span>
-          <span className="text-sm font-normal text-muted-foreground">
+          <span className="text-xs font-normal text-muted-foreground">
             {t(($) => {
               return $.remoteControlSetup.networkCloudflareHelp;
             })}
@@ -91,37 +81,33 @@ export function NetworkProviderPicker({
       )}
     </div>
   );
-  if (inline) {
-    return (
-      <RemoteEditorFrame
-        inline
-        title={t(($) => {
-          return $.remoteControlSetup.addNetworkInline;
-        })}
-        description={t(($) => {
-          return $.remoteControlSetup.networkProviderHelp;
-        })}
-        busy={choosing.state === "loading"}
-        onClose={() => {
-          setOpen(false);
-        }}
-      >
-        {choices}
-      </RemoteEditorFrame>
-    );
-  }
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            {t(($) => {
-              return $.remoteControlSetup.networkProvider;
-            })}
-          </DialogTitle>
-        </DialogHeader>
-        {choices}
-      </DialogContent>
-    </Dialog>
+    <RemoteEditorFrame
+      title={t(($) => {
+        return $.remoteControlSetup.addNetworkInline;
+      })}
+      description={t(($) => {
+        return $.remoteControlSetup.networkProviderHelp;
+      })}
+      busy={choosing.state === "loading"}
+      onClose={() => {
+        setOpen(false);
+      }}
+    >
+      {choices}
+      <DialogFooter>
+        <Button
+          variant="outline"
+          disabled={choosing.state === "loading"}
+          onClick={() => {
+            setOpen(false);
+          }}
+        >
+          {t(($) => {
+            return $.remoteDevices.cancel;
+          })}
+        </Button>
+      </DialogFooter>
+    </RemoteEditorFrame>
   );
 }

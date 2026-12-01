@@ -1,7 +1,11 @@
 import type { ZodType } from "zod";
 import { chatThreadsContract } from "../contracts/chat-threads";
 import { chatEventsContract } from "../contracts/chat-event-send";
-import type { KotlinRouteBinding, KotlinTypeBinding } from "./bindings";
+import {
+  chatSendTypeBindings,
+  type KotlinRouteBinding,
+  type KotlinTypeBinding,
+} from "./bindings";
 
 /** Executable protocol proof only; installed command consumers register separately. */
 export const kotlinCommandFixtureRoutes = [
@@ -19,17 +23,19 @@ export const kotlinCommandFixtureRoutes = [
   },
 ] as const satisfies readonly KotlinRouteBinding[];
 
-export const kotlinCommandFixtureTypes: readonly KotlinTypeBinding[] =
-  kotlinCommandFixtureRoutes.flatMap(({ request, response, route }) => {
-    return [
-      { name: request, schema: route.body, direction: "input" as const },
-      {
-        name: response,
-        schema: route.responses[201],
-        direction: "output" as const,
-      },
-    ];
-  });
+export const kotlinCommandFixtureTypes: readonly KotlinTypeBinding[] = [
+  {
+    name: "CreateThreadRequest",
+    schema: chatThreadsContract.create.body,
+    direction: "input",
+  },
+  {
+    name: "CreatedThread",
+    schema: chatThreadsContract.create.responses[201],
+    direction: "output",
+  },
+  ...chatSendTypeBindings,
+];
 
 const threadId = "11111111-1111-4111-8111-111111111111";
 const projectId = "33333333-3333-4333-8333-333333333333";
@@ -53,6 +59,11 @@ export function kotlinCommandFixtureJson(): string {
     chatThreadSortEventId: sortId,
     userMessage: { version: 1, parts: [{ type: "text", text }] },
     hasTextContent: true,
+  };
+  const firstInput = {
+    ...normal,
+    clientThreadId: "019ad5e0-0000-7111-8111-111111111111",
+    chatThreadEventId: lifecycleId,
   };
   return (
     JSON.stringify(
@@ -87,6 +98,22 @@ export function kotlinCommandFixtureJson(): string {
           ...normal,
           clientThreadId: threadId,
           chatThreadEventId: lifecycleId,
+        }),
+        firstInputOutside: wire(chatEventsContract.send.body, {
+          ...firstInput,
+          destination: { kind: "outside" },
+        }),
+        firstInputProject: wire(chatEventsContract.send.body, {
+          ...firstInput,
+          destination: { kind: "project", projectId },
+        }),
+        firstInputNewProject: wire(chatEventsContract.send.body, {
+          ...firstInput,
+          destination: {
+            kind: "new_project",
+            projectId: "019ad5e0-0000-7333-8333-333333333333",
+            name: "客户调研",
+          },
         }),
         existingInput: wire(chatEventsContract.send.body, {
           ...normal,

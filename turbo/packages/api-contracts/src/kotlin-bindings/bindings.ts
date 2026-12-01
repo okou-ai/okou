@@ -31,7 +31,10 @@ import { chatEventRowSchema } from "../contracts/chat-event-rows";
 import { projectsContract } from "../contracts/projects";
 import { projectSnapshotArchiveSchema } from "../validators/projects";
 import { instructionsContract } from "../contracts/instructions";
-import { chatEventsContract } from "../contracts/chat-event-send";
+import {
+  chatEventsContract,
+  chatNormalSendBodyShape,
+} from "../contracts/chat-event-send";
 import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-activity-summary";
 import { chatInputStatusContract } from "../contracts/chat-input-status";
 import { onboardingStatusContract } from "../contracts/onboarding";
@@ -802,12 +805,40 @@ export interface KotlinTypeBinding {
   readonly readSchema?: ZodType;
   /** Raw transport/cache envelopes retain all JSON members; their consumer owns decoding. */
   readonly representation?: "raw-object";
+  /** Reuse this input schema in request DTOs while preserving request encoding. */
+  readonly reusableInput?: boolean;
   /** Reuse precisely this output shape when the same schema appears inside another DTO. */
   readonly reusableOutput?: boolean;
   readonly unionFields?: readonly string[];
   /** Response fields where explicit null and omission have distinct meanings. */
   readonly preserveOptionalNullable?: readonly string[];
 }
+
+export const chatSendTypeBindings = [
+  // Keep the existing native editor types as both send variants use these schemas.
+  {
+    name: "SendRequestVariant1RunOptions",
+    schema: chatNormalSendBodyShape.runOptions.unwrap(),
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "SendRequestVariant1UserMessage",
+    schema: chatNormalSendBodyShape.userMessage,
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "SendRequest",
+    schema: chatEventsContract.send.body,
+    direction: "input",
+  },
+  {
+    name: "AcceptedInput",
+    schema: chatEventsContract.send.responses[201],
+    direction: "output",
+  },
+] as const satisfies readonly KotlinTypeBinding[];
 
 const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
   (binding): KotlinTypeBinding[] => {
@@ -1337,16 +1368,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     schema: chatThreadsContract.create.responses[201],
     direction: "output",
   },
-  {
-    name: "SendRequest",
-    schema: chatEventsContract.send.body,
-    direction: "input",
-  },
-  {
-    name: "AcceptedInput",
-    schema: chatEventsContract.send.responses[201],
-    direction: "output",
-  },
+  ...chatSendTypeBindings,
   {
     name: "RunActivityRequest",
     schema: chatThreadActivitySummaryContract.summarize.body,

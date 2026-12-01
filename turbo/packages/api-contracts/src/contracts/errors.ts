@@ -24,6 +24,10 @@ export const ApiError = {
   UNAUTHORIZED: { status: 401 as const, code: "UNAUTHORIZED" },
   FORBIDDEN: { status: 403 as const, code: "FORBIDDEN" },
   NOT_FOUND: { status: 404 as const, code: "NOT_FOUND" },
+  PROJECT_DESTINATION_UNAVAILABLE: {
+    status: 404 as const,
+    code: "PROJECT_DESTINATION_UNAVAILABLE",
+  },
   CONFLICT: { status: 409 as const, code: "CONFLICT" },
   AUTONOMY_BUDGET_EXHAUSTED: {
     status: 409 as const,
@@ -63,6 +67,10 @@ export const ApiError = {
   EVENT_DELIVERY_UNAVAILABLE: {
     status: 503 as const,
     code: "EVENT_DELIVERY_UNAVAILABLE",
+  },
+  PROJECT_ORDER_CHANGED: {
+    status: 503 as const,
+    code: "PROJECT_ORDER_CHANGED",
   },
   /** A bounded attempt ran out of its own budget and released nothing. */
   REQUEST_DEADLINE_EXCEEDED: {

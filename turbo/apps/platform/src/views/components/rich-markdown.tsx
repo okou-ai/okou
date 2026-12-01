@@ -367,9 +367,40 @@ function MediaLinkRenderer(
   return <MediaLink {...rest}>{children}</MediaLink>;
 }
 
+function ResolvedDocumentImage({
+  preview,
+  ...props
+}: {
+  readonly preview: AttachmentPreviewSignals;
+} & ComponentPropsWithoutRef<"img">) {
+  const { t } = useTranslation();
+  const source = useLoadable(preview.imageUrl$);
+  if (source.state === "hasError") {
+    return (
+      <span role="status">
+        {t(($) => {
+          return $.artifacts.access.title;
+        })}
+      </span>
+    );
+  }
+  return (
+    <img
+      {...props}
+      src={source.state === "hasData" ? source.data : undefined}
+    />
+  );
+}
+
 function PlainImageRenderer(props: MarkdownImageProps) {
   const { src, alt, ...rest } = props;
-  return <img {...omitMarkdownNodeProp(rest)} src={src} alt={alt} />;
+  const imageProps = { ...omitMarkdownNodeProp(rest), src, alt };
+  const preview = props.node?.data?.markdownImagePreview;
+  return preview ? (
+    <ResolvedDocumentImage {...imageProps} preview={preview} />
+  ) : (
+    <img {...imageProps} />
+  );
 }
 
 function ResolvedMediaVideo({

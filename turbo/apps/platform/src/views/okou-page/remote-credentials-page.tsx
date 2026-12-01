@@ -1,78 +1,348 @@
-import { useGet, useSet } from "ccstate-react";
-import { useTranslation } from "react-i18next";
-import { ArrowLeft } from "lucide-react";
-import { Button, SegmentControl, SegmentControlItem } from "@okouai/ui";
+import { RemoteDialogFooter } from "./remote-form-footer.tsx";
 import {
-  closeRemoteCredentialsPage$,
-  remoteControlType$,
-  setRemoteControlType$,
+  type LoadableState,
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useSet,
+} from "ccstate-react";
+import { useTranslation } from "react-i18next";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogTitle,
+  Button,
+} from "@okouai/ui";
+import { sshCredentials$, sshDialog$ } from "../../signals/ssh.ts";
+import { vncCredentials$, vncDialog$ } from "../../signals/vnc.ts";
+import {
+  connectorsSearch$,
+  setConnectorsSearch$,
+} from "../../signals/okou-page/settings/connectors.ts";
+import {
+  remoteDirectoryType$,
+  mountRemoteCredentialDirectory$,
+  openDirectoryCredential$,
+  credentialDetailsParams,
+  type DirectoryCredential,
 } from "../../signals/okou-page/settings/remote-control-directory.ts";
-import { mountRemoteControlPanel$ } from "../../signals/remote-management-realtime.ts";
-import { RemoteDetailPage } from "./remote-detail-page.tsx";
-import { SshCredentials, SshDialog } from "./ssh-management.tsx";
-import { VncCredentials } from "./vnc-management.tsx";
+import { searchParams$, updateSearchParams$ } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import { formatLocalizedNumber } from "../../i18n/format.ts";
+import {
+  ConnectorDirectorySearch,
+  DirectoryAddButton,
+} from "./connector-directory-controls.tsx";
+import {
+  RemoteCredentialCard,
+  RemoteCredentialDetails,
+} from "./remote-credential-card.tsx";
+import { RemoteDirectoryTypeFilter } from "./remote-directory-type-filter.tsx";
+import { SshDialog } from "./ssh-management.tsx";
 import { VncDialog } from "./vnc-dialog.tsx";
+import { SshLoadError } from "./ssh-load-error.tsx";
+import { VncLoadError } from "./vnc-load-error.tsx";
+import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 
-export function RemoteCredentialsPage() {
-  const { t } = useTranslation();
-  const close = useSet(closeRemoteCredentialsPage$);
-  const type = useGet(remoteControlType$);
-  const setType = useSet(setRemoteControlType$);
-  const mount = useSet(mountRemoteControlPanel$);
-  const showVnc = type === "vnc";
-  const title = t(($) => {
-    return $.connectors.catalog.remoteControl.credentials;
+function matchesCredential(
+  { protocol, credential }: DirectoryCredential,
+  search: string,
+) {
+  return [
+    credential.name,
+    protocol,
+    "username" in credential ? credential.username : "",
+    credential.authMethod.replaceAll("_", " "),
+    ...credential.hosts.map((host) => {
+      return host.displayName;
+    }),
+  ].some((field) => {
+    return field?.toLocaleLowerCase().includes(search);
   });
+}
+
+interface CredentialInventory {
+  readonly protocol: DirectoryCredential["protocol"];
+  readonly state: LoadableState;
+  readonly available: boolean;
+  readonly records: readonly DirectoryCredential[];
+}
+
+function useCredentialInventories(): readonly CredentialInventory[] {
+  const ssh = useLastLoadable(sshCredentials$);
+  const vnc = useLastLoadable(vncCredentials$);
+  const sshItems = ssh.state === "hasData" ? ssh.data : null;
+  const vncItems = vnc.state === "hasData" ? vnc.data : null;
+  return [
+    {
+      protocol: "ssh",
+      state: ssh.state,
+      available: Boolean(sshItems),
+      records: (sshItems ?? []).map((credential) => {
+        return { protocol: "ssh", credential };
+      }),
+    },
+    {
+      protocol: "vnc",
+      state: vnc.state,
+      available: Boolean(vncItems),
+      records: (vncItems ?? []).map((credential) => {
+        return { protocol: "vnc", credential };
+      }),
+    },
+  ];
+}
+
+function CredentialGroup({
+  protocol,
+  state,
+  available,
+  records: rows,
+}: CredentialInventory) {
+  const { t } = useTranslation();
+  if (state === "hasError") {
+    return protocol === "ssh" ? <SshLoadError /> : <VncLoadError />;
+  }
+  if (state === "hasData" && !available) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {t(($) => {
+          return protocol === "ssh" ? $.ssh.unavailable : $.vnc.unavailable;
+        })}
+      </p>
+    );
+  }
+  if (!rows.length) {
+    return null;
+  }
   return (
-    <RemoteDetailPage title={title} onBack={close}>
-      <div ref={mount} className="mx-auto grid w-full max-w-3xl gap-6">
-        <Button variant="quiet" className="justify-self-start" onClick={close}>
-          <ArrowLeft size={16} aria-hidden />
-          {t(($) => {
-            return $.remoteControlSetup.backToConnections;
-          })}
-        </Button>
-        <header className="grid gap-2">
-          <h1 className="text-xl font-semibold">{title}</h1>
-          <p className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.remoteControlSetup.credentialsDescription;
-            })}
-          </p>
-        </header>
-        <SegmentControl
-          className="justify-self-start"
-          value={showVnc ? "vnc" : "ssh"}
-          onValueChange={(value) => {
-            if (value === "ssh" || value === "vnc") {
-              setType(value);
-            }
-          }}
-          aria-label={t(($) => {
-            return $.connectors.catalog.remoteControl.type;
-          })}
-        >
-          <SegmentControlItem value="ssh">
-            {t(($) => {
-              return $.ssh.label;
-            })}
-          </SegmentControlItem>
-          <SegmentControlItem value="vnc">
-            {t(($) => {
-              return $.vnc.label;
-            })}
-          </SegmentControlItem>
-        </SegmentControl>
-        <section
-          aria-label={t(($) => {
-            return showVnc ? $.vnc.label : $.ssh.label;
-          })}
-        >
-          {showVnc ? <VncCredentials /> : <SshCredentials />}
-        </section>
-        <SshDialog />
-        <VncDialog />
+    <section
+      className="grid gap-2"
+      aria-label={t(($) => {
+        return protocol === "ssh" ? $.ssh.label : $.vnc.label;
+      })}
+    >
+      <h3 className="flex items-baseline gap-2 text-sm font-medium">
+        {t(($) => {
+          return protocol === "ssh" ? $.ssh.label : $.vnc.label;
+        })}
+        <span className="text-xs font-normal tabular-nums text-muted-foreground">
+          {formatLocalizedNumber(rows.length)}
+        </span>
+      </h3>
+      <div className="grid min-w-0 grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3">
+        {rows.map((row) => {
+          return <RemoteCredentialCard key={row.credential.id} record={row} />;
+        })}
       </div>
-    </RemoteDetailPage>
+    </section>
+  );
+}
+
+function UnavailableCredential({
+  selected,
+  onClose,
+}: {
+  readonly selected: string;
+  readonly onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const ssh = useLastLoadable(sshCredentials$);
+  const vnc = useLastLoadable(vncCredentials$);
+  const inventory = selected.startsWith("ssh:")
+    ? ssh
+    : selected.startsWith("vnc:")
+      ? vnc
+      : undefined;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {t(($) => {
+              return $.connectors.catalog.remoteControl.credentials;
+            })}
+          </DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          {inventory?.state === "loading" ? (
+            <LoadingSkeleton
+              variant="cards"
+              count={1}
+              label={t(($) => {
+                return $.remoteControlSetup.loading;
+              })}
+            />
+          ) : inventory?.state === "hasError" ? (
+            selected.startsWith("ssh:") ? (
+              <SshLoadError />
+            ) : (
+              <VncLoadError />
+            )
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {t(($) => {
+                return $.remoteControlSetup.resourceUnavailable;
+              })}
+            </p>
+          )}
+        </DialogBody>
+        <RemoteDialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {t(($) => {
+              return $.vnc.close;
+            })}
+          </Button>
+        </RemoteDialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CredentialDirectoryDialogs({
+  records,
+}: {
+  readonly records: readonly DirectoryCredential[];
+}) {
+  const params = useGet(searchParams$);
+  const update = useSet(updateSearchParams$);
+  const ssh = useLastResolved(sshDialog$);
+  const vnc = useLastResolved(vncDialog$);
+  const selected = params.get("remoteCredential");
+  const record = selected
+    ? records.find((item) => {
+        return item.protocol + ":" + item.credential.id === selected;
+      })
+    : undefined;
+  const close = () => {
+    update(credentialDetailsParams(params));
+  };
+  return (
+    <>
+      {selected &&
+        !ssh &&
+        !vnc &&
+        (record ? (
+          <RemoteCredentialDetails record={record} onClose={close} />
+        ) : (
+          <UnavailableCredential selected={selected} onClose={close} />
+        ))}
+      <SshDialog />
+      <VncDialog />
+    </>
+  );
+}
+
+export function RemoteCredentialsPanel() {
+  const { t } = useTranslation();
+  const mount = useSet(mountRemoteCredentialDirectory$);
+  const search = useGet(connectorsSearch$);
+  const setSearch = useSet(setConnectorsSearch$);
+  const term = search.trim().toLocaleLowerCase();
+  const filter = useGet(remoteDirectoryType$);
+  const inventories = useCredentialInventories();
+  const groups = inventories
+    .filter(({ protocol }) => {
+      return (filter !== "ssh" && filter !== "vnc") || filter === protocol;
+    })
+    .map((group) => {
+      return {
+        ...group,
+        records: group.records.filter((row) => {
+          return matchesCredential(row, term);
+        }),
+      };
+    });
+  const firstAvailable = groups.find((group) => {
+    return group.available;
+  });
+  const pending = groups.some((group) => {
+    return group.state === "loading";
+  });
+  const empty =
+    firstAvailable &&
+    groups.every((group) => {
+      return group.state === "hasData" && group.records.length === 0;
+    });
+  const open = useSet(openDirectoryCredential$);
+  const signal = useGet(pageSignal$);
+  return (
+    <div ref={mount} className="grid min-w-0 gap-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 basis-full @sm:basis-0 @sm:flex-1">
+          <ConnectorDirectorySearch
+            id="connector-directory-search"
+            value={search}
+            onChange={setSearch}
+            label={t(($) => {
+              return $.remoteAccessDirectory.searchCredentials;
+            })}
+          />
+        </div>
+        <RemoteDirectoryTypeFilter />
+        <div className="ml-auto">
+          <DirectoryAddButton
+            label={t(($) => {
+              return $.ssh.credential.add;
+            })}
+            disabled={!firstAvailable}
+            onClick={() => {
+              if (!firstAvailable) {
+                return;
+              }
+              detach(
+                open(
+                  {
+                    kind: "create-credential",
+                    protocol: firstAvailable.protocol,
+                  },
+                  signal,
+                ),
+                Reason.DomCallback,
+              );
+            }}
+          />
+        </div>
+      </div>
+      {groups.map((group) => {
+        return <CredentialGroup key={group.protocol} {...group} />;
+      })}
+      {pending && (
+        <LoadingSkeleton
+          label={t(($) => {
+            return $.remoteControlSetup.loading;
+          })}
+          variant="cards"
+          count={2}
+        />
+      )}
+      {empty && (
+        <p
+          role="status"
+          className="rounded-xl border border-dashed border-divider px-4 py-8 text-center text-sm text-muted-foreground"
+        >
+          {t(($) => {
+            return term
+              ? $.remoteAccessDirectory.noMatchingCredentials
+              : $.remoteAccessDirectory.noCredentials;
+          })}
+        </p>
+      )}
+      <CredentialDirectoryDialogs
+        records={inventories.flatMap((inventory) => {
+          return inventory.records;
+        })}
+      />
+    </div>
   );
 }

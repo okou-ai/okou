@@ -2,21 +2,13 @@ import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  Laptop,
-  Monitor,
-  Terminal,
-} from "lucide-react";
+import { ArrowRight, Check, Laptop, Monitor, Terminal } from "lucide-react";
 import { Button } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { cn } from "@okouai/ui/lib/utils";
 import {
   chooseRemoteProtocol$,
   closeRemoteComputerUseSetup$,
-  goBackRemoteSetup$,
   leaveRemoteSetup$,
   openRemoteLogin$,
   remoteSetup$,
@@ -33,7 +25,10 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { Link } from "../router/link.tsx";
 import { SshDialog } from "./ssh-management.tsx";
 import { VncDialog } from "./vnc-dialog.tsx";
-import { REMOTE_PAGE_ACTION } from "./remote-editor-frame.tsx";
+import {
+  RemoteEditorFrame,
+  type RemoteSetupEntry,
+} from "./remote-editor-frame.tsx";
 import { RemoteComputerNetwork } from "./remote-computer-setup.tsx";
 import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
 import { PhoneUseDeviceSetup } from "./phone-use-connector-menu.tsx";
@@ -42,6 +37,8 @@ import {
   remoteDevicesEnabled$,
   selectedRemoteDeviceId$,
 } from "../../signals/remote-devices.ts";
+import { RemoteDialogFooter } from "./remote-form-footer.tsx";
+import { RemoteSetupNavigation } from "./remote-setup-navigation.tsx";
 import { AddEmptyRemoteDeviceDialog } from "./remote-device-directory.tsx";
 
 function ComputerUseChoice() {
@@ -61,19 +58,19 @@ function ComputerUseChoice() {
         }}
         className={cn(
           buttonVariants({ variant: "outline" }),
-          "h-auto min-h-24 justify-start gap-4 whitespace-normal rounded-xl border-divider p-5 text-left",
+          "h-auto min-h-14 justify-start gap-3 whitespace-normal rounded-lg border-divider p-3 text-left",
         )}
       >
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
-          <Laptop size={22} aria-hidden />
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
+          <Laptop size={18} aria-hidden />
         </span>
         <span className="grid min-w-0 flex-1 gap-1.5">
-          <span className="text-base font-semibold">
+          <span className="text-sm font-medium">
             {t(($) => {
               return $.remoteControlSetup.computerUse;
             })}
           </span>
-          <span className="text-sm font-normal leading-relaxed text-muted-foreground">
+          <span className="text-xs font-normal leading-relaxed text-muted-foreground">
             {t(($) => {
               return $.remoteControlSetup.computerUseDescription;
             })}
@@ -120,7 +117,7 @@ function ProtocolChoice({
       description: t(($) => {
         return $.remoteControlSetup.sshDescription;
       }),
-      icon: <Terminal size={22} aria-hidden />,
+      icon: <Terminal size={18} aria-hidden />,
     },
     {
       value: "vnc" as const,
@@ -130,11 +127,11 @@ function ProtocolChoice({
       description: t(($) => {
         return $.remoteControlSetup.vncDescription;
       }),
-      icon: <Monitor size={22} aria-hidden />,
+      icon: <Monitor size={18} aria-hidden />,
     },
   ];
   return (
-    <div className={cn("grid gap-3", deviceMode && "@min-[36rem]:grid-cols-2")}>
+    <div className="grid gap-2">
       {!setup.sourceNetwork && !attaching && <ComputerUseChoice />}
       {deviceMode && !setup.sourceNetwork && !attaching && (
         <PhoneUseDeviceSetup />
@@ -145,18 +142,18 @@ function ProtocolChoice({
             key={option.value}
             variant="outline"
             disabled={opening.state === "loading"}
-            className="h-auto min-h-24 justify-start gap-4 whitespace-normal rounded-xl border-divider p-5 text-left"
+            className="h-auto min-h-14 justify-start gap-3 whitespace-normal rounded-lg border-divider p-3 text-left"
             onClick={() => {
               choose(option.value);
               detach(open(signal), Reason.DomCallback);
             }}
           >
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
               {option.icon}
             </span>
             <span className="grid min-w-0 flex-1 gap-1.5">
-              <span className="text-base font-semibold">{option.label}</span>
-              <span className="text-sm font-normal leading-relaxed text-muted-foreground">
+              <span className="text-sm font-medium">{option.label}</span>
+              <span className="text-xs font-normal leading-relaxed text-muted-foreground">
                 {option.description}
               </span>
             </span>
@@ -202,76 +199,47 @@ function SetupEntry({
   readonly deviceMode: boolean;
   readonly deviceId: string | undefined;
 }) {
-  const { t } = useTranslation();
   return (
-    <div className={deviceMode ? "@container grid gap-4" : "grid gap-6"}>
-      <header
-        className={
-          deviceMode
-            ? "flex flex-wrap items-center justify-between gap-3"
-            : undefined
-        }
-      >
-        <div className="grid min-w-0 gap-1.5">
-          <h2 className="break-words text-base font-semibold">
-            {deviceId ? (
-              <AttachConnectionTitle deviceId={deviceId} />
-            ) : (
-              t(($) => {
-                return deviceMode
-                  ? $.remoteDevices.add
-                  : setup.fromComputer
-                    ? $.remoteComputerSetup.operationTitle
-                    : $.remoteControlSetup.entryTitle;
-              })
-            )}
-          </h2>
-          {setup.sourceNetwork && (
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              {t(($) => {
-                return $.remoteControlSetup.entryDescription;
-              })}
-            </p>
-          )}
-        </div>
-        {deviceMode && !deviceId && <AddEmptyRemoteDeviceDialog />}
-      </header>
+    <div className="grid gap-3">
       <ProtocolChoice
         setup={setup}
         deviceMode={deviceMode}
         attaching={deviceId !== undefined}
       />
+      {deviceMode && !deviceId && (
+        <div className="flex justify-end">
+          <AddEmptyRemoteDeviceDialog />
+        </div>
+      )}
     </div>
   );
 }
-function RemoteVncSetupForm() {
+function RemoteSetupForms({
+  setup,
+  entry,
+}: {
+  readonly setup: RemoteSetup;
+  readonly entry?: RemoteSetupEntry;
+}) {
   const leave = useSet(leaveRemoteSetup$);
-  return <VncDialog inline saveAction={saveRemoteVnc$} onCancel={leave} />;
-}
-
-// This UI description captures no runtime state; its child resolves the current store.
-const vncSetupForm = <RemoteVncSetupForm />;
-
-function RemoteSetupForms({ setup }: { readonly setup: RemoteSetup }) {
-  const leave = useSet(leaveRemoteSetup$);
-  return (
+  return setup.protocol === "ssh" ? (
+    <SshDialog
+      inline
+      entry={entry}
+      saveAction={saveRemoteSsh$}
+      onCancel={leave}
+      initialHost={setup.address}
+      initialPort={setup.port}
+    />
+  ) : (
     <>
-      {setup.formStarted && (
-        <div hidden={setup.step !== "login"}>
-          {setup.protocol === "ssh" ? (
-            <SshDialog
-              inline
-              saveAction={saveRemoteSsh$}
-              onCancel={leave}
-              initialHost={setup.address}
-              initialPort={setup.port}
-            />
-          ) : (
-            vncSetupForm
-          )}
-        </div>
-      )}
-      {setup.protocol === "vnc" && <SshDialog />}
+      <VncDialog
+        inline
+        entry={entry}
+        saveAction={saveRemoteVnc$}
+        onCancel={leave}
+      />
+      <SshDialog />
     </>
   );
 }
@@ -301,7 +269,7 @@ function RemoteSetupSaved({ setup }: { readonly setup: RemoteSetup }) {
             })}
           </p>
         )}
-        <Button variant="neutral" onClick={leave}>
+        <Button variant="outline" onClick={leave}>
           {t(($) => {
             return $.remoteControlSetup.cancel;
           })}
@@ -314,11 +282,6 @@ function RemoteSetupSaved({ setup }: { readonly setup: RemoteSetup }) {
       <span className="rounded-full bg-gray-50 p-3">
         <Check size={24} aria-hidden />
       </span>
-      <h2 className="text-lg font-semibold">
-        {t(($) => {
-          return $.remoteControlSetup.saved;
-        })}
-      </h2>
       <p className="font-medium">{name.data}</p>
       <p className="text-sm text-muted-foreground">
         {t(($) => {
@@ -335,18 +298,14 @@ function RemoteSetupSaved({ setup }: { readonly setup: RemoteSetup }) {
               setup.savedId,
             ),
           }}
-          className={cn(
-            buttonVariants(),
-            REMOTE_PAGE_ACTION,
-            "justify-self-center",
-          )}
+          className={buttonVariants({ className: "justify-self-center" })}
         >
           {t(($) => {
             return $.remoteControlSetup.viewConnection;
           })}
         </Link>
       )}
-      <Button variant="quiet" className="justify-self-center" onClick={leave}>
+      <Button variant="outline" className="justify-self-center" onClick={leave}>
         {t(($) => {
           return $.remoteControlSetup.cancel;
         })}
@@ -355,57 +314,120 @@ function RemoteSetupSaved({ setup }: { readonly setup: RemoteSetup }) {
   );
 }
 
-function RemoteSetupHeader({ setup }: { readonly setup: RemoteSetup }) {
+function SetupTitle({
+  setup,
+  deviceId,
+  deviceMode,
+}: {
+  readonly setup: RemoteSetup;
+  readonly deviceId?: string;
+  readonly deviceMode: boolean;
+}) {
   const { t } = useTranslation();
-  const goBack = useSet(goBackRemoteSetup$);
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <Button variant="quiet" onClick={goBack}>
-        <ArrowLeft size={16} aria-hidden />
-        {t(($) => {
-          return $.remoteControlSetup.back;
-        })}
-      </Button>
-      {setup.protocol === "vnc" && setup.step === "login" && (
-        <p className="text-sm text-muted-foreground">
-          {["profile", "connection", "login", "trust"].indexOf(setup.vncStep) +
-            1}{" "}
-          / 4
-        </p>
-      )}
-    </div>
-  );
+  const saved = useLoadable(remoteSetupSavedName$);
+  if (setup.step === "entry" && deviceId) {
+    return <AttachConnectionTitle deviceId={deviceId} />;
+  }
+  if (setup.step === "saved") {
+    return t(($) => {
+      return saved.state === "hasData" && saved.data
+        ? $.remoteControlSetup.saved
+        : $.remoteControlSetup.connectionDetails;
+    });
+  }
+  if (setup.step === "computer-network" || setup.fromComputer) {
+    return t(($) => {
+      return $.remoteComputerSetup.title;
+    });
+  }
+  if (setup.step === "login") {
+    return t(($) => {
+      return setup.protocol === "ssh"
+        ? $.remoteControlSetup.sshSetup
+        : $.remoteControlSetup.vncSetup;
+    });
+  }
+  return t(($) => {
+    return deviceMode ? $.remoteDevices.add : $.remoteControlSetup.entryTitle;
+  });
 }
+
 export function RemoteConnectionSetup() {
+  const { t } = useTranslation();
   const setup = useGet(remoteSetup$);
+  const leave = useSet(leaveRemoteSetup$);
   const enabled = useLastResolved(remoteDevicesEnabled$);
-  const selectedDeviceId = useGet(selectedRemoteDeviceId$);
+  const selected = useGet(selectedRemoteDeviceId$);
   if (!setup) {
     return null;
   }
   const deviceMode =
     enabled === true && !setup.sourceNetwork && !setup.fromComputer;
+  const deviceId = deviceMode ? selected : undefined;
+  const title = (
+    <SetupTitle setup={setup} deviceId={deviceId} deviceMode={deviceMode} />
+  );
+  const entry =
+    setup.step === "entry"
+      ? {
+          title,
+          content: (
+            <>
+              <SetupEntry
+                setup={setup}
+                deviceMode={deviceMode}
+                deviceId={deviceId}
+              />
+              <RemoteDialogFooter>
+                {deviceId || setup.fromComputer || setup.sourceNetwork ? (
+                  <RemoteSetupNavigation />
+                ) : (
+                  <Button variant="outline" onClick={leave}>
+                    {t(($) => {
+                      return $.remoteDevices.cancel;
+                    })}
+                  </Button>
+                )}
+              </RemoteDialogFooter>
+            </>
+          ),
+        }
+      : undefined;
+  if (setup.formStarted && (setup.step === "login" || entry)) {
+    return <RemoteSetupForms setup={setup} entry={entry} />;
+  }
   return (
-    <div
-      className={cn(
-        "grid w-full gap-6",
-        (setup.step !== "entry" || setup.fromComputer) &&
-          "mx-auto max-w-[760px]",
-      )}
+    <RemoteEditorFrame
+      title={title}
+      onClose={leave}
+      description={
+        setup.sourceNetwork && entry
+          ? t(($) => {
+              return $.remoteControlSetup.entryDescription;
+            })
+          : undefined
+      }
     >
-      {(setup.step !== "entry" || setup.fromComputer || deviceMode) && (
-        <RemoteSetupHeader setup={setup} />
-      )}
-      {setup.step === "entry" && (
-        <SetupEntry
-          setup={setup}
-          deviceMode={deviceMode}
-          deviceId={deviceMode ? selectedDeviceId : undefined}
+      {entry?.content}
+      {setup.step === "computer-network" && <RemoteComputerNetwork />}
+      {setup.step === "login" && (
+        <LoadingSkeleton
+          variant="fields"
+          count={2}
+          label={t(($) => {
+            return $.remoteControlSetup.loading;
+          })}
         />
       )}
-      {setup.step === "computer-network" && <RemoteComputerNetwork />}
-      <RemoteSetupForms setup={setup} />
-      {setup.step === "saved" && <RemoteSetupSaved setup={setup} />}
-    </div>
+      {setup.step === "saved" ? (
+        <RemoteSetupSaved setup={setup} />
+      ) : (
+        !entry && (
+          <RemoteDialogFooter>
+            <RemoteSetupNavigation />
+          </RemoteDialogFooter>
+        )
+      )}
+    </RemoteEditorFrame>
   );
 }
