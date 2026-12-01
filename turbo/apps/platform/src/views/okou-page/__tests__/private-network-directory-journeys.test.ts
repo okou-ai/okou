@@ -89,9 +89,9 @@ test("remote-control-guided-setup-022 Closing a saved network's connection dialo
     ).getByText(network.name),
   ).toBeVisible();
 });
-test("remote-control-guided-setup-023 Manage device connections leaves private networks for the empty directory", async () => {
+test("remote-control-guided-setup-023 The device section opens the empty directory from private networks", async () => {
   await visit({}, "&setup=ssh");
-  click(await findFastControl("link", "Manage device connections"));
+  click(await findFastControl("link", /^Connections/));
   await screen.findByText("No devices added yet");
   expect(
     screen.queryByRole("heading", { name: "Add remote connection" }),

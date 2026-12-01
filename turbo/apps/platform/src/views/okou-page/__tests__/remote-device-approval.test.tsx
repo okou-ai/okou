@@ -198,7 +198,7 @@ test("creates an empty device and moves an existing connection from the director
   click(await findFastControl("button", "Close", destination));
   expect(search).toHaveValue("build login");
   click(await findFastControl("radio", "Connected"));
-  click(await findFastControl("radio", /^Remote devices/));
+  click(await findFastControl("radio", "Remote access"));
   await findFastControl("button", "Add device");
   expect(
     screen.queryByRole("heading", { name: "Connections" }),

@@ -3282,7 +3282,6 @@
         "connected": "Connecté",
         "custom": "Personnalisés",
         "discover": "Découvrir",
-        "privateNetwork": "Réseau privé",
         "searchConnected": "Trouver les connecteurs connectés",
         "searchCustom": "Trouver les connecteurs personnalisés"
       },
@@ -5423,6 +5422,14 @@
       "teamDescription": "Développez votre équipe avec 10 exécutions parallèles et plus de crédits."
     }
   },
+  "remoteAccessDirectory": {
+    "devices": "Appareils",
+    "devicesDescription": "Gérez vos appareils et leurs connexions.",
+    "networksDescription": "Gérez les réseaux privés utilisés par les appareils et les connecteurs personnalisés.",
+    "noCredentials": "Aucun identifiant enregistré pour le moment.",
+    "noMatchingCredentials": "Aucun identifiant correspondant",
+    "searchCredentials": "Rechercher des identifiants"
+  },
   "remoteComputerSetup": {
     "addNetwork": "Configurer Tailscale",
     "commands": "Exécuter des commandes (SSH)",
@@ -5543,7 +5550,6 @@
     "loginDescription": "Utilisez un compte autorisé à accéder à distance à cet appareil.",
     "loginHeading": "Informations de connexion",
     "loginTitle": "Saisissez les informations de connexion à l’appareil",
-    "manageConnections": "Gérer les connexions des appareils",
     "more": "Plus de paramètres",
     "name": "Nom de la connexion",
     "nameHelp": "Ce nom apparaît dans la liste des connexions et lors de l’autorisation dans les conversations.",
@@ -5607,14 +5613,11 @@
   "remoteCredentials": {
     "changeLogin": "Modifier les informations de connexion",
     "delete": "Supprimer les identifiants",
-    "deleteInfo": "Pourquoi la suppression est-elle indisponible ?",
     "edit": "Modifier les identifiants",
     "inUseHelp": "Ces identifiants sont encore utilisés. Choisissez d’autres identifiants pour ces connexions avant de les supprimer.",
     "keepLogin": "Laissez cette option désactivée pour conserver les informations de connexion enregistrées.",
-    "loginMethod": "Méthode de connexion :",
     "unused": "Aucune connexion ne les utilise",
-    "usedBy": "Connexions utilisant ces identifiants",
-    "username": "Nom d’utilisateur :"
+    "usedBy": "Connexions utilisant ces identifiants"
   },
   "remoteDevices": {
     "add": "Ajouter un appareil",
@@ -6609,16 +6612,12 @@
       "delete": "Supprimer les identifiants",
       "deleteHelp": "Supprimer ces identifiants inutilisés ? Le secret enregistré ne pourra pas être récupéré.",
       "edit": "Modifier les identifiants",
-      "empty": "Aucun identifiant SSH. Ajoutez une clé privée ou un mot de passe à réutiliser pour plusieurs hôtes.",
       "loading": "Chargement des identifiants SSH…",
       "name": "Nom des identifiants",
       "password": "Mot de passe",
       "sharedHelp_one": "Les modifications de connexion s’appliquent à {{count}} hôte :",
       "sharedHelp_many": "Les modifications de connexion s’appliquent aux {{count}} hôtes :",
       "sharedHelp_other": "Les modifications de connexion s’appliquent aux {{count}} hôtes :",
-      "summary_one": "{{count}} identifiant configuré",
-      "summary_many": "{{count}} identifiants configurés",
-      "summary_other": "{{count}} identifiants configurés",
       "unused": "Aucun hôte ne les utilise"
     },
     "deleteHelp": "Supprimer cet hôte ? Ses identifiants seront conservés. Okou perdra l’accès à cet hôte.",
@@ -6845,7 +6844,6 @@
       "delete": "Supprimer les identifiants",
       "deleteHelp": "Supprimer ces identifiants inutilisés ? Cette action est irréversible.",
       "edit": "Modifier les identifiants",
-      "empty": "Aucun identifiant VNC enregistré.",
       "inUse": "Supprimez les hôtes utilisant ces identifiants ou attribuez-leur d’autres identifiants avant de les supprimer.",
       "method": "Mot de passe VNC",
       "name": "Nom des identifiants",
@@ -6855,9 +6853,6 @@
       "sharedHelp_one": "Utilisés par {{count}} hôte. Les changements d'authentification affectent cet hôte.",
       "sharedHelp_many": "Utilisés par {{count}} hôtes. Les changements de mot de passe les affectent tous.",
       "sharedHelp_other": "Utilisés par {{count}} hôtes. Les changements d'authentification les affectent tous.",
-      "summary_one": "{{count}} identifiant configuré",
-      "summary_many": "{{count}} identifiants configurés",
-      "summary_other": "{{count}} identifiants configurés",
       "unused": "Aucun hôte enregistré n’utilise ces identifiants.",
       "username": "Nom d’utilisateur",
       "usernameHint": "Saisissez le nom d’utilisateur du serveur",

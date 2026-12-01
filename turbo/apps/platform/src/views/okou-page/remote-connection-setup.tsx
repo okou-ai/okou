@@ -3,7 +3,7 @@ import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { ArrowRight, Check, Laptop, Monitor, Terminal } from "lucide-react";
-import { Button, DialogFooter } from "@okouai/ui";
+import { Button } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { cn } from "@okouai/ui/lib/utils";
 import {
@@ -27,7 +27,7 @@ import { SshDialog } from "./ssh-management.tsx";
 import { VncDialog } from "./vnc-dialog.tsx";
 import {
   RemoteEditorFrame,
-  REMOTE_PAGE_ACTION,
+  type RemoteSetupEntry,
 } from "./remote-editor-frame.tsx";
 import { RemoteComputerNetwork } from "./remote-computer-setup.tsx";
 import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
@@ -37,6 +37,7 @@ import {
   remoteDevicesEnabled$,
   selectedRemoteDeviceId$,
 } from "../../signals/remote-devices.ts";
+import { RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { RemoteSetupNavigation } from "./remote-setup-navigation.tsx";
 import { AddEmptyRemoteDeviceDialog } from "./remote-device-directory.tsx";
 
@@ -213,34 +214,32 @@ function SetupEntry({
     </div>
   );
 }
-function RemoteVncSetupForm() {
+function RemoteSetupForms({
+  setup,
+  entry,
+}: {
+  readonly setup: RemoteSetup;
+  readonly entry?: RemoteSetupEntry;
+}) {
   const leave = useSet(leaveRemoteSetup$);
-  return <VncDialog inline saveAction={saveRemoteVnc$} onCancel={leave} />;
-}
-
-// This UI description captures no runtime state; its child resolves the current store.
-const vncSetupForm = <RemoteVncSetupForm />;
-
-function RemoteSetupForms({ setup }: { readonly setup: RemoteSetup }) {
-  const leave = useSet(leaveRemoteSetup$);
-  return (
+  return setup.protocol === "ssh" ? (
+    <SshDialog
+      inline
+      entry={entry}
+      saveAction={saveRemoteSsh$}
+      onCancel={leave}
+      initialHost={setup.address}
+      initialPort={setup.port}
+    />
+  ) : (
     <>
-      {setup.formStarted && (
-        <div hidden={setup.step !== "login"}>
-          {setup.protocol === "ssh" ? (
-            <SshDialog
-              inline
-              saveAction={saveRemoteSsh$}
-              onCancel={leave}
-              initialHost={setup.address}
-              initialPort={setup.port}
-            />
-          ) : (
-            vncSetupForm
-          )}
-        </div>
-      )}
-      {setup.protocol === "vnc" && <SshDialog />}
+      <VncDialog
+        inline
+        entry={entry}
+        saveAction={saveRemoteVnc$}
+        onCancel={leave}
+      />
+      <SshDialog />
     </>
   );
 }
@@ -270,7 +269,7 @@ function RemoteSetupSaved({ setup }: { readonly setup: RemoteSetup }) {
             })}
           </p>
         )}
-        <Button variant="neutral" onClick={leave}>
+        <Button variant="outline" onClick={leave}>
           {t(($) => {
             return $.remoteControlSetup.cancel;
           })}
@@ -299,18 +298,14 @@ function RemoteSetupSaved({ setup }: { readonly setup: RemoteSetup }) {
               setup.savedId,
             ),
           }}
-          className={cn(
-            buttonVariants(),
-            REMOTE_PAGE_ACTION,
-            "justify-self-center",
-          )}
+          className={buttonVariants({ className: "justify-self-center" })}
         >
           {t(($) => {
             return $.remoteControlSetup.viewConnection;
           })}
         </Link>
       )}
-      <Button variant="quiet" className="justify-self-center" onClick={leave}>
+      <Button variant="outline" className="justify-self-center" onClick={leave}>
         {t(($) => {
           return $.remoteControlSetup.cancel;
         })}
@@ -369,26 +364,51 @@ export function RemoteConnectionSetup() {
   const deviceMode =
     enabled === true && !setup.sourceNetwork && !setup.fromComputer;
   const deviceId = deviceMode ? selected : undefined;
-  if (setup.step === "login" && setup.formStarted) {
-    return <RemoteSetupForms setup={setup} />;
+  const title = (
+    <SetupTitle setup={setup} deviceId={deviceId} deviceMode={deviceMode} />
+  );
+  const entry =
+    setup.step === "entry"
+      ? {
+          title,
+          content: (
+            <>
+              <SetupEntry
+                setup={setup}
+                deviceMode={deviceMode}
+                deviceId={deviceId}
+              />
+              <RemoteDialogFooter>
+                {deviceId || setup.fromComputer || setup.sourceNetwork ? (
+                  <RemoteSetupNavigation />
+                ) : (
+                  <Button variant="outline" onClick={leave}>
+                    {t(($) => {
+                      return $.remoteDevices.cancel;
+                    })}
+                  </Button>
+                )}
+              </RemoteDialogFooter>
+            </>
+          ),
+        }
+      : undefined;
+  if (setup.formStarted && (setup.step === "login" || entry)) {
+    return <RemoteSetupForms setup={setup} entry={entry} />;
   }
   return (
     <RemoteEditorFrame
-      title={
-        <SetupTitle setup={setup} deviceId={deviceId} deviceMode={deviceMode} />
-      }
+      title={title}
       onClose={leave}
       description={
-        setup.sourceNetwork && setup.step === "entry"
+        setup.sourceNetwork && entry
           ? t(($) => {
               return $.remoteControlSetup.entryDescription;
             })
           : undefined
       }
     >
-      {setup.step === "entry" && (
-        <SetupEntry setup={setup} deviceMode={deviceMode} deviceId={deviceId} />
-      )}
+      {entry?.content}
       {setup.step === "computer-network" && <RemoteComputerNetwork />}
       {setup.step === "login" && (
         <LoadingSkeleton
@@ -401,19 +421,12 @@ export function RemoteConnectionSetup() {
       )}
       {setup.step === "saved" ? (
         <RemoteSetupSaved setup={setup} />
-      ) : setup.step !== "entry" ||
-        deviceId ||
-        setup.fromComputer ||
-        setup.sourceNetwork ? (
-        <RemoteSetupNavigation />
       ) : (
-        <DialogFooter>
-          <Button variant="outline" onClick={leave}>
-            {t(($) => {
-              return $.remoteDevices.cancel;
-            })}
-          </Button>
-        </DialogFooter>
+        !entry && (
+          <RemoteDialogFooter>
+            <RemoteSetupNavigation />
+          </RemoteDialogFooter>
+        )
       )}
     </RemoteEditorFrame>
   );

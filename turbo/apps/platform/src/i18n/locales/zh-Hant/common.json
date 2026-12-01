@@ -3211,7 +3211,6 @@
         "connected": "已連線",
         "custom": "自定義",
         "discover": "發現",
-        "privateNetwork": "私人網路",
         "searchConnected": "查詢已連線的連接器",
         "searchCustom": "查詢自定義連接器"
       },
@@ -5334,6 +5333,14 @@
       "teamDescription": "10 個並行執行和更多積分，支撐團隊擴充。"
     }
   },
+  "remoteAccessDirectory": {
+    "devices": "裝置",
+    "devicesDescription": "管理裝置及其連線。",
+    "networksDescription": "管理裝置連線和自訂連接器使用的私人網路。",
+    "noCredentials": "尚未儲存任何憑證。",
+    "noMatchingCredentials": "沒有相符的憑證",
+    "searchCredentials": "搜尋憑證"
+  },
   "remoteComputerSetup": {
     "addNetwork": "設定 Tailscale",
     "commands": "執行指令（SSH）",
@@ -5454,7 +5461,6 @@
     "loginDescription": "使用具有此裝置遠端存取權限的帳戶。",
     "loginHeading": "登入資訊",
     "loginTitle": "輸入裝置登入資訊",
-    "manageConnections": "管理裝置連線",
     "more": "更多設定",
     "name": "連線名稱",
     "nameHelp": "此名稱會顯示在連線清單和聊天授權中。",
@@ -5518,14 +5524,11 @@
   "remoteCredentials": {
     "changeLogin": "更換登入資訊",
     "delete": "刪除憑證",
-    "deleteInfo": "為什麼暫時無法刪除？",
     "edit": "編輯憑證",
     "inUseHelp": "此憑證仍在使用。請先為相關連線更換憑證，再刪除此憑證。",
     "keepLogin": "未勾選時，保留已儲存的登入資訊。",
-    "loginMethod": "登入方式：",
     "unused": "尚無連線使用此憑證",
-    "usedBy": "使用此憑證的連線",
-    "username": "使用者名稱："
+    "usedBy": "使用此憑證的連線"
   },
   "remoteDevices": {
     "add": "新增裝置",
@@ -6511,12 +6514,10 @@
       "delete": "刪除憑據",
       "deleteHelp": "確定刪除這個未被使用的憑據？其中儲存的金鑰無法恢復。",
       "edit": "編輯憑據",
-      "empty": "還沒有 SSH 憑據。新增私鑰或密碼，即可在多臺主機間複用。",
       "loading": "正在載入 SSH 憑據…",
       "name": "憑據名稱",
       "password": "密碼",
       "sharedHelp_other": "登入資訊的更改會應用到全部 {{count}} 臺主機：",
-      "summary_other": "已配置 {{count}} 個憑據",
       "unused": "未被任何主機使用"
     },
     "deleteHelp": "刪除這台主機？憑證會保留，Okou 將無法再存取這台主機。",
@@ -6741,7 +6742,6 @@
       "delete": "刪除憑據",
       "deleteHelp": "刪除這條未使用的憑據？此操作無法撤銷。",
       "edit": "編輯憑據",
-      "empty": "暫無已儲存的 VNC 憑據。",
       "inUse": "刪除前，請先刪除使用該憑據的主機，或為它們更換憑據。",
       "method": "VNC 密碼",
       "name": "憑據名稱",
@@ -6750,7 +6750,6 @@
       "privateKey": "未加密的 PKCS#8 私鑰（PEM）",
       "sharedHelp_one": "有 {{count}} 臺主機正在使用。修改密碼會影響這臺主機。",
       "sharedHelp_other": "有 {{count}} 臺主機正在使用。修改密碼會影響所有這些主機。",
-      "summary_other": "已配置 {{count}} 條憑據",
       "unused": "沒有已儲存的主機在使用。",
       "username": "使用者名稱",
       "usernameHint": "輸入伺服器使用者名稱",

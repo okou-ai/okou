@@ -131,7 +131,8 @@ test("remote-control-guided-setup-041 A held empty inventory adds private-networ
     const method = await screen.findByRole("combobox", {
       name: "Connection method",
     });
-    click(method);
+    const user = userEvent.setup({ delay: null });
+    await user.click(method);
     await started.promise;
     await expect(
       screen.findByRole("option", { name: "Direct connection" }),
@@ -145,10 +146,13 @@ test("remote-control-guided-setup-041 A held empty inventory adds private-networ
     });
     expect(empty).toHaveAttribute("aria-disabled", "true");
     expect(empty).toHaveTextContent(/network/i);
-    click(screen.getByRole("option", { name: "Direct connection" }));
+    await user.click(screen.getByRole("option", { name: "Direct connection" }));
     await waitFor(() => {
-      return expect(empty).not.toBeInTheDocument();
+      expect(method).toHaveAttribute("aria-expanded", "false");
     });
+    expect(
+      screen.queryByRole("option", { name: /Private networks/i }),
+    ).toBeNull();
     expect(method).toHaveTextContent("Direct connection");
     await expect(field(/^Device address$/)).resolves.toBeEnabled();
   } finally {

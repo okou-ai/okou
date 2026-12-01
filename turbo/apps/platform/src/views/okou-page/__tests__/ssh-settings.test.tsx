@@ -21,6 +21,7 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
+  credentialMenuItem,
   getConnectorAction,
   queryConnectorAction,
 } from "./connector-page-test-helpers.ts";
@@ -71,16 +72,6 @@ function radio(name: string, container: ParentNode): HTMLElement {
     throw new Error(`Expected radio named "${name}"`);
   }
   return found;
-}
-
-function credentialCard(name: string): HTMLElement {
-  const card = screen
-    .getByRole("heading", { name, level: 2 })
-    .closest("article");
-  if (!card) {
-    throw new Error(`Expected the credential card for "${name}"`);
-  }
-  return card;
 }
 
 async function openCredentials(): Promise<void> {
@@ -194,7 +185,7 @@ test("Password credentials preserve whitespace, clear mode-switched secrets, and
     authentication: { method: "password", password: "  open sesame  " },
   });
   await expect(
-    screen.findByRole("heading", { name: "Build login", level: 2 }),
+    screen.findByRole("heading", { name: "Build login", level: 3 }),
   ).resolves.toBeInTheDocument();
   expect(document.body).not.toHaveTextContent("open sesame");
   expect(document.body).not.toHaveTextContent("discarded secret");
@@ -248,13 +239,7 @@ test("A concurrent shared-credential edit preserves its draft and blocks stale s
     });
   });
   await openCredentials();
-  click(
-    getConnectorAction(
-      "button",
-      "Edit credential",
-      credentialCard("Deployment login"),
-    ),
-  );
+  click(await credentialMenuItem("Deployment login", "Edit credential"));
   const dialog = await screen.findByRole("dialog", { name: "Edit credential" });
   const username = within(dialog).getByLabelText("SSH username");
   await fill(username, "release");
@@ -290,13 +275,7 @@ test("An unused credential can be deleted with confirmation and the rendered rev
     },
   );
   await openCredentials();
-  click(
-    getConnectorAction(
-      "button",
-      "Delete credential",
-      credentialCard("Old login"),
-    ),
-  );
+  click(await credentialMenuItem("Old login", "Delete credential"));
   const dialog = await screen.findByRole("dialog", {
     name: "Delete credential",
   });
@@ -307,13 +286,8 @@ test("An unused credential can be deleted with confirmation and the rendered rev
   click(getConnectorAction("button", "Delete credential", dialog));
 
   await expect(
-    screen.findByText("0 credentials configured"),
-  ).resolves.toBeInTheDocument();
-  expect(
-    screen.getByText(
-      "No SSH credentials yet. Add a private key or password to reuse across hosts.",
-    ),
-  ).toBeInTheDocument();
+    screen.findByText("No saved credentials yet."),
+  ).resolves.toBeVisible();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(queryConnectorAction("button", "Delete credential")).toBeNull();
   expect(deleted).toStrictEqual({
@@ -332,14 +306,16 @@ test("Shows configured credentials independently of hosts", async () => {
 
   await openCredentials();
 
-  await expect(
-    screen.findByText("2 credentials configured"),
-  ).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    expect(
+      screen.getByTestId("connectors-scope-credentials"),
+    ).toHaveTextContent(/Credentials\s*2/);
+  });
   expect(
-    screen.getByRole("heading", { name: "Deployment login", level: 2 }),
+    screen.getByRole("heading", { name: "Deployment login", level: 3 }),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole("heading", { name: "Backup login", level: 2 }),
+    screen.getByRole("heading", { name: "Backup login", level: 3 }),
   ).toBeInTheDocument();
   expect(getConnectorAction("button", "Add credential")).toBeEnabled();
 });

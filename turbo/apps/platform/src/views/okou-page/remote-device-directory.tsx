@@ -34,7 +34,6 @@ import {
   Laptop,
   Monitor,
   Pencil,
-  Plus,
   Smartphone,
   Terminal,
   Trash2,
@@ -79,7 +78,10 @@ import { searchParams$ } from "../../signals/route.ts";
 import { detach, onDomEventFn, Reason } from "../../signals/utils.ts";
 import { AccessPolicyDropdown } from "./components/settings/connector-account-policy-control.tsx";
 import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.ts";
-import { ConnectorDirectorySearch } from "./connector-directory-search.tsx";
+import {
+  ConnectorDirectorySearch,
+  DirectoryAddButton,
+} from "./connector-directory-controls.tsx";
 import { RemoteDeviceConnectionActions } from "./remote-device-connection-actions.tsx";
 import { RemoteDirectoryCard } from "./remote-directory-card.tsx";
 import { RemoteEditorFrame } from "./remote-editor-frame.tsx";
@@ -742,18 +744,14 @@ function RemoteDeviceDetails({
                   {device.connections.length}
                 </span>
               </h3>
-              <Button
-                size="sm"
-                variant="outline"
+              <DirectoryAddButton
+                label={t(($) => {
+                  return $.remoteDevices.addConnection;
+                })}
                 onClick={() => {
                   start();
                 }}
-              >
-                <Plus size={14} aria-hidden />
-                {t(($) => {
-                  return $.remoteDevices.addConnection;
-                })}
-              </Button>
+              />
             </div>
             <ConnectorDirectorySearch
               label={t(($) => {
@@ -927,7 +925,7 @@ export function RemoteDeviceDirectory({
       ) : load.state === "hasError" ? (
         <RemoteDeviceLoadError />
       ) : visible?.length ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3">
           {visible.map((device) => {
             return (
               <DeviceCard

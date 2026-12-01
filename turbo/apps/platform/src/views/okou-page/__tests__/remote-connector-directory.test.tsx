@@ -1,7 +1,11 @@
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import userEvent from "@testing-library/user-event";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { screen, within } from "@testing-library/react";
 import { test, expect } from "vitest";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   mockRemoteInventory,
@@ -37,17 +41,17 @@ test("connectors-ssh-001 returning to each directory picks up its latest invento
   });
   await setupPage({ context, path });
   await screen.findByText(host.displayName);
-  click(await findFastControl("radio", /^Private network/i));
+  click(await findFastControl("link", /^Private networks/i));
   await screen.findByText(gateway.name);
   for (const [hostName, networkName] of [
     ["Updated SSH host", "Network after SSH change"],
     ["Latest SSH host", "Latest private network"],
   ]) {
     db.ssh = [{ ...host, displayName: hostName }];
-    click(await findFastControl("radio", /^Remote devices/i));
+    click(await findFastControl("link", /^Connections/i));
     await expect(screen.findByText(hostName)).resolves.toBeInTheDocument();
     db.cloudflare = [{ ...gateway, name: networkName }];
-    click(await findFastControl("radio", /^Private network/i));
+    click(await findFastControl("link", /^Private networks/i));
     await expect(screen.findByText(networkName)).resolves.toBeInTheDocument();
   }
 });
@@ -165,8 +169,8 @@ test("connectors-remote-control-001 the connection inventory links to type-speci
     ],
   });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  const scope = await findFastControl("radio", /^Remote devices\s*3$/i);
-  expect(scope).toHaveAttribute("aria-checked", "true");
+  const scope = await findFastControl("link", /^Connections\s*3$/i);
+  expect(scope).toHaveAttribute("aria-current", "page");
   const list = await screen.findByRole("list", { name: "Remote connections" });
   for (const label of ["Deployment", "Analytics", "Design desktop"]) {
     await within(list).findByText(label);
@@ -185,7 +189,81 @@ test("connectors-remote-control-001 the connection inventory links to type-speci
   expect(
     within(picker).queryByText("Desktop login", { exact: false }),
   ).toBeNull();
-  await expect(
-    findFastControl("button", "Add credential", picker),
-  ).resolves.toBeEnabled();
+  expect(queryFastControl("button", "Add credential", picker)).toBeNull();
+  expect(
+    within(picker).getByRole("textbox", { name: "Search credentials" }),
+  ).toBeEnabled();
+});
+
+test("one Remote access tab keeps each resource's search, protocol and actions in its own section", async () => {
+  const switches = { [FeatureSwitchKey.RemoteDevices]: true };
+  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
+    return respond(200, { switches, effectiveSwitches: switches });
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices: [] });
+  });
+  const common = {
+    revision: 1,
+    createdAt: REMOTE_TIMESTAMP,
+    updatedAt: REMOTE_TIMESTAMP,
+    hosts: [],
+  };
+  mockRemoteInventory(context, {
+    sshCredentials: [
+      {
+        ...common,
+        id: crypto.randomUUID(),
+        name: "Build login",
+        authMethod: "password",
+        username: "deploy",
+      },
+    ],
+    vncCredentials: [
+      {
+        ...common,
+        id: crypto.randomUUID(),
+        name: "Lab screen",
+        authMethod: "vnc_password",
+      },
+    ],
+  });
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  const user = userEvent.setup({ delay: null });
+  const tabs = await screen.findByRole("radiogroup", {
+    name: "Connector scope",
+  });
+  expect(within(tabs).getAllByRole("radio")).toHaveLength(4);
+  const remote = within(tabs).getByRole("radio", { name: "Remote access" });
+  await findFastControl("button", "Add device");
+  const navigation = await screen.findByRole("navigation", {
+    name: "Remote access",
+  });
+  await user.click(await findFastControl("link", /^Credentials/, navigation));
+  const search = await screen.findByRole("textbox", {
+    name: "Search credentials",
+  });
+  await findFastControl("link", "Lab screen");
+  await fill(search, "deploy");
+  await expect(findFastControl("link", "Build login")).resolves.toBeVisible();
+  expect(queryFastControl("link", "Lab screen")).toBeNull();
+  await user.click(await findFastControl("button", "Clear search"));
+  await user.click(screen.getByRole("combobox", { name: "Type" }));
+  await user.click(screen.getByRole("option", { name: "VNC" }));
+  expect(queryFastControl("link", "Build login")).toBeNull();
+  await user.click(await findFastControl("link", "Lab screen"));
+  const detail = await screen.findByRole("dialog", { name: "Lab screen" });
+  expect(within(detail).getByText("Not used by any connections")).toBeVisible();
+  await user.keyboard("{Escape}");
+  await user.click(
+    await findFastControl("link", /^Private networks/, navigation),
+  );
+  await expect(findFastControl("button", "Add network")).resolves.toBeEnabled();
+  expect(screen.getByRole("combobox", { name: "Type" })).toHaveTextContent(
+    "All types",
+  );
+  expect(remote).toHaveAttribute("aria-checked", "true");
+  await user.click(await findFastControl("link", /^Credentials/, navigation));
+  await expect(findFastControl("link", "Build login")).resolves.toBeVisible();
+  await expect(findFastControl("link", "Lab screen")).resolves.toBeVisible();
 });

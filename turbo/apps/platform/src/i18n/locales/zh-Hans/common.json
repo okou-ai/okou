@@ -3211,7 +3211,6 @@
         "connected": "已连接",
         "custom": "自定义",
         "discover": "发现",
-        "privateNetwork": "私有网络",
         "searchConnected": "查找已连接的连接器",
         "searchCustom": "查找自定义连接器"
       },
@@ -5334,6 +5333,14 @@
       "teamDescription": "10 个并行运行和更多积分，支撑团队扩展。"
     }
   },
+  "remoteAccessDirectory": {
+    "devices": "设备",
+    "devicesDescription": "管理设备及其连接。",
+    "networksDescription": "管理设备连接和自定义连接器使用的专用网络。",
+    "noCredentials": "还没有保存的凭据。",
+    "noMatchingCredentials": "没有匹配的凭据",
+    "searchCredentials": "搜索凭据"
+  },
   "remoteComputerSetup": {
     "addNetwork": "设置 Tailscale",
     "commands": "运行命令（SSH）",
@@ -5454,7 +5461,6 @@
     "loginDescription": "使用具有此设备远程登录权限的账户。",
     "loginHeading": "登录信息",
     "loginTitle": "填写设备登录信息",
-    "manageConnections": "管理设备连接",
     "more": "更多设置",
     "name": "连接名称",
     "nameHelp": "此名称会显示在连接列表和聊天授权中。",
@@ -5518,14 +5524,11 @@
   "remoteCredentials": {
     "changeLogin": "更换登录信息",
     "delete": "删除凭据",
-    "deleteInfo": "为什么暂时不能删除？",
     "edit": "编辑凭据",
     "inUseHelp": "此凭据仍在使用。请先为相关连接更换凭据，再删除此凭据。",
     "keepLogin": "未勾选时，保留已保存的登录信息。",
-    "loginMethod": "登录方式：",
     "unused": "暂无连接使用此凭据",
-    "usedBy": "使用此凭据的连接",
-    "username": "用户名："
+    "usedBy": "使用此凭据的连接"
   },
   "remoteDevices": {
     "add": "添加设备",
@@ -6511,12 +6514,10 @@
       "delete": "删除凭据",
       "deleteHelp": "确定删除这个未被使用的凭据？其中保存的密钥无法恢复。",
       "edit": "编辑凭据",
-      "empty": "还没有 SSH 凭据。添加私钥或密码，即可在多台主机间复用。",
       "loading": "正在加载 SSH 凭据…",
       "name": "凭据名称",
       "password": "密码",
       "sharedHelp_other": "修改登录信息会影响以下 {{count}} 个连接：",
-      "summary_other": "已配置 {{count}} 个凭据",
       "unused": "未被任何主机使用"
     },
     "deleteHelp": "删除这台主机？凭据会保留，Okou 将无法再访问这台主机。",
@@ -6741,7 +6742,6 @@
       "delete": "删除凭据",
       "deleteHelp": "删除这条未使用的凭据？此操作无法撤销。",
       "edit": "编辑凭据",
-      "empty": "暂无已保存的 VNC 凭据。",
       "inUse": "删除前，请先删除使用该凭据的主机，或为它们更换凭据。",
       "method": "VNC 密码",
       "name": "凭据名称",
@@ -6750,7 +6750,6 @@
       "privateKey": "未加密的 PKCS#8 私钥（PEM）",
       "sharedHelp_one": "修改登录信息会影响以下 {{count}} 个连接：",
       "sharedHelp_other": "修改登录信息会影响以下 {{count}} 个连接：",
-      "summary_other": "已配置 {{count}} 条凭据",
       "unused": "没有已保存的主机在使用。",
       "username": "用户名",
       "usernameHint": "输入服务器用户名",

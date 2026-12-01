@@ -547,19 +547,11 @@ export const goBackRemoteSetup$ = command(({ get, set }) => {
     });
     return;
   }
-  // Returning to the entry starts a fresh attempt, without hidden login drafts.
-  const { route, networkId } = current;
-  set(
-    enterRemoteSetup$,
-    current.protocol,
-    current.sourceNetwork,
-    current.fromComputer,
-  );
-  set(updateRemoteSetup$, {
-    route,
-    networkId,
-    step: "entry",
-  });
+  // The protocol chooser belongs to this wizard. Reopening the same protocol
+  // keeps the live form. Leaving the wizard or choosing another protocol
+  // disposes it and cancels its requests.
+  set(resetSetupOperation$);
+  set(updateRemoteSetup$, { step: "entry" });
 });
 const restoreRemoteVncLocation$ = command(({ get, set }) => {
   const params = get(searchParams$);

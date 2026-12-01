@@ -1,28 +1,6 @@
 import { command, computed, state } from "ccstate";
 import { authenticatedSessionKey$ } from "./auth.ts";
 export type RemoteLoginProtocol = "ssh" | "vnc";
-export interface SavedLoginRecord {
-  readonly id: string;
-  readonly name: string;
-  readonly revision: number;
-  readonly hosts: readonly {
-    readonly id: string;
-    readonly displayName: string;
-  }[];
-}
-
-export type SavedLoginAction =
-  | { readonly kind: "create" }
-  | {
-      readonly kind: "rename" | "delete";
-      readonly credential: SavedLoginRecord;
-    };
-
-export type SavedLoginDraft = SavedLoginAction & {
-  readonly instanceId: string;
-  readonly sshMethod: "password" | "private_key";
-};
-
 interface LoginImpact {
   readonly sessionKey: string | null;
   readonly protocol: RemoteLoginProtocol;
@@ -32,7 +10,7 @@ interface LoginImpact {
   }[];
 }
 const picker$ = state<{
-  readonly action: SavedLoginDraft | null;
+  readonly search: string;
   readonly sessionKey: string | null;
   readonly protocol: RemoteLoginProtocol;
 } | null>(null);
@@ -50,48 +28,18 @@ export const setRemoteLoginPicker$ = command(
     set(
       picker$,
       protocol
-        ? { sessionKey: get(authenticatedSessionKey$), protocol, action: null }
+        ? { sessionKey: get(authenticatedSessionKey$), protocol, search: "" }
         : null,
     );
   },
 );
-export const savedLoginAction$ = computed((get) => {
-  return get(remoteLoginPicker$) ? (get(picker$)?.action ?? null) : null;
+export const remoteLoginSearch$ = computed((get) => {
+  return get(remoteLoginPicker$) ? (get(picker$)?.search ?? "") : "";
 });
-export const setSavedLoginAction$ = command(
-  ({ get, set }, action: SavedLoginAction | null) => {
-    const picker = get(picker$);
-    if (
-      !picker ||
-      !get(remoteLoginPicker$) ||
-      (action?.kind === "delete" && action.credential.hosts.length)
-    ) {
-      return;
-    }
-    set(picker$, {
-      ...picker,
-      action: action && {
-        ...action,
-        instanceId: crypto.randomUUID(),
-        sshMethod: "password",
-      },
-    });
-  },
-);
-
-export const savedSshLoginEditor$ = computed((get) => {
-  return { method: get(savedLoginAction$)?.sshMethod ?? "password" };
-});
-export const chooseSavedSshMethod$ = command(({ get, set }, method: string) => {
+export const setRemoteLoginSearch$ = command(({ get, set }, search: string) => {
   const picker = get(picker$);
-  if (
-    picker?.action?.kind === "create" &&
-    (method === "password" || method === "private_key")
-  ) {
-    set(picker$, {
-      ...picker,
-      action: { ...picker.action, sshMethod: method },
-    });
+  if (picker && get(remoteLoginPicker$)) {
+    set(picker$, { ...picker, search });
   }
 });
 export const remoteLoginImpact$ = computed((get) => {

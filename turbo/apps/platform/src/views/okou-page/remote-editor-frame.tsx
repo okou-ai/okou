@@ -16,10 +16,15 @@ import { useTranslation } from "react-i18next";
 import { useGet } from "ccstate-react";
 import { CircleHelp } from "lucide-react";
 
-export const REMOTE_PAGE_ACTION = "min-h-10";
+export interface RemoteSetupEntry {
+  readonly title: ReactNode;
+  readonly content: ReactNode;
+}
 
 export function RemoteEditorFrame({
   wide = false,
+  formLayout = false,
+  entry,
   title,
   description,
   busy = false,
@@ -27,8 +32,10 @@ export function RemoteEditorFrame({
   children,
 }: {
   readonly wide?: boolean;
+  readonly formLayout?: boolean;
+  readonly entry?: RemoteSetupEntry;
   readonly title: ReactNode;
-  readonly description?: string | null;
+  readonly description?: ReactNode;
   readonly busy?: boolean;
   readonly onClose: () => void;
   readonly children: ReactNode;
@@ -48,13 +55,17 @@ export function RemoteEditorFrame({
     >
       <DialogContent
         maxWidth={wide ? "2xl" : "lg"}
+        scrollable={!formLayout || Boolean(entry)}
         hideWhenNestedOpen
         contentClassName="flex flex-col"
       >
-        <DialogHeader className="pr-7">
-          <DialogTitle>{title}</DialogTitle>
-          {description && <DialogDescription>{description}</DialogDescription>}
+        <DialogHeader className="shrink-0 pr-7">
+          <DialogTitle>{entry?.title ?? title}</DialogTitle>
+          {!entry && description && (
+            <DialogDescription>{description}</DialogDescription>
+          )}
         </DialogHeader>
+        {entry?.content}
         {children}
       </DialogContent>
     </Dialog>

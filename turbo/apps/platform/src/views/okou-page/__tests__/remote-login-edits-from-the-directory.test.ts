@@ -1,3 +1,4 @@
+import { credentialMenuItem } from "./connector-page-test-helpers.ts";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -89,7 +90,7 @@ test.each([
   async ({ protocol, account }) => {
     await start(base + "&remoteView=credentials&type=" + protocol);
     await screen.findByText(account.username);
-    await press("Edit credential");
+    click(await credentialMenuItem(account.name, "Edit credential"));
     const dialog = await screen.findByRole("dialog");
     const controls = within(dialog);
     const toggle = await controls.findByRole("checkbox", {
@@ -128,20 +129,19 @@ test.each([
 );
 test("remote-control-guided-setup-085 The saved-login bookmark still explains disabled deletion for in-use credentials", async () => {
   await start(base + "&remoteView=credentials");
-  await screen.findByText(inventory().shell.username);
-  await expect(action("Delete credential")).resolves.toBeDisabled();
-  await press("Why is deletion unavailable?");
-  await screen.findByText(/This credential is still in use/);
-  await esc();
-  await waitFor(() => {
-    return expect(
-      screen.queryByText(/This credential is still in use/),
-    ).toBeNull();
-  });
-  click(await screen.findByText("VNC", { selector: '[role="radio"],button' }));
-  await screen.findByText(inventory().screenLogin.username);
-  await expect(action("Delete credential")).resolves.toBeDisabled();
-  await press("Back to remote connections");
+  for (const record of [inventory().shell, inventory().screenLogin]) {
+    const deletion = await credentialMenuItem(record.name, "Delete credential");
+    expect(deletion).toHaveAttribute("aria-disabled", "true");
+    await esc();
+    click(await findFastControl("link", record.name));
+    const details = await screen.findByRole("dialog", { name: record.name });
+    await within(details).findByText(/This credential is still in use/);
+    expect(
+      within(details).getByText(record.hosts[0]!.displayName),
+    ).toBeVisible();
+    await esc();
+  }
+  click(await screen.findByTestId("connectors-scope-remote-control"));
   await screen.findByText(ssh.displayName);
   expect(screen.getByText(vnc.displayName)).toBeVisible();
   expect(queryFastControl("button", "Edit credential")).toBeNull();

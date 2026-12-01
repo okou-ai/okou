@@ -1,16 +1,13 @@
-import {
-  requestRemoteLoginSave$,
-  savedSshLoginEditor$,
-  chooseSavedSshMethod$,
-} from "../../signals/remote-login.ts";
+import { requestRemoteLoginSave$ } from "../../signals/remote-login.ts";
 import { sshCloudflareConfigId } from "../../signals/remote-resource-detail.ts";
-import { RemoteSetupNavigation } from "./remote-setup-navigation.tsx";
+import { RemoteCredentialProtocol } from "./remote-credential-protocol.tsx";
+import {
+  RemoteSetupCaption,
+  RemoteSetupNavigation,
+} from "./remote-setup-navigation.tsx";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { RemoteSecretInput } from "./remote-secret-input.tsx";
-import {
-  RemoteCredentialCard,
-  RemoteCredentialReplacement,
-} from "./remote-credential-card.tsx";
+import { RemoteCredentialReplacement } from "./remote-credential-card.tsx";
 import { RemoteAddressHelp, SshPrivateKeyHelp } from "./remote-field-help.tsx";
 import { RemoteConnectionSummary } from "./remote-connection-summary.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -36,7 +33,6 @@ import {
   chooseSshCredential$,
   chooseSshAuthMethod$,
   replaceSshAuthentication$,
-  openSshCredentialDialog$,
   sshConflict$,
   sshDialog$,
   openSshDialog$,
@@ -44,7 +40,6 @@ import {
   saveSsh$,
   sshSaveUncertain$,
   sshSaveMessage$,
-  savedLoginPrivateKeyReader,
   importSshPrivateKeyFile$,
   mountSshPrivateKey$,
   mountSshForm$,
@@ -60,13 +55,14 @@ import {
 } from "../../signals/remote-control-setup.ts";
 import {
   RemoteEditorFrame,
+  type RemoteSetupEntry,
   RemoteUsernameHelp,
 } from "./remote-editor-frame.tsx";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { cn } from "@okouai/ui/lib/utils";
-import { ExternalLink, KeyRound, LockKeyhole, Plus } from "lucide-react";
+import { ExternalLink, KeyRound, LockKeyhole } from "lucide-react";
 import {
   Button,
   DialogBody,
@@ -400,27 +396,17 @@ function EndpointFields({
 
 function PrivateKeyFields({
   optional = false,
-  standalone = false,
-}: { readonly optional?: boolean; readonly standalone?: boolean } = {}) {
-  const prefix = standalone ? "saved-ssh" : "ssh";
+}: { readonly optional?: boolean } = {}) {
   const { t } = useTranslation();
-  const [result, importFile] = useLoadableSet(
-    standalone
-      ? savedLoginPrivateKeyReader.importSshPrivateKeyFile$
-      : importSshPrivateKeyFile$,
-  );
-  const mountPrivateKey = useSet(
-    standalone
-      ? savedLoginPrivateKeyReader.mountSshPrivateKey$
-      : mountSshPrivateKey$,
-  );
+  const [result, importFile] = useLoadableSet(importSshPrivateKeyFile$);
+  const mountPrivateKey = useSet(mountSshPrivateKey$);
   const signal = useGet(pageSignal$);
   return (
     <>
       <div className="grid gap-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1">
-            <label htmlFor={`${prefix}-private-key`}>
+            <label htmlFor="ssh-private-key">
               {t(($) => {
                 return $.ssh.privateKey;
               })}
@@ -437,7 +423,7 @@ function PrivateKeyFields({
               return $.ssh.chooseFile;
             })}
             <input
-              id={`${prefix}-private-key-file`}
+              id="ssh-private-key-file"
               type="file"
               className="sr-only"
               aria-label={t(($) => {
@@ -453,8 +439,8 @@ function PrivateKeyFields({
           </label>
         </div>
         <Textarea
-          id={`${prefix}-private-key`}
-          aria-describedby={`${prefix}-private-key-help`}
+          id="ssh-private-key"
+          aria-describedby="ssh-private-key-help"
           ref={mountPrivateKey}
           name="privateKey"
           placeholder={t(($) => {
@@ -468,10 +454,7 @@ function PrivateKeyFields({
             detach(importFile(null, signal), Reason.DomCallback);
           }}
         />
-        <p
-          id={`${prefix}-private-key-help`}
-          className="text-sm text-muted-foreground"
-        >
+        <p id="ssh-private-key-help" className="text-sm text-muted-foreground">
           {t(($) => {
             return $.remoteControlSetup.sshPrivateKeyHelp;
           })}
@@ -497,13 +480,13 @@ function PrivateKeyFields({
         )}
       </div>
       <div className="grid gap-2">
-        <label htmlFor={`${prefix}-passphrase`}>
+        <label htmlFor="ssh-passphrase">
           {t(($) => {
             return $.ssh.passphrase;
           })}
         </label>
         <RemoteSecretInput
-          id={`${prefix}-passphrase`}
+          id="ssh-passphrase"
           name="passphrase"
           placeholder={t(($) => {
             return $.ssh.placeholders.passphrase;
@@ -555,27 +538,20 @@ function SshAuthenticationFields({
   disabled,
   connectionLogin,
   guided,
-  standalone = false,
 }: {
   readonly credential: SshCredentialResponse | null;
   readonly disabled: boolean;
   readonly connectionLogin: boolean;
   readonly guided: boolean;
-  readonly standalone?: boolean;
 }) {
   const { t } = useTranslation();
-  const prefix = standalone ? "saved-ssh" : "ssh";
-  const editor = useGet<{ readonly method: string }>(
-    standalone ? savedSshLoginEditor$ : sshCredentialEditor$,
-  );
-  const chooseMethod = useSet(
-    standalone ? chooseSavedSshMethod$ : chooseSshAuthMethod$,
-  );
+  const editor = useGet(sshCredentialEditor$);
+  const chooseMethod = useSet(chooseSshAuthMethod$);
   return (
     <>
       {!guided && (
         <div className="grid gap-2">
-          <span id={`${prefix}-auth-method-label`}>
+          <span id="ssh-auth-method-label">
             {t(($) => {
               return $.ssh.credential.authentication;
             })}
@@ -583,7 +559,7 @@ function SshAuthenticationFields({
           <SegmentControl
             className="justify-self-start"
             disabled={disabled}
-            aria-labelledby={`${prefix}-auth-method-label`}
+            aria-labelledby="ssh-auth-method-label"
             value={editor.method}
             onValueChange={chooseMethod}
           >
@@ -603,7 +579,7 @@ function SshAuthenticationFields({
       {editor.method === "password" ? (
         <div key="password" className="grid gap-2">
           <label
-            htmlFor={`${prefix}-password`}
+            htmlFor="ssh-password"
             className={guided ? "flex min-h-7 items-center" : undefined}
           >
             {t(($) => {
@@ -611,7 +587,7 @@ function SshAuthenticationFields({
             })}
           </label>
           <RemoteSecretInput
-            id={`${prefix}-password`}
+            id="ssh-password"
             name="password"
             placeholder={
               connectionLogin &&
@@ -626,7 +602,7 @@ function SshAuthenticationFields({
                       : $.ssh.placeholders.password;
                   })
             }
-            aria-describedby={guided ? `${prefix}-password-help` : undefined}
+            aria-describedby={guided ? "ssh-password-help" : undefined}
             required={
               !credential ||
               !connectionLogin ||
@@ -637,7 +613,7 @@ function SshAuthenticationFields({
           />
           {guided && (
             <p
-              id={`${prefix}-password-help`}
+              id="ssh-password-help"
               className="text-sm leading-relaxed text-muted-foreground"
             >
               {t(($) => {
@@ -649,7 +625,6 @@ function SshAuthenticationFields({
       ) : (
         <PrivateKeyFields
           key="private-key"
-          standalone={standalone}
           optional={
             !!credential &&
             connectionLogin &&
@@ -681,18 +656,15 @@ function CredentialFields({
   credential,
   disabled,
   connectionLogin = false,
-  standalone = false,
 }: {
   readonly credential: SshCredentialResponse | null;
   readonly disabled: boolean;
   readonly connectionLogin?: boolean;
-  readonly standalone?: boolean;
 }) {
   const { t } = useTranslation();
   const editor = useGet(sshCredentialEditor$);
   const setup = useGet(remoteSetup$);
-  const guided = !standalone && (connectionLogin || setup !== null);
-  const usernameId = standalone ? "saved-ssh-username" : "ssh-login-username";
+  const guided = connectionLogin || setup !== null;
   return (
     <>
       {guided ? (
@@ -723,7 +695,7 @@ function CredentialFields({
       )}
       <div className="grid gap-2">
         <div className="flex min-h-7 items-center gap-1">
-          <label htmlFor={usernameId}>
+          <label htmlFor="ssh-login-username">
             {t(($) => {
               return $.ssh.username;
             })}
@@ -731,7 +703,7 @@ function CredentialFields({
           <RemoteUsernameHelp />
         </div>
         <Input
-          id={usernameId}
+          id="ssh-login-username"
           name="username"
           placeholder={t(($) => {
             return $.ssh.placeholders.username;
@@ -751,7 +723,6 @@ function CredentialFields({
           disabled={disabled}
           connectionLogin={connectionLogin}
           guided={guided}
-          standalone={standalone}
         />
       )}
     </>
@@ -793,9 +764,6 @@ function SshSavedLoginPicker({ disabled }: { readonly disabled: boolean }) {
       disabled={
         disabled || credentials.state !== "hasData" || credentials.data === null
       }
-      createFields={
-        <CredentialFields credential={null} disabled={false} standalone />
-      }
       choose={(value) => {
         choose(value);
       }}
@@ -804,13 +772,14 @@ function SshSavedLoginPicker({ disabled }: { readonly disabled: boolean }) {
         : []
       ).map((credential) => {
         return {
-          credential,
-          label:
-            credential.hosts
-              .map((host) => {
-                return host.displayName;
-              })
-              .join(", ") || credential.name,
+          value: credential.id,
+          name: credential.name,
+          hosts: credential.hosts
+            .map((host) => {
+              return host.displayName;
+            })
+            .join(", "),
+          username: credential.username,
           description: `${credential.username} · ${t(($) => {
             return credential.authMethod === "password"
               ? $.ssh.credential.password
@@ -1108,6 +1077,7 @@ interface SshFormProps {
   readonly dialog: SshDialogState;
   readonly saveAction: typeof saveSsh$;
   readonly inline?: boolean;
+  readonly entry?: RemoteSetupEntry;
   readonly onCancel?: () => void;
   readonly initialHost?: string;
   readonly initialPort?: string;
@@ -1446,6 +1416,7 @@ function SshHostForm({
   dialog,
   saveAction,
   inline = false,
+  entry,
   onCancel,
   initialHost,
   initialPort,
@@ -1467,18 +1438,24 @@ function SshHostForm({
   return (
     <RemoteEditorFrame
       wide={inline}
+      formLayout
+      entry={entry}
       title={title}
-      description={description}
+      description={
+        inline && dialog.kind === "create" ? (
+          <RemoteSetupCaption description={description} />
+        ) : (
+          description
+        )
+      }
       busy={isSaving}
       onClose={onCancel ?? close}
     >
-      {inline && dialog.kind === "create" && (
-        <RemoteSetupNavigation disabled={isSaving} />
-      )}
       <form
         ref={mountForm}
         id="remote-ssh-edit-form"
-        className="flex min-h-0 min-w-0 flex-col gap-4"
+        hidden={Boolean(entry)}
+        className={entry ? "hidden" : "flex min-h-0 min-w-0 flex-col gap-4"}
         autoComplete="off"
         aria-busy={isSaving}
         onSubmit={(event) => {
@@ -1487,6 +1464,12 @@ function SshHostForm({
         }}
       >
         <DialogBody className="-m-1 grid gap-4 p-1">
+          {dialog.kind === "create-credential" && (
+            <RemoteCredentialProtocol
+              protocol="ssh"
+              disabled={fieldsDisabled}
+            />
+          )}
           {!destructive && (
             <fieldset
               disabled={fieldsDisabled}
@@ -1523,6 +1506,11 @@ function SshHostForm({
           )}
         </DialogBody>
         <RemoteFormFooter
+          leading={
+            inline && dialog.kind === "create" ? (
+              <RemoteSetupNavigation disabled={isSaving} />
+            ) : undefined
+          }
           separated
           onCancel={
             !inline || dialog.kind === "edit" ? (onCancel ?? close) : undefined
@@ -1543,12 +1531,14 @@ function SshHostForm({
 
 export function SshDialog({
   inline = false,
+  entry,
   saveAction = saveSsh$,
   onCancel,
   initialHost,
   initialPort,
 }: {
   readonly inline?: boolean;
+  readonly entry?: RemoteSetupEntry;
   readonly saveAction?: typeof saveSsh$;
   readonly onCancel?: () => void;
   readonly initialHost?: string;
@@ -1566,6 +1556,7 @@ export function SshDialog({
       dialog={dialog}
       saveAction={saveAction}
       inline={inline}
+      entry={entry}
       onCancel={onCancel}
       initialHost={initialHost}
       initialPort={initialPort}
@@ -1766,106 +1757,5 @@ export function SshHostCard({
         </Button>
       </div>
     </article>
-  );
-}
-
-export function SshCredentials() {
-  const sessionKey = useGet(authenticatedSessionKey$);
-  return sessionKey ? <OwnerSshCredentials key={sessionKey} /> : null;
-}
-
-function OwnerSshCredentials() {
-  const { t } = useTranslation();
-  const credentials = useLastLoadable(sshCredentials$);
-  const open = useSet(openSshCredentialDialog$);
-  const signal = useGet(pageSignal$);
-  if (credentials.state === "loading") {
-    return (
-      <LoadingSkeleton
-        label={t(($) => {
-          return $.ssh.credential.loading;
-        })}
-        variant="rows"
-        count={2}
-      />
-    );
-  }
-  if (credentials.state === "hasError") {
-    return <SshLoadError />;
-  }
-  if (!credentials.data) {
-    return (
-      <p>
-        {t(($) => {
-          return $.ssh.unavailable;
-        })}
-      </p>
-    );
-  }
-  return (
-    <div className="grid gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          {t(
-            ($) => {
-              return $.ssh.credential.summary;
-            },
-            { count: credentials.data.length },
-          )}
-        </p>
-        <Button
-          variant="neutral"
-          onClick={() => {
-            return detach(
-              open("create-credential", null, signal),
-              Reason.DomCallback,
-            );
-          }}
-        >
-          <Plus size={16} aria-hidden="true" />
-          {t(($) => {
-            return $.ssh.credential.add;
-          })}
-        </Button>
-      </div>
-      {credentials.data.length === 0 && (
-        <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-          {t(($) => {
-            return $.ssh.credential.empty;
-          })}
-        </p>
-      )}
-      {credentials.data.map((credential) => {
-        return (
-          <RemoteCredentialCard
-            key={credential.id}
-            name={credential.name}
-            username={credential.username}
-            hosts={credential.hosts}
-            method={
-              credential.authMethod === "password"
-                ? t(($) => {
-                    return $.ssh.credential.password;
-                  })
-                : t(($) => {
-                    return $.ssh.privateKey;
-                  })
-            }
-            onEdit={() => {
-              detach(
-                open("edit-credential", credential, signal),
-                Reason.DomCallback,
-              );
-            }}
-            onDelete={() => {
-              detach(
-                open("delete-credential", credential, signal),
-                Reason.DomCallback,
-              );
-            }}
-          />
-        );
-      })}
-    </div>
   );
 }

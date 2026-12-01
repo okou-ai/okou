@@ -1,5 +1,5 @@
-import { IconButton, Input } from "@okouai/ui";
-import { Search, X } from "lucide-react";
+import { Button, IconButton, Input } from "@okouai/ui";
+import { Plus, Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 export function ConnectorDirectorySearch({
@@ -48,5 +48,29 @@ export function ConnectorDirectorySearch({
         </IconButton>
       )}
     </div>
+  );
+}
+
+export function DirectoryAddButton({
+  label,
+  onClick,
+  disabled,
+}: {
+  readonly label: string;
+  readonly onClick: () => void;
+  readonly disabled?: boolean;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="shrink-0 gap-2"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Plus size={14} aria-hidden />
+      {label}
+    </Button>
   );
 }

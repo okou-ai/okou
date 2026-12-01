@@ -1,3 +1,4 @@
+import { remoteDirectoryType$ } from "../../signals/okou-page/settings/remote-control-directory.ts";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -190,7 +191,7 @@ function RemoteConnectionRows({
       aria-label={t(($) => {
         return $.remoteControlSetup.title;
       })}
-      className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+      className="grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3"
     >
       {sshRows?.map((connection) => {
         return (
@@ -237,7 +238,7 @@ function RemoteConnectionSkeleton() {
       aria-label={t(($) => {
         return $.remoteControlSetup.title;
       })}
-      className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+      className="grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3"
     >
       <span className="sr-only">
         {t(($) => {
@@ -521,7 +522,7 @@ function PrivateNetworkGroupRows({
     }),
   ];
   return (
-    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <ul className="grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3">
       {sortByName(rows, locale, ({ config, kind }) => {
         return { name: config.name, id: `${kind}:${config.id}` };
       }).map((row) => {
@@ -598,6 +599,7 @@ function PrivateNetworkRows({
   readonly cf: readonly ScopedCloudflareAccessConfig[] | null;
 }) {
   const { t } = useTranslation();
+  const type = useGet(remoteDirectoryType$);
   const search = useGet(connectorsSearch$).trim().toLowerCase();
   const groupTitle = (scope: "personal" | "organization") => {
     return t(($) => {
@@ -617,26 +619,32 @@ function PrivateNetworkRows({
   };
   const tailscale =
     ts?.filter((n) => {
-      return matches(
-        n.name,
-        n.scope,
-        t(($) => {
-          return $.tailscale.title;
-        }),
+      return (
+        type !== "cloudflare" &&
+        matches(
+          n.name,
+          n.scope,
+          t(($) => {
+            return $.tailscale.title;
+          }),
+        )
       );
     }) ?? [];
   const cloudflare =
     cf?.filter((n) => {
-      return matches(
-        n.name,
-        n.scope,
-        t(($) => {
-          return $.cloudflareAccess.title;
-        }),
+      return (
+        type !== "tailscale" &&
+        matches(
+          n.name,
+          n.scope,
+          t(($) => {
+            return $.cloudflareAccess.title;
+          }),
+        )
       );
     }) ?? [];
   if (
-    search &&
+    (search || type === "tailscale" || type === "cloudflare") &&
     !tailscale.length &&
     !cloudflare.length &&
     ts &&
@@ -742,12 +750,6 @@ export function GuidedPrivateNetworkPanel({
 function OwnerPrivateNetworkPanel({ covered }: { readonly covered: boolean }) {
   const { t } = useTranslation();
   const mount = useSet(mountPrivateNetworkPanel$);
-  const params = useGet(searchParams$);
-  const connectionsParams = new URLSearchParams(params);
-  connectionsParams.set("scope", "remote-control");
-  connectionsParams.delete("remoteResource");
-  connectionsParams.delete("networkConnections");
-  connectionsParams.delete("setup");
   const tailscale = useLastLoadable(tailscaleConfigs$);
   const access = useLastLoadable(cloudflareAccessConfigs$);
   const ts = tailscale.state === "hasData" ? tailscale.data : null;
@@ -789,16 +791,6 @@ function OwnerPrivateNetworkPanel({ covered }: { readonly covered: boolean }) {
       )}
       <PrivateNetworkRows ts={ts} cf={cf} />
       {!covered && <PrivateNetworkConnectionsDialog ts={ts} cf={cf} />}
-      <Link
-        pathname="/connectors"
-        options={{ searchParams: connectionsParams }}
-        className="inline-flex items-center gap-2 justify-self-start rounded-sm text-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <Monitor size={16} aria-hidden />
-        {t(($) => {
-          return $.remoteControlSetup.manageConnections;
-        })}
-      </Link>
       {!covered && (
         <>
           <TailscaleDialog />

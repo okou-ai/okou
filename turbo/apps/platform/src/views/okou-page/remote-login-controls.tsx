@@ -6,134 +6,66 @@ import {
 } from "../../lib/remote-resource-order.ts";
 import { locale$ } from "../../signals/locale.ts";
 import { useTranslation } from "react-i18next";
-import {
-  KeyRound,
-  ChevronRight,
-  Check,
-  Plus,
-  MoreHorizontal,
-  Pencil,
-  Trash2,
-} from "lucide-react";
+import { KeyRound, ChevronRight, Check } from "lucide-react";
 import {
   Button,
   Dialog,
-  DialogContent,
   DialogBody,
+  DialogContent,
   DialogTrigger,
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  IconButton,
   DialogHeader,
   DialogTitle,
   DialogDescription,
 } from "@okouai/ui";
 import {
   remoteLoginPicker$,
-  savedLoginAction$,
-  setSavedLoginAction$,
-  type SavedLoginRecord,
   setRemoteLoginPicker$,
+  remoteLoginSearch$,
+  setRemoteLoginSearch$,
   remoteLoginImpact$,
   confirmRemoteLoginSave$,
   cancelRemoteLoginSave$,
   type RemoteLoginProtocol,
 } from "../../signals/remote-login.ts";
-import { SavedLoginActionDialog } from "./saved-login-action-dialog.tsx";
+import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
+import { RemoteDialogFooter } from "./remote-form-footer.tsx";
 
 interface SavedLoginChoice {
-  readonly credential: SavedLoginRecord;
-  readonly label: string;
+  readonly value: string;
+  readonly name: string;
+  readonly hosts: string;
+  readonly username: string;
   readonly description: ReactNode;
 }
-
-function SavedLoginRow({
+function SavedCredentialChoice({
   item,
   choose,
-  menuId,
 }: {
   readonly item: SavedLoginChoice;
   readonly choose: () => void;
-  readonly menuId: string;
 }) {
-  const { t } = useTranslation();
-  const edit = useSet(setSavedLoginAction$);
-  const { credential } = item;
-  const inUse = credential.hosts.length > 0;
-  const usageHelpId = `${menuId}-in-use`;
   return (
-    <div className="flex min-w-0 items-center gap-1 rounded-lg border border-divider pr-1">
-      <Button
-        type="button"
-        variant="quiet"
-        className="h-auto min-h-14 min-w-0 flex-1 justify-start whitespace-normal p-3 text-left"
-        onClick={choose}
-      >
-        <KeyRound size={17} aria-hidden />
-        <span className="grid min-w-0 flex-1 gap-1 break-words">
-          <span>{item.label}</span>
-          <span className="text-sm font-normal text-muted-foreground">
-            {credential.name !== item.label && <>{credential.name} · </>}
-            {item.description}
-          </span>
-        </span>
-        <ChevronRight size={15} aria-hidden />
-      </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          id={menuId}
-          render={
-            <IconButton
-              aria-label={t(
-                ($) => {
-                  return $.remoteDevices.moreOptions;
-                },
-                { name: credential.name },
-              )}
-            />
-          }
-        >
-          <MoreHorizontal size={16} aria-hidden />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            onClick={() => {
-              edit({ kind: "rename", credential });
-            }}
-          >
-            <Pencil size={14} aria-hidden />
-            {t(($) => {
-              return $.remoteDevices.rename;
-            })}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            className="text-destructive focus:text-destructive"
-            disabled={inUse}
-            aria-describedby={inUse ? usageHelpId : undefined}
-            onClick={() => {
-              edit({ kind: "delete", credential });
-            }}
-          >
-            <Trash2 size={14} aria-hidden />
-            {t(($) => {
-              return $.remoteCredentials.delete;
-            })}
-          </DropdownMenuItem>
-          {inUse && (
-            <p
-              id={usageHelpId}
-              className="max-w-64 px-2 pb-1.5 pt-1 text-xs text-muted-foreground"
-            >
-              {t(($) => {
-                return $.remoteCredentials.inUseHelp;
-              })}
-            </p>
+    <Button
+      type="button"
+      variant="outline"
+      className="h-auto min-h-14 justify-start whitespace-normal px-3 py-2 text-left"
+      onClick={choose}
+    >
+      <KeyRound size={17} aria-hidden />
+      <span className="grid min-w-0 flex-1 gap-0.5 break-words">
+        <span>{item.name}</span>
+        <span className="text-xs font-normal text-muted-foreground">
+          {item.description}
+          {item.hosts && (
+            <>
+              {" "}
+              · <span>{item.hosts}</span>
+            </>
           )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+        </span>
+      </span>
+      <ChevronRight size={15} aria-hidden />
+    </Button>
   );
 }
 
@@ -142,21 +74,30 @@ export function RemoteLoginPicker({
   items,
   choose,
   disabled,
-  createFields,
 }: {
   readonly protocol: RemoteLoginProtocol;
   readonly items: readonly SavedLoginChoice[];
   readonly choose: (value: string) => void;
   readonly disabled: boolean;
-  readonly createFields: ReactNode;
 }) {
   const { t } = useTranslation();
   const locale = useGet(locale$);
   const open = useGet(remoteLoginPicker$) === protocol;
   const setOpen = useSet(setRemoteLoginPicker$);
-  const action = useGet(savedLoginAction$);
-  const edit = useSet(setSavedLoginAction$);
-  const addId = `saved-login-${protocol}-add`;
+  const search = useGet(remoteLoginSearch$);
+  const setSearch = useSet(setRemoteLoginSearch$);
+  const term = search.trim().toLocaleLowerCase();
+  const rows = sortByName(
+    items.filter((item) => {
+      return [item.name, item.hosts, item.username].some((value) => {
+        return value.toLocaleLowerCase().includes(term);
+      });
+    }),
+    locale,
+    (item) => {
+      return { name: item.name, id: item.value };
+    },
+  );
   return (
     <Dialog
       open={open}
@@ -181,11 +122,11 @@ export function RemoteLoginPicker({
         })}
       </DialogTrigger>
       <DialogContent
-        hideWhenNestedOpen
         maxWidth="lg"
-        contentClassName="flex flex-col"
+        scrollable={false}
+        contentClassName="flex min-h-0 flex-col"
       >
-        <DialogHeader className="pr-7">
+        <DialogHeader className="shrink-0 pr-7">
           <DialogTitle>
             {t(($) => {
               return $.remoteControlSetup.useSavedLogin;
@@ -197,65 +138,54 @@ export function RemoteLoginPicker({
             })}
           </DialogDescription>
         </DialogHeader>
-        <DialogBody className="grid gap-3">
-          <Button
-            id={addId}
-            type="button"
-            size="sm"
-            variant="outline"
-            className="justify-self-end"
-            onClick={() => {
-              edit({ kind: "create" });
-            }}
-          >
-            <Plus size={15} aria-hidden />
-            {t(($) => {
-              return protocol === "ssh"
-                ? $.ssh.credential.add
-                : $.vnc.credential.add;
+        <div className="shrink-0">
+          <ConnectorDirectorySearch
+            label={t(($) => {
+              return $.remoteAccessDirectory.searchCredentials;
             })}
-          </Button>
-          {items.length === 0 && (
-            <p className="rounded-xl border border-dashed border-divider p-5 text-center text-sm text-muted-foreground">
+            value={search}
+            onChange={setSearch}
+          />
+        </div>
+        <DialogBody className="grid content-start gap-2">
+          {rows.length === 0 && (
+            <p
+              role="status"
+              className="rounded-xl border border-dashed border-divider p-5 text-center text-sm text-muted-foreground"
+            >
               {t(($) => {
-                return $.remoteControlSetup.noCompatibleSavedLogins;
+                return term
+                  ? $.remoteAccessDirectory.noMatchingCredentials
+                  : $.remoteControlSetup.noCompatibleSavedLogins;
               })}
             </p>
           )}
-          {sortByName(items, locale, (item) => {
-            return { name: item.label, id: item.credential.id };
-          }).map((item) => {
+          {rows.map((item) => {
             return (
-              <SavedLoginRow
-                key={item.credential.id}
+              <SavedCredentialChoice
+                key={item.value}
                 item={item}
-                menuId={`saved-login-${protocol}-${item.credential.id}`}
                 choose={() => {
-                  choose(item.credential.id);
+                  choose(item.value);
                   setOpen(null);
                 }}
               />
             );
           })}
         </DialogBody>
-        {open && action && (
-          <SavedLoginActionDialog
-            key={action.instanceId}
-            protocol={protocol}
-            action={action}
-            finalFocus={() => {
-              return (
-                (action.kind !== "create"
-                  ? document.getElementById(
-                      `saved-login-${protocol}-${action.credential.id}`,
-                    )
-                  : null) ?? document.getElementById(addId)
-              );
+        <RemoteDialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setOpen(null);
             }}
           >
-            {createFields}
-          </SavedLoginActionDialog>
-        )}
+            {t(($) => {
+              return $.remoteDevices.cancel;
+            })}
+          </Button>
+        </RemoteDialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -304,7 +234,7 @@ export function RemoteLoginConfirmation({
             );
           })}
         </ul>
-        <div className="flex justify-end gap-2">
+        <RemoteDialogFooter>
           <Button type="button" variant="outline" onClick={cancel}>
             {t(($) => {
               return $.remoteControlSetup.continueEditing;
@@ -321,7 +251,7 @@ export function RemoteLoginConfirmation({
               return $.remoteControlSetup.sharedLoginConfirm;
             })}
           </Button>
-        </div>
+        </RemoteDialogFooter>
       </DialogContent>
     </Dialog>
   );

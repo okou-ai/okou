@@ -1542,16 +1542,13 @@ function VncClientCertificateInputs({
 
 function VncPasswordInput({
   method,
-  standalone,
   optional = false,
   compact = false,
 }: {
-  readonly standalone: boolean;
   readonly method: VncCredentialResponse["authMethod"];
   readonly optional?: boolean;
   readonly compact?: boolean;
 }) {
-  const inputId = standalone ? "saved-vnc-password" : "vnc-password";
   const { t } = useTranslation();
   const profile = useGet(vncProfile$);
   const mountSecret = useSet(mountVncSecret$);
@@ -1567,7 +1564,7 @@ function VncPasswordInput({
           compact && "min-h-7",
         )}
       >
-        <label htmlFor={inputId}>
+        <label htmlFor="vnc-password">
           {classic
             ? t(($) => {
                 return $.vnc.credential.password;
@@ -1582,7 +1579,7 @@ function VncPasswordInput({
       </div>
       <RemoteSecretInput
         ref={mountSecret}
-        id={inputId}
+        id="vnc-password"
         name="password"
         required={!optional}
         autoComplete="new-password"
@@ -1623,18 +1620,15 @@ function VncPasswordInput({
 function VncUsernameInput({
   credential,
   method,
-  standalone,
 }: {
   readonly credential: VncCredentialResponse | null;
-  readonly standalone: boolean;
   readonly method: VncCredentialResponse["authMethod"];
 }) {
-  const inputId = standalone ? "saved-vnc-username" : "vnc-username";
   const { t } = useTranslation();
   return (
     <div className="grid content-start gap-2 text-sm">
       <div className="flex items-center justify-between gap-2">
-        <label htmlFor={inputId}>
+        <label htmlFor="vnc-username">
           {t(($) => {
             return $.vnc.credential.username;
           })}
@@ -1642,7 +1636,7 @@ function VncUsernameInput({
         <RemoteUsernameHelp />
       </div>
       <Input
-        id={inputId}
+        id="vnc-username"
         name="username"
         required
         maxLength={
@@ -1670,12 +1664,10 @@ function VncAuthenticationInputs({
   credential,
   method,
   optional = false,
-  standalone = false,
 }: {
   readonly credential: VncCredentialResponse | null;
   readonly method: VncCredentialResponse["authMethod"];
   readonly optional?: boolean;
-  readonly standalone?: boolean;
 }) {
   const certificate =
     method === "client_certificate" ||
@@ -1685,17 +1677,9 @@ function VncAuthenticationInputs({
   if (isVncKerberosMethod(method)) {
     return (
       <div key={method} className="grid gap-4">
-        <KerberosCredentialInputs
-          credential={credential}
-          method={method}
-          standalone={standalone}
-        />
+        <KerberosCredentialInputs credential={credential} method={method} />
         {method === "qemu_kerberos_password" && (
-          <VncPasswordInput
-            standalone={standalone}
-            method={method}
-            optional={optional}
-          />
+          <VncPasswordInput method={method} optional={optional} />
         )}
       </div>
     );
@@ -1704,19 +1688,10 @@ function VncAuthenticationInputs({
     <div key={method} className="grid gap-4">
       {certificate && <VncClientCertificateInputs optional={optional} />}
       {hasUsername && (
-        <VncUsernameInput
-          standalone={standalone}
-          credential={credential}
-          method={method}
-        />
+        <VncUsernameInput credential={credential} method={method} />
       )}
       {method !== "client_certificate" && (
-        <VncPasswordInput
-          standalone={standalone}
-          method={method}
-          optional={optional}
-          compact
-        />
+        <VncPasswordInput method={method} optional={optional} compact />
       )}
     </div>
   );
@@ -1733,59 +1708,49 @@ function savedVncAuthenticationMethod(
   );
 }
 
-function VncCredentialName({
-  name,
-  hidden,
-}: {
-  readonly name: string;
-  readonly hidden: boolean;
-}) {
-  const { t } = useTranslation();
-  return hidden ? (
-    <input type="hidden" name="credentialName" defaultValue={name} />
-  ) : (
-    <label className="grid gap-2 text-sm">
-      <span>
-        {t(($) => {
-          return $.vnc.credential.name;
-        })}
-      </span>
-      <Input
-        name="credentialName"
-        required
-        maxLength={VNC_DISPLAY_NAME_MAX_LENGTH}
-        defaultValue={name}
-        placeholder={t(($) => {
-          return $.vnc.credential.nameHint;
-        })}
-      />
-    </label>
-  );
-}
-
 export function VncCredentialFields({
   credential,
   disabled,
   showMethodSelection,
   connectionLogin = false,
-  standalone = false,
 }: {
   readonly credential: VncCredentialResponse | null;
   readonly disabled: boolean;
   readonly showMethodSelection: boolean;
   readonly connectionLogin?: boolean;
-  readonly standalone?: boolean;
 }) {
   const { t } = useTranslation();
   const profile = useGet(vncProfile$);
   const replace = useGet(vncAuthenticationReplacement$);
   const setup = useGet(remoteSetup$);
-  const guided =
-    !standalone && (connectionLogin || (setup !== null && !credential));
+  const guided = connectionLogin || (setup !== null && !credential);
   const method = savedVncAuthenticationMethod(credential, profile);
   return (
     <div className="grid gap-5">
-      <VncCredentialName name={credential?.name ?? ""} hidden={guided} />
+      {guided ? (
+        <input
+          type="hidden"
+          name="credentialName"
+          defaultValue={credential?.name ?? ""}
+        />
+      ) : (
+        <label className="grid gap-2 text-sm">
+          <span>
+            {t(($) => {
+              return $.vnc.credential.name;
+            })}
+          </span>
+          <Input
+            name="credentialName"
+            required
+            maxLength={VNC_DISPLAY_NAME_MAX_LENGTH}
+            defaultValue={credential?.name ?? ""}
+            placeholder={t(($) => {
+              return $.vnc.credential.nameHint;
+            })}
+          />
+        </label>
+      )}
       {showMethodSelection && !credential && (
         <VncAuthenticationMethodSelector
           disabled={disabled}
@@ -1822,7 +1787,6 @@ export function VncCredentialFields({
         <VncAuthenticationInputs
           credential={credential}
           method={method}
-          standalone={standalone}
           optional={connectionLogin && credential !== null}
         />
       )}
@@ -1908,26 +1872,19 @@ function VncSavedLoginPicker({
     <RemoteLoginPicker
       protocol="vnc"
       disabled={disabled || saved.state !== "hasData" || saved.data === null}
-      createFields={
-        <VncCredentialFields
-          credential={null}
-          disabled={false}
-          showMethodSelection={false}
-          standalone
-        />
-      }
       choose={(value) => {
         choose(value);
       }}
       items={credentials.map((credential) => {
         return {
-          credential,
-          label:
-            credential.hosts
-              .map((host) => {
-                return host.displayName;
-              })
-              .join(", ") || credential.name,
+          value: credential.id,
+          name: credential.name,
+          hosts: credential.hosts
+            .map((host) => {
+              return host.displayName;
+            })
+            .join(", "),
+          username: "username" in credential ? (credential.username ?? "") : "",
           description: (
             <>
               <VncAuthenticationLabel method={credential.authMethod} />

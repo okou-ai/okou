@@ -3211,7 +3211,6 @@
         "connected": "接続済み",
         "custom": "カスタム",
         "discover": "探す",
-        "privateNetwork": "プライベートネットワーク",
         "searchConnected": "接続済みのコネクタを検索",
         "searchCustom": "カスタムコネクタを検索"
       },
@@ -5334,6 +5333,14 @@
       "teamDescription": "10 回の並列実行とより多くのクレジットでチームを拡張します。"
     }
   },
+  "remoteAccessDirectory": {
+    "devices": "デバイス",
+    "devicesDescription": "デバイスとその接続を管理します。",
+    "networksDescription": "デバイスの接続やカスタムコネクタで使用するプライベートネットワークを管理します。",
+    "noCredentials": "保存された認証情報はまだありません。",
+    "noMatchingCredentials": "一致する認証情報はありません",
+    "searchCredentials": "認証情報を検索"
+  },
   "remoteComputerSetup": {
     "addNetwork": "Tailscale を設定",
     "commands": "コマンドを実行（SSH）",
@@ -5454,7 +5461,6 @@
     "loginDescription": "このデバイスへのリモートアクセス権限があるアカウントを使用してください。",
     "loginHeading": "ログイン情報",
     "loginTitle": "デバイスのログイン情報を入力",
-    "manageConnections": "デバイス接続を管理",
     "more": "その他の設定",
     "name": "接続名",
     "nameHelp": "この名前は接続一覧とチャットでの使用許可に表示されます。",
@@ -5518,14 +5524,11 @@
   "remoteCredentials": {
     "changeLogin": "ログイン情報を変更",
     "delete": "認証情報を削除",
-    "deleteInfo": "削除できない理由",
     "edit": "認証情報を編集",
     "inUseHelp": "この認証情報はまだ使用されています。削除する前に、これらの接続で別の認証情報を選択してください。",
     "keepLogin": "保存済みのログイン情報を維持する場合は、オフのままにしてください。",
-    "loginMethod": "ログイン方法：",
     "unused": "使用している接続はありません",
-    "usedBy": "この認証情報を使用している接続",
-    "username": "ユーザー名："
+    "usedBy": "この認証情報を使用している接続"
   },
   "remoteDevices": {
     "add": "デバイスを追加",
@@ -6511,12 +6514,10 @@
       "delete": "認証情報を削除",
       "deleteHelp": "未使用の認証情報を削除しますか？保存された秘密情報は復元できません。",
       "edit": "認証情報を編集",
-      "empty": "SSH 認証情報はありません。複数のホストで再利用する秘密鍵またはパスワードを追加してください。",
       "loading": "SSH 認証情報を読み込み中…",
       "name": "認証情報名",
       "password": "パスワード",
       "sharedHelp_other": "ログイン情報の変更は使用中の全 {{count}} 台のホストに適用されます：",
-      "summary_other": "{{count}} 件の認証情報を設定済み",
       "unused": "使用中のホストはありません"
     },
     "deleteHelp": "このホストを削除しますか？認証情報は保持され、Okou はホストにアクセスできなくなります。",
@@ -6741,7 +6742,6 @@
       "delete": "認証情報を削除",
       "deleteHelp": "未使用の認証情報を削除しますか？元に戻せません。",
       "edit": "認証情報を編集",
-      "empty": "保存済み VNC 認証情報はありません。",
       "inUse": "削除する前に、この認証情報を使うホストを削除するか別の認証情報に変更してください。",
       "method": "VNC パスワード",
       "name": "認証情報名",
@@ -6750,7 +6750,6 @@
       "privateKey": "暗号化されていない PKCS#8 秘密鍵 (PEM)",
       "sharedHelp_one": "{{count}} 台のホストで使用中です。認証情報の変更はこのホストに影響します。",
       "sharedHelp_other": "{{count}} 台のホストで使用中です。認証情報の変更はすべてに影響します。",
-      "summary_other": "{{count}} 件の認証情報を設定済み",
       "unused": "使用しているホストはありません。",
       "username": "ユーザー名",
       "usernameHint": "サーバーのユーザー名を入力",

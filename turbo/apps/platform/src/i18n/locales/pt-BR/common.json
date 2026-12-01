@@ -3282,7 +3282,6 @@
         "connected": "Conectados",
         "custom": "Personalizados",
         "discover": "Descobrir",
-        "privateNetwork": "Rede privada",
         "searchConnected": "Buscar conectores conectados",
         "searchCustom": "Buscar conectores personalizados"
       },
@@ -5423,6 +5422,14 @@
       "teamDescription": "Para equipes que executam o {{assistantName}} em escala."
     }
   },
+  "remoteAccessDirectory": {
+    "devices": "Dispositivos",
+    "devicesDescription": "Gerencie seus dispositivos e as conexões deles.",
+    "networksDescription": "Gerencie redes privadas para conexões de dispositivos e conectores personalizados.",
+    "noCredentials": "Ainda não há credenciais salvas.",
+    "noMatchingCredentials": "Nenhuma credencial correspondente",
+    "searchCredentials": "Buscar credenciais"
+  },
   "remoteComputerSetup": {
     "addNetwork": "Configurar Tailscale",
     "commands": "Executar comandos (SSH)",
@@ -5543,7 +5550,6 @@
     "loginDescription": "Use uma conta com permissão para acessar este dispositivo remotamente.",
     "loginHeading": "Dados de login",
     "loginTitle": "Informe os dados de login do dispositivo",
-    "manageConnections": "Gerenciar conexões de dispositivos",
     "more": "Mais configurações",
     "name": "Nome da conexão",
     "nameHelp": "Este nome aparece na lista de conexões e na autorização do chat.",
@@ -5607,14 +5613,11 @@
   "remoteCredentials": {
     "changeLogin": "Alterar informações de login",
     "delete": "Excluir credencial",
-    "deleteInfo": "Por que não é possível excluir?",
     "edit": "Editar credencial",
     "inUseHelp": "Esta credencial ainda está em uso. Escolha outra credencial para estas conexões antes de excluí-la.",
     "keepLogin": "Mantenha esta opção desativada para preservar as informações de login salvas.",
-    "loginMethod": "Método de login:",
     "unused": "Não é usada por nenhuma conexão",
-    "usedBy": "Conexões que usam esta credencial",
-    "username": "Nome de usuário:"
+    "usedBy": "Conexões que usam esta credencial"
   },
   "remoteDevices": {
     "add": "Adicionar dispositivo",
@@ -6609,16 +6612,12 @@
       "delete": "Excluir credencial",
       "deleteHelp": "Excluir esta credencial não utilizada? O segredo armazenado não poderá ser recuperado.",
       "edit": "Editar credencial",
-      "empty": "Nenhuma credencial SSH. Adicione uma chave privada ou senha para reutilizar em vários hosts.",
       "loading": "Carregando credenciais SSH…",
       "name": "Nome da credencial",
       "password": "Senha",
       "sharedHelp_one": "As alterações de login se aplicam a {{count}} host:",
       "sharedHelp_many": "As alterações de login se aplicam a todos os {{count}} hosts:",
       "sharedHelp_other": "As alterações de login se aplicam a todos os {{count}} hosts:",
-      "summary_one": "{{count}} credencial configurada",
-      "summary_many": "{{count}} credenciais configuradas",
-      "summary_other": "{{count}} credenciais configuradas",
       "unused": "Nenhum host utiliza esta credencial"
     },
     "deleteHelp": "Excluir este host? A credencial será mantida. O Okou perderá o acesso ao host.",
@@ -6845,7 +6844,6 @@
       "delete": "Excluir credencial",
       "deleteHelp": "Excluir esta credencial não utilizada? Esta ação não pode ser desfeita.",
       "edit": "Editar credencial",
-      "empty": "Nenhuma credencial VNC salva.",
       "inUse": "Exclua ou reatribua os hosts que usam esta credencial antes de excluí-la.",
       "method": "Senha VNC",
       "name": "Nome da credencial",
@@ -6855,9 +6853,6 @@
       "sharedHelp_one": "Usada por {{count}} host. Alterar a autenticação afeta este host.",
       "sharedHelp_many": "Usada por {{count}} hosts. Alterar a senha afeta todos eles.",
       "sharedHelp_other": "Usada por {{count}} hosts. Alterar a autenticação afeta todos eles.",
-      "summary_one": "{{count}} credencial configurada",
-      "summary_many": "{{count}} credenciais configuradas",
-      "summary_other": "{{count}} credenciais configuradas",
       "unused": "Não é usada por nenhum host salvo.",
       "username": "Nome de usuário",
       "usernameHint": "Digite o nome de usuário do servidor",

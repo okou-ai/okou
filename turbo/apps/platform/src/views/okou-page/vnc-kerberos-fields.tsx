@@ -1,4 +1,3 @@
-import { useLoadableSet } from "ccstate-react/experimental";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -21,7 +20,6 @@ import {
   chooseVncKdcSsh$,
   editVncKdcHost$,
   importVncKerberos$,
-  mountSavedLoginKerberos$,
   invalidateVncKerberosImport$,
   mountVncSecret$,
   vncEditor$,
@@ -59,44 +57,34 @@ export function useKerberosProfileItems() {
   return kerberosProfileItems(t);
 }
 
-function kerberosCredential(credential: VncCredentialResponse | null) {
-  return credential &&
-    isVncKerberosMethod(credential.authMethod) &&
-    "initiator" in credential
-    ? credential
-    : null;
-}
-
 export function KerberosCredentialInputs({
   credential,
   method,
-  standalone = false,
 }: {
   readonly credential: VncCredentialResponse | null;
   readonly method: VncKerberosMethod;
-  readonly standalone?: boolean;
 }) {
   const { t } = useTranslation();
-  const [importResult, importFile] = useLoadableSet(importVncKerberos$);
-  const mountImport = useSet(mountSavedLoginKerberos$);
-  const helpId = standalone
-    ? "saved-vnc-kerberos-components-help"
-    : "vnc-kerberos-components-help";
+  const importFile = useSet(importVncKerberos$);
   const invalidateImport = useSet(invalidateVncKerberosImport$);
   const pageSignal = useGet(pageSignal$);
   const mountSecret = useSet(mountVncSecret$);
-  const existing = kerberosCredential(credential);
+  const existing =
+    credential &&
+    isVncKerberosMethod(credential.authMethod) &&
+    "initiator" in credential
+      ? credential
+      : null;
   return (
     <div
       className="grid gap-3"
-      ref={standalone ? mountImport : undefined}
       onInput={(event) => {
         if (
           event.target instanceof HTMLInputElement ||
           event.target instanceof HTMLTextAreaElement
         ) {
           if (event.target.form) {
-            invalidateImport(event.target.form, standalone);
+            invalidateImport(event.target.form);
           }
         }
       }}
@@ -127,10 +115,13 @@ export function KerberosCredentialInputs({
           maxLength={2048}
           defaultValue={existing?.initiator.components.join("\n") ?? ""}
           readOnly={existing !== null}
-          aria-describedby={helpId}
+          aria-describedby="vnc-kerberos-components-help"
         />
       </label>
-      <p id={helpId} className="text-sm text-muted-foreground">
+      <p
+        id="vnc-kerberos-components-help"
+        className="text-sm text-muted-foreground"
+      >
         {t(($) => {
           return $.vnc.kerberos.componentsHelp;
         })}
@@ -157,27 +148,17 @@ export function KerberosCredentialInputs({
                 const form = event.currentTarget.form,
                   file = event.currentTarget.files?.[0];
                 if (form) {
-                  invalidateImport(form, standalone);
+                  invalidateImport(form);
                 }
                 if (form && file) {
                   detach(
-                    importFile(form, file, standalone, pageSignal),
+                    importFile(form, file, pageSignal),
                     Reason.DomCallback,
                   );
                 }
               }}
             />
           </label>
-          {standalone &&
-            (importResult.state === "hasError" ||
-              (importResult.state === "hasData" &&
-                importResult.data === false)) && (
-              <p role="alert" className="text-sm text-destructive">
-                {t(($) => {
-                  return $.vnc.errors.invalidInput;
-                })}
-              </p>
-            )}
           <Input ref={mountSecret} type="hidden" name="kerberosMaterial" />
         </>
       )}

@@ -1,5 +1,5 @@
 import { Button } from "@okouai/ui";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Laptop } from "lucide-react";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -11,37 +11,65 @@ import {
   selectedRemoteDeviceId$,
 } from "../../signals/remote-devices.ts";
 
+function DeviceName({
+  id,
+  fallback,
+}: {
+  readonly id: string;
+  readonly fallback?: string | null;
+}) {
+  const devices = useLastResolved(remoteDeviceDirectory$);
+  const device = devices?.find((item) => {
+    return item.id === id;
+  });
+  return device ? (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <Laptop size={15} className="shrink-0" aria-hidden />
+      <span className="truncate">{device.displayName}</span>
+    </span>
+  ) : (
+    fallback
+  );
+}
+export function RemoteSetupCaption({
+  description,
+}: {
+  readonly description?: string | null;
+}) {
+  const id = useGet(selectedRemoteDeviceId$);
+  const setup = useGet(remoteSetup$);
+  return (
+    <span className="flex items-center justify-between gap-2 text-left">
+      {id ? <DeviceName id={id} fallback={description} /> : description}
+      {setup?.protocol === "vnc" && (
+        <span className="ml-auto shrink-0 tabular-nums">
+          {["profile", "connection", "login", "trust"].indexOf(setup.vncStep) +
+            1}{" "}
+          / 4
+        </span>
+      )}
+    </span>
+  );
+}
 export function RemoteSetupNavigation({
   disabled,
 }: {
   readonly disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  const setup = useGet(remoteSetup$);
-  const goBack = useSet(goBackRemoteSetup$);
-  const id = useGet(selectedRemoteDeviceId$);
-  const devices = useLastResolved(remoteDeviceDirectory$);
-  const device = devices?.find((item) => {
-    return item.id === id;
-  });
+  const back = useSet(goBackRemoteSetup$);
   return (
-    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-      <Button variant="quiet" size="sm" onClick={goBack} disabled={disabled}>
-        <ArrowLeft size={14} aria-hidden />
-        {t(($) => {
-          return $.remoteControlSetup.back;
-        })}
-      </Button>
-      {setup?.step === "login" && device && (
-        <span className="truncate">{device.displayName}</span>
-      )}
-      {setup?.protocol === "vnc" && setup.step === "login" && (
-        <span className="ml-auto">
-          {["profile", "connection", "login", "trust"].indexOf(setup.vncStep) +
-            1}{" "}
-          / 4
-        </span>
-      )}
-    </div>
+    <Button
+      type="button"
+      variant="quiet"
+      className="mr-auto"
+      onClick={back}
+      disabled={disabled}
+    >
+      <ArrowLeft size={16} aria-hidden />
+      {t(($) => {
+        return $.remoteControlSetup.back;
+      })}
+    </Button>
   );
 }

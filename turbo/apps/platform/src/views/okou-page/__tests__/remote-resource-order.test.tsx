@@ -198,28 +198,24 @@ test("ssh credentials and their associated hosts use natural order", async () =>
     path: "/connectors?scope=remote-control&remoteView=credentials",
   });
 
-  await expect(
-    screen.findByRole("heading", { name: "login-11", level: 2 }),
-  ).resolves.toBeInTheDocument();
+  const group = await screen.findByRole("region", { name: "SSH" });
   expect(
-    screen.getAllByRole("heading", { level: 2 }).map((heading) => {
-      return heading.textContent;
+    queryAllByRoleFast("link", group).map((link) => {
+      return link.getAttribute("aria-label");
     }),
   ).toStrictEqual(["Android login", "login-2", "login-11"]);
-  const card = screen
-    .getByRole("heading", { name: "login-11", level: 2 })
-    .closest("article");
-  if (!card) {
-    throw new Error("Expected the login-11 credential card");
-  }
+  click(await findFastControl("link", "login-11", group));
+  const details = await screen.findByRole("dialog", { name: "login-11" });
   expect(
-    queryAllByRoleFast("listitem", card).map((item) => {
-      return item.textContent;
-    }),
+    within(details)
+      .getAllByRole("listitem")
+      .map((item) => {
+        return item.textContent;
+      }),
   ).toStrictEqual(["android", "dev-11"]);
 });
 
-test("ssh saved login choices sort their displayed host labels", async () => {
+test("the SSH picker sorts credentials by name and lists their hosts in natural order", async () => {
   mockRemoteInventory(context, {
     sshCredentials: [
       sshLogin(3, "Single host", ["dev-2"]),
@@ -255,7 +251,7 @@ test("ssh saved login choices sort their displayed host labels", async () => {
       return within(button).getByText(/^(android, dev-11|DEV-1, dev-1|dev-2)$/)
         .textContent;
     }),
-  ).toStrictEqual(["android, dev-11", "DEV-1, dev-1", "dev-2"]);
+  ).toStrictEqual(["DEV-1, dev-1", "android, dev-11", "dev-2"]);
 
   click(within(chooser).getByText("android, dev-11"));
 

@@ -3211,7 +3211,6 @@
         "connected": "연결됨",
         "custom": "사용자 지정",
         "discover": "둘러보기",
-        "privateNetwork": "비공개 네트워크",
         "searchConnected": "연결된 커넥터 찾기",
         "searchCustom": "사용자 지정 커넥터 찾기"
       },
@@ -5334,6 +5333,14 @@
       "teamDescription": "10개 병렬 실행과 더 많은 크레딧으로 팀을 확장하세요."
     }
   },
+  "remoteAccessDirectory": {
+    "devices": "기기",
+    "devicesDescription": "기기와 기기 연결을 관리하세요.",
+    "networksDescription": "기기 연결과 사용자 지정 커넥터에 사용할 사설 네트워크를 관리하세요.",
+    "noCredentials": "아직 저장된 자격 증명이 없습니다.",
+    "noMatchingCredentials": "일치하는 자격 증명이 없습니다",
+    "searchCredentials": "자격 증명 검색"
+  },
   "remoteComputerSetup": {
     "addNetwork": "Tailscale 설정",
     "commands": "명령 실행(SSH)",
@@ -5454,7 +5461,6 @@
     "loginDescription": "이 기기에 원격으로 접근할 권한이 있는 계정을 사용하세요.",
     "loginHeading": "로그인 정보",
     "loginTitle": "기기 로그인 정보 입력",
-    "manageConnections": "기기 연결 관리",
     "more": "추가 설정",
     "name": "연결 이름",
     "nameHelp": "이 이름은 연결 목록과 채팅 승인 화면에 표시됩니다.",
@@ -5518,14 +5524,11 @@
   "remoteCredentials": {
     "changeLogin": "로그인 정보 변경",
     "delete": "자격 증명 삭제",
-    "deleteInfo": "삭제할 수 없는 이유는 무엇인가요?",
     "edit": "자격 증명 편집",
     "inUseHelp": "이 자격 증명은 아직 사용 중입니다. 삭제하기 전에 해당 연결에서 다른 자격 증명을 선택하세요.",
     "keepLogin": "저장된 로그인 정보를 유지하려면 이 옵션을 끈 상태로 두세요.",
-    "loginMethod": "로그인 방식:",
     "unused": "사용 중인 연결 없음",
-    "usedBy": "이 자격 증명을 사용하는 연결",
-    "username": "사용자 이름:"
+    "usedBy": "이 자격 증명을 사용하는 연결"
   },
   "remoteDevices": {
     "add": "기기 추가",
@@ -6511,12 +6514,10 @@
       "delete": "자격 증명 삭제",
       "deleteHelp": "사용하지 않는 자격 증명을 삭제할까요? 저장된 비밀 정보는 복구할 수 없습니다.",
       "edit": "자격 증명 편집",
-      "empty": "SSH 자격 증명이 없습니다. 여러 호스트에서 사용할 개인 키 또는 비밀번호를 추가하세요.",
       "loading": "SSH 자격 증명 로딩 중…",
       "name": "자격 증명 이름",
       "password": "비밀번호",
       "sharedHelp_other": "로그인 변경 사항은 사용하는 모든 호스트 {{count}}개에 적용됩니다:",
-      "summary_other": "자격 증명 {{count}}개 구성됨",
       "unused": "사용 중인 호스트 없음"
     },
     "deleteHelp": "이 호스트를 삭제할까요? 자격 증명은 유지되며 Okou는 이 호스트에 액세스할 수 없게 됩니다.",
@@ -6741,7 +6742,6 @@
       "delete": "자격 증명 삭제",
       "deleteHelp": "사용하지 않는 자격 증명을 삭제할까요? 되돌릴 수 없습니다.",
       "edit": "자격 증명 편집",
-      "empty": "저장된 VNC 자격 증명이 없습니다.",
       "inUse": "삭제하기 전에 이 자격 증명을 사용하는 호스트를 삭제하거나 다른 자격 증명으로 변경하세요.",
       "method": "VNC 비밀번호",
       "name": "자격 증명 이름",
@@ -6750,7 +6750,6 @@
       "privateKey": "암호화되지 않은 PKCS#8 개인 키 (PEM)",
       "sharedHelp_one": "호스트 {{count}}개에서 사용 중입니다. 인증 정보 변경은 해당 호스트에 영향을 줍니다.",
       "sharedHelp_other": "호스트 {{count}}개에서 사용 중입니다. 인증 정보 변경은 모두에 영향을 줍니다.",
-      "summary_other": "자격 증명 {{count}}개 구성됨",
       "unused": "사용 중인 호스트가 없습니다.",
       "username": "사용자 이름",
       "usernameHint": "서버 사용자 이름을 입력하세요",

@@ -3229,7 +3229,6 @@
         "connected": "Verbunden",
         "custom": "Eigene",
         "discover": "Entdecken",
-        "privateNetwork": "Privates Netzwerk",
         "searchConnected": "Verbundene Integrationen finden",
         "searchCustom": "Eigene Integrationen finden"
       },
@@ -5357,6 +5356,14 @@
       "teamDescription": "Skalieren Sie Ihr Team mit 10 parallelen Ausführungen und mehr Credits."
     }
   },
+  "remoteAccessDirectory": {
+    "devices": "Geräte",
+    "devicesDescription": "Verwalte deine Geräte und ihre Verbindungen.",
+    "networksDescription": "Verwalte private Netzwerke für Geräteverbindungen und benutzerdefinierte Konnektoren.",
+    "noCredentials": "Noch keine Anmeldedaten gespeichert.",
+    "noMatchingCredentials": "Keine passenden Anmeldedaten",
+    "searchCredentials": "Anmeldedaten suchen"
+  },
   "remoteComputerSetup": {
     "addNetwork": "Tailscale einrichten",
     "commands": "Befehle ausführen (SSH)",
@@ -5477,7 +5484,6 @@
     "loginDescription": "Verwende ein Konto, das für den Fernzugriff auf dieses Gerät berechtigt ist.",
     "loginHeading": "Anmeldedaten",
     "loginTitle": "Anmeldedaten für das Gerät eingeben",
-    "manageConnections": "Geräteverbindungen verwalten",
     "more": "Weitere Einstellungen",
     "name": "Verbindungsname",
     "nameHelp": "Dieser Name wird in der Verbindungsliste und bei der Autorisierung im Chat angezeigt.",
@@ -5541,14 +5547,11 @@
   "remoteCredentials": {
     "changeLogin": "Anmeldedaten ändern",
     "delete": "Zugangsdaten löschen",
-    "deleteInfo": "Warum ist das Löschen nicht verfügbar?",
     "edit": "Zugangsdaten bearbeiten",
     "inUseHelp": "Diese Zugangsdaten werden noch verwendet. Wähle für die betroffenen Verbindungen andere Zugangsdaten aus, bevor du sie löschst.",
     "keepLogin": "Lass diese Option deaktiviert, um die gespeicherten Anmeldedaten beizubehalten.",
-    "loginMethod": "Anmeldemethode:",
     "unused": "Wird von keiner Verbindung verwendet",
-    "usedBy": "Verbindungen mit diesen Zugangsdaten",
-    "username": "Benutzername:"
+    "usedBy": "Verbindungen mit diesen Zugangsdaten"
   },
   "remoteDevices": {
     "add": "Gerät hinzufügen",
@@ -6536,14 +6539,11 @@
       "delete": "Zugangsdaten löschen",
       "deleteHelp": "Diese ungenutzten Zugangsdaten löschen? Das gespeicherte Geheimnis kann nicht wiederhergestellt werden.",
       "edit": "Zugangsdaten bearbeiten",
-      "empty": "Noch keine SSH-Zugangsdaten. Fügen Sie einen privaten Schlüssel oder ein Passwort zur Wiederverwendung hinzu.",
       "loading": "SSH-Zugangsdaten werden geladen…",
       "name": "Name der Zugangsdaten",
       "password": "Passwort",
       "sharedHelp_one": "Anmeldeänderungen gelten für {{count}} Host:",
       "sharedHelp_other": "Anmeldeänderungen gelten für alle {{count}} Hosts:",
-      "summary_one": "{{count}} Zugangsdaten-Satz konfiguriert",
-      "summary_other": "{{count}} Zugangsdaten-Sätze konfiguriert",
       "unused": "Von keinem Host verwendet"
     },
     "deleteHelp": "Diesen Host löschen? Die Zugangsdaten bleiben gespeichert. Okou verliert den Zugriff auf den Host.",
@@ -6768,7 +6768,6 @@
       "delete": "Zugangsdaten löschen",
       "deleteHelp": "Diese ungenutzten Zugangsdaten löschen? Dies kann nicht rückgängig gemacht werden.",
       "edit": "Zugangsdaten bearbeiten",
-      "empty": "Keine gespeicherten VNC-Zugangsdaten.",
       "inUse": "Lösche die Hosts, die diese Zugangsdaten verwenden, oder weise ihnen andere zu, bevor du die Zugangsdaten löschst.",
       "method": "VNC-Passwort",
       "name": "Name der Zugangsdaten",
@@ -6777,8 +6776,6 @@
       "privateKey": "Unverschlüsselter PKCS#8-Privatschlüssel (PEM)",
       "sharedHelp_one": "Von {{count}} Host verwendet. Authentifizierungsänderungen betreffen diesen Host.",
       "sharedHelp_other": "Von {{count}} Hosts verwendet. Authentifizierungsänderungen betreffen alle diese Hosts.",
-      "summary_one": "{{count}} Zugangsdaten-Satz konfiguriert",
-      "summary_other": "{{count}} Zugangsdaten-Sätze konfiguriert",
       "unused": "Von keinem gespeicherten Host verwendet.",
       "username": "Benutzername",
       "usernameHint": "Gib den Benutzernamen des Servers ein",

@@ -1,11 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import {
-  click,
-  fill,
-  setupPage,
-  queryAllByRoleFast,
-} from "../../../__tests__/page-helper.ts";
+import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createComposerConnectorHelpers } from "./chat-composer-connectors-test-helpers.ts";
 import {
@@ -22,7 +17,10 @@ import {
   vncCredentialsContract,
   type VncCredentialResponse,
 } from "@okouai/api-contracts/contracts/vnc-credentials";
-import { getConnectorAction } from "./connector-page-test-helpers.ts";
+import {
+  credentialMenuItem,
+  getConnectorAction,
+} from "./connector-page-test-helpers.ts";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
 import { VNC_ERROR_CODES } from "@okouai/api-contracts/contracts/vnc-errors";
 
@@ -71,29 +69,15 @@ function owner() {
   return { id: "user_owner", fullName: "Owner User" };
 }
 
-function protocolTab(name: string): HTMLElement {
-  const tab = queryAllByRoleFast("radio").find((candidate) => {
-    return candidate.textContent?.trim() === name;
-  });
-  if (!tab) {
-    throw new Error(`Expected the ${name} credentials tab`);
-  }
-  return tab;
-}
-
 async function openVncCredentials(): Promise<void> {
   await setupPage({
     context,
-    path: "/connectors?scope=remote-control&remoteView=credentials",
+    path: "/connectors?scope=remote-control&remoteView=credentials&type=vnc",
     auth: {
       user: owner(),
       session: { token: OWNER_TOKEN, id: OWNER_SESSION_ID },
     },
   });
-  await waitFor(() => {
-    expect(protocolTab("VNC")).toBeInTheDocument();
-  });
-  click(protocolTab("VNC"));
   await waitFor(() => {
     expect(getConnectorAction("button", "Add credential")).toBeEnabled();
   });
@@ -115,6 +99,9 @@ async function draftCredential(): Promise<{
 }
 
 async function expectFreshForm(): Promise<HTMLElement> {
+  await waitFor(() => {
+    expect(getConnectorAction("button", "Add credential")).toBeEnabled();
+  });
   click(getConnectorAction("button", "Add credential"));
   const dialog = await screen.findByRole("dialog", { name: "Add credential" });
   expect(screen.getAllByRole("dialog")).toStrictEqual([dialog]);
@@ -199,7 +186,7 @@ test("Returning to an owner never revives an abandoned uncertain credential draf
   click(getConnectorAction("button", "Save", fresh));
 
   await expect(
-    screen.findByRole("heading", { name: "Lab desktop", level: 2 }),
+    screen.findByRole("heading", { name: "Lab desktop", level: 3 }),
   ).resolves.toBeInTheDocument();
   expect(fresh).not.toBeInTheDocument();
   expect(attempt.savedId).not.toBe(attempt.failedId);
@@ -275,16 +262,9 @@ test("A VNC credential deletion rejected with VNC_CREDENTIAL_REVISION_CONFLICT r
   });
   await setupPage({
     context,
-    path: "/connectors?scope=remote-control&remoteView=credentials",
+    path: "/connectors?scope=remote-control&remoteView=credentials&type=vnc",
   });
-  await waitFor(() => {
-    expect(protocolTab("VNC")).toBeInTheDocument();
-  });
-  click(protocolTab("VNC"));
-  await waitFor(() => {
-    expect(getConnectorAction("button", "Delete credential")).toBeEnabled();
-  });
-  click(getConnectorAction("button", "Delete credential"));
+  click(await credentialMenuItem("Desktop login", "Delete credential"));
 
   const dialog = await confirmIn("Delete credential");
 

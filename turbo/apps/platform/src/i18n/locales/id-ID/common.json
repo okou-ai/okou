@@ -3211,7 +3211,6 @@
         "connected": "Terhubung",
         "custom": "Kustom",
         "discover": "Jelajahi",
-        "privateNetwork": "Jaringan privat",
         "searchConnected": "Cari konektor yang terhubung",
         "searchCustom": "Cari konektor kustom"
       },
@@ -5334,6 +5333,14 @@
       "teamDescription": "Kembangkan tim Anda dengan 10 eksekusi paralel dan lebih banyak kredit."
     }
   },
+  "remoteAccessDirectory": {
+    "devices": "Perangkat",
+    "devicesDescription": "Kelola perangkat dan koneksinya.",
+    "networksDescription": "Kelola jaringan pribadi untuk koneksi perangkat dan konektor kustom.",
+    "noCredentials": "Belum ada kredensial tersimpan.",
+    "noMatchingCredentials": "Tidak ada kredensial yang cocok",
+    "searchCredentials": "Cari kredensial"
+  },
   "remoteComputerSetup": {
     "addNetwork": "Siapkan Tailscale",
     "commands": "Jalankan perintah (SSH)",
@@ -5454,7 +5461,6 @@
     "loginDescription": "Gunakan akun yang memiliki izin untuk mengakses perangkat ini dari jarak jauh.",
     "loginHeading": "Informasi login",
     "loginTitle": "Masukkan informasi login perangkat",
-    "manageConnections": "Kelola koneksi perangkat",
     "more": "Pengaturan lainnya",
     "name": "Nama koneksi",
     "nameHelp": "Nama ini muncul di daftar koneksi dan saat memberikan izin di chat.",
@@ -5518,14 +5524,11 @@
   "remoteCredentials": {
     "changeLogin": "Ubah informasi login",
     "delete": "Hapus kredensial",
-    "deleteInfo": "Mengapa tidak dapat dihapus?",
     "edit": "Edit kredensial",
     "inUseHelp": "Kredensial ini masih digunakan. Pilih kredensial lain untuk koneksi ini sebelum menghapusnya.",
     "keepLogin": "Biarkan opsi ini nonaktif untuk mempertahankan informasi login yang tersimpan.",
-    "loginMethod": "Metode login:",
     "unused": "Tidak digunakan oleh koneksi mana pun",
-    "usedBy": "Koneksi yang menggunakan kredensial ini",
-    "username": "Nama pengguna:"
+    "usedBy": "Koneksi yang menggunakan kredensial ini"
   },
   "remoteDevices": {
     "add": "Tambahkan perangkat",
@@ -6511,12 +6514,10 @@
       "delete": "Hapus kredensial",
       "deleteHelp": "Hapus kredensial yang tidak digunakan ini? Rahasia tersimpan tidak dapat dipulihkan.",
       "edit": "Edit kredensial",
-      "empty": "Belum ada kredensial SSH. Tambahkan kunci privat atau kata sandi untuk digunakan kembali pada beberapa host.",
       "loading": "Memuat kredensial SSH…",
       "name": "Nama kredensial",
       "password": "Kata sandi",
       "sharedHelp_other": "Perubahan login berlaku untuk seluruh {{count}} host:",
-      "summary_other": "{{count}} kredensial dikonfigurasi",
       "unused": "Tidak digunakan oleh host mana pun"
     },
     "deleteHelp": "Hapus host ini? Kredensialnya akan disimpan. Okou akan kehilangan akses ke host ini.",
@@ -6741,7 +6742,6 @@
       "delete": "Hapus kredensial",
       "deleteHelp": "Hapus kredensial yang tidak digunakan ini? Tindakan ini tidak dapat dibatalkan.",
       "edit": "Edit kredensial",
-      "empty": "Belum ada kredensial VNC tersimpan.",
       "inUse": "Hapus host yang menggunakan kredensial ini atau ganti kredensialnya sebelum menghapus kredensial ini.",
       "method": "Kata sandi VNC",
       "name": "Nama kredensial",
@@ -6750,7 +6750,6 @@
       "privateKey": "Kunci privat PKCS#8 tanpa enkripsi (PEM)",
       "sharedHelp_one": "Digunakan oleh {{count}} host. Perubahan autentikasi memengaruhi host ini.",
       "sharedHelp_other": "Digunakan oleh {{count}} host. Perubahan autentikasi memengaruhi semuanya.",
-      "summary_other": "{{count}} kredensial dikonfigurasi",
       "unused": "Tidak digunakan oleh host tersimpan mana pun.",
       "username": "Nama pengguna",
       "usernameHint": "Masukkan nama pengguna server",

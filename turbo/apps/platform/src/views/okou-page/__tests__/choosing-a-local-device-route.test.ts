@@ -79,7 +79,7 @@ test.each([
     route: "Cloudflare home · Cloudflare Access",
   },
 ])(
-  "$id Restarting SSH separates the retained network from the discarded login and address",
+  "$id Going back to the protocol choice preserves the current SSH form until the wizard closes",
   async ({ route }) => {
     await fromVncToShell();
     await fill(field("SSH username"), "draft-user");
@@ -93,9 +93,10 @@ test.each([
     await expect(
       screen.findByRole("combobox", { name: "Connection method" }),
     ).resolves.toHaveTextContent(route);
-    for (const label of ["Device address", "Password", "SSH username"]) {
-      expect(field(label)).toHaveValue("");
-    }
+    expect(field("Device address")).toHaveValue(address);
+    expect(field("SSH username")).toHaveValue("draft-user");
+    expect(field("Password")).toHaveValue("sample-secret");
+    expect(location.href).not.toContain("sample-secret");
     await emptyDirectory();
   },
 );

@@ -1,28 +1,17 @@
 import {
-  remoteDeviceDirectory$,
-  remoteDevicesEnabled$,
-} from "../../signals/remote-devices.ts";
-import {
   BuiltinConnectorAccountDialogs,
   useBuiltinConnectorConnectHandlers,
 } from "./builtin-connector-account-dialogs.tsx";
 import {
   remoteResource$,
   remoteNetworkPage$,
-  privateNetworkDirectorySummary$,
 } from "../../signals/remote-resource-detail.ts";
 import {
   RemoteResourcePage,
   RemoteNetworkPage,
 } from "./remote-resource-page.tsx";
-import {
-  remoteSetup$,
-  enterRemoteSetup$,
-  setRemoteNetworkPicker$,
-} from "../../signals/remote-control-setup.ts";
+import { remoteSetup$ } from "../../signals/remote-control-setup.ts";
 import { RemoteConnectionSetup } from "./remote-connection-setup.tsx";
-import { remoteCredentialsPage$ } from "../../signals/okou-page/settings/remote-control-directory.ts";
-import { RemoteCredentialsPage } from "./remote-credentials-page.tsx";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
 import type { ReactNode } from "react";
@@ -35,7 +24,7 @@ import {
   type Loadable,
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Filter, ChevronDown, Plus } from "lucide-react";
+import { Filter, ChevronDown } from "lucide-react";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import type { PublicConnectorCatalogDiscoveryResponse } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -60,6 +49,7 @@ import {
 import {
   connectorDirectoryCustomScope$,
   connectorsScope$,
+  isRemoteAccessScope,
   setConnectorsScope$,
 } from "../../signals/okou-page/settings/connector-directory-route.ts";
 import {
@@ -112,29 +102,16 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuRadioItemIndicator,
   DropdownMenuSeparator,
-  Skeleton,
   SegmentControl,
   SegmentControlItem,
 } from "@okouai/ui";
 import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
 import { ConnectorAccountNameDialog } from "./components/settings/connector-account-name-dialog.tsx";
-import { vncSummary$ } from "../../signals/vnc.ts";
-import { sshSummary$ } from "../../signals/ssh.ts";
-import {
-  PrivateNetworkPanel,
-  RemoteControlPanel,
-} from "./connectors-remote-panels.tsx";
-import { ConnectorDirectorySearch } from "./connector-directory-search.tsx";
+import { RemoteAccessDirectory } from "./remote-access-directory.tsx";
+import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 
 const ALL_CONNECTORS_FILTER_VALUE = "__all__";
-
-/** Configured resources determine whether a remote-access service is connected. */
-function configuredRemoteAccessResources(
-  summary: Loadable<{ configuredCount: number } | null>,
-): number {
-  return summary.state === "hasData" ? (summary.data?.configuredCount ?? 0) : 0;
-}
 
 /** The custom connectors the page needs: all of them, and the connected ones. */
 function directoryCustomConnectors(
@@ -170,43 +147,6 @@ function CustomScopeCount() {
   );
 }
 
-function RemoteControlScopeCount() {
-  const enabled = useLastLoadable(remoteDevicesEnabled$);
-  if (enabled.state === "loading") {
-    return null;
-  }
-  return enabled.state === "hasData" && enabled.data ? (
-    <RemoteDeviceScopeCount />
-  ) : (
-    <LegacyRemoteControlScopeCount />
-  );
-}
-
-function RemoteDeviceScopeCount() {
-  const devices = useLastResolved(remoteDeviceDirectory$);
-  return <ConnectorsScopeCount value={devices?.length ?? 0} />;
-}
-
-function LegacyRemoteControlScopeCount() {
-  const ssh = useLastLoadable(sshSummary$);
-  const vnc = useLastLoadable(vncSummary$);
-  return (
-    <ConnectorsScopeCount
-      value={
-        configuredRemoteAccessResources(ssh) +
-        configuredRemoteAccessResources(vnc)
-      }
-    />
-  );
-}
-
-function PrivateNetworkScopeCount() {
-  const summary = useLastLoadable(privateNetworkDirectorySummary$);
-  return (
-    <ConnectorsScopeCount value={configuredRemoteAccessResources(summary)} />
-  );
-}
-
 /**
  * What a segment says about the list behind it. A count that has not arrived
  * shows nothing rather than a zero it would have to take back.
@@ -239,7 +179,7 @@ function ConnectorsScopeSegment() {
       aria-label={t(($) => {
         return $.connectors.catalog.scope.aria;
       })}
-      value={scope}
+      value={isRemoteAccessScope(scope) ? "remote-control" : scope}
       onValueChange={setScope}
     >
       <SegmentControlItem
@@ -267,21 +207,11 @@ function ConnectorsScopeSegment() {
       </SegmentControlItem>
       <SegmentControlItem
         value="remote-control"
-        data-testid="connectors-scope-remote-control"
+        data-testid="connectors-scope-remote-access"
       >
         {t(($) => {
-          return $.remoteDevices.title;
+          return $.connectors.catalog.remoteAccess;
         })}
-        <RemoteControlScopeCount />
-      </SegmentControlItem>
-      <SegmentControlItem
-        value="private-network"
-        data-testid="connectors-scope-private-network"
-      >
-        {t(($) => {
-          return $.connectors.catalog.scope.privateNetwork;
-        })}
-        <PrivateNetworkScopeCount />
       </SegmentControlItem>
     </SegmentControl>
   );
@@ -312,61 +242,7 @@ function ConnectorsDirectoryToolbar() {
 
 function DirectoryControlsPresence() {
   const scope = useGet(connectorsScope$);
-  if (scope === "remote-control" || scope === "private-network") {
-    return <RemoteDirectoryControls network={scope === "private-network"} />;
-  }
-  return <DirectoryControls />;
-}
-
-function RemoteDirectoryControls({ network }: { readonly network: boolean }) {
-  const { t } = useTranslation();
-  const flag = useLastLoadable(remoteDevicesEnabled$);
-  const devices = flag.state === "hasData" && flag.data;
-  const search = useGet(connectorsSearch$);
-  const setSearch = useSet(setConnectorsSearch$);
-  const addDevice = useSet(enterRemoteSetup$);
-  const addNetwork = useSet(setRemoteNetworkPicker$);
-  return (
-    <div className="flex items-center gap-2">
-      <ConnectorDirectorySearch
-        id="connector-directory-search"
-        label={t(($) => {
-          return network
-            ? $.remoteNetworkScope.find
-            : devices
-              ? $.remoteDevices.find
-              : $.remoteDevices.findConnections;
-        })}
-        value={search}
-        onChange={setSearch}
-      />
-      {!network && flag.state === "loading" ? (
-        <Skeleton className="h-8 w-28 shrink-0" />
-      ) : (
-        <Button
-          size="sm"
-          variant="outline"
-          className="shrink-0 gap-2"
-          onClick={() => {
-            if (network) {
-              addNetwork(true);
-            } else {
-              addDevice();
-            }
-          }}
-        >
-          <Plus size={14} aria-hidden />
-          {t(($) => {
-            return network
-              ? $.remoteControlSetup.addNetwork
-              : devices
-                ? $.remoteDevices.add
-                : $.remoteControlSetup.add;
-          })}
-        </Button>
-      )}
-    </div>
-  );
+  return isRemoteAccessScope(scope) ? null : <DirectoryControls />;
 }
 
 function DirectoryControls() {
@@ -1015,21 +891,20 @@ function ConnectorCatalogHeader() {
   const count = useLastLoadable(connectorDirectoryPageSignals.catalogCount$);
   const connectorCatalogCount = count.state === "hasData" ? count.data : null;
   const scope = useGet(connectorsScope$);
-  const description =
-    scope === "remote-control" || scope === "private-network"
-      ? t(($) => {
-          return $.remoteControlSetup.catalogDescription;
-        })
-      : connectorCatalogCount !== null
-        ? t(
-            ($) => {
-              return $.connectors.catalog.myOkouDescriptionWithCount;
-            },
-            { value: formatLocalizedNumber(connectorCatalogCount) },
-          )
-        : t(($) => {
-            return $.connectors.catalog.myOkouDescription;
-          });
+  const description = isRemoteAccessScope(scope)
+    ? t(($) => {
+        return $.remoteControlSetup.catalogDescription;
+      })
+    : connectorCatalogCount !== null
+      ? t(
+          ($) => {
+            return $.connectors.catalog.myOkouDescriptionWithCount;
+          },
+          { value: formatLocalizedNumber(connectorCatalogCount) },
+        )
+      : t(($) => {
+          return $.connectors.catalog.myOkouDescription;
+        });
   return (
     <header className="shrink-0 bg-transparent px-4 sm:px-6 pt-0 md:pt-10 pb-0">
       <div className="mx-auto w-full max-w-[900px]">
@@ -1234,11 +1109,8 @@ function ConnectorsCurrentScopeContent({
   readonly covered: boolean;
 }) {
   const scope = useGet(connectorsScope$);
-  if (scope === "remote-control") {
-    return <RemoteControlPanel covered={covered} />;
-  }
-  if (scope === "private-network") {
-    return <PrivateNetworkPanel covered={covered} />;
+  if (isRemoteAccessScope(scope)) {
+    return <RemoteAccessDirectory scope={scope} covered={covered} />;
   }
   if (scope === "connected") {
     return <ConnectedDirectoryPanel />;
@@ -1250,10 +1122,6 @@ export function ConnectorsPage() {
   const setup = useGet(remoteSetup$);
   const resource = useGet(remoteResource$);
   const network = useGet(remoteNetworkPage$);
-  const credentials = useGet(remoteCredentialsPage$);
-  if (credentials && !setup && !resource && !network) {
-    return <RemoteCredentialsPage />;
-  }
   return (
     <>
       <ConnectorsDirectoryPage

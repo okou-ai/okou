@@ -41,7 +41,8 @@ test("connectors-cloudflare-access-001 Private network offers management for the
     ],
   });
   await setupPage({ context, path: "/connectors" });
-  click(await findFastControl("radio", /^Private network/i));
+  click(await findFastControl("radio", "Remote access"));
+  click(await findFastControl("link", /^Private networks/i));
   const networks = await screen.findByRole("region", {
     name: /private network/i,
   });

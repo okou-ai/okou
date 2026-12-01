@@ -1,3 +1,4 @@
+import { credentialMenuItem } from "./connector-page-test-helpers.ts";
 import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
 import { vncCredentialsContract } from "@okouai/api-contracts/contracts/vnc-credentials";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
@@ -98,20 +99,20 @@ test.each([
     await fill(field(/^(?:VNC )?Password$/i, dialog), "secret28");
     await press("Save", dialog);
     await screen.findByRole("heading", { name: "Reusable login" });
-    await press("Edit credential");
+    click(await credentialMenuItem("Reusable login", "Edit credential"));
     dialog = await screen.findByRole("dialog");
     await fill(field("Credential name", dialog), "Renamed login");
     await press("Save", dialog);
     await screen.findByRole("heading", { name: "Renamed login" });
     expect(screen.queryByText("Reusable login")).toBeNull();
-    await press("Delete credential");
+    click(await credentialMenuItem("Renamed login", "Delete credential"));
     dialog = await screen.findByRole("dialog");
     await press(/^(?:Delete|Delete credential)$/, dialog);
     await waitFor(() => {
       return expect(screen.queryByText("Renamed login")).toBeNull();
     });
     await expect(
-      screen.findByText(/^0 credentials configured$/),
+      screen.findByText("No saved credentials yet."),
     ).resolves.toBeVisible();
     await expect(button("Add credential")).resolves.toBeEnabled();
   },
@@ -198,11 +199,11 @@ test("vnc-settings-012 Returning from Connectors displays the newly named deskto
   await setupPage({ context, path: directory });
   await screen.findByText(host.displayName);
   click(await findFastControl("link", /^Connectors/));
-  await screen.findByTestId("connectors-scope-remote-control");
+  await screen.findByTestId("connectors-scope-remote-access");
   inventory.vnc = [
     { ...host, displayName: "Studio after rename", generation: 2 },
   ];
-  click(screen.getByTestId("connectors-scope-remote-control"));
+  click(screen.getByTestId("connectors-scope-remote-access"));
   await screen.findByText("Studio after rename");
   expect(screen.queryByText(host.displayName)).toBeNull();
 });

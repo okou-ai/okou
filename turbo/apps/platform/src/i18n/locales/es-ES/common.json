@@ -3282,7 +3282,6 @@
         "connected": "Conectados",
         "custom": "Personalizados",
         "discover": "Descubrir",
-        "privateNetwork": "Red privada",
         "searchConnected": "Buscar conectores conectados",
         "searchCustom": "Buscar conectores personalizados"
       },
@@ -5423,6 +5422,14 @@
       "teamDescription": "Amplía tu equipo con 10 ejecuciones paralelas y más créditos."
     }
   },
+  "remoteAccessDirectory": {
+    "devices": "Dispositivos",
+    "devicesDescription": "Gestiona tus dispositivos y sus conexiones.",
+    "networksDescription": "Gestiona redes privadas para las conexiones de dispositivos y los conectores personalizados.",
+    "noCredentials": "Aún no hay credenciales guardadas.",
+    "noMatchingCredentials": "No se encontraron credenciales coincidentes",
+    "searchCredentials": "Buscar credenciales"
+  },
   "remoteComputerSetup": {
     "addNetwork": "Configurar Tailscale",
     "commands": "Ejecutar comandos (SSH)",
@@ -5543,7 +5550,6 @@
     "loginDescription": "Usa una cuenta con permiso para acceder a este dispositivo de forma remota.",
     "loginHeading": "Datos de inicio de sesión",
     "loginTitle": "Introduce los datos de inicio de sesión del dispositivo",
-    "manageConnections": "Gestionar conexiones de dispositivos",
     "more": "Más ajustes",
     "name": "Nombre de la conexión",
     "nameHelp": "Este nombre aparece en la lista de conexiones y al autorizarlas en el chat.",
@@ -5607,14 +5613,11 @@
   "remoteCredentials": {
     "changeLogin": "Cambiar datos de inicio de sesión",
     "delete": "Eliminar credencial",
-    "deleteInfo": "¿Por qué no se puede eliminar?",
     "edit": "Editar credencial",
     "inUseHelp": "Esta credencial sigue en uso. Selecciona otra credencial para estas conexiones antes de eliminarla.",
     "keepLogin": "Deja esta opción desactivada para conservar los datos de inicio de sesión guardados.",
-    "loginMethod": "Método de inicio de sesión:",
     "unused": "Ninguna conexión la utiliza",
-    "usedBy": "Conexiones que utilizan esta credencial",
-    "username": "Nombre de usuario:"
+    "usedBy": "Conexiones que utilizan esta credencial"
   },
   "remoteDevices": {
     "add": "Añadir dispositivo",
@@ -6609,16 +6612,12 @@
       "delete": "Eliminar credenciales",
       "deleteHelp": "¿Eliminar estas credenciales sin uso? El secreto guardado no se podrá recuperar.",
       "edit": "Editar credenciales",
-      "empty": "No hay credenciales SSH. Añade una clave privada o contraseña para reutilizarla en varios hosts.",
       "loading": "Cargando credenciales SSH…",
       "name": "Nombre de las credenciales",
       "password": "Contraseña",
       "sharedHelp_one": "Los cambios de acceso se aplican a {{count}} host:",
       "sharedHelp_many": "Los cambios de acceso se aplican a los {{count}} hosts:",
       "sharedHelp_other": "Los cambios de acceso se aplican a los {{count}} hosts:",
-      "summary_one": "{{count}} credencial configurada",
-      "summary_many": "{{count}} credenciales configuradas",
-      "summary_other": "{{count}} credenciales configuradas",
       "unused": "Ningún host las utiliza"
     },
     "deleteHelp": "¿Eliminar este host? Se conservarán sus credenciales. Okou perderá el acceso al host.",
@@ -6845,7 +6844,6 @@
       "delete": "Eliminar credenciales",
       "deleteHelp": "¿Eliminar estas credenciales sin usar? Esta acción no se puede deshacer.",
       "edit": "Editar credenciales",
-      "empty": "No hay credenciales VNC guardadas.",
       "inUse": "Elimina o reasigna los hosts que usan estas credenciales antes de eliminarlas.",
       "method": "Contraseña VNC",
       "name": "Nombre de las credenciales",
@@ -6855,9 +6853,6 @@
       "sharedHelp_one": "Utilizadas por {{count}} host. Los cambios de autenticación afectan a este host.",
       "sharedHelp_many": "Utilizadas por {{count}} hosts. Los cambios de contraseña afectan a todos ellos.",
       "sharedHelp_other": "Utilizadas por {{count}} hosts. Los cambios de autenticación afectan a todos ellos.",
-      "summary_one": "{{count}} credencial configurada",
-      "summary_many": "{{count}} credenciales configuradas",
-      "summary_other": "{{count}} credenciales configuradas",
       "unused": "Ningún host guardado las utiliza.",
       "username": "Nombre de usuario",
       "usernameHint": "Introduce el nombre de usuario del servidor",

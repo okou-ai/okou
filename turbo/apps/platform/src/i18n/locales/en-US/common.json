@@ -3227,7 +3227,6 @@
         "connected": "Connected",
         "custom": "Custom",
         "discover": "Discover",
-        "privateNetwork": "Private network",
         "searchConnected": "Find connected connectors",
         "searchCustom": "Find custom connectors"
       },
@@ -5355,6 +5354,14 @@
       "teamDescription": "Scale your team with 10 parallel runs and more credits."
     }
   },
+  "remoteAccessDirectory": {
+    "devices": "Devices",
+    "devicesDescription": "Manage your devices and their connections.",
+    "networksDescription": "Manage private networks for device connections and custom connectors.",
+    "noCredentials": "No saved credentials yet.",
+    "noMatchingCredentials": "No matching credentials",
+    "searchCredentials": "Search credentials"
+  },
   "remoteComputerSetup": {
     "addNetwork": "Set up Tailscale",
     "commands": "Run commands (SSH)",
@@ -5475,7 +5482,6 @@
     "loginDescription": "Use an account with permission to access this device remotely.",
     "loginHeading": "Login information",
     "loginTitle": "Enter device login information",
-    "manageConnections": "Manage device connections",
     "more": "More settings",
     "name": "Connection name",
     "nameHelp": "This name appears in the connection list and chat authorization.",
@@ -5539,14 +5545,11 @@
   "remoteCredentials": {
     "changeLogin": "Change login details",
     "delete": "Delete credential",
-    "deleteInfo": "Why is deletion unavailable?",
     "edit": "Edit credential",
     "inUseHelp": "This credential is still in use. Choose another credential for these connections before deleting it.",
     "keepLogin": "Leave this off to keep the saved login details.",
-    "loginMethod": "Login method:",
     "unused": "Not used by any connections",
-    "usedBy": "Connections using this credential",
-    "username": "Username:"
+    "usedBy": "Connections using this credential"
   },
   "remoteDevices": {
     "add": "Add device",
@@ -6534,14 +6537,11 @@
       "delete": "Delete credential",
       "deleteHelp": "Delete this unused credential? Its stored secret cannot be recovered.",
       "edit": "Edit credential",
-      "empty": "No SSH credentials yet. Add a private key or password to reuse across hosts.",
       "loading": "Loading SSH credentials…",
       "name": "Credential name",
       "password": "Password",
       "sharedHelp_one": "Login changes apply to {{count}} host:",
       "sharedHelp_other": "Login changes apply to all {{count}} hosts:",
-      "summary_one": "{{count}} credential configured",
-      "summary_other": "{{count}} credentials configured",
       "unused": "Not used by any hosts"
     },
     "deleteHelp": "Delete this host? Its credential will be kept. Okou will lose access to the host.",
@@ -6766,7 +6766,6 @@
       "delete": "Delete credential",
       "deleteHelp": "Delete this unused credential? This cannot be undone.",
       "edit": "Edit credential",
-      "empty": "No saved VNC credentials.",
       "inUse": "Delete or reassign the hosts using this credential before deleting it.",
       "method": "VNC password",
       "name": "Credential name",
@@ -6775,8 +6774,6 @@
       "privateKey": "Unencrypted PKCS#8 private key (PEM)",
       "sharedHelp_one": "Used by {{count}} host. Authentication changes affect this host.",
       "sharedHelp_other": "Used by {{count}} hosts. Authentication changes affect all of them.",
-      "summary_one": "{{count}} credential configured",
-      "summary_other": "{{count}} credentials configured",
       "unused": "Not used by any saved host.",
       "username": "Username",
       "usernameHint": "Enter the server username",
