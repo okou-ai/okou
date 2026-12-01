@@ -996,3 +996,46 @@ Next public workflow candidates include the following.
 - `org-member-cleanup-automations.bdd-002` can verify automation cleanup while preserving eligible automations.
 
 The dependency audit comparison in the previous checkpoint still applies. File size and Knip are tracked for the final cleanup.
+
+#### Round 81 continuation from 6f21306b
+
+This continuation accepted and pushed 11 distinct IDs. Round 81 has 43 of 50, with 7 to go. The frozen inventory gained 11 rewrites and records 3,217. The broader first sweep remains open. [Round 81 evidence](round-81-evidence.tsv)
+
+Main is synchronized at `85775b1e`. The API production source diff is empty. All 32 previously accepted evidence rows match the handoff.
+
+The handoff SHA's first API run timed out the inherited `shared-thread-artifacts-004` in shard 4 at 1800 ms. Shard 2 passed and six shards were cancelled. The same SHA passed all eight API shards, ESLint, types and format on attempt 2. [First failure](https://github.com/okou-ai/okou/actions/runs/46756027228/job/143032227137) · [Same-SHA retry](https://github.com/okou-ai/okou/actions/runs/46756027228/attempts/2)
+
+| Newly accepted ID                      | Local tier | Verification               |
+| -------------------------------------- | ---------: | -------------------------- |
+| `internal-callbacks-discord-017`       |    1000 ms | 939.8 ms passing cold peak |
+| `browser-viewer-001`                   |     200 ms | 163.8 ms non-first median  |
+| `discord-conversation-parity-006`      |    1000 ms | 923.0 ms passing cold peak |
+| `discord-conversation-parity-007`      |     200 ms | 129.9 ms non-first median  |
+| `computer-use.bdd-011`                 |    1000 ms | 915.2 ms passing cold peak |
+| `workflow-automations-064`             |    1000 ms | 996.5 ms passing cold peak |
+| `computer-use.bdd-012`                 |    1000 ms | 823.8 ms passing cold peak |
+| `internal-callbacks-teams-013`         |    1000 ms | 997.8 ms passing cold peak |
+| `webhooks-google-calendar-009`         |    1000 ms | 920.3 ms passing cold peak |
+| `chat-callbacks.bdd-049`               |    1000 ms | 822.2 ms passing cold peak |
+| `integration-model-recovery-slack-010` |    1000 ms | 979.4 ms passing cold peak |
+
+The inherited Slack recovery case `integration-model-recovery-slack-001` timed out at 1036.2 and 1027.2 ms in the first two file gates. The updated test awaits the same public setup results concurrently and kept the 1000 ms tier. Its new isolated timings were 968.8, 986.9 and 1004.2 ms. The file gates passed at 970.5 and 1006.0 ms for that inherited case. The first shuffle timed out the inherited `integration-model-recovery-slack-014` at 1026 ms. The second shuffle (seed 81411) passed both inherited cases and the two newly qualified IDs.
+
+This continuation recorded the following candidates for follow-up.
+
+- `internal-callbacks-discord-004`. Latest local samples: 1448.6/1247.2/1146.7 ms. Round 81 continuation: shared-PG public moved-DM witness (two Runner callbacks, visible Chat events, exact provider delivery and completion replay) timed out in all three fresh no-CI processes at the 1000 ms tier.
+- `internal-callbacks-discord-016`. Latest local samples: 1076.5/1077.5/1106.9 ms. With no eligible Runner the public Discord Run was already failed, not pending. Holding the external download signature at dispatch preparation then timed out in all three fresh no-CI processes, so there is no accepted pre-dispatch cancellation witness.
+- `webhooks-google-forms-019`. Latest local samples: 972.2/996.6/1080.9 ms. Exact selected-account delivery and public Run credential coverage verified functionally. The initial batch was 1022.6/1046.2/999.0 ms, concurrent account and workflow setup was 1013.4/962.5/979.9 ms, and batched independent reads still had a 1080.9 ms timeout. Retain the peak and do not qualify.
+- `internal-callbacks-teams-012`. Latest local samples: 1062.0/1016.9/1066.8 ms. The signed second-user activity produced a fresh summary with the full prompt and a Teams reply naming Grace Hopper in the functional probe. The three isolated no-CI samples did not qualify at 1000 ms.
+- `integration-model-recovery-slack-003`. Latest local samples: 1048.0/932.8/1031.3 ms. Public reconnect returned the exact same Claude provider ID and relaunched continue in the same Slack Chat on the passing samples. The original cold batch was 949.2/1112.8/959.7 ms. The consolidated public history read still timed out twice.
+- `browser-lifecycle-006`. Latest local samples: 984.2/1015.6/1003.2 ms. Public Web and Slack Runs used separate windows in the same provider Browser, and the Slack window remained readable after failure. All assertions passed. The first cold batch was 1022.8/1004.1/1018.6 ms, and overlapping independent callbacks still exceeded the 1000 ms peak budget.
+- `discord-ingress-048`. Latest local samples: 991.5/1113.0/1118.4 ms. The passing isolated sample confirmed the existing DM ran GPT Astra with Codex Fast and the member default stayed on Claude. Earlier cold samples were 1120.4/1026.5/1021.1 ms. Overlapping the independent public account setup still left two timeouts.
+
+Public workflow candidates left for the next continuation.
+
+- `webhooks-google-forms-005` can resume a returning member's watch and filter responses from the departed interval.
+- `webhooks-google-forms-016` can deliver via the surviving authorized account after removing the selected account.
+- `org-member-cleanup-automations.bdd-002` can preserve the same member's second workspace after automation cleanup in the first.
+- `discord-ingress-055` can deliver one guild capacity notice at admission and start the waiting prompt when capacity returns.
+
+The continuation has zero dependency-manifest, lockfile or audit-workflow diff from `6f21306b`. Against main, the inherited manifest and lock differences concern the API dev dependency `htmlparser2` and a test type-check script. The previous checkpoint reproduced the same production advisory report on main and the PR with pnpm 10.33.4. The reported advisories included `GHSA-25mm-r35j-6hgm` for tar. File size and Knip remain recorded for the final cleanup. [Dependency scan](https://github.com/okou-ai/okou/actions/runs/46756027312/job/143031956090) · [File size](https://github.com/okou-ai/okou/actions/runs/46756027228/job/143036669472) · [Knip](https://github.com/okou-ai/okou/actions/runs/46756027228/job/143036861250)
