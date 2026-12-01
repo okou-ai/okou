@@ -101,17 +101,17 @@ struct SSHAuthorizationCardContent: View {
       .buttonStyle(.plain)
       .accessibilityIdentifier("ssh-authorization-details")
       .sheet(isPresented: $showsDetails) {
-        SSHAuthorizationDetails(action: action, request: request, error: error) {
-          if let message = message(status) {
-            Text(message).okouSectionNote()
+        SSHAuthorizationDetails(
+          action: action, request: request, status: status, error: error,
+          message: message(status)
+        ) {
+          if status == .pending && error == nil && request?.approvalBlockedReason == nil {
+            Text("The task continues automatically after you allow access.")
+              .okouSectionNote()
+              .multilineTextAlignment(.center)
           }
           controls(status)
-          if status == .pending && error == nil && request?.approvalBlockedReason == nil {
-            Text("The task continues automatically after you allow access.").okouSectionNote()
-          }
         }
-        .presentationDetents([.medium, .large])
-        .okouSheetBackground(OkouColor.background)
       }
     }
   }
@@ -164,18 +164,21 @@ struct SSHAuthorizationCardContent: View {
             }
           }
         }
-        .buttonStyle(ChatCardButtonStyle(emphasis: .primary))
+        .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
         .disabled(loading || working || request.approvalBlockedReason != nil)
         .accessibilityIdentifier("ssh-authorization-approve")
       }
       if status == .approved {
         Button("Revoke access", role: .destructive) { Task { await decide(.revoke) } }
+          .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
           .disabled(loading || working)
           .accessibilityIdentifier("ssh-authorization-revoke")
       }
     }
     if !loading && (request == nil || error != nil) {
-      Button("Check status") { Task { await refresh() } }.disabled(working)
+      Button("Check status") { Task { await refresh() } }
+        .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
+        .disabled(working)
         .accessibilityIdentifier("ssh-authorization-refresh")
     } else if loading {
       OkouLoadingRow("Loading request…")
@@ -186,58 +189,75 @@ struct SSHAuthorizationCardContent: View {
 private struct SSHAuthorizationDetails<Actions: View>: View {
   let action: ChatSSHAuthorizationAction
   let request: ChatSSHAuthorization?
+  let status: ChatSSHAuthorization.Status?
   let error: String?
+  let message: String?
   @ViewBuilder let actions: () -> Actions
-  @Environment(\.dismiss) private var dismiss
 
   var body: some View {
-    NavigationStack {
-      ScrollView {
-        VStack(alignment: .leading, spacing: OkouSpace.lg) {
-          if let request {
-            detail("Host", value: request.displayName)
-            detail("Remote user and address", value: request.target)
-            detail("Access scope", value: String(localized: "This host · This chat only"))
-            detail("Purpose", value: request.reason)
-            Text(
-              "Allow commands and file transfers as this remote user until access is turned off."
-            )
-            .okouSectionNote()
-            if let blocker = request.approvalBlockedReason {
-              Text(sshApprovalBlocker(blocker)).okouSectionNote()
-            }
-            if !request.requiredPermissions.isEmpty {
-              VStack(alignment: .leading, spacing: OkouSpace.sm) {
-                Text("Required connector permissions").font(.okou(.headline))
-                ForEach(request.requiredPermissions) { item in
-                  Text(verbatim: "\(item.connectorSlug) / \(item.permission)")
-                    .font(.okou(.subheadline)).textSelection(.enabled)
-                }
-                Text("Approve these separately using the permission cards in this chat.")
-                  .okouSectionNote()
-              }
-            }
-          }
-          if let error { Text(error).foregroundStyle(OkouColor.destructive) }
-          actions()
-            .buttonStyle(ChatCardButtonStyle())
-          Link("View on Web", destination: action.originalURL)
-            .buttonStyle(ChatCardButtonStyle(emphasis: .detail))
+    OkouApprovalSheet(title: String(localized: "Access details")) {
+      if status == .approved {
+        Section {
+          OkouApprovalStatusRow(
+            message: String(localized: "SSH access allowed in this chat"),
+            icon: "circle-check", tone: .success)
         }
-        .padding(OkouControl.pageInset)
-        .frame(maxWidth: .infinity, alignment: .leading)
+      } else if let blocker = request?.approvalBlockedReason {
+        Section {
+          OkouApprovalStatusRow(
+            message: sshApprovalBlocker(blocker), icon: "circle-alert", tone: .destructive)
+        }
+      } else if let message {
+        Section {
+          OkouApprovalStatusRow(
+            message: message, icon: "circle-alert",
+            tone: error == nil ? .muted : .destructive)
+        }
       }
-      .okouGroupedBackground(OkouColor.background)
-      .navigationTitle("Access details")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar { OkouCloseToolbarItem { dismiss() } }
-    }
-  }
-
-  private func detail(_ title: LocalizedStringKey, value: String) -> some View {
-    VStack(alignment: .leading, spacing: OkouSpace.xs) {
-      Text(title).font(.okou(.footnote)).foregroundStyle(OkouColor.mutedForeground)
-      Text(verbatim: value).font(.okou(.body)).textSelection(.enabled)
+      if let error {
+        Section {
+          OkouApprovalStatusRow(message: error, icon: "circle-alert", tone: .destructive)
+        }
+      }
+      if let request {
+        Section {
+          OkouApprovalDetailRow(title: "Host", value: request.displayName)
+          OkouApprovalDetailRow(title: "Address", value: request.target, monospaced: true)
+          OkouApprovalDetailRow(
+            title: "Access scope", value: String(localized: "This host · This chat only"))
+        }
+        Section {
+          Text(verbatim: request.reason)
+            .font(.okou(.body))
+            .textSelection(.enabled)
+        } header: {
+          Text("Purpose").okouSectionHeader()
+        } footer: {
+          Text(
+            "Allow commands and file transfers as this remote user until access is turned off."
+          )
+          .okouSectionNote()
+        }
+        if !request.requiredPermissions.isEmpty {
+          Section {
+            ForEach(request.requiredPermissions) { item in
+              OkouApprovalDetailRow(
+                title: LocalizedStringKey(item.connectorSlug), value: item.permission,
+                monospaced: true)
+            }
+          } header: {
+            Text("Required connector permissions").okouSectionHeader()
+          } footer: {
+            Text("Approve these separately using the permission cards in this chat.")
+              .okouSectionNote()
+          }
+        }
+      }
+      Section {
+        OkouApprovalLinkRow(title: "View on Web", destination: action.originalURL)
+      }
+    } footer: {
+      actions()
     }
   }
 }

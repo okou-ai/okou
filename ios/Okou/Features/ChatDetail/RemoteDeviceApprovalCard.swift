@@ -163,35 +163,46 @@ private struct RemoteDeviceApprovalCardContent: View {
     }
     .buttonStyle(.plain)
     .sheet(isPresented: $showsDetails) {
-      NavigationStack {
-        ScrollView {
-          VStack(alignment: .leading, spacing: OkouSpace.md) {
-            if value.outcome == .requested {
-              Text(title(device)).font(.okou(.headline))
-            } else if let device {
-              Text(verbatim: device.displayName).font(.okou(.headline))
-            }
-            Text(verbatim: store.action.reason).okouSectionNote()
-            if value.failed {
-              Text(
-                value.outcome == .allowed
-                  ? String(localized: "Device access was granted. The task could not continue.")
-                  : String(localized: "Could not save the device change.")
-              )
-              .foregroundStyle(OkouColor.destructive)
-            }
-            actions(value)
+      OkouApprovalSheet(
+        title: String(localized: "Remote device access")
+      ) {
+        if value.failed {
+          Section {
+            OkouApprovalStatusRow(
+              message: value.outcome == .allowed
+                ? String(localized: "Device access was granted. The task could not continue.")
+                : String(localized: "Could not save the device change."),
+              icon: "circle-alert", tone: .destructive)
           }
-          .buttonStyle(ChatCardButtonStyle())
-          .padding(OkouControl.pageInset)
-          .frame(maxWidth: .infinity, alignment: .leading)
+        } else if value.outcome == .allowed || value.outcome == .continued {
+          Section {
+            OkouApprovalStatusRow(
+              message: status(value), icon: "circle-check", tone: .success)
+          }
+        } else if value.outcome == .cancelled {
+          Section {
+            OkouApprovalStatusRow(
+              message: String(localized: "Cancelled"), icon: "circle-x", tone: .muted)
+          }
         }
-        .okouGroupedBackground(OkouColor.background)
-        .navigationTitle("Remote device access")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { OkouCloseToolbarItem { showsDetails = false } }
+        Section {
+          if let device {
+            OkouApprovalDetailRow(title: "Device", value: device.displayName)
+          }
+          OkouApprovalDetailRow(
+            title: "Access scope",
+            value: String(localized: "1 hour · All connections on this device"))
+        }
+        Section {
+          Text(verbatim: store.action.reason)
+            .font(.okou(.body))
+            .textSelection(.enabled)
+        } header: {
+          Text("Purpose").okouSectionHeader()
+        }
+      } footer: {
+        actions(value)
       }
-      .okouSheetBackground(OkouColor.background)
     }
   }
 
@@ -217,16 +228,19 @@ private struct RemoteDeviceApprovalCardContent: View {
       } else if case .loading = directory {
         OkouLoadingRow("Loading request…")
       } else {
-        Text("This device is unavailable.")
+        Text("This device is unavailable.").okouSectionNote()
       }
     case .cancelled:
-      Text("Cancelled")
+      Button("Done") { showsDetails = false }
+        .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
     case .allowed, .continued:
-      Text(status(value))
       if value.outcome == .allowed && store.action.callbackPrompt != nil {
         Button("Continue task") { Task { await store.confirm() } }
-          .buttonStyle(ChatCardButtonStyle(emphasis: .primary))
+          .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
           .disabled(value.working)
+      } else {
+        Button("Done") { showsDetails = false }
+          .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
       }
     }
   }
@@ -236,26 +250,21 @@ private struct RemoteDeviceApprovalCardContent: View {
     return devices.first { $0.id == store.action.deviceID }
   }
 
-  private func title(_ device: ChatRemoteDevice?) -> String {
-    if let device { return String(localized: "Allow access to \(device.displayName)?") }
-    return String(localized: "Remote device access")
-  }
-
   private func decisionButtons(working: Bool) -> some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: OkouSpace.sm) { buttons(working: working) }.fixedSize()
-      VStack(spacing: OkouSpace.sm) { buttons(working: working) }
+    HStack(spacing: OkouSpace.sm) {
+      Button("Cancel") {
+        store.cancel()
+        showsDetails = false
+      }
+      .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
+      .disabled(working)
+      Button {
+        Task { await store.confirm() }
+      } label: {
+        ChatSettingsActionLabel(title: "Allow for 1 hour", isBusy: working)
+      }
+      .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
+      .disabled(working)
     }
-  }
-
-  @ViewBuilder private func buttons(working: Bool) -> some View {
-    Button("Cancel") {
-      store.cancel()
-      showsDetails = false
-    }
-    .buttonStyle(ChatCardButtonStyle(emphasis: .detail))
-    .disabled(working)
-    Button("Allow for 1 hour") { Task { await store.confirm() } }
-      .buttonStyle(ChatCardButtonStyle(emphasis: .primary)).disabled(working)
   }
 }

@@ -19,7 +19,7 @@ public struct ChatArtifact: Equatable, Hashable, Sendable, Identifiable {
   }
 
   public enum Kind: String, Sendable {
-    case image, video, audio, markdown, text, json, csv, pdf, html, file
+    case image, video, audio, markdown, text, json, csv, pdf, html, zip, file
   }
 
   public let source: Source
@@ -67,6 +67,7 @@ public struct ChatArtifact: Equatable, Hashable, Sendable, Identifiable {
     case "text/csv": return .csv
     case "application/pdf": return .pdf
     case "text/html": return .html
+    case "application/zip", "application/x-zip-compressed", "multipart/x-zip": return .zip
     default: break
     }
     switch (filename as NSString).pathExtension.lowercased() {
@@ -76,6 +77,7 @@ public struct ChatArtifact: Equatable, Hashable, Sendable, Identifiable {
     case "csv": return .csv
     case "pdf": return .pdf
     case "html", "htm": return .html
+    case "zip": return .zip
     case "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif", "heic", "heif",
       "tif", "tiff", "psd":
       return .image

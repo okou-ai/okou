@@ -97,39 +97,43 @@ struct ComputerAuthorizationCardContent: View {
       }
       .buttonStyle(.plain)
       .sheet(isPresented: $showsDetails) {
-        NavigationStack {
-          ScrollView {
-            VStack(alignment: .leading, spacing: OkouSpace.md) {
-              if let name = request?.computerName {
-                Text(verbatim: name).font(.okou(.headline)).textSelection(.enabled)
-              }
-              Text(description(status)).okouSectionNote()
-              if let error {
-                Text(error).foregroundStyle(OkouColor.destructive).textSelection(.enabled)
-              }
-              if kind == .computerUse {
-                Picker("Computer", selection: $selectedHostID) {
-                  Text("Select computer").tag(nil as String?)
-                  ForEach(request?.hosts.filter { $0.status == "online" } ?? []) { host in
-                    Text(verbatim: host.displayName).tag(Optional(host.id))
-                  }
-                }
-                .okouValuePicker()
-                .disabled(isWorking || status != .pending)
-                .accessibilityIdentifier("authorization-computer")
-              }
-              controls(status)
+        OkouApprovalSheet(title: title) {
+          if let error {
+            Section {
+              OkouApprovalStatusRow(message: error, icon: "circle-alert", tone: .destructive)
             }
-            .buttonStyle(ChatCardButtonStyle())
-            .padding(OkouControl.pageInset)
-            .frame(maxWidth: .infinity, alignment: .leading)
+          } else if status == .approved {
+            Section {
+              OkouApprovalStatusRow(
+                message: description(status), icon: "circle-check", tone: .success)
+            }
           }
-          .okouGroupedBackground(OkouColor.background)
-          .navigationTitle(title)
-          .navigationBarTitleDisplayMode(.inline)
-          .toolbar { OkouCloseToolbarItem { showsDetails = false } }
+          Section {
+            if let name = request?.computerName {
+              OkouApprovalDetailRow(title: "Computer", value: name)
+            }
+            if kind == .computerUse {
+              Picker("Computer", selection: $selectedHostID) {
+                Text("Select computer").tag(nil as String?)
+                ForEach(request?.hosts.filter { $0.status == "online" } ?? []) { host in
+                  Text(verbatim: host.displayName).tag(Optional(host.id))
+                }
+              }
+              .okouValuePicker()
+              .disabled(isWorking || status != .pending)
+              .accessibilityIdentifier("authorization-computer")
+            }
+            if status != .approved {
+              Text(verbatim: description(status))
+                .font(.okou(.body))
+                .textSelection(.enabled)
+            }
+          } header: {
+            Text("Details").okouSectionHeader()
+          }
+        } footer: {
+          controls(status)
         }
-        .okouSheetBackground(OkouColor.background)
       }
       .sensoryFeedback(.success, trigger: hasContinued)
     }
@@ -194,31 +198,51 @@ struct ComputerAuthorizationCardContent: View {
   }
 
   @ViewBuilder private func controls(_ status: ChatShellAuthorization.Status?) -> some View {
-    HStack(spacing: OkouSpace.sm) {
-      if loading || isWorking { ProgressView().controlSize(.small) }
-      if status == .pending || (status == .approved && needsContinuation) {
-        Button(status == .approved ? String(localized: "Continue task") : approvalLabel) {
+    if loading {
+      OkouLoadingRow("Loading request…")
+    } else if status == .pending || (status == .approved && needsContinuation) {
+      let primaryTitle =
+        status == .approved ? String(localized: "Continue task") : approvalLabel
+      let isDisabled =
+        loading || isWorking || request?.approvalBlockedReason != nil
+        || (kind == .computerUse && status == .pending && selectedHostID == nil)
+      if kind == .shell && status == .pending {
+        HStack(spacing: OkouSpace.sm) {
+          Button("Deny", role: .destructive) { decide(.deny) }
+            .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
+            .disabled(isWorking)
+          Button {
+            decide(.approve)
+          } label: {
+            ChatSettingsActionLabel(title: LocalizedStringKey(primaryTitle), isBusy: isWorking)
+          }
+          .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
+          .disabled(isDisabled)
+          .accessibilityIdentifier("authorization-approve")
+        }
+      } else {
+        Button {
           decide(.approve)
+        } label: {
+          ChatSettingsActionLabel(title: LocalizedStringKey(primaryTitle), isBusy: isWorking)
         }
-        .buttonStyle(ChatCardButtonStyle(emphasis: .primary))
-        .disabled(
-          loading || isWorking || request?.approvalBlockedReason != nil
-            || (kind == .computerUse && status == .pending && selectedHostID == nil)
-        )
+        .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
+        .disabled(isDisabled)
         .accessibilityIdentifier("authorization-approve")
-        if kind == .shell && status == .pending {
-          Button("Deny", role: .destructive) { decide(.deny) }.disabled(isWorking)
-        }
-      } else if status == .approved {
-        if kind == .shell {
-          Button("Revoke access", role: .destructive) { decide(.revoke) }.disabled(isWorking)
-        } else {
-          Label("Authorized", okouSymbol: "circle-check")
-        }
-      } else if !loading {
-        Button("Refresh", action: retry).disabled(isWorking)
       }
+    } else if status == .approved {
+      if kind == .shell {
+        Button("Revoke access", role: .destructive) { decide(.revoke) }
+          .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
+          .disabled(isWorking)
+      } else {
+        Button("Done") { showsDetails = false }
+          .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
+      }
+    } else {
+      Button("Refresh", action: retry)
+        .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
+        .disabled(isWorking)
     }
-    .frame(minHeight: OkouControl.minimumTarget)
   }
 }

@@ -275,26 +275,30 @@ struct ConnectorAuthorizationSheet: View {
           }
         }
         if let error = flow.error {
-          Section { Text(error).foregroundStyle(OkouColor.destructive).textSelection(.enabled) }
+          Section {
+            OkouApprovalStatusRow(message: error, icon: "circle-alert", tone: .destructive)
+          }
         }
         if let notice = flow.notice {
-          Section { Text(notice).foregroundStyle(OkouColor.mutedForeground) }
+          Section {
+            OkouApprovalStatusRow(message: notice, icon: "info", tone: .muted)
+          }
         }
-        Section {
+      }
+      .okouGroupedBackground()
+      .listSectionSpacing(OkouSpace.lg)
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        OkouSheetActionDock {
           Button {
             store.submit()
           } label: {
             ChatSettingsActionLabel(title: confirmationTitle, isBusy: flow.busy)
           }
-          .buttonStyle(OkouButtonStyle(isPrimary: true))
+          .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
           .disabled(!flow.canSubmit)
           .accessibilityIdentifier("connector-confirm")
         }
-        .listRowInsets(EdgeInsets())
-        .listRowBackground(Color.clear)
       }
-      .okouGroupedBackground()
-      .listSectionSpacing(OkouSpace.lg)
       .navigationTitle(flow.action.isMemberApproval ? Text("Account") : Text("Connect service"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -305,6 +309,9 @@ struct ConnectorAuthorizationSheet: View {
         flow.options = [:]
       }
     }
+    .presentationDetents([.medium, .large])
+    .presentationDragIndicator(.visible)
+    .okouSheetBackground()
   }
   private var showsMethodDetails: Bool {
     flow.availableMethods.count > 1 || flow.method?.description != nil

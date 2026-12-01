@@ -88,16 +88,26 @@ private struct MailDraftCardContent: View {
     .buttonStyle(.plain)
     .disabled(draft == nil && isLoading)
     .sheet(isPresented: $showsDetails) {
-      NavigationStack {
-        ScrollView {
-          details.padding(OkouSpace.lg)
-        }
-        .okouGroupedBackground(OkouColor.background)
-        .navigationTitle("Email")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { OkouCloseToolbarItem { showsDetails = false } }
+      OkouApprovalSheet(title: String(localized: "Email")) {
+        detailSections
+      } footer: {
+        footerActions
       }
-      .okouSheetBackground(OkouColor.background)
+      .sensoryFeedback(.success, trigger: attempt.sentCount)
+      .confirmationDialog(
+        "Send this email?", isPresented: $confirmsSend, titleVisibility: .visible
+      ) {
+        Button("Send") { Task { await store.send() } }
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        if let draft = draft { Text(verbatim: recipients(draft)) }
+      }
+      .confirmationDialog(
+        "Discard this draft?", isPresented: $confirmsDiscard, titleVisibility: .visible
+      ) {
+        Button("Discard", role: .destructive) { Task { await store.discard() } }
+        Button("Cancel", role: .cancel) {}
+      }
     }
     .accessibilityIdentifier("mail-draft-\(store.id)")
   }
@@ -120,95 +130,105 @@ private struct MailDraftCardContent: View {
     return String(localized: "Email draft unavailable")
   }
 
-  private var details: some View {
-    VStack(alignment: .leading, spacing: OkouSpace.md) {
-      if let draft = draft {
-        ChatCardHeader(
-          title: draft.subject.isEmpty ? String(localized: "(No subject)") : draft.subject,
-          icon: "mail"
-        ) {
-          Text(verbatim: recipients(draft)).lineLimit(2)
-          Text(statusText(draft))
+  @ViewBuilder private var detailSections: some View {
+    if let error = attempt.error {
+      Section {
+        OkouApprovalStatusRow(message: error, icon: "circle-alert", tone: .destructive)
+      }
+    }
+    if let draft = draft {
+      if draft.status == .sent {
+        Section {
+          OkouApprovalStatusRow(
+            message: String(localized: "Sent"), icon: "circle-check", tone: .success)
         }
-        if draft.detailAvailable {
-          Text(draft.body)
-            .font(.okou(.subheadline))
+      } else if draft.status == .deleted {
+        Section {
+          OkouApprovalStatusRow(
+            message: String(localized: "Discarded"), icon: "circle-x", tone: .muted)
+        }
+      }
+      Section {
+        OkouApprovalDetailRow(
+          title: "To", value: draft.to.joined(separator: ", "))
+        if !draft.cc.isEmpty {
+          OkouApprovalDetailRow(title: "Cc", value: draft.cc.joined(separator: ", "))
+        }
+        OkouApprovalDetailRow(
+          title: "Subject",
+          value: draft.subject.isEmpty ? String(localized: "(No subject)") : draft.subject)
+        OkouApprovalDetailRow(title: "Status", value: statusText(draft))
+        if draft.detailAvailable, !draft.attachments.isEmpty {
+          OkouApprovalDetailRow(
+            title: "Attachments", value: String(localized: "\(draft.attachments.count) files"))
+        }
+      } footer: {
+        if draft.needsReconnect {
+          Text("Reconnect your mail account on the web to send this draft.").okouSectionNote()
+        }
+      }
+      if draft.detailAvailable {
+        Section {
+          Text(verbatim: draft.body)
+            .font(.okou(.body))
             .foregroundStyle(OkouColor.foreground)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-          if !draft.attachments.isEmpty {
-            Label(
-              "\(draft.attachments.count) attachments", okouSymbol: "file",
-              iconSize: OkouIconSize.inline
-            )
-            .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
-          }
+        } header: {
+          Text("Message").okouSectionHeader()
         }
-        if draft.needsReconnect {
-          Text("Reconnect your mail account on the web to send this draft.")
-            .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
+      }
+      if let link = providerLink(draft) {
+        Section {
+          OkouApprovalLinkRow(
+            title: draft.provider == "outlook" ? "Open in Outlook" : "Open in Gmail",
+            destination: link)
         }
-        actions(draft)
-      } else if case .hasData(nil) = phase {
-        ChatCardHeader(title: String(localized: "Email draft unavailable"), icon: "mail") {
-          Text("It was sent or deleted elsewhere.")
-        }
-      } else if case .hasError(let error) = phase {
+      }
+    } else if case .hasData(nil) = phase {
+      Section {
+        OkouApprovalStatusRow(
+          message: String(localized: "Email draft unavailable. It was sent or deleted elsewhere."),
+          icon: "mail", tone: .muted)
+      }
+    } else if case .hasError(let error) = phase {
+      Section {
         OkouLoadErrorRow(message: ChatRequestFailure.message(for: error)) {
           await store.refresh()
         }
-      } else {
+      }
+    } else {
+      Section {
         OkouLoadingRow("Loading email draft…")
       }
-      if let error = attempt.error {
-        Text(error).font(.okou(.caption)).foregroundStyle(OkouColor.destructive)
-      }
-      if attempt.requiresReadback && phase.error == nil {
-        Button("Check draft status") { Task { await store.refresh() } }
-          .disabled(attempt.isWorking || isLoading)
-      }
-    }
-    .buttonStyle(ChatCardButtonStyle())
-    .sensoryFeedback(.success, trigger: attempt.sentCount)
-    .confirmationDialog(
-      "Send this email?", isPresented: $confirmsSend, titleVisibility: .visible
-    ) {
-      Button("Send") { Task { await store.send() } }
-      Button("Cancel", role: .cancel) {}
-    } message: {
-      if let draft = draft { Text(verbatim: recipients(draft)) }
-    }
-    .confirmationDialog(
-      "Discard this draft?", isPresented: $confirmsDiscard, titleVisibility: .visible
-    ) {
-      Button("Discard", role: .destructive) { Task { await store.discard() } }
-      Button("Cancel", role: .cancel) {}
     }
   }
 
-  @ViewBuilder private func actions(_ draft: ChatMailDraft) -> some View {
-    if draft.status == .draft && draft.detailAvailable {
-      HStack(spacing: OkouSpace.md) {
+  @ViewBuilder private var footerActions: some View {
+    if attempt.requiresReadback && phase.error == nil {
+      Button("Check draft status") { Task { await store.refresh() } }
+        .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
+        .disabled(attempt.isWorking || isLoading)
+    } else if let draft = draft, draft.status == .draft && draft.detailAvailable {
+      HStack(spacing: OkouSpace.sm) {
+        Button("Discard", role: .destructive) { confirmsDiscard = true }
+          .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
+          .disabled(attempt.isWorking || isLoading || attempt.requiresReadback)
         Button {
           confirmsSend = true
         } label: {
-          HStack(spacing: OkouSpace.xs) {
-            if attempt.isWorking { ProgressView().controlSize(.mini) }
-            Text("Send")
-          }
+          ChatSettingsActionLabel(title: "Send", isBusy: attempt.isWorking)
         }
-        .buttonStyle(ChatCardButtonStyle(emphasis: .primary))
+        .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
         .disabled(
           attempt.isWorking || isLoading || attempt.requiresReadback || draft.needsReconnect
             || draft.to.isEmpty
         )
         .accessibilityIdentifier("mail-draft-send")
-        Button("Discard", role: .destructive) { confirmsDiscard = true }
-          .disabled(attempt.isWorking || isLoading || attempt.requiresReadback)
-        if let link = providerLink(draft) {
-          Link(draft.provider == "outlook" ? "Outlook" : "Gmail", destination: link)
-        }
       }
+    } else {
+      Button("Done") { showsDetails = false }
+        .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
     }
   }
 

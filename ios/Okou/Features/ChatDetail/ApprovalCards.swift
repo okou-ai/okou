@@ -3,80 +3,112 @@ import ChatData
 import ChatDomain
 import Foundation
 
-/// Owns the native approval cards of one conversation, keyed by the request they show, so a
-/// recycled transcript row finds its loaded state instead of fetching it again. Every card
+/// Owns the native approval and action cards of one conversation, keyed by the request they show,
+/// so a recycled transcript row finds its loaded state instead of fetching it again. Every card
 /// keeps its graph values in the workspace session Store.
 @MainActor
 final class ApprovalCardRegistry {
-  private let client: APIClient
-  private let graph: CCState.Store
-  private let didContinue: @MainActor () async -> Void
-  private let remoteDevices: RemoteDeviceResources?
-  private final class WeakMailDraft {
-    weak var value: MailDraftCardStore?
-    init(_ value: MailDraftCardStore) { self.value = value }
-  }
-
-  // Advisory read retention. Mounted/pending owners survive eviction through weak lookup;
-  // explicit mail operations keep their business identity until conversation close.
-  private let mailDrafts: NSCache<NSString, MailDraftCardStore> = {
-    let cache = NSCache<NSString, MailDraftCardStore>()
-    cache.countLimit = 64
-    return cache
-  }()
-  private var liveMailDrafts: [String: WeakMailDraft] = [:]
-  private var mailOperations: [String: MailDraftCardStore] = [:]
-  private let thread: ChatThread
-  private let commands: ChatCommands
-  private let sync: ChatSync
-  private let didFail: @MainActor (Error) -> Void
-  private final class ApprovalKey<Action: Hashable>: NSObject {
-    let action: Action
-    init(_ action: Action) { self.action = action }
-    override var hash: Int { action.hashValue }
+  private final class KeyBox<Key: Hashable>: NSObject {
+    let key: Key
+    init(_ key: Key) { self.key = key }
+    override var hash: Int { key.hashValue }
     override func isEqual(_ object: Any?) -> Bool {
-      (object as? ApprovalKey<Action>)?.action == action
+      (object as? KeyBox<Key>)?.key == key
     }
   }
 
-  private final class WeakCard<Card: AnyObject> {
+  private final class WeakBox<Card: AnyObject> {
     weak var value: Card?
     init(_ value: Card) { self.value = value }
   }
 
-  // Preserve the full descriptor's callback intent and case-sensitive tokens. Read retention
-  // is advisory; native selections and explicit grant/continuation attempts survive until close.
-  private typealias ComputerKey = ApprovalKey<ChatComputerAuthorizationAction>
-  private let computers: NSCache<ComputerKey, ComputerAuthorizationStore> = {
-    let cache = NSCache<ComputerKey, ComputerAuthorizationStore>()
-    cache.countLimit = 64
-    return cache
-  }()
-  private var liveComputers:
-    [ChatComputerAuthorizationAction: WeakCard<ComputerAuthorizationStore>] = [:]
-  private var computerInteractions: [ChatComputerAuthorizationAction: ComputerAuthorizationStore] =
-    [:]
-  private typealias DeviceKey = ApprovalKey<ChatRemoteDeviceApprovalAction>
-  private let deviceApprovals: NSCache<DeviceKey, RemoteDeviceApprovalStore> = {
-    let cache = NSCache<DeviceKey, RemoteDeviceApprovalStore>()
-    cache.countLimit = 64
-    return cache
-  }()
-  private var liveDeviceApprovals:
-    [ChatRemoteDeviceApprovalAction: WeakCard<RemoteDeviceApprovalStore>] = [:]
-  private var deviceInteractions: [ChatRemoteDeviceApprovalAction: RemoteDeviceApprovalStore] = [:]
-  private final class WeakSSH {
-    weak var value: SSHAuthorizationStore?
-    init(_ value: SSHAuthorizationStore) { self.value = value }
+  private enum LifecycleState { case inactive, active, closed }
+
+  /// Advisory read retention with weak live lookup and explicit retention for active mutations.
+  @MainActor
+  private struct RetainedCards<Key: Hashable, Card: AnyObject> {
+    private let cache: NSCache<KeyBox<Key>, Card> = {
+      let cache = NSCache<KeyBox<Key>, Card>()
+      cache.countLimit = 64
+      return cache
+    }()
+    private var live: [Key: WeakBox<Card>] = [:]
+    private var interactions: [Key: Card] = [:]
+
+    mutating func resolve(
+      _ key: Key, state: LifecycleState,
+      make: () -> Card, activate: (Card) -> Void, close: (Card) -> Void
+    ) -> Card {
+      let box = KeyBox(key)
+      if let existing = interactions[key] ?? cache.object(forKey: box) ?? live[key]?.value {
+        return existing
+      }
+      live = live.filter { $0.value.value != nil }
+      let card = make()
+      switch state {
+      case .closed:
+        close(card)
+      case .inactive:
+        live[key] = WeakBox(card)
+        cache.setObject(card, forKey: box)
+      case .active:
+        live[key] = WeakBox(card)
+        cache.setObject(card, forKey: box)
+        activate(card)
+      }
+      return card
+    }
+
+    mutating func retain(_ card: Card, for key: Key) {
+      interactions[key] = card
+    }
+
+    mutating func forEachLive(_ body: (Card) -> Void) {
+      live = live.filter { $0.value.value != nil }
+      for card in live.values.compactMap(\.value) { body(card) }
+    }
+
+    mutating func liveCards() -> [Card] {
+      live = live.filter { $0.value.value != nil }
+      return live.values.compactMap(\.value)
+    }
+
+    mutating func closeAll(_ body: (Card) -> Void) {
+      for card in live.values.compactMap(\.value) { body(card) }
+      cache.removeAllObjects()
+      live = [:]
+      interactions = [:]
+    }
   }
 
-  private let sshCards: NSCache<NSString, SSHAuthorizationStore> = {
-    let cache = NSCache<NSString, SSHAuthorizationStore>()
-    cache.countLimit = 64
-    return cache
-  }()
-  private var liveSSH: [String: WeakSSH] = [:]
-  private var sshInteractions: [String: SSHAuthorizationStore] = [:]
+  private let client: APIClient
+  private let graph: CCState.Store
+  private let didContinue: @MainActor () async -> Void
+  private let remoteDevices: RemoteDeviceResources?
+  private let thread: ChatThread
+  private let commands: ChatCommands
+  private let sync: ChatSync
+  private let didFail: @MainActor (Error) -> Void
+
+  private var mailDrafts = RetainedCards<String, MailDraftCardStore>()
+  private var computers = RetainedCards<
+    ChatComputerAuthorizationAction, ComputerAuthorizationStore
+  >()
+  private var deviceApprovals =
+    RetainedCards<ChatRemoteDeviceApprovalAction, RemoteDeviceApprovalStore>()
+  private var sshCards = RetainedCards<String, SSHAuthorizationStore>()
+  private var vncCards = RetainedCards<String, VNCAuthorizationStore>()
+  private var browserSessions = RetainedCards<String, BrowserSessionStore>()
+  private var browserUserActions = RetainedCards<
+    ChatBrowserUserActionLink, BrowserUserActionStore
+  >()
+  private var bankingCards = RetainedCards<ChatBankingAction, BankingActionStore>()
+  private var walletCards = RetainedCards<ChatWalletAction, WalletActionStore>()
+  private var subscriptionResets = RetainedCards<
+    ChatSubscriptionResetAction, SubscriptionResetStore
+  >()
+  private var planUpgrades = RetainedCards<ChatPlanUpgradeAction, PlanUpgradeStore>()
+
   private var active = false
   private var closed = false
 
@@ -96,142 +128,195 @@ final class ApprovalCardRegistry {
     self.didContinue = didContinue
   }
 
+  private var lifecycleState: LifecycleState {
+    if closed { return .closed }
+    return active ? .active : .inactive
+  }
+
   func mailDraft(_ id: String) -> MailDraftCardStore {
-    let id = id.lowercased()
-    if let store = mailOperations[id] ?? mailDrafts.object(forKey: id as NSString)
-      ?? liveMailDrafts[id]?.value
-    {
-      return store
-    }
-    liveMailDrafts = liveMailDrafts.filter { $0.value.value != nil }
-    let store = MailDraftCardStore(
-      id: id, client: client, graph: graph, didFail: didFail,
-      didBeginMutation: { [weak self] card in self?.mailOperations[id] = card })
-    if closed {
-      store.close()
-    } else {
-      liveMailDrafts[id] = WeakMailDraft(store)
-      mailDrafts.setObject(store, forKey: id as NSString)
-      if active { store.activate() }
-    }
-    return store
+    let key = id.lowercased()
+    return mailDrafts.resolve(
+      key, state: lifecycleState,
+      make: {
+        MailDraftCardStore(
+          id: key, client: client, graph: graph, didFail: didFail,
+          didBeginMutation: { [weak self] card in self?.mailDrafts.retain(card, for: key) })
+      },
+      activate: { $0.activate() }, close: { $0.close() })
   }
 
   func computer(_ action: ChatComputerAuthorizationAction) -> ComputerAuthorizationStore {
-    let key = ComputerKey(action)
-    if let existing = computerInteractions[action] ?? computers.object(forKey: key)
-      ?? liveComputers[action]?.value
-    {
-      return existing
-    }
-    liveComputers = liveComputers.filter { $0.value.value != nil }
-    let store = ComputerAuthorizationStore(
-      action: action, thread: thread, commands: commands, sync: sync, graph: graph,
-      didFail: didFail, didContinue: didContinue,
-      didRetainInteraction: { [weak self] card in self?.computerInteractions[action] = card })
-    if closed {
-      store.close()
-    } else {
-      liveComputers[action] = WeakCard(store)
-      computers.setObject(store, forKey: key)
-      if active { store.activate() }
-    }
-    return store
+    computers.resolve(
+      action, state: lifecycleState,
+      make: {
+        ComputerAuthorizationStore(
+          action: action, thread: thread, commands: commands, sync: sync, graph: graph,
+          didFail: didFail, didContinue: didContinue,
+          didRetainInteraction: { [weak self] card in self?.computers.retain(card, for: action) })
+      },
+      activate: { $0.activate() }, close: { $0.close() })
   }
 
   func ssh(_ action: ChatSSHAuthorizationAction) -> SSHAuthorizationStore {
-    let id = action.id
-    if let existing = sshInteractions[id] ?? sshCards.object(forKey: id as NSString)
-      ?? liveSSH[id]?.value
-    {
-      return existing
-    }
-    liveSSH = liveSSH.filter { $0.value.value != nil }
-    let store = SSHAuthorizationStore(
-      action: action, threadID: thread.id, client: client, graph: graph, didFail: didFail,
-      didContinue: didContinue,
-      didRetainInteraction: { [weak self] card in self?.sshInteractions[id] = card })
-    if closed {
-      store.close()
-    } else {
-      liveSSH[id] = WeakSSH(store)
-      sshCards.setObject(store, forKey: id as NSString)
-      if active { store.activate() }
-    }
-    return store
+    let key = action.id
+    return sshCards.resolve(
+      key, state: lifecycleState,
+      make: {
+        SSHAuthorizationStore(
+          action: action, threadID: thread.id, client: client, graph: graph, didFail: didFail,
+          didContinue: didContinue,
+          didRetainInteraction: { [weak self] card in self?.sshCards.retain(card, for: key) })
+      },
+      activate: { $0.activate() }, close: { $0.close() })
+  }
+
+  func vnc(_ action: ChatVNCAuthorizationAction) -> VNCAuthorizationStore {
+    let key = action.id
+    return vncCards.resolve(
+      key, state: lifecycleState,
+      make: {
+        VNCAuthorizationStore(
+          action: action, threadID: thread.id, client: client, graph: graph, didFail: didFail,
+          didContinue: didContinue,
+          didRetainInteraction: { [weak self] card in self?.vncCards.retain(card, for: key) })
+      },
+      activate: { $0.activate() }, close: { $0.close() })
+  }
+
+  func browserSession(_ action: ChatBrowserSessionAction) -> BrowserSessionStore {
+    browserSessions.resolve(
+      action.threadID, state: lifecycleState,
+      make: {
+        BrowserSessionStore(action: action, client: client, graph: graph, didFail: didFail)
+      },
+      activate: { $0.activate() }, close: { $0.close() })
+  }
+
+  func browserUserAction(_ link: ChatBrowserUserActionLink) -> BrowserUserActionStore {
+    browserUserActions.resolve(
+      link, state: lifecycleState,
+      make: {
+        BrowserUserActionStore(
+          link: link, thread: thread, commands: commands, client: client, graph: graph,
+          didFail: didFail, didContinue: didContinue,
+          didRetainInteraction: { [weak self] card in
+            self?.browserUserActions.retain(card, for: link)
+          })
+      },
+      activate: { $0.activate() }, close: { $0.close() })
+  }
+
+  func banking(_ action: ChatBankingAction) -> BankingActionStore {
+    bankingCards.resolve(
+      action, state: lifecycleState,
+      make: {
+        BankingActionStore(
+          action: action, thread: thread, commands: commands, client: client, graph: graph,
+          didFail: didFail, didContinue: didContinue,
+          didRetainInteraction: { [weak self] card in self?.bankingCards.retain(card, for: action) }
+        )
+      },
+      activate: { $0.activate() }, close: { $0.close() })
+  }
+
+  func wallet(_ action: ChatWalletAction) -> WalletActionStore {
+    walletCards.resolve(
+      action, state: lifecycleState,
+      make: {
+        WalletActionStore(
+          action: action, thread: thread, commands: commands, client: client, graph: graph,
+          didFail: didFail, didContinue: didContinue,
+          didRetainInteraction: { [weak self] card in self?.walletCards.retain(card, for: action) })
+      },
+      activate: { $0.activate() }, close: { $0.close() })
+  }
+
+  func subscriptionReset(_ action: ChatSubscriptionResetAction) -> SubscriptionResetStore {
+    subscriptionResets.resolve(
+      action, state: lifecycleState,
+      make: {
+        SubscriptionResetStore(action: action, client: client, graph: graph, didFail: didFail)
+      },
+      activate: { $0.activate() }, close: { $0.close() })
+  }
+
+  func planUpgrade(_ action: ChatPlanUpgradeAction) -> PlanUpgradeStore {
+    planUpgrades.resolve(
+      action, state: lifecycleState,
+      make: {
+        PlanUpgradeStore(action: action, client: client, graph: graph, didFail: didFail)
+      },
+      activate: { $0.activate() }, close: { $0.close() })
+  }
+
+  func remoteDevice(_ action: ChatRemoteDeviceApprovalAction) -> RemoteDeviceApprovalStore? {
+    guard !closed, let remoteDevices else { return nil }
+    return deviceApprovals.resolve(
+      action, state: lifecycleState,
+      make: {
+        RemoteDeviceApprovalStore(
+          action: action, resources: remoteDevices, graph: graph, thread: thread,
+          commands: commands, didContinue: didContinue, didFail: didFail,
+          didInteract: { [weak self] card in self?.deviceApprovals.retain(card, for: action) })
+      },
+      activate: { $0.activate() }, close: { $0.deactivate() })
   }
 
   func activate() {
     guard !closed else { return }
     active = true
-    liveDeviceApprovals = liveDeviceApprovals.filter { $0.value.value != nil }
-    for card in liveDeviceApprovals.values.compactMap(\.value) { card.activate() }
-    liveMailDrafts = liveMailDrafts.filter { $0.value.value != nil }
-    for card in liveMailDrafts.values.compactMap(\.value) { card.activate() }
-    liveComputers = liveComputers.filter { $0.value.value != nil }
-    for card in liveComputers.values.compactMap(\.value) { card.activate() }
-    liveSSH = liveSSH.filter { $0.value.value != nil }
-    for card in liveSSH.values.compactMap(\.value) { card.activate() }
+    deviceApprovals.forEachLive { $0.activate() }
+    mailDrafts.forEachLive { $0.activate() }
+    computers.forEachLive { $0.activate() }
+    sshCards.forEachLive { $0.activate() }
+    vncCards.forEachLive { $0.activate() }
+    browserSessions.forEachLive { $0.activate() }
+    browserUserActions.forEachLive { $0.activate() }
+    bankingCards.forEachLive { $0.activate() }
+    walletCards.forEachLive { $0.activate() }
+    subscriptionResets.forEachLive { $0.activate() }
+    planUpgrades.forEachLive { $0.activate() }
   }
 
   func deactivate() {
     active = false
-    liveDeviceApprovals = liveDeviceApprovals.filter { $0.value.value != nil }
-    for card in liveDeviceApprovals.values.compactMap(\.value) { card.deactivate() }
-    liveMailDrafts = liveMailDrafts.filter { $0.value.value != nil }
-    for card in liveMailDrafts.values.compactMap(\.value) { card.deactivate() }
-    liveComputers = liveComputers.filter { $0.value.value != nil }
-    for card in liveComputers.values.compactMap(\.value) { card.deactivate() }
-    liveSSH = liveSSH.filter { $0.value.value != nil }
-    for card in liveSSH.values.compactMap(\.value) { card.deactivate() }
+    deviceApprovals.forEachLive { $0.deactivate() }
+    mailDrafts.forEachLive { $0.deactivate() }
+    computers.forEachLive { $0.deactivate() }
+    sshCards.forEachLive { $0.deactivate() }
+    vncCards.forEachLive { $0.deactivate() }
+    browserSessions.forEachLive { $0.deactivate() }
+    browserUserActions.forEachLive { $0.deactivate() }
+    bankingCards.forEachLive { $0.deactivate() }
+    walletCards.forEachLive { $0.deactivate() }
+    subscriptionResets.forEachLive { $0.deactivate() }
+    planUpgrades.forEachLive { $0.deactivate() }
   }
 
   func refreshComputers() async {
     guard !closed else { return }
-    liveComputers = liveComputers.filter { $0.value.value != nil }
-    for card in liveComputers.values.compactMap(\.value) { await card.refresh() }
-    liveSSH = liveSSH.filter { $0.value.value != nil }
-    for card in liveSSH.values.compactMap(\.value) { await card.refresh() }
+    for card in computers.liveCards() { await card.refresh() }
+    for card in sshCards.liveCards() { await card.refresh() }
+    for card in vncCards.liveCards() { await card.refresh() }
+    for card in browserSessions.liveCards() { await card.refresh() }
+    for card in browserUserActions.liveCards() { await card.refresh() }
+    for card in bankingCards.liveCards() { await card.refresh() }
+    for card in walletCards.liveCards() { await card.refresh() }
   }
 
   func close() {
     closed = true
     active = false
-    for card in liveDeviceApprovals.values.compactMap(\.value) { card.deactivate() }
-    deviceApprovals.removeAllObjects()
-    liveDeviceApprovals = [:]
-    deviceInteractions = [:]
-    for card in liveMailDrafts.values.compactMap(\.value) { card.close() }
-    mailDrafts.removeAllObjects()
-    liveMailDrafts = [:]
-    mailOperations = [:]
-    for card in liveComputers.values.compactMap(\.value) { card.close() }
-    computers.removeAllObjects()
-    liveComputers = [:]
-    computerInteractions = [:]
-    for card in liveSSH.values.compactMap(\.value) { card.close() }
-    sshCards.removeAllObjects()
-    liveSSH = [:]
-    sshInteractions = [:]
+    deviceApprovals.closeAll { $0.deactivate() }
+    mailDrafts.closeAll { $0.close() }
+    computers.closeAll { $0.close() }
+    sshCards.closeAll { $0.close() }
+    vncCards.closeAll { $0.close() }
+    browserSessions.closeAll { $0.close() }
+    browserUserActions.closeAll { $0.close() }
+    bankingCards.closeAll { $0.close() }
+    walletCards.closeAll { $0.close() }
+    subscriptionResets.closeAll { $0.close() }
+    planUpgrades.closeAll { $0.close() }
   }
-
-  func remoteDevice(_ action: ChatRemoteDeviceApprovalAction) -> RemoteDeviceApprovalStore? {
-    guard !closed, let remoteDevices else { return nil }
-    let key = DeviceKey(action)
-    if let existing = deviceInteractions[action] ?? deviceApprovals.object(forKey: key)
-      ?? liveDeviceApprovals[action]?.value
-    {
-      return existing
-    }
-    liveDeviceApprovals = liveDeviceApprovals.filter { $0.value.value != nil }
-    let card = RemoteDeviceApprovalStore(
-      action: action, resources: remoteDevices, graph: graph, thread: thread, commands: commands,
-      didContinue: didContinue, didFail: didFail,
-      didInteract: { [weak self] card in self?.deviceInteractions[action] = card })
-    if active { card.activate() }
-    liveDeviceApprovals[action] = WeakCard(card)
-    deviceApprovals.setObject(card, forKey: key)
-    return card
-  }
-
 }
