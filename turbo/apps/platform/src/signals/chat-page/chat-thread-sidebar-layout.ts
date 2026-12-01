@@ -34,6 +34,16 @@ export const CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH = 420;
 // Share of the space beside the chat list a browser or a preview opens at
 // before resizing.
 export const CHAT_THREAD_SIDEBAR_DEFAULT_SHARE = 0.55;
+
+export function chatThreadSidebarGeometry(key: string) {
+  return key === "whiteboard"
+    ? { minWidth: 640, minThreadWidth: 360, defaultShare: 0.65 }
+    : {
+        minWidth: CHAT_THREAD_SIDEBAR_MIN_WIDTH,
+        minThreadWidth: CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH,
+        defaultShare: CHAT_THREAD_SIDEBAR_DEFAULT_SHARE,
+      };
+}
 // Opening widths for panels whose content has a natural measure: a list only
 // gains empty space past its rows, and a mail body reads at a letter's width.
 const CHAT_THREAD_SIDEBAR_DEFAULT_WIDTHS: Readonly<Record<string, number>> = {
@@ -104,6 +114,8 @@ const commitLiveSidebarWidth$ = command(({ get, set }) => {
 });
 
 interface SidebarDragGeometry {
+  readonly minWidth: number;
+  readonly minThreadWidth: number;
   readonly containerRight: number;
   readonly containerWidth: number;
   readonly listWidth: number;
@@ -129,8 +141,7 @@ function sidebarDragLayout(
   listFolded: boolean,
 ): SidebarDragResult {
   const desired = geometry.containerRight - pointerX;
-  const maxWithList =
-    geometry.containerWidth - CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH;
+  const maxWithList = geometry.containerWidth - geometry.minThreadWidth;
   const foldedMax = geometry.listHidden
     ? maxWithList
     : maxWithList + geometry.listWidth - WORKSPACE_FRAME_GAP;
@@ -143,7 +154,7 @@ function sidebarDragLayout(
       width,
       listWidth,
       listHidden,
-      atMin: width <= CHAT_THREAD_SIDEBAR_MIN_WIDTH,
+      atMin: width <= geometry.minWidth,
       atMax: width >= foldedMax,
     };
   };
@@ -152,7 +163,7 @@ function sidebarDragLayout(
     foldWidth - (listFolded ? CHAT_LIST_RESTORE_DISTANCE : 0);
   if (!geometry.listHidden && desired > foldThreshold) {
     return result(
-      Math.max(CHAT_THREAD_SIDEBAR_MIN_WIDTH, Math.min(desired, foldedMax)),
+      Math.max(geometry.minWidth, Math.min(desired, foldedMax)),
       geometry.listWidth,
       true,
     );
@@ -160,8 +171,8 @@ function sidebarDragLayout(
   if (desired <= maxWithList || geometry.listHidden) {
     return result(
       Math.max(
-        CHAT_THREAD_SIDEBAR_MIN_WIDTH,
-        Math.min(desired, Math.max(CHAT_THREAD_SIDEBAR_MIN_WIDTH, maxWithList)),
+        geometry.minWidth,
+        Math.min(desired, Math.max(geometry.minWidth, maxWithList)),
       ),
       geometry.listWidth,
       geometry.listHidden,
@@ -199,12 +210,13 @@ const resizeSidebar$ = command(
 
 /** Width the panel renders at before any resize, as the shell's CSS does. */
 function defaultSidebarWidth(containerWidth: number, key: string): number {
+  const geometry = chatThreadSidebarGeometry(key);
   return Math.max(
-    CHAT_THREAD_SIDEBAR_MIN_WIDTH,
+    geometry.minWidth,
     Math.min(
       chatThreadSidebarDefaultWidth(key) ??
-        containerWidth * CHAT_THREAD_SIDEBAR_DEFAULT_SHARE,
-      containerWidth - CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH,
+        containerWidth * geometry.defaultShare,
+      containerWidth - geometry.minThreadWidth,
     ),
   );
 }
@@ -257,6 +269,7 @@ const startChatThreadSidebarResize$ = command(
     const rect = container.getBoundingClientRect();
     const widthKey = handle.dataset.widthKey ?? "";
     const geometry: SidebarDragGeometry = {
+      ...chatThreadSidebarGeometry(widthKey),
       containerRight: rect.right,
       containerWidth: rect.width,
       listWidth: get(chatListWidth$),
@@ -423,9 +436,10 @@ export const chatThreadSidebarResizeHandleRef$ = onRef(
         const signal = AbortSignal.any([mountSignal, get(pageSignal$)]);
         const key = handle.dataset.widthKey ?? "";
         const containerWidth = container.getBoundingClientRect().width;
+        const geometry = chatThreadSidebarGeometry(key);
         const maxWidth = Math.max(
-          CHAT_THREAD_SIDEBAR_MIN_WIDTH,
-          containerWidth - CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH,
+          geometry.minWidth,
+          containerWidth - geometry.minThreadWidth,
         );
         const width = Math.min(
           get(chatThreadSidebarWidths$)[key] ??
@@ -440,7 +454,7 @@ export const chatThreadSidebarResizeHandleRef$ = onRef(
             : event.key === "ArrowRight"
               ? width - step
               : event.key === "Home"
-                ? CHAT_THREAD_SIDEBAR_MIN_WIDTH
+                ? geometry.minWidth
                 : event.key === "End"
                   ? maxWidth
                   : null;
@@ -457,7 +471,7 @@ export const chatThreadSidebarResizeHandleRef$ = onRef(
         return set(
           changeSidebarWidth$,
           key,
-          Math.min(Math.max(next, CHAT_THREAD_SIDEBAR_MIN_WIDTH), maxWidth),
+          Math.min(Math.max(next, geometry.minWidth), maxWidth),
           signal,
         );
       }),

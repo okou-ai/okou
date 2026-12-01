@@ -2966,6 +2966,21 @@
       "unavailable": "Authorization unavailable",
       "waiting": "Waiting for authorization"
     },
+    "whiteboard": {
+      "close": "Close whiteboard",
+      "closeAndClear": "Close and clear whiteboard",
+      "empty": "Draw something before submitting.",
+      "exitFullscreen": "Exit full screen",
+      "fullscreen": "Full screen",
+      "loadFailed": "Could not load whiteboard",
+      "loading": "Loading whiteboard…",
+      "localSaveFailed": "Could not save on this device. Refreshing may lose changes.",
+      "retry": "Retry",
+      "submit": "Submit",
+      "submitFailed": "Could not add the whiteboard image. Please try again.",
+      "submitted": "Image added to message",
+      "title": "Whiteboard"
+    },
     "workflows": {
       "named": "Workflow {{title}}",
       "open": "Open workflow {{title}}"

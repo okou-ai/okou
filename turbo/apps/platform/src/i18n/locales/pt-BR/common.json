@@ -3016,6 +3016,21 @@
       "unavailable": "Autorização indisponível",
       "waiting": "Aguardando autorização"
     },
+    "whiteboard": {
+      "close": "Fechar quadro branco",
+      "closeAndClear": "Fechar e limpar quadro branco",
+      "empty": "Desenhe algo antes de enviar.",
+      "exitFullscreen": "Sair da tela cheia",
+      "fullscreen": "Tela cheia",
+      "loadFailed": "Não foi possível carregar o quadro branco",
+      "loading": "Carregando quadro branco…",
+      "localSaveFailed": "Não foi possível salvar neste dispositivo. Atualizar a página pode causar a perda das alterações.",
+      "retry": "Tentar novamente",
+      "submit": "Enviar",
+      "submitFailed": "Não foi possível adicionar a imagem do quadro branco. Tente novamente.",
+      "submitted": "Imagem adicionada à mensagem",
+      "title": "Quadro branco"
+    },
     "workflows": {
       "named": "Fluxo de trabalho {{title}}",
       "open": "Abrir fluxo de trabalho {{title}}"

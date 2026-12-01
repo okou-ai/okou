@@ -64,13 +64,13 @@ const runtimeImportRestrictions = Object.freeze([
   }),
 ]);
 
+const dynamicImportRestriction = Object.freeze({
+  selector: "ImportExpression:not([source.value='katex'])",
+  message:
+    'Dynamic JavaScript imports other than import("katex") are not allowed here. Only src/lib/whiteboard-runtime.ts may load the optional whiteboard editor; locale resources remain separate JSON assets.',
+});
+
 const runtimeSyntaxRestrictions = Object.freeze([
-  {
-    // KaTeX is the sole optional runtime JavaScript boundary.
-    selector: "ImportExpression:not([source.value='katex'])",
-    message:
-      'Dynamic JavaScript imports other than import("katex") are not allowed. Keep application code in the single bundle; locale resources remain separate JSON assets.',
-  },
   {
     selector: "CallExpression[callee.property.name='then']",
     message:
@@ -415,6 +415,29 @@ export default [
           message:
             "try statements are not allowed. Use accept() for API errors, useLoadableSet for loading states.",
         },
+        dynamicImportRestriction,
+        ...runtimeSyntaxRestrictions,
+      ],
+    },
+  },
+  {
+    files: ["src/lib/whiteboard-runtime.ts"],
+    rules: {
+      // Vite supplies BASE_URL; it is not a user-provided environment variable.
+      "turbo/no-undeclared-env-vars": ["error", { allowList: ["BASE_URL"] }],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "TryStatement",
+          message:
+            "try statements are not allowed. Use accept() for API errors, useLoadableSet for loading states.",
+        },
+        {
+          selector:
+            "ImportExpression:not([source.value='../views/okou-page/whiteboard-editor.tsx'])",
+          message:
+            "The whiteboard runtime may dynamically import only ../views/okou-page/whiteboard-editor.tsx. Keep all other application modules static.",
+        },
         ...runtimeSyntaxRestrictions,
       ],
     },
@@ -458,7 +481,11 @@ export default [
   {
     files: ["src/polyfill.ts"],
     rules: {
-      "no-restricted-syntax": ["error", ...runtimeSyntaxRestrictions],
+      "no-restricted-syntax": [
+        "error",
+        dynamicImportRestriction,
+        ...runtimeSyntaxRestrictions,
+      ],
       "ccstate/no-catch-abort": "off",
     },
   },

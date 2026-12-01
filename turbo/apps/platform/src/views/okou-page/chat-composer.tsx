@@ -1,5 +1,7 @@
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { remoteDevicesEnabled$ } from "../../signals/remote-devices.ts";
 import { ComposerRemoteDevicesMenu } from "./composer-remote-devices.tsx";
 import { findDocumentTemplateItem } from "@okouai/core/document-template-items";
@@ -104,6 +106,7 @@ import {
   Plug,
   Plus,
   Square,
+  SquarePen,
   Trash2,
   X,
 } from "lucide-react";
@@ -2832,6 +2835,12 @@ function useComposerAddMenuGroups(
   const fileInput = useGet(signals.draft.composerFileInput$);
   const openSkillImportDialog = useSet(openSkillImportDialog$);
   const project = useComposerProjectMenuItem(signals);
+  const features = useLastResolved(featureSwitches$);
+  const openWhiteboard = useSet(signals.whiteboard.open$);
+  const pageSignal = useGet(pageSignal$);
+  const whiteboardEnabled =
+    features?.[FeatureSwitchKey.ChatWhiteboard] &&
+    !signals.editor.forwardComposer;
   const capabilities = useComposerCapabilities(signals);
   const capabilityItem = (capability: (typeof capabilities)[number]) => {
     return {
@@ -2855,6 +2864,25 @@ function useComposerAddMenuGroups(
           fileInput?.showPicker();
         },
       },
+      ...(whiteboardEnabled
+        ? [
+            {
+              id: "whiteboard",
+              Icon: SquarePen,
+              label: t(($) => {
+                return $.chat.whiteboard.title;
+              }),
+              onSelect: () => {
+                detach(
+                  openWhiteboard(pageSignal),
+                  Reason.DomCallback,
+                  "open whiteboard",
+                );
+                return false as const;
+              },
+            },
+          ]
+        : []),
       ...(project ? [project] : []),
     ],
     [

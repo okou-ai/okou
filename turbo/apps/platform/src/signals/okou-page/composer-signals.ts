@@ -75,6 +75,10 @@ import {
   type ImageAnnotationSignals,
 } from "./image-annotation.ts";
 import {
+  createWhiteboardSignals,
+  type WhiteboardSignals,
+} from "./whiteboard.ts";
+import {
   openImageLightbox$,
   openVideoLightbox$,
   type AnnotationImage,
@@ -292,6 +296,7 @@ export interface ComposerSignals {
     typeof createComposerConnectorCompletion
   >;
   readonly draft: ComposerDraftSignals;
+  readonly whiteboard: WhiteboardSignals;
   readonly model: ComposerModelSignals;
   readonly computer: ComposerComputerSignals;
   readonly submission: ComposerSubmissionSignals;
@@ -649,6 +654,11 @@ export function createComposerSignals(
     connector,
     connectorCompletion,
     draft: draftSignals,
+    whiteboard: createWhiteboardSignals({
+      threadId: options.threadId,
+      draft: draftSignals,
+      focus$: workflowComposer.focus$,
+    }),
     model: {
       ...ui.model,
       temporaryModelNoticeEnabled: options.threadId === undefined,

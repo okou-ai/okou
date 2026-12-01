@@ -126,6 +126,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabledEmailHashes: ["6490c77f"], // bingjie@okou.ai
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ChatWhiteboard]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Draw on an Excalidraw whiteboard in web chat.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ChatThreadFork]: {
     maintainer: "ethan@okou.ai",
     description:

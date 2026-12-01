@@ -2966,6 +2966,21 @@
       "unavailable": "Autorisierung nicht verfügbar",
       "waiting": "Warten auf Autorisierung"
     },
+    "whiteboard": {
+      "close": "Whiteboard schließen",
+      "closeAndClear": "Whiteboard schließen und leeren",
+      "empty": "Zeichnen Sie etwas, bevor Sie es senden.",
+      "exitFullscreen": "Vollbildmodus verlassen",
+      "fullscreen": "Vollbild",
+      "loadFailed": "Whiteboard konnte nicht geladen werden",
+      "loading": "Whiteboard wird geladen…",
+      "localSaveFailed": "Auf diesem Gerät konnte nicht gespeichert werden. Beim Neuladen können Änderungen verloren gehen.",
+      "retry": "Erneut versuchen",
+      "submit": "Senden",
+      "submitFailed": "Das Whiteboard-Bild konnte nicht hinzugefügt werden. Bitte versuchen Sie es erneut.",
+      "submitted": "Bild zur Nachricht hinzugefügt",
+      "title": "Whiteboard"
+    },
     "workflows": {
       "named": "Workflow {{title}}",
       "open": "Workflow öffnen {{title}}"

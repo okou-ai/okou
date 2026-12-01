@@ -4,6 +4,13 @@ import {
   MESSAGE_PDF_WORKER_FILE_PATTERN,
   MESSAGE_PDF_WORKER_LIMIT_BYTES,
 } from "./message-pdf-worker.ts";
+import {
+  isWhiteboardEditorModule,
+  isWhiteboardModule,
+  WHITEBOARD_CHUNK,
+  WHITEBOARD_PACKAGE_NAMES,
+  whiteboardPackageName,
+} from "./whiteboard-chunk.ts";
 
 const VENDOR_FILE_PATTERN = /^assets\/vendor-[^/]+\.js$/u;
 const ROLLDOWN_RUNTIME_FILE_PATTERN = /^assets\/rolldown-runtime-[^/]+\.js$/u;
@@ -12,6 +19,7 @@ const MERMAID_LITE_MODULE_PATH =
   "/packages/mermaid-lite/dist/mermaid.esm.min.mjs";
 
 export const APPLICATION_LAZY_CHUNK = {
+  filePattern: /^assets\/katex-[^/]+\.js$/u,
   modulePattern: /[\\/]node_modules[\\/]katex[\\/]/u,
   name: "katex",
 } as const;
@@ -23,7 +31,8 @@ export function isVendorModule(moduleId: string): boolean {
   return (
     (VENDOR_MODULE_PATTERN.test(moduleId) ||
       moduleId === "\u0000vite/preload-helper.js") &&
-    !APPLICATION_LAZY_CHUNK.modulePattern.test(moduleId)
+    !APPLICATION_LAZY_CHUNK.modulePattern.test(moduleId) &&
+    !isWhiteboardModule(moduleId)
   );
 }
 
@@ -100,9 +109,11 @@ function isVirtualModule(moduleId: string): boolean {
 
 function bundledPackage(moduleId: string): string | undefined {
   const normalized = normalizeModuleId(moduleId);
-  return FORBIDDEN_BUNDLED_PACKAGES.find((packageName) => {
-    return normalized.includes(`/node_modules/${packageName}/`);
-  });
+  return (
+    FORBIDDEN_BUNDLED_PACKAGES.find((packageName) => {
+      return normalized.includes(`/node_modules/${packageName}/`);
+    }) ?? whiteboardPackageName(moduleId)
+  );
 }
 
 function forbiddenPrismModule(moduleId: string): string | undefined {
@@ -316,6 +327,59 @@ export function applicationBundleViolations(
   return violations;
 }
 
+function chunkFileNames(
+  chunks: readonly GeneratedChunk[],
+): ReadonlySet<string> {
+  return new Set(
+    chunks.map((chunk) => {
+      return chunk.fileName;
+    }),
+  );
+}
+
+function whiteboardModuleViolations(whiteboardChunk: GeneratedChunk): string[] {
+  const violations: string[] = [];
+  const whiteboardModules = whiteboardChunk.moduleIds ?? [];
+  const unrelatedWhiteboardModules = whiteboardModules.filter((moduleId) => {
+    return !isWhiteboardModule(moduleId) && !isVirtualModule(moduleId);
+  });
+  if (unrelatedWhiteboardModules.length > 0) {
+    violations.push(
+      `${whiteboardChunk.fileName}: unexpected modules in the whiteboard lazy chunk: ${unrelatedWhiteboardModules.join(", ")}`,
+    );
+  }
+  if (!whiteboardModules.some(isWhiteboardEditorModule)) {
+    violations.push(
+      `${whiteboardChunk.fileName}: missing whiteboard editor wrapper`,
+    );
+  }
+  if (
+    !whiteboardModules.some((moduleId) => {
+      return whiteboardPackageName(moduleId) === "@excalidraw/excalidraw";
+    })
+  ) {
+    violations.push(
+      `${whiteboardChunk.fileName}: missing @excalidraw/excalidraw runtime`,
+    );
+  }
+  return violations;
+}
+
+function misplacedWhiteboardViolations(
+  chunks: readonly GeneratedChunk[],
+): string[] {
+  return chunks.flatMap((chunk) => {
+    const misplacedEditorModules = (chunk.moduleIds ?? []).filter(
+      isWhiteboardEditorModule,
+    );
+    return misplacedEditorModules.length > 0
+      ? [
+          `${chunk.fileName}: whiteboard editor wrapper must remain in the whiteboard lazy chunk: ${misplacedEditorModules.join(", ")}`,
+        ]
+      : [];
+  });
+}
+
 function eagerApplicationBundleViolations(
   javaScriptOutputs: readonly GeneratedOutput[],
   vendorChunkCount: number,
@@ -336,13 +400,18 @@ function eagerApplicationBundleViolations(
   const lazyChunks = applicationChunks.filter(isLazyApplicationChunk);
   const appChunk = appChunks[0];
   const vendorChunk = vendorChunks[0];
-  const lazyChunk = lazyChunks[0];
+  const lazyChunk = lazyChunks.find((chunk) => {
+    return APPLICATION_LAZY_CHUNK.filePattern.test(chunk.fileName);
+  });
+  const whiteboardChunk = lazyChunks.find((chunk) => {
+    return WHITEBOARD_CHUNK.filePattern.test(chunk.fileName);
+  });
   const runtimeChunk = runtimeChunks[0];
   const invalidLayout = [
-    javaScriptOutputs.length !== vendorChunkCount + 3,
+    javaScriptOutputs.length !== vendorChunkCount + 4,
     appChunks.length !== 1,
     vendorChunks.length !== vendorChunkCount,
-    lazyChunks.length !== 1,
+    lazyChunks.length !== 2,
     runtimeChunks.length !== 1,
   ].some(Boolean);
   if (
@@ -350,33 +419,30 @@ function eagerApplicationBundleViolations(
     !appChunk ||
     !vendorChunk ||
     !lazyChunk ||
+    !whiteboardChunk ||
     !runtimeChunk
   ) {
     return [
-      `Expected exactly one app entry, one lazy chunk, ${vendorChunkCount} vendor chunk(s), and one Rolldown runtime chunk, but generated: ${outputDescription(javaScriptOutputs)}`,
+      `Expected exactly one app entry, one KaTeX lazy chunk, one whiteboard lazy chunk, ${vendorChunkCount} vendor chunk(s), and one Rolldown runtime chunk, but generated: ${outputDescription(javaScriptOutputs)}`,
     ];
   }
 
-  const allowedEagerStaticImports = new Set(
-    [appChunk, ...vendorChunks, runtimeChunk].map((chunk) => {
-      return chunk.fileName;
-    }),
-  );
+  const allowedEagerStaticImports = chunkFileNames([
+    appChunk,
+    ...vendorChunks,
+    runtimeChunk,
+  ]);
   const violations = [
     ...chunkViolations(
       appChunk,
       allowedEagerStaticImports,
       new Set(),
-      new Set([lazyChunk.fileName]),
+      new Set([lazyChunk.fileName, whiteboardChunk.fileName]),
     ),
     ...vendorChunks.flatMap((chunk) => {
       return chunkViolations(
         chunk,
-        new Set(
-          [runtimeChunk, ...vendorChunks].map((item) => {
-            return item.fileName;
-          }),
-        ),
+        chunkFileNames([runtimeChunk, ...vendorChunks]),
       );
     }),
     ...chunkViolations(runtimeChunk, new Set()),
@@ -385,13 +451,22 @@ function eagerApplicationBundleViolations(
       allowedEagerStaticImports,
       new Set([APPLICATION_LAZY_CHUNK.name]),
     ),
+    ...chunkViolations(
+      whiteboardChunk,
+      chunkFileNames([...vendorChunks, runtimeChunk, lazyChunk]),
+      new Set(WHITEBOARD_PACKAGE_NAMES),
+      // Rolldown may retain self-edges for the SDK's folded locale/utility
+      // imports. Its Mermaid dependency may also use the existing lazy KaTeX.
+      new Set([whiteboardChunk.fileName, lazyChunk.fileName]),
+    ),
   ];
   if (
-    appChunk.dynamicImports?.length !== 1 ||
-    appChunk.dynamicImports[0] !== lazyChunk.fileName
+    appChunk.dynamicImports?.length !== 2 ||
+    !appChunk.dynamicImports.includes(lazyChunk.fileName) ||
+    !appChunk.dynamicImports.includes(whiteboardChunk.fileName)
   ) {
     violations.push(
-      `${appChunk.fileName}: expected exactly one dynamic import (${lazyChunk.fileName})`,
+      `${appChunk.fileName}: expected exactly two dynamic imports (${lazyChunk.fileName}, ${whiteboardChunk.fileName})`,
     );
   }
   const unrelatedLazyModules = (lazyChunk.moduleIds ?? []).filter(
@@ -407,6 +482,15 @@ function eagerApplicationBundleViolations(
       `${lazyChunk.fileName}: unexpected modules in the configured lazy chunk: ${unrelatedLazyModules.join(", ")}`,
     );
   }
+  violations.push(
+    ...whiteboardModuleViolations(whiteboardChunk),
+    ...misplacedWhiteboardViolations([
+      appChunk,
+      ...vendorChunks,
+      runtimeChunk,
+      lazyChunk,
+    ]),
+  );
   for (const chunk of [appChunk, runtimeChunk]) {
     const misplacedNodeModules = (chunk.moduleIds ?? []).filter(isNodeModule);
     if (misplacedNodeModules.length > 0) {

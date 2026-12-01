@@ -1,5 +1,6 @@
 import { command, computed, state, type Command } from "ccstate";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
+import { adoptThreadWhiteboard$ } from "../okou-page/whiteboard.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { logger } from "../log.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
@@ -172,6 +173,8 @@ const resolvePaneThread$ = command(
         ? set(thread.locator.landOnLinkedEvent$, initialEventId, signal)
         : Promise.resolve(),
     ]);
+    signal.throwIfAborted();
+    await set(adoptThreadWhiteboard$, thread.composer.whiteboard, signal);
     signal.throwIfAborted();
     L.debug("resolvePaneThread$ Promise.all done", {
       threadId: thread.threadId,

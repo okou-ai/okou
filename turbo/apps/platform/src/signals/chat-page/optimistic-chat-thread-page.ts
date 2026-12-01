@@ -51,6 +51,7 @@ import {
   type EditorDocumentSnapshot,
 } from "../okou-page/user-message-document-codec.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
+import { handoffNewChatWhiteboard$ } from "../okou-page/whiteboard.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import type { ChatForwardContext } from "./chat-forward.ts";
 import { registerOptimisticChatThreadEvent$ } from "./chat-thread-event-sourcing.ts";
@@ -851,6 +852,8 @@ const sendNewThreadMessage$ = command(
     );
     if (request.composerTask) {
       set(rememberComposerTaskForThread$, threadId, request.composerTask);
+      await set(handoffNewChatWhiteboard$, threadId, signal);
+      signal.throwIfAborted();
     }
     request.onOptimisticSend?.(threadId);
     const clearDraftResult = set(

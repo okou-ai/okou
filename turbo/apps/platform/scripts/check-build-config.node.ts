@@ -1,5 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { get as httpGet, IncomingMessage } from "node:http";
+import { buffer } from "node:stream/consumers";
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -10,7 +20,8 @@ import {
 import { URL } from "node:url";
 import { createContext, runInContext, runInNewContext } from "node:vm";
 
-import { build, loadConfigFromFile } from "vite";
+import { ESLint } from "eslint";
+import { build, createServer, loadConfigFromFile } from "vite";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type {
   DocumentExportWorkerReadyMessage,
@@ -32,7 +43,18 @@ import {
   MESSAGE_PDF_WORKER_FILE_PATTERN,
   MESSAGE_PDF_WORKER_LIMIT_BYTES,
 } from "./message-pdf-worker.ts";
-import { dependencyVendorChunks } from "./vendor-chunks.ts";
+import { dependencyVendorChunks, VENDOR_GROUP_IDS } from "./vendor-chunks.ts";
+import vendorManifest from "./vendor-groups.json";
+import {
+  WHITEBOARD_ASSET_DIRECTORY,
+  whiteboardAssetsPlugin,
+} from "./whiteboard-assets.ts";
+import platformPackage from "../package.json";
+import {
+  isWhiteboardModule,
+  WHITEBOARD_CHUNK,
+  WHITEBOARD_PACKAGE_NAMES,
+} from "./whiteboard-chunk.ts";
 import {
   domGlobalUsageCounts,
   workerDomGlobalsMessage,
@@ -312,7 +334,37 @@ await test("built PDF worker renders and reports decode failures with missing or
   }
 });
 
-await test("production build isolates the configured lazy dependency", async () => {
+function assertWhiteboardModuleFilter(
+  testModule: (moduleId: string) => boolean | void,
+): void {
+  for (const moduleId of [
+    `/repo/apps/platform${WHITEBOARD_CHUNK.editorModulePath}`,
+    "/repo/node_modules/@excalidraw/excalidraw/dist/prod/index.js",
+    "/repo/node_modules/.pnpm/roughjs@4.6.4/node_modules/roughjs/bin/rough.js",
+    String.raw`C:\repo\node_modules\@excalidraw\excalidraw\dist\prod\index.js`,
+  ]) {
+    assert.equal(testModule(moduleId), true, moduleId);
+    assert.equal(isVendorModule(moduleId), false, moduleId);
+  }
+  for (const moduleId of [
+    "/repo/node_modules/react/index.js",
+    "/repo/node_modules/katex/dist/katex.mjs",
+    "/repo/node_modules/unreviewed-whiteboard-dependency/index.js",
+    "/repo/src/lib/whiteboard-runtime.ts",
+  ]) {
+    assert.equal(testModule(moduleId), false, moduleId);
+  }
+  assert.equal(
+    new Set(WHITEBOARD_PACKAGE_NAMES).size,
+    WHITEBOARD_PACKAGE_NAMES.length,
+  );
+  for (const name of WHITEBOARD_PACKAGE_NAMES) {
+    assert.equal(Object.hasOwn(vendorManifest.packages, name), false, name);
+    assert.notEqual(name, APPLICATION_LAZY_CHUNK.name);
+  }
+}
+
+await test("production build isolates KaTeX and whiteboard dependencies", async () => {
   const loaded = await productionConfigPromise;
 
   assert.ok(loaded);
@@ -325,19 +377,26 @@ await test("production build isolates the configured lazy dependency", async () 
   assert.ok(codeSplitting && typeof codeSplitting === "object");
   const groups = codeSplitting.groups;
   assert.ok(groups);
-  assert.equal(groups.length, 6);
+  assert.equal(groups.length, 7);
   assert.equal(codeSplitting.includeDependenciesRecursively, false);
   assert.equal(output.strictExecutionOrder, true);
   assert.equal(rolldownOptions.preserveEntrySignatures, false);
   const lazyGroup = groups[0];
-  const vendorGroup = groups[2];
-  const mermaidGroup = groups[5];
+  const whiteboardGroup = groups[1];
+  const vendorGroup = groups[3];
+  const mermaidGroup = groups[6];
   assert.equal(lazyGroup?.name, APPLICATION_LAZY_CHUNK.name);
   assert.ok(lazyGroup?.test instanceof RegExp);
   assert.equal(
     lazyGroup.test.source,
     APPLICATION_LAZY_CHUNK.modulePattern.source,
   );
+  assert.equal(whiteboardGroup?.name, WHITEBOARD_CHUNK.name);
+  assert.equal(typeof whiteboardGroup?.test, "function");
+  if (typeof whiteboardGroup?.test !== "function") {
+    assert.fail("Expected a whiteboard module filter");
+  }
+  assertWhiteboardModuleFilter(whiteboardGroup.test);
   assert.equal(vendorGroup?.name, "vendor-2");
   assert.equal(mermaidGroup?.name, "vendor-5");
   assert.equal(typeof vendorGroup?.test, "function");
@@ -376,6 +435,90 @@ await test("production build isolates the configured lazy dependency", async () 
         plugin.name === "platform-runtime-build-info-html"
       );
     }),
+  );
+});
+
+await test("only the whiteboard runtime may dynamically load the exact editor target", async () => {
+  const eslint = new ESLint({
+    cwd: path.resolve(import.meta.dirname, ".."),
+    allowInlineConfig: false,
+  });
+  async function violations(
+    source: string,
+    filePath: string,
+    ruleId = "no-restricted-syntax",
+  ) {
+    const [result] = await eslint.lintText(source, { filePath });
+    assert.ok(result);
+    assert.equal(result.fatalErrorCount, 0, JSON.stringify(result.messages));
+    return result.messages.filter((message) => {
+      return message.ruleId === ruleId;
+    });
+  }
+  const [loader] = await eslint.lintFiles(["src/lib/whiteboard-runtime.ts"]);
+  assert.ok(loader);
+  assert.deepEqual(loader.messages, []);
+  const exactImport =
+    'export async function load() { return await import("../views/okou-page/whiteboard-editor.tsx"); }';
+  for (const filePath of [
+    "src/main.ts",
+    "src/lib/whiteboard-loader.ts",
+    "src/views/okou-page/whiteboard-editor.tsx",
+  ]) {
+    assert.equal((await violations(exactImport, filePath)).length, 1, filePath);
+  }
+  for (const target of [
+    "../views/okou-page/whiteboard-editor",
+    "../views/okou-page/whiteboard-editor.tsx?raw",
+    "@excalidraw/excalidraw",
+    "katex",
+  ]) {
+    assert.equal(
+      (
+        await violations(
+          `export async function load() { return await import(${JSON.stringify(target)}); }`,
+          "src/lib/whiteboard-runtime.ts",
+        )
+      ).length,
+      1,
+      target,
+    );
+  }
+  assert.deepEqual(
+    await violations(
+      'export async function load() { return await import("katex"); }',
+      "src/lib/katex-runtime.ts",
+    ),
+    [],
+  );
+  assert.equal(
+    (
+      await violations(
+        "export async function load() { try { await Promise.resolve().then(() => 1).catch(() => 2); return new Date(); } finally { console.log('done'); } }",
+        "src/lib/whiteboard-runtime.ts",
+      )
+    ).length,
+    4,
+  );
+  assert.equal(
+    (
+      await violations(
+        "export const value = import.meta.env.UNDECLARED_WHITEBOARD_ENV;",
+        "src/lib/whiteboard-runtime.ts",
+        "turbo/no-undeclared-env-vars",
+      )
+    ).length,
+    1,
+  );
+  assert.equal(
+    (
+      await violations(
+        "export const value = import.meta.env.BASE_URL;",
+        "src/lib/whiteboard-loader.ts",
+        "turbo/no-undeclared-env-vars",
+      )
+    ).length,
+    1,
   );
 });
 
@@ -429,6 +572,7 @@ await test("workers and Pandoc stay on the app origin and PDF fonts use the defa
 
 const APP_FILE = "assets/index-AppHash1.js";
 const LAZY_FILE = "assets/katex-KatexHash1.js";
+const WHITEBOARD_FILE = "assets/whiteboard-editor-BoardHash1.js";
 const VENDOR_FILE = "assets/vendor-Vendor01.js";
 const RUNTIME_FILE = "assets/rolldown-runtime-Runtime1.js";
 
@@ -448,7 +592,7 @@ function applicationBundleViolations(
 function applicationChunk() {
   return {
     code: "entry",
-    dynamicImports: [LAZY_FILE],
+    dynamicImports: [LAZY_FILE, WHITEBOARD_FILE],
     fileName: APP_FILE,
     imports: [RUNTIME_FILE, VENDOR_FILE],
     isEntry: true,
@@ -463,6 +607,21 @@ function lazyChunk() {
     fileName: LAZY_FILE,
     imports: [RUNTIME_FILE],
     moduleIds: ["/repo/node_modules/katex/dist/katex.mjs"],
+    type: "chunk" as const,
+  };
+}
+
+function whiteboardChunk() {
+  return {
+    code: "whiteboard",
+    dynamicImports: [WHITEBOARD_FILE],
+    fileName: WHITEBOARD_FILE,
+    imports: [RUNTIME_FILE, VENDOR_FILE, LAZY_FILE],
+    moduleIds: [
+      `/repo/apps/platform${WHITEBOARD_CHUNK.editorModulePath}`,
+      "/repo/node_modules/@excalidraw/excalidraw/dist/prod/index.js",
+      "/repo/node_modules/roughjs/bin/rough.js",
+    ],
     type: "chunk" as const,
   };
 }
@@ -503,23 +662,25 @@ function validApplicationOutputs() {
   return [
     applicationChunk(),
     lazyChunk(),
+    whiteboardChunk(),
     vendorChunk(),
     runtimeChunk(),
     pdfWorkerAsset(),
   ];
 }
 
-await test("requires the fixed app, lazy, vendor, and runtime layout", () => {
+await test("requires the fixed app, two named lazy, vendor, and runtime layout", () => {
   assert.deepEqual(applicationBundleViolations(validApplicationOutputs()), []);
   assert.deepEqual(
     applicationBundleViolations([
       applicationChunk(),
       lazyChunk(),
+      whiteboardChunk(),
       vendorChunk(),
       pdfWorkerAsset(),
     ]),
     [
-      `Expected exactly one app entry, one lazy chunk, 1 vendor chunk(s), and one Rolldown runtime chunk, but generated: ${APP_FILE} (chunk), ${LAZY_FILE} (chunk), ${VENDOR_FILE} (chunk)`,
+      `Expected exactly one app entry, one KaTeX lazy chunk, one whiteboard lazy chunk, 1 vendor chunk(s), and one Rolldown runtime chunk, but generated: ${APP_FILE} (chunk), ${LAZY_FILE} (chunk), ${WHITEBOARD_FILE} (chunk), ${VENDOR_FILE} (chunk)`,
     ],
   );
   assert.deepEqual(
@@ -528,12 +689,12 @@ await test("requires the fixed app, lazy, vendor, and runtime layout", () => {
       { code: "lazy", fileName: "assets/lazy-Extra001.js", type: "chunk" },
     ]),
     [
-      `Expected exactly one app entry, one lazy chunk, 1 vendor chunk(s), and one Rolldown runtime chunk, but generated: ${APP_FILE} (chunk), ${LAZY_FILE} (chunk), ${VENDOR_FILE} (chunk), ${RUNTIME_FILE} (chunk), assets/lazy-Extra001.js (chunk)`,
+      `Expected exactly one app entry, one KaTeX lazy chunk, one whiteboard lazy chunk, 1 vendor chunk(s), and one Rolldown runtime chunk, but generated: ${APP_FILE} (chunk), ${LAZY_FILE} (chunk), ${WHITEBOARD_FILE} (chunk), ${VENDOR_FILE} (chunk), ${RUNTIME_FILE} (chunk), assets/lazy-Extra001.js (chunk)`,
     ],
   );
 });
 
-await test("keeps the configured dependency behind the only dynamic import", () => {
+await test("keeps KaTeX isolated behind its configured dynamic import", () => {
   const violations = applicationBundleViolations([
     { ...applicationChunk(), dynamicImports: [] },
     {
@@ -543,14 +704,88 @@ await test("keeps the configured dependency behind the only dynamic import", () 
         "/repo/node_modules/react/index.js",
       ],
     },
+    whiteboardChunk(),
     vendorChunk(),
     runtimeChunk(),
     pdfWorkerAsset(),
   ]);
   assert.deepEqual(violations, [
-    `${APP_FILE}: expected exactly one dynamic import (${LAZY_FILE})`,
+    `${APP_FILE}: expected exactly two dynamic imports (${LAZY_FILE}, ${WHITEBOARD_FILE})`,
     `${LAZY_FILE}: unexpected modules in the configured lazy chunk: /repo/node_modules/react/index.js`,
   ]);
+});
+
+await test("whiteboard ownership rejects eager edges, shared packages, and unrelated source", () => {
+  const outputs = validApplicationOutputs().map((chunk) => {
+    if (chunk.fileName === APP_FILE) {
+      return {
+        ...applicationChunk(),
+        imports: [RUNTIME_FILE, VENDOR_FILE, WHITEBOARD_FILE],
+      };
+    }
+    if (chunk.fileName === VENDOR_FILE) {
+      return {
+        ...vendorChunk(),
+        moduleIds: [
+          ...vendorChunk().moduleIds,
+          "/repo/node_modules/roughjs/bin/rough.js",
+        ],
+      };
+    }
+    if (chunk.fileName === WHITEBOARD_FILE) {
+      return {
+        ...whiteboardChunk(),
+        imports: [APP_FILE],
+        moduleIds: [
+          ...whiteboardChunk().moduleIds,
+          "/repo/node_modules/react/index.js",
+          "/repo/apps/platform/src/signals/okou-page/composer-signals.ts",
+        ],
+      };
+    }
+    return chunk;
+  });
+  const violations = applicationBundleViolations(outputs);
+  for (const expected of [
+    `${APP_FILE}: unexpected JavaScript imports: ${WHITEBOARD_FILE}`,
+    `${VENDOR_FILE}: forbidden packages reached the bundle: roughjs`,
+    `${WHITEBOARD_FILE}: unexpected JavaScript imports: ${APP_FILE}`,
+    `${WHITEBOARD_FILE}: unexpected modules in the whiteboard lazy chunk: /repo/node_modules/react/index.js, /repo/apps/platform/src/signals/okou-page/composer-signals.ts`,
+  ]) {
+    assert.ok(violations.includes(expected), violations.join("\n"));
+  }
+  const misplacedWrapper = applicationBundleViolations(
+    validApplicationOutputs().map((chunk) => {
+      if (chunk.fileName === WHITEBOARD_FILE) {
+        return {
+          ...whiteboardChunk(),
+          moduleIds: whiteboardChunk().moduleIds.slice(1),
+        };
+      }
+      if (chunk.fileName === APP_FILE) {
+        return {
+          ...applicationChunk(),
+          moduleIds: [
+            ...applicationChunk().moduleIds,
+            `/repo/apps/platform${WHITEBOARD_CHUNK.editorModulePath}`,
+          ],
+        };
+      }
+      return chunk;
+    }),
+  );
+  assert.ok(
+    misplacedWrapper.includes(
+      `${WHITEBOARD_FILE}: missing whiteboard editor wrapper`,
+    ),
+  );
+  assert.ok(
+    misplacedWrapper.some((message) => {
+      return message.includes(
+        "whiteboard editor wrapper must remain in the whiteboard lazy chunk",
+      );
+    }),
+  );
 });
 
 await test("requires exactly one separately built on-demand PDF worker", () => {
@@ -636,6 +871,7 @@ await test("keeps third-party modules only in vendor and rejects extra edges", (
       ],
     },
     lazyChunk(),
+    whiteboardChunk(),
     runtimeChunk(),
     pdfWorkerAsset(),
   ]);
@@ -668,6 +904,7 @@ await test("keeps only the generated Mermaid workspace module in vendor", () => 
       }),
     },
     lazyChunk(),
+    whiteboardChunk(),
     runtimeChunk(),
     pdfWorkerAsset(),
   ]);
@@ -687,6 +924,7 @@ await test("keeps only the generated Mermaid workspace module in vendor", () => 
         moduleIds: [...vendorChunk().moduleIds, unrelatedWorkspaceModule],
       },
       lazyChunk(),
+      whiteboardChunk(),
       runtimeChunk(),
       pdfWorkerAsset(),
     ]),
@@ -713,6 +951,7 @@ await test("allows Prism common and rejects non-common entries", () => {
         ],
       },
       lazyChunk(),
+      whiteboardChunk(),
       runtimeChunk(),
       pdfWorkerAsset(),
     ]),
@@ -735,6 +974,7 @@ await test("rejects server-only contracts from the eager platform graph", () => 
       },
       vendorChunk(),
       lazyChunk(),
+      whiteboardChunk(),
       runtimeChunk(),
       pdfWorkerAsset(),
     ]),
@@ -899,6 +1139,7 @@ function testCodeSplittingGroups() {
       name: APPLICATION_LAZY_CHUNK.name,
       test: APPLICATION_LAZY_CHUNK.modulePattern,
     },
+    { name: WHITEBOARD_CHUNK.name, test: isWhiteboardModule },
     { name: "vendor", test: isVendorModule },
   ];
 }
@@ -931,10 +1172,42 @@ async function writeExternalWorkerFixture(root: string): Promise<void> {
   await mkdir(vendorDirectory, { recursive: true });
   await mkdir(mermaidDirectory, { recursive: true });
   await writeLazyPackageFixture(root);
+  const editorDirectory = path.join(sourceDirectory, "views", "okou-page");
+  const excalidrawDirectory = path.join(
+    root,
+    "node_modules",
+    "@excalidraw",
+    "excalidraw",
+  );
+  await mkdir(editorDirectory, { recursive: true });
+  await mkdir(excalidrawDirectory, { recursive: true });
+  await writeFile(
+    path.join(editorDirectory, "whiteboard-editor.tsx"),
+    'import "@excalidraw/excalidraw/index.css"; export { default } from "@excalidraw/excalidraw";',
+  );
+  await writeFile(
+    path.join(excalidrawDirectory, "index.css"),
+    ".whiteboard { color: blue; }",
+  );
+  await writeFile(
+    path.join(excalidrawDirectory, "package.json"),
+    JSON.stringify({
+      name: "@excalidraw/excalidraw",
+      exports: { ".": "./index.mjs", "./index.css": "./index.css" },
+    }),
+  );
+  await writeFile(
+    path.join(excalidrawDirectory, "index.mjs"),
+    'import shared from "fixture-vendor"; export default { shared, locale: () => import("./locale.mjs") };',
+  );
+  await writeFile(
+    path.join(excalidrawDirectory, "locale.mjs"),
+    'export default { language: "en" };',
+  );
   await writeFile(path.join(root, "index.html"), clerkDiscoveryFixture());
   await writeFile(
     path.join(sourceDirectory, "main.js"),
-    'import "./main.css"; import localeUrl from "./locale.json?url"; import mermaid from "../packages/mermaid-lite/dist/mermaid.esm.min.mjs"; import vendor from "fixture-vendor"; import pdfFontUrl from "fixture-vendor/NotoSansCJKsc-Regular.otf?url"; globalThis.loadKatex = () => import("katex"); globalThis.exportPdf = () => new Worker(new URL("./message-pdf-worker.js", import.meta.url), { type: "module" }); console.log(localeUrl, mermaid.value, vendor.value, pdfFontUrl);',
+    'import "./main.css"; import localeUrl from "./locale.json?url"; import mermaid from "../packages/mermaid-lite/dist/mermaid.esm.min.mjs"; import vendor from "fixture-vendor"; import pdfFontUrl from "fixture-vendor/NotoSansCJKsc-Regular.otf?url"; globalThis.loadKatex = () => import("katex"); globalThis.loadWhiteboard = () => import("./views/okou-page/whiteboard-editor.tsx"); globalThis.exportPdf = () => new Worker(new URL("./message-pdf-worker.js", import.meta.url), { type: "module" }); console.log(localeUrl, mermaid.value, vendor.value, pdfFontUrl);',
   );
   await writeFile(
     path.join(sourceDirectory, "main.css"),
@@ -972,7 +1245,58 @@ async function writeExternalWorkerFixture(root: string): Promise<void> {
   );
 }
 
-await test("emits the fixed page topology and the on-demand PDF worker", async () => {
+async function assertWhiteboardAssets(
+  outputs: Parameters<typeof validateApplicationBundle>[0],
+): Promise<void> {
+  assert.equal(
+    WHITEBOARD_ASSET_DIRECTORY,
+    `assets/whiteboard-assets-v${platformPackage.dependencies["@excalidraw/excalidraw"]}`,
+  );
+  const loader = await readFile(
+    new URL("../src/lib/whiteboard-runtime.ts", import.meta.url),
+    "utf8",
+  );
+  assert.ok(loader.includes(`"${WHITEBOARD_ASSET_DIRECTORY}/"`));
+  const fontPrefix = `${WHITEBOARD_ASSET_DIRECTORY}/fonts/`;
+  const whiteboard = outputs.find((item) => {
+    return (
+      item.type === "chunk" && WHITEBOARD_CHUNK.filePattern.test(item.fileName)
+    );
+  });
+  assert.ok(whiteboard?.type === "chunk");
+  assert.ok(whiteboard.moduleIds);
+  assert.ok(
+    whiteboard.moduleIds.some((id) => {
+      return id.endsWith("/node_modules/@excalidraw/excalidraw/locale.mjs");
+    }),
+  );
+  assert.ok(
+    outputs.some((item) => {
+      return (
+        item.type === "asset" &&
+        /^assets\/whiteboard-editor-[^/]+\.css$/u.test(item.fileName)
+      );
+    }),
+  );
+  const fonts = outputs.filter((item) => {
+    return item.type === "asset" && item.fileName.startsWith(fontPrefix);
+  });
+  const fontDirectory = new URL(
+    "fonts/",
+    import.meta.resolve("@excalidraw/excalidraw"),
+  );
+  const expectedFonts = (
+    await readdir(fontDirectory, { recursive: true })
+  ).filter((fileName) => {
+    return fileName.endsWith(".woff2");
+  });
+  assert.equal(fonts.length, expectedFonts.length);
+  for (const font of fonts) {
+    assert.ok(expectedFonts.includes(font.fileName.slice(fontPrefix.length)));
+  }
+}
+
+await test("emits the fixed page topology with lazy whiteboard CSS and drawing fonts", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "okou-app-bundles-"));
   try {
     await writeExternalWorkerFixture(root);
@@ -991,6 +1315,7 @@ await test("emits the fixed page topology and the on-demand PDF worker", async (
         rolldownOptions: {
           output: {
             codeSplitting: {
+              includeDependenciesRecursively: false,
               groups: testCodeSplittingGroups(),
             },
           },
@@ -998,6 +1323,7 @@ await test("emits the fixed page topology and the on-demand PDF worker", async (
       },
       plugins: [
         clerkUiAssetPlugin(),
+        whiteboardAssetsPlugin(),
         applicationJavaScriptBundlePlugin(),
         applicationResourcePriorityHtmlPlugin(),
       ],
@@ -1013,9 +1339,9 @@ await test("emits the fixed page topology and the on-demand PDF worker", async (
     const javaScriptOutputs = result.output.filter((item) => {
       return item.fileName.endsWith(".js");
     });
-    // App entry, vendor, Rolldown runtime, the lazy chunk group,
+    // App entry, vendor, Rolldown runtime, KaTeX, whiteboard,
     // the separately built optional Clerk UI asset, and the on-demand PDF worker.
-    assert.equal(javaScriptOutputs.length, 6);
+    assert.equal(javaScriptOutputs.length, 7);
     assert.equal(
       javaScriptOutputs.filter((item) => {
         return item.type === "chunk" && item.isEntry;
@@ -1049,6 +1375,7 @@ await test("emits the fixed page topology and the on-demand PDF worker", async (
       /^assets\/vendor-[^/]+\.js$/u,
       /^assets\/rolldown-runtime-[^/]+\.js$/u,
       /^assets\/clerk-ui-[^/]+\.js$/u,
+      WHITEBOARD_CHUNK.filePattern,
       MESSAGE_PDF_WORKER_FILE_PATTERN,
     ]) {
       assert.ok(
@@ -1064,7 +1391,11 @@ await test("emits the fixed page topology and the on-demand PDF worker", async (
     assert.ok(html?.type === "asset");
     const htmlSource = String(html.source);
     assertBuiltPageDiscovery(htmlSource, javaScriptOutputs);
-    assert.doesNotMatch(htmlSource, /message-pdf-worker-/u);
+    assert.doesNotMatch(
+      htmlSource,
+      /message-pdf-worker-|whiteboard-editor-|whiteboard-assets-v/u,
+    );
+    await assertWhiteboardAssets(result.output);
     const pdfOutput = javaScriptOutputs.find((item) => {
       return MESSAGE_PDF_WORKER_FILE_PATTERN.test(item.fileName);
     });
@@ -1088,6 +1419,127 @@ await test("emits the fixed page topology and the on-demand PDF worker", async (
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+await test("development serves the self-hosted drawing font bytes", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "okou-whiteboard-fonts-"));
+  const server = await createServer({
+    configFile: false,
+    logLevel: "silent",
+    root,
+    appType: "custom",
+    plugins: [whiteboardAssetsPlugin()],
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  try {
+    await server.listen();
+    const address = server.httpServer?.address();
+    assert.ok(address && typeof address === "object");
+    const relative = "fonts/Virgil/Virgil-Regular.woff2";
+    const request = httpGet(
+      `http://127.0.0.1:${address.port}/${WHITEBOARD_ASSET_DIRECTORY}/${relative}`,
+    );
+    const [response]: unknown[] = await once(request, "response");
+    assert.ok(response instanceof IncomingMessage);
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["content-type"], "font/woff2");
+    assert.deepEqual(
+      await buffer(response),
+      await readFile(
+        new URL(relative, import.meta.resolve("@excalidraw/excalidraw")),
+      ),
+    );
+  } finally {
+    await server.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+await test("installed whiteboard graph fits the production optional boundary", async (context) => {
+  const loaded = await productionConfigPromise;
+  assert.ok(loaded?.config.build?.rolldownOptions);
+  const entryId = new URL("../src/whiteboard-build-fixture.ts", import.meta.url)
+    .pathname;
+  const loaderPath = new URL(
+    "../src/lib/whiteboard-runtime.ts",
+    import.meta.url,
+  ).pathname;
+  const vendor = dependencyVendorChunks();
+  const result = await build({
+    configFile: false,
+    logLevel: "silent",
+    root: path.resolve(import.meta.dirname, ".."),
+    base: loaded.config.base,
+    plugins: [
+      {
+        name: "whiteboard-production-fixture",
+        resolveId(id) {
+          return id === entryId ? entryId : undefined;
+        },
+        load(id) {
+          if (id !== entryId) {
+            return undefined;
+          }
+          return `
+            import { strToU8 } from "fflate";
+            import * as React from "react";
+            import { marked } from "marked";
+            import { z } from "zod";
+            import mermaid from "@okouai/mermaid-lite";
+            import { loadWhiteboardEditor } from ${JSON.stringify(loaderPath)};
+            globalThis.whiteboardFixture = { strToU8, React, marked, z, mermaid, loadWhiteboardEditor };
+            globalThis.loadKatex = () => import("katex");
+          `;
+        },
+        buildStart() {
+          this.emitFile({
+            type: "asset",
+            fileName: "assets/clerk-ui-Fixture1.js",
+            source: "ui",
+          });
+          this.emitFile({
+            ...pdfWorkerAsset(),
+            fileName: "assets/message-pdf-worker-Fixture1.js",
+          });
+        },
+      },
+      vendor.plugin,
+      applicationJavaScriptBundlePlugin(VENDOR_GROUP_IDS.length),
+    ],
+    build: {
+      write: false,
+      minify: false,
+      rolldownOptions: {
+        ...loaded.config.build.rolldownOptions,
+        input: entryId,
+      },
+    },
+  });
+  assert.ok(!Array.isArray(result) && "output" in result);
+  const whiteboard = result.output.find((output) => {
+    return (
+      output.type === "chunk" &&
+      WHITEBOARD_CHUNK.filePattern.test(output.fileName)
+    );
+  });
+  assert.ok(whiteboard?.type === "chunk");
+  assert.ok(
+    whiteboard.moduleIds.some((id) => {
+      return id.includes(
+        "/node_modules/@excalidraw/excalidraw/dist/prod/locales/",
+      );
+    }),
+  );
+  assert.equal(
+    whiteboard.moduleIds.some((id) => {
+      return /\/node_modules\/(?:react|react-dom|katex)\//u.test(id);
+    }),
+    false,
+  );
+  context.diagnostic(
+    `Whiteboard: ${whiteboard.moduleIds.length} modules, ${Buffer.byteLength(whiteboard.code)} raw bytes`,
+  );
 });
 
 await test("dependency chunks keep lower layers cached and reject graph drift", async () => {
@@ -1166,6 +1618,9 @@ await test("dependency chunks keep lower layers cached and reject graph drift", 
     );
     await writePackage(5, "export const value = () => Math.random();");
     const before = await buildFixture();
+    assert.throws(() => {
+      return dependencyVendorChunks({ ...assignments, roughjs: 1 });
+    }, /Whiteboard package assigned to eager vendor: roughjs/u);
     await writePackage(
       3,
       'import { value as dep } from "fixture-2"; export const value = () => dep() + 30;',
@@ -1181,6 +1636,27 @@ await test("dependency chunks keep lower layers cached and reject graph drift", 
       'import { value as dep } from "fixture-3"; export const value = () => dep() + 1;',
     );
     await assert.rejects(buildFixture, /Vendor dependency reverses layers/u);
+    const optionalDirectory = path.join(root, "node_modules", "roughjs");
+    await mkdir(optionalDirectory, { recursive: true });
+    await writeFile(
+      path.join(optionalDirectory, "package.json"),
+      JSON.stringify({
+        name: "roughjs",
+        exports: "./index.mjs",
+      }),
+    );
+    await writeFile(
+      path.join(optionalDirectory, "index.mjs"),
+      "export const draw = () => Math.random();",
+    );
+    await writePackage(
+      1,
+      'import { draw } from "roughjs"; export const value = () => draw();',
+    );
+    await assert.rejects(
+      buildFixture,
+      /Eager vendor imports optional whiteboard module/u,
+    );
     await writePackage(1, "export const value = () => Date.now();");
     await writePackage(6, "export const value = () => Math.random();");
     await writeFile(

@@ -2951,6 +2951,21 @@
       "unavailable": "認証を利用できません",
       "waiting": "認証を待機中"
     },
+    "whiteboard": {
+      "close": "ホワイトボードを閉じる",
+      "closeAndClear": "ホワイトボードを閉じて消去",
+      "empty": "送信する前に何か描いてください。",
+      "exitFullscreen": "全画面表示を終了",
+      "fullscreen": "全画面表示",
+      "loadFailed": "ホワイトボードを読み込めませんでした",
+      "loading": "ホワイトボードを読み込み中…",
+      "localSaveFailed": "このデバイスに保存できませんでした。ページを再読み込みすると変更が失われる可能性があります。",
+      "retry": "再試行",
+      "submit": "送信",
+      "submitFailed": "ホワイトボードの画像を追加できませんでした。もう一度お試しください。",
+      "submitted": "メッセージに画像を追加しました",
+      "title": "ホワイトボード"
+    },
     "workflows": {
       "named": "ワークフロー {{title}}",
       "open": "ワークフロー {{title}} を開く"

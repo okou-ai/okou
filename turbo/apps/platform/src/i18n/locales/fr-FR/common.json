@@ -3016,6 +3016,21 @@
       "unavailable": "Autorisation indisponible",
       "waiting": "En attente d’autorisation"
     },
+    "whiteboard": {
+      "close": "Fermer le tableau blanc",
+      "closeAndClear": "Fermer et effacer le tableau blanc",
+      "empty": "Dessinez quelque chose avant de l'envoyer.",
+      "exitFullscreen": "Quitter le plein écran",
+      "fullscreen": "Plein écran",
+      "loadFailed": "Impossible de charger le tableau blanc",
+      "loading": "Chargement du tableau blanc…",
+      "localSaveFailed": "Impossible d'enregistrer sur cet appareil. L'actualisation peut entraîner la perte des modifications.",
+      "retry": "Réessayer",
+      "submit": "Envoyer",
+      "submitFailed": "Impossible d'ajouter l'image du tableau blanc. Veuillez réessayer.",
+      "submitted": "Image ajoutée au message",
+      "title": "Tableau blanc"
+    },
     "workflows": {
       "named": "Workflow {{title}}",
       "open": "Ouvrir le workflow {{title}}"

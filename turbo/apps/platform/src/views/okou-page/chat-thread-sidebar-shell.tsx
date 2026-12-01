@@ -4,9 +4,7 @@ import { cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
 import {
-  CHAT_THREAD_SIDEBAR_DEFAULT_SHARE,
-  CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH,
-  CHAT_THREAD_SIDEBAR_MIN_WIDTH,
+  chatThreadSidebarGeometry,
   chatThreadSidebarDefaultWidth,
   chatThreadSidebarResizing$,
   chatThreadSidebarResizeHandleRef$,
@@ -16,12 +14,13 @@ import { ResizeSeam } from "./resize-seam.tsx";
 import { SHEET_PANE_CORNERS } from "./workspace-inset.tsx";
 import { workspaceResizing$ } from "../../signals/chat-page/workspace-resize.ts";
 
-function sidebarWidthValue(width: number | null): string {
+function sidebarWidthValue(width: number | null, key: string): string {
+  const geometry = chatThreadSidebarGeometry(key);
   const preferred =
     width === null
-      ? `${Math.round(CHAT_THREAD_SIDEBAR_DEFAULT_SHARE * 100)}%`
+      ? `${Math.round(geometry.defaultShare * 100)}%`
       : `${width}px`;
-  return `clamp(${CHAT_THREAD_SIDEBAR_MIN_WIDTH}px, ${preferred}, calc(100% - ${CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH}px))`;
+  return `clamp(${geometry.minWidth}px, ${preferred}, calc(100% - ${geometry.minThreadWidth}px))`;
 }
 
 function chatThreadSidebarLayout(
@@ -29,8 +28,9 @@ function chatThreadSidebarLayout(
   resizing: boolean,
   animateEntry: boolean,
   open: boolean,
+  widthKey: string,
 ): { style: CSSProperties; transition: string } {
-  const widthValue = sidebarWidthValue(width);
+  const widthValue = sidebarWidthValue(width, widthKey);
   return {
     style: { "--chat-thread-sidebar-width": widthValue } as CSSProperties,
     transition:
@@ -64,10 +64,15 @@ function ChatThreadSidebarResizeHandle({
       label={t(($) => {
         return $.chat.threadSidebar.resize;
       })}
-      valueMin={CHAT_THREAD_SIDEBAR_MIN_WIDTH}
+      valueMin={chatThreadSidebarGeometry(widthKey).minWidth}
       valueNow={width}
       resizing={resizing}
-      className="absolute inset-y-0 right-[var(--chat-thread-sidebar-width)] hidden xl:block"
+      className={cn(
+        "absolute inset-y-0 right-[var(--chat-thread-sidebar-width)] hidden",
+        widthKey === "whiteboard"
+          ? "@min-[1000px]/utility-workspace:block"
+          : "xl:block",
+      )}
       widthKey={widthKey}
     />
   );
@@ -96,7 +101,9 @@ function sidebarPanelClassName({
   open,
   transition,
   workspace,
+  whiteboard,
 }: {
+  readonly whiteboard: boolean;
   readonly open: boolean;
   readonly transition: string;
   readonly workspace:
@@ -109,9 +116,17 @@ function sidebarPanelClassName({
     workspace?.pwaNavigation && !workspace.fullscreen && "[--okou-safe-b:0px]",
     transition,
     open
-      ? "flex-1 basis-0 xl:w-[var(--chat-thread-sidebar-width)] xl:flex-none xl:basis-[var(--chat-thread-sidebar-width)]"
+      ? cn(
+          "flex-1 basis-0",
+          whiteboard
+            ? "@min-[1000px]/utility-workspace:w-[var(--chat-thread-sidebar-width)] @min-[1000px]/utility-workspace:flex-none @min-[1000px]/utility-workspace:basis-[var(--chat-thread-sidebar-width)]"
+            : "xl:w-[var(--chat-thread-sidebar-width)] xl:flex-none xl:basis-[var(--chat-thread-sidebar-width)]",
+        )
       : "pointer-events-none w-0 flex-none basis-0",
-    open && "xl:border-l xl:border-border",
+    open &&
+      (whiteboard
+        ? "@min-[1000px]/utility-workspace:border-l @min-[1000px]/utility-workspace:border-border"
+        : "xl:border-l xl:border-border"),
   );
 }
 
@@ -150,6 +165,7 @@ export function ChatThreadSidebarShell({
     workspaceResizing,
     animateEntry,
     open,
+    widthKey,
   );
 
   const handle = open ? (
@@ -165,7 +181,14 @@ export function ChatThreadSidebarShell({
       <div
         className={cn(
           "min-w-0 min-h-0",
-          open ? "hidden xl:flex flex-1 basis-0" : "flex flex-1",
+          open
+            ? cn(
+                "hidden flex-1 basis-0",
+                widthKey === "whiteboard"
+                  ? "@min-[1000px]/utility-workspace:flex"
+                  : "xl:flex",
+              )
+            : "flex flex-1",
         )}
       >
         {children}
@@ -178,6 +201,7 @@ export function ChatThreadSidebarShell({
           open,
           transition,
           workspace,
+          whiteboard: widthKey === "whiteboard",
         })}
         aria-hidden={!open}
       >
@@ -197,7 +221,9 @@ export function ChatThreadSidebarShell({
       {workspace ? (
         <>
           {workspace.header}
-          <div className="relative flex min-h-0 min-w-0 flex-1">{panes}</div>
+          <div className="@container/utility-workspace relative flex min-h-0 min-w-0 flex-1">
+            {panes}
+          </div>
           {workspace.footer}
         </>
       ) : (

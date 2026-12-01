@@ -10,8 +10,21 @@ import {
   threadSidebarLayoutRootRef$,
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { ChatThreadSidebarShell } from "./chat-thread-sidebar-shell.tsx";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import {
+  activeWhiteboard$,
+  activeWhiteboardFullscreen$,
+  type WhiteboardSignals,
+} from "../../signals/okou-page/whiteboard.ts";
+import { WhiteboardPanel } from "./whiteboard-panel.tsx";
 import type { ReactNode } from "react";
-import { useGet, useSet, useLastLoadable } from "ccstate-react";
+import {
+  useGet,
+  useSet,
+  useLastLoadable,
+  useLastResolved,
+} from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Share2, UserPlus } from "lucide-react";
 import type { RouteKey } from "../../signals/route-paths.ts";
@@ -327,6 +340,27 @@ function SkillImportDialogMount() {
   return open ? <SkillImportDialog /> : null;
 }
 
+function whiteboardForWorkspace(
+  route: RouteKey | null,
+  whiteboard: WhiteboardSignals | null,
+  threads: readonly (ChatPanelSignals | null)[],
+): WhiteboardSignals | null {
+  if (!whiteboard) {
+    return null;
+  }
+  if (route === "chat") {
+    return threads.some((thread) => {
+      return thread !== null && thread.threadId === whiteboard.threadId;
+    })
+      ? whiteboard
+      : null;
+  }
+  return (route === "home" || route === "project") &&
+    whiteboard.threadId === undefined
+    ? whiteboard
+    : null;
+}
+
 function ChatWorkspace({
   children,
   header,
@@ -341,26 +375,43 @@ function ChatWorkspace({
   const route = useGet(activeRoute$);
   const threadSidebar = useGet(activeThreadSidebar$);
   const threadFullscreen = useGet(activeThreadSidebarFullscreen$);
+  const whiteboard = useGet(activeWhiteboard$);
+  const whiteboardFullscreen = useGet(activeWhiteboardFullscreen$);
+  const features = useLastResolved(featureSwitches$);
+  const left = useGet(currentLeftThread$);
+  const right = useGet(currentRightThread$);
+  const visibleWhiteboard = features?.[FeatureSwitchKey.ChatWhiteboard]
+    ? whiteboardForWorkspace(route, whiteboard, [left, right])
+    : null;
   // A route can change before its setup releases the previous thread graph.
-  const active = route === "chat" ? threadSidebar : null;
-  const fullscreen = active !== null && threadFullscreen;
+  const active = route === "chat" && !visibleWhiteboard ? threadSidebar : null;
+  const open = visibleWhiteboard !== null || active !== null;
+  const fullscreen = visibleWhiteboard
+    ? whiteboardFullscreen
+    : active !== null && threadFullscreen;
   return (
     <ChatThreadSidebarShell
       animateEntry={active?.animateEntry ?? true}
-      open={active !== null}
-      sidebar={active ? <ChatThreadSidebarPane /> : null}
+      open={open}
+      sidebar={
+        visibleWhiteboard ? (
+          <WhiteboardPanel
+            key={visibleWhiteboard.threadId ?? "new-chat"}
+            signals={visibleWhiteboard}
+          />
+        ) : active ? (
+          <ChatThreadSidebarPane />
+        ) : null
+      }
       // Each panel kind remembers its own width, so widening the browser or a
       // preview never carries over to a list.
-      widthKey={active?.target.type}
+      widthKey={visibleWhiteboard ? "whiteboard" : active?.target.type}
       workspace={{ header, footer, pwaNavigation, fullscreen }}
     >
       <WorkspaceInset
         surface="transparent"
         // The side panel, when open, holds the sheet's trailing corners.
-        className={cn(
-          SHEET_PANE_LEADING_CORNERS,
-          !active && "md:rounded-r-2xl",
-        )}
+        className={cn(SHEET_PANE_LEADING_CORNERS, !open && "md:rounded-r-2xl")}
       >
         {children}
       </WorkspaceInset>

@@ -22,6 +22,11 @@ import {
   dependencyVendorChunks,
   VENDOR_GROUP_IDS,
 } from "./scripts/vendor-chunks.ts";
+import { whiteboardAssetsPlugin } from "./scripts/whiteboard-assets.ts";
+import {
+  isWhiteboardModule,
+  WHITEBOARD_CHUNK,
+} from "./scripts/whiteboard-chunk.ts";
 import { workerDomGlobalsPlugin } from "./scripts/worker-dom-globals.ts";
 import { SENTRY_APPLICATION_KEY } from "./src/lib/sentry-application-key.ts";
 
@@ -86,6 +91,7 @@ export default defineConfig(({ command }) => ({
     devArtifactFetchProxy(),
     clerkCoreHtmlPlugin(),
     clerkUiAssetPlugin(),
+    whiteboardAssetsPlugin(),
     runtimeBuildInfoHtmlPlugin,
     vendor.plugin,
     applicationJavaScriptBundlePlugin(VENDOR_GROUP_IDS.length),
@@ -114,14 +120,18 @@ export default defineConfig(({ command }) => ({
       preserveEntrySignatures: false,
       output: {
         strictExecutionOrder: true,
-        // Keep optional KaTeX lazy. Vendor membership is generated from the
-        // dependency graph and stays fixed between reviewed manifest updates.
+        // Keep KaTeX and the whiteboard wrapper/exclusive dependencies lazy.
+        // Shared packages stay in the reviewed eager vendor graph.
         codeSplitting: {
           includeDependenciesRecursively: false,
           groups: [
             {
               name: APPLICATION_LAZY_CHUNK.name,
               test: APPLICATION_LAZY_CHUNK.modulePattern,
+            },
+            {
+              name: WHITEBOARD_CHUNK.name,
+              test: isWhiteboardModule,
             },
             ...vendor.groups,
           ],

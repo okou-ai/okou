@@ -1,4 +1,5 @@
 import { command, computed } from "ccstate";
+import { dismissWhiteboard$ } from "../okou-page/whiteboard.ts";
 import {
   currentLeftThread$,
   currentRightThread$,
@@ -207,6 +208,7 @@ export const threadSidebarLayoutRootRef$ = onRef(
 
 const closeOtherThreadSidebars$ = command(
   ({ get, set }, thread: ChatPanelSignals): void => {
+    set(dismissWhiteboard$);
     for (const other of [get(currentLeftThread$), get(currentRightThread$)]) {
       if (other && other.threadId !== thread.threadId) {
         set(other.sidebar.dismiss$);

@@ -2951,6 +2951,21 @@
       "unavailable": "Otorisasi tidak tersedia",
       "waiting": "Menunggu otorisasi"
     },
+    "whiteboard": {
+      "close": "Tutup papan tulis",
+      "closeAndClear": "Tutup dan bersihkan papan tulis",
+      "empty": "Gambarlah sesuatu sebelum mengirim.",
+      "exitFullscreen": "Keluar dari layar penuh",
+      "fullscreen": "Layar penuh",
+      "loadFailed": "Tidak dapat memuat papan tulis",
+      "loading": "Memuat papan tulis…",
+      "localSaveFailed": "Tidak dapat menyimpan di perangkat ini. Memuat ulang halaman dapat menghilangkan perubahan.",
+      "retry": "Coba lagi",
+      "submit": "Kirim",
+      "submitFailed": "Tidak dapat menambahkan gambar papan tulis. Silakan coba lagi.",
+      "submitted": "Gambar ditambahkan ke pesan",
+      "title": "Papan tulis"
+    },
     "workflows": {
       "named": "Alur kerja {{title}}",
       "open": "Buka alur kerja {{title}}"

@@ -3016,6 +3016,21 @@
       "unavailable": "Autorización no disponible",
       "waiting": "Esperando autorización"
     },
+    "whiteboard": {
+      "close": "Cerrar pizarra",
+      "closeAndClear": "Cerrar y borrar la pizarra",
+      "empty": "Dibuja algo antes de enviar.",
+      "exitFullscreen": "Salir de pantalla completa",
+      "fullscreen": "Pantalla completa",
+      "loadFailed": "No se ha podido cargar la pizarra",
+      "loading": "Cargando pizarra…",
+      "localSaveFailed": "No se ha podido guardar en este dispositivo. Al actualizar la página se pueden perder los cambios.",
+      "retry": "Reintentar",
+      "submit": "Enviar",
+      "submitFailed": "No se ha podido añadir la imagen de la pizarra. Inténtalo de nuevo.",
+      "submitted": "Imagen añadida al mensaje",
+      "title": "Pizarra"
+    },
     "workflows": {
       "named": "Flujo de trabajo {{title}}",
       "open": "Abrir flujo de trabajo {{title}}"

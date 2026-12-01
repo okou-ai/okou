@@ -2951,6 +2951,21 @@
       "unavailable": "授權無法使用",
       "waiting": "等待授權"
     },
+    "whiteboard": {
+      "close": "關閉白板",
+      "closeAndClear": "關閉並清空白板",
+      "empty": "請先繪製內容再送出。",
+      "exitFullscreen": "結束全螢幕",
+      "fullscreen": "全螢幕",
+      "loadFailed": "無法載入白板",
+      "loading": "正在載入白板…",
+      "localSaveFailed": "無法在此裝置上儲存。重新整理頁面可能會遺失變更。",
+      "retry": "重試",
+      "submit": "送出",
+      "submitFailed": "無法新增白板圖片。請再試一次。",
+      "submitted": "圖片已新增至訊息",
+      "title": "白板"
+    },
     "workflows": {
       "named": "工作流 {{title}}",
       "open": "開啟工作流 {{title}}"

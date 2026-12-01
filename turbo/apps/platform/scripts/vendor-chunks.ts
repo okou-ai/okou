@@ -2,6 +2,10 @@ import type { Plugin } from "vite";
 
 import { isVendorModule } from "./single-bundle.ts";
 import manifest from "./vendor-groups.json";
+import {
+  isWhiteboardModule,
+  WHITEBOARD_PACKAGE_NAMES,
+} from "./whiteboard-chunk.ts";
 
 export const VENDOR_GROUP_IDS = [1, 2, 3, 4, 5] as const;
 
@@ -28,10 +32,14 @@ function vendorPackageName(moduleId: string): string | undefined {
     : segments[0];
 }
 
-export function dependencyVendorChunks(
-  packageGroups: Readonly<Record<string, number>> = manifest.packages,
-) {
-  const assignments = new Map(Object.entries(packageGroups));
+function validateVendorAssignments(
+  assignments: ReadonlyMap<string, number>,
+): void {
+  for (const name of WHITEBOARD_PACKAGE_NAMES) {
+    if (assignments.has(name)) {
+      throw new Error(`Whiteboard package assigned to eager vendor: ${name}`);
+    }
+  }
   for (const [name, group] of assignments) {
     if (
       !Number.isInteger(group) ||
@@ -41,6 +49,13 @@ export function dependencyVendorChunks(
       throw new Error(`Invalid vendor group for ${name}: ${group}`);
     }
   }
+}
+
+export function dependencyVendorChunks(
+  packageGroups: Readonly<Record<string, number>> = manifest.packages,
+) {
+  const assignments = new Map(Object.entries(packageGroups));
+  validateVendorAssignments(assignments);
 
   function groupFor(moduleId: string): number | undefined {
     const name = vendorPackageName(moduleId);
@@ -78,6 +93,11 @@ export function dependencyVendorChunks(
           ...info.importedIds,
           ...info.dynamicallyImportedIds,
         ]) {
+          if (isWhiteboardModule(dependencyId)) {
+            this.error(
+              `Eager vendor imports optional whiteboard module: ${id} -> ${dependencyId}`,
+            );
+          }
           const dependencyGroup = groupFor(dependencyId);
           if (dependencyGroup !== undefined && dependencyGroup > sourceGroup) {
             this.error(

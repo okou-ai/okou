@@ -3016,6 +3016,21 @@
       "unavailable": "Autorizzazione non disponibile",
       "waiting": "In attesa di autorizzazione"
     },
+    "whiteboard": {
+      "close": "Chiudi lavagna",
+      "closeAndClear": "Chiudi e svuota la lavagna",
+      "empty": "Disegna qualcosa prima di inviare.",
+      "exitFullscreen": "Esci dallo schermo intero",
+      "fullscreen": "Schermo intero",
+      "loadFailed": "Impossibile caricare la lavagna",
+      "loading": "Caricamento della lavagna…",
+      "localSaveFailed": "Impossibile salvare su questo dispositivo. Ricaricando la pagina potresti perdere le modifiche.",
+      "retry": "Riprova",
+      "submit": "Invia",
+      "submitFailed": "Impossibile aggiungere l'immagine della lavagna. Riprova.",
+      "submitted": "Immagine aggiunta al messaggio",
+      "title": "Lavagna"
+    },
     "workflows": {
       "named": "Flusso di lavoro {{title}}",
       "open": "Apri flusso di lavoro {{title}}"
