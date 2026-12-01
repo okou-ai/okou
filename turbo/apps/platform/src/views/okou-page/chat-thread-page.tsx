@@ -406,23 +406,6 @@ type UserMessageAnnotationRenderPart = Extract<
   { readonly type: "source" | "automation" }
 >;
 
-type UserMessageHiddenPart = Extract<
-  UserMessageRenderPart["part"],
-  {
-    readonly type: "source" | "automation" | "model";
-  }
->;
-
-function isUserMessageHiddenPart(
-  part: UserMessageRenderPart["part"],
-): part is UserMessageHiddenPart {
-  return (
-    part.type === "source" ||
-    part.type === "automation" ||
-    part.type === "model"
-  );
-}
-
 function runModelDisplayName(
   t: TFunction<"common">,
   selection: ChatRunModelSelection,
@@ -7482,27 +7465,16 @@ function UserMessagePartView({
 function UserMessageView({
   threadId,
   document,
-  elevatedFileIds,
+  bodyParts,
 }: {
   threadId: string;
   document: UserMessageRenderDocument;
-  elevatedFileIds: ReadonlySet<string>;
+  bodyParts: readonly UserMessageContentRenderPart[];
 }) {
   const partOccurrences = new Map<string, number>();
   const chatRunSourceTitle = document.parts.find((renderPart) => {
     return renderPart.type === "source" && renderPart.kind === "chat";
   })?.part.titleSnapshot;
-  const bodyParts = document.parts.filter(
-    (renderPart): renderPart is UserMessageContentRenderPart => {
-      return (
-        !isUserMessageHiddenPart(renderPart.part) &&
-        !isElevatedUserMessagePart(renderPart, elevatedFileIds)
-      );
-    },
-  );
-  if (bodyParts.length === 0 && !document.visualizationPreferences) {
-    return null;
-  }
   const renderedParts: ReactNode[] = [];
   let index = 0;
   while (index < bodyParts.length) {
@@ -7560,15 +7532,6 @@ function UserMessageView({
   );
 }
 
-function isElevatedUserMessagePart(
-  renderPart: UserMessageRenderPart,
-  elevatedFileIds: ReadonlySet<string>,
-): boolean {
-  return (
-    renderPart.type === "file" && elevatedFileIds.has(renderPart.part.fileId)
-  );
-}
-
 function UserMessageContent({
   threadId,
   document,
@@ -7594,14 +7557,21 @@ function UserMessageContent({
       return attachment.id ? [attachment.id] : [];
     }),
   );
-  const hasBody =
-    document.visualizationPreferences !== undefined ||
-    document.parts.some((renderPart) => {
+  const bodyParts = document.parts.filter(
+    (renderPart): renderPart is UserMessageContentRenderPart => {
       return (
-        !isUserMessageHiddenPart(renderPart.part) &&
-        !isElevatedUserMessagePart(renderPart, elevatedFileIds)
+        renderPart.type !== "source" &&
+        renderPart.type !== "automation" &&
+        renderPart.type !== "model" &&
+        !(
+          renderPart.type === "file" &&
+          elevatedFileIds.has(renderPart.part.fileId)
+        )
       );
-    });
+    },
+  );
+  const hasBody =
+    bodyParts.length > 0 || document.visualizationPreferences !== undefined;
 
   return (
     <>
@@ -7623,7 +7593,7 @@ function UserMessageContent({
               <UserMessageView
                 threadId={threadId}
                 document={document}
-                elevatedFileIds={elevatedFileIds}
+                bodyParts={bodyParts}
               />
             </div>
           </ChatUserMessageBubble>
