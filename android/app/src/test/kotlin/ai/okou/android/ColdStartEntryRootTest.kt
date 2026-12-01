@@ -2,7 +2,9 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.UsagePackCredits
+import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
@@ -46,6 +48,25 @@ import org.robolectric.annotation.Config
 
 class UnverifiedColdStartEntryApplication : PendingWorkspaceApplication() {
     override val seedChats = false
+}
+
+class ColdStartInstructionsApplication : PendingWorkspaceApplication() {
+    override val seedChats = false
+    val instructionsRequested = CompletableDeferred<Unit>()
+    val instructionsResponse = CompletableDeferred<PersonalInstructions>()
+
+    override fun createWorkspaceSession(
+        identity: WorkspaceIdentity,
+        tokens: WorkspaceTokenProvider,
+    ): WorkspaceSession {
+        val session = super.createWorkspaceSession(identity, tokens)
+        return object : WorkspaceSession by session {
+            override suspend fun personalInstructions(): PersonalInstructions {
+                instructionsRequested.complete(Unit)
+                return instructionsResponse.await()
+            }
+        }
+    }
 }
 
 class ScopedSearchColdStartEntryApplication : FreshWorkspaceAccessApplication() {
@@ -170,6 +191,58 @@ class ColdStartEntryRootTest {
             selection,
             query.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
         )
+    }
+
+    @Test
+    @Config(application = ColdStartInstructionsApplication::class)
+    fun instructionsKeepTheVisibleSkeletonWhileTheScopedReadTakesOver() {
+        val instructionsApp = app as ColdStartInstructionsApplication
+        val session = compose.runOnIdle {
+            ViewModelProvider(compose.activity)[SessionModel::class.java]
+        }
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText(app.getString(R.string.instructions_title)).performClick()
+        val skeleton =
+            compose.onNodeWithContentDescription(app.getString(R.string.instructions_loading))
+        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+        skeleton.assertIsDisplayed()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { app.organizationResponse.complete(Unit) }
+            compose.waitUntil(10_000) {
+                session.uiState.value.opening is OpeningWorkspace.Authorized
+            }
+            // Render the handoff without advancing through a fresh skeleton delay.
+            repeat(6) {
+                shadowOf(Looper.getMainLooper()).idle()
+                compose.mainClock.advanceTimeByFrame()
+            }
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                instructionsApp.instructionsRequested.isCompleted
+            }
+            compose.mainClock.advanceTimeByFrame()
+            skeleton.assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+
+        compose.runOnIdle {
+            instructionsApp.instructionsResponse.complete(
+                PersonalInstructions(
+                    "org-a",
+                    "user-a",
+                    "Saved instructions",
+                    "2026-11-14T00:00:00Z",
+                    "v1",
+                ),
+            )
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag("instructions_editor"), 10_000)
+        compose.onNodeWithTag("instructions_editor").assertTextContains("Saved instructions")
+        skeleton.assertDoesNotExist()
     }
 
     @Test

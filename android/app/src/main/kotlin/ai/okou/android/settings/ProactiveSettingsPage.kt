@@ -9,7 +9,6 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
-import ai.okou.android.markContentReadStart
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.TimezonePicker
 import ai.okou.android.preferences.TimezoneScheduleFeedback
@@ -79,7 +78,7 @@ internal fun ProactiveSettingsPage(
             .collect { model?.refresh() }
     }
 
-    val pending = remember { ProactiveSettingState(initialReadStartedAt = markContentReadStart()) }
+    val pending = remember { ProactiveSettingState() }
     val morningRead = model?.morningBrief?.state?.collectAsStateWithLifecycle()?.value ?: pending
     val suggestionsRead = model?.suggestions?.state?.collectAsStateWithLifecycle()?.value ?: pending
     val morning = if (startupReadFailed) morningRead.copy(readFailed = true) else morningRead
@@ -119,7 +118,10 @@ internal fun ProactiveSettingsPage(
         SettingsGroup {
             if (morning.loading)
                 ProactiveSettingPlaceholder(
-                    rememberContentReadSkeleton(morning.initialReadStartedAt),
+                    rememberContentReadSkeleton(
+                        morning.initialReadStartedAt,
+                        waitingForWorkspace = model == null,
+                    ),
                 )
             else
                 MorningBriefRow(
@@ -131,7 +133,10 @@ internal fun ProactiveSettingsPage(
                 HorizontalDivider()
                 if (suggestions.loading)
                     ProactiveSettingPlaceholder(
-                        rememberContentReadSkeleton(suggestions.initialReadStartedAt),
+                        rememberContentReadSkeleton(
+                            suggestions.initialReadStartedAt,
+                            waitingForWorkspace = model == null,
+                        ),
                     )
                 else {
                     SuggestionsRow(

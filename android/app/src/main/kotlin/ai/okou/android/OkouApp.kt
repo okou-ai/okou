@@ -324,7 +324,7 @@ internal fun OkouApp(
     var restoreArtifactEntryFocus by remember { mutableStateOf(false) }
     val artifactsOpen = navigation.artifacts != null
     val searchArtifactId = navigation.artifacts?.searchResultId
-    val artifactSource = navigation.artifacts?.sourceId.takeIf { artifacts != null }
+    val artifactSource = navigation.artifacts?.sourceId
     val showArtifacts = artifactsOpen && artifactSource == null
     val composerInput = composer?.uiState?.collectAsStateWithLifecycle()
     val settings = navigation.settings
@@ -1163,7 +1163,7 @@ internal fun OkouApp(
         if (target is WorkspaceTarget.Chat && !showArtifacts && !showWorkflows) {
             val pending = pendingNewChat
             if (artifactSource != null) {
-                if (thread != null) chats?.history?.open(thread)
+                if (thread != null) listOwner?.history?.open(thread)
                 else if (list.listPhase == ChatReadPhase.Ready) {
                     navigation =
                         navigation.copy(artifacts = navigation.artifacts?.copy(sourceId = null))

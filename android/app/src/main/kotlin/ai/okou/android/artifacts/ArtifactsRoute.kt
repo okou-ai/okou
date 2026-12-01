@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.IOException
+import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.filterNotNull
@@ -73,10 +75,7 @@ internal fun ArtifactsRoute(
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     val modelState = model?.state?.collectAsStateWithLifecycle()
-    val pending = remember {
-        ArtifactCatalogState(initialReadRound = ArtifactCatalogReadRound(markContentReadStart()))
-    }
-    val state = modelState?.value ?: pending
+    val state = modelState?.value ?: remember { ArtifactCatalogState() }
     val position = rememberLazyListState()
     val focus = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
@@ -86,6 +85,17 @@ internal fun ArtifactsRoute(
     val returnFocus = remember(model, searchArtifactId) { DirectoryReturnFocus() }
     val saveLauncher = model?.let { rememberArtifactSaveLauncher(it, page) }
     val selectedId = searchArtifactId ?: page.selectedId
+    val previewStartupRead =
+        remember(selectedId) {
+            selectedId
+                ?.takeIf { model == null }
+                ?.let {
+                    ArtifactPreviewState(it, null, readStartedAt = markContentReadStart())
+                }
+        }
+    val previewRecovery = startupRecovery.takeIf {
+        selectedId != null && state.preview?.takeIf { it.id == selectedId }?.hasReadResult != true
+    }
     val gallery = model?.previewVisit?.takeIf { it.initialLink == selectedId }
 
     fun catalogQuery(filter: ArtifactFilter, previousKeyword: String) =
@@ -162,7 +172,7 @@ internal fun ArtifactsRoute(
         if (wide || selectedId == null) {
             ArtifactCatalogList(
                 model,
-                state.takeIf { model != null } ?: pending.copy(query = visibleQuery),
+                state,
                 refreshSnackbar,
                 input,
                 visibleQuery,
@@ -178,7 +188,7 @@ internal fun ArtifactsRoute(
                     }
                 },
                 position = position,
-                startupRecovery = startupRecovery,
+                startupRecovery = startupRecovery.takeIf { previewRecovery == null },
                 selectedId = selectedId,
                 returnFocus = returnFocus,
                 onSelect = { item, visit ->
@@ -205,33 +215,52 @@ internal fun ArtifactsRoute(
             )
         }
         if (wide) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        if (selectedId != null && model != null && saveLauncher != null) {
+        if (selectedId != null) {
             Column(Modifier.weight(1f)) {
                 val backLabel =
                     if (searchArtifactId == null) R.string.artifact_return_list
                     else R.string.chat_search_close_artifact_preview
                 val openingFilter = gallery?.query?.filter ?: ArtifactFilter.All
                 val scopeTitle =
-                    stringResource(
-                        when {
-                            searchArtifactId != null -> R.string.chat_search_preview_scope
-                            openingFilter == ArtifactFilter.All -> R.string.artifact_title
-                            else -> openingFilter.label()
-                        },
+                    when {
+                        searchArtifactId != null -> R.string.chat_search_preview_scope
+                        openingFilter == ArtifactFilter.All -> R.string.artifact_title
+                        else -> openingFilter.label()
+                    }
+                if (model != null && saveLauncher != null && previewRecovery == null) {
+                    ArtifactSelectionPreview(
+                        model,
+                        state,
+                        page,
+                        selectedId,
+                        wide,
+                        saveLauncher,
+                        onBack = ::back,
+                        backLabel = backLabel,
+                        threads = threads,
+                        onSource = onSource,
+                        scopeTitle = stringResource(scopeTitle),
+                        startupReadStartedAt = previewStartupRead?.readStartedAt,
                     )
-                ArtifactSelectionPreview(
-                    model,
-                    state,
-                    page,
-                    selectedId,
-                    wide,
-                    saveLauncher,
-                    onBack = ::back,
-                    backLabel = backLabel,
-                    threads = threads,
-                    onSource = onSource,
-                    scopeTitle = scopeTitle,
-                )
+                } else {
+                    ArtifactToolbar(scopeTitle, backLabel, ::back)
+                    if (previewRecovery != null) {
+                        Box(Modifier.padding(horizontal = 16.dp)) { previewRecovery() }
+                    } else {
+                        ArtifactPreview(
+                            previewStartupRead,
+                            rememberScrollState(),
+                            wide,
+                            source = null,
+                            restoreSourceFocus = false,
+                            onSourceFocusRestored = {},
+                            onSource = {},
+                            saveResult = null,
+                            sharing = false,
+                            shareSnackbar = null,
+                        )
+                    }
+                }
             }
         } else if (wide) {
             Box(
@@ -287,6 +316,7 @@ internal fun ArtifactSelectionPreview(
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ConfirmedChat) -> Unit)? = null,
     scopeTitle: String? = null,
+    startupReadStartedAt: TimeMark? = null,
 ) {
     val gallery = model.previewVisit?.takeIf { it.initialLink == selectedId }
     if (gallery != null) {
@@ -309,7 +339,19 @@ internal fun ArtifactSelectionPreview(
     key(selectedId) {
         val id = selectedId
         val restoreSourceFocus = page.restoreSourceArtifactId == id
-        val preview = state.preview?.takeIf { it.id == id }
+        val current = state.preview?.takeIf { it.id == id }
+        var startupStart by remember { mutableStateOf(startupReadStartedAt) }
+        val preview =
+            when {
+                current?.content != null || current?.problem != null -> {
+                    if (startupStart != null) SideEffect { startupStart = null }
+                    current
+                }
+                startupStart != null ->
+                    current?.copy(readStartedAt = startupStart)
+                        ?: ArtifactPreviewState(id, null, readStartedAt = startupStart)
+                else -> current
+            }
         val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
         val imagePreview = preview ?: ArtifactPreviewState(id, null)
         val export =

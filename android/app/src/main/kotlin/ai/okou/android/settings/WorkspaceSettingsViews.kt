@@ -14,7 +14,6 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItemCategory
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.markContentReadStart
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentReadSkeleton
@@ -242,14 +241,7 @@ internal fun WorkspaceSettingsDataPage(
     startupReadFailed: Boolean = false,
 ) {
     val modelState = model?.uiState?.collectAsStateWithLifecycle()
-    val pending = remember {
-        val startedAt = markContentReadStart()
-        WorkspaceSettingsState(
-            accounts = SettingsRead(initialReadStartedAt = startedAt),
-            usagePack = SettingsRead(initialReadStartedAt = startedAt),
-        )
-    }
-    val current = modelState?.value ?: pending
+    val current = modelState?.value ?: remember { WorkspaceSettingsState() }
     val state =
         if (startupReadFailed) {
             current.copy(
@@ -260,8 +252,16 @@ internal fun WorkspaceSettingsDataPage(
         } else current
     when (destination) {
         SettingsDestination.ModelAccounts ->
-            ModelAccounts(workspace, state, viewportHeight, { model?.activate(it) }, actionsEnabled)
-        SettingsDestination.CreditBalance -> CreditBalance(workspace, state)
+            ModelAccounts(
+                workspace,
+                state,
+                viewportHeight,
+                { model?.activate(it) },
+                actionsEnabled,
+                waitingForWorkspace = model == null,
+            )
+        SettingsDestination.CreditBalance ->
+            CreditBalance(workspace, state, waitingForWorkspace = model == null)
         else -> Unit
     }
 }
@@ -382,6 +382,7 @@ internal fun ModelAccounts(
     viewportHeight: Dp,
     activateAccount: (String) -> Unit,
     actionsEnabled: Boolean = true,
+    waitingForWorkspace: Boolean = false,
 ) {
     val accounts = state.accounts.value
     if (accounts?.isEmpty() == true) {
@@ -403,7 +404,11 @@ internal fun ModelAccounts(
     when {
         accounts == null && state.accounts.unavailable -> SettingsReadError()
         accounts == null -> {
-            val showSkeleton = rememberContentReadSkeleton(state.accounts.initialReadStartedAt)
+            val showSkeleton =
+                rememberContentReadSkeleton(
+                    state.accounts.initialReadStartedAt,
+                    waitingForWorkspace,
+                )
             ModelAccountProvider.entries.forEach { provider ->
                 SettingsSection(provider.name) { SettingsPlaceholder(visible = showSkeleton) }
             }
@@ -625,6 +630,7 @@ private fun resetLabel(value: Instant, locale: Locale): String {
 private fun CreditBalance(
     workspace: String,
     state: WorkspaceSettingsState,
+    waitingForWorkspace: Boolean,
 ) {
     val member = state.usagePack.value
     val shared = state.workspaceCredits.value
@@ -638,7 +644,7 @@ private fun CreditBalance(
                     stringResource(R.string.settings_credit_bonus) to member.bonusCredits,
                 ),
             )
-        } else CreditReadState(state.usagePack)
+        } else CreditReadState(state.usagePack, waitingForWorkspace)
     }
     if (state.showWorkspaceCredits) {
         SettingsSection(stringResource(R.string.settings_credit_workspace)) {
@@ -664,17 +670,20 @@ private fun CreditBalance(
                         stringResource(label) to credits
                     },
                 )
-            } else CreditReadState(state.workspaceCredits)
+            } else CreditReadState(state.workspaceCredits, waitingForWorkspace)
         }
     }
     SettingsWebAction(stringResource(R.string.settings_credit_web), "usage")
 }
 
 @Composable
-private fun CreditReadState(state: SettingsRead<*>) {
+private fun CreditReadState(state: SettingsRead<*>, waitingForWorkspace: Boolean) {
     if (state.initialFailure) {
         SettingsReadError()
-    } else SettingsPlaceholder(visible = rememberContentReadSkeleton(state.initialReadStartedAt))
+    } else
+        SettingsPlaceholder(
+            visible = rememberContentReadSkeleton(state.initialReadStartedAt, waitingForWorkspace),
+        )
 }
 
 @Composable

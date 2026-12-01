@@ -8,7 +8,6 @@ import ai.okou.android.R
 import ai.okou.android.ReadFailureIllustration
 import ai.okou.android.SettingsSheet
 import ai.okou.android.canAdoptConfirmedForm
-import ai.okou.android.markContentReadStart
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormSupportingLineHeight
 import ai.okou.android.rememberContentReadSkeleton
@@ -126,10 +125,7 @@ internal fun PersonalInstructionsSettings(
     startupReadFailed: Boolean = false,
 ) {
     val modelState = model?.uiState?.collectAsStateWithLifecycle()
-    val pending = remember {
-        PersonalInstructionsState(initialReadStartedAt = markContentReadStart())
-    }
-    val state = modelState?.value ?: pending
+    val state = modelState?.value ?: remember { PersonalInstructionsState() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var opened by rememberSettingsFlag()
     if (model != null)
@@ -314,7 +310,11 @@ internal fun PersonalInstructionsSettings(
                 editing == null &&
                     state.phase in setOf(InstructionsPhase.Idle, InstructionsPhase.Loading)
             if (loading && !startupReadFailed) {
-                val showSkeleton = rememberContentReadSkeleton(state.initialReadStartedAt)
+                val showSkeleton =
+                    rememberContentReadSkeleton(
+                        state.initialReadStartedAt,
+                        waitingForWorkspace = model == null,
+                    )
                 val label = stringResource(R.string.instructions_loading)
                 Column {
                     Box(

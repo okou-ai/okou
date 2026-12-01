@@ -12,7 +12,6 @@ import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.hasPendingSearchText
-import ai.okou.android.markContentReadStart
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -125,7 +124,6 @@ internal fun ConnectorsPage(
     val modelState = model?.uiState?.collectAsStateWithLifecycle()
     val pending = remember { ConnectorUiState() }
     val state = modelState?.value ?: pending
-    val pendingStartedAt = remember { markContentReadStart() }
     val route = rememberConnectorDirectory(initialSlug)
     val discoverPosition = rememberLazyListState()
     val connectedPosition = rememberLazyListState()
@@ -225,7 +223,7 @@ internal fun ConnectorsPage(
                 returnFocus = returnFocus,
                 onBack = ::back,
                 editQuery = ::setQuery,
-                pendingStartedAt = pendingStartedAt.takeIf { model == null },
+                waitingForWorkspace = model == null,
                 startupRecovery = startupRecovery,
                 setCategory = ::setCategory,
                 open = { entry ->
@@ -335,7 +333,7 @@ private fun ConnectorDirectory(
     returnFocus: DirectoryReturnFocus,
     onBack: () -> Unit,
     editQuery: (TextFieldValue) -> Unit,
-    pendingStartedAt: kotlin.time.TimeMark?,
+    waitingForWorkspace: Boolean,
     startupRecovery: (@Composable () -> Unit)?,
     setCategory: (String?) -> Unit,
     open: (ConnectorEntry) -> Unit,
@@ -427,7 +425,12 @@ private fun ConnectorDirectory(
                     ?.minByOrNull { it.elapsedNow() }
         }
     val showSkeleton =
-        key(route.connected, filter) { rememberContentReadSkeleton(startedAt ?: pendingStartedAt) }
+        entries == null &&
+            failure == null &&
+            startupRecovery == null &&
+            key(route.connected, filter) {
+                rememberContentReadSkeleton(startedAt, waitingForWorkspace)
+            }
     val notices =
         when {
             entries == null || failure == ConnectorReadFailure.Unavailable -> emptyList()

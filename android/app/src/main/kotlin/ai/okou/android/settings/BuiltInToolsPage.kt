@@ -11,7 +11,6 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.api.generated.imageToolOptions
 import ai.okou.android.api.generated.publicImageToolOptions
-import ai.okou.android.markContentReadStart
 import ai.okou.android.rememberContentReadSkeleton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,10 +50,7 @@ internal fun BuiltInToolsPage(
     onFeedbackInOverlay: (Boolean) -> Unit,
 ) {
     val modelState = model?.state?.collectAsStateWithLifecycle()
-    val pending = remember {
-        BuiltInToolsState(catalog = SettingsRead(initialReadStartedAt = markContentReadStart()))
-    }
-    val state = modelState?.value ?: pending
+    val state = modelState?.value ?: remember { BuiltInToolsState() }
     LifecycleResumeEffect(model) {
         model?.show()
         onPauseOrDispose { model?.hidePage() }
@@ -84,7 +80,11 @@ internal fun BuiltInToolsPage(
             else
                 SettingsPlaceholder(
                     stringResource(R.string.settings_data_tools),
-                    visible = rememberContentReadSkeleton(state.catalog.initialReadStartedAt),
+                    visible =
+                        rememberContentReadSkeleton(
+                            state.catalog.initialReadStartedAt,
+                            waitingForWorkspace = model == null,
+                        ),
                 )
         } else {
             Box(Modifier.fillMaxWidth()) {

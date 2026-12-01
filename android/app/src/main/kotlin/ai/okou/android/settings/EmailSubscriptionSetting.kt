@@ -10,7 +10,6 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
-import ai.okou.android.markContentReadStart
 import ai.okou.android.rememberContentReadSkeleton
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.padding
@@ -74,7 +73,6 @@ private fun EmailSubscriptionSheet(
     val active = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     val modelState = model?.state?.collectAsStateWithLifecycle()
     val state = modelState?.value ?: remember { EmailSubscriptionState() }
-    val pendingStartedAt = remember { markContentReadStart() }
     val snackbar = remember(model) { SnackbarHostState() }
     PaneFeedback(
         listOf(
@@ -121,8 +119,8 @@ private fun EmailSubscriptionSheet(
                     stringResource(R.string.settings_email_refreshing),
                     visible =
                         rememberContentReadSkeleton(
-                            if (model == null) pendingStartedAt
-                            else state.read.initialReadStartedAt,
+                            state.read.initialReadStartedAt,
+                            waitingForWorkspace = model == null,
                         ),
                 ) {
                     EmailSubscriptionSwitch(checked = null, email = "", onCheckedChange = null)

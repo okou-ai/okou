@@ -17,7 +17,6 @@ import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowDetailVisibility
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
-import ai.okou.android.markContentReadStart
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -157,8 +156,7 @@ internal fun WorkflowScreen(
     onOpenChat: (runId: String, threadId: String) -> Unit,
     directEntry: Boolean = false,
 ) {
-    val pending = remember { WorkflowState(catalogStartedAt = markContentReadStart()) }
-    val state = state ?: pending
+    val state = state ?: remember { WorkflowState() }
     val wide = listWidth != null
     val focus = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
@@ -308,6 +306,7 @@ internal fun WorkflowScreen(
                     onCreateFocusRestored = onDraftFocusRestored,
                     canNavigate = canNavigate && !handoffPending,
                     canCreate = actionsEnabled && model != null,
+                    waitingForWorkspace = model == null,
                     startupRecovery = startupRecovery,
                     keepCreateFocus =
                         canNavigate &&
@@ -497,6 +496,7 @@ private fun WorkflowDirectory(
     modifier: Modifier,
     canNavigate: Boolean,
     canCreate: Boolean,
+    waitingForWorkspace: Boolean,
     startupRecovery: (@Composable () -> Unit)?,
     keepCreateFocus: Boolean,
     createError: Int?,
@@ -645,7 +645,9 @@ private fun WorkflowDirectory(
                     catalog == null && startupRecovery != null ->
                         Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
                     catalog == null -> {
-                        if (rememberContentReadSkeleton(state.catalogStartedAt)) {
+                        if (
+                            rememberContentReadSkeleton(state.catalogStartedAt, waitingForWorkspace)
+                        ) {
                             WorkflowDirectorySkeleton(Modifier.padding(horizontal = 16.dp))
                         }
                     }

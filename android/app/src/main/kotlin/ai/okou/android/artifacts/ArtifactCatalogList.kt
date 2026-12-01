@@ -242,7 +242,11 @@ internal fun ArtifactCatalogList(
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { startupRecovery() }
             return@Column
         }
-        val showSkeleton = rememberArtifactCatalogSkeleton(current)
+        val showSkeleton =
+            page == null &&
+                key(query) {
+                    rememberArtifactCatalogSkeleton(current, waitingForWorkspace = model == null)
+                }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val viewport = (maxHeight - 20.dp).coerceAtLeast(0.dp)
             LazyColumn(
@@ -388,9 +392,12 @@ internal class CatalogRowPositionNode : Modifier.Node(), BringIntoViewModifierNo
 }
 
 @Composable
-internal fun rememberArtifactCatalogSkeleton(state: ArtifactCatalogState?): Boolean {
+internal fun rememberArtifactCatalogSkeleton(
+    state: ArtifactCatalogState?,
+    waitingForWorkspace: Boolean = false,
+): Boolean {
     val round = state?.initialReadRound?.takeIf { state.catalog == null }
-    return key(round) { rememberContentReadSkeleton(round?.startedAt) }
+    return rememberContentReadSkeleton(round?.startedAt, waitingForWorkspace, readScope = round)
 }
 
 @Composable
