@@ -12,3 +12,4 @@ src/signals/routes/__tests__/data-router-accounting-public-run.test.ts	data-rout
 src/signals/routes/__tests__/data-router-accounting-public-run.test.ts	data-router-005 (1/2)	first-overlimit-held	383.3,360.9,434.6	383.3	434.6	check-failures	3
 src/signals/routes/__tests__/data-router-accounting-public-run.test.ts	data-router-005 (2/2)	first-overlimit-held	948.4,923.7,896.6	923.7	948.4	1000	0
 src/signals/routes/__tests__/data-router-accounting-public-run.test.ts	data-router-001	first-accepted	800.2,778.5,776.7	778.5	800.2	1000	0
+src/signals/routes/__tests__/codex-admission-public-run.test.ts	chat-events-pi-codex-credentials-002	first-accepted	681.0,769.1,639.3	681.0	769.1	800	0
