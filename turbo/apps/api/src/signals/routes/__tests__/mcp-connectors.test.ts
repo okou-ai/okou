@@ -45,6 +45,7 @@ import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import {
   createConnectorBddApi,
   mockAutomaticMcpOAuthProvider,
+  mockOAuthProviderDns,
 } from "./helpers/api-bdd-connectors";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -886,6 +887,7 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
         initialExpiresIn: 3600,
       });
 
+      mockOAuthProviderDns(context, [alternateIssuer]);
       const altTokenBodies: URLSearchParams[] = [];
       const altAuthHeaders: (string | null)[] = [];
       server.use(
