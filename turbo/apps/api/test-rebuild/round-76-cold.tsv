@@ -52,3 +52,9 @@ src/signals/routes/__tests__/automatic-oauth-refresh-public-run.test.ts	webhooks
 src/signals/routes/__tests__/automatic-oauth-refresh-public-run.test.ts	webhooks-agent-firewall-auth-static-headers-001	original-shape	962.3,1028.9,844.1	962.3	1028.9	-	1
 src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-callbacks-discord-033	group-gate	1128.9	1128.9	1128.9	-	1
 src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-callbacks-discord-033	prior-revisit-retest	864.4,852.5,922.6	864.4	922.6	1000	0
+src/signals/routes/__tests__/chat-native-public-completion.test.ts	run-lifecycle-completion.bdd-034 (1/2)	first-sweep	647.7,658.9,651.6	651.6	658.9	800	0
+src/signals/routes/__tests__/chat-native-public-completion.test.ts	run-lifecycle-completion.bdd-034 (2/2)	first-sweep	840.6,832.7,871.4	840.6	871.4	1000	0
+src/signals/routes/__tests__/chat-native-public-completion.test.ts	run-lifecycle-completion.bdd-035 (1/2)	first-sweep	730.2,723.7,728.1	728.1	730.2	800	0
+src/signals/routes/__tests__/chat-native-public-completion.test.ts	run-lifecycle-completion.bdd-035 (2/2)	first-sweep	918.3,928.1,908.4	918.3	928.1	1000	0
+src/signals/routes/__tests__/chat-native-public-completion.test.ts	model-catalog-009	first-sweep	649.6,695.3,635.4	649.6	695.3	800	0
+src/signals/routes/__tests__/chat-native-public-completion.test.ts	pf-209	upstream-first-sweep	793.3,787.9,801.5	793.3	801.5	1000	0
