@@ -80,21 +80,8 @@ class CacheTest(unittest.TestCase):
         self.bin.mkdir()
         self.cache = self.root / "cache"
         self.recipe = self.root / "build-dependencies.sh"
+        self.native = None
         self.count = 0
-        # Fixture upstream pins and external curl/make replace network/compiler
-        # cost. Hash validation, tar IO, completion publication and flock are real.
-        (self.root / "zig.tar.xz").write_bytes(fixture_sdk_archive_bytes())
-        configure = ("#!/bin/sh\nset -e\n"
-                     f"CACHE_TEST_ROOT={shlex.quote(str(self.root))}\n"
-                     'if [ -n "${CONFIG_SITE:-}" ]; then . "$CONFIG_SITE"; fi\n'
-                     'if [ -f "$CACHE_TEST_ROOT/record-dependency-environment" ]; then\n'
-                     '  env > configure.env\n'
-                     'fi\nmkdir -p include\n'
-                     'if [ "${ac_cv_func_getentropy:-yes}" = yes ]; then\n'
-                     '  echo "#define HAVE_GETENTROPY 1" > include/autoconf.h\n'
-                     'else echo "/* #undef HAVE_GETENTROPY */" > include/autoconf.h; fi\n')
-        self.archive("krb5.tar.gz", "w:gz", {"krb5-1.22.2/src/configure": configure.encode()})
-        self.pin_recipe()
         self.command("curl", """#!/bin/bash
 set -eu
 while [[ $1 != -o ]]; do url=$1; shift; done
@@ -143,6 +130,25 @@ exec /usr/bin/flock "$@"
         self.env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}",
                     "KERBEROS_NATIVE_CACHE_DIR": str(self.cache), "CACHE_TEST_ROOT": str(self.root)}
 
+    def prepare_upstream(self):
+        # Fixture upstream pins and external curl/make replace network/compiler
+        # cost. Hash validation, tar IO, completion publication and flock are real.
+        (self.root / "zig.tar.xz").write_bytes(fixture_sdk_archive_bytes(helper=self.native is not None))
+        configure = ("#!/bin/sh\nset -e\n"
+                     f"CACHE_TEST_ROOT={shlex.quote(str(self.root))}\n"
+                     'if [ -n "${CONFIG_SITE:-}" ]; then . "$CONFIG_SITE"; fi\n'
+                     'if [ -f "$CACHE_TEST_ROOT/record-dependency-environment" ]; then\n'
+                     '  env > configure.env\n'
+                     'fi\nmkdir -p include\n'
+                     'if [ "${ac_cv_func_getentropy:-yes}" = yes ]; then\n'
+                     '  echo "#define HAVE_GETENTROPY 1" > include/autoconf.h\n'
+                     'else echo "/* #undef HAVE_GETENTROPY */" > include/autoconf.h; fi\n')
+        files = {"krb5-1.22.2/src/configure": configure.encode()}
+        if self.native is not None:
+            files["krb5-1.22.2/NOTICE"] = (self.native / "NOTICE-MIT").read_bytes()
+        self.archive("krb5.tar.gz", "w:gz", files)
+        self.pin_recipe()
+
     def archive(self, name, mode, files):
         with tarfile.open(self.root / name, mode) as archive:
             for name, data in files.items():
@@ -167,6 +173,8 @@ exec /usr/bin/flock "$@"
         path.chmod(0o755)
 
     def start(self, arch="x86_64", extra=None):
+        if self.count == 0:
+            self.prepare_upstream()
         self.count += 1
         output = self.root / f"context-{self.count}"
         # External make owns its controls outside the production environment.
@@ -175,7 +183,8 @@ exec /usr/bin/flock "$@"
                                "CACHE_TEST_COMPILE_FAIL"}}
         (self.root / f"context-{self.count}.fixture-env").write_text(
             "".join(f"{key}={shlex.quote(str(value))}\n" for key, value in controls.items()))
-        process = subprocess.Popen(["bash", str(getattr(self, "entrypoint", self.recipe)), str(output), arch],
+        entrypoint = self.recipe if self.native is None else self.native / "build.sh"
+        process = subprocess.Popen(["bash", str(entrypoint), str(output), arch],
                                    env={**self.env, **(extra or {})}, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, text=True, start_new_session=True)
         self.addCleanup(self.stop, process)
@@ -437,21 +446,11 @@ exit 73
         # upstream fixtures. The external compiler emits actual ELF files; real
         # Kerberos compilation and execution remain the native CI matrix's job.
         self.native = self.root / "native"
+        self.recipe = self.native / "build-dependencies.sh"
         shutil.copytree(RECIPE.parent, self.native)
         binary = self.root / "fixture-helper"
         binary.write_bytes(fixture_helper_bytes())
         binary.chmod(0o755)
-        (self.root / "zig.tar.xz").write_bytes(fixture_sdk_archive_bytes(helper=True))
-        with tarfile.open(self.root / "krb5.tar.gz") as archive:
-            with archive.extractfile("krb5-1.22.2/src/configure") as source:
-                configure = source.read()
-        self.archive("krb5.tar.gz", "w:gz", {
-            "krb5-1.22.2/src/configure": configure,
-            "krb5-1.22.2/NOTICE": (self.native / "NOTICE-MIT").read_bytes(),
-        })
-        self.pin_recipe()
-        shutil.copyfile(self.recipe, self.native / "build-dependencies.sh")
-        self.entrypoint = self.native / "build.sh"
 
     def run_helper(self, hit, extra=None):
         process, output = self.start(extra=extra)

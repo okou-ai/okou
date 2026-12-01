@@ -1,3 +1,4 @@
+import { deviceVoiceContentTypeSchema } from "@okouai/api-contracts/contracts/voice-clips";
 import { command } from "ccstate";
 import { transcribeContract } from "@okouai/api-contracts/contracts/transcribe";
 import {
@@ -70,8 +71,8 @@ const playback$ = authRoute(
     if (!clip) {
       return notFound("Voice clip unavailable");
     }
-    if (clip.mimeType !== "audio/wav") {
-      return badRequestMessage("Only WAV playback is supported");
+    if (!deviceVoiceContentTypeSchema.safeParse(clip.mimeType).success) {
+      return badRequestMessage("Only WAV and FLAC playback are supported");
     }
     const { url } = await set(
       resolveArtifactPreviewUrl$,

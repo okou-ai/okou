@@ -1,3 +1,7 @@
+import {
+  deviceVoiceContentTypeSchema,
+  MAX_TOTAL_AUDIO_BYTES,
+} from "@okouai/api-contracts/contracts/voice-clips";
 import { MIMEType } from "node:util";
 import { isAllowedUploadType } from "@okouai/core/upload-content-type";
 import { safeSync } from "../signals/utils";
@@ -40,4 +44,14 @@ export function normalizeWebUploadContentType(contentType: string): string {
   });
   // Unrecognized parameters retain the existing base-MIME behavior.
   return "ok" in result ? result.ok : normalized;
+}
+
+/** A device can stage one bounded lossless voice file with its Chat send scope. */
+export function isDeviceVoiceUpload(contentType: string, size: number) {
+  const headerBytes = contentType === "audio/flac" ? 42 : 44;
+  return (
+    deviceVoiceContentTypeSchema.safeParse(contentType).success &&
+    size > headerBytes &&
+    size <= MAX_TOTAL_AUDIO_BYTES
+  );
 }
