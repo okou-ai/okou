@@ -404,11 +404,7 @@ impl HomeImageCache {
                     .as_ref()
                     .ok_or_else(|| LifecycleError::Internal("unowned publication commit".into()))?;
                 let stored = self.read_metadata_file(&paths.metadata()).await?;
-                if serde_json::to_vec(&stored)
-                    .map_err(|error| LifecycleError::Internal(error.to_string()))?
-                    != serde_json::to_vec(expected)
-                        .map_err(|error| LifecycleError::Internal(error.to_string()))?
-                {
+                if &stored != expected {
                     return Err(LifecycleError::Internal(
                         "uncertain publication commit changed".into(),
                     ));
