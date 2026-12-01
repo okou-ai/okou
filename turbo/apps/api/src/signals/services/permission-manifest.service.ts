@@ -14,6 +14,7 @@ import {
   customConnectorRuntimeFirewall,
   resolveConnectorNetworkPolicy,
   runtimeFirewall,
+  type CustomConnectorFirewallConfig,
 } from "./connector-runtime-preparation.service";
 import type { ConnectorServerFirewallExecutionMetadata } from "./connector-server-firewall-catalog.service";
 import {
@@ -139,7 +140,7 @@ function validateBuiltinBaseUrlVars(
 }
 
 function customConnectorInlineFirewallEntry(
-  firewall: ExpandedFirewallConfig,
+  firewall: CustomConnectorFirewallConfig,
   customConnectorIdByFirewallName: Readonly<Record<string, string>>,
   customConnectorSourceIdByFirewallName: Readonly<Record<string, string>>,
 ): ExecutionFirewallEntry {
@@ -157,14 +158,12 @@ function customConnectorInlineFirewallEntry(
   };
 }
 
-function applyConnectorPolicies(
-  connectorFirewalls: readonly ExpandedFirewallConfig[],
+function applyConnectorPolicies<T extends ExpandedFirewallConfig>(
+  connectorFirewalls: readonly T[],
   policies: FirewallPolicies | undefined,
-  entryForFirewall: (
-    firewall: ExpandedFirewallConfig,
-  ) => ExecutionFirewallEntry,
+  entryForFirewall: (firewall: T) => ExecutionFirewallEntry,
   defaultPolicyForFirewall: (
-    firewall: ExpandedFirewallConfig,
+    firewall: T,
     permissionNames: readonly string[],
   ) => FirewallPolicy,
 ): Pick<PermissionManifest, "firewalls" | "networkPolicies"> {
@@ -354,7 +353,7 @@ interface BuildPermissionManifestArgs {
   readonly connectorVars?: Record<string, string>;
   readonly connectorSlugs: readonly ConnectorSlug[];
   readonly connectorSourceIdBySlug?: Readonly<Record<string, string>>;
-  readonly customConnectorFirewalls?: readonly ExpandedFirewallConfig[];
+  readonly customConnectorFirewalls?: readonly CustomConnectorFirewallConfig[];
   readonly customConnectorPermissionPolicies?: FirewallPolicies;
   readonly customConnectorIdByFirewallName?: Readonly<Record<string, string>>;
   readonly customConnectorSourceIdByFirewallName?: Readonly<
