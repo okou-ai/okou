@@ -1008,104 +1008,6 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
-    fun aReplacedModelCannotOverrideTheCurrentModelsSavedEffort() = check { service, _, create ->
-        val target = ComposerTarget()
-        val choice =
-            DefaultModelChoice(
-                id = "current-model",
-                label = "Current model",
-                canSelect = true,
-                efforts = listOf(ModelEffort.LOW, ModelEffort.MEDIUM, ModelEffort.HIGH),
-                defaultEffort = ModelEffort.MEDIUM,
-                fastMultiplier = null,
-            )
-        val options =
-            DefaultModelOptions(
-                listOf(choice),
-                mapOf("current-model" to "current-model", "retired-model" to "current-model"),
-            )
-        val confirmed =
-            DefaultModelPreference(
-                selectedModel = "current-model",
-                serviceTier = null,
-                modelSettings =
-                    mapOf(
-                        "current-model" to
-                            DefaultModelPreferenceModelSettingsValue(
-                                DefaultModelPreferenceModelSettingsValueEffort.LOW,
-                            ),
-                        "retired-model" to
-                            DefaultModelPreferenceModelSettingsValue(
-                                DefaultModelPreferenceModelSettingsValueEffort.HIGH,
-                            ),
-                    ),
-            )
-        val defaults = DefaultModelState(record = DefaultModelRecord(confirmed), options = options)
-        val model = create(false, identity)
-        model.open(target)
-        runCurrent()
-        model.edit(target, "Use the current model's effort")
-        model.editDraftModel(target, defaults.draftDefaults())
-        model.send(target, options)
-        runCurrent()
-        assertEquals(
-            CreateThreadRequestReasoningEffort.LOW,
-            service.creates.single().reasoningEffort,
-        )
-    }
-
-    @Test
-    fun explicitAutoSurvivesRejectedCreationAndDraftRestore() = check { service, store, create ->
-        val target = ComposerTarget()
-        val model = create(false, identity)
-        model.open(target)
-        runCurrent()
-        model.edit(target, "Use Auto for this draft")
-        val selection =
-            DraftModelSelection(null, mapOf("gpt-test" to CreateThreadRequestReasoningEffort.HIGH))
-        model.editDraftModel(target, selection)
-        runCurrent()
-        assertEquals(selection, store.load(identity).journal.newChatModel)
-
-        service.create = { throw ApiFailure.Http(422, null, null, null) }
-        model.send(target)
-        runCurrent()
-        val request = service.creates.single()
-        assertEquals(CanonicalOptional.Present(null), request.model)
-        assertEquals(CanonicalOptional.Present(null), request.serviceTier)
-        assertNull(request.reasoningEffort)
-        assertTrue(service.requests.isEmpty())
-
-        assertEquals(selection, store.load(identity).journal.newChatModel)
-        assertEquals("Use Auto for this draft", model.uiState.value.entry(target).text)
-    }
-
-    @Test
-    fun restoredRejectedDraftKeepsInheritingTheDefault() = check { service, store, create ->
-        val target = ComposerTarget()
-        val model = create(false, identity)
-        model.open(target)
-        runCurrent()
-        model.edit(target, "Use my personal default")
-        val createThread = service.create
-        service.create = { throw ApiFailure.Http(422, null, null, null) }
-        model.send(target)
-        runCurrent()
-        assertEquals(CanonicalOptional.Absent, service.creates.single().model)
-        assertNull(store.load(identity).journal.newChatModel)
-        assertEquals("Use my personal default", model.uiState.value.entry(target).text)
-        service.create = createThread
-        model.send(target)
-        runCurrent()
-
-        val restored = service.creates.last()
-        assertEquals(CanonicalOptional.Absent, restored.model)
-        assertEquals(CanonicalOptional.Absent, restored.serviceTier)
-        assertNull(restored.reasoningEffort)
-        assertEquals("Use my personal default", service.requests.single().prompt)
-    }
-
-    @Test
     fun webWhitespaceStaysLocalAndDoesNotAuthorizeSend() = check { service, store, create ->
         val model = create(false, identity)
         model.open(existing)
@@ -1119,81 +1021,6 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         assertEquals(whitespace, store.load(identity).journal.drafts[existing.key]!!.text)
         assertEquals("", service.drafts[ServerDraftTarget(CHAT_PERSONAL)]!!.plainText())
     }
-
-    @Test
-    fun olderProjectSendCannotConsumeAnotherNewChatEditorsInput() = check { service, _, create ->
-        val model = create(false, identity)
-        val project = ComposerTarget(projectId = CHAT_PROJECT)
-        val personal = ComposerTarget()
-        val gate = service.gate()
-        service.write = { request ->
-            gate.await()
-            AcceptedInput(checkNotNull(request.threadId))
-        }
-        model.open(project)
-        runCurrent()
-        model.edit(project, "Frozen Project send")
-        model.send(project)
-        runCurrent()
-        model.edit(personal, "A different new conversation draft")
-        gate.complete(Unit)
-        advanceUntilIdle()
-        assertEquals("A different new conversation draft", model.uiState.value.entry(personal).text)
-        assertEquals(
-            "",
-            model.uiState.value.entry(ComposerTarget(service.creates.single().clientThreadId)).text,
-        )
-        assertEquals(
-            "A different new conversation draft",
-            service.drafts[ServerDraftTarget()]!!.plainText(),
-        )
-    }
-
-    @Test
-    fun firstProjectInputIsDurableAndHandsOffWithoutACreateCall() =
-        check { service, store, create ->
-            val target = ComposerTarget(projectId = CHAT_PROJECT)
-            val first = create(false, identity)
-            val second = create(false, identity)
-            first.open(target)
-            runCurrent()
-            first.edit(target, "原始 **text** 👋\nsecond line")
-            val gate = service.gate()
-            service.firstWrite = { request ->
-                val disk = store.load(identity)
-                assertTrue(disk.durable)
-                assertEquals(
-                    request,
-                    disk.journal.entries[target.key]?.pending?.firstInput?.request,
-                )
-                gate.await()
-                AcceptedInput(request.clientThreadId)
-            }
-            first.send(target)
-            second.send(target)
-            first.edit(target, "Newer input stays editable")
-            runCurrent()
-            assertTrue(service.creates.isEmpty())
-            assertTrue(service.requests.isEmpty())
-            val request = service.firstInputs.single()
-            assertEquals(
-                CHAT_PROJECT,
-                (request.destination as SendRequestVariant4DestinationVariant2).projectId,
-            )
-            assertEquals(CanonicalOptional.Absent, request.model)
-            assertNull(request.runOptions)
-            assertEquals("原始 **text** 👋\nsecond line", request.prompt)
-            gate.complete(Unit)
-            runCurrent()
-            val real = ComposerTarget(request.clientThreadId, CHAT_PROJECT)
-            assertEquals("Newer input stays editable", second.uiState.value.entry(real).text)
-            assertNull(second.uiState.value.entry(real).pending)
-            assertEquals(
-                TextDisposition.Accepted,
-                second.uiState.value.entry(real).receipt!!.disposition,
-            )
-            assertEquals(second.uiState.value.journal, store.load(identity).journal)
-        }
 
     @Test
     fun lostAcceptanceIsReadBackBeforeAnyRetry() = check { service, store, create ->
@@ -1381,6 +1208,220 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun anOlderReceiptsHeldReadCannotBlockOrOverwriteTheNextSend() = check { service, _, create ->
+        val model = create(false, identity)
+        model.open(existing)
+        runCurrent()
+        model.edit(existing, "first input")
+        model.send(existing)
+        runCurrent()
+        val gate = service.gate()
+        service.read = { thread, event ->
+            withContext(NonCancellable) {
+                gate.await()
+                InputObservation(thread, event, TextDisposition.Rejected)
+            }
+        }
+        model.observe(existing)
+        runCurrent()
+        model.edit(existing, "second input")
+        assertTrue(model.uiState.value.canSend(existing))
+        model.send(existing)
+        runCurrent()
+        assertEquals(2, service.requests.size)
+        val second = service.requests.last().clientEventId
+        assertEquals(second, model.uiState.value.entry(existing).receipt!!.eventId)
+        assertEquals(
+            service.requests.map { it.clientEventId },
+            model.uiState.value.messagesFor(checkNotNull(existing.threadId)).map { it.eventId },
+        )
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(second, model.uiState.value.entry(existing).receipt!!.eventId)
+        assertEquals(
+            TextDisposition.Accepted,
+            model.uiState.value.entry(existing).receipt!!.disposition,
+        )
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() {
+    @Test
+    fun aReplacedModelCannotOverrideTheCurrentModelsSavedEffort() = check { service, _, create ->
+        val target = ComposerTarget()
+        val choice =
+            DefaultModelChoice(
+                id = "current-model",
+                label = "Current model",
+                canSelect = true,
+                efforts = listOf(ModelEffort.LOW, ModelEffort.MEDIUM, ModelEffort.HIGH),
+                defaultEffort = ModelEffort.MEDIUM,
+                fastMultiplier = null,
+            )
+        val options =
+            DefaultModelOptions(
+                listOf(choice),
+                mapOf("current-model" to "current-model", "retired-model" to "current-model"),
+            )
+        val confirmed =
+            DefaultModelPreference(
+                selectedModel = "current-model",
+                serviceTier = null,
+                modelSettings =
+                    mapOf(
+                        "current-model" to
+                            DefaultModelPreferenceModelSettingsValue(
+                                DefaultModelPreferenceModelSettingsValueEffort.LOW,
+                            ),
+                        "retired-model" to
+                            DefaultModelPreferenceModelSettingsValue(
+                                DefaultModelPreferenceModelSettingsValueEffort.HIGH,
+                            ),
+                    ),
+            )
+        val defaults = DefaultModelState(record = DefaultModelRecord(confirmed), options = options)
+        val model = create(false, identity)
+        model.open(target)
+        runCurrent()
+        model.edit(target, "Use the current model's effort")
+        model.editDraftModel(target, defaults.draftDefaults())
+        model.send(target, options)
+        runCurrent()
+        assertEquals(
+            CreateThreadRequestReasoningEffort.LOW,
+            service.creates.single().reasoningEffort,
+        )
+    }
+
+    @Test
+    fun explicitAutoSurvivesRejectedCreationAndDraftRestore() = check { service, store, create ->
+        val target = ComposerTarget()
+        val model = create(false, identity)
+        model.open(target)
+        runCurrent()
+        model.edit(target, "Use Auto for this draft")
+        val selection =
+            DraftModelSelection(null, mapOf("gpt-test" to CreateThreadRequestReasoningEffort.HIGH))
+        model.editDraftModel(target, selection)
+        runCurrent()
+        assertEquals(selection, store.load(identity).journal.newChatModel)
+
+        service.create = { throw ApiFailure.Http(422, null, null, null) }
+        model.send(target)
+        runCurrent()
+        val request = service.creates.single()
+        assertEquals(CanonicalOptional.Present(null), request.model)
+        assertEquals(CanonicalOptional.Present(null), request.serviceTier)
+        assertNull(request.reasoningEffort)
+        assertTrue(service.requests.isEmpty())
+
+        assertEquals(selection, store.load(identity).journal.newChatModel)
+        assertEquals("Use Auto for this draft", model.uiState.value.entry(target).text)
+    }
+
+    @Test
+    fun restoredRejectedDraftKeepsInheritingTheDefault() = check { service, store, create ->
+        val target = ComposerTarget()
+        val model = create(false, identity)
+        model.open(target)
+        runCurrent()
+        model.edit(target, "Use my personal default")
+        val createThread = service.create
+        service.create = { throw ApiFailure.Http(422, null, null, null) }
+        model.send(target)
+        runCurrent()
+        assertEquals(CanonicalOptional.Absent, service.creates.single().model)
+        assertNull(store.load(identity).journal.newChatModel)
+        assertEquals("Use my personal default", model.uiState.value.entry(target).text)
+        service.create = createThread
+        model.send(target)
+        runCurrent()
+
+        val restored = service.creates.last()
+        assertEquals(CanonicalOptional.Absent, restored.model)
+        assertEquals(CanonicalOptional.Absent, restored.serviceTier)
+        assertNull(restored.reasoningEffort)
+        assertEquals("Use my personal default", service.requests.single().prompt)
+    }
+
+    @Test
+    fun olderProjectSendCannotConsumeAnotherNewChatEditorsInput() = check { service, _, create ->
+        val model = create(false, identity)
+        val project = ComposerTarget(projectId = CHAT_PROJECT)
+        val personal = ComposerTarget()
+        val gate = service.gate()
+        service.write = { request ->
+            gate.await()
+            AcceptedInput(checkNotNull(request.threadId))
+        }
+        model.open(project)
+        runCurrent()
+        model.edit(project, "Frozen Project send")
+        model.send(project)
+        runCurrent()
+        model.edit(personal, "A different new conversation draft")
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("A different new conversation draft", model.uiState.value.entry(personal).text)
+        assertEquals(
+            "",
+            model.uiState.value.entry(ComposerTarget(service.creates.single().clientThreadId)).text,
+        )
+        assertEquals(
+            "A different new conversation draft",
+            service.drafts[ServerDraftTarget()]!!.plainText(),
+        )
+    }
+
+    @Test
+    fun firstProjectInputIsDurableAndHandsOffWithoutACreateCall() =
+        check { service, store, create ->
+            val target = ComposerTarget(projectId = CHAT_PROJECT)
+            val first = create(false, identity)
+            val second = create(false, identity)
+            first.open(target)
+            runCurrent()
+            first.edit(target, "原始 **text** 👋\nsecond line")
+            val gate = service.gate()
+            service.firstWrite = { request ->
+                val disk = store.load(identity)
+                assertTrue(disk.durable)
+                assertEquals(
+                    request,
+                    disk.journal.entries[target.key]?.pending?.firstInput?.request,
+                )
+                gate.await()
+                AcceptedInput(request.clientThreadId)
+            }
+            first.send(target)
+            second.send(target)
+            first.edit(target, "Newer input stays editable")
+            runCurrent()
+            assertTrue(service.creates.isEmpty())
+            assertTrue(service.requests.isEmpty())
+            val request = service.firstInputs.single()
+            assertEquals(
+                CHAT_PROJECT,
+                (request.destination as SendRequestVariant4DestinationVariant2).projectId,
+            )
+            assertEquals(CanonicalOptional.Absent, request.model)
+            assertNull(request.runOptions)
+            assertEquals("原始 **text** 👋\nsecond line", request.prompt)
+            gate.complete(Unit)
+            runCurrent()
+            val real = ComposerTarget(request.clientThreadId, CHAT_PROJECT)
+            assertEquals("Newer input stays editable", second.uiState.value.entry(real).text)
+            assertNull(second.uiState.value.entry(real).pending)
+            assertEquals(
+                TextDisposition.Accepted,
+                second.uiState.value.entry(real).receipt!!.disposition,
+            )
+            assertEquals(second.uiState.value.journal, store.load(identity).journal)
+        }
+
+    @Test
     fun interruptedFirstInputRestoresItsOriginalRequestOnRestart() = check { service, _, create ->
         val target = ComposerTarget(projectId = CHAT_PROJECT)
         var model = create(false, identity)
@@ -1450,43 +1491,6 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             assertEquals(listOf(request, request), service.firstInputs)
             assertEquals(request.clientThreadId, model.uiState.value.entry(target).createdThreadId)
         }
-
-    @Test
-    fun anOlderReceiptsHeldReadCannotBlockOrOverwriteTheNextSend() = check { service, _, create ->
-        val model = create(false, identity)
-        model.open(existing)
-        runCurrent()
-        model.edit(existing, "first input")
-        model.send(existing)
-        runCurrent()
-        val gate = service.gate()
-        service.read = { thread, event ->
-            withContext(NonCancellable) {
-                gate.await()
-                InputObservation(thread, event, TextDisposition.Rejected)
-            }
-        }
-        model.observe(existing)
-        runCurrent()
-        model.edit(existing, "second input")
-        assertTrue(model.uiState.value.canSend(existing))
-        model.send(existing)
-        runCurrent()
-        assertEquals(2, service.requests.size)
-        val second = service.requests.last().clientEventId
-        assertEquals(second, model.uiState.value.entry(existing).receipt!!.eventId)
-        assertEquals(
-            service.requests.map { it.clientEventId },
-            model.uiState.value.messagesFor(checkNotNull(existing.threadId)).map { it.eventId },
-        )
-        gate.complete(Unit)
-        runCurrent()
-        assertEquals(second, model.uiState.value.entry(existing).receipt!!.eventId)
-        assertEquals(
-            TextDisposition.Accepted,
-            model.uiState.value.entry(existing).receipt!!.disposition,
-        )
-    }
 
     @Test
     fun workspaceDraftCannotStartAnotherFirstInputUntilTheCurrentOneSettles() =
