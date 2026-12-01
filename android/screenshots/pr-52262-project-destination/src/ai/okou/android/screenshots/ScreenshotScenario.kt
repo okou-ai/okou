@@ -135,7 +135,7 @@ class ScreenshotScenario {
         val outside = app.getString(R.string.chat_project_outside)
         val sendTo = app.getString(R.string.composer_send_to)
         fun destinationButton(name: String, enabled: Boolean = true) =
-            find(By.pkg(app.packageName).desc("$sendTo $name").enabled(enabled))
+            find(By.pkg(app.packageName).hasChild(By.desc("$sendTo $name")).enabled(enabled))
         fun editor() = find(By.pkg(app.packageName).clazz("android.widget.EditText").enabled(true))
         fun choose(name: String) {
             destinationButton(name).click()
@@ -252,7 +252,10 @@ class ScreenshotScenario {
             mode(dark = false)
             workspaceDraft()
             val targetLabel = destinationButton(outside)
-            assertTrue(targetLabel.isClickable && targetLabel.visibleBounds.height() >= 48)
+            assertTrue(
+                "The destination is an actionable 48 dp row at 160 dpi",
+                targetLabel.isClickable && targetLabel.visibleBounds.height() >= 48,
+            )
             ScreenshotCapture.capture("workspace-outside-light.png")
 
             goBackToList()
