@@ -32,6 +32,7 @@ use super::diagnostics::{
 };
 use super::env::PreparedRunPayload;
 use super::session_id::invalid_session_id_diagnostic_preview;
+use super::storage::PreparedInstructionReuse;
 use super::{
     ExecuteOutcome, ExecutionFailure, ExecutorConfig, JobParams, NewSandboxDispatch,
     PROCESS_CANCEL_TIMEOUTS, RunnerError, RunnerResult, SandboxPreparedNotifier,
@@ -1248,28 +1249,7 @@ async fn create_started_sandbox(
     let hard_cancel = &controls.hard_cancel;
 
     let (mut error, unregister_warning, prepared_guest_runtime) = 'prepare: {
-        let prepared_guest_runtime = if codex_model_catalog_prefetch {
-            let instruction_check = if home_mounted
-                && params.restore_guest_state
-                && context.instruction_file.is_some()
-                && let Some(image) = home_image.as_ref().filter(|image| image.is_cache_hit())
-                && is_codex_model_catalog_prefetch_eligible(context, reuse_result)
-            {
-                controls.instruction_check_for_home_restore(context, image.previous_storage())
-            } else {
-                None
-            };
-            PreparedGuestRuntime::prepare_early(
-                sandbox.as_ref(),
-                context,
-                params.restore_guest_state,
-                reuse_result,
-                instruction_check,
-                PreparationCancellation::new(cancel, hard_cancel),
-                telemetry,
-            )
-            .await
-        } else {
+        let prepared_guest_runtime = if !codex_model_catalog_prefetch {
             Some(
                 PreparedGuestRuntime::prepare_without_codex_model_catalog_prefetch(
                     sandbox.as_ref(),
@@ -1281,6 +1261,30 @@ async fn create_started_sandbox(
                 )
                 .await,
             )
+        } else if is_codex_model_catalog_prefetch_eligible(context, reuse_result) {
+            let instruction_plan = if home_mounted
+                && params.restore_guest_state
+                && context.instruction_file.is_some()
+                && let Some(image) = home_image.as_ref().filter(|image| image.is_cache_hit())
+            {
+                controls.instruction_reuse_plan(context, image.previous_storage())
+            } else {
+                None
+            };
+            Some(
+                PreparedGuestRuntime::prepare(
+                    sandbox.as_ref(),
+                    context,
+                    params.restore_guest_state,
+                    reuse_result,
+                    instruction_plan,
+                    PreparationCancellation::new(cancel, hard_cancel),
+                    telemetry,
+                )
+                .await,
+            )
+        } else {
+            None
         };
         let mut prepared_guest_runtime = match prepared_guest_runtime {
             Some(PreparedGuestRuntime::SandboxUnusable(error)) => {
@@ -1325,6 +1329,7 @@ async fn create_started_sandbox(
             record_home_drive_mount_guest_exec(telemetry, guest_duration, true);
             // Storage needs a check of the Home verified by mount recovery.
             if let Some(PreparedGuestRuntime::Ready(_, instructions)) = &mut prepared_guest_runtime
+                && matches!(instructions, Some(PreparedInstructionReuse::Checked(_)))
             {
                 *instructions = None;
             }

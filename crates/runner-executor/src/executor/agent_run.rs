@@ -873,7 +873,7 @@ impl PreparedRunInputs {
 pub(super) enum PreparedGuestRuntime {
     Ready(
         StartedCodexModelCatalogPrefetch,
-        Option<CompletedInstructionCheck>,
+        Option<PreparedInstructionReuse>,
     ),
     SandboxUnusable(RunnerError),
     Failed(RunnerError),
@@ -886,7 +886,7 @@ impl PreparedGuestRuntime {
         context: &ExecutionContext,
         reuse_result: SandboxReuseResult,
         cancel: &CancellationToken,
-        instructions: Option<CompletedInstructionCheck>,
+        instructions: Option<PreparedInstructionReuse>,
         telemetry: &mut JobTelemetry,
     ) -> Self {
         match StartedCodexModelCatalogPrefetch::start(sandbox, context, reuse_result, cancel).await
@@ -903,11 +903,11 @@ impl PreparedGuestRuntime {
         context: &ExecutionContext,
         restore_guest_state: bool,
         reuse_result: SandboxReuseResult,
-        instruction_check: Option<InstructionCheck>,
+        instruction_plan: Option<Result<InstructionReusePlan, Box<RunnerError>>>,
         cancellation: PreparationCancellation<'_>,
         telemetry: &mut JobTelemetry,
     ) -> Option<Self> {
-        if instruction_check.is_none()
+        if !matches!(&instruction_plan, Some(Ok(InstructionReusePlan::Check(_))))
             && !is_codex_model_catalog_prefetch_eligible(context, reuse_result)
         {
             return None;
@@ -919,7 +919,7 @@ impl PreparedGuestRuntime {
                 context,
                 restore_guest_state,
                 reuse_result,
-                instruction_check,
+                instruction_plan,
                 cancellation,
                 telemetry,
             )
@@ -945,23 +945,28 @@ impl PreparedGuestRuntime {
         )
         .await
         {
-            GuestRuntimeStatePreparation::Ready(instructions) => {
-                Self::Ready(StartedCodexModelCatalogPrefetch::disabled(), instructions)
-            }
+            GuestRuntimeStatePreparation::Ready(instructions) => Self::Ready(
+                StartedCodexModelCatalogPrefetch::disabled(),
+                instructions.map(PreparedInstructionReuse::Checked),
+            ),
             GuestRuntimeStatePreparation::Failed(error) => Self::Failed(error),
             GuestRuntimeStatePreparation::Cancelled => Self::Cancelled,
         }
     }
 
-    async fn prepare(
+    pub(super) async fn prepare(
         sandbox: &dyn Sandbox,
         context: &ExecutionContext,
         restore_guest_state: bool,
         reuse_result: SandboxReuseResult,
-        instruction_check: Option<InstructionCheck>,
+        instruction_plan: Option<Result<InstructionReusePlan, Box<RunnerError>>>,
         cancellation: PreparationCancellation<'_>,
         telemetry: &mut JobTelemetry,
     ) -> Self {
+        let (instruction_check, planned_reuse) = match instruction_plan {
+            Some(Ok(InstructionReusePlan::Check(check))) => (Some(check), None),
+            plan => (None, plan.map(PreparedInstructionReuse::Planned)),
+        };
         match prepare_guest_runtime_state_phase(
             sandbox,
             context,
@@ -978,7 +983,9 @@ impl PreparedGuestRuntime {
                     context,
                     reuse_result,
                     cancellation.any,
-                    instructions,
+                    instructions
+                        .map(PreparedInstructionReuse::Checked)
+                        .or(planned_reuse),
                     telemetry,
                 )
                 .await
@@ -996,16 +1003,16 @@ impl PreparedGuestRuntime {
 }
 
 impl RunControls {
-    pub(super) fn instruction_check_for_home_restore(
+    pub(super) fn instruction_reuse_plan(
         &self,
         context: &ExecutionContext,
         previous: Option<&StorageFingerprints>,
-    ) -> Option<InstructionCheck> {
+    ) -> Option<Result<InstructionReusePlan, Box<RunnerError>>> {
         let storage = self.prepared_storage.as_ref()?;
-        match super::storage::plan_instruction_reuse(context, previous, Some(&storage.plan)) {
-            Ok(InstructionReusePlan::Check(input)) => Some(input),
-            _ => None,
-        }
+        Some(
+            super::storage::plan_instruction_reuse(context, previous, Some(&storage.plan))
+                .map_err(Box::new),
+        )
     }
 
     pub(super) async fn prepare_blank_guest_runtime(
@@ -1032,11 +1039,10 @@ impl RunControls {
             );
         }
         // A blank VM has completed its Home replacement before this phase.
-        // Select only the check that the accepted Storage plan would run.
-        let instruction_check = if start.restore_guest_state
+        let instruction_plan = if start.restore_guest_state
             && start.sandbox_startup_path == runner_types::types::SandboxStartupPath::Home
         {
-            self.instruction_check_for_home_restore(context, start.prev_storage)
+            self.instruction_reuse_plan(context, start.prev_storage)
         } else {
             None
         };
@@ -1045,7 +1051,7 @@ impl RunControls {
             context,
             start.restore_guest_state,
             start.reuse_result,
-            instruction_check,
+            instruction_plan,
             PreparationCancellation::new(&self.cancel, &self.hard_cancel),
             telemetry,
         )
@@ -2034,7 +2040,6 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
 
     // Complete cancellation-aware guest runtime and storage preparation while
     // taking ownership of model-catalog prefetch supervision.
-    let mut prepared_reuse = None;
     let prepared_guest_runtime = match controls.prepared_guest_runtime.take() {
         Some(prepared) => prepared,
         None if controls.guest_state_prepared => {
@@ -2051,22 +2056,8 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         None => {
             // The reused Home is already mounted, including on exact Sandbox
             // reuse. The accepted Storage plan decides whether to check it.
-            let instruction_check = if start.restore_guest_state
-                && start.has_reused_home()
-                && let Some(storage) = &controls.prepared_storage
-            {
-                match super::storage::plan_instruction_reuse(
-                    context,
-                    start.prev_storage,
-                    Some(&storage.plan),
-                ) {
-                    Ok(InstructionReusePlan::Check(check)) => Some(check),
-                    plan => {
-                        prepared_reuse =
-                            Some(PreparedInstructionReuse::Planned(plan.map_err(Box::new)));
-                        None
-                    }
-                }
+            let instruction_plan = if start.restore_guest_state && start.has_reused_home() {
+                controls.instruction_reuse_plan(context, start.prev_storage)
             } else {
                 None
             };
@@ -2075,7 +2066,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                 context,
                 start.restore_guest_state,
                 start.reuse_result,
-                instruction_check,
+                instruction_plan,
                 PreparationCancellation::new(&controls.cancel, &controls.hard_cancel),
                 telemetry,
             )
@@ -2090,7 +2081,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         }
         PreparedGuestRuntime::Cancelled => Err(None),
     };
-    let (mut model_catalog_prefetch, completed_check) = match guest_preparation {
+    let (mut model_catalog_prefetch, prepared_reuse) = match guest_preparation {
         Ok((prefetch, instructions)) => (prefetch.supervise(sandbox), instructions),
         Err(error) => {
             if let Some(prepared) = controls.prepared_storage.as_mut() {
@@ -2113,9 +2104,6 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         }
     };
     model_catalog_prefetch.record_outcome(telemetry);
-    let prepared_reuse = completed_check
-        .map(PreparedInstructionReuse::Checked)
-        .or(prepared_reuse);
     let GuestStoragePreparation {
         background_fill: deferred_background_fill,
         instructions,

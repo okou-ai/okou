@@ -1421,7 +1421,7 @@ async fn home_restored_instruction_reuse_checks_target_and_repairs_missing_or_ta
 }
 
 #[tokio::test]
-async fn fresh_home_prefetch_reuses_only_the_check_of_the_verified_mount() {
+async fn fresh_home_prefetch_preserves_instructions_reuse_and_repair() {
     use crate::home_image_cache::HomeImageCache;
     use runner_host::paths::RunnerPaths;
     use runner_types::types::HomeReuseResult;
@@ -1430,10 +1430,11 @@ async fn fresh_home_prefetch_reuses_only_the_check_of_the_verified_mount() {
     };
     use std::io;
 
-    for (mount, catalog_start_fails) in [
-        (SandboxStartOutcome::HomeMounted, false),
-        (SandboxStartOutcome::HomeUnverified, false),
-        (SandboxStartOutcome::HomeMounted, true),
+    for (mount, catalog_start_fails, reconciles_parent) in [
+        (SandboxStartOutcome::HomeMounted, false, false),
+        (SandboxStartOutcome::HomeUnverified, false, false),
+        (SandboxStartOutcome::HomeMounted, true, false),
+        (SandboxStartOutcome::HomeMounted, false, true),
     ] {
         let directory = tempfile::tempdir().unwrap();
         let (mut config, _api) = test_executor_config_with_startup_api(directory.path()).await;
@@ -1454,13 +1455,38 @@ async fn fresh_home_prefetch_reuses_only_the_check_of_the_verified_mount() {
             generation_run_id: Some(current.run_id.to_string()),
             recovery_prompt: None,
         });
+        let previous = current.storage_fingerprints();
+        seed_home_image_cache_with_fingerprints(&home, &paths, session, 16, &previous).await;
+        if reconciles_parent {
+            let settings = archive(&[("config.toml", b"current settings")]);
+            let version = hex::encode(Sha256::digest(&settings));
+            for (name, version, body) in [
+                (INSTRUCTION_STORAGE_NAME, hash.as_str(), &bytes),
+                ("framework-settings", version.as_str(), &settings),
+            ] {
+                let cache = config.home.storage_cache_dir(name, version);
+                fs::create_dir_all(&cache).unwrap();
+                fs::write(cache.join("archive.tar.gz"), body).unwrap();
+            }
+            current
+                .storage_manifest
+                .as_mut()
+                .unwrap()
+                .storages
+                .push(api_storage(
+                    "framework-settings",
+                    "/home/user/.codex",
+                    &version,
+                    "https://unreachable.invalid/settings",
+                ));
+        }
         let fingerprints = current.storage_fingerprints();
-        seed_home_image_cache_with_fingerprints(&home, &paths, session, 16, &fingerprints).await;
 
         let overrides = Arc::new(MockSandboxOverrides::new());
         overrides.set_start_outcome(mount);
         let verified = mount == SandboxStartOutcome::HomeMounted;
-        if verified {
+        let check_during_restore = verified && !reconciles_parent;
+        if check_during_restore {
             let status = if catalog_start_fails {
                 RestoredInstructionCheck::Missing
             } else {
@@ -1510,7 +1536,7 @@ async fn fresh_home_prefetch_reuses_only_the_check_of_the_verified_mount() {
         assert_eq!(
             outcome.exit_code(),
             0,
-            "{mount:?}, catalog start failed={catalog_start_fails}: {:?}",
+            "{mount:?}, catalog start failed={catalog_start_fails}, reconciles parent={reconciles_parent}: {:?}",
             outcome.error()
         );
         assert_eq!(outcome.home_reuse_result, Some(HomeReuseResult::Reused));
@@ -1527,23 +1553,37 @@ async fn fresh_home_prefetch_reuses_only_the_check_of_the_verified_mount() {
                 .as_deref()
                 .map(|metadata| serde_json::from_str::<InstructionCheck>(metadata).unwrap())
                 .as_ref(),
-            verified.then_some(&input)
+            check_during_restore.then_some(&input)
         );
         let needs_standalone_check = !verified || catalog_start_fails;
         assert_eq!(
             overrides.home_drive_mount_calls(),
             u32::from(needs_standalone_check)
         );
-        let calls = overrides.agent_instructions_calls();
-        assert_eq!(calls.len(), usize::from(needs_standalone_check));
-        if let Some(call) = calls.first() {
-            assert_eq!(call.operation, InstructionOperation::Check);
+        if reconciles_parent {
+            let guest = tempfile::tempdir().unwrap();
+            let target = guest_path(guest.path(), "/home/user/.codex/AGENTS.md");
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::write(&target, b"local instructions").unwrap();
+            apply_guest_storage(&overrides, guest.path(), 0, None);
+            apply_guest_instructions(&overrides, guest.path(), 0);
+            assert_eq!(fs::read(&target).unwrap(), b"published instructions");
             assert_eq!(
-                serde_json::from_slice::<InstructionCheck>(&call.metadata).unwrap(),
-                input
+                fs::read(target.with_file_name("config.toml")).unwrap(),
+                b"current settings"
             );
+        } else {
+            let calls = overrides.agent_instructions_calls();
+            assert_eq!(calls.len(), usize::from(needs_standalone_check));
+            if let Some(call) = calls.first() {
+                assert_eq!(call.operation, InstructionOperation::Check);
+                assert_eq!(
+                    serde_json::from_slice::<InstructionCheck>(&call.metadata).unwrap(),
+                    input
+                );
+            }
+            assert!(overrides.storage_manifest_calls().is_empty());
         }
-        assert!(overrides.storage_manifest_calls().is_empty());
         assert_eq!(overrides.start_process_calls().len(), 1);
         assert_eq!(overrides.start_agent_process_calls().len(), 1);
         config.background_fill.shutdown().await;
