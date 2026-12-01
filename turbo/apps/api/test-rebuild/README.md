@@ -822,7 +822,7 @@ Round 79 reached its batch target. The wider first sweep remains open. The follo
 - **Connectors and runtime** · `connector-account-default-wakeups-001`, `connector-runtime-wakeups-001`, `mcp-server-reads-014`, `phone-use-010`, `ssh-connections-005`, `user-template-publish-018`, `webhooks-agent-firewall-auth-aws-001`.
 - **Post-freeze cases awaiting qualification** · `pf-258`, `pf-259`, `pf-308`.
 
-### Round 80 public API journeys (in progress, 17 of 50 verified)
+### Round 80 public API journeys (in progress, 31 of 50 verified)
 
 The batch starts at `5ac83f2b`. The first two verified frozen IDs brought the inventory to 3,165 rewrites, 175 follow-ups and 211 skips. Each file passed its gate, format, lint, type and no-CI shuffle checks and was committed and pushed separately.
 
@@ -855,13 +855,41 @@ This continuation added 15 verified frozen IDs. The frozen ledger now records 3,
 
 The evidence ledger also records the 7 holds from this continuation. The 17 verified IDs leave 33 toward the batch target. The broader first sweep remains open.
 
+#### Round 80 continuation from df5c9902
+
+This continuation verified 14 newly improved IDs, including 4 from the frozen inventory and 10 from the post-freeze inventory. Round 80 has 31 of 50, with 19 to go. The frozen inventory records 3,184 rewrites, 168 follow-ups and 199 skips. The broader first sweep remains open. [Case evidence](round-80-evidence.tsv)
+
+The accepted tests passed the per-file gate, format, lint, types and a no-CI shuffled run before each file was pushed.
+
+| Distinct ID                    | Local tier |               Measurement |
+| ------------------------------ | ---------: | ------------------------: |
+| `pf-258`                       |    1000 ms |        860.4 ms cold peak |
+| `pf-259`                       |    1000 ms |        825.5 ms cold peak |
+| `internal-callbacks-teams-015` |    1000 ms |        932.7 ms cold peak |
+| `auto-run-routing-001`         |     200 ms | 165.9 ms non-first median |
+| `pf-255`                       |     800 ms |        716.2 ms cold peak |
+| `pf-266`                       |     800 ms |        688.8 ms cold peak |
+| `pf-324`                       |     200 ms |  69.6 ms non-first median |
+| `pf-326`                       |     800 ms |        661.4 ms cold peak |
+| `model-catalog-007`            |     800 ms |        755.3 ms cold peak |
+| `pf-317`                       |     200 ms |  16.2 ms non-first median |
+| `pf-318`                       |     200 ms |  62.7 ms non-first median |
+| `pf-319`                       |     200 ms |  31.1 ms non-first median |
+| `pf-320`                       |     200 ms |  16.2 ms non-first median |
+| `ssh-connections-005`          |     800 ms |        785.3 ms cold peak |
+
+The evidence ledger preserves the observed holds and their original limits for `integrations-discord-native-012`, `pf-308`, `workflows-034`, `chat-events-pi-codex-credentials-001`, `internal-callbacks-teams-016`, `feishu-message-delivery-001`, `pf-316`.
+
+The segment also fixed the README table formatting reported by GitHub and synced the upstream storage prepare contract. The separate compatibility probe remains in [the upstream change ledger](upstream-changes.tsv).
+
 #### Untouched Round 80 reserve
 
-These 15 entries remain from the original reserve. Start with the public workflow, hosted artifact and messaging journeys that can reproduce the frozen Given, then qualify further distinct candidates from the inventory. [Frozen rewrite ledger](rewrite.tsv) · [Post-freeze selection](post-freeze-selection.tsv)
+7 entries remain untried from the previous reserve. Continue with public workflow, message and artifact paths that fit the original Given. [Frozen rewrite ledger](rewrite.tsv) · [Post-freeze selection](post-freeze-selection.tsv)
 
-- **Workflows** · `workflows-032`, `workflows-034`.
+- **Workflows** · `workflows-032`.
 - **Artifacts and images** · `image-io-run-lifetime-001`.
-- **Chat** · `chat-events-concurrency-prefetch-001`, `chat-events-pi-codex-credentials-001`.
-- **Messaging** · `feishu-message-delivery-001`, `feishu-shared-conversation-006`, `integrations-discord-native-012`.
-- **Connectors and runtime** · `connector-account-default-wakeups-001`, `connector-runtime-wakeups-001`, `phone-use-010`, `ssh-connections-005`.
-- **Post-freeze cases awaiting qualification** · `pf-258`, `pf-259`, `pf-308`.
+- **Chat** · `chat-events-concurrency-prefetch-001`.
+- **Messaging** · `feishu-shared-conversation-006`.
+- **Connectors and runtime** · `connector-account-default-wakeups-001`, `connector-runtime-wakeups-001`, `phone-use-010`.
+
+Further untried candidates include `pf-315`, `pf-329`, `pf-330`, `pf-331`, `pf-332`, `pf-333`, `pf-334`, `storage-presigned-url-cache-015`.
