@@ -229,6 +229,46 @@ describe("POST /api/chat-threads/:id/model-selection", () => {
     });
   });
 
+  it("chat-events-effort-009 exposes Standard, Fast and cleared tier for direct OpenAI Astra", async () => {
+    const member = bdd.user();
+    await connectCodex(member);
+    const model = "gpt-6-astra";
+    const headers = signIn(member);
+    const { body: created } = await accept(
+      threadsApi.create({ headers, body: { model, serviceTier: null } }),
+      [201],
+    );
+    await expect(readMetadata(member, created.id)).resolves.toMatchObject({
+      selectedModel: model,
+      serviceTier: null,
+    });
+    const params = { id: created.id };
+    await accept(
+      modelSelectionApi.update({
+        headers,
+        params,
+        body: { model, codexServiceTier: "fast" },
+      }),
+      [204],
+    );
+    await expect(readMetadata(member, created.id)).resolves.toMatchObject({
+      selectedModel: model,
+      serviceTier: "priority",
+    });
+    await accept(
+      modelSelectionApi.update({
+        headers,
+        params,
+        body: { model, codexServiceTier: null },
+      }),
+      [204],
+    );
+    await expect(readMetadata(member, created.id)).resolves.toMatchObject({
+      selectedModel: model,
+      serviceTier: null,
+    });
+  });
+
   it("chat-threads-model-selection-004 saves and emits actual Codex Fast, preserves it for effort, and resets to standard", async () => {
     const owner = bdd.user();
     await connectClaude(owner);
