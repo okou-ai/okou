@@ -17,8 +17,6 @@ import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVari
 import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.connectors.ChatConnectorOverride
-import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.settings.DefaultModelOptions
 import android.net.Uri
 import java.io.File
@@ -62,7 +60,6 @@ internal class ChatComposerOwner(
         val recovery: AssistantRecoveryModel? = null,
         val history: ConversationHistoryModel? = null,
         val chatList: ChatListModel? = null,
-        val connectors: ConnectorService? = null,
         val workflowCatalog: ComposerWorkflowCatalog? = null,
     ) {
         var retired = false
@@ -870,13 +867,10 @@ internal class ChatComposerOwner(
         if (!connection.current() || !key.canRestoreIn(target) || !state.canRestoreDraft(target))
             return
         val text = journal.retainedDrafts[key] ?: return
-        val choices = if (draftKey == "new:") journal.retainedDraftConnectorOverrides[key] else null
         replace(
             journal.copy(
                 retainedDrafts = journal.retainedDrafts - key,
                 retainedDraftAttachments = journal.retainedDraftAttachments - key,
-                newChatConnectorOverrides = choices ?: journal.newChatConnectorOverrides,
-                retainedDraftConnectorOverrides = journal.retainedDraftConnectorOverrides - key,
                 newChatModel =
                     if (draftKey == "new:" && key in journal.retainedDraftModels)
                         journal.retainedDraftModels[key]
@@ -1126,40 +1120,6 @@ internal class ChatComposerOwner(
         if (old.createdThreadId != null) put(target.key, old.copy(createdThreadId = null))
     }
 
-    fun editConnectorOverride(
-        connection: Connection,
-        target: ComposerTarget,
-        choice: ChatConnectorOverride?,
-    ) {
-        val state = mutable.value
-        val journal = state.journal ?: return
-        if (
-            !connection.current() ||
-                connection.connectors == null ||
-                !state.canEditDraftConnectors(target)
-        )
-            return
-        val pending = journal.entries[target.key]?.pending
-        val previous = state.connectorOverrides(target)
-        val choices =
-            when {
-                choice != null ->
-                    previous.filterNot { it.connectionId == choice.connectionId } + choice
-                pending != null -> previous.map { it.copy(enabled = null) }
-                else -> emptyList()
-            }
-        if (choices == previous) return
-        // Once the thread exists, reset has to clear even preferences already applied by this send.
-        if (pending == null)
-            replace(
-                journal.copy(
-                    format = CONNECTOR_DRAFT_JOURNAL_FORMAT,
-                    newChatConnectorOverrides = choices,
-                ),
-            )
-        else updatePending(target.key, pending.copy(connectorOverrides = choices))
-    }
-
     fun acknowledge(connection: Connection, threadId: String) {
         if (!connection.current()) return
         val journal = mutable.value.journal ?: return
@@ -1283,8 +1243,6 @@ internal class ChatComposerOwner(
                             ),
                 ),
                 TextStage.Prepared,
-                connectorOverrides =
-                    if (target.threadId == null) journal.newChatConnectorOverrides else emptyList(),
                 started = store.sendClock.markNow(),
                 draftModel = draftModel,
                 attachmentReferences = attachments,
@@ -1300,8 +1258,6 @@ internal class ChatComposerOwner(
                 entries =
                     journal.entries +
                         (op.key to entry.copy(text = "", pending = pending, receipt = null)),
-                newChatConnectorOverrides =
-                    if (pending.create != null) emptyList() else journal.newChatConnectorOverrides,
                 newChatModel = journal.newChatModel.takeIf { pending.create == null },
                 drafts =
                     journal.drafts +
@@ -1325,7 +1281,7 @@ internal class ChatComposerOwner(
     fun retry(connection: Connection, target: ComposerTarget) {
         val state = mutable.value
         val pending = state.entry(target).pending ?: return
-        if (pending.started != null && !state.connectorSetupFailed(target.key)) return
+        if (pending.started != null) return
         begin(connection, target.key)?.let(::dispatch)
     }
 
@@ -1525,11 +1481,7 @@ internal class ChatComposerOwner(
     private fun resumeSends(connection: Connection) {
         val state = mutable.value
         state.journal?.entries?.forEach { (key, entry) ->
-            if (
-                entry.pending?.started != null &&
-                    key !in operations &&
-                    !state.connectorSetupFailed(key)
-            )
+            if (entry.pending?.started != null && key !in operations)
                 begin(connection, key)?.let(::dispatch)
         }
     }
@@ -1615,7 +1567,6 @@ internal class ChatComposerOwner(
                             throw ApiFailure.IncompatibleResponse()
                         sending = stage(op, sending, TextStage.Created)
                     }
-                    applyNewChatConnectors(op, sending)
                     sending = stage(op, sending, TextStage.Sending)
                     val receipt = op.connection.service.sendInput(sending.send)
                     requireCurrent(op)
@@ -1637,10 +1588,6 @@ internal class ChatComposerOwner(
                     return
                 }
                 val latest = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
-                if (latest.awaitingConnectorSetup) {
-                    fail(op, error)
-                    return
-                }
                 if (
                     error is ApiFailure.Http &&
                         error.status < 500 &&
@@ -1649,7 +1596,6 @@ internal class ChatComposerOwner(
                     if (latest.stage == TextStage.Creating) {
                         val entry = checkNotNull(mutable.value.journal?.entries?.get(op.key))
                         val journal = checkNotNull(mutable.value.journal)
-                        val choices = latest.connectorOverrides
                         replace(
                             journal.copy(
                                 entries = journal.entries + (op.key to entry.copy(pending = null)),
@@ -1664,11 +1610,6 @@ internal class ChatComposerOwner(
                                 retainedDraftModels =
                                     journal.retainedDraftModels +
                                         (latest.eventId to latest.draftModel),
-                                retainedDraftConnectorOverrides =
-                                    if (choices.isEmpty()) journal.retainedDraftConnectorOverrides
-                                    else
-                                        journal.retainedDraftConnectorOverrides +
-                                            (latest.eventId to choices),
                             ),
                         )
                         deleteSentAttachmentFiles(latest)
@@ -1776,18 +1717,6 @@ internal class ChatComposerOwner(
             }
             throw error
         }
-
-    private suspend fun applyNewChatConnectors(op: Operation, pending: PendingText) {
-        if (!pending.awaitingConnectorSetup) return
-        val connectors = op.connection.connectors ?: throw ApiFailure.IncompatibleResponse()
-        val memberAccess = connectors.memberAccessEnabled()
-        requireCurrent(op)
-        if (memberAccess) return
-        for (choice in pending.connectorOverrides) {
-            connectors.setChatOverride(pending.threadId, choice)
-            requireCurrent(op)
-        }
-    }
 
     fun observe(connection: Connection, target: ComposerTarget) {
         val entry = mutable.value.entry(target)

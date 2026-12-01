@@ -7,7 +7,6 @@ import ai.okou.android.R
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.connectors.ChatConnectorOptions
-import ai.okou.android.connectors.ChatConnectorOverride
 import ai.okou.android.connectors.ChatConnectorSavePhase
 import ai.okou.android.connectors.ConnectorAccountPolicyMenu
 import ai.okou.android.connectors.ConnectorAccountStatus
@@ -38,7 +37,6 @@ import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.rememberComposerOptions
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,9 +51,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -238,7 +234,7 @@ internal fun ChatConnectorOptionsButton(
     val summary = overviewData?.find { it.entry.slug == slug }
     val detail = state?.details?.get(slug)
     val reading = detail?.accounts
-    val rows = reading?.data?.accounts
+    val rows = reading?.data
     val hasReadContent =
         showingOverview && overviewData != null ||
             showingAccounts && summary != null && rows != null
@@ -259,7 +255,7 @@ internal fun ChatConnectorOptionsButton(
         key(page, slug.takeIf { showingAccounts }) {
             rememberConnectorReadFeedback(readNotice, readAnnouncements)
         }
-    val save = state?.save
+    val save = state?.policySave
     val saving = save?.saving == true
     var openingOverview by remember(options, target) { mutableStateOf(false) }
     var openingAccounts by remember(options, target) { mutableStateOf(false) }
@@ -420,7 +416,7 @@ internal fun ChatConnectorOptionsButton(
 
     val returnAccount = presentation.returnAccount
     val accountToFocus = returnAccount ?: restoredAccount
-    val focusAccount = accountToFocus?.takeIf { id -> rows?.any { it.account.id == id } == true }
+    val focusAccount = accountToFocus?.takeIf { id -> rows?.any { it.id == id } == true }
     val serviceFocus = remember { FocusRequester() }
     LaunchedEffect(showingAccounts, rows, returnAccount) {
         if (showingAccounts && rows != null && returnAccount != null) {
@@ -623,16 +619,12 @@ internal fun ChatConnectorOptionsButton(
                                             ?.accounts
                                             ?.takeIf { it.confirmedAt.isFreshMemorySnapshot() }
                                             ?.data
-                                            ?.accounts
                                             .orEmpty()
                                     val accountIds =
                                         service.accounts.mapTo(mutableSetOf()) { it.connectionId }
                                     ConnectorDirectoryRow(
                                         entry = entry,
-                                        accounts =
-                                            knownAccounts
-                                                .map { it.account }
-                                                .filter { it.id in accountIds },
+                                        accounts = knownAccounts.filter { it.id in accountIds },
                                         accountCount = service.accounts.size,
                                         showDescription = false,
                                         selected = false,
@@ -671,44 +663,22 @@ internal fun ChatConnectorOptionsButton(
                 }
             } else {
                 val serviceSlug = summary.entry.slug
-                val newChat = target.threadId == null
-                val memberAccess = reading.data.memberAccess
-                val draftChoices =
-                    composerState.connectorOverrides(target).associateBy { it.connectionId }
-                val pendingChoices = save?.pending.orEmpty().associateBy { it.connectionId }
-                val canEdit =
-                    !saving &&
-                        (memberAccess || !newChat || composerState.canEditDraftConnectors(target))
                 ConnectorOptionFeedback(
-                    if (memberAccess) R.string.connector_access_scope
-                    else R.string.chat_connector_scope,
+                    R.string.connector_access_scope,
                     Modifier.padding(horizontal = 8.dp),
                 )
                 if (rows.isEmpty()) ConnectorOptionFeedback(R.string.connector_empty_connected)
                 val policies = detail.policies
                 Column {
                     for (row in rows) {
-                        key(row.account.id) {
-                            val id = row.account.id
-                            val pending = pendingChoices[id]
-                            val chosen =
-                                if (newChat) draftChoices[id]?.enabled
-                                else if (pending != null) pending.enabled else row.override
-                            val enabled = chosen ?: (row.account.defaultEnabled == true)
-                            val choice = ChatConnectorOverride(serviceSlug, id, !enabled)
+                        key(row.id) {
+                            val id = row.id
                             ChatConnectorRow(
-                                row.account.copy(policy = policies.data?.get(id)),
-                                enabled,
-                                canEdit,
+                                row.copy(policy = policies.data?.get(id)),
                                 canManage = !saving,
-                                memberAccess = memberAccess,
                                 modifier =
                                     if (id == focusAccount) Modifier.focusRequester(accountFocus)
                                     else Modifier,
-                                onToggle = {
-                                    if (newChat) composer.editConnectorOverride(target, choice)
-                                    else options.save(target, serviceSlug, listOf(choice))
-                                },
                                 onPolicy = { options.savePolicy(target, serviceSlug, id, it) },
                                 onRepair = {
                                     openDirectory(ConnectorAccountTarget(serviceSlug, id))
@@ -723,29 +693,13 @@ internal fun ChatConnectorOptionsButton(
                         }
                     }
                 }
-                if (save != null && rows.none { it.account.id == save.connectionId })
+                if (save != null && rows.none { it.id == save.connectionId })
                     ChatConnectorSaveFeedback(
                         save.phase,
                         Modifier.padding(horizontal = 12.dp),
                     )
                 if (policies.failure != null)
                     ConnectorOptionFeedback(R.string.chat_connector_policies_failed)
-                val resets = overviewData.flatMap { it.overrides() }
-                val canReset =
-                    if (newChat) draftChoices.values.any { it.enabled != null }
-                    else resets.isNotEmpty()
-                if (!memberAccess && canReset) {
-                    ConnectorButton(
-                        stringResource(R.string.chat_connector_restore_defaults),
-                        onClick = {
-                            if (newChat) composer.editConnectorOverride(target, null)
-                            else options.save(target, serviceSlug, resets)
-                        },
-                        enabled = canEdit,
-                        modifier = Modifier.testTag("chat-connector-reset"),
-                        treatment = ConnectorButtonTreatment.Text,
-                    )
-                }
             }
         }
     }
@@ -800,40 +754,21 @@ private fun ChatOptionsHeading(label: Int) {
 @Composable
 private fun ChatConnectorRow(
     account: ConnectorSavedAccount,
-    enabled: Boolean,
-    canEdit: Boolean,
     canManage: Boolean,
-    memberAccess: Boolean,
     modifier: Modifier,
-    onToggle: () -> Unit,
     onPolicy: (ConnectorAccountPolicyRequestPolicy) -> Unit,
     onRepair: () -> Unit,
 ) {
     val needsRepair = account.status.needsAttention
-    val showCheckbox = !memberAccess && !needsRepair
-    val action =
-        if (showCheckbox)
-            Modifier.then(modifier)
-                .testTag("chat-connector-selection-${account.id}")
-                .toggleable(
-                    value = enabled,
-                    enabled = canEdit && account.status == ConnectorAccountStatus.Connected,
-                    role = Role.Checkbox,
-                    onValueChange = { onToggle() },
-                )
-        else if (memberAccess && !needsRepair && modifier != Modifier) modifier.focusable()
-        else Modifier
     val label = account.label()
     val identity = account.identity?.takeIf { it != label }
-    val selected = showCheckbox && enabled
     val colors = MaterialTheme.colorScheme
-    val supporting = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
+    val supporting = colors.onSurfaceVariant
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 72.dp)
             .clip(RoundedCornerShape(12.dp))
-            .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
-            .then(action)
+            .then(if (!needsRepair && modifier != Modifier) modifier.focusable() else Modifier)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -857,17 +792,16 @@ private fun ChatConnectorRow(
                         else R.string.connector_reauthorize
                     Text(stringResource(label), style = connectorFeedbackType())
                 }
-            memberAccess ->
+            else ->
                 account.policy?.let {
                     ConnectorAccountPolicyMenu(
                         account,
                         it,
-                        canEdit,
+                        canManage,
                         onPolicy,
                         outlined = true,
                     )
                 }
-            showCheckbox -> Checkbox(checked = enabled, onCheckedChange = null, enabled = canEdit)
         }
     }
 }

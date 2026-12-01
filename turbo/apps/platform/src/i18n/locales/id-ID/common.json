@@ -2061,7 +2061,6 @@
       "memberScope": "Izinkan di semua chat Anda. Pilih akun ini di sini.",
       "reconnectRequired": "Perlu menghubungkan kembali. Proses berikutnya mungkin menggunakan cadangan yang ada.",
       "selected": "Beralih ke {{account}}",
-      "switch": "Beralih",
       "switching": "Beralih...",
       "title": "Beralih ke {{account}}?",
       "unavailableDescription": "Akun ini tidak ada atau tidak tersedia untuk konektor ini.",
@@ -3001,14 +3000,11 @@
   },
   "connectorChatAccess": {
     "accountAccess": "Akses {{account}}",
-    "accountsInChat": "Pilih akun yang aktif dalam chat ini.",
-    "enableByDefault": "Aktifkan {{account}} secara default",
     "manageAccounts": "Kelola akun",
     "memberPolicyLoadFailed": "Akses akun tidak dapat dimuat.",
     "memberSettingsDescription": "Pilih akun {{connector}} yang dapat digunakan Okou di semua chat Anda.",
     "permissions": "Izin",
     "permissionsDescription": "Aturan ini berlaku untuk konektor ini di semua chat dan akun Anda.",
-    "settingsDescription": "Pilih akun {{connector}} yang dapat digunakan Okou di chat Anda. Anda dapat mengubah akses di setiap chat.",
     "totalAccounts": "{{value}} akun"
   },
   "connectors": {

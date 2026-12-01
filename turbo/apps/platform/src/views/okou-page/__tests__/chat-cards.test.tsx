@@ -612,31 +612,23 @@ test("A standalone workspace bank review names the requested purpose and its rea
   ).not.toBeInTheDocument();
 });
 
-test.each([
-  ["conversation", "chat"],
-  ["standalone", "chat"],
-  ["conversation", "member"],
-  ["standalone", "member"],
-] as const)(
-  "A member confirms the GitHub account from the %s link with %s approval",
-  async (entry, scope) => {
+test.each(["conversation", "standalone"] as const)(
+  "A member approves the GitHub account across Chats from the %s link",
+  async (entry) => {
     const account = {
       ...workAccount(),
       displayName: "Release team",
       connectionStatus: "connected" as const,
     };
     const callback = "Continue the release audit using the team account";
-    const member = scope === "member";
     const requestId = crypto.randomUUID();
     const path = approvalPath(
-      "/connectors/accounts/" +
-        account.id +
-        (member ? "/member-approval" : "/select"),
+      "/connectors/accounts/" + account.id + "/member-approval",
       callback,
       {
         kind: "builtin",
         connectorSlug: "github",
-        ...(member ? { requestId } : {}),
+        requestId,
       },
     );
     let selected: string | null = null;
@@ -669,9 +661,7 @@ test.each([
       },
     );
     context.mocks.api(
-      member
-        ? runConnectorAccountsContract.approveMember
-        : runConnectorAccountsContract.approve,
+      runConnectorAccountsContract.approveMember,
       ({ params, body, respond }) => {
         expect(params.threadId).toBe(RUN_THREAD_ID);
         expect(body).toMatchObject({
@@ -710,11 +700,11 @@ test.each([
     expect(selected).toBeNull();
 
     expect(
-      within(card).queryByText(
+      within(card).getByText(
         "Allow across your chats. Select this account here.",
-      ) !== null,
-    ).toBe(member);
-    click(await findEnabledButton(member ? "Allow for 1h" : "Switch", card));
+      ),
+    ).toBeVisible();
+    click(await findEnabledButton("Allow for 1h", card));
     await expect(sent.promise).resolves.toStrictEqual({
       threadId: RUN_THREAD_ID,
       prompt: callback,
@@ -724,7 +714,7 @@ test.each([
     ).resolves.toBeVisible();
     expect(selected).toBe(account.id);
     expect(card.querySelector(githubIcon)).toBeInTheDocument();
-    if (!member || !conversation) {
+    if (!conversation) {
       return;
     }
     selected = null;
@@ -740,17 +730,22 @@ test.each([
   },
 );
 
+test("An old Chat-only approval cannot prompt for member-wide access", async () => {
+  const path = approvalPath(
+    "/connectors/accounts/" + workId + "/select",
+    "Continue the release audit",
+    { kind: "builtin", connectorSlug: "github" },
+  );
+  await open(origin + path);
+  await expect(screen.findByText("Action unavailable")).resolves.toBeVisible();
+});
+
 test.each([
   ["banking", "/banking/access", { reason: "Review the renewal" }],
   [
     "member approval",
     "/connectors/accounts/" + workId + "/member-approval",
     { kind: "builtin", connectorSlug: "github", requestId: workId },
-  ],
-  [
-    "connector account",
-    "/connectors/accounts/" + workId + "/select",
-    { kind: "builtin", connectorSlug: "github" },
   ],
 ] as const)(
   "The standalone %s review shows the missing page for an inaccessible chat",

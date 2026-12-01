@@ -36,8 +36,6 @@ public struct ChatRemoteOverride: Codable, Equatable, Sendable {
 
 /// New-chat choices are carried by the owning composer until its first send.
 public struct ChatComposerOptions: Codable, Equatable, Sendable {
-  public var connectorSelections: [ChatConnectorSelection] = []
-  public var initialConnectorAccessOverrides: [ChatConnectorAccessOverride] = []
   public var initialRemoteAccessOverrides: [ChatRemoteOverride] = []
   public var computerAccess: ChatComputerAccess?
   public init() {}
@@ -136,7 +134,7 @@ public struct ChatComposerAccess: Sendable {
   public init(client: APIClient) { self.client = client }
 
   public func connectors(
-    threadID: String? = nil, options: ChatComposerOptions = .init(), memberAccess: Bool = false
+    threadID: String? = nil
   ) async throws -> [ChatComposerConnector] {
     struct Entry: Decodable, Sendable {
       let target: ChatConnectorTarget
@@ -156,11 +154,7 @@ public struct ChatComposerAccess: Sendable {
       return ChatComposerConnector(
         target: entry.target, label: entry.label, hasPermissions: entry.hasPermissions,
         icon: entry.icon,
-        access: threadID == nil && !memberAccess
-          ? access.pending(
-            overrides: options.initialConnectorAccessOverrides,
-            selections: options.connectorSelections)
-          : access)
+        access: access)
     }
   }
 

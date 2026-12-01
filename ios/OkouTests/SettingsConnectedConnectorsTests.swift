@@ -57,7 +57,7 @@ final class SettingsConnectedConnectorsTests: XCTestCase {
     let connector = try XCTUnwrap(store.connectors.first)
     XCTAssertEqual(connector.access.accounts.count, 2)
     XCTAssertTrue(store.snapshot.reconnectAccountIDs(for: connector).isEmpty)
-    let detail = try XCTUnwrap(store.openAccounts(connector, managesDefaults: true))
+    let detail = try XCTUnwrap(store.openAccounts(connector, managesAccounts: true))
     let catalog = try await detail.store.get(detail.catalog).value
     XCTAssertEqual(catalog.slug, "slack")
     XCTAssertEqual(paths.withLock { $0.last }, "/api/connector-catalog/slack")

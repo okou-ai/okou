@@ -6,7 +6,6 @@ import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/cont
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -1386,25 +1385,17 @@ describe("POST /api/mail/drafts/link", () => {
     await accept(request(), [404]);
     mocks.clerk.session(fixture.actor.userId, `org_${randomUUID()}`);
     await accept(request(), [404]);
-    await chatConnectorAccess.setDefault(fixture.actor, selection, false);
+    await chatConnectorAccess.setPolicy(fixture.actor, selection, false);
     await accept(request(), [409]);
     expect(gmail.draftReadCount).toBe(0);
 
-    await chatConnectorAccess.setThreadOverride(
-      fixture.actor,
-      fixture.thread.id,
-      selection,
-      true,
-    );
+    await chatConnectorAccess.setPolicy(fixture.actor, selection, true);
     await linkDraft(fixture);
     expect(gmail.draftReadCount).toBe(1);
   });
 
   it("follows member account eligibility when the Chat owner links a Gmail draft", async () => {
     const fixture = await seedGmailMailCardFixture();
-    await connectors.updateFeatureSwitches(fixture.actor, {
-      [FeatureSwitchKey.MemberConnectorAccountAccess]: true,
-    });
     const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
       chatConnectorAccessContract,
     );

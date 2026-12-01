@@ -6,7 +6,6 @@ import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.connectors.ChatConnectorOptions
 import ai.okou.android.connectors.ConnectorAccountTarget
-import ai.okou.android.connectors.connectorFeedbackType
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
@@ -53,14 +52,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,12 +81,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.OffsetMapping
@@ -162,15 +156,6 @@ internal fun ChatComposerField(
     editorKey: Any = target.key,
 ) {
     val state by model.uiState.collectAsStateWithLifecycle()
-    val connectorSave = connectorOptions?.let { options ->
-        val optionsState = options.state.collectAsStateWithLifecycle()
-        remember(optionsState, target.key) {
-                derivedStateOf(structuralEqualityPolicy()) {
-                    optionsState.value.blockingPhase(target.key)
-                }
-            }
-            .value
-    }
     val focus = LocalFocusManager.current
     val entry = state.entry(target)
     val attachments = state.attachments(target)
@@ -203,7 +188,6 @@ internal fun ChatComposerField(
     val editorDescription =
         destination?.let { stringResource(R.string.composer_project_destination, label, it.name) }
             ?: label
-    val connectorStatus = connectorSave?.let { stringResource(it.message()) }
     val textStyle =
         MaterialTheme.typography.bodyLarge.copy(
             color = colors.onSurface,
@@ -309,9 +293,8 @@ internal fun ChatComposerField(
             mutableStateOf<AttachmentSendConfirmation?>(null)
         }
     var restoreSendFocus by remember(model, target, draftKey) { mutableStateOf(false) }
-    val sendEnabled = sendAvailable && state.canSend(target) && connectorSave == null
-    fun canRequestSend(current: ComposerState): Boolean =
-        sendAvailable && current.canSend(target) && connectorOptions?.blocksSend(target) != true
+    val sendEnabled = sendAvailable && state.canSend(target)
+    fun canRequestSend(current: ComposerState): Boolean = sendAvailable && current.canSend(target)
 
     fun send(skip: AttachmentSkip?): Boolean {
         val current = model.uiState.value
@@ -682,7 +665,6 @@ internal fun ChatComposerField(
                         modifier =
                             Modifier.focusRequester(sendFocus).semantics {
                                 contentDescription = sendLabel
-                                if (connectorStatus != null) stateDescription = connectorStatus
                             },
                         enabled = sendEnabled,
                         shape = CircleShape,
@@ -865,20 +847,7 @@ private fun ComposerFeedback(
     }
     if (!showDeliveryFeedback) return
     val busy = target.key in state.busy
-    val connectorSetupFailed = state.connectorSetupFailed(target.key)
-    if (connectorSetupFailed) {
-        Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 4.dp)) {
-            Text(
-                stringResource(R.string.chat_connector_first_send_failed),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = connectorFeedbackType(),
-            )
-            TextButton(onClick = { model.retry(target) }, enabled = !busy, colors = actionColors) {
-                Text(stringResource(R.string.composer_retry))
-            }
-        }
-    } else if (
+    if (
         entry.pending != null &&
             entry.pending.started == null &&
             (!busy || target.key in state.checking)

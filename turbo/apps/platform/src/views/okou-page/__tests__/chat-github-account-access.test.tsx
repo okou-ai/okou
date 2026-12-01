@@ -133,6 +133,22 @@ async function directory(review: boolean) {
       return respond(200, { connector: entry });
     },
   );
+  context.mocks.api(
+    chatConnectorAccessContract.accountPolicies,
+    ({ respond }) => {
+      return respond(
+        200,
+        accounts.map(({ id }) => {
+          return {
+            connectionId: id,
+            allowed: false,
+            enabled: false,
+            expiresAt: null,
+          };
+        }),
+      );
+    },
+  );
   let rules: ConnectorPermissions["grants"] = [];
   context.mocks.api(connectorPermissionsContract.get, ({ respond }) => {
     return respond(200, { target, grants: rules });
@@ -178,16 +194,14 @@ function button(name: RegExp) {
   });
 }
 
-test("chat-composer-chat-connector-access-001 Shared GitHub rules retain a repository denial while both chat accounts stay off", async () => {
+test("chat-composer-chat-connector-access-001 Shared GitHub rules retain a repository denial while both account policies stay denied", async () => {
   const w = await directory(false);
   await w.open();
   async function checkAccounts() {
-    const mine = await screen.findAllByRole("switch", {
-      name: /Work account|Personal account/,
-    });
-    expect(mine).toHaveLength(2);
-    for (const toggle of mine) {
-      expect(toggle).toHaveAttribute("aria-checked", "false");
+    for (const account of ["Work account", "Personal account"]) {
+      await expect(
+        findFastControl("button", `${account} access, Deny`),
+      ).resolves.toBeInTheDocument();
     }
   }
   await checkAccounts();

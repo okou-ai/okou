@@ -166,10 +166,10 @@ describe("Member connector permissions", () => {
       ]),
     );
     await accept(
-      access().setThreadOverride({
+      access().updateAccountPolicy({
         headers,
-        params: { threadId: firstChat.id, connectionId: account.id },
-        body: { target: slack, enabled: false },
+        params: { connectionId: account.id },
+        body: { target: slack, policy: "deny" },
       }),
       [200],
     );
@@ -196,7 +196,7 @@ describe("Member connector permissions", () => {
           [200],
         )
       ).body.available,
-    ).toBeTruthy();
+    ).toBeFalsy();
     await expect(read(slack)).resolves.toStrictEqual(initial);
     await expect(read(slack)).resolves.toStrictEqual(initial);
     mockNow(new Date("2026-11-02T12:15:00Z"));
@@ -294,10 +294,10 @@ describe("Member connector permissions", () => {
     ).toBe(second.connectionId);
     await expect(read(target)).resolves.toStrictEqual(rules);
     await accept(
-      access().updateAccountDefault({
+      access().updateAccountPolicy({
         headers,
         params: { connectionId: second.connectionId },
-        body: { target, enabled: false },
+        body: { target, policy: "deny" },
       }),
       [200],
     );
@@ -309,7 +309,7 @@ describe("Member connector permissions", () => {
       }),
       [200],
     );
-    expect(removed.body.promotedDefaultConnectionId).toBeNull();
+    expect(removed.body.promotedDefaultConnectionId).toBe(second.connectionId);
     expect(
       (
         await accept(

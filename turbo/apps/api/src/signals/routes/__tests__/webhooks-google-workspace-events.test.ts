@@ -805,15 +805,14 @@ describe("Google Workspace Events subscription lifecycle", () => {
     const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
       chatConnectorAccessContract,
     );
-    const selected = await accept(
-      access.setThreadOverride({
+    await accept(
+      access.updateAccountPolicy({
         headers: authHeaders(fixture.actor),
-        params: { threadId, connectionId: primary.id },
-        body: { target, enabled: false },
+        params: { connectionId: primary.id },
+        body: { target, policy: "deny" },
       }),
       [200],
     );
-    expect(selected.body.currentConnectionId).toBe(secondaryId);
     await connectors.deleteBuiltinConnectorAccount(
       fixture.actor,
       "google-meet",

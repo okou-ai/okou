@@ -2,7 +2,6 @@ import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-id
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { connectors } from "@okouai/db/schema/connector";
 import { workflowUserAutomationThreads } from "@okouai/db/schema/workflow";
-import { chatThreadConnectorAccessOverrides } from "@okouai/db/schema/chat-thread-connector-access";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 
 import { command } from "ccstate";
@@ -12,10 +11,7 @@ import { object, uuid } from "zod";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { rawSqlReadDb$ } from "../external/db";
-import {
-  connectorAccountAllowedSql,
-  memberConnectorAccountAccessEnabledSql,
-} from "./member-connector-account-access";
+import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 
 interface WorkflowAutomationAccountScope {
   readonly orgId: string;
@@ -52,35 +48,11 @@ export function workflowAutomationConnectorAfterDefaultChangeSql(
   args: WorkflowAutomationAccountScope,
   connectionId: string,
 ) {
-  const nextDefault = sql`${connectionId}::uuid`;
-  const saved = new QueryBuilder()
-    .select({ connectorId: chatThreadConnectorSelections.connectorId })
-    .from(workflowUserAutomationThreads)
-    .innerJoin(
-      chatThreadConnectorSelections,
-      and(
-        eq(
-          chatThreadConnectorSelections.chatThreadId,
-          workflowUserAutomationThreads.chatThreadId,
-        ),
-        eq(chatThreadConnectorSelections.connectorSlug, args.connectorSlug),
-      ),
-    )
-    .where(
-      and(
-        eq(workflowUserAutomationThreads.orgId, args.orgId),
-        eq(workflowUserAutomationThreads.userId, args.userId),
-        eq(workflowUserAutomationThreads.workflowId, args.workflowId),
-      ),
-    )
-    .limit(1);
-  return sql`SELECT CASE WHEN ${memberConnectorAccountAccessEnabledSql(args)}
-    THEN (${workflowAutomationConnectorSelectionSql({
-      ...args,
-      workflowId: sql`${args.workflowId}`,
-      nextDefault,
-    })})
-    ELSE coalesce((${saved}), ${nextDefault}) END AS "connectorId"`;
+  return workflowAutomationConnectorSelectionSql({
+    ...args,
+    workflowId: sql`${args.workflowId}`,
+    nextDefault: sql`${connectionId}::uuid`,
+  });
 }
 
 interface WorkflowAutomationConnectorQueryScope {
@@ -92,36 +64,21 @@ interface WorkflowAutomationConnectorQueryScope {
 }
 
 function eligibleWorkflowAutomationAccounts(
-  args: WorkflowAutomationConnectorQueryScope,
+  args: Pick<
+    WorkflowAutomationConnectorQueryScope,
+    "orgId" | "userId" | "connectorSlug"
+  >,
   boundConnectorId?: SQL,
 ) {
   return new QueryBuilder()
     .select({ connectorId: connectors.id })
     .from(connectors)
-    .leftJoin(
-      workflowUserAutomationThreads,
-      and(
-        eq(workflowUserAutomationThreads.orgId, args.orgId),
-        eq(workflowUserAutomationThreads.userId, args.userId),
-        eq(workflowUserAutomationThreads.workflowId, args.workflowId),
-      ),
-    )
-    .leftJoin(
-      chatThreadConnectorAccessOverrides,
-      and(
-        eq(
-          chatThreadConnectorAccessOverrides.chatThreadId,
-          workflowUserAutomationThreads.chatThreadId,
-        ),
-        eq(chatThreadConnectorAccessOverrides.connectorId, connectors.id),
-      ),
-    )
     .where(
       and(
         eq(connectors.orgId, args.orgId),
         eq(connectors.userId, args.userId),
         eq(connectors.connectorSlug, args.connectorSlug),
-        connectorAccountAllowedSql(args),
+        memberConnectorAccountAllowedSql(),
         boundConnectorId === undefined
           ? undefined
           : eq(connectors.id, boundConnectorId),
@@ -138,7 +95,6 @@ export function workflowAutomationBoundConnectorEligibleSql(
       {
         orgId: sql`${workflowAutomations.orgId}`,
         userId: sql`${workflowAutomations.ownerUserId}`,
-        workflowId: sql`${workflowAutomations.workflowId}`,
         connectorSlug,
       },
       sql`${workflowAutomations.eventConnectorId}`,
@@ -154,6 +110,14 @@ export function workflowAutomationConnectorSelectionSql(
       ? desc(connectors.isDefault)
       : sql`(${eq(connectors.id, args.nextDefault)}) DESC NULLS LAST`;
   const selected = eligibleWorkflowAutomationAccounts(args)
+    .leftJoin(
+      workflowUserAutomationThreads,
+      and(
+        eq(workflowUserAutomationThreads.orgId, args.orgId),
+        eq(workflowUserAutomationThreads.userId, args.userId),
+        eq(workflowUserAutomationThreads.workflowId, args.workflowId),
+      ),
+    )
     .leftJoin(
       chatThreadConnectorSelections,
       and(

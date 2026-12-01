@@ -950,9 +950,7 @@ internal fun connectorAccountStatus(account: ConnectorSavedAccount): String =
         when (account.status) {
             ConnectorAccountStatus.Reauthorize -> R.string.connector_needs_auth
             ConnectorAccountStatus.UpdatePermissions -> R.string.connector_needs_permissions
-            ConnectorAccountStatus.Connected ->
-                if (account.defaultEnabled == true) R.string.connector_default_status
-                else R.string.connector_account_connected
+            ConnectorAccountStatus.Connected -> R.string.connector_account_connected
             ConnectorAccountStatus.Unknown -> R.string.connector_account_unknown
         },
     )

@@ -342,7 +342,6 @@ const connectorRuntimeSyncInner$ = command(
         runId: run.runId,
       },
       targets: body.data.targets,
-      readLiveEligibility: true,
     });
     signal.throwIfAborted();
     return {

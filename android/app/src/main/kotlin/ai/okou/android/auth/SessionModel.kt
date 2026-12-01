@@ -546,7 +546,6 @@ class SessionModel(
                         recovery,
                         chats.history,
                         chats,
-                        owner.connectors,
                     )
                 }
                 val forYou =

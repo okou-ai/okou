@@ -601,7 +601,6 @@ const readRuntimeConnectorAccountResolutions$ = command(
 interface ConnectorRuntimeTargetResolutionInput {
   readonly scope: ConnectorRuntimeScope;
   readonly targets: readonly ConnectorRuntimeTargetRegistration[];
-  readonly readLiveEligibility?: boolean;
 }
 
 const selectChatRuntimeAccounts$ = command(
@@ -613,11 +612,10 @@ const selectChatRuntimeAccounts$ = command(
       .from(connectorPermissionGrants)
       .where(activeMemberConnectorPermissionCondition(args.scope, nowDate()));
     const unavailableTargets = new Set<string>();
-    const read = chatConnectorExecutionReadPlan(
-      { ...args.scope, kind: "run" },
-      undefined,
-      args.readLiveEligibility,
-    ).as("chat_execution_accounts");
+    const read = chatConnectorExecutionReadPlan({
+      ...args.scope,
+      kind: "run",
+    }).as("chat_execution_accounts");
     const execution = chatConnectorExecutionFromRows(
       await db.select().from(read),
     );

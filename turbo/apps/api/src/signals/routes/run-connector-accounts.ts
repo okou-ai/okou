@@ -3,7 +3,6 @@ import { setResHeader$ } from "../context/hono";
 import { db$ } from "../external/db";
 import {
   setChatConnectorCurrent$,
-  setChatConnectorAccessOverride$,
   approveMemberConnectorAccount$,
 } from "../services/chat-connector-access.service";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
@@ -28,8 +27,6 @@ import {
   chatConnectorExecutionFromRows,
 } from "../services/chat-connector-execution";
 import { publishChatThreadDetailChangedSafely } from "../external/realtime";
-import { memberConnectorAccountAccessEnabledSql } from "../services/member-connector-account-access";
-import { pgBooleanDecoder } from "../../lib/db-structured-result";
 
 const identity$ = computed((get) => {
   const auth = get(organizationAuthContext$);
@@ -161,23 +158,11 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   ) {
     return { status: 200 as const, body: inventory };
   }
-  const [scope] = await get(db$)
-    .select({
-      member: memberConnectorAccountAccessEnabledSql(
-        await get(identity$),
-      ).mapWith(pgBooleanDecoder),
-    })
-    .from(chatThreads)
-    .where(eq(chatThreads.id, inventory.chatThreadId));
-  signal.throwIfAborted();
-  if (!scope) {
-    return missing;
-  }
   return {
     status: 200 as const,
     body: {
       ...inventory,
-      approvalScope: scope.member ? ("member" as const) : ("chat" as const),
+      approvalScope: "member" as const,
     },
   };
 });
@@ -210,45 +195,6 @@ const select$ = command(async ({ get, set }, signal: AbortSignal) => {
     return badRequestMessage(
       "Account is unavailable or not allowed in this Chat; request owner approval first",
     );
-  }
-  await publishChatThreadDetailChangedSafely(owner.userId, owner.chatThreadId);
-  signal.throwIfAborted();
-  return { status: 200 as const, body: body.data };
-});
-const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
-  signal.throwIfAborted();
-  const body = await get(bodyResultOf(runConnectorAccountsContract.approve));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const owner = {
-    ...(await get(identity$)),
-    chatThreadId: get(pathParamsOf(runConnectorAccountsContract.approve))
-      .threadId,
-    target: body.data.target,
-  };
-  signal.throwIfAborted();
-  if (
-    !(await set(
-      setChatConnectorAccessOverride$,
-      owner,
-      body.data.connectionId,
-      true,
-      signal,
-    ))
-  ) {
-    return missing;
-  }
-  if (
-    !(await set(
-      setChatConnectorCurrent$,
-      owner,
-      body.data.connectionId,
-      signal,
-    ))
-  ) {
-    return badRequestMessage("Account is unavailable in this Chat");
   }
   await publishChatThreadDetailChangedSafely(owner.userId, owner.chatThreadId);
   signal.throwIfAborted();
@@ -305,7 +251,13 @@ export const runConnectorAccountRoutes: readonly RouteEntry[] = [
   },
   {
     route: runConnectorAccountsContract.approve,
-    handler: authRoute(ownerAuth, approve$),
+    // Old approval links only authorized a single Chat (#50170).
+    handler: authRoute(
+      ownerAuth,
+      command(() => {
+        return missing;
+      }),
+    ),
   },
   {
     route: runConnectorAccountsContract.approveMember,
