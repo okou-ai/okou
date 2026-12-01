@@ -401,4 +401,61 @@ describe("Shared Browser public consumers (R79)", () => {
       expect(viewed.window.primaryWindowId).toBe(active.window.primaryWindowId);
     },
   );
+
+  it(
+    "browser-reuse-009 preserves the original window when the provider omits its connection",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockNow(START);
+      const { owned, start, provider } = await fixtures.fixture();
+      const chat = await start();
+      const original = activeBrowser(await fixtures.open(chat));
+      const [providerSessionId] = provider.sessionIds;
+      if (!providerSessionId) {
+        throw new Error("Expected the Browser provider to create a session");
+      }
+      let connectionUnavailable = true;
+      let readCount = 0;
+      const missingConnection = http.get(
+        `${PROVIDER_URL}/browsers/${providerSessionId}`,
+        () => {
+          if (!connectionUnavailable) {
+            return;
+          }
+          readCount += 1;
+          return HttpResponse.json({
+            id: providerSessionId,
+            status: "active",
+            startedAt: new Date(START).toISOString(),
+            timeoutAt: new Date(START + 240 * MINUTE).toISOString(),
+            finishedAt: null,
+            liveUrl: original.liveUrl,
+            cdpUrl: null,
+            extensions: [TEST_BROWSER_EXTENSION],
+          });
+        },
+      );
+      server.use(missingConnection);
+
+      mockNow(START + MINUTE);
+      await accept(
+        client.use({
+          headers: {
+            authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
+          },
+          body: {},
+        }),
+        [409],
+      );
+
+      expect(readCount).toBe(1);
+      expect(provider.sessionRequests).toHaveLength(1);
+      expect(provider.stoppedSessionIds.size).toBe(0);
+      connectionUnavailable = false;
+      signIn(owned.actor);
+      const recovered = activeBrowser(await fixtures.view(chat));
+      expect(recovered.window).toStrictEqual(original.window);
+      expect(recovered.idleExpiresAt).toBe(original.idleExpiresAt);
+    },
+  );
 });
