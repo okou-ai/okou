@@ -1,6 +1,9 @@
 import { computed, type Computed } from "ccstate";
 import type { Root } from "hast";
+import { visit } from "unist-util-visit";
+import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 
+import { authenticatedWebFile } from "../lib/message-url.ts";
 import { createPlainMarkdownTree } from "../lib/markdown/plain-markdown.ts";
 import { parseMarkdownTree } from "../lib/markdown/pipeline.ts";
 import {
@@ -9,6 +12,17 @@ import {
   type MermaidDiagramPreviewCommand,
 } from "./mermaid-diagram.ts";
 import type { TextPreviewComputed } from "./text-preview.ts";
+import {
+  createAttachmentPreviewSignals,
+  type AttachmentPreviewSignals,
+} from "./attachment-resource-url.ts";
+
+declare module "hast" {
+  interface Data {
+    /** The authorized resource for an image embedded in a Markdown document. */
+    markdownImagePreview?: AttachmentPreviewSignals;
+  }
+}
 
 export type MarkdownPreviewTreeComputed = Computed<Promise<Root>>;
 
@@ -31,6 +45,21 @@ export function createMarkdownPreviewTree(
     });
     const diagrams = createMermaidDiagramRegistry(openDiagram$);
     embedMermaidSignals(tree, diagrams.register);
+    const images = new Map<string, AttachmentPreviewSignals>();
+    visit(tree, "element", (node) => {
+      const source = node.tagName === "img" ? node.properties.src : undefined;
+      if (
+        typeof source !== "string" ||
+        (!parseArtifactReference(source, location.origin) &&
+          !authenticatedWebFile(source))
+      ) {
+        return;
+      }
+      const preview =
+        images.get(source) ?? createAttachmentPreviewSignals(source);
+      images.set(source, preview);
+      node.data = { ...node.data, markdownImagePreview: preview };
+    });
     return tree;
   });
 }
