@@ -155,25 +155,6 @@ function neverExpires(grant: CreditAddition): boolean {
   return !Number.isNaN(expiresAt) && expiresAt - now() > NEVER_EXPIRES_AFTER_MS;
 }
 
-function expiresLabel(grant: CreditAddition): string {
-  if (neverExpires(grant)) {
-    return i18n.t(($) => {
-      return $.billing.usage.neverExpires;
-    });
-  }
-  return i18n.t(
-    ($) => {
-      return $.billing.usage.expires;
-    },
-    { date: formatCreditDate(grant.expiresAt) },
-  );
-}
-
-// Every credit addition row shares this three-column grid, so credits and the
-// remaining balance keep one right edge across the header and rows.
-const GRANT_ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_4.5rem_4.5rem] items-center gap-x-3 sm:grid-cols-[minmax(0,1fr)_7rem_7rem] sm:gap-x-4";
-
 export function CreditAdditionTable({
   grants,
   showHeading = true,
@@ -188,74 +169,108 @@ export function CreditAdditionTable({
     return null;
   }
 
+  const title = t(($) => {
+    return $.billing.usage.creditAdditions;
+  });
+
   return (
     <div
       data-testid={`${testIdPrefix}-section`}
       className={showHeading ? "mt-4 pt-3" : undefined}
     >
       {showHeading ? (
-        <p className="text-sm font-semibold text-foreground">
-          {t(($) => {
-            return $.billing.usage.creditAdditions;
-          })}
-        </p>
+        <p className="text-sm font-semibold text-foreground">{title}</p>
       ) : null}
-      <div
-        className={`${GRANT_ROW_GRID} pb-2 pt-2.5 text-[13px] text-muted-foreground`}
-      >
-        <span>
-          {t(($) => {
-            return $.billing.usage.grantsTable.date;
-          })}
-        </span>
-        <span className="text-right">
-          {t(($) => {
-            return $.billing.usage.grantsTable.credits;
-          })}
-        </span>
-        <span className="text-right">
-          {t(($) => {
-            return $.billing.usage.grantsTable.left;
-          })}
-        </span>
+      <div className="overflow-x-auto">
+        <table
+          aria-label={title}
+          className="w-full text-left text-[13px] [&_tr>:not(:first-child)]:pl-2 sm:[&_tr>:not(:first-child)]:pl-4"
+        >
+          <thead className="text-muted-foreground [&_th]:pb-2 [&_th]:pt-2.5 [&_th]:font-normal">
+            <tr>
+              <th scope="col" className="sm:w-1/3">
+                {t(($) => {
+                  return $.billing.usage.grantsTable.date;
+                })}
+              </th>
+              <th scope="col">
+                {t(($) => {
+                  return $.billing.usage.grantsTable.expires;
+                })}
+              </th>
+              <th scope="col" className="text-right sm:w-28">
+                {t(($) => {
+                  return $.billing.usage.grantsTable.credits;
+                })}
+              </th>
+              <th scope="col" className="text-right sm:w-28">
+                {t(($) => {
+                  return $.billing.usage.grantsTable.left;
+                })}
+              </th>
+            </tr>
+          </thead>
+          <TooltipProvider delay={100}>
+            <tbody className="[&_td]:py-2.5">
+              {grants.map((grant) => {
+                const expiryDate = neverExpires(grant)
+                  ? null
+                  : formatCreditDate(grant.expiresAt);
+                const expiryText =
+                  expiryDate ??
+                  t(($) => {
+                    return $.billing.usage.neverExpires;
+                  });
+                return (
+                  <Tooltip key={grant.id}>
+                    <TooltipTrigger
+                      render={
+                        <tr
+                          tabIndex={0}
+                          data-testid={`${testIdPrefix}-${grant.id}`}
+                          className="cursor-default border-t border-border/50 outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        >
+                          <td className="text-foreground">
+                            {formatCreditDate(grant.createdAt)}
+                          </td>
+                          <td className="text-muted-foreground">
+                            {expiryText}
+                          </td>
+                          <td className="whitespace-nowrap text-right font-semibold tabular-nums text-foreground">
+                            {`+${formatLocalizedNumber(grant.amount)}`}
+                          </td>
+                          <td className="whitespace-nowrap text-right tabular-nums text-muted-foreground">
+                            {formatLocalizedNumber(grant.remaining)}
+                          </td>
+                        </tr>
+                      }
+                    />
+                    <TooltipContent
+                      side="top"
+                      sideOffset={8}
+                      className="border shadow-md bg-popover! text-popover-foreground!"
+                    >
+                      <div className="font-medium text-foreground">
+                        {grant.label}
+                      </div>
+                      <div className="mt-0.5 text-muted-foreground">
+                        {expiryDate
+                          ? t(
+                              ($) => {
+                                return $.billing.usage.expires;
+                              },
+                              { date: expiryDate },
+                            )
+                          : expiryText}
+                      </div>
+                    </TooltipContent>
+                  </Tooltip>
+                );
+              })}
+            </tbody>
+          </TooltipProvider>
+        </table>
       </div>
-      <TooltipProvider delay={100}>
-        {grants.map((grant) => {
-          return (
-            <Tooltip key={grant.id}>
-              <TooltipTrigger
-                render={
-                  <div
-                    tabIndex={0}
-                    data-testid={`${testIdPrefix}-${grant.id}`}
-                    className={`${GRANT_ROW_GRID} cursor-default border-t border-border/50 py-2.5 outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`}
-                  >
-                    <span className="whitespace-nowrap text-[13px] text-foreground">
-                      {formatCreditDate(grant.createdAt)}
-                    </span>
-                    <span className="text-right text-[13px] font-semibold tabular-nums text-foreground">
-                      {`+${formatLocalizedNumber(grant.amount)}`}
-                    </span>
-                    <span className="text-right text-[13px] tabular-nums text-muted-foreground">
-                      {formatLocalizedNumber(grant.remaining)}
-                    </span>
-                  </div>
-                }
-              />
-              <TooltipContent
-                side="top"
-                sideOffset={8}
-                className="border shadow-md bg-popover! text-popover-foreground!"
-              >
-                <div className="font-medium text-foreground">{grant.label}</div>
-                <div className="mt-0.5 text-muted-foreground">
-                  {expiresLabel(grant)}
-                </div>
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
-      </TooltipProvider>
     </div>
   );
 }

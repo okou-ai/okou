@@ -1438,6 +1438,7 @@
       "grantsTable": {
         "credits": "Kredit",
         "date": "Tanggal",
+        "expires": "Kedaluwarsa",
         "left": "Sisa"
       },
       "member": "Anggota",

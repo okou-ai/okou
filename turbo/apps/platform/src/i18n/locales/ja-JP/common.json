@@ -1438,6 +1438,7 @@
       "grantsTable": {
         "credits": "クレジット",
         "date": "日付",
+        "expires": "有効期限",
         "left": "残り"
       },
       "member": "メンバー",

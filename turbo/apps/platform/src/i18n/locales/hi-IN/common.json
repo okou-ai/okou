@@ -1442,6 +1442,7 @@
       "grantsTable": {
         "credits": "क्रेडिट",
         "date": "तारीख",
+        "expires": "समाप्ति तिथि",
         "left": "शेष"
       },
       "member": "सदस्य",
